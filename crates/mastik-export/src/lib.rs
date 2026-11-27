@@ -47,6 +47,7 @@ pub mod flow_map;
 pub mod icon;
 pub mod jpeg;
 pub mod mesh;
+pub mod pattern;
 pub mod pdf;
 pub mod pdf_in;
 pub mod penpot;

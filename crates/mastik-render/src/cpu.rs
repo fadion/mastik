@@ -115,6 +115,33 @@ impl VelloCpuRenderer {
         origins: &[mastik_core::NodeId],
         overrides: &RenderOverrides,
     ) -> (Vec<u8>, u32, u32) {
+        Self::render_with(vp, images, |painter| {
+            scene::build_of(doc, res, vp, overrides, origins, painter)
+        })
+    }
+
+    /// A pattern's tiles over `cover`, a box in the filled layer's own space that
+    /// `vp` views, unmasked (`scene::build_pattern`), as straight-alpha RGBA8.
+    pub fn render_pattern_to_rgba(
+        &mut self,
+        doc: &Document,
+        res: &Resolved,
+        vp: &Viewport,
+        images: &ImageStore,
+        pattern: &mastik_core::pattern::PatternPaint,
+        cover: Rect,
+    ) -> (Vec<u8>, u32, u32) {
+        Self::render_with(vp, images, |painter| {
+            scene::build_pattern(doc, res, vp, pattern, cover, painter)
+        })
+    }
+
+    /// `build` driven through a CPU painter over `vp`, as straight-alpha RGBA8.
+    fn render_with(
+        vp: &Viewport,
+        images: &ImageStore,
+        build: impl FnOnce(&mut CpuPainter<'_>),
+    ) -> (Vec<u8>, u32, u32) {
         let (w, h) = vp.pixel_size;
         let mut ctx = RenderContext::new_with(w as u16, h as u16, export_settings());
 
@@ -132,7 +159,7 @@ impl VelloCpuRenderer {
                 base,
                 resources: &mut resources,
             };
-            scene::build_of(doc, res, vp, overrides, origins, &mut painter);
+            build(&mut painter);
         }
 
         ctx.flush();

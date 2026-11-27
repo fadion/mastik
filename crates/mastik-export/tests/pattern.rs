@@ -120,3 +120,51 @@ fn a_pattern_reaches_the_pdf() {
     assert!(pdf.pdf.starts_with(b"%PDF"));
     assert!(pdf.approximated.is_empty(), "{:?}", pdf.approximated);
 }
+
+/// The one PNG a Penpot or Sketch zip holds, decoded: its width and a pixel's
+/// alpha at a point. `names` is how the writer's fill names a picture, which
+/// some JSON entry must hold.
+fn the_picture(zip_bytes: &[u8], names: &str) -> (u32, impl Fn(u32, u32) -> u8) {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec())).expect("a zip");
+    let (mut pngs, mut named) = (Vec::new(), false);
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let mut v = Vec::new();
+        f.read_to_end(&mut v).unwrap();
+        if f.name().ends_with(".png") {
+            pngs.push(v);
+        } else if f.name().ends_with(".json") {
+            named |= String::from_utf8_lossy(&v).contains(names);
+        }
+    }
+    assert_eq!(pngs.len(), 1, "one picture");
+    assert!(named, "the fill names its picture");
+    let img = image::load_from_memory(&pngs[0]).expect("a PNG").to_rgba8();
+    (img.width(), move |x, y| img.get_pixel(x, y)[3])
+}
+
+/// Penpot and Sketch write a pattern fill as the picture of its tiles over the
+/// layer, at twice its size, and report it.
+/// flip: Penpot's `colour` dropping the pattern's fill after writing its
+/// picture → fails at "the fill names its picture".
+#[test]
+fn penpot_and_sketch_write_a_pattern_as_its_picture() {
+    let (doc, res, _) = doc(|p| p.gap = Vec2::new(10.0, 0.0));
+    let penpot = mastik_export::penpot::export(&doc, &res, "Pattern").unwrap();
+    let sketch = mastik_export::sketch::export(&doc, &res, "Pattern").unwrap();
+    for (name, bytes, report, names) in [
+        ("Penpot", penpot.bytes, penpot.approximated, "\"fillImage\""),
+        ("Sketch", sketch.bytes, sketch.approximated, "MSImageData"),
+    ] {
+        assert!(
+            report.iter().any(|s| s == "Pattern fills, as pictures"),
+            "{name}: {report:?}"
+        );
+        let (w, alpha) = the_picture(&bytes, names);
+        assert_eq!(w, 200, "{name}: twice the layer's width");
+        assert!(alpha(10, 10) > 240, "{name}: the first tile");
+        assert_eq!(alpha(30, 10), 0, "{name}: the gap");
+        assert!(alpha(50, 10) > 240, "{name}: the second tile");
+    }
+}

@@ -346,6 +346,35 @@ fn walk<P: ScenePainter>(
     }
 }
 
+/// `p`'s tiles over `cover`, a box in the filled layer's own space, drawn with
+/// that space as the world and unmasked: a pattern as one picture, for a writer
+/// that has no pattern of its own.
+pub fn build_pattern<P: ScenePainter>(
+    doc: &Document,
+    res: &Resolved,
+    vp: &Viewport,
+    p: &mastik_core::pattern::PatternPaint,
+    cover: Rect,
+    painter: &mut P,
+) {
+    let base = device_base(vp);
+    let ov = RenderOverrides::default();
+    let origins = [p.source];
+    let view = [vp.view];
+    let edges = Edges::of(doc, res, &ov, &origins, &view, base);
+    let walk = Walk::new(&[]);
+    let tiles = Tiles {
+        doc,
+        res,
+        ov: &ov,
+        view: Some(&view),
+        base,
+        edges: &edges,
+        walk: &walk,
+    };
+    tiles.draw(painter, Affine::IDENTITY, cover, p);
+}
+
 /// Paint each of `walk`'s origins under its parent's world transform, stopping
 /// once a backdrop's repaint has reached its layer.
 #[allow(clippy::too_many_arguments)]

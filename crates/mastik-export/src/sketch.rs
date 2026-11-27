@@ -59,6 +59,7 @@ pub fn export(doc: &Document, res: &Resolved, name: &str) -> std::io::Result<Ske
         text_styles: HashMap::new(),
         symbols: BTreeMap::new(),
         plain: Vec::new(),
+        patterns: Default::default(),
     };
     let (swatches, text_styles) = w.library();
     if !doc.guides().is_empty() {
@@ -189,6 +190,7 @@ struct Writer<'a> {
     symbols: BTreeMap<NodeId, String>,
     /// Instance roots written as plain layers.
     plain: Vec<NodeId>,
+    patterns: crate::pattern::Pictures,
 }
 
 impl Writer<'_> {
@@ -1191,9 +1193,23 @@ impl Writer<'_> {
                     self.approximate("Picture flips and turns, left out");
                 }
             }
-            Brush::Pattern(_) => {
-                self.approximate("Pattern fills, left out");
-                return None;
+            // The tiles over the frame, as one picture stretched over it.
+            Brush::Pattern(p) => {
+                if key != "fill" {
+                    self.approximate("Pattern borders, left out");
+                    return None;
+                }
+                let unit = to_frac?.inverse();
+                self.approximate("Pattern fills, as pictures");
+                let reference = self.pattern_picture(p, unit)?;
+                v["fillType"] = json!(4);
+                v["image"] = json!({
+                    "_class": "MSJSONFileReference",
+                    "_ref_class": "MSImageData",
+                    "_ref": reference,
+                });
+                v["patternFillType"] = json!(2);
+                v["contextSettings"] = context(p.opacity);
             }
             // The mesh's picture, stretched over the frame as the canvas draws it.
             Brush::Mesh(m) => {
@@ -1311,6 +1327,24 @@ impl Writer<'_> {
         self.entries.push((name.clone(), bytes));
         self.images.insert(key, Some(name.clone()));
         name
+    }
+
+    /// A pattern's picture's entry in `images/` over the frame `unit` maps onto,
+    /// written once per distinct picture; `None` when it draws nothing.
+    fn pattern_picture(
+        &mut self,
+        p: &mastik_core::pattern::PatternPaint,
+        unit: Affine,
+    ) -> Option<String> {
+        let (bytes, w, h) = self.patterns.png(self.doc, self.res, p, unit)?;
+        let key = format!("pattern-{:016x}-{w}x{h}", crate::pattern::key(&bytes));
+        if let Some(Some(known)) = self.images.get(&key) {
+            return Some(known.clone());
+        }
+        let name = format!("images/{}.png", uuid(&["image", &key]).to_lowercase());
+        self.entries.push((name.clone(), bytes));
+        self.images.insert(key, Some(name.clone()));
+        Some(name)
     }
 
     /// A text layer's string, its runs' attributes, sizing and style.

@@ -71,6 +71,7 @@ pub fn export(doc: &Document, res: &Resolved, name: &str) -> std::io::Result<Pen
         typographies: HashMap::new(),
         components: BTreeMap::new(),
         plain: Vec::new(),
+        patterns: Default::default(),
     };
     w.library();
     if !doc.guides().is_empty() {
@@ -179,6 +180,7 @@ struct Writer<'a> {
     components: BTreeMap<String, (NodeId, Option<String>)>,
     /// Instance roots written as plain layers, so their layers name no main.
     plain: Vec<NodeId>,
+    patterns: crate::pattern::Pictures,
 }
 
 /// A shape written: its id and its extent on the page, which a group's own
@@ -791,9 +793,21 @@ impl Writer<'_> {
                     format!("{key}Opacity"): img.sampler.alpha.clamp(0.0, 1.0),
                 }))
             }
-            Brush::Pattern(_) => {
-                self.approximate("Pattern fills, left out");
-                None
+            // The tiles over the box, as one picture stretched over it.
+            Brush::Pattern(p) => {
+                let unit = space.to_fraction()?.inverse();
+                self.approximate("Pattern fills, as pictures");
+                let media = self.pattern_picture(p, unit)?;
+                Some(json!({
+                    format!("{key}Image"): {
+                        "id": media.id,
+                        "width": media.width,
+                        "height": media.height,
+                        "mtype": media.mtype,
+                        "keepAspectRatio": false,
+                    },
+                    format!("{key}Opacity"): p.opacity.clamp(0.0, 1.0),
+                }))
             }
             // The mesh's picture, stretched over the box as the canvas draws it.
             Brush::Mesh(m) => {
@@ -914,6 +928,23 @@ impl Writer<'_> {
         let media = self.put_media(&name, ("image/png", "png"), bytes, (w, h));
         self.media.insert(name, Some(media.clone()));
         media
+    }
+
+    /// A pattern's picture over the box `unit` maps onto, as a media entry
+    /// written once per distinct picture; `None` when it draws nothing.
+    fn pattern_picture(
+        &mut self,
+        p: &mastik_core::pattern::PatternPaint,
+        unit: Affine,
+    ) -> Option<Media> {
+        let (bytes, w, h) = self.patterns.png(self.doc, self.res, p, unit)?;
+        let name = format!("pattern-{:016x}-{w}x{h}", crate::pattern::key(&bytes));
+        if let Some(Some(known)) = self.media.get(&name) {
+            return Some(known.clone());
+        }
+        let media = self.put_media(&name, ("image/png", "png"), bytes, (w, h));
+        self.media.insert(name, Some(media.clone()));
+        Some(media)
     }
 
     /// Write `bytes` as a media object named `name`, of type `mtype` and file
