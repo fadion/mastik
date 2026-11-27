@@ -1521,6 +1521,9 @@ impl Walk<'_> {
                             return Some(why);
                         }
                     }
+                    // CSS has no offset rows and no gap a tile can keep, and the
+                    // SVG fallback carries the `<pattern>` exactly.
+                    Brush::Pattern(_) => return Some("a pattern fill".into()),
                     b => {
                         if css::background_layer(b, size).is_none() {
                             return Some("a gradient CSS cannot draw".into());
@@ -3398,7 +3401,7 @@ impl Walk<'_> {
             what.push("effects");
         }
         if has("<pattern") {
-            what.push("image fills");
+            what.push("image and pattern fills");
         }
         let kinds = || {
             drawn

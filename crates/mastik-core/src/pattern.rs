@@ -281,11 +281,6 @@ pub fn with_users(doc: &Document, ids: impl IntoIterator<Item = NodeId>) -> Vec<
     out
 }
 
-/// How many layers tile `source`, for its layer row's note.
-pub fn user_count(doc: &Document, source: NodeId) -> usize {
-    users(doc).get(&source).map_or(0, Vec::len)
-}
-
 /// The fills that tile one of `deleted` or a layer under one, among the layers
 /// that survive the delete: how many patterns a delete leaves with no source.
 pub fn orphaned(doc: &Document, deleted: &[NodeId]) -> usize {

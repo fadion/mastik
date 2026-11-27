@@ -1191,7 +1191,11 @@ impl Writer<'_> {
                     self.approximate("Picture flips and turns, left out");
                 }
             }
-            Brush::Pattern(_) | Brush::Mesh(_) => return None,
+            Brush::Pattern(_) => {
+                self.approximate("Pattern fills, left out");
+                return None;
+            }
+            Brush::Mesh(_) => return None,
         }
         Some(v)
     }

@@ -563,6 +563,28 @@ fn element_tag(doc: &mastik_core::Document, node: &mastik_core::Node) -> Option<
     }
 }
 
+/// How many layers tile each pattern source, worked out once per revision.
+fn pattern_users(
+    ctx: &egui::Context,
+    doc: &mastik_core::Document,
+    revision: u64,
+) -> std::sync::Arc<rustc_hash::FxHashMap<NodeId, usize>> {
+    type Counts = (u64, std::sync::Arc<rustc_hash::FxHashMap<NodeId, usize>>);
+    let id = egui::Id::new("layers-pattern-users");
+    if let Some((at, counts)) = ctx.data(|d| d.get_temp::<Counts>(id))
+        && at == revision
+    {
+        return counts;
+    }
+    let counts: rustc_hash::FxHashMap<NodeId, usize> = mastik_core::pattern::users(doc)
+        .into_iter()
+        .map(|(s, users)| (s, users.len()))
+        .collect();
+    let counts = std::sync::Arc::new(counts);
+    ctx.data_mut(|d| d.insert_temp::<Counts>(id, (revision, counts.clone())));
+    counts
+}
+
 /// The layers-tree icon (glyph + resting colour) for a node.
 pub(crate) fn node_icon(node: &mastik_core::Node) -> (&'static str, egui::Color32) {
     let (glyph, ink) = node_glyph(node);
@@ -1859,8 +1881,8 @@ impl MastikApp {
         // take over on hover) for several remarks, in priority order — mask (a mask
         // draws nothing, so its row is the only sign the layer exists), a folded
         // set's variant count, `{}` for a component-property binding, the HTML
-        // element's tag, a list's rows, then a frame's size, a subtract's base or a mirrored
-        // path's mirror.
+        // element's tag, a brush's link or wearers, a pattern's source, a list's rows, then a
+        // frame's size, a subtract's base or a mirrored path's mirror.
         let doc = &self.session.doc;
         let set_count = (node.set().is_some() && self.collapsed.contains(&id))
             .then(|| mastik_core::variant::variants(doc, id).len());
@@ -1874,6 +1896,10 @@ impl MastikApp {
             .filter(|(_, brush)| *brush == id)
             .count();
         let mut brush_tip = None;
+        let tilers = pattern_users(ui.ctx(), doc, self.session.revision())
+            .get(&id)
+            .copied()
+            .unwrap_or(0);
         let badge = if node.mask() {
             Some(RowBadge::Icon(icon::MASK, BADGE_MASK))
         } else if let Some(n) = set_count {
@@ -1898,6 +1924,13 @@ impl MastikApp {
                 n => format!("The brush of {n} layers"),
             });
             Some(RowBadge::Text(format!("brush · {wearers}")))
+        } else if tilers > 0 {
+            // A pattern's source, so deleting it is no surprise.
+            brush_tip = Some(match tilers {
+                1 => "Tiled as a pattern by 1 layer".to_string(),
+                n => format!("Tiled as a pattern by {n} layers"),
+            });
+            Some(RowBadge::Text("pattern".to_string()))
         } else if node.list().is_some() {
             // A list's rows in its canvas tab's words, in place of its size.
             Some(RowBadge::Text(crate::list_data::list_count(doc, id).0))

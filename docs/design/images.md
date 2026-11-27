@@ -1,6 +1,6 @@
 # Images
 
-How pictures live in a document (`mastik_core::image`, §5.5a): the image table, the fill reference, framing and orientation, per-fill adjustments, the decode cache in `mastik-render`, placing, dropping and pasting, tracing a picture into paths, and the on-disk form.
+How pictures live in a document (`mastik_core::image`, §5.5a): the image table, the fill reference, the brush and pattern fills, framing and orientation, per-fill adjustments, the decode cache in `mastik-render`, placing, dropping and pasting, tracing a picture into paths, and the on-disk form.
 
 ## 5.5a Images (`image.rs`)
 
@@ -24,6 +24,17 @@ The model's brush is Mastik's own enum `mastik_core::Brush`: `Solid`, `Gradient(
 - **The save format did not move**: `Solid` and `Gradient` are the same variants; the gradient transform is `#[serde(flatten)]` with `skip_serializing_if` at identity.
 - `alpha` and `extend` are not restated: `ImageBrush` carries an `ImageSampler` with both plus quality.
 - **`mastik_render::color::brush_to_backend` is the one point where a reference becomes pixels**, returning `Option<(peniko::Brush, Affine)>` via `ImageStore::pixels` (not `get`: `get` answers the decode, `pixels` what the fill shows; the affine is the buffer's own grid). `None` means "cannot be resolved yet" (dangling id, unread link, undecodable bytes): a fill is diverted to the placeholder first, a stroke or text run draws nothing. Each backend resolves for itself: `vello_cpu` needs a `vello_cpu::ImageSource`, so `cpu.rs` reads the image arm off the model's brush and memoizes per render keyed on the id and the adjustment's bits.
+
+### Pattern fills (`mastik_core::pattern`)
+
+`Brush::Pattern(PatternPaint)` tiles another layer, a fill or a stroke alike. `PatternPaint` is `source: NodeId`, `layout` (`Grid`, or `OffsetRows { offset }`: every other row slid by that fraction of a step, `0.5` with the gap down at half a tile being the hexagonal layout), `gap` across and down in the filled layer's units (negative overlaps), `scale` of the tile over the source, `origin` (the first tile's top-left in the filled layer's space) and `opacity`, as a gradient's is.
+
+- **A pattern names its source and stores nothing of it**, so an edit to the source redraws every fill tiling it. The tile is the source as drawn on its page: its world box (`pattern::tile_box`) is the tile's size before `scale`, and its own rotation and scale ride along (`PatternPaint::tile_map` maps the source's world onto one tile).
+- **A source that is gone draws nothing** until another is picked; the fill loads and saves intact. **A hidden source still tiles**: the walk and the SVG writer each draw it while tiling (`Walk::tiled`, `Defs::shown_anyway`).
+- **Every field is always written**, even at its default, so a compare of two files never reads a missing field as another type's skipped default; each is defaulted on read, so an agent may write the source alone.
+- **Bounds**: `SCALE_RANGE` is 0.01–100; `step` never goes below a hundredth of the tile, whatever the gap; `places` answers `None` past `MAX_TILES` (4096) tiles in the box asked about, and the fill then draws nothing rather than stall a frame. `PatternPaint::is_valid` is what `build::brush_is_finite` asks.
+- **Refusals** (`pattern::refusal`, each with its status-line sentence, `Refusal::message`): the filled layer or one of its ancestors (`PartOf`), a layer that through its own patterns draws the filled layer (`Cycle`, `pattern::draws`), and a page or the root (`Page`). The app's picker asks it; the renderers stop a pattern reaching itself on their own (`render.md` §6.3).
+- **Who tiles what**: `users` maps each source to the layers tiling it, `with_users` grows a set of ids by every layer whose drawing changes through a pattern when one of them (or an ancestor) changes, which is what damage follows, and `orphaned` counts the fills and strokes a delete leaves without a source. Deleting a source asks nothing: the status line says *Deleted “Leaf” — N pattern fills lost their source · Ctrl+Z to undo*, a brush's bake added when there is one (`delete_selection`), and the layers row of a source wears *pattern* (`components.md`, *Layers*) so the delete is no surprise.
 
 ### Gradient stops
 

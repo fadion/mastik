@@ -802,6 +802,33 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
         solid.insert("Solid".into(), Value::String(s.clone()));
         map.insert("brush".into(), Value::Object(solid));
     }
+    // A pattern short: `{"pattern": {"source", "gap": [x, y], "layout":
+    // "offset_rows", "offset", "scale", "origin": [x, y], "opacity"}}`, the
+    // layout by its word with its offset beside it.
+    if !map.contains_key("brush")
+        && let Some(Value::Object(mut p)) = map.remove("pattern")
+    {
+        let offset = p.remove("offset");
+        if let Some(Value::String(layout)) = p.get("layout") {
+            let v = match snake(layout).as_str() {
+                "offset_rows" => serde_json::json!({
+                    "offset_rows": { "offset": offset.clone().unwrap_or(Value::from(0.5)) }
+                }),
+                other => {
+                    if offset.is_some() {
+                        errs.push(
+                            "a pattern's `offset` needs `\"layout\": \"offset_rows\"`".into(),
+                        );
+                    }
+                    Value::String(other.to_owned())
+                }
+            };
+            p.insert("layout".into(), v);
+        } else if offset.is_some() {
+            errs.push("a pattern's `offset` needs `\"layout\": \"offset_rows\"`".into());
+        }
+        map.insert("brush".into(), serde_json::json!({ "Pattern": p }));
+    }
     // A width per side, as CSS's `border-width` takes one: the stroke's `sides`,
     // a side left out none, its own width the widest.
     if stroke
@@ -1053,6 +1080,46 @@ fn tighten_paint(item: &mut Value, stroke: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pattern fill written short reads as the model's pattern: gap and origin
+    /// as pairs, the layout by its word with its offset beside it.
+    ///
+    /// flip: `loosen_paint` leaving the layout's word as written → fails at
+    /// "reads as a fill".
+    #[test]
+    fn a_pattern_fill_written_short_reads_back() {
+        let source = crate::NodeId::NOWHERE;
+        let mut v = serde_json::json!([{ "pattern": {
+            "source": serde_json::to_value(source).unwrap(),
+            "gap": [12, 8],
+            "layout": "offset_rows",
+            "offset": 0.25,
+            "origin": [3, 4],
+        } }]);
+        loosen("fills", &mut v);
+        let fills: Vec<crate::Fill> = serde_json::from_value(v).expect("reads as a fill");
+        let Some(crate::Brush::Pattern(p)) = fills[0].brush.literal() else {
+            panic!("a pattern: {fills:?}");
+        };
+        assert_eq!(p.gap, kurbo::Vec2::new(12.0, 8.0));
+        assert_eq!(p.origin, kurbo::Point::new(3.0, 4.0));
+        assert_eq!(
+            p.layout,
+            crate::pattern::PatternLayout::OffsetRows { offset: 0.25 }
+        );
+    }
+
+    /// A stray key inside a pattern is refused, though the untagged brush
+    /// buffers it out of `serde_ignored`'s sight.
+    /// flip: `unseen_field` without its `Pattern` arm → fails at "refused".
+    #[test]
+    fn a_stray_key_in_a_pattern_is_refused() {
+        let source = serde_json::to_value(crate::NodeId::NOWHERE).unwrap();
+        let v = serde_json::json!([{ "brush": { "Pattern": { "source": source, "spacing": 4 } },
+                                      "visible": true }]);
+        let err = crate::verbs::read_model::<Vec<crate::Fill>>(&v).expect_err("refused");
+        assert!(err.contains("spacing"), "{err}");
+    }
 
     /// An sRGB colour between two bytes is written as the nearest hex, and one
     /// outside 0–1 keeps its floats.

@@ -8973,7 +8973,7 @@ pub enum Swatch<'a> {
     /// the next click makes true.
     Mixed,
     /// An image fill's thumbnail, cut to the chip's square by [`crate::thumbs`],
-    /// over the checkerboard like the rest.
+    /// over the checkerboard like the rest; a pattern's shows its source.
     ///
     /// `alpha` is the brush's own `ImageSampler::alpha` ([`panels::paint::image_alpha`]
     /// reads it). It rides on the variant because the texture is shared: two layers

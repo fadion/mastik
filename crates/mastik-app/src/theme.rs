@@ -1388,6 +1388,9 @@ pub mod icon {
     /// *Pattern*: a grid of small diamonds. Not [`IMAGE_TILE`], which means
     /// repeating a picture.
     pub const PAINT_PATTERN: &str = "\u{f0a3}";
+    /// A pattern's *Offset*: two tiles over one slid between them, how far each
+    /// other row slides. Not [`ARROWS_OUT_LINE_HORIZONTAL`], the gap across.
+    pub const ROWS_OFFSET: &str = "\u{f0a4}";
     /// The **glass** effect's row glyph: a rounded pane with a highlight arc in
     /// its top-left corner. Not [`SQUARE_DOTS`], the background blur it extends.
     pub const GLASS: &str = "\u{f099}";
@@ -1725,6 +1728,7 @@ pub mod icon {
         ("paint-angular", PAINT_ANGULAR),
         ("paint-mesh", PAINT_MESH),
         ("paint-pattern", PAINT_PATTERN),
+        ("rows-offset", ROWS_OFFSET),
         ("table", TABLE),
         ("visual-centre", VISUAL_CENTRE),
         ("size-preview", SIZE_PREVIEW),

@@ -876,8 +876,19 @@ pub enum PaintSummary {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         curve: Vec<[f32; 2]>,
     },
-    /// A pattern fill, with its opacity.
-    Pattern { opacity: f32 },
+    /// A pattern fill: the layer it tiles (gone when `source_name` is absent),
+    /// its layout, the gap across and down, the tile's scale, where the first
+    /// tile sits, and its opacity.
+    Pattern {
+        source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_name: Option<String>,
+        layout: mastik_core::pattern::PatternLayout,
+        gap: [f64; 2],
+        scale: f64,
+        origin: [f64; 2],
+        opacity: f32,
+    },
     /// A mesh gradient, with its opacity.
     Mesh { opacity: f32 },
 }
@@ -1865,7 +1876,15 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
             }),
             curve: img.image.adjust.curve.as_slice().to_vec(),
         },
-        Brush::Pattern(p) => PaintSummary::Pattern { opacity: p.opacity },
+        Brush::Pattern(p) => PaintSummary::Pattern {
+            source: p.source.to_wire(),
+            source_name: doc.get(p.source).map(|n| n.name().to_string()),
+            layout: p.layout,
+            gap: [p.gap.x, p.gap.y],
+            scale: p.scale,
+            origin: [p.origin.x, p.origin.y],
+            opacity: p.opacity,
+        },
         Brush::Mesh(m) => PaintSummary::Mesh { opacity: m.opacity },
     }
 }

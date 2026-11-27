@@ -293,6 +293,7 @@ of N layers. Editing it redraws them.*, with *Select them* and *Bake them*, coun
 **Paint rows** carry a grip and an eye. `RowCtx::grip: Option<(PaintList, usize)>`: canvas ground,
 guide colour, decorations and Group Colors pass `None`; a frame's fill is a real list entry.
 
+- **A pattern row**'s swatch is its source's thumbnail (`pattern_swatch`), and in place of the hex a label *Pattern · ‹source›*, hovered *Edit this pattern*, opens the picker. A source that is gone reads *Pattern · missing* in `color::warn()`.
 - **Hidden rows** draw at `HIDDEN_OPACITY` (60%). The swatch is painted at full opacity inside a nested `set_opacity(1.0)`, because `mask_corners` paints ground-coloured slivers that would turn translucent.
 - **Grip.** Drawn on a list of one too, but `RowCtx::reorderable = false` stops it sensing and drops its tooltip (`ui::grip(ui, enabled, row_h)`). The grab band is the field's whole left end up to the glyph's right edge.
 - **Stroke unit.** A colour row, then position + weight + options + sides (`1.2fr 1fr 28px 28px`), then sides rows when open. `paint_unit` sets `item_spacing.y` to 0 and allocates both gaps: rows one `CARD_ROW_GAP` apart, strokes two apart, nothing after the last. The sides rows add explicit `add_space` and their own scope. The position dropdown is set to the full 28 through `interact_size.y`/`button_padding.y`. The row is the same for every shape: on an open one the position is dimmed with its reason, as it is anywhere it does not apply, and the line's ends are picked only in the stroke popover's Ends group.

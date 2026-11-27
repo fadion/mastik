@@ -102,6 +102,9 @@ pub struct Picker {
     /// has been used here yet: the Pattern face shows, its source list open,
     /// and the paint is untouched until a source is picked.
     pub(crate) pattern_wait: bool,
+    /// *Pick a layer…* armed: the canvas waits for a click on the layer the
+    /// pattern is to tile (`MastikApp::pattern_pick_at`).
+    pub(crate) pattern_pick: bool,
     /// The mesh points picked on the canvas, by index, which the colour
     /// controls edit (`crate::mesh_handles`).
     pub(crate) mesh_points: Vec<usize>,
@@ -126,6 +129,7 @@ impl Picker {
             preview: None,
             was: None,
             pattern_wait: false,
+            pattern_pick: false,
             mesh_points: Vec::new(),
         }
     }
@@ -148,6 +152,7 @@ impl Picker {
             self.picking = false;
             self.preview = None;
             self.pattern_wait = false;
+            self.pattern_pick = false;
             self.mesh_points.clear();
         }
     }

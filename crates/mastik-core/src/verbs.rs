@@ -849,8 +849,8 @@ const GLASS_KIND_FIELDS: &[&str] = &[
 /// The path of a field `serde_ignored` cannot see: one inside a gradient brush,
 /// whose `#[serde(flatten)]` drops what it does not read; inside an untagged
 /// grid track (`minmax` or `repeat`); inside an effect's internally tagged
-/// kind, its shadow's colour included; or inside a solid brush's colour, which
-/// the untagged `BrushSource` buffers. `None` when there is none.
+/// kind, its shadow's colour included; or inside a solid brush's colour or a
+/// pattern, which the untagged `BrushSource` buffers. `None` when there is none.
 fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
     /// A colour's fields as a `DynamicColor` writes them, which a hex is
     /// loosened into: a plain colour's components among them.
@@ -890,6 +890,7 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
                         f.extend(["transform", "opacity"]);
                         f
                     }),
+                    "Pattern" => struct_fields::<crate::pattern::PatternPaint>().map(<[_]>::to_vec),
                     "track" if map.contains_key("repeat") => Some(vec!["repeat", "tracks"]),
                     "track" if map.contains_key("min") || map.contains_key("max") => {
                         Some(vec!["min", "max"])

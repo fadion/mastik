@@ -958,7 +958,8 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
 - **Layers**: the badge slot shows *N variants* on a collapsed set, `icon::PROPERTY_BOUND` on a layer bound
   to a property of the owner above; priority mask → set count → bound → element tag → a brushed
   layer's brush name → a brush's *brush · N* (its users, from `Resolved::brushed`; tip *The brush
-  of N layers*) → a list's rows
+  of N layers*) → a pattern source's *pattern* (tip *Tiled as a pattern by N layers*, counted once
+  per revision from `pattern::users`) → a list's rows
   (`lists.md`) → frame size / subtract base. A variant row is
   named by its values and wears the filled hexagon.
 - Values are renamed, moved and deleted from a chip's popup, never edited in place or dragged;

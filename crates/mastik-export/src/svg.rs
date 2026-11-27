@@ -244,6 +244,8 @@ fn svg_framed(
     for id in origins {
         collect_defs(doc, res, *id, origin_outer(doc, res, *id), &mut defs);
     }
+    let mut report = Report::default();
+    fill_patterns(doc, res, &mut defs, &mut report);
 
     let mut out = String::new();
     let _ = write!(
@@ -260,7 +262,6 @@ fn svg_framed(
     }
     defs.emit(&mut out);
 
-    let mut report = Report::default();
     for id in origins {
         emit_node(
             &mut out,
@@ -316,6 +317,15 @@ struct Defs {
     /// The solid colours `currentColor` stood in for, which [`Export::merged`]
     /// counts. A cell because every emitter holds the defs shared.
     merged: std::cell::RefCell<std::collections::BTreeSet<[u8; 3]>>,
+    /// Each pattern def by its entry, whose body is written once every def is
+    /// known ([`fill_patterns`]): it holds the source's own drawing.
+    tiled: Vec<(usize, mastik_core::pattern::PatternPaint)>,
+    /// The sources whose defs are being collected, so a pattern reaching
+    /// itself stops.
+    tiling: Vec<NodeId>,
+    /// Not a def: the source a pattern's body is drawing, written whether or
+    /// not it is hidden on its page.
+    shown_anyway: std::cell::Cell<Option<NodeId>>,
 }
 
 /// What an export spec asks of the writer beyond the plain file: solid paint as
@@ -408,6 +418,18 @@ impl Defs {
         }
     }
 
+    /// Reserve a pattern def named `id`, its body written later by
+    /// [`fill_patterns`]. False when the name was already taken.
+    fn add_pattern(&mut self, id: String, p: &mastik_core::pattern::PatternPaint) -> bool {
+        let before = self.entries.len();
+        self.add(id, String::new());
+        let added = self.entries.len() > before;
+        if added {
+            self.tiled.push((before, p.clone()));
+        }
+        added
+    }
+
     /// Whether a def of this name was collected; [`paint_attr`] asks before
     /// writing a `url(#…)` for an image.
     fn has(&self, id: &str) -> bool {
@@ -423,6 +445,64 @@ impl Defs {
             out.push_str(body);
         }
         out.push_str("  </defs>\n");
+    }
+}
+
+/// Stable per-node, per-slot pattern fill id (`pat-<node>-fill-0`).
+fn pattern_id(node: NodeId, slot: &str) -> String {
+    format!("pat-{}-{slot}", node.to_wire().replace(':', "_"))
+}
+
+/// Write every reserved pattern def's body: one tile of its source, drawn by
+/// [`emit_node`] as the rest of the file is, in a `<pattern>` laid on the
+/// filled layer's own space. Offset rows take a tile two rows tall, the second
+/// row's tile written twice so it wraps.
+fn fill_patterns(doc: &Document, res: &Resolved, defs: &mut Defs, report: &mut Report) {
+    let tiled = std::mem::take(&mut defs.tiled);
+    let mut bodies = Vec::with_capacity(tiled.len());
+    for (entry, p) in &tiled {
+        let Some(source_box) = mastik_core::pattern::tile_box(doc, res, p.source) else {
+            bodies.push((*entry, String::new()));
+            continue;
+        };
+        let size = source_box.size() * p.scale;
+        let step = p.step(size);
+        // An SVG tile is cut at its step, where the canvas draws each tile whole:
+        // ink past the source's box (a shadow, an outside stroke) or tiles a
+        // negative gap overlaps lose what reaches over.
+        let ink = res.ink_bounds(p.source).unwrap_or(source_box);
+        if p.gap.x < 0.0 || p.gap.y < 0.0 || !source_box.contains_rect(ink) {
+            report.approximate("a pattern whose tiles reach past their step, cut at each tile");
+        }
+        let parent = origin_outer(doc, res, p.source);
+        let mut places = vec![mastik_core::kurbo::Point::ORIGIN];
+        let mut height = step.y;
+        if let mastik_core::pattern::PatternLayout::OffsetRows { offset } = p.layout {
+            let shift = offset.rem_euclid(1.0) * step.x;
+            places.push(mastik_core::kurbo::Point::new(shift, step.y));
+            places.push(mastik_core::kurbo::Point::new(shift - step.x, step.y));
+            height *= 2.0;
+        }
+        let mut inner = String::new();
+        defs.shown_anyway.set(Some(p.source));
+        for at in places {
+            let onto = p.tile_map(source_box, at) * parent;
+            emit_node(&mut inner, doc, res, p.source, onto, defs, 3, report);
+        }
+        defs.shown_anyway.set(None);
+        let name = &defs.entries[*entry].0.0;
+        let body = format!(
+            "    <pattern id=\"{name}\" patternUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" \
+             width=\"{}\" height=\"{}\">\n{inner}    </pattern>\n",
+            fmt(p.origin.x),
+            fmt(p.origin.y),
+            fmt(step.x),
+            fmt(height),
+        );
+        bodies.push((*entry, body));
+    }
+    for (entry, body) in bodies {
+        defs.entries[entry].1 = body;
     }
 }
 
@@ -1140,7 +1220,22 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     defs.add(name, body);
                 }
             }
-            Brush::Solid(_) | Brush::Pattern(_) | Brush::Mesh(_) => {}
+            // A `<pattern>` holding the source's own drawing, its body written
+            // once every def is known; the source's own defs join this pass.
+            // A source that is gone or that reaches itself has no def.
+            Brush::Pattern(p) => {
+                let tiles = mastik_core::pattern::tile_box(doc, res, p.source).is_some();
+                if tiles
+                    && !defs.tiling.contains(&p.source)
+                    && defs.tiling.len() < 4
+                    && defs.add_pattern(pattern_id(id, slot), p)
+                {
+                    defs.tiling.push(p.source);
+                    collect_defs(doc, res, p.source, origin_outer(doc, res, p.source), defs);
+                    defs.tiling.pop();
+                }
+            }
+            Brush::Solid(_) | Brush::Mesh(_) => {}
         }
     };
     // As drawn: gradients on the box layout gives the layer.
@@ -1818,6 +1913,9 @@ fn report_node(
         // no shipped reader can read a `<pattern>` back.
         report.round_trip("an image fill, written as a pattern this app cannot read back");
     }
+    if brushes().any(|b| matches!(b, Brush::Pattern(_))) {
+        report.round_trip("a pattern fill, written as a pattern this app cannot read back");
+    }
     // `resolved_dashes` keeps a round dot as a zero-length dash, which SVG draws;
     // a butt or square one is written as a dash one width long.
     // A stroke written as its ink (`outlined`) has no dashes to report.
@@ -1963,8 +2061,11 @@ fn emit_node(
     report: &mut Report,
 ) {
     let Some(node) = doc.get(id) else { return };
-    // Shown, a bound visibility resolved. A slice is never drawn.
-    if !doc.shown(id) || matches!(node.kind(), NodeKind::Slice { .. }) {
+    // Shown, a bound visibility resolved; a pattern's source tiles even hidden.
+    // A slice is never drawn.
+    if (!doc.shown(id) && defs.shown_anyway.get() != Some(id))
+        || matches!(node.kind(), NodeKind::Slice { .. })
+    {
         return;
     }
     // The effect stack gets a transform-free wrapper, not an attribute: `filter`
@@ -3522,7 +3623,20 @@ fn paint_attr(attr: &str, brush: &Brush, id: NodeId, slot: &str, defs: &Defs) ->
             true => format!(r#" {attr}="url(#{})""#, image_id(id, slot)),
             false => format!(r#" {attr}="none""#),
         },
-        Brush::Pattern(_) | Brush::Mesh(_) => format!(r#" {attr}="none""#),
+        // Its `<pattern>` ([`fill_patterns`]) at its opacity, else `none`: a
+        // source that is gone draws nothing, as on the canvas.
+        Brush::Pattern(p) => match defs.has(&pattern_id(id, slot)) {
+            true => format!(
+                r#" {attr}="url(#{})"{}"#,
+                pattern_id(id, slot),
+                alpha_attr(
+                    &format!("{attr}-opacity"),
+                    (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                ),
+            ),
+            false => format!(r#" {attr}="none""#),
+        },
+        Brush::Mesh(_) => format!(r#" {attr}="none""#),
     }
 }
 

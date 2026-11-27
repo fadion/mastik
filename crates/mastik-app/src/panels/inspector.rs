@@ -9253,6 +9253,10 @@ impl MastikApp {
                             self.thumbs
                                 .texture(ui.ctx(), self.canvas.images(), &img.image, CHIP)
                         }
+                        // A pattern's chip is its source's thumbnail.
+                        mastik_core::Brush::Pattern(p) if !unknown => {
+                            self.pattern_swatch(ui.ctx(), p.source)
+                        }
                         _ => None,
                     };
                     let paint = match paint::kind_of(brush) {
@@ -9263,6 +9267,13 @@ impl MastikApp {
                             Some(id) => Swatch::Picture {
                                 id,
                                 alpha: paint::image_alpha(brush),
+                            },
+                            None => Swatch::Ramp(&stops),
+                        },
+                        PaintKind::Pattern => match thumb {
+                            Some(id) => Swatch::Picture {
+                                id,
+                                alpha: paint::alpha_of(brush),
                             },
                             None => Swatch::Ramp(&stops),
                         },
@@ -9290,6 +9301,8 @@ impl MastikApp {
                         "Edit this picture — crop it, move it, scale it"
                     } else if picture {
                         "Image paint — editing works on the topmost picture"
+                    } else if matches!(brush, mastik_core::Brush::Pattern(_)) {
+                        "Edit this pattern"
                     } else {
                         "Edit this paint"
                     });
@@ -9351,6 +9364,34 @@ impl MastikApp {
                                 });
                             if label.clicked() {
                                 enter_image = true;
+                            }
+                        }
+                        // The source's name; a source that is gone says so in the
+                        // warning ink.
+                        PaintKind::Pattern => {
+                            let source = match brush {
+                                mastik_core::Brush::Pattern(p) => Some(p.source),
+                                _ => None,
+                            };
+                            let doc = &self.session.doc;
+                            let (text, ink) = match source.filter(|s| doc.get(*s).is_some()) {
+                                Some(s) => (
+                                    format!("Pattern · {}", crate::private::layer(doc, s)),
+                                    theme::text::strong(),
+                                ),
+                                None => ("Pattern · missing".to_owned(), color::warn()),
+                            };
+                            let label = ui
+                                .add(
+                                    egui::Label::new(
+                                        egui::RichText::new(text).size(ui::CONTROL_PT).color(ink),
+                                    )
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text("Edit this pattern");
+                            if label.clicked() {
+                                open = true;
                             }
                         }
                         _ => {

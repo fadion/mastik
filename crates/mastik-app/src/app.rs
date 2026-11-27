@@ -3626,6 +3626,8 @@ impl MastikApp {
             // A style card's menu, its picker, a new style's name, a style edit — one a press.
         } else if self.disarm_dropper() {
             // Above the picker it may be picking for.
+        } else if self.cancel_pattern_pick() {
+            // The wait for a pattern's source, above the picker it picks for.
         } else if self.picker.take().is_some() {
         } else if self.kit_picker.take().is_some()
             || self.asset_panel.take().is_some()
@@ -6226,9 +6228,31 @@ impl MastikApp {
             &build::outermost(&self.session.doc, self.session.selection.ids()),
         )
         .len();
+        // Likewise the pattern fills that tile what goes.
+        let unsourced = mastik_core::pattern::orphaned(
+            &self.session.doc,
+            &build::outermost(&self.session.doc, self.session.selection.ids()),
+        );
         let Some(d) = self.delete_layers() else {
             return;
         };
+        if unsourced > 0 {
+            let what = match &d.name {
+                Some(name) => format!("“{name}”"),
+                None => crate::ui::count(d.count, "layer"),
+            };
+            let fills = match unsourced {
+                1 => "1 pattern fill lost its source".to_string(),
+                n => format!("{n} pattern fills lost their source"),
+            };
+            let baked = match baked {
+                0 => String::new(),
+                n => format!(" · baked the {} it brushed", crate::ui::count(n, "layer")),
+            };
+            return self
+                .session
+                .info(format!("Deleted {what} — {fills}{baked} · Ctrl+Z to undo"));
+        }
         if baked > 0 {
             let what = match &d.name {
                 Some(name) => name.clone(),

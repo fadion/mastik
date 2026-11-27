@@ -2479,9 +2479,9 @@ impl MastikApp {
         } else if self.dropper_armed().is_some() {
             // The loupe is the cursor; its ringed middle pixel is the hotspot.
             (egui::CursorIcon::None, None)
-        } else if self.blend_picking() || self.brush_picking() {
-            // *Blend shapes* waits for a path, *Apply brush* for a shape: a click
-            // takes one.
+        } else if self.blend_picking() || self.brush_picking() || self.pattern_picking() {
+            // *Blend shapes* waits for a path, *Apply brush* for a shape, a
+            // pattern for its source: a click takes one.
             (egui::CursorIcon::Crosshair, None)
         } else if self.text.is_some()
             && (resp.dragged() || pointer.is_some_and(|p| self.over_edited_text(p, rect, ppp)))
@@ -2960,6 +2960,17 @@ impl MastikApp {
             {
                 let world = self.to_world(p, rect, ppp);
                 self.blend_pick_at(world);
+            }
+            return;
+        }
+
+        // A pattern waiting for its source owns presses the same way.
+        if self.pattern_picking() && !panning_armed && !matches!(self.drag, Drag::Pan) {
+            if resp.clicked()
+                && let Some(p) = resp.interact_pointer_pos()
+            {
+                let world = self.to_world(p, rect, ppp);
+                self.pattern_pick_at(world);
             }
             return;
         }
@@ -9073,7 +9084,11 @@ impl MastikApp {
     ) {
         // Waiting for a path or a brush, only what the click would take rings
         // (`draw_blend_spine`, `draw_brush_path`).
-        if !self.hover_chrome_live() || self.blend_picking() || self.brush_picking() {
+        if !self.hover_chrome_live()
+            || self.blend_picking()
+            || self.brush_picking()
+            || self.pattern_picking()
+        {
             return;
         }
         if self.tool == Tool::Text {
@@ -9131,6 +9146,33 @@ impl MastikApp {
         {
             let stroke = egui::Stroke::new(3.0, color::accent());
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
+        }
+    }
+
+    /// While a pattern waits for its source, the layer under the pointer it would
+    /// tile, ringed in the accent; a layer it cannot tile stays unringed and the
+    /// status line says why.
+    fn draw_pattern_pick(
+        &mut self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+    ) {
+        if !self.pattern_picking() {
+            return;
+        }
+        self.keep_pattern_pick_status();
+        let Some(p) = resp.hover_pos() else { return };
+        match self.pattern_source_at(self.to_world(p, rect, ppp)) {
+            Some(Ok(id)) => {
+                let stroke = egui::Stroke::new(3.0, color::accent());
+                self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
+            }
+            Some(Err(why)) if self.session.status().text != why.message() => {
+                self.session.info(why.message());
+            }
+            _ => {}
         }
     }
 
@@ -11636,6 +11678,7 @@ impl MastikApp {
         self.draw_shape_handles(painter, rect, ppp);
         self.draw_warp(painter, rect, ppp);
         self.draw_blend_spine(painter, rect, ppp, resp);
+        self.draw_pattern_pick(painter, rect, ppp, resp);
         self.draw_brush_path(painter, rect, ppp, resp);
 
         // Before the hover outline, which rings the layer whose link dots show.

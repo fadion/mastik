@@ -4222,6 +4222,9 @@ mod tests {
             for _ in 0..3 {
                 picker_frame(&ctx, &mut app, vec![]);
             }
+            // A pattern waiting on its source opens its list, which is no part
+            // of the face's height.
+            egui::Popup::close_all(&ctx);
             let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
             match kind {
                 // With no source tiled yet, the face waits and the paint stays.

@@ -15,6 +15,11 @@
 //! the blur's ramp is a line with an end handle at each radius, drawn and dragged as
 //! a linear gradient's ends are; each end is filled grey by its radius. A drag
 //! writes the ramp on the layer's normalised box and commits one *Effects* step.
+//!
+//! **A pattern's face is the same mode** too: one tile outlined dashed, its corner
+//! a round handle that slides the pattern (snapping to the box's nine points) and
+//! its far corner a square one that scales it along the tile's diagonal (Shift
+//! for steps of 25%). A drag commits one *Pattern* step.
 
 use crate::app::MastikApp;
 use crate::input::Mode;
@@ -59,12 +64,17 @@ pub enum Grab {
     Turn,
     /// The stop at this index, between the ends.
     Stop(usize),
+    /// A pattern's origin: the first tile's corner, which slides the pattern.
+    Origin,
+    /// The first tile's far corner, which scales the tiles.
+    TileCorner,
 }
 
-/// The guide the stops sit on, in screen points.
+/// The guide the stops sit on, in screen points; a pattern has none.
 enum Guide {
     Segment(egui::Pos2, egui::Pos2),
     Ring(egui::Pos2, f32),
+    None,
 }
 
 /// What the handles edit: a gradient paint, or a progressive blur's ramp.
@@ -94,6 +104,8 @@ struct Marks {
     guide: Guide,
     /// A radial's outer edge, as a closed polyline.
     outline: Vec<egui::Pos2>,
+    /// A pattern's first tile, its four corners, drawn dashed.
+    tile: Vec<egui::Pos2>,
 }
 
 impl Marks {
@@ -115,6 +127,7 @@ impl Marks {
         match self.guide {
             Guide::Segment(a, b) => crate::canvas::distance_to_segment(at, a, b) <= GUIDE_PICK_PX,
             Guide::Ring(c, r) => (at.distance(c) - r).abs() <= GUIDE_PICK_PX,
+            Guide::None => false,
         }
     }
 }
@@ -134,8 +147,8 @@ fn eighths(d: Vec2) -> Vec2 {
 impl MastikApp {
     /// The gradient the open picker is editing on the canvas: its layer, its slot,
     /// and the brush as drawn. `None` unless a selecting tool is up, the picker
-    /// shows a gradient face (not *Variables*) for a fill or a stroke, and that
-    /// layer is the whole selection.
+    /// shows a gradient or pattern face (not *Variables*) for a fill or a stroke,
+    /// and that layer is the whole selection.
     pub(crate) fn edited_gradient(&self) -> Option<(NodeId, PaintSlot, Brush)> {
         if self.mode != Mode::Normal || !self.selecting() {
             return None;
@@ -148,9 +161,8 @@ impl MastikApp {
             return None;
         }
         let brush = self.slot_brush(p.node, p.slot)?;
-        paint::kind_of(&brush)
-            .is_gradient()
-            .then_some((p.node, p.slot, brush))
+        let kind = paint::kind_of(&brush);
+        (kind.is_gradient() || kind == PaintKind::Pattern).then_some((p.node, p.slot, brush))
     }
 
     /// The stop the picker's colour controls edit.
@@ -222,6 +234,7 @@ impl MastikApp {
             stops: Vec::new(),
             guide: Guide::Segment(to_s(a), to_s(b)),
             outline: Vec::new(),
+            tile: Vec::new(),
             edit: Edited::Ramp {
                 index,
                 effect: Box::new(effect),
@@ -238,9 +251,27 @@ impl MastikApp {
         let at = |t: f32| paint::sample(&stops, t);
         let mut handles = Vec::new();
         let mut outline = Vec::new();
+        let mut tile = Vec::new();
         // Where offset `t` sits on screen.
         let place: Box<dyn Fn(f32) -> Option<egui::Pos2> + '_>;
         let guide = match paint::kind_of(&brush) {
+            // One tile outlined: its corner the origin, its far corner the scale.
+            PaintKind::Pattern => {
+                let r = self.pattern_tile(&brush)?;
+                tile = [
+                    r.origin(),
+                    Point::new(r.x1, r.y0),
+                    Point::new(r.x1, r.y1),
+                    Point::new(r.x0, r.y1),
+                ]
+                .into_iter()
+                .map(to_s)
+                .collect();
+                handles.push((Grab::Origin, to_s(r.origin()), None));
+                handles.push((Grab::TileCorner, to_s(Point::new(r.x1, r.y1)), None));
+                place = Box::new(|_| None);
+                Guide::None
+            }
             PaintKind::Linear => {
                 let (a, b) = paint::linear_ends(&brush)?;
                 handles.push((Grab::Start, to_s(a), Some(at(0.0))));
@@ -281,7 +312,7 @@ impl MastikApp {
                 place = Box::new(move |t| paint::sweep_dir(held, t).and_then(on_ring));
                 Guide::Ring(cs, RING_PX)
             }
-            PaintKind::Solid | PaintKind::Image | PaintKind::Pattern | PaintKind::Mesh => {
+            PaintKind::Solid | PaintKind::Image | PaintKind::Mesh => {
                 return None;
             }
         };
@@ -303,7 +334,19 @@ impl MastikApp {
             stops: dots,
             guide,
             outline,
+            tile,
         })
+    }
+
+    /// The first tile of the pattern `brush` paints, in its layer's space: at its
+    /// origin, the source's box at its scale.
+    fn pattern_tile(&self, brush: &Brush) -> Option<Rect> {
+        let Brush::Pattern(p) = brush else {
+            return None;
+        };
+        let source =
+            mastik_core::pattern::tile_box(&self.session.doc, &self.session.resolved, p.source)?;
+        Some(Rect::from_origin_size(p.origin, source.size() * p.scale))
     }
 
     /// Whether the gradient's handles take a press at `screen` — for the guide
@@ -384,7 +427,7 @@ impl MastikApp {
             (Grab::Stop(i), _) => Some(i),
             (Grab::Start | Grab::Turn, _) | (Grab::Centre, PaintKind::Radial) => Some(0),
             (Grab::End | Grab::AxisA, _) => Some(last),
-            (Grab::Centre | Grab::AxisB, _) => None,
+            (Grab::Centre | Grab::AxisB | Grab::Origin | Grab::TileCorner, _) => None,
         }
     }
 
@@ -566,6 +609,30 @@ impl MastikApp {
                     .position(|s| s.0 == t && s.1 == colour);
                 return (next, index);
             }
+            Grab::Origin => match from {
+                Brush::Pattern(pat) => Brush::Pattern(mastik_core::pattern::PatternPaint {
+                    origin: snapped(p),
+                    ..pat.clone()
+                }),
+                _ => from.clone(),
+            },
+            // The far corner along the tile's diagonal, so the tile keeps its
+            // shape; Shift holds it to steps of 25%.
+            Grab::TileCorner => match (from, self.pattern_tile(from)) {
+                (Brush::Pattern(pat), Some(r)) => {
+                    let d = Vec2::new(r.width(), r.height()) / pat.scale;
+                    let mut scale = (p - pat.origin).dot(d) / d.hypot2().max(1e-12);
+                    if shift {
+                        scale = (scale * 4.0).round() / 4.0;
+                    }
+                    let range = mastik_core::pattern::SCALE_RANGE;
+                    Brush::Pattern(mastik_core::pattern::PatternPaint {
+                        scale: scale.clamp(*range.start(), *range.end()),
+                        ..pat.clone()
+                    })
+                }
+                _ => from.clone(),
+            },
         };
         (next, None)
     }
@@ -602,7 +669,11 @@ impl MastikApp {
     ) {
         let (rect, ppp) = (self.canvas_rect, self.canvas_ppp);
         let (next, index) = self.gradient_drag_brush(grab, from, world, shift, rect, ppp);
-        self.session.name_step("Gradient", icon::PAINT_BUCKET);
+        let name = match from {
+            Brush::Pattern(_) => "Pattern",
+            _ => "Gradient",
+        };
+        self.session.name_step(name, icon::PAINT_BUCKET);
         self.write_slot(id, slot, next);
         if let Some(i) = index {
             self.select_gradient_stop(i);
@@ -755,6 +826,14 @@ impl MastikApp {
         match m.guide {
             Guide::Segment(a, b) => both(&|s| egui::Shape::line_segment([a, b], s)),
             Guide::Ring(c, r) => both(&|s| egui::Shape::circle_stroke(c, r, s)),
+            Guide::None => {}
+        }
+        // A pattern's tile: dashed white over the guide's black underlay.
+        if !m.tile.is_empty() {
+            let mut ring = m.tile.clone();
+            ring.push(m.tile[0]);
+            painter.add(egui::Shape::closed_line(m.tile.clone(), under));
+            painter.extend(egui::Shape::dashed_line(&ring, line, 4.0, 3.0));
         }
         // A radial's second axis is a spoke of its own.
         if let (Some((_, c, _)), Some((_, b, _))) = (
@@ -786,6 +865,7 @@ impl MastikApp {
                         a + ab * k
                     }
                     Guide::Ring(c, r) => c + (at - c).normalized() * r,
+                    Guide::None => at,
                 };
                 painter.circle_filled(
                     ghost,
@@ -817,8 +897,9 @@ impl MastikApp {
             );
             let ink = fill.map_or(egui::Color32::WHITE, color_to_egui);
             match g {
-                // The radii are squares, so they do not read as stops.
-                Grab::AxisA | Grab::AxisB => {
+                // The radii and a pattern's scale are squares, so they do not
+                // read as stops.
+                Grab::AxisA | Grab::AxisB | Grab::TileCorner => {
                     let r = egui::Rect::from_center_size(*at, egui::vec2(10.0, 10.0));
                     painter.rect_filled(r, egui::CornerRadius::same(2), ink);
                     painter.rect_stroke(
@@ -840,6 +921,19 @@ impl MastikApp {
         }
         // A gradient's readout, or the dragged ramp end's radius.
         let readout = match (&self.drag, &m.edit) {
+            // A pattern's tile size and scale, either handle.
+            (Drag::Gradient { .. }, Edited::Paint { brush, .. })
+                if let Brush::Pattern(p) = &**brush =>
+            {
+                self.pattern_tile(brush).map(|r| {
+                    format!(
+                        "{:.0} × {:.0} · {:.0}%",
+                        r.width(),
+                        r.height(),
+                        p.scale * 100.0
+                    )
+                })
+            }
             (Drag::Gradient { grab, .. }, Edited::Paint { brush, .. }) => {
                 gradient_readout(brush, *grab)
             }
@@ -927,7 +1021,7 @@ fn gradient_readout(brush: &Brush, grab: Grab) -> Option<String> {
             ))
         }
         Grab::Turn => paint::sweep_geom(brush).map(|(_, deg)| format!("{deg:.0}°")),
-        Grab::Stop(_) | Grab::Centre => None,
+        Grab::Stop(_) | Grab::Centre | Grab::Origin | Grab::TileCorner => None,
     }
 }
 
@@ -1480,5 +1574,142 @@ mod canvas_tests {
         );
         assert_eq!(node.transform(), Affine::IDENTITY, "the rect did not move");
         assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
+    /// A selected 200 × 100 rect at the origin filled with a pattern of a 20 × 10
+    /// rect at (300, 0), the picker open on that fill. Answers the app, the
+    /// filled rect and the source.
+    fn app_with_a_pattern(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId) {
+        crate::theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = IdSource::new(0x6AE);
+        let root = ids.mint();
+        let (rect, source) = (ids.mint(), ids.mint());
+        let kind = |w, h| NodeKind::Rect {
+            size: Size::new(w, h),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        };
+        let mut doc = Document::new(root);
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: kind(200.0, 100.0),
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: source,
+                parent: root,
+                index: 1,
+                kind: kind(20.0, 10.0),
+                transform: Some(Affine::translate((300.0, 0.0))),
+                name: Some("Leaf".into()),
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    brush: Brush::Pattern(mastik_core::pattern::PatternPaint::new(source)).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.camera.center = Point::new(100.0, 50.0);
+        app.session.camera.zoom = 1.0;
+        app.session.selection.set_one(rect);
+        app.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        for _ in 0..2 {
+            frame(ctx, &mut app, Vec::new(), Default::default());
+        }
+        (app, rect, source)
+    }
+
+    fn pattern(app: &MastikApp, id: NodeId) -> mastik_core::pattern::PatternPaint {
+        match fill(app, id) {
+            Brush::Pattern(p) => p,
+            other => panic!("a pattern: {other:?}"),
+        }
+    }
+
+    /// The tile's far corner scales the pattern along the tile's diagonal and the
+    /// origin slides it, each one undo step, the rect itself left where it was.
+    ///
+    /// flip: `edited_gradient` refusing a pattern → fails at "the handles are up".
+    #[test]
+    fn a_patterns_handles_scale_and_slide_it() {
+        let ctx = egui::Context::default();
+        let (mut app, id, _) = app_with_a_pattern(&ctx);
+        assert!(app.edited_gradient().is_some(), "the handles are up");
+        let depth = app.session.history.undo_depth();
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(20.0, 10.0),
+            Point::new(40.0, 20.0),
+            Default::default(),
+        );
+        assert!(
+            (pattern(&app, id).scale - 2.0).abs() < 1e-6,
+            "{:?}",
+            pattern(&app, id)
+        );
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(0.0, 0.0),
+            Point::new(30.0, 25.0),
+            Default::default(),
+        );
+        assert!(near(pattern(&app, id).origin, Point::new(30.0, 25.0)));
+        let node = app.session.doc.get(id).unwrap();
+        assert_eq!(node.transform(), Affine::IDENTITY, "the rect did not move");
+    }
+
+    /// *Pick a layer…* takes the layer clicked, refuses the filled layer itself
+    /// with the reason in the status line, and Escape ends the wait before it
+    /// closes the picker.
+    ///
+    /// flip: the Escape ladder without `cancel_pattern_pick` → fails at "the
+    /// picker stays".
+    #[test]
+    fn picking_a_source_on_the_canvas() {
+        let ctx = egui::Context::default();
+        let (mut app, id, source) = app_with_a_pattern(&ctx);
+        app.write_slot(id, PaintSlot::Fill(0), Brush::Solid(Color::BLACK));
+        app.picker.as_mut().unwrap().pattern_pick = true;
+        app.pattern_pick_at(Point::new(50.0, 50.0));
+        assert_eq!(
+            app.session.status().text,
+            mastik_core::pattern::Refusal::PartOf.message()
+        );
+        assert!(matches!(fill(&app, id), Brush::Solid(_)), "refused");
+        app.pattern_pick_at(Point::new(305.0, 5.0));
+        assert_eq!(pattern(&app, id).source, source);
+        assert!(!app.pattern_picking(), "the wait ends");
+
+        app.picker.as_mut().unwrap().pattern_pick = true;
+        app.escape(&ctx);
+        assert!(!app.pattern_picking(), "the wait ends");
+        assert!(app.picker.is_some(), "the picker stays");
+        app.escape(&ctx);
+        assert!(app.picker.is_none(), "the next press closes it");
+    }
+
+    /// Deleting a source says how many fills it leaves without one.
+    #[test]
+    fn deleting_a_source_says_what_lost_it() {
+        let ctx = egui::Context::default();
+        let (mut app, _, source) = app_with_a_pattern(&ctx);
+        app.session.selection.set_one(source);
+        app.delete_selection();
+        assert_eq!(
+            app.session.status().text,
+            "Deleted “Leaf” — 1 pattern fill lost its source · Ctrl+Z to undo"
+        );
     }
 }

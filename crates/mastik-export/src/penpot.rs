@@ -791,7 +791,11 @@ impl Writer<'_> {
                     format!("{key}Opacity"): img.sampler.alpha.clamp(0.0, 1.0),
                 }))
             }
-            Brush::Pattern(_) | Brush::Mesh(_) => None,
+            Brush::Pattern(_) => {
+                self.approximate("Pattern fills, left out");
+                None
+            }
+            Brush::Mesh(_) => None,
         }
     }
 

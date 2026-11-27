@@ -10,17 +10,10 @@ true.
 ## Next · Editing parity
 
 Mastik as a standalone tool: the effects, paints, media and path tools that would otherwise send
-someone to another app or a plugin. Not in order. Two items share one prerequisite: the model's
-`Brush` (`mastik-core` `image.rs`) is an alias of `peniko::Brush`, a closed enum of solid,
-gradient and image, so a pattern fill and a mesh gradient each need Mastik's own paint enum in its
-place, saved in the same shape so existing files load. It is matched in about 60 files.
+someone to another app or a plugin. Not in order.
 
-- **Pattern fill.** A fill tiling any layer, frame or component, kept live as the source changes,
-  with spacing, offset rows (a hexagonal layout) and scale. A tiled picture exists (`ImageFit::Tile`,
-  drawn with `Extend::Repeat`). vello cannot take a scene as a brush, so the tile renders offscreen
-  per zoom and feeds an image brush set to repeat, cached on the source's revision with damage
-  following edits to it. Needs the paint enum above. SVG and PDF write a `<pattern>`; CSS a
-  repeated SVG background; Penpot and Sketch a rasterised tile, reported. Large.
+- **Pattern fills in Penpot and Sketch.** Both writers leave a pattern fill out, reported
+  (*Pattern fills, left out*); the design is a rasterised tile of the source, reported.
 - **Animated GIF.** Plays on the canvas and in the player; still exports, goldens and code export
   take frame one. The decoder is compiled (`image`'s `AnimationDecoder` for GIF) and the file
   already stores the original bytes, so the save format does not change. `ImageStore` keeps frames
@@ -43,8 +36,7 @@ place, saved in the same shape so existing files load. It is matched in about 60
   drag points and handles, pick a point's colour. peniko has linear, radial and sweep only, so the
   mesh renders, as *Noise* does, by evaluating the patches into an image cached per zoom, one
   function shared by the canvas and the PNG writer. krilla has no mesh shadings, so SVG, PDF and
-  CSS get a picture, reported. PDF import already rasterises meshes (`pdf_in`). Needs the paint
-  enum above. Large.
+  CSS get a picture, reported. PDF import already rasterises meshes (`pdf_in`). Large.
 - **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
   brushes.
   - *Levels*: a midtone gamma and output levels beside black point, white point and fade, in

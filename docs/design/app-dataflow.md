@@ -98,7 +98,28 @@ the check *Smooth (Oklab)* (§5.5a, *Gradient ends and mixing*); it stays open a
 canvas shows each one. On a sweep the three ends rows are disabled, *A sweep goes all the way
 round, so it has no ends*. The undo steps are *Gradient ends* and *Gradient mixing*.
 
-Ends, centres and radii are dragged on the canvas, not in the picker (`tools.md`, gradient handles).
+**The Pattern face** (`picker_pattern.rs`) is, top to bottom, the source dropdown, a live preview,
+*Layout* (`ui::segmented`, *Grid* / *Offset rows*, offset rows starting at 50%), *Gap across* and
+*Gap down* (negative overlaps), then *Scale* (`icon::IMAGE_TILE`, %, `SCALE_RANGE`) beside *Offset*
+(`icon::ROWS_OFFSET`, %, only under offset rows). With no source yet every row but the dropdown is disabled.
+
+- **The dropdown** (`ComboBox`, `ui::menu_rows`, one height whatever it lists) has a search box over
+  two groups, *Used as patterns* (sources this document already tiles) then *This document* (its
+  components outside the vault), by name; a source `pattern::refusal` refuses is listed disabled with
+  its reason as the hover. Last, *Pick a layer…* (`icon::CROSSHAIR`) arms the canvas
+  (`Picker::pattern_pick`): the crosshair cursor, the layer under the pointer, the outermost under its
+  page so a click on a part takes the whole component, ringed in the accent, a refused one unringed
+  with its reason on the status line, and *Click a layer to tile · Esc to cancel* kept up while it
+  waits. `Escape` ends the wait (`cancel_pattern_pick`), its own rung just above the picker's. A
+  source that is gone reads *Missing*.
+- **The preview** is the source's thumbnail (drawn on the CPU, shown even when hidden, once per
+  revision, `pattern_thumb`) tiled as the pattern lays it out, each tile at least 8 points, over the
+  checkerboard. It takes what the other rows measured last frame leave, so the face keeps the
+  picker's one height. With no source it says *Pick a layer to tile*; with one gone, *The source was
+  deleted*.
+
+Ends, centres and radii are dragged on the canvas, not in the picker (`tools.md`, gradient handles);
+so are a pattern's origin and scale.
 The stop bar follows the row; the selected stop (`Picker::stop`) is shared with the canvas's dots.
 From the keys: a stop the focus arrives on is selected, `←`/`→` move it and `Delete` removes it (not
 below two); `Enter` on the bar adds one halfway to the selected stop's next neighbour
@@ -192,7 +213,7 @@ app-wide and kept across launches, so the colour just used is one click away in 
 - **Every face is one height**, so nothing jumps under the pointer: the gradient faces' plane is 96pt
   against the Solid face's 104, because their geometry row and stop bar take the room of the alpha
   slider and swatches; the Variables face takes the Solid face's measured height (a 226pt list
-  until measured). `HEIGHT_HINT` (320), roughly the tallest face, places the window clear of the
+  until measured), and the Pattern face's preview takes what its rows leave. `HEIGHT_HINT` (320), roughly the tallest face, places the window clear of the
   screen edge. Changing one face's rows means re-balancing the others.
 
 ### Input routing (`input.rs`)

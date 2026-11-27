@@ -363,7 +363,7 @@ carried at the commit door (§6.2).
 ### Gradient handles (`gradient.rs`)
 
 **The open picker is the mode**; there is no gradient tool. `MastikApp::edited_gradient` answers while
-a selecting tool is up, the picker shows a gradient face (not *Variables*) for a `Fill(i)` or
+a selecting tool is up, the picker shows a gradient or Pattern face (not *Variables*) for a `Fill(i)` or
 `Stroke(i)`, and that layer is the whole selection. Then `editing_in_place` is true, so the selection
 chrome hides, and the box handles, a lone line's ends and the rail handle do not arm
 (`selection_handles`, `line_ends`, `grab_rail_handle` answer `None`).
@@ -373,6 +373,7 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
 | Linear | the two ends | the line |
 | Radial | centre; first axis (sets the radius and turns the ellipse; Shift keeps it round); second axis (sets only the other radius) | the first axis, and the outline traced |
 | Angular | centre; start, on a ring of `RING_PX` (50) screen px | the ring |
+| Pattern | origin, round: the first tile's corner, sliding the pattern; far corner, square: scales it along the tile's diagonal, so the tile keeps its shape (Shift holds it to 25% steps) | the first tile, dashed white over the black underlay |
 
 - **Stops between the ends are dots on the guide**, the stop bar's stops (`Picker::stop` is shared).
   A click on a handle or dot selects its stop; a click on the bare guide adds a sampled stop there and
@@ -382,8 +383,8 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
 - **The press** is the rung after the pivot and prototype mode's link dots in `begin_select_drag` (`begin_gradient_drag`), and
   `chrome_claims` asks `gradient_claims`. `Drag::Gradient { id, slot, grab, from }` re-derives from
   the brush at the press each frame, previews through `preview_slot` and commits once through
-  `write_slot`: one undo step.
-- **Snapping**: ends and centres snap to the box's nine points within `SNAP_PX` (6 screen px). Shift
+  `write_slot`: one undo step, *Gradient*, or *Pattern* for a pattern (`icon::PAINT_BUCKET`).
+- **Snapping**: ends, centres and a pattern's origin snap to the box's nine points within `SNAP_PX` (6 screen px). Shift
   drops the snap and instead holds a linear end to eighths of a turn about the other end, and a sweep's
   start to 45°.
 - Edits go through the picker's slot verbs on the brush as drawn (§9.3), so a gradient layout stretches
@@ -397,7 +398,7 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
   turn, else it snaps to the box's nine points) and is written back on the normalised box.
   `Drag::BlurRamp` previews the stack and commits one *Effects* step.
 - A readout pill (the spacing handles' `paint_label`) shows angle and length, the radii (and turn),
-  the start angle, or a ramp end's radius. Cursor: the arrow with a Dot badge over a handle or dot and through its drag, the
+  the start angle, a pattern's tile as `W × H · S%`, or a ramp end's radius. Cursor: the arrow with a Dot badge over a handle or dot and through its drag, the
   plain arrow over the bare guide, where the ghost dot is the affordance. A locked layer draws the handles and arms none
   of them.
 
