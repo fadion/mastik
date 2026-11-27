@@ -84,15 +84,57 @@ fn fits_by_shelf(sizes: &[(u32, u32)], side: u32) -> bool {
 /// since per-picture factors disagree about sharpness and depend on placement
 /// order. Integer, because [`reduced_by`] box-averages whole blocks.
 pub fn atlas_downscale(sizes: &[(u32, u32)], side: u32) -> u32 {
+    atlas_downscale_beside(sizes, &[], side)
+}
+
+/// [`atlas_downscale`] for `sizes` sharing the atlas with `fixed`, pictures the
+/// factor does not shrink (meshes', sized by [`mesh_atlas_side`] instead).
+pub fn atlas_downscale_beside(sizes: &[(u32, u32)], fixed: &[(u32, u32)], side: u32) -> u32 {
     (1..=MAX_ATLAS_DOWNSCALE)
         .find(|f| {
             let scaled: Vec<(u32, u32)> = sizes
                 .iter()
                 .map(|(w, h)| (w.div_ceil(*f).max(1), h.div_ceil(*f).max(1)))
+                .chain(fixed.iter().copied())
                 .collect();
             fits_by_shelf(&scaled, side)
         })
         .unwrap_or(MAX_ATLAS_DOWNSCALE)
+}
+
+/// The longest side a mesh's picture may take on the canvas when the document
+/// holds `meshes` of them: [`crate::mesh::ATLAS_SIDE`] while they all fit a
+/// quarter of the atlas at it, smaller once they do not, so meshes never crowd
+/// out the photographs or each other.
+pub fn mesh_atlas_side(meshes: usize) -> u32 {
+    let (edge, band) = (ATLAS_EDGE, ATLAS_EDGE / 4);
+    let mut side = crate::mesh::ATLAS_SIDE;
+    while side > 8 && ((edge / side) as usize) * ((band / side) as usize) < meshes {
+        side = side * 4 / 5;
+    }
+    side
+}
+
+/// The distinct mesh pictures `doc`'s fills and strokes paint, by
+/// [`mastik_core::mesh::MeshGradient::picture_key`]. A mesh shared by many layers
+/// counts once, which the picture cache shares while their sizes agree.
+fn mesh_count(doc: &Document) -> usize {
+    let mut keys = rustc_hash::FxHashSet::default();
+    for id in doc.node_ids() {
+        let Some(node) = doc.get(id) else { continue };
+        let paint = node.paint();
+        for b in paint
+            .fills
+            .iter()
+            .map(|f| &f.brush)
+            .chain(paint.strokes.iter().map(|s| &s.brush))
+        {
+            if let Some(mastik_core::Brush::Mesh(m)) = b.literal() {
+                keys.insert(m.picture_key());
+            }
+        }
+    }
+    keys.len()
 }
 
 /// The most RGBA a single picture may expand to (§15 D449).
@@ -319,6 +361,10 @@ pub struct ImageStore {
     /// frame draws, or a photograph would resharpen as its neighbour scrolled off.
     /// `0` from `Default`, read as `1` ([`Self::atlas_factor`]).
     atlas_factor: u32,
+    /// The longest side a mesh's picture takes on the canvas ([`mesh_atlas_side`]),
+    /// from the meshes the document holds. `0` from `Default`, read as
+    /// [`crate::mesh::ATLAS_SIDE`] ([`Self::mesh_side`]).
+    mesh_side: u32,
     /// Bumped whenever what [`Self::pixels`] or [`Self::atlas_pixels`] would
     /// answer changes — see [`Self::generation`].
     generation: u64,
@@ -372,6 +418,7 @@ impl ImageStore {
             clock: 0,
             // "No reduction" until a `prepare` has seen what the document holds.
             atlas_factor: 1,
+            mesh_side: crate::mesh::ATLAS_SIDE,
             generation: 0,
             promotion: None,
         }
@@ -406,15 +453,21 @@ impl ImageStore {
         let now = self.clock;
         self.evict_stale(now);
         // After the eviction, so a photograph the document dropped does not go on
-        // shrinking the ones it still carries.
+        // shrinking the ones it still carries. Each mesh's picture shares the
+        // atlas too, counted at the largest it may take: a mesh's picture follows
+        // the zoom, and a photograph must not resharpen as one zooms.
+        let meshes = mesh_count(doc);
+        let mesh_side = mesh_atlas_side(meshes);
         let sizes: Vec<(u32, u32)> = self
             .entries
             .values()
             .map(|e| (e.data.width, e.data.height))
             .collect();
-        let was = self.atlas_factor;
-        self.atlas_factor = atlas_downscale(&sizes, ATLAS_EDGE);
-        if self.atlas_factor != was {
+        let was = (self.atlas_factor, self.mesh_side);
+        let fixed = vec![(mesh_side, mesh_side); meshes];
+        self.atlas_factor = atlas_downscale_beside(&sizes, &fixed, ATLAS_EDGE);
+        self.mesh_side = mesh_side;
+        if (self.atlas_factor, self.mesh_side) != was {
             self.generation += 1;
             let f = self.atlas_factor;
             let mut cache = self.derived.lock().unwrap_or_else(|e| e.into_inner());
@@ -431,6 +484,15 @@ impl ImageStore {
     /// must still answer "no reduction".
     pub fn atlas_factor(&self) -> u32 {
         self.atlas_factor.max(1)
+    }
+
+    /// The longest side a mesh's picture takes on the canvas, so the meshes the
+    /// document holds fit the atlas beside its photographs.
+    pub fn mesh_side(&self) -> u32 {
+        match self.mesh_side {
+            0 => crate::mesh::ATLAS_SIDE,
+            s => s,
+        }
     }
 
     /// [`Self::pixels`], shrunk to the page's share of vello's image atlas.
@@ -1518,6 +1580,88 @@ mod tests {
             1,
             "a page with no pictures on it"
         );
+    }
+
+    /// Meshes keep their full side while they fit a quarter of the atlas, and
+    /// however many there are, they fit it at the side they are given.
+    #[test]
+    fn meshes_fit_a_quarter_of_the_atlas_at_their_side() {
+        assert_eq!(mesh_atlas_side(0), crate::mesh::ATLAS_SIDE);
+        assert_eq!(mesh_atlas_side(16), crate::mesh::ATLAS_SIDE);
+        assert!(mesh_atlas_side(17) < crate::mesh::ATLAS_SIDE);
+        for n in [1, 17, 64, 300, 2000] {
+            let s = mesh_atlas_side(n);
+            assert!(
+                fits_by_shelf(&vec![(s, s); n], ATLAS_EDGE) && n * (s * s) as usize <= 1 << 24,
+                "{n} meshes at {s}"
+            );
+        }
+    }
+
+    /// Two photographs that fill the atlas between them shrink once meshes join
+    /// them, so nothing is dropped; alone they are untouched. That `prepare` hands
+    /// the meshes to it is not pinned: photographs that large decode too slowly
+    /// for a unit test.
+    #[test]
+    fn meshes_share_the_atlas_with_the_photographs() {
+        let photo = (8192, 4000);
+        assert_eq!(atlas_downscale_beside(&[photo, photo], &[], ATLAS_EDGE), 1);
+        let side = mesh_atlas_side(3);
+        assert!(
+            atlas_downscale_beside(&[photo, photo], &[(side, side); 3], ATLAS_EDGE) > 1,
+            "the meshes need room"
+        );
+    }
+
+    /// `prepare` reads the document's meshes: forty distinct ones take a smaller
+    /// side than one does.
+    /// flip: `mesh_count` answering 0 → fails at "forty meshes".
+    #[test]
+    fn prepare_sizes_the_meshes_the_document_holds() {
+        use mastik_core::{Brush, Fill, NodeKind, Operation, Transaction};
+        let mut ids = mastik_core::IdSource::new(3);
+        let mut doc = mastik_core::Document::new(ids.mint());
+        let page = doc.first_page();
+        let ops: Vec<Operation> = (0..40)
+            .flat_map(|i| {
+                let id = ids.mint();
+                let mesh = mastik_core::mesh::MeshGradient::grid(2, 2, move |s, t| {
+                    mastik_core::peniko::Color::from_rgba8(
+                        i as u8 * 6,
+                        (s * 255.0) as u8,
+                        (t * 255.0) as u8,
+                        255,
+                    )
+                });
+                [
+                    Operation::CreateNode {
+                        id,
+                        parent: page,
+                        index: 0,
+                        kind: NodeKind::Rect {
+                            size: mastik_core::kurbo::Size::new(100.0, 100.0),
+                            corner_radii: Default::default(),
+                            corner_smoothing: 0.0,
+                        },
+                        transform: None,
+                        name: None,
+                    },
+                    Operation::SetFills {
+                        id,
+                        fills: mastik_core::keyed_by_position([Fill {
+                            brush: Brush::Mesh(mesh).into(),
+                            visible: true,
+                        }]),
+                    },
+                ]
+            })
+            .collect();
+        doc.apply(&Transaction(ops))
+            .expect("the meshes are written");
+        let mut store = ImageStore::new();
+        store.prepare(&doc);
+        assert_eq!(store.mesh_side(), mesh_atlas_side(40), "forty meshes");
+        assert!(store.mesh_side() < crate::mesh::ATLAS_SIDE);
     }
 
     /// The reduced set actually fits, not merely "the factor is above one".

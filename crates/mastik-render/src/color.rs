@@ -141,7 +141,7 @@ pub fn brush_to_backend(
             unit_to_device,
             match at {
                 Resolution::Source => crate::mesh::SOURCE_SIDE,
-                Resolution::Atlas => crate::mesh::ATLAS_SIDE,
+                Resolution::Atlas => images.mesh_side(),
             },
         )),
         mastik_core::Brush::Pattern(_) => None,

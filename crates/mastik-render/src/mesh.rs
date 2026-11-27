@@ -16,7 +16,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 /// shares its memory.
 pub const SOURCE_SIDE: u32 = 2048;
 /// The longest side on the canvas, where every picture shares vello's one
-/// 8192-pixel atlas sheet with the photographs on the page.
+/// 8192-pixel atlas sheet with the photographs on the page; smaller once the
+/// document holds more meshes than a quarter of the sheet takes at it
+/// (`ImageStore::mesh_side`).
 pub const ATLAS_SIDE: u32 = 1024;
 /// The step between picture sizes: a zoom within one step reuses a picture.
 const SIZE_STEP: f64 = 1.25;
