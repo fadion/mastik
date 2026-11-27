@@ -445,8 +445,7 @@ fn a_group_and_a_frame_convert_into_each_other_in_place() {
     approx(f.world_origin(b), before[1], "b stayed put");
 
     let red = mastik_core::Fill {
-        brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgb8(255, 0, 0))
-            .into(),
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(255, 0, 0)).into(),
         visible: true,
     };
     f.commit(Transaction(vec![Operation::SetFills {
@@ -496,8 +495,7 @@ fn a_frame_turned_group_keeps_its_stroke_over_its_children() {
     let card = f.add(f.artboard, artboard(), (0.0, 0.0));
     let header = f.add(card, rect(800.0, 40.0), (0.0, 0.0));
     let red = mastik_core::Fill {
-        brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgb8(255, 0, 0))
-            .into(),
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(255, 0, 0)).into(),
         visible: true,
     };
     f.commit(Transaction(vec![
@@ -2428,10 +2426,8 @@ fn a_boolean_wraps_its_operands_and_takes_the_bottom_ones_paint() {
     let back = f.add(f.artboard, rect(80.0, 40.0), (10.0, 10.0));
     let front = f.add(f.artboard, rect(80.0, 40.0), (40.0, 20.0));
     let blue = mastik_core::Fill {
-        brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
-            0, 0, 255, 255,
-        ))
-        .into(),
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(0, 0, 255, 255))
+            .into(),
         visible: true,
     };
     f.commit(Transaction(vec![Operation::SetFills {
@@ -2655,10 +2651,8 @@ fn flattening_a_boolean_keeps_its_outline_and_discards_the_operands() {
     let b = f.add(f.artboard, rect(100.0, 100.0), (50.0, 0.0));
     let front = f.add(f.artboard, rect(10.0, 10.0), (0.0, 0.0));
     let red = mastik_core::Fill {
-        brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
-            255, 0, 0, 255,
-        ))
-        .into(),
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255))
+            .into(),
         visible: true,
     };
     f.commit(Transaction(vec![Operation::SetFills {
@@ -3007,10 +3001,8 @@ fn outlining_a_rect_keeps_its_shape_its_paint_and_its_place() {
     );
     let front = f.add(f.artboard, rect(10.0, 10.0), (0.0, 0.0));
     let red = mastik_core::Fill {
-        brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
-            255, 0, 0, 255,
-        ))
-        .into(),
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255))
+            .into(),
         visible: true,
     };
     f.commit(Transaction(vec![

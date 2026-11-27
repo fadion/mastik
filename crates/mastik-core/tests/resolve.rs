@@ -1115,7 +1115,7 @@ fn stroke_expansion_follows_alignment() {
     let stroke = |align| Paint {
         fills: Vec::<mastik_core::Keyed<Fill>>::new(),
         strokes: keyed_by_position([Stroke {
-            brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
             width: 10.0,
             width_var: None,
             join: mastik_core::kurbo::Join::Miter,

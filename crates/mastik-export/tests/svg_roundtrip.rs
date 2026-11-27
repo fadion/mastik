@@ -146,7 +146,7 @@ fn four_shapes() -> (Document, Resolved, Vec<NodeId>) {
         Operation::SetStrokes {
             id: line,
             strokes: keyed_by_position([mastik_core::Stroke {
-                brush: mastik_core::peniko::Brush::Solid(Color::from_rgba8(0, 0, 0, 255)).into(),
+                brush: mastik_core::Brush::Solid(Color::from_rgba8(0, 0, 0, 255)).into(),
                 width: 2.0,
                 width_var: None,
                 join: mastik_core::kurbo::Join::Miter,
@@ -489,7 +489,7 @@ fn an_exclusion_comes_back_with_its_hole() {
         Operation::SetFills {
             id: bool_id,
             fills: keyed_by_position([mastik_core::Fill {
-                brush: mastik_core::peniko::Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
+                brush: mastik_core::Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
                 visible: true,
             }]),
         },
@@ -1595,13 +1595,11 @@ fn a_layers_name_survives_the_round_trip() {
         id: stacked,
         fills: keyed_by_position([
             mastik_core::Fill {
-                brush: mastik_core::peniko::Brush::Solid(Color::from_rgba8(0xC0, 0x20, 0x20, 255))
-                    .into(),
+                brush: mastik_core::Brush::Solid(Color::from_rgba8(0xC0, 0x20, 0x20, 255)).into(),
                 visible: true,
             },
             mastik_core::Fill {
-                brush: mastik_core::peniko::Brush::Solid(Color::from_rgba8(0x20, 0x20, 0xC0, 0x80))
-                    .into(),
+                brush: mastik_core::Brush::Solid(Color::from_rgba8(0x20, 0x20, 0xC0, 0x80)).into(),
                 visible: true,
             },
         ]),
@@ -1762,8 +1760,7 @@ fn a_round_dotted_stroke_round_trips_as_dots() {
             Operation::SetStrokes {
                 id,
                 strokes: keyed_by_position([mastik_core::Stroke {
-                    brush: mastik_core::peniko::Brush::Solid(Color::from_rgba8(0, 0, 0, 255))
-                        .into(),
+                    brush: mastik_core::Brush::Solid(Color::from_rgba8(0, 0, 0, 255)).into(),
                     width: 4.0,
                     cap,
                     dashes: vec![0.0, 12.0],

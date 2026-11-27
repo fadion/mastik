@@ -35,7 +35,7 @@ pub(crate) fn background_layer(brush: &Brush, size: Size) -> Option<String> {
             Some(format!("linear-gradient({c}, {c})"))
         }
         Brush::Gradient(g) => gradient(g, size),
-        Brush::Image(_) => None,
+        Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_) => None,
     }
 }
 

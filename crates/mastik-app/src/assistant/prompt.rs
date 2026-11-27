@@ -491,6 +491,8 @@ pub(crate) fn sketch(snap: &Snapshot, id: &str) -> Option<String> {
             PaintSummary::Solid { color, .. } => color.clone(),
             PaintSummary::Gradient { kind, .. } => format!("{kind} gradient"),
             PaintSummary::Image { .. } => "an image".into(),
+            PaintSummary::Pattern { .. } => "a pattern".into(),
+            PaintSummary::Mesh { .. } => "a mesh gradient".into(),
         })
         .collect();
     if !fills.is_empty() {

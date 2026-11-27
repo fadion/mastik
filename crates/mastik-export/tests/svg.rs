@@ -917,7 +917,7 @@ fn a_per_side_stroke_is_exported_as_one_path_per_edge() {
         .apply(&Transaction(vec![Operation::SetStrokes {
             id: f.rect,
             strokes: keyed_by_position([Stroke {
-                brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                 width: 9.0,
                 sides: StrokeSides::Custom {
                     top: 1.0,
@@ -968,7 +968,7 @@ fn a_dotted_stroke_exports_as_numbers_svg_can_draw() {
         .apply(&Transaction(vec![Operation::SetStrokes {
             id: f.rect,
             strokes: keyed_by_position([Stroke {
-                brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                 width: 2.0,
                 // A dot: zero length, 6 apart centre to centre.
                 dashes: vec![0.0, 6.0],
@@ -1011,7 +1011,7 @@ fn the_mitre_limit_reaches_the_file_only_when_it_is_not_the_default() {
         .apply(&Transaction(vec![Operation::SetStrokes {
             id: f.rect,
             strokes: keyed_by_position([Stroke {
-                brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                 width: 2.0,
                 miter_limit: 1.5,
                 ..Default::default()
@@ -1503,9 +1503,9 @@ fn a_frames_border_is_written_outside_the_group_that_clips_it() {
             Operation::SetStrokes {
                 id: f.artboard,
                 strokes: keyed_by_position([Stroke {
-                    brush: mastik_core::peniko::Brush::Solid(
-                        mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255),
-                    )
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+                        255, 0, 0, 255,
+                    ))
                     .into(),
                     width: 3.0,
                     ..Default::default()
@@ -1588,8 +1588,7 @@ fn a_frame_without_a_border_is_still_one_group() {
 #[test]
 fn text_carries_its_stroke_and_an_outside_one_gets_a_glyph_mask() {
     use mastik_core::{Operation, Resolved, Stroke, StrokeAlign, Transaction};
-    let red =
-        mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255));
+    let red = mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255));
 
     // Centred: one plain element with a stroke on it.
     let mut f = common::fixture();
@@ -1775,7 +1774,7 @@ fn an_unpainted_text_node_exports_the_black_the_canvas_draws() {
         .apply(&Transaction(vec![Operation::SetStrokes {
             id: f.text,
             strokes: keyed_by_position([Stroke {
-                brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+                brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
                     255, 0, 0, 255,
                 ))
                 .into(),
@@ -3184,9 +3183,9 @@ fn a_mask_inside_a_clipping_stroked_frame_nests_and_closes() {
             Operation::SetStrokes {
                 id: f.artboard,
                 strokes: keyed_by_position([Stroke {
-                    brush: mastik_core::peniko::Brush::Solid(
-                        mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255),
-                    )
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+                        255, 0, 0, 255,
+                    ))
                     .into(),
                     width: 3.0,
                     ..Default::default()
@@ -5081,8 +5080,7 @@ fn outlined_text_keeps_run_and_decoration_colours() {
 #[test]
 fn a_stroke_on_outlined_text_strokes_its_glyphs() {
     use mastik_core::Stroke;
-    let red =
-        mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255));
+    let red = mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255));
     let out = outlined(
         inter_16(),
         vec![Stroke {
@@ -5235,7 +5233,7 @@ fn a_lines_heads_export_as_markers() {
         .apply(&Transaction(vec![Operation::SetStrokes {
             id: line,
             strokes: keyed_by_position([Stroke {
-                brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                 width: 2.0,
                 start: Marker::Circle,
                 end: Marker::Arrow,
@@ -5297,8 +5295,7 @@ fn two_caps_and_a_profile_export_as_ink() {
             .apply(&Transaction(vec![Operation::SetStrokes {
                 id: line,
                 strokes: keyed_by_position([Stroke {
-                    brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK)
-                        .into(),
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                     ..stroke
                 }]),
             }]))
@@ -5364,8 +5361,7 @@ fn a_head_whose_subpath_the_trim_swallows_stays_on_its_end() {
             Operation::SetStrokes {
                 id: node,
                 strokes: keyed_by_position([Stroke {
-                    brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK)
-                        .into(),
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                     width: 2.0,
                     start: Marker::Arrow,
                     ..Default::default()

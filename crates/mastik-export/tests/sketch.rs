@@ -475,7 +475,7 @@ fn an_override_through_a_plain_nested_copy_resolves() {
         Operation::SetFills {
             id: r,
             fills: keyed_by_position([Fill {
-                brush: mastik_core::peniko::Brush::Solid(Color::from_rgb8(9, 9, 9)).into(),
+                brush: mastik_core::Brush::Solid(Color::from_rgb8(9, 9, 9)).into(),
                 visible: true,
             }]),
         },

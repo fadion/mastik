@@ -457,7 +457,9 @@ fn check_one(
 fn not_solid(b: &Brush) -> &'static str {
     match b {
         Brush::Image(_) => "picture fill",
-        _ => "gradient fill",
+        Brush::Pattern(_) => "pattern fill",
+        Brush::Mesh(_) => "mesh gradient fill",
+        Brush::Solid(_) | Brush::Gradient(_) => "gradient fill",
     }
 }
 

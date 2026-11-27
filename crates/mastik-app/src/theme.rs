@@ -1374,6 +1374,20 @@ pub mod icon {
     /// *Bake brush*: [`BRUSH`]'s outline with a path's point at each tip, as
     /// [`OUTLINE_VIEW`] marks a shape seen as paths.
     pub const BRUSH_BAKE: &str = "\u{f09e}";
+    /// The paint kinds, one each wherever a kind is shown as a glyph (the colour
+    /// picker's head): an outlined rounded square holding what the paint does,
+    /// so they read as one family and as paints, not tools. Solid is
+    /// [`SQUARE_FILL`]. *Linear gradient*: a block, a bar and dots fading across.
+    pub const PAINT_LINEAR: &str = "\u{f09f}";
+    /// *Radial gradient*: a dot inside a ring.
+    pub const PAINT_RADIAL: &str = "\u{f0a0}";
+    /// *Angular gradient*: a circle with one quarter filled.
+    pub const PAINT_ANGULAR: &str = "\u{f0a1}";
+    /// *Mesh gradient*: two curved rows crossing two curved columns.
+    pub const PAINT_MESH: &str = "\u{f0a2}";
+    /// *Pattern*: a grid of small diamonds. Not [`IMAGE_TILE`], which means
+    /// repeating a picture.
+    pub const PAINT_PATTERN: &str = "\u{f0a3}";
     /// The **glass** effect's row glyph: a rounded pane with a highlight arc in
     /// its top-left corner. Not [`SQUARE_DOTS`], the background blur it extends.
     pub const GLASS: &str = "\u{f099}";
@@ -1706,6 +1720,11 @@ pub mod icon {
         ("brush", BRUSH),
         ("brush-slash", BRUSH_SLASH),
         ("brush-bake", BRUSH_BAKE),
+        ("paint-linear", PAINT_LINEAR),
+        ("paint-radial", PAINT_RADIAL),
+        ("paint-angular", PAINT_ANGULAR),
+        ("paint-mesh", PAINT_MESH),
+        ("paint-pattern", PAINT_PATTERN),
         ("table", TABLE),
         ("visual-centre", VISUAL_CENTRE),
         ("size-preview", SIZE_PREVIEW),

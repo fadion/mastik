@@ -25,7 +25,7 @@ use super::paint::{self, PaintKind, PaintSlot};
 use crate::app::MastikApp;
 use crate::colour_text;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, Hsv, color_to_egui, hex_of, icon_button, mask_corners, segment_label};
+use crate::ui::{self, Hsv, color_to_egui, hex_of, icon_button, mask_corners};
 use eframe::egui;
 use eframe::egui::emath::GuiRounding as _;
 use mastik_core::Brush;
@@ -98,6 +98,13 @@ pub struct Picker {
     /// The edited colour's hex while a preview stands in for it, for the hex
     /// row's *was* label.
     was: Option<String>,
+    /// The Pattern cell was picked over a paint that is not one and no source
+    /// has been used here yet: the Pattern face shows, its source list open,
+    /// and the paint is untouched until a source is picked.
+    pub(crate) pattern_wait: bool,
+    /// The mesh points picked on the canvas, by index, which the colour
+    /// controls edit (`crate::mesh_handles`).
+    pub(crate) mesh_points: Vec<usize>,
 }
 impl Picker {
     pub fn new(node: NodeId, slot: PaintSlot, spawn: egui::Pos2) -> Self {
@@ -118,6 +125,8 @@ impl Picker {
             picking: false,
             preview: None,
             was: None,
+            pattern_wait: false,
+            mesh_points: Vec::new(),
         }
     }
     /// Retarget an already-open picker, keeping its position on screen.
@@ -138,6 +147,8 @@ impl Picker {
             self.scrolled = false;
             self.picking = false;
             self.preview = None;
+            self.pattern_wait = false;
+            self.mesh_points.clear();
         }
     }
 }
@@ -145,7 +156,8 @@ impl Picker {
 ///
 /// The width is **pinned**, not derived from the contents: the faces do not need
 /// the same room, and an auto-sized window would jump every time the user changed
-/// tabs. 272 is what the *Variables* tab's label needs; every face stretches to it.
+/// tabs. 272 fits the head's six kind cells beside its two buttons; every face
+/// stretches to it.
 pub(super) const WIDTH: f32 = 272.0;
 /// Roughly the tallest face, for placing the window clear of the screen edge.
 pub(super) const HEIGHT_HINT: f32 = 320.0;
@@ -534,7 +546,9 @@ impl MastikApp {
             .filter(|p| p.picking)
             .and_then(|p| p.preview.map(|rgb| (rgb, p.stop)));
         let brush = match preview {
-            Some((rgb, stop)) if !matches!(brush, Brush::Image(_)) => {
+            Some((rgb, stop))
+                if !matches!(brush, Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_)) =>
+            {
                 let stops = paint::stops_of(&brush);
                 let was = hex_of(stops[stop.min(stops.len() - 1)].1);
                 if let Some(p) = &mut self.picker {
@@ -598,20 +612,17 @@ impl MastikApp {
         }
         let inner_w = ui.available_width();
         let mut close = false;
-        // Kind tabs + close. The track takes everything the close button and the
-        // gap before it do not, so the row lands exactly on the right margin.
+        // The head: one icon cell per paint kind (`PaintKind::PICKED`), the
+        // Variables button when the slot can be bound, and the close button. The
+        // strip takes what the buttons leave, so the row lands on the right margin.
         //
-        // The tabs are *Solid* and *Gradient*; which gradient is the geometry row's
-        // chip's menu (`kind_menu`), so the strip stays words at any number of kinds.
+        // **A slot that takes only a colour shows every cell anyway, all but Solid
+        // disabled** with the reason, so the head reads as the same one with a
+        // choice unavailable (§9.4).
         //
-        // **A slot that cannot hold a gradient shows the tabs anyway, with Gradient
-        // disabled**, so the header is not empty and the panel reads as the same one
-        // with a choice unavailable (§9.4).
-        //
-        // **A slot a variable can bind carries a third tab, *Variables***: a binding
-        // is another kind of paint. A bound paint opens on it; leaving it for *Solid*
-        // detaches to the colour drawn, and for *Gradient* converts what is drawn,
-        // which detaches too.
+        // A bound paint opens on the Variables face; leaving it for *Solid*
+        // detaches to the colour drawn, and for another kind converts what is
+        // drawn, which detaches too.
         const TAB_GAP: f32 = ui::TABS_CLOSE_GAP;
         let gradients = slot.takes_gradients();
         // A variable's cell rides the same tab: a pick makes the cell an alias, and
@@ -640,75 +651,62 @@ impl MastikApp {
         let on_vars = key.is_some() && (bound.is_some() || browse);
         // The pick button lives in the hex row, which neither the Variables face
         // nor an image draws, so a face without it cannot stay armed.
-        if (on_vars || kind == PaintKind::Image)
+        if (on_vars || matches!(kind, PaintKind::Image | PaintKind::Pattern))
             && let Some(p) = &mut self.picker
         {
             p.picking = false;
             p.preview = None;
         }
-        const SOLID: usize = 0;
-        const GRADIENT: usize = 1;
-        const VARIABLES: usize = 2;
-        let tabs = if key.is_some() { 3 } else { 2 };
+        let kinds = PaintKind::PICKED;
+        let shown = self.shown_kind(kind);
+        // No cell is lit while the paint is a binding.
+        let selected = match on_vars {
+            true => kinds.len(),
+            false => kinds.iter().position(|k| *k == shown).unwrap_or(0),
+        };
+        let mut picked = None;
+        let mut to_vars = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = TAB_GAP;
-            let selected = match (on_vars, kind) {
-                (true, _) => VARIABLES,
-                (false, PaintKind::Solid) => SOLID,
-                (false, _) => GRADIENT,
+            let vars_w = match key.is_some() {
+                true => ui::CONTROL_H + TAB_GAP,
+                false => 0.0,
             };
-            let track = inner_w - ui::CLOSE_BUTTON_W - TAB_GAP;
-            let live = |i: usize| i != GRADIENT || gradients;
-            let label = |i: usize| match i {
-                SOLID => "Solid",
-                GRADIENT => "Gradient",
-                _ => "Variables",
-            };
-            let picked = ui::segmented_enabled(
+            let track = inner_w - ui::CLOSE_BUTTON_W - TAB_GAP - vars_w;
+            let live = |i: usize| kinds[i] == PaintKind::Solid || gradients;
+            picked = ui::segmented_tipped(
                 ui,
                 track,
                 ui::SEGMENT_CELL_H,
-                tabs,
+                kinds.len(),
                 selected,
                 live,
+                |i| match live(i) {
+                    true => kinds[i].tip(),
+                    false => paint::ONLY_A_COLOUR,
+                },
                 |p, i, rect, on| match live(i) {
-                    true => segment_label(p, rect, label(i), on),
-                    false => ui::segment_label_disabled(p, rect, label(i)),
+                    true => ui::segment_glyph(p, rect, kinds[i].glyph(), on),
+                    false => ui::segment_glyph_disabled(p, rect, kinds[i].glyph()),
                 },
             );
-            match picked {
-                Some(i) if i == selected => {}
-                Some(VARIABLES) => {
-                    if let Some(p) = &mut self.picker {
-                        p.browse = true;
-                        p.scrolled = false;
-                    }
+            // A variable binds a paint of any kind, so it is a button beside the
+            // kinds rather than one of them, lit while its face shows.
+            if key.is_some() {
+                let state = match on_vars {
+                    true => ui::FieldButton::On,
+                    false => ui::FieldButton::Off,
+                };
+                let tip = match on_vars {
+                    true => "Back to the paint",
+                    false => "Variables",
+                };
+                if ui::field_button(ui, icon::DATABASE, ui::CONTROL_H, state)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    to_vars = Some(!on_vars);
                 }
-                Some(i) => {
-                    if let Some(p) = &mut self.picker {
-                        p.browse = false;
-                        p.stop = 0;
-                    }
-                    // *Gradient* from a solid or a binding makes a linear; the
-                    // chip's menu picks another.
-                    let to = match (i, kind) {
-                        (SOLID, _) => PaintKind::Solid,
-                        (_, k) if k.is_gradient() => k,
-                        _ => PaintKind::Linear,
-                    };
-                    match (bound, key) {
-                        // Solid off a binding: the colour drawn, `%` folded in.
-                        (Some(_), Some(FaceTarget::Field(k))) if to == PaintKind::Solid => {
-                            self.detach_field(k)
-                        }
-                        _ if to != kind || bound.is_some() => {
-                            let next = paint::convert(brush, to, box_size);
-                            self.write_slot(node, slot, next);
-                        }
-                        _ => {}
-                    }
-                }
-                None => {}
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui::close_button(ui).clicked() {
@@ -716,6 +714,47 @@ impl MastikApp {
                 }
             });
         });
+        match to_vars {
+            Some(true) => {
+                if let Some(p) = &mut self.picker {
+                    p.browse = true;
+                    p.scrolled = false;
+                }
+            }
+            // Back from a browse that bound nothing: the paint's own face.
+            Some(false) if bound.is_none() => {
+                if let Some(p) = &mut self.picker {
+                    p.browse = false;
+                }
+            }
+            _ => {}
+        }
+        match picked.map(|i| kinds[i]) {
+            Some(to) if to == shown && !on_vars => {}
+            Some(to) => {
+                if let Some(p) = &mut self.picker {
+                    p.browse = false;
+                    p.stop = 0;
+                }
+                match (bound, key) {
+                    // Solid off a binding: the colour drawn, `%` folded in.
+                    (Some(_), Some(FaceTarget::Field(k))) if to == PaintKind::Solid => {
+                        self.detach_field(k)
+                    }
+                    _ if to == PaintKind::Pattern => {
+                        self.pick_pattern_kind(node, slot, brush);
+                    }
+                    _ if to != kind || bound.is_some() => {
+                        let next = paint::convert(brush, to, box_size);
+                        self.write_slot(node, slot, next);
+                    }
+                    _ => {}
+                }
+            }
+            None => {}
+        }
+        // A pattern still waiting for its first source shows its face.
+        let kind = self.shown_kind(kind);
         // The face keeps the Solid face's height so nothing jumps under the
         // pointer — measured from that face when last drawn, a 226-point list
         // until then.
@@ -729,12 +768,25 @@ impl MastikApp {
             self.variables_face(ui, k, bound, inner_w, h);
             return close;
         }
-        // Geometry controls, then the stop bar — gradients only.
+        let face_h = ui
+            .ctx()
+            .data(|d| d.get_temp::<f32>(solid_h))
+            .unwrap_or(ui::CONTROL_H + ui::POPOVER_SECTION_GAP + 226.0);
+        // Geometry controls, then the stop bar — gradients only. A pattern and a
+        // mesh draw faces of their own.
         match kind {
             PaintKind::Solid => {}
             PaintKind::Linear => self.linear_controls(ui, node, slot, brush, box_size),
             PaintKind::Radial => self.radial_controls(ui, node, slot, brush, box_size),
-            PaintKind::Sweep => self.sweep_controls(ui, node, slot, brush, box_size),
+            PaintKind::Sweep => self.sweep_controls(ui, node, slot, brush),
+            PaintKind::Pattern => {
+                self.pattern_face(ui, node, slot, brush, inner_w, face_h);
+                return close;
+            }
+            PaintKind::Mesh => {
+                self.mesh_face(ui, node, slot, brush, inner_w, face_h);
+                return close;
+            }
             // Unreachable (the guard above returned); spelled out so removing that
             // guard stops compiling here rather than drawing a stop bar over a photo.
             PaintKind::Image => {}
@@ -767,15 +819,13 @@ impl MastikApp {
         self.hex_row(ui, node, slot, brush, index, current, inner_w);
         if kind == PaintKind::Solid {
             self.document_swatches(ui, node, slot, brush, index, current, inner_w);
-            if key.is_some() {
-                let h = ui.min_rect().bottom() - face_top;
-                ui.ctx().data_mut(|d| d.insert_temp(solid_h, h));
-            }
+            let h = ui.min_rect().bottom() - face_top;
+            ui.ctx().data_mut(|d| d.insert_temp(solid_h, h));
         }
         close
     }
     // --- gradient geometry -------------------------------------------------
-    /// Kind chip, angle field, the two stop-order controls and the ends button.
+    /// The angle field, the two stop-order controls and the ends button.
     fn linear_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -786,9 +836,8 @@ impl MastikApp {
     ) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 7.0;
-            self.kind_chip(ui, node, slot, brush, box_size);
-            // The two buttons are square, the size of the inspector's per-corner
-            // radius button; the angle takes what is left after the chip.
+            // The buttons are square, the size of the inspector's per-corner
+            // radius button; the angle takes what they leave.
             let unit = ui::CONTROL_H;
             let col = ui.available_width() - 3.0 * (unit + 7.0);
             let mut deg = paint::linear_angle(brush).unwrap_or(0.0);
@@ -893,19 +942,11 @@ impl MastikApp {
             self.write_slot(node, slot, paint::with_smooth(brush, on));
         }
     }
-    /// Kind chip, the start-angle field, *Reverse the stops* and the ends button.
-    /// The centre is dragged on the canvas.
-    fn sweep_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        node: NodeId,
-        slot: PaintSlot,
-        brush: &Brush,
-        box_size: Size,
-    ) {
+    /// The start-angle field, *Reverse the stops* and the ends button. The centre
+    /// is dragged on the canvas.
+    fn sweep_controls(&mut self, ui: &mut egui::Ui, node: NodeId, slot: PaintSlot, brush: &Brush) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 7.0;
-            self.kind_chip(ui, node, slot, brush, box_size);
             let unit = ui::CONTROL_H;
             let col = ui.available_width() - 2.0 * (unit + 7.0);
             let (centre, start) =
@@ -934,8 +975,8 @@ impl MastikApp {
             self.ends_button(ui, node, slot, brush);
         });
     }
-    /// Kind chip, CX/CY fields and the ends button. The centre and the radii are
-    /// dragged on the canvas.
+    /// CX/CY fields and the ends button. The centre and the radii are dragged on
+    /// the canvas.
     fn radial_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -947,8 +988,7 @@ impl MastikApp {
         let (cx0, cy0) = paint::radial_centre(brush, box_size).unwrap_or((0.5, 0.5));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 7.0;
-            self.kind_chip(ui, node, slot, brush, box_size);
-            // Split what is left after the chip and the ends button, allowing for
+            // Split what is left after the ends button, allowing for
             // the gaps — the row's own `item_spacing`, so the row finishes flush
             // with the right margin.
             let fw = (ui.available_width() - 7.0 - (ui::CONTROL_H + 7.0)) / 2.0;
@@ -979,80 +1019,6 @@ impl MastikApp {
             }
             self.ends_button(ui, node, slot, brush);
         });
-    }
-    /// The kind button: a field button holding the gradient's thumbnail. A click
-    /// opens a menu of the gradient kinds, and picking one converts the paint (its
-    /// stops kept, its geometry reframed on the box). A caret badge on the
-    /// thumbnail's corner says so; open, the button wears the `accent_700` border.
-    fn kind_chip(
-        &mut self,
-        ui: &mut egui::Ui,
-        node: NodeId,
-        slot: PaintSlot,
-        brush: &Brush,
-        box_size: Size,
-    ) {
-        /// The thumbnail's inset from the button's edge, and its corner.
-        const INSET: f32 = 5.0;
-        const THUMB_R: f32 = 3.0;
-        let (rect, resp, _) = ui::button_face(ui, egui::vec2(ROW_H, ROW_H), ui::FieldButton::Off);
-        let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
-        let ground = match resp.hovered() {
-            true => color::hover(),
-            false => color::field(),
-        };
-        let thumb = rect.shrink(INSET);
-        let p = ui.painter();
-        if open {
-            p.rect_stroke(
-                rect,
-                egui::CornerRadius::same(ui::BUTTON_R),
-                egui::Stroke::new(1.0, color::accent_700()),
-                egui::StrokeKind::Inside,
-            );
-        }
-        ui::paint_checkerboard(p, thumb, 4.0);
-        ui::paint_ramp(p, thumb, &ramp(brush));
-        mask_corners(p, thumb, THUMB_R, ground);
-        // The badge hangs off the thumbnail's corner, ringed in the button's ground.
-        let badge = egui::pos2(thumb.right(), thumb.bottom());
-        p.circle_filled(badge, 5.5, ground);
-        p.circle_filled(badge, 4.5, theme::color::text_a(60));
-        p.text(
-            badge,
-            egui::Align2::CENTER_CENTER,
-            icon::CARET_DOWN,
-            theme::icon_font(7.0),
-            theme::text::strong(),
-        );
-        let kind = paint::kind_of(brush);
-        let resp = resp.on_hover_text("Gradient kind");
-        let mut picked = None;
-        // A one-value dropdown: the kind in use lit, no tick column, as wide as
-        // its words with a menu's 120 floor.
-        let labels: Vec<(&str, Option<&str>)> = PaintKind::GRADIENTS
-            .iter()
-            .map(|k| (k.label(), None))
-            .collect();
-        let w = ui::menu_check_accel_width(ui.ctx(), &labels, false, ui::MENU_PAD, 120.0);
-        egui::Popup::menu(&resp).gap(ui::MENU_GAP).show(|ui| {
-            ui::popup_rows(ui);
-            ui.set_width(ui::menu_inner_w(w, ui::MENU_PAD));
-            for k in PaintKind::GRADIENTS {
-                let row = ui::MenuRow::new("", k.label()).selected(k == kind);
-                if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
-                    picked = Some(k);
-                }
-            }
-        });
-        if let Some(k) = picked.filter(|k| *k != kind) {
-            if let Some(pk) = &mut self.picker {
-                pk.stop = 0;
-                pk.hex = None;
-            }
-            let next = paint::convert(brush, k, box_size);
-            self.write_slot(node, slot, next);
-        }
     }
     /// The stop bar: the ramp with a draggable handle per stop. Clicking the bar
     /// adds a stop where it was clicked (sampled, so the ramp does not jump);
@@ -2319,7 +2285,9 @@ fn slider_knob(p: &egui::Painter, track: egui::Rect, t: f32, fill: egui::Color32
 pub(super) fn ramp(brush: &Brush) -> Vec<(f32, egui::Color32)> {
     let opacity = match brush {
         Brush::Gradient(g) => g.opacity.clamp(0.0, 1.0),
-        _ => 1.0,
+        Brush::Pattern(p) => p.opacity.clamp(0.0, 1.0),
+        Brush::Mesh(m) => m.opacity.clamp(0.0, 1.0),
+        Brush::Solid(_) | Brush::Image(_) => 1.0,
     };
     stop_colours(brush)
         .into_iter()

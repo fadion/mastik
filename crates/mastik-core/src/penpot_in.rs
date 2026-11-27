@@ -860,7 +860,7 @@ impl Builder<'_> {
             };
             return Some(BrushSource::Bound { var, alpha });
         }
-        Some(peniko::Brush::Solid(hex(colour, alpha)).into())
+        Some(crate::Brush::Solid(hex(colour, alpha)).into())
     }
 
     /// The picture a media id names, read once: through the file's media entry
@@ -1139,7 +1139,7 @@ fn child_ids(shape: &Value) -> Vec<String> {
 /// box exactly, which is how Penpot draws a picture whose aspect is not kept.
 fn fitted_brush(id: ImageId, fit: ImageFit) -> crate::Brush {
     let mut brush = image_brush(id);
-    if let peniko::Brush::Image(b) = &mut brush {
+    if let crate::Brush::Image(b) = &mut brush {
         b.image.fit = fit;
     }
     brush
@@ -1264,7 +1264,7 @@ fn gradient(g: &Value, size: Size, alpha: f32) -> crate::Brush {
             Affine::IDENTITY,
         )
     };
-    peniko::Brush::Gradient(GradientBrush {
+    crate::Brush::Gradient(GradientBrush {
         gradient: gradient.with_stops(stops.as_slice()),
         transform,
         opacity: alpha,

@@ -3935,7 +3935,8 @@ mod tests {
 
     /// A fill list of one solid colour, as `set_fills` takes it.
     fn solid(r: u8, g: u8, b: u8) -> Value {
-        use mastik_core::peniko::{Brush, Color};
+        use mastik_core::Brush;
+        use mastik_core::peniko::Color;
         serde_json::to_value(vec![mastik_core::Fill {
             brush: Brush::Solid(Color::from_rgb8(r, g, b)).into(),
             visible: true,

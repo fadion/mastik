@@ -3269,8 +3269,8 @@ mod tests {
         picker_frame(ctx, app, vec![button(false)]);
     }
 
-    /// **The colour picker's *Variables* tab binds, and *Solid* detaches** (§15
-    /// D1038, D1043), driven through the popup's own clicks: the tab opens the
+    /// **The colour picker's *Variables* button binds, and *Solid* detaches** (§15
+    /// D1038, D1043), driven through the popup's own clicks: the button opens the
     /// face over an unbound fill and writes nothing; a row binds the fill, keeping
     /// its `%`; the face then stays up, the paint's kind being the binding; and
     /// *Solid* leaves the colour drawn, `%` folded in.
@@ -3291,7 +3291,7 @@ mod tests {
         for _ in 0..2 {
             picker_frame(&ctx, &mut app, vec![]);
         }
-        click_text(&ctx, &mut app, "Variables");
+        click_text(&ctx, &mut app, crate::theme::icon::DATABASE);
         assert!(
             app.picker.as_ref().is_some_and(|p| p.browse),
             "the face is up"
@@ -3299,7 +3299,7 @@ mod tests {
         assert_eq!(
             fill0(&app, rect),
             BrushSource::from(RED.with_alpha(0.5)),
-            "the tab alone writes nothing"
+            "the button alone writes nothing"
         );
         click_text(&ctx, &mut app, "brand/500");
         assert_eq!(
@@ -3315,7 +3315,7 @@ mod tests {
             text_at(&shapes, "BRAND").is_some(),
             "the face stays up over the binding, under its group's header"
         );
-        click_text(&ctx, &mut app, "Solid");
+        click_text(&ctx, &mut app, crate::theme::icon::SQUARE_FILL);
         assert_eq!(
             fill0(&app, rect),
             BrushSource::from(Color::WHITE.multiply_alpha(0.5)),
@@ -4180,9 +4180,10 @@ mod tests {
     /// **Every face of the colour popup is one height**, so nothing jumps under
     /// the pointer (§15 D1057),
     /// measured as the bounds of everything the popup paints, shadow included,
-    /// on each tab in turn.
+    /// on each kind's cell in turn, Mesh and a Pattern waiting on its source
+    /// included.
     ///
-    /// Flip, run: the gradient plane at 96 fails on *Gradient*, 6 points
+    /// Flip, run: the gradient plane at 96 fails on *Linear*, 6 points
     /// shorter than *Solid*.
     #[test]
     fn every_face_of_the_colour_popup_is_one_height() {
@@ -4205,29 +4206,28 @@ mod tests {
             picker_frame(&ctx, &mut app, vec![]);
         }
         let solid = h(&ctx, &mut app);
-        // The other gradient kinds are the chip's menu, reached here by converting.
-        let to_kind = |app: &mut MastikApp, k: crate::panels::paint::PaintKind| {
-            let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
-            let size = app.local_box(rect).expect("box");
-            let next = crate::panels::paint::convert(&brush, k, size);
-            app.write_slot(rect, PaintSlot::Fill(0), next);
-        };
-        for t in ["Gradient", "Radial", "Angular", "Variables", "Solid"] {
-            match t {
-                "Radial" => to_kind(&mut app, crate::panels::paint::PaintKind::Radial),
-                "Angular" => to_kind(&mut app, crate::panels::paint::PaintKind::Sweep),
-                _ => click_text(&ctx, &mut app, t),
-            }
+        use crate::panels::paint::PaintKind as K;
+        let faces = [
+            ("Linear", Some(K::Linear)),
+            ("Radial", Some(K::Radial)),
+            ("Angular", Some(K::Sweep)),
+            ("Mesh", Some(K::Mesh)),
+            ("Pattern", Some(K::Pattern)),
+            ("Variables", None),
+            ("Solid", Some(K::Solid)),
+        ];
+        for (t, kind) in faces {
+            let glyph = kind.map_or(crate::theme::icon::DATABASE, K::glyph);
+            click_text(&ctx, &mut app, glyph);
             for _ in 0..3 {
                 picker_frame(&ctx, &mut app, vec![]);
             }
-            if t == "Gradient" {
-                let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
-                assert_eq!(
-                    crate::panels::paint::kind_of(&brush),
-                    crate::panels::paint::PaintKind::Linear,
-                    "the Gradient tab makes a linear from a solid"
-                );
+            let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
+            match kind {
+                // With no source tiled yet, the face waits and the paint stays.
+                Some(K::Pattern) => assert!(app.picker.as_ref().is_some_and(|p| p.pattern_wait)),
+                Some(k) => assert_eq!(crate::panels::paint::kind_of(&brush), k, "{t}'s cell"),
+                None => {}
             }
             assert_eq!(h(&ctx, &mut app), solid, "{t} is the Solid face's height");
         }

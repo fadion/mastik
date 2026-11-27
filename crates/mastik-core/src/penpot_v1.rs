@@ -969,7 +969,7 @@ mod tests {
         assert!(
             matches!(
                 &fills.iter().next().map(|f| &f.brush),
-                Some(crate::BrushSource::Literal(crate::peniko::Brush::Image(b)))
+                Some(crate::BrushSource::Literal(crate::Brush::Image(b)))
                     if b.image.id.0 == format!("test:{}", png.len())
                         && b.image.fit == crate::image::ImageFit::Fill
             ),

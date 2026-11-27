@@ -221,15 +221,60 @@ pub enum PaintKind {
     /// another, an image is picked from a file dialog, and offering it would turn a
     /// photograph into a gradient on click.
     Image,
+    /// A mesh gradient: colours at the crossings of curved lines.
+    Mesh,
+    /// A pattern: another layer tiled.
+    Pattern,
 }
 
+/// Why a slot that takes only a colour offers no other kind: the tooltip on the
+/// picker's disabled cells.
+pub const ONLY_A_COLOUR: &str = "This colour can't be a gradient or a pattern";
+
 impl PaintKind {
-    /// The gradient kinds, in the order the picker's kind menu lists them. Each
-    /// converts to every other and to Solid.
+    /// The gradient kinds, in the order the picker lists them. Each converts to
+    /// every other and to Solid.
     pub const GRADIENTS: [PaintKind; 3] = [PaintKind::Linear, PaintKind::Radial, PaintKind::Sweep];
+
+    /// The kinds the picker's head offers, one cell each, in order.
+    pub const PICKED: [PaintKind; 6] = [
+        PaintKind::Solid,
+        PaintKind::Linear,
+        PaintKind::Radial,
+        PaintKind::Sweep,
+        PaintKind::Mesh,
+        PaintKind::Pattern,
+    ];
 
     pub fn is_gradient(self) -> bool {
         Self::GRADIENTS.contains(&self)
+    }
+
+    /// The kind's glyph, wherever a kind is shown as one.
+    pub fn glyph(self) -> &'static str {
+        use crate::theme::icon;
+        match self {
+            PaintKind::Solid => icon::SQUARE_FILL,
+            PaintKind::Linear => icon::PAINT_LINEAR,
+            PaintKind::Radial => icon::PAINT_RADIAL,
+            PaintKind::Sweep => icon::PAINT_ANGULAR,
+            PaintKind::Mesh => icon::PAINT_MESH,
+            PaintKind::Pattern => icon::PAINT_PATTERN,
+            PaintKind::Image => icon::IMAGE,
+        }
+    }
+
+    /// The kind's name as its picker cell's tooltip says it.
+    pub fn tip(self) -> &'static str {
+        match self {
+            PaintKind::Solid => "Solid colour",
+            PaintKind::Linear => "Linear gradient",
+            PaintKind::Radial => "Radial gradient",
+            PaintKind::Sweep => "Angular gradient",
+            PaintKind::Mesh => "Mesh gradient",
+            PaintKind::Pattern => "Pattern",
+            PaintKind::Image => "Image",
+        }
     }
 
     pub fn label(self) -> &'static str {
@@ -239,6 +284,8 @@ impl PaintKind {
             PaintKind::Radial => "Radial",
             PaintKind::Sweep => "Angular",
             PaintKind::Image => "Image",
+            PaintKind::Pattern => "Pattern",
+            PaintKind::Mesh => "Mesh",
         }
     }
 }
@@ -595,7 +642,9 @@ pub fn kind_of(brush: &Brush) -> PaintKind {
             GradientKind::Sweep(_) => PaintKind::Sweep,
         },
         Brush::Image(_) => PaintKind::Image,
-        _ => PaintKind::Solid,
+        Brush::Pattern(_) => PaintKind::Pattern,
+        Brush::Mesh(_) => PaintKind::Mesh,
+        Brush::Solid(_) => PaintKind::Solid,
     }
 }
 
@@ -616,7 +665,22 @@ pub fn stops_of(brush: &Brush) -> Vec<(f32, Color)> {
             stops
         }
         Brush::Solid(c) => vec![(0.0, *c)],
-        Brush::Image(_) => vec![(0.0, Color::from_rgba8(217, 217, 217, 255))],
+        Brush::Image(_) | Brush::Pattern(_) => vec![(0.0, Color::from_rgba8(217, 217, 217, 255))],
+        Brush::Mesh(m) => {
+            let mut colours: Vec<Color> = m.colours().collect();
+            if colours.is_empty() {
+                colours.push(Color::from_rgba8(217, 217, 217, 255));
+            }
+            if colours.len() < 2 {
+                colours.push(colours[0]);
+            }
+            let last = (colours.len() - 1) as f32;
+            colours
+                .into_iter()
+                .enumerate()
+                .map(|(i, c)| (i as f32 / last, c))
+                .collect()
+        }
     }
 }
 
@@ -653,7 +717,7 @@ pub fn with_stops(brush: &Brush, mut stops: Vec<(f32, Color)>) -> Brush {
     match brush {
         // An image has no stops: writing them is refused, not converted to the grey
         // solid [`stops_of`] invents for the swatch.
-        Brush::Image(_) => brush.clone(),
+        Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_) => brush.clone(),
         Brush::Gradient(g) => {
             let mut g = g.clone();
             g.gradient.stops.clear();
@@ -665,7 +729,7 @@ pub fn with_stops(brush: &Brush, mut stops: Vec<(f32, Color)>) -> Brush {
             }
             Brush::Gradient(g)
         }
-        _ => Brush::Solid(stops.first().map(|s| s.1).unwrap_or(Color::BLACK)),
+        Brush::Solid(_) => Brush::Solid(stops.first().map(|s| s.1).unwrap_or(Color::BLACK)),
     }
 }
 
@@ -686,6 +750,12 @@ pub fn alpha_of(brush: &Brush) -> f32 {
     // accessor, so it must be the one that knows the field.
     if let Brush::Gradient(g) = brush {
         return g.opacity.clamp(0.0, 1.0);
+    }
+    if let Brush::Pattern(p) = brush {
+        return p.opacity.clamp(0.0, 1.0);
+    }
+    if let Brush::Mesh(m) = brush {
+        return m.opacity.clamp(0.0, 1.0);
     }
     stops_of(brush)
         .iter()
@@ -713,6 +783,16 @@ pub fn with_alpha(brush: &Brush, alpha: f32) -> Brush {
         g.opacity = alpha;
         return Brush::Gradient(g);
     }
+    if let Brush::Pattern(p) = brush {
+        let mut p = p.clone();
+        p.opacity = alpha;
+        return Brush::Pattern(p);
+    }
+    if let Brush::Mesh(m) = brush {
+        let mut m = m.clone();
+        m.opacity = alpha;
+        return Brush::Mesh(m);
+    }
     let stops = stops_of(brush)
         .into_iter()
         .map(|(off, c)| (off, c.with_alpha(alpha)))
@@ -728,8 +808,16 @@ pub fn with_alpha(brush: &Brush, alpha: f32) -> Brush {
 /// (`picker::picker_body`) already avoids images, but the guard lives here so a
 /// second caller inherits it.
 pub fn convert(brush: &Brush, kind: PaintKind, box_size: Size) -> Brush {
-    if matches!(brush, Brush::Image(_)) || kind_of(brush) == kind {
+    // A pattern is made from its source (`MastikApp::pick_pattern_kind`), not
+    // converted into.
+    if matches!(brush, Brush::Image(_))
+        || kind_of(brush) == kind
+        || matches!(kind, PaintKind::Image | PaintKind::Pattern)
+    {
         return brush.clone();
+    }
+    if kind == PaintKind::Mesh {
+        return mesh_from(brush, box_size);
     }
     let mut stops = stops_of(brush);
     if kind != PaintKind::Solid && stops.len() < 2 {
@@ -753,6 +841,24 @@ pub fn convert(brush: &Brush, kind: PaintKind, box_size: Size) -> Brush {
         _ => {}
     }
     out
+}
+
+/// A 2 × 2 mesh drawing what `brush` draws at the box's four corners, so nothing
+/// jumps: a gradient's ramp where it sat, a solid's one colour.
+fn mesh_from(brush: &Brush, box_size: Size) -> Brush {
+    let stops = stops_of(brush);
+    let (w, h) = (box_size.width.max(1.0), box_size.height.max(1.0));
+    let mut mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |u, v| {
+        match offset_at(brush, Point::new(u * w, v * h)) {
+            Some(t) if matches!(brush, Brush::Gradient(_)) => sample(&stops, t),
+            _ => stops[0].1,
+        }
+    });
+    if let Brush::Gradient(g) = brush {
+        mesh.opacity = g.opacity;
+        mesh.smooth = g.gradient.interpolation_cs != ColorSpaceTag::Srgb;
+    }
+    Brush::Mesh(mesh)
 }
 
 /// A brush of `kind` with `stops`, framed on `box_size`.
@@ -781,6 +887,10 @@ pub fn default_brush(kind: PaintKind, stops: Vec<(f32, Color)>, box_size: Size) 
         // assert so a test finds it first.
         PaintKind::Image => {
             debug_assert!(false, "no brush can be built for PaintKind::Image");
+            return Brush::Solid(stops.first().map(|s| s.1).unwrap_or(Color::BLACK));
+        }
+        PaintKind::Pattern | PaintKind::Mesh => {
+            debug_assert!(false, "no brush can be built for PaintKind::{kind:?}");
             return Brush::Solid(stops.first().map(|s| s.1).unwrap_or(Color::BLACK));
         }
     };

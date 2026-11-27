@@ -281,7 +281,9 @@ impl MastikApp {
                 place = Box::new(move |t| paint::sweep_dir(held, t).and_then(on_ring));
                 Guide::Ring(cs, RING_PX)
             }
-            PaintKind::Solid | PaintKind::Image => return None,
+            PaintKind::Solid | PaintKind::Image | PaintKind::Pattern | PaintKind::Mesh => {
+                return None;
+            }
         };
         let dots = stops
             .iter()

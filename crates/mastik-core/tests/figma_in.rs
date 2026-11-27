@@ -271,7 +271,7 @@ fn vectors_come_from_their_geometry() {
     assert!(open.paint().strokes.is_empty());
     assert_eq!(
         fill(doc, one(doc, "2:2")),
-        BrushSource::Literal(peniko::Brush::Solid(Color::new([0.0, 1.0, 0.0, 1.0])))
+        BrushSource::Literal(mastik_core::Brush::Solid(Color::new([0.0, 1.0, 0.0, 1.0])))
     );
     let rows: Vec<&str> = r.report.iter().map(|u| u.what).collect();
     assert_eq!(rows, ["Open paths"]);
@@ -313,11 +313,11 @@ fn a_filled_open_path_is_not_stroked_along_its_closing_edge() {
     assert!(f.paint().strokes.is_empty(), "the fill draws no stroke");
     assert_eq!(
         fill(doc, f.id()),
-        BrushSource::Literal(peniko::Brush::Solid(Color::new([1.0, 0.0, 0.0, 1.0])))
+        BrushSource::Literal(mastik_core::Brush::Solid(Color::new([1.0, 0.0, 0.0, 1.0])))
     );
     assert_eq!(
         fill(doc, s),
-        BrushSource::Literal(peniko::Brush::Solid(Color::new([0.0, 0.0, 0.0, 1.0]))),
+        BrushSource::Literal(mastik_core::Brush::Solid(Color::new([0.0, 0.0, 0.0, 1.0]))),
         "the stroke, outlined"
     );
     let t = doc.get(one(doc, "T")).unwrap();
@@ -513,7 +513,7 @@ fn gradient_handles_map_onto_the_box() {
     );
     let r = import(fetched(vec![linear, radial], json!({}), &[]));
     let gradient = |name: &str| match fill(&r.doc, one(&r.doc, name)) {
-        BrushSource::Literal(peniko::Brush::Gradient(g)) => g,
+        BrushSource::Literal(mastik_core::Brush::Gradient(g)) => g,
         other => panic!("{other:?}"),
     };
     let g = gradient("L");
@@ -730,7 +730,7 @@ fn an_image_paints_crop_and_tile_scale_come_over() {
         &[("abc", png)],
     ));
     let image = |name: &str| match fill(&r.doc, one(&r.doc, name)) {
-        BrushSource::Literal(peniko::Brush::Image(b)) => b.image,
+        BrushSource::Literal(mastik_core::Brush::Image(b)) => b.image,
         other => panic!("{other:?}"),
     };
     let c = image("C");
@@ -861,7 +861,7 @@ fn an_instance_is_linked_through_its_ids() {
     );
     assert_eq!(
         fill(doc, one(doc, "I5:1;4:2")),
-        BrushSource::Literal(peniko::Brush::Solid(Color::new([0.0, 0.0, 1.0, 1.0]))),
+        BrushSource::Literal(mastik_core::Brush::Solid(Color::new([0.0, 0.0, 1.0, 1.0]))),
         "the override survives the link"
     );
     assert_eq!(doc.get(one(doc, "6:1")).unwrap().link(), None);
@@ -962,7 +962,7 @@ fn an_image_fill_shows_its_fetched_picture() {
     assert_eq!(r.doc.image_count(), 1);
     assert!(matches!(
         fill(&r.doc, one(&r.doc, "8:1")).literal(),
-        Some(peniko::Brush::Image(b)) if b.image.fit == mastik_core::ImageFit::Fit
+        Some(mastik_core::Brush::Image(b)) if b.image.fit == mastik_core::ImageFit::Fit
     ));
 }
 

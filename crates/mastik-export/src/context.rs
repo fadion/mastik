@@ -629,7 +629,9 @@ fn first_ink<'a>(mut brushes: impl Iterator<Item = &'a Brush>) -> Option<String>
     brushes.find(|b| inks(b)).map(|b| match b {
         Brush::Solid(c) => hex(*c),
         Brush::Gradient(_) => "gradient".to_owned(),
-        _ => "image".to_owned(),
+        Brush::Mesh(_) => "mesh gradient".to_owned(),
+        Brush::Pattern(_) => "pattern".to_owned(),
+        Brush::Image(_) => "image".to_owned(),
     })
 }
 
@@ -793,11 +795,14 @@ fn apart(inner: Rect, outer: Rect) -> bool {
     axis(inner.x0, inner.x1, outer.x0, outer.x1) || axis(inner.y0, inner.y1, outer.y0, outer.y1)
 }
 
-/// Whether `brush` puts any ink down: an image always, a colour or a
-/// gradient when some colour of it is not wholly transparent.
+/// Whether `brush` puts any ink down: an image always, a pattern unless faded
+/// out, a colour, a gradient or a mesh when some colour of it is not wholly
+/// transparent.
 fn inks(brush: &Brush) -> bool {
     match brush {
         Brush::Image(_) => true,
+        Brush::Pattern(p) => p.opacity > 0.0,
+        Brush::Mesh(m) => m.opacity > 0.0 && m.colours().any(|c| c.components[3] > 0.0),
         b => colours_of(b).iter().any(|c| c.components[3] > 0.0),
     }
 }

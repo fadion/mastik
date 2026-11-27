@@ -8213,6 +8213,18 @@ pub fn segment_glyph(painter: &egui::Painter, rect: egui::Rect, glyph: &str, on:
     );
 }
 
+/// A [`segment_glyph`] for a cell that is present but unavailable, in
+/// [`theme::text::disabled()`] as [`segment_label_disabled`] is.
+pub fn segment_glyph_disabled(painter: &egui::Painter, rect: egui::Rect, glyph: &str) {
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        theme::icon_font(CONTROL_GLYPH_PT),
+        theme::text::disabled(),
+    );
+}
+
 /// A [`segmented`] cell showing nothing but a dash: the mixed state, with no cell
 /// raised, since blank would read as a bug and a raised first cell as a lie.
 pub fn segment_mixed(painter: &egui::Painter, rect: egui::Rect) {

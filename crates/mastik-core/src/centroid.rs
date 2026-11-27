@@ -169,6 +169,8 @@ fn inks(brush: &crate::Brush) -> bool {
                     .any(|s| s.color.to_alpha_color::<Srgb>().components[3] > 0.0)
         }
         crate::Brush::Image(i) => i.sampler.alpha > 0.0,
+        crate::Brush::Pattern(p) => p.opacity > 0.0,
+        crate::Brush::Mesh(m) => m.opacity > 0.0 && m.colours().any(|c| c.components[3] > 0.0),
     }
 }
 

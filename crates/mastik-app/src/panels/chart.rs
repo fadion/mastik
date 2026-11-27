@@ -1753,7 +1753,9 @@ impl MastikApp {
             (None, [_, _, ..]) => Some("The background has several fills: edit it in Fill".into()),
             (None, [(_, b)]) => match &*doc.resolve_brush(id, b) {
                 Brush::Solid(_) | Brush::Gradient(_) => None,
-                _ => Some("The background is an image: edit it in Fill".into()),
+                Brush::Image(_) => Some("The background is an image: edit it in Fill".into()),
+                Brush::Pattern(_) => Some("The background is a pattern: edit it in Fill".into()),
+                Brush::Mesh(_) => Some("The background is a mesh gradient: edit it in Fill".into()),
             },
             (None, []) => None,
         };

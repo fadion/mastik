@@ -20,8 +20,9 @@ mod rich;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use mastik_core::Brush;
 use mastik_core::kurbo::{Affine, BezPath, Cap, Join, Point, RoundedRectRadii, Size};
-use mastik_core::peniko::{Brush, Color, Gradient};
+use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
     BoolOp, Document, Fill, IdSource, NodeKind, Operation, Resolved, Stroke, StrokeAlign,
     TextSizing, TextStyle, Transaction, keyed_by_position,

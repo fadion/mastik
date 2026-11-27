@@ -152,7 +152,7 @@ fn an_aligned_stroke_on_a_boolean_exports_with_its_clip() {
     doc.apply(&Transaction(vec![Operation::SetStrokes {
         id: b,
         strokes: keyed_by_position([mastik_core::Stroke {
-            brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
                 255, 0, 0, 255,
             ))
             .into(),
@@ -183,7 +183,7 @@ fn an_aligned_stroke_on_a_boolean_exports_with_its_clip() {
     doc.apply(&Transaction(vec![Operation::SetStrokes {
         id: b,
         strokes: keyed_by_position([mastik_core::Stroke {
-            brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
                 255, 0, 0, 255,
             ))
             .into(),
@@ -346,7 +346,7 @@ fn stroked(align: mastik_core::StrokeAlign, width: f64) -> (Document, Resolved) 
     doc.apply(&Transaction(vec![Operation::SetStrokes {
         id: b,
         strokes: keyed_by_position([mastik_core::Stroke {
-            brush: mastik_core::peniko::Brush::Solid(Color::from_rgba8(30, 90, 220, 255)).into(),
+            brush: mastik_core::Brush::Solid(Color::from_rgba8(30, 90, 220, 255)).into(),
             width,
             align,
             ..Default::default()

@@ -1080,7 +1080,7 @@ fn framed_doc(
     frame: impl FnOnce(&mut mastik_core::ImageRef),
 ) -> (Document, Resolved) {
     let mut brush = image_brush(id.clone());
-    let mastik_core::peniko::Brush::Image(img) = &mut brush else {
+    let mastik_core::Brush::Image(img) = &mut brush else {
         unreachable!("image_brush builds an image brush")
     };
     frame(&mut img.image);
@@ -1299,7 +1299,7 @@ fn a_translucent_image_fill_rasterizes_at_its_alpha() {
     let artboard = doc.get(doc.first_page()).unwrap().children()[0];
     let rect = doc.get(artboard).unwrap().children()[0];
     let mut brush = image_brush(id);
-    let mastik_core::peniko::Brush::Image(img) = &mut brush else {
+    let mastik_core::Brush::Image(img) = &mut brush else {
         unreachable!("image_brush builds an image brush")
     };
     img.sampler.alpha = 0.5;
@@ -1712,7 +1712,7 @@ fn two_fills_of_one_picture_carry_their_own_adjustments() {
     let mut ids = IdSource::new(400);
     let second = ids.mint();
     let mut brush = image_brush(id.clone());
-    let mastik_core::peniko::Brush::Image(img) = &mut brush else {
+    let mastik_core::Brush::Image(img) = &mut brush else {
         unreachable!("image_brush builds an image brush")
     };
     img.image.fit = mastik_core::ImageFit::Crop;

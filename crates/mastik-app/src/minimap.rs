@@ -467,7 +467,11 @@ impl MastikApp {
             mastik_core::Brush::Gradient(g) => g.gradient.stops.first().map_or(unfilled(), |s| {
                 crate::ui::color_to_egui(s.color.to_alpha_color())
             }),
-            mastik_core::Brush::Image(_) => IMAGE_GREY,
+            mastik_core::Brush::Image(_) | mastik_core::Brush::Pattern(_) => IMAGE_GREY,
+            mastik_core::Brush::Mesh(m) => m
+                .colours()
+                .next()
+                .map_or(unfilled(), crate::ui::color_to_egui),
         })
     }
 

@@ -876,6 +876,10 @@ pub enum PaintSummary {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         curve: Vec<[f32; 2]>,
     },
+    /// A pattern fill, with its opacity.
+    Pattern { opacity: f32 },
+    /// A mesh gradient, with its opacity.
+    Mesh { opacity: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1861,5 +1865,7 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
             }),
             curve: img.image.adjust.curve.as_slice().to_vec(),
         },
+        Brush::Pattern(p) => PaintSummary::Pattern { opacity: p.opacity },
+        Brush::Mesh(m) => PaintSummary::Mesh { opacity: m.opacity },
     }
 }

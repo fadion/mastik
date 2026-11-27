@@ -4,7 +4,7 @@
 
 use mastik_core::image::{ImageEntry, ImageFormat, ImageId, ImageSource};
 use mastik_core::kurbo::{PathEl, Point};
-use mastik_core::peniko::{self, Color};
+use mastik_core::peniko::Color;
 use mastik_core::sketch_in::{Archive, Read, font_face, read};
 use mastik_core::svg_in::ImageSink;
 use mastik_core::{BrushSource, Document, IdSource, NodeId, NodeKind, TextSizing};
@@ -130,7 +130,7 @@ fn one(doc: &Document, name: &str) -> NodeId {
 
 fn solid(doc: &Document, id: NodeId) -> Color {
     match doc.get(id).unwrap().paint().fills[0].brush.literal() {
-        Some(peniko::Brush::Solid(c)) => *c,
+        Some(mastik_core::Brush::Solid(c)) => *c,
         other => panic!("not a solid fill: {other:?}"),
     }
 }
@@ -853,7 +853,7 @@ fn a_bitmap_is_a_rect_showing_its_picture() {
     let fill = &r.doc.get(one(&r.doc, "Photo")).unwrap().paint().fills[0];
     assert!(matches!(
         fill.brush.literal(),
-        Some(peniko::Brush::Image(_))
+        Some(mastik_core::Brush::Image(_))
     ));
 }
 

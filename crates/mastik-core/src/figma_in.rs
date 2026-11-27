@@ -789,7 +789,7 @@ impl Builder<'_> {
         let kind = str_of(p, "type");
         match kind {
             "SOLID" => Some(
-                peniko::Brush::Solid(
+                crate::Brush::Solid(
                     p.get("color")
                         .map_or(Color::BLACK, colour)
                         .multiply_alpha(opacity),
@@ -808,7 +808,7 @@ impl Builder<'_> {
                     return None;
                 };
                 let mut brush = image_brush(image);
-                if let peniko::Brush::Image(b) = &mut brush {
+                if let crate::Brush::Image(b) = &mut brush {
                     let framed = self.framing(p);
                     (b.image.fit, b.image.crop, b.image.tile_scale) = framed;
                 }
@@ -1544,7 +1544,7 @@ fn gradient(p: &Value, kind: &str, size: Size, alpha: f32) -> crate::Brush {
             (unit, onto)
         }
     };
-    peniko::Brush::Gradient(GradientBrush {
+    crate::Brush::Gradient(GradientBrush {
         gradient: gradient.with_stops(stops.as_slice()),
         transform,
         opacity: alpha,

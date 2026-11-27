@@ -4,7 +4,7 @@
 
 use crate::image::ImageFormat;
 use crate::node::Fill;
-use crate::peniko::{self, Color};
+use crate::peniko::Color;
 use crate::typography::{CharAttrKind, TextStyle};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -171,7 +171,7 @@ pub(crate) fn utf16_to_bytes(s: &str) -> impl Fn(usize) -> usize + use<> {
 /// A visible fill of `c`.
 pub(crate) fn solid(c: Color) -> Fill {
     Fill {
-        brush: peniko::Brush::Solid(c).into(),
+        brush: crate::Brush::Solid(c).into(),
         visible: true,
     }
 }

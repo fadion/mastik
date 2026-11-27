@@ -206,7 +206,7 @@ fn each_place(doc: &Document, id: NodeId, mut f: impl FnMut(Key)) {
                     f(Key::Raw(bytes(stop_color(&s.color))));
                 }
             }
-            BrushSource::Literal(Brush::Image(_)) => {}
+            BrushSource::Literal(Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_)) => {}
         }
     }
     for e in node.effects() {

@@ -23,6 +23,8 @@ mod list;
 pub(crate) use list::{list_targets, picture_words};
 pub(crate) mod paint;
 mod picker;
+mod picker_mesh;
+mod picker_pattern;
 pub(crate) mod prototype;
 pub(crate) mod push;
 pub(crate) mod styles;

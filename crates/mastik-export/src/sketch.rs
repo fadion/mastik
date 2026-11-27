@@ -1191,6 +1191,7 @@ impl Writer<'_> {
                     self.approximate("Picture flips and turns, left out");
                 }
             }
+            Brush::Pattern(_) | Brush::Mesh(_) => return None,
         }
         Some(v)
     }
@@ -1310,7 +1311,7 @@ impl Writer<'_> {
                         Brush::Gradient(g) => g.gradient.stops.first().map_or(Color::BLACK, |s| {
                             s.color.to_alpha_color::<mastik_core::peniko::color::Srgb>()
                         }),
-                        Brush::Image(_) => Color::BLACK,
+                        Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_) => Color::BLACK,
                     })
             })
             .unwrap_or(Color::BLACK);

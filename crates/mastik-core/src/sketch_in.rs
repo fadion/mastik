@@ -1083,7 +1083,7 @@ impl Builder<'_> {
                 {
                     return Some(BrushSource::Bound { var: *var, alpha });
                 }
-                Some(peniko::Brush::Solid(color(c).multiply_alpha(alpha)).into())
+                Some(crate::Brush::Solid(color(c).multiply_alpha(alpha)).into())
             }
             1 => Some(gradient(f.get("gradient")?, size, alpha).into()),
             4 | 5 => {
@@ -1093,7 +1093,7 @@ impl Builder<'_> {
                     return None;
                 };
                 let mut brush = image_brush(id);
-                if let peniko::Brush::Image(img) = &mut brush {
+                if let crate::Brush::Image(img) = &mut brush {
                     img.image.fit = match num(f, "patternFillType") as i64 {
                         0 => ImageFit::Tile,
                         3 => ImageFit::Fit,
@@ -1761,7 +1761,7 @@ fn gradient(g: &Value, size: Size, alpha: f32) -> crate::Brush {
             )
         }
     };
-    peniko::Brush::Gradient(GradientBrush {
+    crate::Brush::Gradient(GradientBrush {
         gradient: gradient.with_stops(stops.as_slice()),
         transform,
         opacity: alpha,

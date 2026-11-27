@@ -791,6 +791,7 @@ impl Writer<'_> {
                     format!("{key}Opacity"): img.sampler.alpha.clamp(0.0, 1.0),
                 }))
             }
+            Brush::Pattern(_) | Brush::Mesh(_) => None,
         }
     }
 

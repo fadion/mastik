@@ -22,8 +22,9 @@
 // whole crates and were hiding nothing.
 #![allow(dead_code)]
 
+use mastik_core::Brush;
 use mastik_core::kurbo::{Affine, BezPath, Point, RoundedRectRadii, Size};
-use mastik_core::peniko::{Brush, Color};
+use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Stroke, StrokeAlign,
     TextSizing, TextStyle, Transaction, keyed_by_position,

@@ -1613,22 +1613,57 @@ pub fn missing_placeholder(bounds: kurbo::Rect) -> Option<Missing> {
     })
 }
 
-/// The model's brush: peniko's, over an image *reference* instead of pixels.
+/// The model's paint: a solid, a gradient, a picture, a pattern or a mesh gradient.
 ///
-/// **Not a brush enum of our own** (§15 D176): `Brush<I, G>` and `ImageBrush<D>`
-/// are generic over their storage, so the model substitutes [`ImageRef`] for the
-/// pixels and keeps everything else.
-///
-/// - **The save format does not move.** `Solid` and `Gradient` are the same
-///   variants carrying wire-compatible types, so documents written before images
-///   existed load unchanged. The gradient payload is [`GradientBrush`], which
-///   stays compatible by `#[serde(flatten)]` (§15 D412).
-/// - **`alpha` and `extend` are not restated**: `ImageBrush` already carries an
-///   `ImageSampler`.
-/// - **Only the render boundary changes**:
-///   `mastik_render::color::brush_to_backend` resolves the reference through the
-///   decode cache.
-pub type Brush = peniko::Brush<peniko::ImageBrush<ImageRef>, GradientBrush>;
+/// The first three variants have `peniko::Brush`'s names and payloads (the picture
+/// over an [`ImageRef`] instead of pixels), so they serialise as peniko's did and
+/// every saved document loads unchanged. A pattern and a mesh have no peniko
+/// counterpart: the render boundary draws a pattern by walking its source and a
+/// mesh as a picture of its patches (`mastik_render::color::brush_to_backend`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Brush {
+    Solid(peniko::Color),
+    Gradient(GradientBrush),
+    Image(ImageBrush),
+    Pattern(crate::pattern::PatternPaint),
+    Mesh(crate::mesh::MeshGradient),
+}
+
+impl Default for Brush {
+    fn default() -> Self {
+        Brush::Solid(peniko::Color::TRANSPARENT)
+    }
+}
+
+impl From<peniko::Color> for Brush {
+    fn from(c: peniko::Color) -> Self {
+        Brush::Solid(c)
+    }
+}
+
+impl From<GradientBrush> for Brush {
+    fn from(g: GradientBrush) -> Self {
+        Brush::Gradient(g)
+    }
+}
+
+impl From<ImageBrush> for Brush {
+    fn from(i: ImageBrush) -> Self {
+        Brush::Image(i)
+    }
+}
+
+impl From<crate::pattern::PatternPaint> for Brush {
+    fn from(p: crate::pattern::PatternPaint) -> Self {
+        Brush::Pattern(p)
+    }
+}
+
+impl From<crate::mesh::MeshGradient> for Brush {
+    fn from(m: crate::mesh::MeshGradient) -> Self {
+        Brush::Mesh(m)
+    }
+}
 
 /// The image half of [`Brush`], for the call sites that build one.
 pub type ImageBrush = peniko::ImageBrush<ImageRef>;
@@ -2005,7 +2040,7 @@ mod tests {
     fn a_solid_brush_written_before_images_existed_still_parses() {
         let json = r#"{"Solid":{"components":[0.2,0.4,0.6,1.0]}}"#;
         let brush: Brush = serde_json::from_str(json).expect("the old shape still parses");
-        let peniko::Brush::Solid(c) = brush else {
+        let Brush::Solid(c) = brush else {
             panic!("expected a solid, got {brush:?}");
         };
         assert_eq!(c.components, [0.2, 0.4, 0.6, 1.0]);
@@ -2024,7 +2059,7 @@ mod tests {
             .expect("the pre-change payload serializes");
         let json = format!(r#"{{"Gradient":{old}}}"#);
         let brush: Brush = serde_json::from_str(&json).expect("the old shape still parses");
-        let peniko::Brush::Gradient(g) = &brush else {
+        let Brush::Gradient(g) = &brush else {
             panic!("expected a gradient, got {brush:?}");
         };
         assert_eq!(
@@ -2074,8 +2109,7 @@ mod tests {
             opacity: 1.0,
         });
         let json = serde_json::to_string(&written).expect("serializes");
-        let peniko::Brush::Gradient(g) = serde_json::from_str::<Brush>(&json).expect("reads")
-        else {
+        let Brush::Gradient(g) = serde_json::from_str::<Brush>(&json).expect("reads") else {
             panic!("a gradient");
         };
         let offsets: Vec<f32> = g.gradient.stops.iter().map(|s| s.offset).collect();
@@ -2101,7 +2135,7 @@ mod tests {
     #[test]
     fn a_chosen_fit_is_written_and_the_default_one_is_not() {
         let mut brush = image_brush(ImageId("abc123".into()));
-        let peniko::Brush::Image(img) = &mut brush else {
+        let Brush::Image(img) = &mut brush else {
             unreachable!("image_brush builds an image brush")
         };
         img.image.fit = ImageFit::Crop;
@@ -2607,7 +2641,7 @@ mod tests {
         );
 
         let mut brush = image_brush(ImageId("abc".into()));
-        let peniko::Brush::Image(img) = &mut brush else {
+        let Brush::Image(img) = &mut brush else {
             unreachable!()
         };
         img.image.crop = kurbo::Rect::new(0.1, 0.2, 0.8, 0.9);
@@ -3022,7 +3056,7 @@ mod tests {
         );
 
         let mut brush = image_brush(ImageId("abc".into()));
-        let peniko::Brush::Image(img) = &mut brush else {
+        let Brush::Image(img) = &mut brush else {
             unreachable!()
         };
         img.image = img.image.reoriented(OrientOp::FlipH);
@@ -3114,7 +3148,7 @@ mod adjust_tests {
         );
 
         let mut moved = image_brush(ImageId("abc123".into()));
-        let peniko::Brush::Image(img) = &mut moved else {
+        let Brush::Image(img) = &mut moved else {
             unreachable!("image_brush builds an image brush")
         };
         img.image.adjust.exposure = 0.25;

@@ -339,7 +339,7 @@ fn several_frames_make_one_pdf_of_several_pages() {
 /// flip: `pdf_pages` keeping usvg's default `resolve_string` → the two PDFs differ.
 #[test]
 fn a_linked_picture_is_never_read() {
-    use mastik_core::peniko::Brush;
+    use mastik_core::Brush;
     use mastik_core::{Fill, ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
     let dir = std::env::temp_dir().join(format!("mastik-pdf-link-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

@@ -4,8 +4,8 @@
 //! to a backend-agnostic [`ScenePainter`], so the CPU and GPU backends share one
 //! walk.
 //!
-//! - **Brushes, not colours.** Gradients travel as `peniko::Brush` in the node's
-//!   local space. An image's coordinates are its own pixel grid, so every draw
+//! - **Brushes, not colours.** Gradients travel as the model's `Brush` in the
+//!   node's local space. An image's coordinates are its own pixel grid, so every draw
 //!   carries a [`Framing`] beside the brush (see `framing_of`).
 //! - **Artboards clip** unless `Node::clip` is off, which also turns off subtree
 //!   culling.
@@ -3597,6 +3597,8 @@ fn greek_ink(brush: &Brush) -> Brush {
         Brush::Solid(c) => *c = c.multiply_alpha(GREEK_INK),
         Brush::Gradient(g) => g.opacity *= GREEK_INK,
         Brush::Image(i) => i.sampler.alpha *= GREEK_INK,
+        Brush::Pattern(p) => p.opacity *= GREEK_INK,
+        Brush::Mesh(m) => m.opacity *= GREEK_INK,
     }
     out
 }

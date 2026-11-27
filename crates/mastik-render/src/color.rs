@@ -132,6 +132,7 @@ pub fn brush_to_backend(
                 px.to_source,
             )
         }),
+        mastik_core::Brush::Pattern(_) | mastik_core::Brush::Mesh(_) => None,
     }
 }
 

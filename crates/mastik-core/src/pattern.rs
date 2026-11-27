@@ -1,0 +1,367 @@
+//! Pattern fills: a paint that tiles another layer, kept live.
+//!
+//! A pattern names its source by id and stores nothing of it, so an edit to the
+//! source repaints every fill tiling it. The tile is the source as drawn on its
+//! page: its world box sets the tile's size, and its own rotation and scale ride
+//! along. A source that is gone leaves the fill drawing nothing until another is
+//! picked; a source hidden on its page still tiles.
+
+use crate::document::Document;
+use crate::id::NodeId;
+use crate::image::Brush;
+use crate::resolve::Resolved;
+use kurbo::{Affine, Point, Rect, Size, Vec2};
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde::{Deserialize, Serialize};
+
+/// The most tiles one pattern fill draws. Past it the tile is too small to read
+/// at the size it is drawn, and the fill draws nothing rather than stall a frame.
+pub const MAX_TILES: usize = 4096;
+
+/// The smallest and largest tile scale.
+pub const SCALE_RANGE: std::ops::RangeInclusive<f64> = 0.01..=100.0;
+
+/// How tiles are laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternLayout {
+    /// Rows and columns, every tile under the one above.
+    #[default]
+    Grid,
+    /// Every other row slid across by `offset`, a fraction of a tile's step:
+    /// `0.5` with the gap down set to half a tile is the hexagonal layout.
+    OffsetRows { offset: f64 },
+}
+
+/// A fill or stroke that tiles `source`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatternPaint {
+    /// The layer tiled.
+    pub source: NodeId,
+    // Every field is written, even at its default, so a compare of two files
+    // reads none as another type's skipped default; an agent may leave them out.
+    #[serde(default)]
+    pub layout: PatternLayout,
+    /// The space between tiles, across and down, in the filled layer's units.
+    #[serde(default)]
+    pub gap: Vec2,
+    /// The tile's size over the source's.
+    #[serde(default = "one64")]
+    pub scale: f64,
+    /// Where the first tile's top-left corner sits, in the filled layer's space.
+    #[serde(default)]
+    pub origin: Point,
+    /// The whole pattern's opacity, `0.0..=1.0`, as a gradient's is.
+    #[serde(default = "one32")]
+    pub opacity: f32,
+}
+
+fn one64() -> f64 {
+    1.0
+}
+fn one32() -> f32 {
+    1.0
+}
+
+impl PatternPaint {
+    /// A grid of `source` at its own size, no gap, starting at the layer's origin.
+    pub fn new(source: NodeId) -> Self {
+        Self {
+            source,
+            layout: PatternLayout::Grid,
+            gap: Vec2::ZERO,
+            scale: 1.0,
+            origin: Point::ORIGIN,
+            opacity: 1.0,
+        }
+    }
+
+    /// Whether every number is finite and in range (invariant 8).
+    pub fn is_valid(&self) -> bool {
+        let offset_ok = match self.layout {
+            PatternLayout::Grid => true,
+            PatternLayout::OffsetRows { offset } => offset.is_finite(),
+        };
+        offset_ok
+            && self.gap.x.is_finite()
+            && self.gap.y.is_finite()
+            && self.scale.is_finite()
+            && SCALE_RANGE.contains(&self.scale)
+            && self.origin.x.is_finite()
+            && self.origin.y.is_finite()
+            && crate::build::valid_opacity(self.opacity)
+    }
+
+    /// The step from one tile to the next, across and down, for a tile `tile` big.
+    /// A gap that would make tiles overlap past each other is held to no step
+    /// shorter than a hundredth of the tile.
+    pub fn step(&self, tile: Size) -> Vec2 {
+        Vec2::new(
+            (tile.width + self.gap.x).max(tile.width * 0.01),
+            (tile.height + self.gap.y).max(tile.height * 0.01),
+        )
+    }
+
+    /// How far row `row` slides across, for a tile stepping `step`.
+    fn row_shift(&self, row: i64, step: Vec2) -> f64 {
+        match self.layout {
+            PatternLayout::OffsetRows { offset } if row.rem_euclid(2) == 1 => {
+                offset.rem_euclid(1.0) * step.x
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// The top-left corner of every tile, `tile` big, that reaches into `cover`,
+    /// in the filled layer's space. `None` when that is more than [`MAX_TILES`] or
+    /// the tile is empty.
+    pub fn places(&self, tile: Size, cover: Rect) -> Option<Vec<Point>> {
+        let size = tile * self.scale;
+        if !(size.width > 0.0 && size.height > 0.0) || !cover.is_finite() {
+            return None;
+        }
+        let step = self.step(size);
+        let rel = cover - self.origin.to_vec2();
+        let r0 = ((rel.y0 - size.height) / step.y).floor() as i64;
+        let r1 = (rel.y1 / step.y).ceil() as i64;
+        // One step more on the left takes in a slid row's first tile.
+        let c0 = ((rel.x0 - size.width) / step.x).floor() as i64 - 1;
+        let c1 = (rel.x1 / step.x).ceil() as i64;
+        let count = (r1 - r0 + 1).saturating_mul(c1 - c0 + 1);
+        if count <= 0 || count as usize > MAX_TILES * 2 {
+            return None;
+        }
+        let mut out = Vec::new();
+        for r in r0..=r1 {
+            let shift = self.row_shift(r, step);
+            for c in c0..=c1 {
+                let at = Point::new(
+                    self.origin.x + c as f64 * step.x + shift,
+                    self.origin.y + r as f64 * step.y,
+                );
+                let tile = Rect::from_origin_size(at, size);
+                if tile.x1 > cover.x0
+                    && tile.x0 < cover.x1
+                    && tile.y1 > cover.y0
+                    && tile.y0 < cover.y1
+                {
+                    out.push(at);
+                }
+            }
+        }
+        (out.len() <= MAX_TILES).then_some(out)
+    }
+
+    /// The map from the source's world space to one tile placed at `at` in the
+    /// filled layer's space, for a source whose world box is `source_box`.
+    pub fn tile_map(&self, source_box: Rect, at: Point) -> Affine {
+        Affine::translate(at.to_vec2())
+            * Affine::scale(self.scale)
+            * Affine::translate(-source_box.origin().to_vec2())
+    }
+}
+
+/// The box one tile of `source` covers before scaling: its world box as drawn.
+/// `None` for a source the document no longer holds or one with no extent.
+pub fn tile_box(doc: &Document, res: &Resolved, source: NodeId) -> Option<Rect> {
+    doc.get(source)?;
+    res.world_bounds(source)
+        .filter(|b| b.is_finite() && b.width() > 0.0 && b.height() > 0.0)
+}
+
+/// Why `source` cannot be tiled by a fill of `filled`, if it cannot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The source is the filled layer or one of its ancestors.
+    PartOf,
+    /// The source draws, through its own patterns, the filled layer.
+    Cycle,
+    /// The source is a page or the document's root.
+    Page,
+}
+
+impl Refusal {
+    /// What the status line says on a refused pick.
+    pub fn message(self) -> &'static str {
+        match self {
+            Refusal::PartOf => "A pattern can't tile a layer it is part of",
+            Refusal::Cycle => "A pattern can't tile a layer whose fill uses this pattern",
+            Refusal::Page => "A pattern can't tile a page",
+        }
+    }
+}
+
+/// Why `source` cannot be the pattern of a fill on `filled`, if it cannot.
+pub fn refusal(doc: &Document, filled: NodeId, source: NodeId) -> Option<Refusal> {
+    let node = doc.get(source)?;
+    if doc.is_page(source) || node.parent().is_none() {
+        return Some(Refusal::Page);
+    }
+    let mut at = Some(filled);
+    while let Some(id) = at {
+        if id == source {
+            return Some(Refusal::PartOf);
+        }
+        at = doc.get(id).and_then(|n| n.parent());
+    }
+    draws(doc, source, filled).then_some(Refusal::Cycle)
+}
+
+/// Whether drawing `a` draws `b`: `b` is `a` or under it, or a pattern somewhere
+/// in `a`'s subtree tiles a layer that draws `b`.
+pub fn draws(doc: &Document, a: NodeId, b: NodeId) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut todo = vec![a];
+    while let Some(at) = todo.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        let Some(node) = doc.get(at) else { continue };
+        if at == b {
+            return true;
+        }
+        todo.extend(node.children().iter().copied());
+        todo.extend(sources_of(node));
+    }
+    false
+}
+
+/// The sources the fills and strokes of `node` tile.
+pub fn sources_of(node: &crate::Node) -> impl Iterator<Item = NodeId> + '_ {
+    let paint = node.paint();
+    paint
+        .fills
+        .iter()
+        .map(|f| &f.brush)
+        .chain(paint.strokes.iter().map(|s| &s.brush))
+        .filter_map(|b| match b.literal() {
+            Some(Brush::Pattern(p)) => Some(p.source),
+            _ => None,
+        })
+}
+
+/// Every layer tiling each source, by source.
+pub fn users(doc: &Document) -> FxHashMap<NodeId, Vec<NodeId>> {
+    let mut out: FxHashMap<NodeId, Vec<NodeId>> = FxHashMap::default();
+    for id in doc.node_ids() {
+        let Some(node) = doc.get(id) else { continue };
+        for s in sources_of(node) {
+            let users = out.entry(s).or_default();
+            if users.last() != Some(&id) {
+                users.push(id);
+            }
+        }
+    }
+    out
+}
+
+/// `ids` and every layer whose drawing changes when one of them does through a
+/// pattern: a fill tiling one of them or an ancestor of one, and so on through
+/// fills tiling those. What damage follows when a source is edited.
+pub fn with_users(doc: &Document, ids: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = ids.into_iter().collect();
+    let users = users(doc);
+    if users.is_empty() {
+        return out;
+    }
+    let mut seen: FxHashSet<NodeId> = out.iter().copied().collect();
+    let mut i = 0;
+    while i < out.len() {
+        let mut at = Some(out[i]);
+        while let Some(id) = at {
+            for u in users.get(&id).into_iter().flatten() {
+                if seen.insert(*u) {
+                    out.push(*u);
+                }
+            }
+            at = doc.get(id).and_then(|n| n.parent());
+        }
+        i += 1;
+    }
+    out
+}
+
+/// How many layers tile `source`, for its layer row's note.
+pub fn user_count(doc: &Document, source: NodeId) -> usize {
+    users(doc).get(&source).map_or(0, Vec::len)
+}
+
+/// The fills that tile one of `deleted` or a layer under one, among the layers
+/// that survive the delete: how many patterns a delete leaves with no source.
+pub fn orphaned(doc: &Document, deleted: &[NodeId]) -> usize {
+    let mut gone: FxHashSet<NodeId> = FxHashSet::default();
+    let mut todo: Vec<NodeId> = deleted.to_vec();
+    while let Some(id) = todo.pop() {
+        if gone.insert(id)
+            && let Some(n) = doc.get(id)
+        {
+            todo.extend(n.children().iter().copied());
+        }
+    }
+    doc.node_ids()
+        .filter(|id| !gone.contains(id))
+        .filter_map(|id| doc.get(id))
+        .map(|n| sources_of(n).filter(|s| gone.contains(s)).count())
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grid's places cover a box edge to edge with no tile wholly outside it.
+    #[test]
+    fn a_grid_covers_the_box_and_nothing_past_it() {
+        let p = PatternPaint::new(NodeId::NOWHERE);
+        let places = p
+            .places(Size::new(10.0, 10.0), Rect::new(0.0, 0.0, 30.0, 20.0))
+            .expect("a few tiles");
+        assert_eq!(places.len(), 6);
+        assert!(places.contains(&Point::new(20.0, 10.0)));
+    }
+
+    /// Offset rows slide every other row by the fraction of a step.
+    #[test]
+    fn offset_rows_slide_every_other_row() {
+        let mut p = PatternPaint::new(NodeId::NOWHERE);
+        p.layout = PatternLayout::OffsetRows { offset: 0.5 };
+        p.gap = Vec2::new(2.0, 0.0);
+        let places = p
+            .places(Size::new(10.0, 10.0), Rect::new(0.0, 0.0, 24.0, 20.0))
+            .expect("a few tiles");
+        assert!(places.contains(&Point::new(0.0, 0.0)));
+        assert!(places.contains(&Point::new(6.0, 10.0)));
+        assert!(!places.contains(&Point::new(0.0, 10.0)));
+    }
+
+    /// A tile too small for the box is refused rather than drawn a million times.
+    #[test]
+    fn too_many_tiles_draw_nothing() {
+        let p = PatternPaint::new(NodeId::NOWHERE);
+        assert!(
+            p.places(Size::new(1.0, 1.0), Rect::new(0.0, 0.0, 1000.0, 1000.0))
+                .is_none()
+        );
+    }
+
+    /// The tile map lands the source's box on the tile's place at its scale.
+    #[test]
+    fn the_tile_map_lands_the_source_box_on_its_place() {
+        let mut p = PatternPaint::new(NodeId::NOWHERE);
+        p.scale = 2.0;
+        let m = p.tile_map(Rect::new(100.0, 50.0, 110.0, 60.0), Point::new(5.0, 7.0));
+        assert_eq!(m * Point::new(100.0, 50.0), Point::new(5.0, 7.0));
+        assert_eq!(m * Point::new(110.0, 60.0), Point::new(25.0, 27.0));
+    }
+
+    /// A pattern written with only its source, as an agent may, reads back with
+    /// every other field at its default.
+    #[test]
+    fn a_bare_pattern_reads_with_its_defaults() {
+        let p = PatternPaint::new(NodeId::NOWHERE);
+        let source = serde_json::to_value(p.source).unwrap();
+        let bare = serde_json::json!({ "source": source });
+        let back: PatternPaint = serde_json::from_value(bare).unwrap();
+        assert_eq!(back, p);
+    }
+}

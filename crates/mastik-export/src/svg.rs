@@ -1140,7 +1140,7 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     defs.add(name, body);
                 }
             }
-            Brush::Solid(_) => {}
+            Brush::Solid(_) | Brush::Pattern(_) | Brush::Mesh(_) => {}
         }
     };
     // As drawn: gradients on the box layout gives the layer.
@@ -3522,6 +3522,7 @@ fn paint_attr(attr: &str, brush: &Brush, id: NodeId, slot: &str, defs: &Defs) ->
             true => format!(r#" {attr}="url(#{})""#, image_id(id, slot)),
             false => format!(r#" {attr}="none""#),
         },
+        Brush::Pattern(_) | Brush::Mesh(_) => format!(r#" {attr}="none""#),
     }
 }
 

@@ -71,15 +71,20 @@ input event (winit/egui)
 
 It keeps no colour of its own: it reads its target brush through `display_node` each frame and writes each edit to the slot. A layer's gradient is edited as drawn: `MastikApp::slot_brush` maps a Fill or Stroke brush onto the box layout gives the layer (`paint_box_map`, §6.2) and `slot_transaction` maps it back (`stored_on_box`, which keeps the held transform exactly when the edit left it alone, so a colour edit leaves no rounding in it). It keeps only intent the document cannot hold: selected gradient stop, the hue behind a grey, a half-typed colour. Its window opens every time beside the inspector, `app::POPOVER_GAP` from the cards (or from an open popover, `picker_lane_right`) as a popover is, level with the field it edits (`Picker::spawn`; `placed` forces `current_pos` on the first frame; `default_size` height zero so the first-frame estimate is not clamped). A picker requested by a header `+` has no row yet: parked in `MastikApp::pending_picker` and claimed by the created row next frame. Retargeting keeps its position.
 
-**The faces.** The tab strip is *Solid* · *Gradient* · *Variables* (the last only where the slot
-binds; *Gradient* disabled where the slot takes no gradient). *Gradient* from a solid or a binding
-makes a linear (`paint::convert`). Noise is no face: it is an effect (effects.md, §5.3a), whose two
-colours are ordinary slots (`PaintSlot::Effect`).
-Each gradient face opens with its geometry row, whose first control is the 34px preview chip
-(`picker::kind_chip`, a caret badge on its corner): a click opens a menu of `PaintKind::GRADIENTS`,
-and picking one converts the paint, stops kept and geometry reframed on the box. The rest of the row:
+**The faces.** The head is a `ui::segmented_tipped` strip of one glyph cell per paint kind
+(`PaintKind::PICKED`: Solid, Linear, Radial, Angular, Mesh, Pattern, each its `PaintKind::glyph`,
+tooltips *Solid colour*, *Linear gradient*, … *Pattern*), then the *Variables* button
+(`icon::DATABASE`, On while its face shows, only where the slot binds; *Back to the paint* hovered
+while On) and the close button. Where the slot takes only a colour every cell but Solid is disabled,
+saying *This colour can't be a gradient or a pattern*. No cell is lit over a binding. A cell converts
+the paint (`paint::convert`: stops kept and geometry reframed on the box between gradients; a mesh is
+made from what the paint draws at the box's corners). Pattern instead starts on the last source the
+document tiled, or, with none, shows the Pattern face waiting on its source list
+(`Picker::pattern_wait`) with the paint untouched. Noise is no face: it is an effect (effects.md,
+§5.3a), whose two colours are ordinary slots (`PaintSlot::Effect`).
+Each gradient face opens with its geometry row:
 
-| Kind | Row after the chip |
+| Kind | Row |
 | --- | --- |
 | Linear | angle field, *Flip 180°*, *Reverse the stops*, ends button |
 | Radial | CX and CY fields, ends button |

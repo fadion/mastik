@@ -6939,7 +6939,7 @@ mod tests {
             "not the text"
         );
 
-        click_text(&ctx, &mut app, "Variables", popup);
+        click_text(&ctx, &mut app, crate::theme::icon::DATABASE, popup);
         let shapes = pass(&ctx, &mut app, vec![], popup);
         assert!(
             last_text(&shapes, "this variable").is_some(),
@@ -6951,7 +6951,7 @@ mod tests {
         assert_eq!(cell(&app, a), Cell::Alias(b), "a row makes the alias");
 
         app.var_act(Act::OpenPicker(b, mode, egui::pos2(500.0, 200.0)));
-        click_text(&ctx, &mut app, "Variables", popup);
+        click_text(&ctx, &mut app, crate::theme::icon::DATABASE, popup);
         let shapes = pass(&ctx, &mut app, vec![], popup);
         assert!(
             last_text(&shapes, "uses colour 2").is_some(),
@@ -6969,7 +6969,7 @@ mod tests {
         );
 
         app.var_act(Act::OpenPicker(a, mode, egui::pos2(500.0, 200.0)));
-        click_text(&ctx, &mut app, "Solid", popup);
+        click_text(&ctx, &mut app, crate::theme::icon::SQUARE_FILL, popup);
         assert_eq!(
             cell(&app, a),
             Cell::Color(Color::from_rgba8(0x10, 0x20, 0x30, 0xff)),

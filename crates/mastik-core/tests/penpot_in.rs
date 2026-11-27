@@ -182,7 +182,7 @@ fn shapes_are_placed_in_their_parents_space() {
     );
     assert_eq!(
         solid(doc, one(doc, "R")),
-        BrushSource::Literal(peniko::Brush::Solid(
+        BrushSource::Literal(mastik_core::Brush::Solid(
             Color::from_rgba8(255, 0, 0, 255).multiply_alpha(0.5)
         ))
     );
@@ -323,7 +323,7 @@ fn an_instance_is_linked_to_its_main_and_keeps_its_overrides() {
     );
     assert_eq!(
         solid(doc, one(doc, "IR")),
-        BrushSource::Literal(peniko::Brush::Solid(Color::from_rgba8(0, 0, 255, 255))),
+        BrushSource::Literal(mastik_core::Brush::Solid(Color::from_rgba8(0, 0, 255, 255))),
         "the override survives the link"
     );
     assert!(r.report.is_empty(), "{:?}", r.report);
@@ -386,7 +386,7 @@ fn paints_stack_as_penpot_draws_them() {
     let r = import(export(&["R"], vec![rect], &[]));
     let paint = r.doc.get(one(&r.doc, "R")).unwrap().paint();
     let colour = |b: &BrushSource| match b {
-        BrushSource::Literal(peniko::Brush::Solid(c)) => {
+        BrushSource::Literal(mastik_core::Brush::Solid(c)) => {
             let c = c.to_rgba8();
             [c.r, c.g, c.b]
         }
@@ -609,7 +609,7 @@ fn pictures_masks_and_unclipped_boards_land() {
     let doc = &r.doc;
     assert!(r.report.is_empty(), "{:?}", r.report);
     let picture = |name| match solid(doc, one(doc, name)) {
-        BrushSource::Literal(peniko::Brush::Image(b)) => (b.image.id.0.clone(), b.image.fit),
+        BrushSource::Literal(mastik_core::Brush::Image(b)) => (b.image.id.0.clone(), b.image.fit),
         other => panic!("{name}: {other:?}"),
     };
     assert_eq!(picture("I"), ("test:12".to_owned(), ImageFit::Crop));
@@ -632,7 +632,8 @@ fn a_radial_gradient_is_an_ellipse_of_the_box() {
         "stops": [{ "offset": 0, "color": "#000000" }, { "offset": 1, "color": "#ffffff" }],
     }}]);
     let r = import(export(&["R"], vec![rect], &[]));
-    let BrushSource::Literal(peniko::Brush::Gradient(g)) = solid(&r.doc, one(&r.doc, "R")) else {
+    let BrushSource::Literal(mastik_core::Brush::Gradient(g)) = solid(&r.doc, one(&r.doc, "R"))
+    else {
         panic!("a gradient");
     };
     let peniko::GradientKind::Radial(radial) = g.gradient.kind else {

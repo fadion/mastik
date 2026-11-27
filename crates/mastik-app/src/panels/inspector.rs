@@ -21791,9 +21791,9 @@ mod rhythm_tests {
             Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::peniko::Brush::Solid(
-                        mastik_core::peniko::Color::from_rgb8(200, 90, 60),
-                    )
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(
+                        200, 90, 60,
+                    ))
                     .into(),
                     visible: true,
                 }]),
@@ -23740,9 +23740,9 @@ mod subject_tests {
             Operation::SetFills {
                 id: rect,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::peniko::Brush::Solid(
-                        mastik_core::peniko::Color::from_rgb8(200, 90, 60),
-                    )
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(
+                        200, 90, 60,
+                    ))
                     .into(),
                     visible: true,
                 }]),

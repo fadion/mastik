@@ -110,8 +110,8 @@ pub fn brush_is_finite(brush: &crate::Brush) -> bool {
             .all(|s| s.offset.is_finite() && color_ok(s.color.to_alpha_color()))
     }
     match brush {
-        peniko::Brush::Solid(c) => color_ok(*c),
-        peniko::Brush::Gradient(g) => {
+        crate::Brush::Solid(c) => color_ok(*c),
+        crate::Brush::Gradient(g) => {
             affine_is_finite(g.transform)
                 && gradient_kind_is_finite(&g.gradient)
                 && stops_ok(&g.gradient)
@@ -119,7 +119,9 @@ pub fn brush_is_finite(brush: &crate::Brush) -> bool {
                 // would distort every stop and survive a round trip.
                 && valid_opacity(g.opacity)
         }
-        peniko::Brush::Image(i) => i.sampler.alpha.is_finite() && image_ref_is_finite(&i.image),
+        crate::Brush::Image(i) => i.sampler.alpha.is_finite() && image_ref_is_finite(&i.image),
+        crate::Brush::Pattern(p) => p.is_valid(),
+        crate::Brush::Mesh(m) => m.is_valid(),
     }
 }
 

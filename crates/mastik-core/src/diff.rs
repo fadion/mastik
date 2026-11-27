@@ -1121,7 +1121,7 @@ fn hex(v: &Value) -> String {
 /// zero, with that default as JSON. `skipped_keys_are_listed` holds every key
 /// skipped beside a `default = "…"` function, or by an `is_one`, to this list; a
 /// key a wire form defaults that skips by another test must be added by hand.
-const SKIPPED_AT: [(&str, &str); 27] = [
+const SKIPPED_AT: [(&str, &str); 28] = [
     ("alpha", "1"),
     // A shadow's; a node's `blend` is an `Option`, absent at its kind's default.
     ("blend", r#""Normal""#),
@@ -1155,6 +1155,8 @@ const SKIPPED_AT: [(&str, &str); 27] = [
     ("sharing", "true"),
     ("shrink", "1"),
     ("skip_ink", "true"),
+    // A mesh gradient's mixing.
+    ("smooth", "true"),
     ("tile_scale", "1"),
     ("transform", "[1.0,0.0,0.0,1.0,0.0,0.0]"),
     (

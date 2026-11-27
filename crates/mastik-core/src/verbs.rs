@@ -1665,11 +1665,11 @@ pub fn example(model: &str) -> Option<Value> {
         corner_smoothing: 0.0,
     };
     let fill = Fill {
-        brush: peniko::Brush::Solid(Color::from_rgb8(0x33, 0x66, 0xcc)).into(),
+        brush: crate::Brush::Solid(Color::from_rgb8(0x33, 0x66, 0xcc)).into(),
         visible: true,
     };
     let gradient_fill = Fill {
-        brush: peniko::Brush::Gradient(crate::GradientBrush {
+        brush: crate::Brush::Gradient(crate::GradientBrush {
             gradient: peniko::Gradient::new_linear((0.0, 0.0), (0.0, 80.0)).with_stops(
                 [
                     Color::from_rgb8(0x33, 0x66, 0xcc),

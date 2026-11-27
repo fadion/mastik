@@ -3082,9 +3082,9 @@ mod tests {
             Operation::SetFills {
                 id: ab,
                 fills: mastik_core::keyed_by_position([Fill {
-                    brush: mastik_core::peniko::Brush::Solid(
-                        mastik_core::peniko::Color::from_rgba8(10, 20, 30, 255),
-                    )
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+                        10, 20, 30, 255,
+                    ))
                     .into(),
                     visible: true,
                 }]),
@@ -3194,7 +3194,7 @@ mod tests {
         let black = |id| Operation::SetFills {
             id,
             fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                brush: mastik_core::peniko::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                 visible: true,
             }]),
         };
@@ -3325,7 +3325,7 @@ mod tests {
             let fill = |id, color| Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([Fill {
-                    brush: mastik_core::peniko::Brush::Solid(color).into(),
+                    brush: mastik_core::Brush::Solid(color).into(),
                     visible: true,
                 }]),
             };
@@ -3414,9 +3414,9 @@ mod tests {
             Operation::SetFills {
                 id: ab,
                 fills: mastik_core::keyed_by_position([Fill {
-                    brush: mastik_core::peniko::Brush::Solid(
-                        mastik_core::peniko::Color::from_rgba8(10, 20, 30, 255),
-                    )
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
+                        10, 20, 30, 255,
+                    ))
                     .into(),
                     visible: true,
                 }]),
