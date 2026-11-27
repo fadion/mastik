@@ -657,6 +657,48 @@ fn a_gradients_and_a_tracks_unknown_field_is_refused() {
     assert!(refused.contains("step"), "a track's: {refused}");
 }
 
+/// A mesh is taken short, as an even grid of hex colours row by row; a wrong
+/// count is refused saying how many; and a stray field in a mesh point is refused
+/// naming it, though the untagged brush hides it from serde.
+/// flip: `unseen_field` without the mesh point's fields → the stray field is taken
+/// and the last `why` fails.
+#[test]
+fn a_mesh_is_written_short_and_a_stray_field_is_refused() {
+    let (mut doc, mut ids, page) = blank();
+    let f = frame_on(&mut doc, &mut ids, page);
+    let fills = |brush: Value| json!({ "nodes": [f.to_wire()], "fills": [{ "brush": brush }] });
+    let short = json!({ "mesh": { "rows": 2, "cols": 3,
+        "colours": ["#ff0000", "#00ff00", "#0000ff", "#ffffff", "#000000", "#808080"] } });
+    run(&mut doc, &mut ids, "set_fills", fills(short));
+    let fill = doc
+        .get(f)
+        .unwrap()
+        .paint()
+        .fills
+        .first()
+        .map(|p| p.brush.drawn().clone());
+    let Some(mastik_core::Brush::Mesh(m)) = fill else {
+        panic!("not a mesh");
+    };
+    assert_eq!((m.rows, m.cols), (2, 3));
+    assert_eq!(
+        m.point(1, 0).unwrap().colour,
+        mastik_core::peniko::Color::WHITE
+    );
+
+    let short_by = json!({ "mesh": { "rows": 2, "cols": 2, "colours": ["#ff0000"] } });
+    let refused = why(&doc, &mut ids, "set_fills", fills(short_by));
+    assert!(refused.contains("4 colours"), "the count: {refused}");
+
+    let mut full = serde_json::to_value(mastik_core::Brush::Mesh(m)).unwrap();
+    full["Mesh"]["points"][0]["colur"] = json!("#ff0000");
+    let refused = why(&doc, &mut ids, "set_fills", fills(full));
+    assert!(
+        refused.contains("colur") && refused.contains("no such field"),
+        "the point's: {refused}"
+    );
+}
+
 /// A gradient is taken without its colour-space fields, its points as `[x, y]`
 /// and its stops' colours as hex; the fill example shows it so; and a brush
 /// written wrong is refused with serde's own reason, not the untagged one.

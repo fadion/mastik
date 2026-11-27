@@ -849,8 +849,8 @@ const GLASS_KIND_FIELDS: &[&str] = &[
 /// The path of a field `serde_ignored` cannot see: one inside a gradient brush,
 /// whose `#[serde(flatten)]` drops what it does not read; inside an untagged
 /// grid track (`minmax` or `repeat`); inside an effect's internally tagged
-/// kind, its shadow's colour included; or inside a solid brush's colour, which
-/// the untagged `BrushSource` buffers. `None` when there is none.
+/// kind, its shadow's colour included; or inside a solid brush's colour or a
+/// mesh brush, which the untagged `BrushSource` buffers. `None` when there is none.
 fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
     /// A colour's fields as a `DynamicColor` writes them, which a hex is
     /// loosened into: a plain colour's components among them.
@@ -874,6 +874,9 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
     }
     /// The key a shadow's colour is walked under, one no agent writes.
     const COLOUR: &str = "\0colour";
+    /// The keys a mesh's points and one point are walked under.
+    const MESH_POINTS: &str = "\0mesh points";
+    const MESH_POINT: &str = "\0mesh point";
     fn walk(v: &Value, key: &str, at: &mut Vec<Option<Step>>) -> Option<Vec<Option<Step>>> {
         match v {
             Value::Object(map) => {
@@ -890,6 +893,8 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
                         f.extend(["transform", "opacity"]);
                         f
                     }),
+                    "Mesh" => struct_fields::<crate::mesh::MeshGradient>().map(<[_]>::to_vec),
+                    MESH_POINT => struct_fields::<crate::mesh::MeshPoint>().map(<[_]>::to_vec),
                     "track" if map.contains_key("repeat") => Some(vec!["repeat", "tracks"]),
                     "track" if map.contains_key("min") || map.contains_key("max") => {
                         Some(vec!["min", "max"])
@@ -907,6 +912,8 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
                     at.push(Some(Step::Key(k.clone())));
                     let child_key = match k.as_str() {
                         "color" if effect.is_some() => COLOUR,
+                        "points" if key == "Mesh" => MESH_POINTS,
+                        "colour" if key == MESH_POINT => COLOUR,
                         k => k,
                     };
                     let found = walk(child, child_key, at);
@@ -922,6 +929,7 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
                     "columns" | "rows" | "tracks" => "track",
                     // A noise's two colours, walked as a shadow's one.
                     "colors" => COLOUR,
+                    MESH_POINTS => MESH_POINT,
                     _ => "",
                 };
                 for (i, item) in items.iter().enumerate() {
