@@ -359,6 +359,29 @@ fn an_oklab_ramp_goes_as_the_stops_that_draw_it() {
     assert!(n > 2, "{n} stops");
 }
 
+/// A mesh goes out as its picture, a PNG media entry the fill names, and is
+/// reported.
+/// flip: `colour` answering `None` for a mesh → fails at "the fill's picture".
+#[test]
+fn a_mesh_goes_out_as_its_picture() {
+    let f = rich::mesh_board();
+    let out = mastik_export::penpot::export(&f.doc, &f.res, "Mesh").unwrap();
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Mesh gradients, as pictures"),
+        "{:?}",
+        out.approximated
+    );
+    let z = unzip(&out.bytes);
+    let pngs = z.raw.keys().filter(|k| k.ends_with(".png")).count();
+    let named = z
+        .json
+        .values()
+        .any(|v| v.to_string().contains("\"fillImage\""));
+    assert!(pngs == 1 && named, "the fill's picture: {pngs} pictures");
+}
+
 /// An inverted mask, which Penpot draws the right way out, is reported; the
 /// plain one above is not.
 /// flip: the mask run's `mask_inverted` report removed → fails.

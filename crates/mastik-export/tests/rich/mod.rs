@@ -182,6 +182,30 @@ pub fn oklab_board() -> Fixture {
     f
 }
 
+/// `line_ends` with its board filled with a 2 × 2 mesh gradient.
+pub fn mesh_board() -> Fixture {
+    let mut f = line_ends();
+    let board = named(&f.doc, "Board");
+    let mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |u, _| {
+        if u < 0.5 {
+            Color::from_rgb8(255, 0, 0)
+        } else {
+            Color::from_rgb8(0, 0, 255)
+        }
+    });
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: board,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Mesh(mesh).into(),
+                visible: true,
+            }]),
+        }]))
+        .expect("the mesh");
+    f.res = Resolved::rebuild(&f.doc);
+    f
+}
+
 /// The most stops any gradient in `z`'s JSON carries.
 pub fn most_stops(z: &Unzipped) -> usize {
     fn walk(v: &Value) -> usize {

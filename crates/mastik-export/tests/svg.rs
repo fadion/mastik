@@ -5457,3 +5457,83 @@ fn a_gradient_strokes_heads_are_filled_paths() {
         "in the gradient: {head}"
     );
 }
+
+/// A mesh has no SVG or PDF form, so it goes out as the picture the canvas draws,
+/// stretched over the shape's box, and every writer says so; the picture reads
+/// back with the mesh's corner colours in the shape's corners.
+/// flip: `paint_attr` writing `none` for a mesh → fails at "the shape references
+/// the picture".
+#[test]
+fn a_mesh_exports_as_its_picture_and_is_reported() {
+    use mastik_core::mesh::MeshGradient;
+    use mastik_core::peniko::Color;
+    use mastik_core::{Brush, ExportText, Fill};
+    const NOTE: &str = "a mesh gradient, as a picture";
+
+    let mut f = common::fixture();
+    let mut mesh = MeshGradient::grid(2, 2, |u, v| match (u > 0.5, v > 0.5) {
+        (false, false) => Color::from_rgb8(255, 0, 0),
+        (true, false) => Color::from_rgb8(0, 0, 255),
+        (false, true) => Color::from_rgb8(0, 255, 0),
+        (true, true) => Color::WHITE,
+    });
+    mesh.smooth = false;
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: f.rect,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Mesh(mesh).into(),
+                visible: true,
+            }]),
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = mastik_export::svg::svg_with(&f.doc, &f.res, &[f.rect], ExportText::Live);
+    assert!(
+        out.svg.contains("data:image/png;base64,"),
+        "the picture is in the file"
+    );
+    assert!(
+        out.svg.contains("fill=\"url(#"),
+        "the shape references the picture: {}",
+        out.svg
+    );
+    assert!(
+        out.approximated.iter().any(|s| s == NOTE),
+        "{:?}",
+        out.approximated
+    );
+
+    let tree = resvg::usvg::Tree::from_str(&out.svg, &resvg::usvg::Options::default())
+        .expect("the writer's SVG parses");
+    let size = tree.size().to_int_size();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    let w = size.width() as usize;
+    let at = |x: usize, y: usize| {
+        let i = (y * w + x) * 4;
+        [pixmap.data()[i], pixmap.data()[i + 1], pixmap.data()[i + 2]]
+    };
+    // Inside the fixture's stroke and corner radius.
+    let (tl, tr) = (at(8, 8), at(w - 9, 8));
+    assert!(tl[0] > 150 && tl[2] < 100, "red at the top left: {tl:?}");
+    assert!(tr[2] > 150 && tr[0] < 100, "blue at the top right: {tr:?}");
+
+    let pdf =
+        mastik_export::pdf::pdf_of(&f.doc, &f.res, &[f.rect], ExportText::Live).expect("a pdf");
+    assert!(
+        pdf.approximated.iter().any(|s| s == NOTE),
+        "{:?}",
+        pdf.approximated
+    );
+    let code = mastik_export::code::html::html_of(&f.doc, &f.res, &[f.artboard]);
+    assert!(
+        code.approximated.iter().any(|s| s.contains(NOTE)),
+        "{:?}",
+        code.approximated
+    );
+}

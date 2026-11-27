@@ -791,7 +791,23 @@ impl Writer<'_> {
                     format!("{key}Opacity"): img.sampler.alpha.clamp(0.0, 1.0),
                 }))
             }
-            Brush::Pattern(_) | Brush::Mesh(_) => None,
+            // The mesh's picture, stretched over the box as the canvas draws it.
+            Brush::Mesh(m) => {
+                let unit = space.to_fraction()?.inverse();
+                self.approximate("Mesh gradients, as pictures");
+                let media = self.mesh_picture(m, unit);
+                Some(json!({
+                    format!("{key}Image"): {
+                        "id": media.id,
+                        "width": media.width,
+                        "height": media.height,
+                        "mtype": media.mtype,
+                        "keepAspectRatio": false,
+                    },
+                    format!("{key}Opacity"): m.opacity.clamp(0.0, 1.0),
+                }))
+            }
+            Brush::Pattern(_) => None,
         }
     }
 
@@ -877,41 +893,66 @@ impl Writer<'_> {
                     ImageFormat::Webp => ("image/webp", "webp"),
                     ImageFormat::Gif => ("image/gif", "gif"),
                 };
-                let media = uuid(&["media", &image.0]);
-                let object = uuid(&["object", &image.0]);
-                let file = self.file.clone();
-                self.put(
-                    format!("objects/{object}.json"),
-                    &json!({
-                        "id": object,
-                        "size": bytes.len(),
-                        "contentType": mtype,
-                        "bucket": "file-media-object",
-                    }),
-                );
-                self.entries
-                    .push((format!("objects/{object}.{ext}"), bytes.to_vec()));
-                self.put(
-                    format!("files/{file}/media/{media}.json"),
-                    &json!({
-                        "id": media,
-                        "name": image.0,
-                        "width": entry.width,
-                        "height": entry.height,
-                        "mtype": mtype,
-                        "mediaId": object,
-                    }),
-                );
-                Some(Media {
-                    id: media,
-                    width: entry.width,
-                    height: entry.height,
-                    mtype,
-                })
+                let size = (entry.width, entry.height);
+                Some(self.put_media(&image.0, (mtype, ext), bytes.to_vec(), size))
             }
         };
         self.media.insert(image.0.clone(), made.clone());
         made
+    }
+
+    /// A mesh's picture as a media entry, written once per picture.
+    fn mesh_picture(&mut self, m: &mastik_core::mesh::MeshGradient, unit: Affine) -> Media {
+        let (bytes, w, h) = crate::mesh::png(m, unit);
+        let name = format!("mesh-{:016x}-{w}x{h}", m.picture_key());
+        if let Some(Some(known)) = self.media.get(&name) {
+            return known.clone();
+        }
+        let media = self.put_media(&name, ("image/png", "png"), bytes, (w, h));
+        self.media.insert(name, Some(media.clone()));
+        media
+    }
+
+    /// Write `bytes` as a media object named `name`, of type `mtype` and file
+    /// extension `ext`, and its media entry.
+    fn put_media(
+        &mut self,
+        name: &str,
+        (mtype, ext): (&'static str, &str),
+        bytes: Vec<u8>,
+        (width, height): (u32, u32),
+    ) -> Media {
+        let media = uuid(&["media", name]);
+        let object = uuid(&["object", name]);
+        let file = self.file.clone();
+        self.put(
+            format!("objects/{object}.json"),
+            &json!({
+                "id": object,
+                "size": bytes.len(),
+                "contentType": mtype,
+                "bucket": "file-media-object",
+            }),
+        );
+        self.entries
+            .push((format!("objects/{object}.{ext}"), bytes));
+        self.put(
+            format!("files/{file}/media/{media}.json"),
+            &json!({
+                "id": media,
+                "name": name,
+                "width": width,
+                "height": height,
+                "mtype": mtype,
+                "mediaId": object,
+            }),
+        );
+        Media {
+            id: media,
+            width,
+            height,
+            mtype,
+        }
     }
 
     /// A text's content: its lines as paragraphs, each run a leaf with its own

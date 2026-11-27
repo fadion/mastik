@@ -35,8 +35,19 @@ pub(crate) fn background_layer(brush: &Brush, size: Size) -> Option<String> {
             Some(format!("linear-gradient({c}, {c})"))
         }
         Brush::Gradient(g) => gradient(g, size),
-        Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_) => None,
+        Brush::Mesh(m) => mesh(m, size),
+        Brush::Image(_) | Brush::Pattern(_) => None,
     }
+}
+
+/// A mesh as its picture stretched over the box, a `data:` URL; `None` for a
+/// faded one, since one background layer has no opacity.
+pub(crate) fn mesh(m: &mastik_core::mesh::MeshGradient, size: Size) -> Option<String> {
+    if m.opacity < 1.0 {
+        return None;
+    }
+    let url = crate::mesh::data_url(m, Affine::scale_non_uniform(size.width, size.height));
+    Some(format!(r#"url("{url}") 0 0 / 100% 100% no-repeat"#))
 }
 
 /// A gradient brush as a CSS gradient on a `size` box, or `None`.
