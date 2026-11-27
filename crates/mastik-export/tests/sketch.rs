@@ -337,6 +337,28 @@ fn an_oklab_ramp_goes_as_the_stops_that_draw_it() {
     assert!(n > 2, "{n} stops");
 }
 
+/// A mesh goes out as its picture, a PNG in `images/` the fill names, and is
+/// reported.
+/// flip: `paint` answering `None` for a mesh → fails at "the fill's picture".
+#[test]
+fn a_mesh_goes_out_as_its_picture() {
+    let f = rich::mesh_board();
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Mesh").unwrap();
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Mesh gradients, as pictures"),
+        "{:?}",
+        out.approximated
+    );
+    let z = unzip(&out.bytes);
+    let picture = z.raw.keys().find(|k| k.starts_with("images/")).cloned();
+    let named = picture
+        .as_ref()
+        .is_some_and(|p| z.json.values().any(|v| v.to_string().contains(p.as_str())));
+    assert!(named, "the fill's picture: {picture:?}");
+}
+
 /// An inverted mask, which Sketch draws the right way out, is reported; the
 /// plain one above is not.
 /// flip: the `mask_inverted` report removed → fails.

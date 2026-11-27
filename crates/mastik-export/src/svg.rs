@@ -1235,7 +1235,15 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     defs.tiling.pop();
                 }
             }
-            Brush::Solid(_) | Brush::Mesh(_) => {}
+            // The mesh's picture, as an image fill's `<pattern>` over the frame.
+            Brush::Mesh(m) => {
+                if let Some(frame) = paint_frame(node, res, id) {
+                    let name = image_id(id, slot);
+                    let body = mesh_def(&name, m, mastik_core::mesh::framing(frame).transform);
+                    defs.add(name, body);
+                }
+            }
+            Brush::Solid(_) => {}
         }
     };
     // As drawn: gradients on the box layout gives the layer.
@@ -1361,6 +1369,21 @@ fn image_def(
         t = matrix_attr("patternTransform", transform),
         op = opacity_attr(alpha),
         f = filter.map_or(String::new(), |id| format!(r#" filter="url(#{id})""#)),
+    )
+}
+
+/// A mesh's definition: its picture ([`crate::mesh::png`]) in a one-unit
+/// `<pattern>` that `unit_to_local` stretches over the frame, faded by the mesh's
+/// opacity.
+fn mesh_def(name: &str, m: &mastik_core::mesh::MeshGradient, unit_to_local: Affine) -> String {
+    format!(
+        "    <pattern id=\"{name}\" patternUnits=\"userSpaceOnUse\" \
+         width=\"1\" height=\"1\"{t}>\n      \
+         <image href=\"{href}\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" \
+         preserveAspectRatio=\"none\"{op}/>\n    </pattern>\n",
+        t = matrix_attr("patternTransform", unit_to_local),
+        href = crate::mesh::data_url(m, unit_to_local),
+        op = opacity_attr(m.opacity),
     )
 }
 
@@ -1915,6 +1938,9 @@ fn report_node(
     }
     if brushes().any(|b| matches!(b, Brush::Pattern(_))) {
         report.round_trip("a pattern fill, written as a pattern this app cannot read back");
+    }
+    if brushes().any(|b| matches!(b, Brush::Mesh(_))) {
+        report.approximate(crate::mesh::AS_PICTURE);
     }
     // `resolved_dashes` keeps a round dot as a zero-length dash, which SVG draws;
     // a butt or square one is written as a dash one width long.
@@ -3599,7 +3625,7 @@ fn stroke_attr(
 }
 
 /// A paint attribute (`fill` or `stroke`): a hex colour for solids, a `url(#…)`
-/// reference for gradients and for images.
+/// reference for gradients, images and meshes.
 ///
 /// `defs` is asked only for an image: `url(#…)` for a paint server not in the file
 /// is an SVG error where "no paint" is a picture.
@@ -3619,7 +3645,7 @@ fn paint_attr(attr: &str, brush: &Brush, id: NodeId, slot: &str, defs: &Defs) ->
         // A `<pattern>` (see [`image_def`]), else `none`. Only a stroke reaches
         // `none`: a fill gets the placeholder, a stroke has no area for one. A
         // ` none` fallback after the `url(…)` would fix nothing.
-        Brush::Image(_) => match defs.has(&image_id(id, slot)) {
+        Brush::Image(_) | Brush::Mesh(_) => match defs.has(&image_id(id, slot)) {
             true => format!(r#" {attr}="url(#{})""#, image_id(id, slot)),
             false => format!(r#" {attr}="none""#),
         },
@@ -3636,7 +3662,6 @@ fn paint_attr(attr: &str, brush: &Brush, id: NodeId, slot: &str, defs: &Defs) ->
             ),
             false => format!(r#" {attr}="none""#),
         },
-        Brush::Mesh(_) => format!(r#" {attr}="none""#),
     }
 }
 

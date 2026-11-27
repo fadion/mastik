@@ -20,6 +20,7 @@ pub mod fx_gpu;
 pub mod gpu;
 pub mod grid_ink;
 pub mod images;
+pub mod mesh;
 mod outline_only;
 /// A prototype's play `Scene` drawn through the scene walk.
 pub mod play;

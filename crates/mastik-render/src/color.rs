@@ -81,9 +81,11 @@ pub enum Resolution {
 ///
 /// Solid colours and gradient stops are the identity in everything but type. An
 /// image is resolved through the decode cache (`images::ImageStore`) from the
-/// model's [`mastik_core::ImageRef`] key to a `peniko::ImageData`. `None` means
-/// nothing to paint (dangling reference, unread link, undecodable bytes), all
-/// states a document may be in (§5.5a), not errors.
+/// model's [`mastik_core::ImageRef`] key to a `peniko::ImageData`. A mesh becomes
+/// a picture of its patches ([`crate::mesh`]) sized from `unit_to_device`, where
+/// the framing puts its unit box on the device. `None` means nothing to paint
+/// (dangling reference, unread link, undecodable bytes, a pattern, which the scene
+/// walk draws itself), all states a document may be in (§5.5a), not errors.
 ///
 /// This is the GPU-shaped brush; `cpu.rs` converts one step further, memoized
 /// because that step premultiplies a whole buffer.
@@ -91,12 +93,14 @@ pub enum Resolution {
 /// The returned transform means a different thing per variant (§15 D412): for an
 /// image, `to_source`, which the caller composes under the framing via
 /// [`framed_transform`] (a reduced picture's pixel grid is not the source's); for a
+/// mesh, its picture's pixels onto the unit box, composed the same way; for a
 /// gradient, the brush's whole transform; for a solid, the identity.
 #[inline]
 pub fn brush_to_backend(
     brush: &mastik_core::Brush,
     images: &ImageStore,
     at: Resolution,
+    unit_to_device: kurbo::Affine,
 ) -> Option<(Brush, kurbo::Affine)> {
     match brush {
         mastik_core::Brush::Solid(c) => Some((Brush::Solid(*c), kurbo::Affine::IDENTITY)),
@@ -132,7 +136,15 @@ pub fn brush_to_backend(
                 px.to_source,
             )
         }),
-        mastik_core::Brush::Pattern(_) | mastik_core::Brush::Mesh(_) => None,
+        mastik_core::Brush::Mesh(m) => Some(crate::mesh::to_backend(
+            m,
+            unit_to_device,
+            match at {
+                Resolution::Source => crate::mesh::SOURCE_SIDE,
+                Resolution::Atlas => crate::mesh::ATLAS_SIDE,
+            },
+        )),
+        mastik_core::Brush::Pattern(_) => None,
     }
 }
 
@@ -249,6 +261,7 @@ mod tests {
             &brush,
             &crate::images::ImageStore::default(),
             Resolution::Source,
+            kurbo::Affine::IDENTITY,
         ) else {
             panic!("a gradient resolves to a gradient");
         };
@@ -277,9 +290,13 @@ mod tests {
         let mut store = ImageStore::new();
         store.insert(&id, &png, ImageFormat::Png).unwrap();
 
-        let (resolved, to_source) =
-            brush_to_backend(&image_brush(id.clone()), &store, Resolution::Source)
-                .expect("an image the store holds resolves");
+        let (resolved, to_source) = brush_to_backend(
+            &image_brush(id.clone()),
+            &store,
+            Resolution::Source,
+            kurbo::Affine::IDENTITY,
+        )
+        .expect("an image the store holds resolves");
         assert_eq!(
             to_source,
             kurbo::Affine::IDENTITY,
@@ -295,7 +312,8 @@ mod tests {
             brush_to_backend(
                 &image_brush(ImageId("sha256:absent".into())),
                 &store,
-                Resolution::Source
+                Resolution::Source,
+                kurbo::Affine::IDENTITY,
             )
             .is_none(),
             "a reference the store cannot resolve must paint nothing, not black"
@@ -306,7 +324,8 @@ mod tests {
             brush_to_backend(
                 &image_brush(ImageId("sha256:absent".into())),
                 &store,
-                Resolution::Atlas
+                Resolution::Atlas,
+                kurbo::Affine::IDENTITY,
             )
             .is_none(),
             "and the canvas's arm answers the same"

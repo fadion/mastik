@@ -218,6 +218,7 @@ mastik-app/src/
 ├─ cursor.rs        the canvas cursors, drawn and rasterized (tools.md)
 ├─ eyedropper.rs    the eyedropper: arming, the frozen window, the pending pick, the write, the loupe (§9.4)
 ├─ gradient.rs      the edited gradient's canvas handles: marks, press, click, right-click, drag, drawing (§9.4)
+├─ mesh_handles.rs  the edited mesh's points, handles and lines on the canvas: picking, drags, adding lines, nudges (tools.md)
 ├─ width_handles.rs the edited stroke's width profile handles on the path: marks, press, click, right-click, drag, drawing (tools.md)
 ├─ grid.rs          pixel grid (one-world-unit lattice)
 ├─ input.rs         Mode + Action: mode-aware keyboard routing

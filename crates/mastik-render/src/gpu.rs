@@ -129,18 +129,21 @@ impl GpuScenePainter<'_> {
     /// gradient** (its coordinates share the path's local space); a picture's are
     /// its own pixel grid and need the map the framing carries. vello composes it
     /// as `transform * brush_transform`. An imported gradient can carry one too
-    /// (§15 D412); `Affine::IDENTITY` is passed as `None`.
+    /// (§15 D412); `Affine::IDENTITY` is passed as `None`. `at` is the shape's
+    /// transform to the device, which sizes a mesh's picture.
     fn resolve(
         &self,
         brush: &Brush,
         framing: Option<mastik_core::Framing>,
+        at: Affine,
     ) -> Option<(vello::peniko::Brush, Option<Affine>)> {
         // **`Atlas`, where the CPU backend asks for `Source`** (§15 D745): vello
         // keeps every picture in one 8192-pixel sheet and silently drops those
         // that do not fit, so the canvas shrinks pictures to show them all. The
         // export has no atlas and must write what the user placed.
+        let unit = framing.map_or(at, |f| at * f.transform);
         let (mut backend, second) =
-            color::brush_to_backend(brush, self.images, color::Resolution::Atlas)?;
+            color::brush_to_backend(brush, self.images, color::Resolution::Atlas, unit)?;
         color::apply_framing(&mut backend, framing);
         // `second` is composed under the framing for an image: the store may have
         // answered with a reduced picture, whose grid is not the framing's.
@@ -248,11 +251,11 @@ impl ScenePainter for GpuScenePainter<'_> {
         framing: Option<mastik_core::Framing>,
         rule: ClipRule,
     ) {
-        let Some((backend, bt)) = self.resolve(brush, framing) else {
-            return;
-        };
         // `base` is read first: `scene()` borrows `self` mutably.
         let at = self.base * transform;
+        let Some((backend, bt)) = self.resolve(brush, framing, at) else {
+            return;
+        };
         let fill = match rule {
             ClipRule::NonZero => Fill::NonZero,
             ClipRule::EvenOdd => Fill::EvenOdd,
@@ -269,19 +272,19 @@ impl ScenePainter for GpuScenePainter<'_> {
         if !stroke.dashes.is_empty() {
             k = k.with_dashes(stroke.dash_offset, stroke.dashes.iter().copied());
         }
-        let Some((backend, bt)) = self.resolve(stroke.brush, stroke.framing) else {
+        let at = self.base * transform;
+        let Some((backend, bt)) = self.resolve(stroke.brush, stroke.framing, at) else {
             return;
         };
-        let at = self.base * transform;
         self.scene().stroke(&k, at, &backend, bt, path);
     }
 
     fn draw_text(&mut self, transform: Affine, run: &TextRun<'_>) {
         // Type filled with an unresolvable image draws nothing, as a shape does.
-        let Some((backend, bt)) = self.resolve(run.brush, run.framing) else {
+        let at = self.base * transform;
+        let Some((backend, bt)) = self.resolve(run.brush, run.framing, at) else {
             return;
         };
-        let at = self.base * transform;
         // A ClearType face's monochrome strikes would send its glyphs down vello's
         // emoji path, which draws them blank (`outline_only`).
         let stripped = crate::outline_only::outline_only(run.font);

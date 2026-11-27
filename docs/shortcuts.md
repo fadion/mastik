@@ -431,7 +431,9 @@ not the document colour it would snap to · `Ctrl`+drag draws a marquee over lay
 moving them · `Shift`+marquee toggles what it covers ·
 `Alt`+marquee removes it (box or lasso, layers and path points alike, read at the press) · `Alt` on
 a corner dot sets that corner alone · `Shift` on an ellipse's arc dot snaps to 15°
-(`design/tools.md`, *Shape handles*).
+(`design/tools.md`, *Shape handles*) · `Shift`+click on a mesh point adds or drops it, `Shift`+drag
+inside the layer box-picks points, `Shift` on a dragged point drops its snap, `Alt` on a mesh
+handle breaks its pair (`design/tools.md`, *Mesh points*).
 
 - **`Space` held mid-draw repositions the uncommitted shape** (Figma, Adobe): `Drag::Create`
   carries the previous pointer, so the shape moves by the delta while Space was held.
@@ -545,8 +547,8 @@ combinations asserts the two **partition** the space.
 | `Ctrl+Shift+]` / `[` | bring to front / send to back | ✅ curly spellings handled |
 | `Shift+D` | reverse subpath direction | ✅ (§15 D125); no app binds this |
 | `Alt+C` | curvature combs on the path whose points are edited or the pen draws (`ViewSwitch::Combs`; `design/app-pen-and-nodes.md`, *Curvature combs*) | ✅ a preference, so it survives a restart |
-| `Delete`, `Backspace` | delete | ✅ pen point, path points, the action whose popover is open in prototype mode, then layers |
-| arrows | nudge (1) | ✅ *Settings › Nudge › Step*, `input::NudgeStep::small`, in `prefs.json` (§15 D330); a struct because the pair crosses three seams and a swap compiles |
+| `Delete`, `Backspace` | delete | ✅ pen point, path points, the action whose popover is open in prototype mode, then layers. With mesh points picked it removes nothing and says *A mesh point can't be removed alone: remove its row or column* |
+| arrows | nudge (1) | ✅ *Settings › Nudge › Step*, `input::NudgeStep::small`, in `prefs.json` (§15 D330); a struct because the pair crosses three seams and a swap compiles. With mesh points picked they move instead, in world units converted into the mesh's unit box, a run one *Gradient* step (`nudge_mesh_points`) |
 | `Shift`+arrows | nudge (10) | ✅ `NudgeStep::large`; need not exceed the small step |
 | `Ctrl`+arrows | resize: `→` wider, `←` narrower, `↓` taller, `↑` shorter | ✅ (§15 D346); no convention behind it. Distance is the nudge step, held by the top-left corner |
 | `Tab` / `Shift+Tab` | step the point selection | ✅ node tool only (§10: nests in TextInsert) |
@@ -559,7 +561,8 @@ code rather than editing this sentence:
 focus mode → a bindable field's menu / `--` list / mode menu → a style card's menu, picker, name
 or edit (`escape_styles`) → an armed eyedropper (`disarm_dropper`: a picker's pick button, else the
 rail tool, which hands back to the tool it was armed from) → a Pattern face's wait for its source
-(`cancel_pattern_pick`) → the detached colour picker → the
+(`cancel_pattern_pick`) → the picked mesh points (`clear_mesh_points`) → the detached colour
+picker → the
 insert picker (`kit_picker`) or the assets browser (`asset_panel`) → the
 variables browser (inner rungs first) → a text session → the find box → batch rename → the
 Clean up box → the Fill with content box → colour review (its own

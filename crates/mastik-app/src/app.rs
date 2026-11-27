@@ -3068,6 +3068,10 @@ impl MastikApp {
             Action::Delete if !self.points.is_empty() && self.edited_path().is_some() => {
                 self.delete_points()
             }
+            // A mesh point cannot go alone; its row or its column can.
+            Action::Delete if self.mesh_points_up() => self
+                .session
+                .info("A mesh point can't be removed alone: remove its row or column"),
             // An action's open popover is what Delete means, not its layer.
             Action::Delete if self.remove_open_action() => {}
             Action::Delete => self.delete_selection(),
@@ -3098,6 +3102,8 @@ impl MastikApp {
             Action::Nudge(delta) if !self.points.is_empty() && self.edited_path().is_some() => {
                 self.nudge_points(delta)
             }
+            // With mesh points picked, they move.
+            Action::Nudge(delta) if self.mesh_points_up() => self.nudge_mesh_points(delta),
             Action::Nudge(delta) => self.nudge(delta),
             // Dropped mid-create, where the pointer owns the size.
             Action::SizeStep(_) if matches!(self.drag, Drag::Create { .. }) => {}
@@ -3628,6 +3634,8 @@ impl MastikApp {
             // Above the picker it may be picking for.
         } else if self.cancel_pattern_pick() {
             // The wait for a pattern's source, above the picker it picks for.
+        } else if self.clear_mesh_points() {
+            // The mesh's picked points, above the picker that edits them.
         } else if self.picker.take().is_some() {
         } else if self.kit_picker.take().is_some()
             || self.asset_panel.take().is_some()

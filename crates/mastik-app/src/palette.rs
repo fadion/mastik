@@ -579,7 +579,15 @@ impl MastikApp {
             }
         };
         // A point the keyboard cannot supply, and a "this" with no pointer to name it.
-        let pointless = |item: Item| matches!(item, Item::AddPointHere | Item::MakeKeyLayer);
+        let pointless = |item: Item| {
+            matches!(
+                item,
+                Item::AddPointHere
+                    | Item::MakeKeyLayer
+                    | Item::RemoveMeshRow
+                    | Item::RemoveMeshColumn
+            )
+        };
 
         let mut cx = self.menu_context(&pal.snapshot, &kinds);
         for row in runnable(menu::build(&cx)) {
@@ -1139,6 +1147,8 @@ impl MastikApp {
         match target {
             Target::TextSession => "Editing text".into(),
             Target::Points => "Points on the path".into(),
+            // The palette never opens on one: the menu needs the point under it.
+            Target::MeshPoint { .. } => "A mesh point".into(),
             Target::Guide(_) => "A guide".into(),
             Target::Page(p) => self.shown_page_name(p),
             Target::Flow(f) => self

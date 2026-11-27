@@ -9277,6 +9277,10 @@ impl MastikApp {
                             },
                             None => Swatch::Ramp(&stops),
                         },
+                        PaintKind::Mesh => match paint::mesh_corners(brush) {
+                            Some(c) => Swatch::Mesh(c.map(ui::color_to_egui)),
+                            None => Swatch::Ramp(&stops),
+                        },
                         _ => Swatch::Ramp(&stops),
                     };
                     let chip = ui
@@ -12374,6 +12378,8 @@ impl MastikApp {
         if slot.pref_scoped().is_some() {
             return Transaction(Vec::new());
         }
+        // The colour controls write one picked mesh point; every picked one takes it.
+        let brush = self.spread_mesh_colour(id, slot, brush);
         let Some(node) = self.session.display_node(id) else {
             return Transaction(Vec::new());
         };

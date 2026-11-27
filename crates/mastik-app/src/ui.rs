@@ -8967,6 +8967,9 @@ pub enum Swatch<'a> {
     Solid(egui::Color32),
     /// A gradient's stops, previewed as a left-to-right ramp.
     Ramp(&'a [(f32, egui::Color32)]),
+    /// A mesh gradient, previewed as its four corner colours (top left, top
+    /// right, bottom right, bottom left) blended across the chip.
+    Mesh([egui::Color32; 4]),
     /// The paints this chip stands for do not agree on a colour: the bare
     /// checkerboard with a dash on it, [`segment_mixed`]'s mark, since a 16px chip
     /// has no room for the word "Mixed". A plausible colour would read as a claim
@@ -9024,6 +9027,23 @@ pub fn paint_swatch(p: &egui::Painter, rect: egui::Rect, bg: egui::Color32, pain
             p.rect_filled(rect, egui::CornerRadius::ZERO, c);
         }
         Swatch::Ramp(stops) => paint_ramp(p, rect, stops),
+        Swatch::Mesh(corners) => {
+            let mut mesh = egui::Mesh::default();
+            for (at, c) in [
+                rect.left_top(),
+                rect.right_top(),
+                rect.right_bottom(),
+                rect.left_bottom(),
+            ]
+            .into_iter()
+            .zip(corners)
+            {
+                mesh.colored_vertex(at, c);
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            p.add(mesh);
+        }
         Swatch::Picture { id, alpha } => {
             let tint = egui::Color32::WHITE.gamma_multiply(alpha);
             p.image(id, rect, crate::thumbs::FULL_UV, tint);

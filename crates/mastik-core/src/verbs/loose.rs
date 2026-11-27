@@ -13,7 +13,9 @@
 //! what a new noise has, takes its `size` as one number for both axes and its
 //! `colors` as hex, and a one-colour noise as `color` alone. A gradient leaves out
 //! its extend and colour spaces (pad, sRGB, premultiplied, shorter hue) and takes
-//! its points as `[x, y]`. An inset is a number of px, `"12px"` or `"50%"`.
+//! its points as `[x, y]`. A mesh brush may be `{"mesh": {"rows", "cols",
+//! "colours"}}`, an even grid with straight edges coloured row by row. An inset is
+//! a number of px, `"12px"` or `"50%"`.
 //!
 //! What `get_node` and CSS write is taken too: a length as `"22px"`, `"1.2em"`,
 //! `"120%"` or `"auto"`; a sizing as `{"type": "AutoHeight", "width": w}`; a fill as
@@ -674,7 +676,17 @@ fn loosen_in(key: &str, v: &mut Value, errs: &mut Vec<String>) {
                     map.entry(k).or_insert(d);
                 }
             }
+            "Mesh" => loosen_mesh(map, errs),
             _ => {}
+        }
+        // A mesh brush under its lower-case name, as the short form writes it.
+        if map.len() == 1
+            && let Some(mesh) = map.remove("mesh")
+        {
+            map.insert("Mesh".into(), mesh);
+            if let Some(Value::Object(inner)) = map.get_mut("Mesh") {
+                loosen_mesh(inner, errs);
+            }
         }
         // A tree layer's `corner_radius`, the name `set` takes, is its kind's corners,
         // the kind in any case and a frame by the alias `settle` takes too.
@@ -863,6 +875,76 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
     }
 }
 
+/// A mesh written short, `{"rows", "cols", "colours": […]}`: an even grid whose
+/// points take the colours (hex or the model's shape) row by row. A list of the
+/// wrong length or an unreadable colour is noted in `errs`.
+fn loosen_mesh(map: &mut Map<String, Value>, errs: &mut Vec<String>) {
+    if map.contains_key("points") || !map.contains_key("colours") {
+        return;
+    }
+    let count = |k: &str| map.get(k).and_then(Value::as_u64).map(|n| n as usize);
+    let (Some(rows), Some(cols)) = (count("rows"), count("cols")) else {
+        errs.push("a mesh's `rows` and `cols` are whole numbers".into());
+        return;
+    };
+    if !crate::mesh::LINES.contains(&rows) || !crate::mesh::LINES.contains(&cols) {
+        errs.push(format!(
+            "a mesh has {} to {} lines each way",
+            crate::mesh::LINES.start(),
+            crate::mesh::LINES.end()
+        ));
+        return;
+    }
+    let colours: Option<Vec<peniko::Color>> = match map.get("colours") {
+        Some(Value::Array(list)) => list.iter().map(any_colour).collect(),
+        _ => None,
+    };
+    let Some(colours) = colours.filter(|c| c.len() == rows * cols) else {
+        errs.push(format!(
+            "a {rows} × {cols} mesh's `colours` are {} colours, row by row",
+            rows * cols
+        ));
+        return;
+    };
+    let mesh = crate::mesh::MeshGradient::grid(rows, cols, |u, v| {
+        let (c, r) = (
+            (u * (cols - 1) as f64).round() as usize,
+            (v * (rows - 1) as f64).round() as usize,
+        );
+        colours[r * cols + c]
+    });
+    map.remove("colours");
+    if let Ok(Value::Array(points)) = serde_json::to_value(&mesh.points) {
+        map.insert("points".into(), Value::Array(points));
+    }
+}
+
+/// A mesh in its short form when it is an even grid with straight edges, as
+/// [`loosen_mesh`] reads back.
+fn tighten_mesh(map: &mut Map<String, Value>) {
+    let Ok(mesh) = serde_json::from_value::<crate::mesh::MeshGradient>(Value::Object(map.clone()))
+    else {
+        return;
+    };
+    let even =
+        crate::mesh::MeshGradient::grid(mesh.rows, mesh.cols, |_, _| peniko::Color::TRANSPARENT);
+    let same_shape = mesh.points.len() == even.points.len()
+        && mesh
+            .points
+            .iter()
+            .zip(&even.points)
+            .all(|(p, q)| p.at == q.at && p.handles == q.handles);
+    let hexes: Option<Vec<Value>> = mesh
+        .points
+        .iter()
+        .map(|p| nearest_hex_of(p.colour).map(Value::String))
+        .collect();
+    if let (true, Some(hexes)) = (same_shape, hexes) {
+        map.remove("points");
+        map.insert("colours".into(), Value::Array(hexes));
+    }
+}
+
 /// A text kind's `style`, given or not, completed from the default style.
 fn loosen_text_style(text: &mut Map<String, Value>) {
     let style = text
@@ -1024,6 +1106,9 @@ pub(crate) fn tighten(key: &str, v: &mut Value) {
             }
             if key == "Gradient" {
                 tighten_gradient(map);
+            }
+            if key == "Mesh" {
+                tighten_mesh(map);
             }
             if key == "insets" {
                 for side in ["top", "right", "bottom", "left"] {

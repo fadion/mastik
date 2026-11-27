@@ -27,13 +27,15 @@ variable*).
 - **R2** — A menu is claimed per region: the canvas, a layers row, the layers panel's background,
   a row of the Pages section (§6.8), an inspector field (§6.7), a document's tab (§6.9), a
   script's row in the Scripts window (§6.10), and a library file card or list row (its ⋮ file menu, at the press; `library.md`). Widgets that already use the secondary button keep it (gradient
-  stop bar and the edited gradient's canvas handles, ruler).
+  stop bar and the edited gradient's canvas handles, ruler); the edited mesh's points open their own
+  menu (§6.13).
 - **R3** — An open menu is `Escape`'s first rung, above focus mode: one press closes only the
   menu, or only its open submenu. While open the menu holds the keyboard (`input::resolve` does not run). The same
   one-press-one-rung rule holds for the top-bar dropdowns and the inspector popovers.
 - **R4** — One floating slot: opening a context menu closes the top-bar dropdowns, the colour
   picker and the inspector popovers (type, stroke, effects, a chart's reference, Export row
-  settings, Export menu); the image-editing card is a mode and is not closed. A second right-click replaces the
+  settings, Export menu); the image-editing card is a mode and is not closed, and a mesh point's
+  menu (§6.13) leaves the picker that edits the mesh open. A second right-click replaces the
   menu. The release that opens a menu is not also read as a click-away.
 - A right-click inside an open menu does nothing. A left-click outside closes it and is spent —
   it does not also select (canvas, layers panel and library screen all honour this).
@@ -509,6 +511,19 @@ conditional branch's `+` open the add-action menu: the actions in three groups (
 | Play prototype | plays that flow over the canvas |
 | Export prototype… | the export card on *HTML file*, opening on that flow, which joins the file's flows if it was left out |
 | Export flow map… | the export card on *Flow map*, holding that flow alone |
+
+### 6.13 A mesh point
+
+`Target::MeshPoint`, a point of the mesh the picker edits on the canvas (`design/tools.md`, *Mesh
+points*; `mesh_point_menu`). The right-click picks the point first. Opening it leaves the picker
+open, since the menu belongs to it (`open_context_menu`).
+
+| Row | Chord | Shown / enabled |
+|---|---|---|
+| Remove row | — | `icon::ROWS`; removes the point's row line; dims *"A mesh keeps at least two lines each way"* at two rows |
+| Remove column | — | `icon::COLUMNS`; removes the point's column line; dims the same at two columns |
+
+Both are Head rows and one *Gradient* step each (`MeshGradient::without_row` / `without_column`).
 
 ---
 

@@ -717,7 +717,18 @@ pub fn with_stops(brush: &Brush, mut stops: Vec<(f32, Color)>) -> Brush {
     match brush {
         // An image has no stops: writing them is refused, not converted to the grey
         // solid [`stops_of`] invents for the swatch.
-        Brush::Image(_) | Brush::Pattern(_) | Brush::Mesh(_) => brush.clone(),
+        Brush::Image(_) | Brush::Pattern(_) => brush.clone(),
+        // A mesh's stops are its points, one each in order ([`stops_of`]); a list
+        // of another length (a stop added or removed) is refused.
+        Brush::Mesh(m) => {
+            let mut m = m.clone();
+            if stops.len() == m.points.len() {
+                for (p, (_, c)) in m.points.iter_mut().zip(stops) {
+                    p.colour = c;
+                }
+            }
+            Brush::Mesh(m)
+        }
         Brush::Gradient(g) => {
             let mut g = g.clone();
             g.gradient.stops.clear();
@@ -849,7 +860,7 @@ fn mesh_from(brush: &Brush, box_size: Size) -> Brush {
     let stops = stops_of(brush);
     let (w, h) = (box_size.width.max(1.0), box_size.height.max(1.0));
     let mut mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |u, v| {
-        match offset_at(brush, Point::new(u * w, v * h)) {
+        match drawn_offset(brush, Point::new(u * w, v * h)) {
             Some(t) if matches!(brush, Brush::Gradient(_)) => sample(&stops, t),
             _ => stops[0].1,
         }
@@ -859,6 +870,34 @@ fn mesh_from(brush: &Brush, box_size: Size) -> Brush {
         mesh.smooth = g.gradient.interpolation_cs != ColorSpaceTag::Srgb;
     }
     Brush::Mesh(mesh)
+}
+
+/// The offset a gradient draws at `p`: a radial's distance out from its centre
+/// across its ellipse, where [`offset_at`] projects onto the first axis; every
+/// other kind as [`offset_at`] reads it.
+fn drawn_offset(brush: &Brush, p: Point) -> Option<f32> {
+    let Some((c, a, b)) = radial_axes(brush) else {
+        return offset_at(brush, p);
+    };
+    // `p - c` in the axes' own frame, where the outer edge is the unit circle.
+    let det = a.cross(b);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let d = p - c;
+    let (x, y) = (d.cross(b) / det, a.cross(d) / det);
+    Some(x.hypot(y).clamp(0.0, 1.0) as f32)
+}
+
+/// A mesh's four corner colours, top left, top right, bottom right, bottom left:
+/// what its swatch shows.
+pub fn mesh_corners(brush: &Brush) -> Option<[Color; 4]> {
+    let Brush::Mesh(m) = brush else {
+        return None;
+    };
+    let at = |r: usize, c: usize| m.point(r, c).map(|p| p.colour);
+    let (r, c) = (m.rows.checked_sub(1)?, m.cols.checked_sub(1)?);
+    Some([at(0, 0)?, at(0, c)?, at(r, c)?, at(r, 0)?])
 }
 
 /// A brush of `kind` with `stops`, framed on `box_size`.
@@ -1083,13 +1122,18 @@ pub fn with_ends(brush: &Brush, extend: Extend) -> Brush {
     out
 }
 
-/// Whether a gradient mixes its colours in Oklab rather than sRGB.
+/// Whether a gradient or a mesh mixes its colours in Oklab rather than sRGB.
 pub fn smooth_of(brush: &Brush) -> bool {
-    matches!(brush, Brush::Gradient(g) if g.gradient.interpolation_cs == ColorSpaceTag::Oklab)
+    match brush {
+        Brush::Mesh(m) => m.smooth,
+        _ => {
+            matches!(brush, Brush::Gradient(g) if g.gradient.interpolation_cs == ColorSpaceTag::Oklab)
+        }
+    }
 }
 
-/// `brush` mixing in Oklab when `smooth`, in sRGB when not; any other brush
-/// unchanged.
+/// A gradient or a mesh mixing in Oklab when `smooth`, in sRGB when not; any
+/// other brush unchanged.
 pub fn with_smooth(brush: &Brush, smooth: bool) -> Brush {
     let mut out = brush.clone();
     if let Brush::Gradient(g) = &mut out {
@@ -1097,6 +1141,9 @@ pub fn with_smooth(brush: &Brush, smooth: bool) -> Brush {
             true => ColorSpaceTag::Oklab,
             false => ColorSpaceTag::Srgb,
         };
+    }
+    if let Brush::Mesh(m) = &mut out {
+        m.smooth = smooth;
     }
     out
 }

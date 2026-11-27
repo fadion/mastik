@@ -1231,7 +1231,7 @@ const POINT_PX: f32 = 9.0;
 const POINT_STROKE_PX: f32 = 1.0;
 const POINT_STROKE_HOVER_PX: f32 = 2.0;
 /// Radius of the dot on the end of a handle's stalk, in screen pt.
-const HANDLE_DOT_PX: f32 = 3.0;
+pub(crate) const HANDLE_DOT_PX: f32 = 3.0;
 /// How close to a side of the selection box counts as grabbing that side.
 const EDGE_PICK_PX: f32 = 6.0;
 /// How far outside a handle the rotation ring reaches.
@@ -2370,6 +2370,10 @@ impl MastikApp {
         if self.gradient_secondary(screen, rect, ppp) {
             return;
         }
+        // A mesh point opens its own menu.
+        if self.mesh_secondary(&ctx, screen, rect, ppp) {
+            return;
+        }
         // So do the width handles: a point is removed by it.
         if self.width_secondary(screen, rect, ppp) {
             return;
@@ -2803,6 +2807,9 @@ impl MastikApp {
         if let Some(c) = self.gradient_cursor(resp.hover_pos(), rect, ppp) {
             return Some(c);
         }
+        if let Some(c) = self.mesh_cursor(resp.hover_pos(), rect, ppp) {
+            return Some(c);
+        }
         if let Some(c) = self.width_cursor(resp.hover_pos(), rect, ppp) {
             return Some(c);
         }
@@ -3106,6 +3113,13 @@ impl MastikApp {
         if clicked
             && let Some(p) = resp.interact_pointer_pos()
             && self.gradient_click(p, rect, ppp)
+        {
+            return;
+        }
+        // The edited mesh's points pick, its bare lines add a line.
+        if clicked
+            && let Some(p) = resp.interact_pointer_pos()
+            && self.mesh_click(p, rect, ppp, ui.input(|i| i.modifiers.shift))
         {
             return;
         }
@@ -3514,6 +3528,7 @@ impl MastikApp {
             || self.ghost_at(screen)
             || self.proto_mark_at(screen).is_some()
             || self.gradient_claims(screen, rect, ppp)
+            || self.mesh_claims(screen, rect, ppp)
             || self.width_claims(screen, rect, ppp)
             || self.set_plus_at(screen, rect, ppp).is_some()
             || self.shape_handle_at(screen, rect, ppp).is_some()
@@ -3586,6 +3601,10 @@ impl MastikApp {
 
         // The edited gradient's handles and stops, over the artwork they sit on.
         if self.begin_gradient_drag(grab, rect, ppp) {
+            return;
+        }
+        // The edited mesh's points and handles, and a Shift-drag's box pick.
+        if self.begin_mesh_drag(grab, rect, ppp, shift) {
             return;
         }
         // The edited stroke's width handles, likewise.
@@ -3722,6 +3741,11 @@ impl MastikApp {
         // Ahead of the match, which borrows the drag it reads.
         if matches!(self.drag, Drag::Gradient { .. }) {
             self.update_gradient_drag(world, shift);
+            ui.ctx().request_repaint();
+            return;
+        }
+        if matches!(self.drag, Drag::Mesh { .. } | Drag::MeshPick { .. }) {
+            self.update_mesh_drag(world, shift, alt);
             ui.ctx().request_repaint();
             return;
         }
@@ -3877,6 +3901,8 @@ impl MastikApp {
             // a pivot drag has nothing to preview through the renderer; a gradient's
             // returned above, and so did a ramp's and a width handle's.
             Drag::Gradient { .. }
+            | Drag::Mesh { .. }
+            | Drag::MeshPick { .. }
             | Drag::BlurRamp { .. }
             | Drag::WidthPoint { .. }
             | Drag::CropPan { .. }
@@ -3966,6 +3992,14 @@ impl MastikApp {
                 grab,
                 from,
             } => self.finish_gradient_drag(id, slot, grab, &from, world, shift),
+            Drag::Mesh {
+                id,
+                slot,
+                grab,
+                from,
+                press,
+            } => self.finish_mesh_drag(id, slot, grab, &from, press, world, (shift, alt)),
+            Drag::MeshPick { origin } => self.finish_mesh_pick(origin, world),
             Drag::BlurRamp {
                 id,
                 index,
@@ -12104,6 +12138,10 @@ impl MastikApp {
         self.draw_crop_box(painter, rect, ppp);
 
         self.draw_gradient_handles(painter, rect, ppp);
+        let pointer = resp
+            .interact_pointer_pos()
+            .map(|p| self.to_world(p, rect, ppp));
+        self.draw_mesh_handles(painter, rect, ppp, pointer);
         self.draw_width_handles(painter, rect, ppp);
 
         // Find and replace's matches, under the edited text's own highlight.

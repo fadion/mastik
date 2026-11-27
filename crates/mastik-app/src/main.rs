@@ -143,6 +143,7 @@ mod machine_dir;
 mod mcp;
 mod measure;
 mod menu;
+mod mesh_handles;
 mod meter;
 mod minimap;
 mod mirror;

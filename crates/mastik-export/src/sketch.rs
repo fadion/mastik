@@ -1195,7 +1195,24 @@ impl Writer<'_> {
                 self.approximate("Pattern fills, left out");
                 return None;
             }
-            Brush::Mesh(_) => return None,
+            // The mesh's picture, stretched over the frame as the canvas draws it.
+            Brush::Mesh(m) => {
+                if key != "fill" {
+                    self.approximate("Mesh gradient borders, left out");
+                    return None;
+                }
+                let unit = to_frac?.inverse();
+                self.approximate("Mesh gradients, as pictures");
+                let reference = self.mesh_picture(m, unit);
+                v["fillType"] = json!(4);
+                v["image"] = json!({
+                    "_class": "MSJSONFileReference",
+                    "_ref_class": "MSImageData",
+                    "_ref": reference,
+                });
+                v["patternFillType"] = json!(2);
+                v["contextSettings"] = context(m.opacity);
+            }
         }
         Some(v)
     }
@@ -1281,6 +1298,19 @@ impl Writer<'_> {
         };
         self.images.insert(image.0.clone(), made.clone());
         made
+    }
+
+    /// A mesh's picture's entry in `images/`, written once per picture.
+    fn mesh_picture(&mut self, m: &mastik_core::mesh::MeshGradient, unit: Affine) -> String {
+        let (bytes, w, h) = crate::mesh::png(m, unit);
+        let key = format!("mesh-{:016x}-{w}x{h}", m.picture_key());
+        if let Some(Some(known)) = self.images.get(&key) {
+            return known.clone();
+        }
+        let name = format!("images/{}.png", uuid(&["image", &key]).to_lowercase());
+        self.entries.push((name.clone(), bytes));
+        self.images.insert(key, Some(name.clone()));
+        name
     }
 
     /// A text layer's string, its runs' attributes, sizing and style.

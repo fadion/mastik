@@ -2285,7 +2285,17 @@ impl Walk<'_> {
                 }
                 BrushSource::Literal(_) => match f.brush.drawn() {
                     Brush::Solid(c) => Some((css::color(*c, 1.0), true)),
-                    drawn => css::background_layer(drawn, size).map(|l| (l, false)),
+                    drawn => {
+                        if let Brush::Mesh(_) = drawn {
+                            self.report.approximate(format!(
+                                "{} {}: {}",
+                                kind_word(node),
+                                label(node),
+                                crate::mesh::AS_PICTURE
+                            ));
+                        }
+                        css::background_layer(drawn, size).map(|l| (l, false))
+                    }
                 },
             })
             .collect();
