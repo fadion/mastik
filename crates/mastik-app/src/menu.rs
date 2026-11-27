@@ -61,6 +61,13 @@ pub enum Target {
     Page(NodeId),
     /// A flow's chip on the canvas in prototype mode: play it or export it.
     Flow(mastik_core::prototype::FlowRef),
+    /// Point `point` of the mesh in `slot` of layer `id`, while the picker edits
+    /// it on the canvas (`crate::mesh_handles`): remove its row or its column.
+    MeshPoint {
+        id: NodeId,
+        slot: crate::panels::paint::PaintSlot,
+        point: usize,
+    },
 }
 
 /// §3's canonical order, which is the order a menu is built in.
@@ -455,6 +462,13 @@ pub enum Item {
     /// A loop of `RemoveGuide` over everything the document holds.
     ClearGuides,
 
+    // --- a mesh gradient's point -------------------------------------------
+    /// Remove the mesh's row line through the point, its neighbours' handles
+    /// stretched over the wider patches. Dim at two rows.
+    RemoveMeshRow,
+    /// Remove the mesh's column line through the point, as [`Item::RemoveMeshRow`].
+    RemoveMeshColumn,
+
     // --- points (§6.5) ----------------------------------------------------
     /// Add an anchor to the path's outline where the menu was opened.
     ///
@@ -825,6 +839,8 @@ impl Item {
         Item::DeletePage,
         Item::DeleteGuide,
         Item::ClearGuides,
+        Item::RemoveMeshRow,
+        Item::RemoveMeshColumn,
         Item::AddPointHere,
         Item::DeletePoints,
         Item::SplitAtPoint,
@@ -1223,6 +1239,8 @@ impl Item {
                 ..s("Clear all guides", icon::TRASH_ALL, None, Group::Clipboard)
             },
 
+            Item::RemoveMeshRow => s("Remove row", icon::ROWS, None, Group::Head),
+            Item::RemoveMeshColumn => s("Remove column", icon::COLUMNS, None, Group::Head),
             // Head puts it above *Delete points* (§6.5): the point menu's own verb.
             Item::AddPointHere => s("Add point here", icon::PLUS, None, Group::Head),
             Item::DeletePoints => Spec {
@@ -1940,6 +1958,9 @@ pub struct Context<'a> {
     /// Why `MastikApp::split_subject` refused the point selection, if it did — what
     /// dims *Split at point*, in its words.
     pub split_refused: Option<&'static str>,
+    /// The rows and columns of the mesh a [`Target::MeshPoint`] menu is on — what
+    /// dims its rows at two lines.
+    pub mesh_lines: Option<(usize, usize)>,
     /// Why `MastikApp::join_layers_subject` refused the two selected paths, if it did
     /// (a lock on either, no open end) — what dims *Join paths*, in its words.
     pub join_paths_refused: Option<&'static str>,
@@ -2222,6 +2243,7 @@ pub fn build(cx: &Context<'_>) -> Vec<Vec<Row>> {
         Target::Layer { .. } => layer_menu(cx),
         Target::Page(_) => page_menu(cx),
         Target::Flow(_) => flow_menu(),
+        Target::MeshPoint { .. } => mesh_point_menu(cx),
     };
     let mut out: Vec<Vec<Row>> = Vec::new();
     for group in Group::ORDER {
@@ -2292,6 +2314,17 @@ fn flow_menu() -> Vec<Row> {
         Row::new(Item::Play),
         Row::new(Item::ExportPrototype),
         Row::new(Item::ExportFlowMap),
+    ]
+}
+
+/// A mesh point's menu: its row or its column removed, each dim at two lines.
+fn mesh_point_menu(cx: &Context<'_>) -> Vec<Row> {
+    let (rows, cols) = cx.mesh_lines.unwrap_or((0, 0));
+    let least = *mastik_core::mesh::LINES.start();
+    let why = crate::mesh_handles::MESH_LINES_REFUSED;
+    vec![
+        Row::new(Item::RemoveMeshRow).dim_if(rows <= least, why),
+        Row::new(Item::RemoveMeshColumn).dim_if(cols <= least, why),
     ]
 }
 
@@ -3348,7 +3381,10 @@ impl MastikApp {
         // two sets differ by image editing's card and the Repeat and Blend cards,
         // which stay up beside a menu as they do beside the canvas.
         self.open_menu = TopMenu::None;
-        self.picker = None;
+        // A mesh point's menu belongs to the picker editing the mesh, which stays.
+        if !matches!(target, Target::MeshPoint { .. }) {
+            self.picker = None;
+        }
         self.stroke_menu = None;
         self.effect_menu = None;
         self.open_reference = None;
@@ -3731,6 +3767,13 @@ impl MastikApp {
             on_segment: open.world.is_some_and(|p| self.segment_at(p).is_some()),
             can_join: self.join_subject().is_some(),
             split_refused: self.split_subject().err(),
+            mesh_lines: match target {
+                Target::MeshPoint { id, slot, .. } => match self.slot_brush(id, slot) {
+                    Some(mastik_core::Brush::Mesh(m)) => Some((m.rows, m.cols)),
+                    _ => None,
+                },
+                _ => None,
+            },
             join_paths_refused: self.join_layers_subject().err(),
             can_copy_props: self.properties_source().is_some(),
             has_key: self.session.selection.key().is_some(),
@@ -4158,6 +4201,12 @@ impl MastikApp {
             }
             // No chord; the verb re-asks its own subject.
             Item::Join => self.join_points(),
+            Item::RemoveMeshRow | Item::RemoveMeshColumn => {
+                if let Target::MeshPoint { id, slot, point } = target {
+                    let row = item == Item::RemoveMeshRow;
+                    self.remove_mesh_line(id, slot, point, row);
+                }
+            }
             // The open position picks which of the two new ends stays selected.
             Item::SplitAtPoint => self.split_points(world),
             Item::CopyProperties => self.dispatch(ctx, Action::CopyProperties),
@@ -4584,6 +4633,7 @@ mod tests {
             on_segment: false,
             can_join: false,
             split_refused: None,
+            mesh_lines: None,
             join_paths_refused: None,
             text_outlineable: true,
             on_a_rail: false,

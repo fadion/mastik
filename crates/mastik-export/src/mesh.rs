@@ -23,7 +23,7 @@ pub fn png(m: &MeshGradient, unit_to_local: Affine) -> (Vec<u8>, u32, u32) {
     (crate::png::encode_rgba8(pixels.data.data(), w, h), w, h)
 }
 
-/// [`png`] as a `data:` URL, for a writer that embeds its pictures.
+/// [`png()`] as a `data:` URL, for a writer that embeds its pictures.
 pub fn data_url(m: &MeshGradient, unit_to_local: Affine) -> String {
     use base64::Engine as _;
     let (bytes, _, _) = png(m, unit_to_local);

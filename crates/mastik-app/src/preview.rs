@@ -124,6 +124,21 @@ pub enum Drag {
         grab: crate::gradient::Grab,
         from: Box<mastik_core::Brush>,
     },
+    /// Dragging a point or a handle of the mesh the picker is editing
+    /// (`crate::mesh_handles`). Each frame re-derives from `from`, the mesh as
+    /// drawn at the press, and `press`, the press in world space.
+    Mesh {
+        id: NodeId,
+        slot: crate::panels::paint::PaintSlot,
+        grab: crate::mesh_handles::Grab,
+        from: Box<mastik_core::mesh::MeshGradient>,
+        press: Point,
+    },
+    /// Shift-dragging a box over that mesh from `origin` (world) to pick the
+    /// points inside it.
+    MeshPick {
+        origin: Point,
+    },
     /// Dragging an end of the ramp of effect `index` of `id`, a progressive blur
     /// whose popover is open (`crate::gradient`). Each frame re-derives from
     /// `from`, the effect as stored at the press.

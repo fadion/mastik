@@ -175,6 +175,9 @@ const ROW_H: f32 = ui::CONTROL_H;
 /// clamps travel so the knob cannot leave the rail.
 const TRACK_H: f32 = 9.0;
 const STOP_BAR_H: f32 = 11.0;
+/// The stop bar's row, with room for the handles that overhang the bar; a mesh's
+/// picked-points row takes the same.
+pub(super) const STOP_ROW_H: f32 = STOP_BAR_H + 12.0;
 /// Corner radius of the document-palette chips along the bottom of the card.
 const SWATCH_RADIUS: f32 = 5.0;
 /// The swatch rows: one chip's height, and the air between the recent row and the
@@ -772,37 +775,41 @@ impl MastikApp {
             .ctx()
             .data(|d| d.get_temp::<f32>(solid_h))
             .unwrap_or(ui::CONTROL_H + ui::POPOVER_SECTION_GAP + 226.0);
-        // Geometry controls, then the stop bar — gradients only. A pattern and a
-        // mesh draw faces of their own.
+        // Geometry controls, then the stop bar — gradients only. A pattern draws a
+        // face of its own; a mesh shows its picked points in the stop bar's place.
         match kind {
             PaintKind::Solid => {}
             PaintKind::Linear => self.linear_controls(ui, node, slot, brush, box_size),
             PaintKind::Radial => self.radial_controls(ui, node, slot, brush, box_size),
             PaintKind::Sweep => self.sweep_controls(ui, node, slot, brush),
+            PaintKind::Mesh => self.mesh_controls(ui, node, slot, brush),
             PaintKind::Pattern => {
                 self.pattern_face(ui, node, slot, brush, inner_w, face_h);
-                return close;
-            }
-            PaintKind::Mesh => {
-                self.mesh_face(ui, node, slot, brush, inner_w, face_h);
                 return close;
             }
             // Unreachable (the guard above returned); spelled out so removing that
             // guard stops compiling here rather than drawing a stop bar over a photo.
             PaintKind::Image => {}
         }
-        if kind != PaintKind::Solid {
-            self.stop_bar(ui, node, slot, brush, inner_w);
+        match kind {
+            PaintKind::Solid => {}
+            PaintKind::Mesh => self.mesh_points_row(ui, brush, inner_w),
+            _ => self.stop_bar(ui, node, slot, brush, inner_w),
         }
-        // The colour controls act on the selected stop.
+        // The colour controls act on the selected stop, or a mesh's first picked
+        // point, the rest following it (`MastikApp::spread_mesh_colour`).
         let stops = paint::stops_of(brush);
-        let index = self
-            .picker
-            .as_ref()
-            .map(|p| p.stop)
-            .unwrap_or(0)
-            .min(stops.len() - 1);
+        let index = match kind {
+            PaintKind::Mesh => self.mesh_index(brush),
+            _ => self.picker.as_ref().map(|p| p.stop).unwrap_or(0),
+        }
+        .min(stops.len() - 1);
         let current = stops[index].1;
+        // A mesh with nothing picked has no colour to edit: the controls are
+        // dimmed and take nothing.
+        if kind == PaintKind::Mesh && !self.mesh_picked(brush) {
+            ui.disable();
+        }
         // A gradient face's plane is shorter by what its geometry row and stop bar
         // add over the Solid face's alpha slider and swatches, so all four faces
         // are one height.
@@ -873,8 +880,15 @@ impl MastikApp {
     }
     /// The geometry row's last button: what the gradient draws beyond its ends
     /// and whether it mixes in Oklab, in one menu that stays open so the canvas
-    /// shows each pick. On while open; `Set` while either is off its default.
-    fn ends_button(&mut self, ui: &mut egui::Ui, node: NodeId, slot: PaintSlot, brush: &Brush) {
+    /// shows each pick. On while open; `Set` while either is off its default. A
+    /// mesh's menu has the mixing alone.
+    pub(super) fn ends_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: NodeId,
+        slot: PaintSlot,
+        brush: &Brush,
+    ) {
         const ENDS: [(Extend, &str); 3] = [
             (Extend::Pad, "Pad"),
             (Extend::Repeat, "Repeat"),
@@ -884,13 +898,19 @@ impl MastikApp {
         let id = ends_menu_id();
         let open = egui::Popup::is_id_open(ui.ctx(), id);
         let (ends, smooth) = (paint::ends_of(brush), paint::smooth_of(brush));
-        let state = match (open, ends != Extend::Pad || smooth) {
+        // A mesh has no ends to pad, and mixes smooth unless told not to.
+        let mesh = paint::kind_of(brush) == PaintKind::Mesh;
+        let set = match mesh {
+            true => !smooth,
+            false => ends != Extend::Pad || smooth,
+        };
+        let state = match (open, set) {
             (true, _) => ui::FieldButton::On,
             (false, true) => ui::FieldButton::Set,
             (false, false) => ui::FieldButton::Off,
         };
         let resp = ui::field_button(ui, icon::SLIDERS_HORIZONTAL, ui::CONTROL_H, state)
-            .on_hover_text("Ends and mixing");
+            .on_hover_text(if mesh { "Mixing" } else { "Ends and mixing" });
         // A sweep goes all the way round, so only its mixing applies.
         let has_ends = paint::kind_of(brush) != PaintKind::Sweep;
         let labels = [ENDS[0].1, ENDS[1].1, ENDS[2].1, SMOOTH];
@@ -908,8 +928,10 @@ impl MastikApp {
             .show(|ui| {
                 ui::popup_rows(ui);
                 ui.set_width(ui::menu_inner_w(w, ui::MENU_PAD));
-                ui::menu_eyebrow(ui, "Beyond the ends");
-                for (extend, label) in ENDS {
+                if !mesh {
+                    ui::menu_eyebrow(ui, "Beyond the ends");
+                }
+                for (extend, label) in ENDS.into_iter().filter(|_| !mesh) {
                     let row = ui::MenuRow::new("", label)
                         .checked(ends == extend)
                         .enabled(has_ends);
@@ -920,7 +942,9 @@ impl MastikApp {
                         picked_ends = Some(extend);
                     }
                 }
-                ui::menu_sep(ui);
+                if !mesh {
+                    ui::menu_sep(ui);
+                }
                 if ui::menu_check_response(ui, SMOOTH, smooth, ui::MENU_ROW_H)
                     .on_hover_text(
                         "Mixes the colours as the eye sees them, so a ramp between two hues \
@@ -1033,9 +1057,7 @@ impl MastikApp {
     ) {
         let stops = paint::stops_of(brush);
         let selected = self.picker.as_ref().map(|p| p.stop).unwrap_or(0);
-        // Room for handles that overhang the bar top and bottom.
-        let (row, _) =
-            ui.allocate_exact_size(egui::vec2(width, STOP_BAR_H + 12.0), egui::Sense::empty());
+        let (row, _) = ui.allocate_exact_size(egui::vec2(width, STOP_ROW_H), egui::Sense::empty());
         let bar = egui::Rect::from_min_size(
             egui::pos2(row.min.x, row.center().y - STOP_BAR_H * 0.5),
             egui::vec2(width, STOP_BAR_H),
@@ -1840,12 +1862,15 @@ impl MastikApp {
             return;
         };
         let stops = paint::stops_of(&brush);
-        let index = self
-            .picker
-            .as_ref()
-            .filter(|p| p.node == node && p.slot == slot)
-            .map_or(0, |p| p.stop)
-            .min(stops.len() - 1);
+        let index = match brush {
+            Brush::Mesh(_) => self.mesh_index(&brush),
+            _ => self
+                .picker
+                .as_ref()
+                .filter(|p| p.node == node && p.slot == slot)
+                .map_or(0, |p| p.stop),
+        }
+        .min(stops.len() - 1);
         let mut next = stops.clone();
         next[index].1 = rgb.with_alpha(alpha.unwrap_or(stops[index].1.components[3]));
         self.write_slot(node, slot, paint::with_stops(&brush, next));

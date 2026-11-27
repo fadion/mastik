@@ -28,12 +28,12 @@ use mastik_core::peniko::Color;
 use mastik_core::{Brush, Effect, NodeId};
 
 /// A handle's drawn radius, and the dots' that stand for the stops between.
-const HANDLE_R: f32 = 6.0;
+pub(crate) const HANDLE_R: f32 = 6.0;
 const DOT_R: f32 = 4.5;
 /// How near a press must land to a handle or a dot to grab it, and to the guide to
 /// add a stop there, in screen points.
-const PICK_PX: f32 = 8.0;
-const GUIDE_PICK_PX: f32 = 5.0;
+pub(crate) const PICK_PX: f32 = 8.0;
+pub(crate) const GUIDE_PICK_PX: f32 = 5.0;
 /// How near an end or a centre must come to one of the box's nine points to snap
 /// to it, in screen points.
 const SNAP_PX: f32 = 6.0;
@@ -182,10 +182,12 @@ impl MastikApp {
         Some((id, index, effect.value.clone()))
     }
 
-    /// Whether gradient, ramp or width handles (`crate::width_handles`) are on
-    /// the canvas, which the selection's own handles step aside for.
+    /// Whether gradient, mesh (`crate::mesh_handles`), ramp or width handles
+    /// (`crate::width_handles`) are on the canvas, which the selection's own
+    /// handles step aside for.
     pub(crate) fn gradient_handles_up(&self) -> bool {
         self.edited_gradient().is_some()
+            || self.edited_mesh().is_some()
             || self.edited_ramp().is_some()
             || self.edited_profile().is_some()
     }
@@ -611,7 +613,14 @@ impl MastikApp {
 
     /// `p` (layer space, under `xf` to world) moved onto one of layer `id`'s
     /// box's nine points within [`SNAP_PX`] of it on screen, or left as it is.
-    fn box_snapped(&self, id: NodeId, xf: Affine, p: Point, rect: egui::Rect, ppp: f32) -> Point {
+    pub(crate) fn box_snapped(
+        &self,
+        id: NodeId,
+        xf: Affine,
+        p: Point,
+        rect: egui::Rect,
+        ppp: f32,
+    ) -> Point {
         let Some(b) = self.session.preview_local_box(id) else {
             return p;
         };
