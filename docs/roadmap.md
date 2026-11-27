@@ -38,13 +38,6 @@ place, saved in the same shape so existing files load. It is matched in about 60
   on the GIF clock; the exported player plays it through a `<video>` element whose frames reach
   the WebAssembly drawing; still exports take a poster frame. Check H.264 patent coverage first:
   Cisco's licence covers its prebuilt binary, not a build from source. Large.
-- **Mesh gradients.** Mesh lines and colour points, blended across each patch (Coons patches). A
-  mesh mode in the canvas's gradient editor (`gradient.rs`): click on a line to add one through the point,
-  drag points and handles, pick a point's colour. peniko has linear, radial and sweep only, so the
-  mesh renders, as *Noise* does, by evaluating the patches into an image cached per zoom, one
-  function shared by the canvas and the PNG writer. krilla has no mesh shadings, so SVG, PDF and
-  CSS get a picture, reported. PDF import already rasterises meshes (`pdf_in`). Needs the paint
-  enum above. Large.
 - **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
   brushes.
   - *Levels*: a midtone gamma and output levels beside black point, white point and fade, in

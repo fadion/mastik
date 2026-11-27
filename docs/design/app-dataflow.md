@@ -78,7 +78,8 @@ tooltips *Solid colour*, *Linear gradient*, … *Pattern*), then the *Variables*
 while On) and the close button. Where the slot takes only a colour every cell but Solid is disabled,
 saying *This colour can't be a gradient or a pattern*. No cell is lit over a binding. A cell converts
 the paint (`paint::convert`: stops kept and geometry reframed on the box between gradients; a mesh is
-made from what the paint draws at the box's corners). Pattern instead starts on the last source the
+`paint::mesh_from`, a 2 × 2 of what the paint draws at the box's four corners, a radial read by true
+distance across its ellipse (`drawn_offset`), a solid's one colour, the mixing a gradient's own). Pattern instead starts on the last source the
 document tiled, or, with none, shows the Pattern face waiting on its source list
 (`Picker::pattern_wait`) with the paint untouched. Noise is no face: it is an effect (effects.md,
 §5.3a), whose two colours are ordinary slots (`PaintSlot::Effect`).
@@ -89,6 +90,7 @@ Each gradient face opens with its geometry row:
 | Linear | angle field, *Flip 180°*, *Reverse the stops*, ends button |
 | Radial | CX and CY fields, ends button |
 | Angular (`PaintKind::Sweep`) | start-angle field, *Reverse the stops*, ends button |
+| Mesh | *Columns* and *Rows* fields (`icon::COLUMNS`, `icon::ROWS`, 2–12, in the Repeat card's order), ends button |
 
 The ends button (`picker::ends_button`, `icon::SLIDERS_HORIZONTAL`, *Ends and mixing*) closes every
 row, taking its width from the angle or centre fields, so the face keeps its height. It is On while
@@ -96,7 +98,20 @@ its menu is open and Set while the gradient repeats, reflects or mixes in Oklab.
 eyebrow *Beyond the ends* over three ticked rows, *Pad*, *Repeat*, *Reflect*, then a separator and
 the check *Smooth (Oklab)* (§5.5a, *Gradient ends and mixing*); it stays open after a pick so the
 canvas shows each one. On a sweep the three ends rows are disabled, *A sweep goes all the way
-round, so it has no ends*. The undo steps are *Gradient ends* and *Gradient mixing*.
+round, so it has no ends*. A mesh has no ends: its menu holds *Smooth (Oklab)* alone, the button's
+tooltip is *Mixing*, and it is Set while smooth is off (a mesh mixes in Oklab by default). The undo
+steps are *Gradient ends* and *Gradient mixing*.
+
+**The Mesh face** (`panels/picker_mesh.rs`). A new count lays the lines out evenly again, colours
+resampled (`MeshGradient::resized`), and unpicks the points. In the stop bar's place
+(`picker::STOP_ROW_H`) is the picked-points row: a 16 px swatch of their colour (Mixed when they
+differ), *2 points*, and where, *Row 2 · Columns 2–3* (a run as `2–4`, a list as `1, 3`). With
+none picked it says *Pick points on the canvas* and the plane, hue and value row are disabled. That
+row edits the first picked point, and `MastikApp::spread_mesh_colour`, called in
+`slot_transaction`, gives its colour to every picked point. The picked points
+(`Picker::mesh_points`, by index) are picker state, not the document's; they are picked on the
+canvas (`tools.md`, *Mesh points*). The face keeps the one picker height (plane 102, as every
+gradient face's).
 
 Ends, centres and radii are dragged on the canvas, not in the picker (`tools.md`, gradient handles).
 The stop bar follows the row; the selected stop (`Picker::stop`) is shared with the canvas's dots.

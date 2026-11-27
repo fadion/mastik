@@ -401,6 +401,34 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
   plain arrow over the bare guide, where the ghost dot is the affordance. A locked layer draws the handles and arms none
   of them.
 
+### Mesh points (`mesh_handles.rs`)
+
+**The same mode for a mesh**: `MastikApp::edited_mesh` answers on the gradient's terms when the
+picker shows the Mesh face for a `Fill(i)` or `Stroke(i)`, and `gradient_handles_up` counts it. Its
+hooks sit beside the gradient's in `canvas.rs` (claim, press, click, right-click, cursor, draw), with
+`Drag::Mesh` and `Drag::MeshPick` of its own. Which points are picked is picker state
+(`Picker::mesh_points`, `app-dataflow.md`, *The Mesh face*).
+
+- **Drawn**: every patch edge in the gradient guide's ink (3 px black at 45% under 1 px white); each
+  point as a gradient end (`HANDLE_R`, its own colour, white ring), a picked one ringed in `SELECT`
+  and showing its handles as a path's are (a 1 px `SELECT_DIM` stalk, a `SELECT` dot).
+- **Picking**: a click picks a point, Shift adds or drops it, and a Shift-drag inside the layer
+  box-picks, adding. A plain drag on nothing still moves the layer.
+- **Dragging a point** moves every picked point (it is picked first if not); the grabbed one snaps to
+  the box's nine points within `SNAP_PX`, Shift off. **Dragging a handle** bends its edges, and the
+  opposite handle turns to point the other way at its own length unless Alt is held (a zero opposite
+  handle is first made the one it stood for).
+- **Adding a line**: over a bare line a hollow ghost dot rides under the pointer with the label *Add
+  mesh column* on a row line, *Add mesh row* on a column line; a click adds that line through the
+  patches (`MeshGradient::with_column` / `with_row`, so nothing moves) and unpicks the points.
+- **Removing one**: a right-click on a point picks it and opens the mesh point menu
+  (`context-menus.md` §6.13): *Remove row*, *Remove column*. The menu leaves the picker open.
+- **Keys** (`shortcuts.md`): Escape unpicks the points before it closes the picker; arrows nudge
+  the picked points; Delete removes nothing and says why.
+- **Undo**: every canvas edit is one *Gradient* step (`icon::PAINT_BUCKET`), through the picker's
+  slot verbs as a gradient drag is; a colour edit from the picker is the picker's *Fill* or *Stroke*
+  step. A locked layer draws the marks and arms none of them.
+
 ### Width handles (`width_handles.rs`)
 
 **The open stroke popover is the mode**, as the picker is for a gradient. `MastikApp::edited_profile`
