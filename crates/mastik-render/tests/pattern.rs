@@ -207,6 +207,58 @@ fn a_stroke_tiles_along_its_ink() {
     assert_eq!(at(&px, 50, 30)[3], 0, "not inside");
 }
 
+/// Type with a pattern fill draws a run with its own colour in that colour,
+/// once, and the rest of its runs in the tiles.
+/// flip: `with_patterns` without its own-colour pass, or handing its tiled pass
+/// `RunInk::All` (the tiles then cover the run) → each fails at "the red run".
+#[test]
+fn a_run_with_its_own_colour_keeps_it_under_a_pattern() {
+    let (mut doc, _, source) = doc(true);
+    let red = Color::from_rgba8(230, 30, 30, 255);
+    let style = mastik_core::TextStyle {
+        font_size: 40.0,
+        ..Default::default()
+    };
+    let mut spans = mastik_core::node::CharSpans::default();
+    spans.set(0..2, mastik_core::CharAttr::Color(Some(red)), &style);
+    let text = IdSource::new(4).mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: text,
+            parent: doc.first_page(),
+            index: 2,
+            kind: NodeKind::Text {
+                content: "HHHH".into(),
+                style: Box::new(style),
+                spans,
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: Default::default(),
+                sizing: mastik_core::TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: Some(Affine::translate((2.0, 5.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: text,
+            fills: fill(Brush::Pattern(PatternPaint::new(source))),
+        },
+    ]))
+    .expect("the type is written");
+    let px = render(&doc);
+    let is_red = |p: &[u8]| p[3] > 240 && p[0] > 200 && p[2] < 60;
+    let reds = px.chunks(4).filter(|p| is_red(p)).count();
+    let blues = px
+        .chunks(4)
+        .filter(|p| is_blue([p[0], p[1], p[2], p[3]]))
+        .count();
+    assert!(reds > 50, "the red run: {reds} red pixels");
+    assert!(blues > 50, "the other runs tile: {blues} blue pixels");
+}
+
 /// A source being dragged keeps its drawing in place in every tile: the tile's
 /// box moves with it.
 /// flip: `Tiles::draw` keeping the committed box under a moved source → fails

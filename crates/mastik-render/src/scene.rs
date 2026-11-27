@@ -1693,16 +1693,48 @@ struct Painted<'a> {
     /// a layer's paint ([`with_patterns`]'s runs) holding no fills while the
     /// layer has some, which would draw them a second time, in black.
     decorations: bool,
+    /// Which of type's runs and decorations this pass draws ([`RunInk`]).
+    runs: RunInk,
+}
+
+/// Which of a text layer's runs and decorations a pass draws. A run or
+/// decoration with its own colour draws once in it, never in the layer's fills;
+/// [`with_patterns`] draws the layer in parts, so those draw in a pass of their
+/// own, outside every pattern's mask.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RunInk {
+    /// Every run: the layer drawn whole.
+    All,
+    /// Only the runs and decorations without a colour of their own.
+    Shared,
+    /// Only those with a colour of their own, each in it.
+    Own,
+}
+
+impl RunInk {
+    /// Whether a run or decoration that has (`own`) or lacks a colour of its own
+    /// draws in this pass.
+    fn draws(self, own: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Shared => !own,
+            Self::Own => own,
+        }
+    }
 }
 
 impl<'a> Painted<'a> {
-    /// The same layer drawn with `paint`, a part of its own, in its place.
-    fn with_paint<'b>(&'b self, paint: &'b Paint) -> Painted<'b>
+    /// The same layer drawn with `paint`, a part of its own, in its place,
+    /// drawing `runs` of its type.
+    fn with_paint<'b>(&'b self, paint: &'b Paint, runs: RunInk) -> Painted<'b>
     where
         'a: 'b,
     {
         Painted {
-            decorations: !paint.fills.is_empty() || self.paint.fills.is_empty(),
+            runs,
+            decorations: runs == RunInk::Own
+                || !paint.fills.is_empty()
+                || self.paint.fills.is_empty(),
             kind: self.kind,
             paint: std::borrow::Cow::Borrowed(paint),
             text: self.text,
@@ -1734,8 +1766,8 @@ fn paint_shape_tiled<P: ScenePainter>(
         }),
         _ => std::borrow::Cow::Borrowed(&*painted.paint),
     };
-    with_patterns(painter, &fills, tiles, world, cover, |p, paint| {
-        paint_shape(doc, &painted.with_paint(paint), world, p)
+    with_patterns(painter, &fills, tiles, world, cover, |p, paint, runs| {
+        paint_shape(doc, &painted.with_paint(paint, runs), world, p)
     });
 }
 
@@ -1762,7 +1794,7 @@ fn paint_frame_strokes<P: ScenePainter>(
         .map(|s| miter_reach(s.width * 2.0, s.miter_limit) + s.width * 3.0)
         .fold(0.0, f64::max);
     let cover = frame.bounding_box().inflate(reach, reach);
-    with_patterns(painter, &strokes, tiles, world, cover, |p, paint| {
+    with_patterns(painter, &strokes, tiles, world, cover, |p, paint, _| {
         paint_strokes(
             doc,
             p,
@@ -1975,14 +2007,16 @@ fn pattern_runs(paint: &Paint) -> Vec<PatternRun<'_>> {
 /// every stroke alignment, dash and glyph clips the tiles as it would clip a
 /// colour. `cover` is a box in `world`'s space holding all the ink. On a
 /// painter that draws no patterns (a measure) the item is drawn as that solid
-/// alone; without `tiles` (a brushed copy) it is left out.
+/// alone; without `tiles` (a brushed copy) it is left out. Split, type's runs
+/// with a colour of their own draw first, once, in a pass of their own
+/// ([`RunInk`]); unsplit, `draw` is handed [`RunInk::All`].
 fn with_patterns<P: ScenePainter>(
     painter: &mut P,
     paint: &Paint,
     tiles: Option<&Tiles<'_, '_>>,
     world: Affine,
     cover: Rect,
-    mut draw: impl FnMut(&mut P, &Paint),
+    mut draw: impl FnMut(&mut P, &Paint, RunInk),
 ) {
     if !paint
         .fills
@@ -1991,21 +2025,22 @@ fn with_patterns<P: ScenePainter>(
         .chain(paint.strokes.iter().map(|s| &s.brush))
         .any(|b| pattern_of(b).is_some())
     {
-        return draw(painter, paint);
+        return draw(painter, paint, RunInk::All);
     }
     let measuring = !painter.draws_patterns();
     let tiles = tiles.filter(|_| !measuring);
     let clip = cover.to_path(TOLERANCE);
+    draw(painter, &Paint::default(), RunInk::Own);
     for run in pattern_runs(paint) {
         match (run, tiles) {
-            (PatternRun::Plain(plain), _) => draw(painter, &plain),
-            (PatternRun::Tiled(one, _), None) if measuring => draw(painter, &one),
+            (PatternRun::Plain(plain), _) => draw(painter, &plain, RunInk::Shared),
+            (PatternRun::Tiled(one, _), None) if measuring => draw(painter, &one, RunInk::Shared),
             (PatternRun::Tiled(..), None) => {}
             (PatternRun::Tiled(one, p), Some(tiles)) => {
                 painter.push_layer(world, Some(&clip), ClipRule::NonZero, 1.0);
                 tiles.draw(painter, world, cover, p);
                 painter.push_mask_layer();
-                draw(painter, &one);
+                draw(painter, &one, RunInk::Shared);
                 painter.pop_layer();
                 painter.pop_layer();
             }
@@ -2353,6 +2388,7 @@ fn paint_node_pass<P: ScenePainter>(
         base,
         filters: Vec::new(),
         decorations: true,
+        runs: RunInk::All,
     };
     if previewed && !masking && drawn_too_large(&painted, node.children().is_empty(), world) {
         return;
@@ -3700,6 +3736,7 @@ fn paint_ghost<P: ScenePainter>(
             base,
             filters: Vec::new(),
             decorations: true,
+            runs: RunInk::All,
         },
         shape_world,
         painter,
@@ -4203,6 +4240,9 @@ fn paint_shape<P: ScenePainter>(
         for run in &layout.runs {
             let bars = painted.detail.and_then(|s| greeked(run, s, layout));
             greeked_runs.push(bars.is_some());
+            if !painted.runs.draws(run.color.is_some()) {
+                continue;
+            }
             let own: Option<Brush> = run.color.map(recolour);
             let own_one = own.as_ref().map(|b| [b]);
             let run_inks: &[&Brush] = match (&own_one, &bars, &stroke_one) {
@@ -4254,7 +4294,10 @@ fn paint_shape<P: ScenePainter>(
             true => &layout.decorations[..],
             false => &[],
         };
-        for ink in decorations {
+        for ink in decorations
+            .iter()
+            .filter(|d| painted.runs.draws(d.color.is_some()))
+        {
             let path = decoration_path(ink);
             // Built flat, then only the finished outline is warped (type on a path).
             let path = match &layout.warp {
