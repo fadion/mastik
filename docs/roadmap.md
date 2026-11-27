@@ -14,6 +14,12 @@ someone to another app or a plugin. Not in order.
 
 - **Pattern fills in Penpot and Sketch.** Both writers leave a pattern fill out, reported
   (*Pattern fills, left out*); the design is a rasterised tile of the source, reported.
+- **SVG pattern tiles drawn whole.** An SVG `<pattern>` cuts each tile at its step, where the
+  canvas draws every tile whole, so a negative gap or a source inking past its box (a shadow, an
+  outside stroke) differs; `svg::fill_patterns` reports it (*a pattern whose tiles reach past
+  their step*). A fix grows the `<pattern>` tile by the source's ink reach and lays the
+  overlapping neighbours inside it, or writes the tiles as `<use>`s clipped to the filled layer.
+  Medium.
 - **Animated GIF.** Plays on the canvas and in the player; still exports, goldens and code export
   take frame one. The decoder is compiled (`image`'s `AnimationDecoder` for GIF) and the file
   already stores the original bytes, so the save format does not change. `ImageStore` keeps frames
@@ -44,6 +50,13 @@ someone to another app or a plugin. Not in order.
     nothing names it. It edits the original pixels, under the adjustments, mapping the brush
     through crop and orientation, and re-encodes in the picture's own format (a JPEG as JPEG).
     Spot heal is a Poisson blend of a small area, tens of milliseconds on the CPU. Medium.
+
+## Later · Performance
+
+- **Cache who tiles what during a drag.** Every frame of a drag asks `pattern::with_users`
+  (through `scene::tops_of`), which scans every node for pattern sources (`pattern::users`). It
+  is unmeasurable at ordinary sizes; the trigger is a profile of a large document where the
+  scan shows. The cache is the map from `users`, kept across a gesture and dropped on commit.
 
 ## Later · Player
 
