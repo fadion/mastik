@@ -1311,11 +1311,14 @@ fn gather_boxes(s: &EdgeSource<'_>, id: NodeId, out: &mut Vec<Rect>) {
 }
 
 /// How `brush` sits in the box `frame` gives: [`None`] for a solid, a gradient, or
-/// an image the document has no entry for. The intrinsic size comes from the
+/// an image the document has no entry for; a mesh's unit box stretched onto it. The intrinsic size comes from the
 /// document's table, not the decode cache (§5.5a), so a picture still decoding
 /// frames at its final size. `frame` runs only for a picture: a curved path's box
 /// is a root solve per segment, which every shape would otherwise pay.
 fn framing_of(doc: &Document, brush: &Brush, frame: impl FnOnce() -> Rect) -> Option<Framing> {
+    if let Brush::Mesh(_) = brush {
+        return Some(mastik_core::mesh::framing(frame()));
+    }
     let Brush::Image(img) = brush else {
         return None;
     };

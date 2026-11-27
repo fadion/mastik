@@ -382,7 +382,13 @@ impl CpuPainter<'_> {
     /// The paint transform is context state here, unlike vello's, so it is set on
     /// every call: left standing, an image's framing would transform the next
     /// shape's gradient. It composes as `transform * paint_transform`, as in vello.
-    fn apply_paint(&mut self, brush: &Brush, framing: Option<mastik_core::Framing>) -> Option<f32> {
+    /// `at` is the shape's transform to the device, which sizes a mesh's picture.
+    fn apply_paint(
+        &mut self,
+        brush: &Brush,
+        framing: Option<mastik_core::Framing>,
+        at: Affine,
+    ) -> Option<f32> {
         // The image arm is taken from the model's brush, not the backend's: the
         // reference carries the id and adjustment the conversion memo is keyed on,
         // which the backend brush has dropped.
@@ -404,7 +410,8 @@ impl CpuPainter<'_> {
         // carries its own (§15 D412) and a solid answers the identity.
         // `Source`, where the GPU backend asks for `Atlas` (§15 D745): every PNG
         // export must write the picture the document holds.
-        let resolved = color::brush_to_backend(brush, self.images, color::Resolution::Source);
+        let unit = framing.map_or(at, |f| at * f.transform);
+        let resolved = color::brush_to_backend(brush, self.images, color::Resolution::Source, unit);
         match resolved {
             Some((BackendBrush::Solid(c), t)) => {
                 self.ctx().set_paint_transform(t);
@@ -414,9 +421,22 @@ impl CpuPainter<'_> {
                 self.ctx().set_paint_transform(t);
                 self.ctx().set_paint(g);
             }
-            // Unreachable (the image arm returned above); spelled out so that
-            // changing either half stops compiling here.
-            Some((BackendBrush::Image(_), _)) | None => return None,
+            // A mesh's picture (a model picture returned above). Premultiplied per
+            // draw: the picture itself is cached in `crate::mesh`.
+            Some((BackendBrush::Image(img), to_unit)) => {
+                self.ctx().set_paint_transform(
+                    color::framed_transform(framing, to_unit).unwrap_or(to_unit),
+                );
+                self.ctx().set_paint(CpuImage {
+                    image: ImageSource::from_peniko_image_data(&img.image),
+                    sampler: ImageSampler {
+                        alpha: 1.0,
+                        ..color::framed_sampler(img.sampler, framing)
+                    },
+                });
+                return Some(img.sampler.alpha);
+            }
+            None => return None,
         }
         Some(1.0)
     }
@@ -473,7 +493,7 @@ impl ScenePainter for CpuPainter<'_> {
     ) {
         let base = self.base;
         self.ctx().set_transform(base * transform);
-        let Some(alpha) = self.apply_paint(brush, framing) else {
+        let Some(alpha) = self.apply_paint(brush, framing, base * transform) else {
             return;
         };
         // Set and restored around the one call: this context keeps the rule until
@@ -490,7 +510,7 @@ impl ScenePainter for CpuPainter<'_> {
     fn stroke_path(&mut self, transform: Affine, path: &BezPath, stroke: &StrokePaint<'_>) {
         let base = self.base;
         self.ctx().set_transform(base * transform);
-        let Some(alpha) = self.apply_paint(stroke.brush, stroke.framing) else {
+        let Some(alpha) = self.apply_paint(stroke.brush, stroke.framing, base * transform) else {
             return;
         };
         let mut k = Stroke::new(stroke.width)
@@ -511,7 +531,7 @@ impl ScenePainter for CpuPainter<'_> {
         // The `None` return must be honoured: paint is context state, so ignoring
         // it would draw the text in whatever the last `set_paint` left (the previous
         // node's colour) rather than nothing (§15 D437, D179).
-        let Some(alpha) = self.apply_paint(run.brush, run.framing) else {
+        let Some(alpha) = self.apply_paint(run.brush, run.framing, base * transform) else {
             return;
         };
         self.painted(alpha, |p| {

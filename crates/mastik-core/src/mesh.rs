@@ -460,6 +460,20 @@ impl MeshGradient {
     }
 }
 
+/// How a mesh's picture sits in `frame`: its unit box stretched onto the frame,
+/// padded beyond it. A degenerate frame gets the identity.
+pub fn framing(frame: kurbo::Rect) -> crate::Framing {
+    let (w, h) = (frame.width(), frame.height());
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return crate::Framing::identity();
+    }
+    crate::Framing {
+        transform: kurbo::Affine::new([w, 0.0, 0.0, h, frame.x0, frame.y0]),
+        extend: peniko::Extend::Pad,
+        clip: None,
+    }
+}
+
 /// Which way a line runs: a row line across, a column line down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
