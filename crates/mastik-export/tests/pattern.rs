@@ -20,6 +20,14 @@ fn rect(w: f64, h: f64) -> NodeKind {
 /// A 100 × 60 rect at the origin filled with `p` of a hidden 10 × 10 blue
 /// square far off at (500, 500).
 fn doc(edit: impl FnOnce(&mut PatternPaint)) -> (Document, Resolved, NodeId) {
+    doc_with(edit, |_| Vec::new())
+}
+
+/// [`doc`], with `more` naming further operations on the source.
+fn doc_with(
+    edit: impl FnOnce(&mut PatternPaint),
+    more: impl FnOnce(NodeId) -> Vec<Operation>,
+) -> (Document, Resolved, NodeId) {
     let mut ids = IdSource::new(5);
     let root = ids.mint();
     let mut doc = Document::new(root);
@@ -64,6 +72,8 @@ fn doc(edit: impl FnOnce(&mut PatternPaint)) -> (Document, Resolved, NodeId) {
         },
     ]))
     .expect("the fixture builds");
+    doc.apply(&Transaction(more(source)))
+        .expect("the source's edits apply");
     let res = Resolved::rebuild(&doc);
     (doc, res, target)
 }
@@ -109,6 +119,40 @@ fn offset_rows_slide_in_svg_too() {
     assert_eq!(alpha(5, 15), 0, "row two slid off the origin");
     assert!(alpha(15, 15) > 240, "row two half a step across");
     assert!(alpha(95, 35) > 240, "row four wraps its slid tile round");
+}
+
+/// A tile is drawn whole: the next tile's shadow, cast 15 to the left, reaches
+/// back into this one's cell and is drawn there; nothing is reported approximate.
+/// flip: `fill_patterns` laying only the tile at the cell's origin → fails at
+/// "the next tile's shadow"; not collecting the source's defs per tile (its
+/// filter region left where the source sits on its page) → fails at "the tile".
+#[test]
+fn a_neighbours_ink_is_drawn_in_the_tile() {
+    let (doc, res, target) = doc_with(
+        |p| p.gap = Vec2::new(10.0, 10.0),
+        |source| {
+            let shadow = mastik_core::Shadow {
+                offset: Vec2::new(-15.0, 0.0),
+                blur: 0.0,
+                spread: 0.0,
+                color: Color::from_rgba8(0, 0, 0, 255),
+                blend: mastik_core::BlendMode::Normal,
+            };
+            vec![Operation::SetEffects {
+                id: source,
+                effects: keyed_by_position([mastik_core::Effect::new(
+                    mastik_core::EffectKind::DropShadow(shadow),
+                )]),
+            }]
+        },
+    );
+    let alpha = alpha_in_svg(&doc, &res, target);
+    assert!(alpha(5, 5) > 240, "the tile");
+    assert!(alpha(12, 5) > 240, "the next tile's shadow");
+    assert_eq!(alpha(17, 5), 0, "the gap past the shadow");
+    assert_eq!(alpha(12, 15), 0, "the gap below");
+    let out = mastik_export::svg::svg_of_reported(&doc, &res, &[target]);
+    assert!(out.approximated.is_empty(), "{:?}", out.approximated);
 }
 
 /// The PDF, drawn from the same SVG, is written without error.

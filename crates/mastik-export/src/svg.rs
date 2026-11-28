@@ -336,6 +336,17 @@ struct Defs {
     /// Not a def: the source a pattern's body is drawing, written whether or
     /// not it is hidden on its page.
     shown_anyway: std::cell::Cell<Option<NodeId>>,
+    /// Not a def: the suffix every effect filter's id takes while one tile of a
+    /// pattern's body is collected and drawn. A filter's region is in the space
+    /// its element is drawn in, and each tile is drawn somewhere else.
+    fx_scope: std::cell::RefCell<String>,
+}
+
+impl Defs {
+    /// The id of `node`'s effect filter in the current [`Self::fx_scope`].
+    fn fx_id(&self, node: NodeId) -> String {
+        format!("{}{}", effect_id(node), self.fx_scope.borrow())
+    }
 }
 
 /// What an export spec asks of the writer beyond the plain file: solid paint as
@@ -480,8 +491,8 @@ fn pattern_id(node: NodeId, slot: &str) -> String {
 
 /// Write every reserved pattern def's body: one tile of its source, drawn by
 /// [`emit_node`] as the rest of the file is, in a `<pattern>` laid on the
-/// filled layer's own space. Offset rows take a tile two rows tall, the second
-/// row's tile written twice so it wraps.
+/// filled layer's own space. Offset rows take a tile two rows tall. A tile holds
+/// every neighbour whose ink reaches into it, as the canvas draws them whole.
 fn fill_patterns(doc: &Document, res: &Resolved, defs: &mut Defs, report: &mut Report) {
     let tiled = std::mem::take(&mut defs.tiled);
     let mut bodies = Vec::with_capacity(tiled.len());
@@ -492,28 +503,39 @@ fn fill_patterns(doc: &Document, res: &Resolved, defs: &mut Defs, report: &mut R
         };
         let size = source_box.size() * p.scale;
         let step = p.step(size);
-        // An SVG tile is cut at its step, where the canvas draws each tile whole:
-        // ink past the source's box (a shadow, an outside stroke) or tiles a
-        // negative gap overlaps lose what reaches over.
-        let ink = res.ink_bounds(p.source).unwrap_or(source_box);
-        if p.gap.x < 0.0 || p.gap.y < 0.0 || !source_box.contains_rect(ink) {
-            report.approximate("a pattern whose tiles reach past their step, cut at each tile");
-        }
+        let height = match p.layout {
+            mastik_core::pattern::PatternLayout::Grid => step.y,
+            mastik_core::pattern::PatternLayout::OffsetRows { .. } => step.y * 2.0,
+        };
+        // An SVG tile is cut at its edges, where the canvas draws each tile
+        // whole: every tile whose ink lands in this one (a shadow, an outside
+        // stroke, a negative gap's overlap) is laid in it, in the canvas's order.
+        let reach = mastik_core::pattern::ink_reach(res, p.source, source_box);
+        let cell = mastik_core::kurbo::Rect::new(0.0, 0.0, step.x, height);
+        let at_zero = mastik_core::pattern::PatternPaint {
+            origin: mastik_core::kurbo::Point::ORIGIN,
+            ..p.clone()
+        };
+        let places = at_zero
+            .places(source_box.size(), reach, cell)
+            .unwrap_or_else(|| {
+                report.approximate("a pattern whose tiles reach past their step, cut at each tile");
+                vec![mastik_core::kurbo::Point::ORIGIN]
+            });
         let parent = origin_outer(doc, res, p.source);
-        let mut places = vec![mastik_core::kurbo::Point::ORIGIN];
-        let mut height = step.y;
-        if let mastik_core::pattern::PatternLayout::OffsetRows { offset } = p.layout {
-            let shift = offset.rem_euclid(1.0) * step.x;
-            places.push(mastik_core::kurbo::Point::new(shift, step.y));
-            places.push(mastik_core::kurbo::Point::new(shift - step.x, step.y));
-            height *= 2.0;
-        }
         let mut inner = String::new();
         defs.shown_anyway.set(Some(p.source));
-        for at in places {
+        let pattern = defs.entries[*entry].0.0.clone();
+        for (k, at) in places.into_iter().enumerate() {
             let onto = p.tile_map(source_box, at) * parent;
+            // The source's filters again, with their regions where this tile is.
+            *defs.fx_scope.borrow_mut() = format!("-{pattern}-{k}");
+            defs.tiling.push(p.source);
+            collect_defs(doc, res, p.source, onto, defs);
+            defs.tiling.pop();
             emit_node(&mut inner, doc, res, p.source, onto, defs, 3, report);
         }
+        defs.fx_scope.borrow_mut().clear();
         defs.shown_anyway.set(None);
         let name = &defs.entries[*entry].0.0;
         let body = format!(
@@ -1171,10 +1193,9 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
     if mastik_render::effects::any_ink(&effects)
         && let Some(region) = effect_region(res, id, space, &effects)
     {
-        defs.add(
-            effect_id(id),
-            effect_def(&effect_id(id), &effects, region, space),
-        );
+        let name = defs.fx_id(id);
+        let body = effect_def(&name, &effects, region, space);
+        defs.add(name, body);
     }
     // A rail is a def because `<textPath>` can name nothing else; it is in the
     // text node's own space, as the referencing element carries the transform.
@@ -2197,7 +2218,8 @@ fn emit_node(
     // applies before `clip-path` (a frame's shadow would be cut), and a shape may be
     // several elements.
     let drawn_fx = doc.resolved_effects(id, node.effects());
-    let fx = mastik_render::effects::any_ink(&drawn_fx) && defs.has(&effect_id(id));
+    let fx_name = defs.fx_id(id);
+    let fx = mastik_render::effects::any_ink(&drawn_fx) && defs.has(&fx_name);
     // Under the visibility guard: the report is a claim about the file.
     report_node(
         res,
@@ -2232,11 +2254,11 @@ fn emit_node(
             out,
             "{wrap_pad}<g{}><g filter=\"url(#{})\"><g{}>",
             transform_attr(own),
-            effect_id(id),
+            fx_name,
             transform_attr(own.inverse()),
         );
     } else if fx {
-        let _ = writeln!(out, "{wrap_pad}<g filter=\"url(#{})\">", effect_id(id));
+        let _ = writeln!(out, "{wrap_pad}<g filter=\"url(#{fx_name})\">");
     }
     // Closes the filter wrapper and the blend one, in that order.
     let close_fx = |out: &mut String| {

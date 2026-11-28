@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::id::NodeId;
 use crate::image::Brush;
 use crate::resolve::Resolved;
-use kurbo::{Affine, Point, Rect, Size, Vec2};
+use kurbo::{Affine, Insets, Point, Rect, Size, Vec2};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
@@ -112,14 +112,24 @@ impl PatternPaint {
         }
     }
 
-    /// The top-left corner of every tile, `tile` big, that reaches into `cover`,
-    /// in the filled layer's space. `None` when that is more than [`MAX_TILES`] or
-    /// the tile is empty.
-    pub fn places(&self, tile: Size, cover: Rect) -> Option<Vec<Point>> {
+    /// The top-left corner of every tile, `tile` big, whose ink reaches into
+    /// `cover`, in the filled layer's space, row by row: the order tiles are drawn
+    /// in, so a later one overlaps an earlier. `reach` is how far the source's ink
+    /// passes its box on each side, before scaling ([`ink_reach`]). `None` when
+    /// that is more than [`MAX_TILES`] or the tile is empty.
+    pub fn places(&self, tile: Size, reach: Insets, cover: Rect) -> Option<Vec<Point>> {
         let size = tile * self.scale;
         if !(size.width > 0.0 && size.height > 0.0) || !cover.is_finite() {
             return None;
         }
+        // A tile's ink reaches the cover exactly when its box reaches the cover
+        // grown by the reach on the opposite sides.
+        let s = self.scale;
+        let r = Insets::new(reach.x1 * s, reach.y1 * s, reach.x0 * s, reach.y0 * s);
+        if !(r.x0.is_finite() && r.y0.is_finite() && r.x1.is_finite() && r.y1.is_finite()) {
+            return None;
+        }
+        let cover = cover + r;
         let step = self.step(size);
         let rel = cover - self.origin.to_vec2();
         let r0 = ((rel.y0 - size.height) / step.y).floor() as i64;
@@ -167,6 +177,20 @@ pub fn tile_box(doc: &Document, res: &Resolved, source: NodeId) -> Option<Rect> 
     doc.get(source)?;
     res.world_bounds(source)
         .filter(|b| b.is_finite() && b.width() > 0.0 && b.height() > 0.0)
+}
+
+/// How far `source`'s ink (a shadow, an outside stroke) passes its world box
+/// `source_box` on each side, none where it stays inside. Every tile is drawn
+/// whole, so a neighbour's ink can land in a tile.
+pub fn ink_reach(res: &Resolved, source: NodeId, source_box: Rect) -> Insets {
+    let ink = res.ink_bounds(source).unwrap_or(source_box);
+    let out = ink - source_box;
+    Insets::new(
+        out.x0.max(0.0),
+        out.y0.max(0.0),
+        out.x1.max(0.0),
+        out.y1.max(0.0),
+    )
 }
 
 /// Why `source` cannot be tiled by a fill of `filled`, if it cannot.
@@ -309,7 +333,11 @@ mod tests {
     fn a_grid_covers_the_box_and_nothing_past_it() {
         let p = PatternPaint::new(NodeId::NOWHERE);
         let places = p
-            .places(Size::new(10.0, 10.0), Rect::new(0.0, 0.0, 30.0, 20.0))
+            .places(
+                Size::new(10.0, 10.0),
+                Insets::ZERO,
+                Rect::new(0.0, 0.0, 30.0, 20.0),
+            )
             .expect("a few tiles");
         assert_eq!(places.len(), 6);
         assert!(places.contains(&Point::new(20.0, 10.0)));
@@ -322,11 +350,35 @@ mod tests {
         p.layout = PatternLayout::OffsetRows { offset: 0.5 };
         p.gap = Vec2::new(2.0, 0.0);
         let places = p
-            .places(Size::new(10.0, 10.0), Rect::new(0.0, 0.0, 24.0, 20.0))
+            .places(
+                Size::new(10.0, 10.0),
+                Insets::ZERO,
+                Rect::new(0.0, 0.0, 24.0, 20.0),
+            )
             .expect("a few tiles");
         assert!(places.contains(&Point::new(0.0, 0.0)));
         assert!(places.contains(&Point::new(6.0, 10.0)));
         assert!(!places.contains(&Point::new(0.0, 10.0)));
+    }
+
+    /// A tile whose box is outside the cover is still placed when its ink, scaled,
+    /// reaches in — on the side the ink reaches from, and only there.
+    /// flip: `places` growing the cover by `reach` unmirrored → fails at the left tile.
+    #[test]
+    fn a_tile_whose_ink_reaches_in_is_placed() {
+        let mut p = PatternPaint::new(NodeId::NOWHERE);
+        p.scale = 2.0;
+        // Tiles 20 wide; ink 3 (6 scaled) past the right edge only.
+        let reach = Insets::new(0.0, 0.0, 3.0, 0.0);
+        let cover = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let places = p
+            .places(Size::new(10.0, 10.0), reach, cover)
+            .expect("a few tiles");
+        assert_eq!(places, vec![Point::new(-20.0, 0.0), Point::ORIGIN]);
+        let bare = p
+            .places(Size::new(10.0, 10.0), Insets::ZERO, cover)
+            .expect("one tile");
+        assert_eq!(bare, vec![Point::ORIGIN]);
     }
 
     /// A tile too small for the box is refused rather than drawn a million times.
@@ -334,8 +386,12 @@ mod tests {
     fn too_many_tiles_draw_nothing() {
         let p = PatternPaint::new(NodeId::NOWHERE);
         assert!(
-            p.places(Size::new(1.0, 1.0), Rect::new(0.0, 0.0, 1000.0, 1000.0))
-                .is_none()
+            p.places(
+                Size::new(1.0, 1.0),
+                Insets::ZERO,
+                Rect::new(0.0, 0.0, 1000.0, 1000.0)
+            )
+            .is_none()
         );
     }
 

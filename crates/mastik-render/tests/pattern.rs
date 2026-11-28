@@ -165,6 +165,41 @@ fn tiles_stay_inside_the_filled_layer() {
     assert_eq!(at(&px, 47, 5)[3], 0, "past the edge");
 }
 
+/// A tile wholly past the filled layer's edge is still drawn when its shadow
+/// reaches in: tiles step 20 from 105, so the one at 105 casts 15 to the left
+/// onto 90..100, past the tile at 85.
+/// flip: `Tiles::draw` passing no reach to `places` → fails at "the outside tile's shadow".
+#[test]
+fn a_tile_outside_the_layer_casts_its_shadow_in() {
+    let (mut doc, target, source) = doc(true);
+    let shadow = mastik_core::Shadow {
+        offset: Vec2::new(-15.0, 0.0),
+        blur: 0.0,
+        spread: 0.0,
+        color: Color::from_rgba8(0, 0, 0, 255),
+        blend: mastik_core::BlendMode::Normal,
+    };
+    doc.apply(&Transaction(vec![Operation::SetEffects {
+        id: source,
+        effects: keyed_by_position([mastik_core::Effect::new(
+            mastik_core::EffectKind::DropShadow(shadow),
+        )]),
+    }]))
+    .expect("the shadow is set");
+    let mut p = PatternPaint::new(source);
+    p.gap = Vec2::new(10.0, 10.0);
+    p.origin = mastik_core::kurbo::Point::new(105.0, 0.0);
+    patterned(&mut doc, target, p);
+    let px = render(&doc);
+    assert!(is_blue(at(&px, 88, 5)), "the tile at 85");
+    assert!(
+        at(&px, 97, 5)[3] > 240,
+        "the outside tile's shadow: {:?}",
+        at(&px, 97, 5)
+    );
+    assert_eq!(at(&px, 97, 15)[3], 0, "the gap below");
+}
+
 /// Two layers tiling each other draw once each and stop rather than recurse.
 #[test]
 fn patterns_tiling_each_other_stop() {

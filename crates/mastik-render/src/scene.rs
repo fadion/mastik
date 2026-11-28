@@ -1902,6 +1902,8 @@ impl Tiles<'_, '_> {
         let parent_world = parent
             .and_then(|q| self.ov.world_transform(doc, res, q))
             .unwrap_or(Affine::IDENTITY);
+        // Measured on the committed box, the one the resolved ink is beside.
+        let reach = mastik_core::pattern::ink_reach(res, p.source, source_box);
         let source_box = match (
             self.ov.world_transform(doc, res, p.source),
             res.world_transform(p.source),
@@ -1913,7 +1915,7 @@ impl Tiles<'_, '_> {
             }
             _ => source_box,
         };
-        let Some(places) = p.places(source_box.size(), cover) else {
+        let Some(places) = p.places(source_box.size(), reach, cover) else {
             return;
         };
         let walk = Walk {

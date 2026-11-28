@@ -12,12 +12,6 @@ true.
 Mastik as a standalone tool: the effects, paints, media and path tools that would otherwise send
 someone to another app or a plugin. Not in order.
 
-- **SVG pattern tiles drawn whole.** An SVG `<pattern>` cuts each tile at its step, where the
-  canvas draws every tile whole, so a negative gap or a source inking past its box (a shadow, an
-  outside stroke) differs; `svg::fill_patterns` reports it (*a pattern whose tiles reach past
-  their step*). A fix grows the `<pattern>` tile by the source's ink reach and lays the
-  overlapping neighbours inside it, or writes the tiles as `<use>`s clipped to the filled layer.
-  Medium.
 - **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
   brushes.
   - *Levels*: a midtone gamma and output levels beside black point, white point and fade, in
