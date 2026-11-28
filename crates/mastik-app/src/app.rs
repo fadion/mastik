@@ -752,6 +752,9 @@ pub struct MastikApp {
     /// Placed front-first; the tool hands back to Select when it empties. Already
     /// decoded, so nothing here can fail to place.
     pub(crate) pending_images: Vec<LoadedImage>,
+    /// The Image tool holds a video *Place image* is still preparing: drawing it
+    /// marks where it lands once ready (`spot_pending_video`).
+    pub(crate) pending_video: bool,
     /// The tool the eyedropper hands back to after a pick, `Escape` or a second `I`.
     pub(crate) dropper_return: Tool,
     /// An eyedropper click waiting for the sample under it (`crate::eyedropper`).
@@ -1979,6 +1982,7 @@ impl MastikApp {
             knife: None,
             builder_cache: None,
             pending_images: Vec::new(),
+            pending_video: false,
             dropper_return: Tool::Select,
             dropper_pick: None,
             dropper_picks: 0,
@@ -3890,6 +3894,7 @@ impl MastikApp {
         }
         if tool != Tool::Image {
             self.pending_images.clear();
+            self.pending_video = false;
         }
         // A tool that creates a layer (`drags_a_box`) drops the selection, whose chrome
         // would sit over the new drawing.
@@ -7620,7 +7625,7 @@ impl MastikApp {
             })
             .collect();
         let ctx = self.egui_ctx.clone();
-        self.start_import(&ctx, files, crate::import::Door::Place);
+        self.start_import(&ctx, files, crate::import::Door::Place { spot: None });
     }
 
     /// Pick one file and give it to the picture in `slot`; also the repair for a picture

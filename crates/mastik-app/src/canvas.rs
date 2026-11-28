@@ -2564,10 +2564,13 @@ impl MastikApp {
                 // A line drawn through shapes, as the pencil's is: the crosshair.
                 Tool::Knife => create_cursor(false),
                 // The same crosshair, badged with how many images are left to place.
-                Tool::Image => match Remaining::of(self.pending_images.len()) {
-                    Some(n) => (egui::CursorIcon::Crosshair, Some(Bitmap::Loaded(n))),
-                    None => create_cursor(mods.alt),
-                },
+                Tool::Image => {
+                    match Remaining::of(self.pending_images.len() + usize::from(self.pending_video))
+                    {
+                        Some(n) => (egui::CursorIcon::Crosshair, Some(Bitmap::Loaded(n))),
+                        None => create_cursor(mods.alt),
+                    }
+                }
                 Tool::Pen if self.pen_holds_points(mods.ctrl || mods.command) => {
                     self.pen_points_cursor(world)
                 }
@@ -5531,6 +5534,16 @@ impl MastikApp {
     /// the one tail for the drag's release and [`Self::click_create`]. Clears
     /// `self.drag` on every path, or the next frame's overlay reads it again.
     pub(crate) fn commit_create(&mut self, id: NodeId, shape: Tool, from: Point, to: Point) {
+        // A video still preparing is drawn as a spot it lands in once ready.
+        if shape == Tool::Image
+            && self.pending_images.is_empty()
+            && let Drag::Create { start, .. } = self.drag
+        {
+            self.drag = Drag::None;
+            let world = KRect::from_points(from, to);
+            self.spot_pending_video(crate::import::Spot { at: start, world });
+            return;
+        }
         let tx = self.create_tx(from, to);
         self.drag = Drag::None;
         let label = match shape {
@@ -8187,13 +8200,53 @@ impl MastikApp {
 
     /// Place the front image of the loaded cursor, centred on `world`, fitted to
     /// the frame under the point or else the viewport.
-    fn place_image_at(&mut self, world: Point) {
+    pub(crate) fn place_image_at(&mut self, world: Point) {
         let Some(image) = self.pending_images.first().cloned() else {
+            // A video still preparing lands there, at the size a click gives it.
+            if let Some(size) = self.pending_video_size() {
+                let world = KRect::from_center_size(world, self.fitted_at(world, size));
+                self.spot_pending_video(crate::import::Spot {
+                    at: world.center(),
+                    world,
+                });
+            }
             return;
         };
         if self.create_image_at(&image, world) {
             self.placed_one_image();
         }
+    }
+
+    /// Make a layer for `image` spanning `spot`, parented as a layer drawn
+    /// from `spot.at` is: a video drawn while it prepared, landing. Returns
+    /// whether it landed.
+    pub(crate) fn place_image_in(
+        &mut self,
+        image: &LoadedImage,
+        spot: crate::import::Spot,
+    ) -> bool {
+        let (parent, parent_world) = self.draw_target(spot.at);
+        let id = self.session.ids.mint();
+        let index = self.child_count(parent);
+        let entry = (!self.session.doc.has_image(&image.id)).then(|| image.entry.clone());
+        let name = self.image_layer_name(parent, image.name.clone());
+        let tx = tools::create_image_in_box(
+            id,
+            parent,
+            index,
+            parent_world,
+            Point::new(spot.world.x0, spot.world.y0),
+            Point::new(spot.world.x1, spot.world.y1),
+            image.id.clone(),
+            entry,
+            Some(name),
+        );
+        self.session.name_step(place_step(image), icon::IMAGE);
+        if !self.session.commit(tx) {
+            return false;
+        }
+        self.session.selection.set_one(id);
+        true
     }
 }
 
@@ -12305,7 +12358,7 @@ impl MastikApp {
         }
 
         self.draw_drop_indicator(ui, painter, rect, ppp);
-        self.draw_preparing(painter, rect, ppp);
+        self.draw_preparing(ui, painter, rect, ppp, resp);
 
         // Over everything.
         self.draw_rulers_and_guides(painter, rect, ppp, resp.hover_pos());
@@ -12688,17 +12741,33 @@ impl MastikApp {
         Some(())
     }
 
-    /// Each video being prepared where it will land: its first frame once
-    /// decoded, dashed round, and in the size badge's slot a pill reading the
-    /// progress with a 3 px line under it. Chrome, not a layer: nothing on it
-    /// is selectable, and it goes when the video lands or is stopped.
-    fn draw_preparing(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
+    /// Each video being prepared where it will land, and one the Image tool
+    /// holds where it is being drawn: its first frame once decoded, dashed
+    /// round, and in its middle a pill reading the progress with a 3 px line
+    /// under it. Chrome, not a layer: nothing on it is selectable, and it goes
+    /// when the video lands or is stopped.
+    fn draw_preparing(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+    ) {
         /// The progress line's thickness, and its air under the pill.
         const LINE: f32 = 3.0;
         const LINE_GAP: f32 = 2.0;
         let inner = self.canvas_inner(rect);
         let painter = painter.with_clip_rect(inner);
-        for p in self.preparing_placeholders() {
+        let drawn = match self.drag {
+            Drag::Create {
+                shape: Tool::Image, ..
+            } if self.pending_images.is_empty() => self
+                .create_outline_box(ui, rect, ppp, resp)
+                .and_then(|b| self.pending_video_placeholder(b)),
+            _ => None,
+        };
+        for p in self.preparing_placeholders().into_iter().chain(drawn) {
             let screen = self.world_rect_to_screen(p.world, rect, ppp);
             // Covering the box, as a Fill frames it: a shape it replaces may
             // not have the video's proportions.
@@ -12717,13 +12786,8 @@ impl MastikApp {
             }
             crate::ui::dashed_rect(&painter, screen, egui::Stroke::new(1.5, color::SELECT));
             let word = format!("Preparing · {}%", p.pct);
-            let size = crate::ui::canvas_pill_size(&painter, &word);
-            let edge = BadgeEdge {
-                mid: egui::pos2(screen.center().x, screen.bottom()),
-                dir: egui::vec2(1.0, 0.0),
-                out: egui::vec2(0.0, 1.0),
-            };
-            let centre = badge_frame(edge, size, HANDLE_PICK_PX).origin;
+            // The pill and its line centred together on the box.
+            let centre = screen.center() - egui::vec2(0.0, (LINE_GAP + LINE) * 0.5);
             let pill = crate::ui::canvas_pill(
                 &painter,
                 centre,
