@@ -7268,15 +7268,31 @@ pub fn field_button_marked(
     mark: Option<FieldMark<'_>>,
 ) -> (egui::Response, bool) {
     let glyph_size = Scale::of(box_size.y).glyph_pt();
-    let (rect, resp, fg) = button_face(ui, box_size, state);
-    let Some(m) = mark else {
-        ui.painter().text(
+    field_button_drawn(ui, box_size, state, mark, |p, rect, fg| {
+        p.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             glyph,
             theme::icon_font(glyph_size),
             fg,
         );
+    })
+}
+
+/// [`field_button_marked`] whose face is a picture `paint` draws in the button's
+/// ink rather than a glyph from the icon font — a toggle whose picture turns with
+/// what it describes (the Container card's *Stretch* and *Baseline*).
+pub fn field_button_drawn(
+    ui: &mut egui::Ui,
+    box_size: egui::Vec2,
+    state: FieldButton,
+    mark: Option<FieldMark<'_>>,
+    paint: impl FnOnce(&egui::Painter, egui::Rect, egui::Color32),
+) -> (egui::Response, bool) {
+    let glyph_size = Scale::of(box_size.y).glyph_pt();
+    let (rect, resp, fg) = button_face(ui, box_size, state);
+    let Some(m) = mark else {
+        paint(ui.painter(), rect, fg);
         return (resp, false);
     };
     if resp.hovered() {
@@ -7288,13 +7304,7 @@ pub fn field_button_marked(
             fg,
         );
     } else {
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            glyph,
-            theme::icon_font(glyph_size),
-            fg,
-        );
+        paint(ui.painter(), rect, fg);
         override_dot(ui.painter(), rect.right_top() + egui::vec2(-4.0, 4.0));
     }
     let resp = resp.on_hover_text(m.tip);
@@ -8267,6 +8277,218 @@ pub fn segment_mixed(painter: &egui::Painter, rect: egui::Rect) {
         egui::FontId::proportional(SMALL_PT),
         theme::text::faint(),
     );
+}
+
+// --- the flow well -----------------------------------------------------------
+
+/// How one of a [`flow_well`]'s nine dots is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WellDot {
+    /// Not where the children sit: a small dot in the faint ink.
+    #[default]
+    Off,
+    /// Where they sit along one axis, while the selection disagrees on the other.
+    Half,
+    /// Where the children sit.
+    Lit,
+}
+
+/// A strip of a [`flow_well`] that scrubs a number — a padding side, a gap.
+pub struct WellBand {
+    /// What is painted, in the well's own space from its top-left.
+    pub shown: egui::Rect,
+    /// What the pointer takes, at least [`WELL_BAND_GRAB`] across.
+    pub hit: egui::Rect,
+    /// Tinted at rest (the padding's edge); a gap is drawn only under the pointer.
+    pub tinted: bool,
+    /// Scrubbed up and down rather than across.
+    pub vertical: bool,
+    pub tip: String,
+    /// False while the number is bound: tipped, not dragged.
+    pub live: bool,
+}
+
+/// The least a [`WellBand`]'s hit strip is across, so a zero padding can still be
+/// taken: [`DRAG_EDGE_GRAB`], the app's grab for any edge.
+pub const WELL_BAND_GRAB: f32 = DRAG_EDGE_GRAB;
+
+/// A [`flow_well`]'s dot cell: wide enough to aim at, the dot centred in it.
+const WELL_DOT_CELL: f32 = 18.0;
+
+/// A container drawn as a picture that is its own control (the Container card's
+/// flex alignment): the inset diagram's ground and hairline, the padding as a
+/// tinted edge, the children as boxes, and nine dots over them.
+pub struct FlowWell<'a> {
+    pub size: egui::Vec2,
+    /// The children, in the well's space, drawn in order.
+    pub kids: &'a [egui::Rect],
+    /// The children are stand-ins for a container with none: drawn in the
+    /// neutral ink rather than the accent.
+    pub placeholder: bool,
+    /// The selection disagrees: what is drawn is its first container, faded.
+    pub faded: bool,
+    /// Screen order, left to right and top to bottom.
+    pub dots: [WellDot; 9],
+    pub dot_tips: &'a [String; 9],
+    /// How far in from the well's edge the dots' 3 × 3 grid starts.
+    pub dot_inset: f32,
+    pub bands: &'a [WellBand],
+    /// The override mark of what the dots set: its dot at the well's top right, its
+    /// reset on the well's right-click menu.
+    pub mark: Option<FieldMark<'a>>,
+    /// The well's own tooltip, where no dot, band or child is under the pointer.
+    pub tip: &'a str,
+}
+
+/// What a [`flow_well`] was asked this frame.
+pub struct FlowWellOut {
+    /// The well itself: one focus stop, read for the arrows.
+    pub resp: egui::Response,
+    pub picked: Option<usize>,
+    /// Each [`WellBand`]'s response, in order.
+    pub bands: Vec<egui::Response>,
+    pub kid_hovered: Option<usize>,
+    pub kid_double_clicked: Option<usize>,
+    /// The mark's reset was asked for.
+    pub reset: bool,
+}
+
+/// Paint and sense a [`FlowWell`].
+///
+/// One focus stop: the dots, bands and children sense clicks and drags without
+/// being tab stops, so the well is Tabbed past as one control. Hit order runs
+/// well, bands, children, dots, so a dot over a child or a band wins.
+pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
+    let (rect, resp) = ui.allocate_exact_size(w.size, egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    painter.rect_filled(rect, r5, color::field());
+    painter.rect_stroke(
+        rect,
+        r5,
+        egui::Stroke::new(1.0, color::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    let at = |r: egui::Rect| r.translate(rect.min.to_vec2());
+    let fade = if w.faded { 0.35 } else { 1.0 };
+
+    let mut bands = Vec::with_capacity(w.bands.len());
+    for (i, band) in w.bands.iter().enumerate() {
+        let sense = if band.live {
+            egui::Sense::DRAG
+        } else {
+            egui::Sense::hover()
+        };
+        let b = ui.interact(at(band.hit), resp.id.with(("band", i)), sense);
+        let hot = band.live && (b.hovered() || b.dragged());
+        let wash = match (band.tinted, hot) {
+            (_, true) => Some(color::accent_a(56)),
+            (true, false) => Some(color::accent_a(23)),
+            (false, false) => None,
+        };
+        if let Some(wash) = wash {
+            painter.rect_filled(at(band.shown), 0.0, wash);
+        }
+        if hot {
+            ui.ctx().set_cursor_icon(if band.vertical {
+                egui::CursorIcon::ResizeVertical
+            } else {
+                egui::CursorIcon::ResizeHorizontal
+            });
+        }
+        bands.push(b.on_hover_text(&band.tip));
+    }
+
+    let mut kid_hovered = None;
+    let mut kid_double_clicked = None;
+    for (i, kid) in w.kids.iter().enumerate() {
+        let r = at(*kid);
+        let k = ui.interact(r, resp.id.with(("kid", i)), egui::Sense::CLICK);
+        let hot = !w.placeholder && k.hovered();
+        let (fill, edge) = match (w.placeholder, hot) {
+            (true, _) => (theme::color::text_a(13), theme::color::text_a(64)),
+            (false, false) => (
+                color::accent().gamma_multiply(0.14),
+                color::accent().gamma_multiply(0.7),
+            ),
+            (false, true) => (color::accent().gamma_multiply(0.24), color::accent_300()),
+        };
+        painter.rect_filled(r, 3.0, fill.gamma_multiply(fade));
+        painter.rect_stroke(
+            r,
+            3.0,
+            egui::Stroke::new(1.0, edge.gamma_multiply(fade)),
+            egui::StrokeKind::Inside,
+        );
+        if hot {
+            kid_hovered = Some(i);
+        }
+        if !w.placeholder && double_clicked(ui, &k) {
+            kid_double_clicked = Some(i);
+        }
+    }
+
+    let grid = rect.shrink(w.dot_inset);
+    let mut picked = None;
+    for (i, state) in w.dots.iter().enumerate() {
+        let (c, r) = (i % 3, i / 3);
+        let slot = |lo: f32, len: f32, k: usize| lo + (len - WELL_DOT_CELL) * k as f32 / 2.0;
+        let cell = egui::Rect::from_min_size(
+            egui::pos2(
+                slot(grid.left(), grid.width(), c),
+                slot(grid.top(), grid.height(), r),
+            ),
+            egui::Vec2::splat(WELL_DOT_CELL),
+        );
+        let d = ui.interact(cell, resp.id.with(("dot", i)), egui::Sense::CLICK);
+        if d.hovered() {
+            segment_ground(&painter, cell, false, true);
+        }
+        let mid = cell.center();
+        match state {
+            WellDot::Lit => {
+                painter.circle_filled(mid, 6.0, color::field());
+                painter.circle_filled(mid, 4.0, color::accent_300());
+            }
+            WellDot::Half => {
+                painter.circle_filled(mid, 3.0, color::accent_300().gamma_multiply(0.6));
+            }
+            WellDot::Off => {
+                let ink = if d.hovered() {
+                    theme::text::muted()
+                } else {
+                    theme::color::text_a(87)
+                };
+                painter.circle_filled(mid, 2.0, ink);
+            }
+        }
+        if d.on_hover_text(&w.dot_tips[i]).clicked() {
+            picked = Some(i);
+        }
+    }
+    // A click anywhere on it, a dot's included, leaves the arrows with the well.
+    if resp.clicked() || picked.is_some() {
+        resp.request_focus();
+    }
+
+    let mut reset = false;
+    let resp = match &w.mark {
+        Some(m) => {
+            override_dot(&painter, rect.right_top() + egui::vec2(-5.0, 5.0));
+            let resp = resp.on_hover_text(format!("{}\n{}", w.tip, m.tip));
+            reset = mark_menu(&resp);
+            resp
+        }
+        None => resp.on_hover_text(w.tip),
+    };
+    FlowWellOut {
+        resp,
+        picked,
+        bands,
+        kid_hovered,
+        kid_double_clicked,
+        reset,
+    }
 }
 
 // --- the slider ------------------------------------------------------------

@@ -1,0 +1,1161 @@
+//! Flex's alignment on the **Container** card, drawn instead of listed: the flow
+//! well, a sentence reading it, then *Spread*, *Stretch*, *Baseline* and *Lines*.
+//!
+//! **The picture is the control.** The well draws the container's first children
+//! where they land, and nine dots over it set `justify-content` (the dot's place
+//! along the flow) and `align-items` (across it) in one click. The dots sit in
+//! the frame's own left, right, top and bottom, so they turn with the direction
+//! and the wrap as the segment pictures do; the CSS words stay in the tooltips.
+//!
+//! **No value is lost** from the three dropdowns the rows replace: `flex-start`,
+//! `center` and `flex-end` of both are the dots; the three `space-*`
+//! justifications are *Spread*; `stretch` and `baseline` are the two toggles;
+//! every `align-content` is a cell of *Lines*. Each value keeps its override
+//! mark on the one control that shows it, and the undo steps keep their names.
+//!
+//! **The card never changes height**: the well and the readout are fixed, and
+//! *Lines* is always there, disabled with its reason until the children wrap.
+
+use super::*;
+use crate::ui::{WellBand, WellDot};
+
+/// The well's height: room for two lines of children and their padding at a
+/// glance, fixed so the card does not move as values change.
+const WELL_H: f32 = 136.0;
+
+/// The readout's height: two lines at [`ui::SMALL_PT`] and their leading. Fixed,
+/// the sentence cut with an ellipsis and whole in its tooltip.
+const READOUT_H: f32 = 34.0;
+
+/// How many children the well draws, in their order.
+const DRAWN: usize = 7;
+
+/// What a container with no children in its flow draws instead, in points.
+const STAND_INS: [egui::Vec2; 3] = [
+    egui::vec2(40.0, 28.0),
+    egui::vec2(58.0, 44.0),
+    egui::vec2(30.0, 20.0),
+];
+
+/// The dots' places along an axis, start to end: `flex-start`, `center`,
+/// `flex-end` of both properties.
+const PLACE_J: [JustifyContent; 3] = [
+    JustifyContent::Start,
+    JustifyContent::Center,
+    JustifyContent::End,
+];
+const PLACE_A: [AlignItems; 3] = [AlignItems::Start, AlignItems::Center, AlignItems::End];
+
+/// *Spread*'s cells: packed (the dots place the children), then the three
+/// distributions.
+const SPREADS: [JustifyContent; 4] = [
+    JustifyContent::Start,
+    JustifyContent::SpaceBetween,
+    JustifyContent::SpaceAround,
+    JustifyContent::SpaceEvenly,
+];
+const SPREAD_TIPS: [&str; 4] = [
+    "Packed — the dots place the children (flex start, center or flex end)",
+    "Space between — spread to both ends",
+    "Space around — spread, with half gaps at the ends",
+    "Space evenly — spread with equal gaps",
+];
+
+/// *Lines*'s cells, the packings first.
+const LINES: [AlignContent; 7] = [
+    AlignContent::Start,
+    AlignContent::Center,
+    AlignContent::End,
+    AlignContent::SpaceBetween,
+    AlignContent::SpaceAround,
+    AlignContent::SpaceEvenly,
+    AlignContent::Stretch,
+];
+const LINE_TIPS: [&str; 7] = [
+    "Flex start — lines packed at the start",
+    "Center — lines in the middle",
+    "Flex end — lines packed at the end",
+    "Space between — lines spread to both ends",
+    "Space around — lines spread, with half gaps at the ends",
+    "Space evenly — lines spread with equal gaps",
+    "Stretch — lines grow to fill the container",
+];
+const NEEDS_WRAP: &str = "Needs wrap — lines only exist when the children wrap";
+
+/// A dot's place along the main axis for a packed justification; `None` for a
+/// spread one.
+fn packed_at(j: JustifyContent) -> Option<usize> {
+    PLACE_J.iter().position(|p| *p == j)
+}
+
+/// A dot's place across for an `align-items`; `None` for `stretch` and
+/// `baseline`, which no one dot shows.
+fn across_at(a: AlignItems) -> Option<usize> {
+    PLACE_A.iter().position(|p| *p == a)
+}
+
+/// The *Spread* cell a justification lights.
+fn spread_cell(j: JustifyContent) -> usize {
+    SPREADS.iter().position(|s| *s == j).unwrap_or(0)
+}
+
+/// The dot at screen column `c` and row `r` as its places (along, across):
+/// a column turns the axes, a reversed direction mirrors along, `wrap-reverse`
+/// mirrors across — CSS swaps cross-start and cross-end there.
+fn dot_places(flex: &Flex, c: usize, r: usize) -> (usize, usize) {
+    let (mut along, mut across) = if flex.direction.is_row() {
+        (c, r)
+    } else {
+        (r, c)
+    };
+    if reversed(flex.direction) {
+        along = 2 - along;
+    }
+    if flex.wrap == FlexWrap::WrapReverse {
+        across = 2 - across;
+    }
+    (along, across)
+}
+
+fn reversed(d: FlexDirection) -> bool {
+    matches!(d, FlexDirection::RowReverse | FlexDirection::ColumnReverse)
+}
+
+/// The nine dots, in screen order, for what the selection agrees on: lit where
+/// both places match (a spread justification or a stretch matching every place
+/// on its axis), half where one matches and the other is mixed.
+fn dot_states(
+    flex: &Flex,
+    justify: Option<JustifyContent>,
+    align: Option<AlignItems>,
+) -> [WellDot; 9] {
+    std::array::from_fn(|i| {
+        let (along, across) = dot_places(flex, i % 3, i / 3);
+        let j = justify.map(|j| packed_at(j).is_none_or(|p| p == along));
+        let a = align.map(|a| across_at(a).is_none_or(|p| p == across));
+        match (j, a) {
+            (Some(true), Some(true)) => WellDot::Lit,
+            (Some(true), None) | (None, Some(true)) => WellDot::Half,
+            _ => WellDot::Off,
+        }
+    })
+}
+
+/// The children of a flex container as the well draws them, in the well's own
+/// space, with the padding and the gaps between them.
+#[derive(Debug, Default, PartialEq)]
+struct Picture {
+    kids: Vec<egui::Rect>,
+    /// Top, right, bottom, left, in points: CSS's order.
+    pad: [f32; 4],
+    /// Between neighbours on a line.
+    item_gaps: Vec<egui::Rect>,
+    /// Between wrapped lines.
+    line_gaps: Vec<egui::Rect>,
+}
+
+/// Where flex puts children of `sizes` in a container of `well`, laid out by
+/// `flex`'s own rules and scaled so that the free space alignment moves them
+/// through stays in view.
+///
+/// The scale is one for the children, the padding and the gaps alike, so their
+/// proportions are the frame's; it never enlarges. `baseline` is drawn as
+/// `flex-start`, the picture having no text to line up.
+fn picture(flex: &Flex, sizes: &[egui::Vec2], well: egui::Vec2) -> Picture {
+    let row = flex.direction.is_row();
+    let wraps = flex.wrap != FlexWrap::NoWrap;
+    // (along, across) of a vector.
+    let ax = |v: egui::Vec2| if row { (v.x, v.y) } else { (v.y, v.x) };
+    let [t, r, b, l] = flex.padding.map(|v| v.max(0.0) as f32);
+    let (pad_along, pad_across) = if row { (l + r, t + b) } else { (t + b, l + r) };
+    let (gap_along, gap_across) = {
+        let (c, rw) = (
+            flex.column_gap.max(0.0) as f32,
+            flex.row_gap.max(0.0) as f32,
+        );
+        if row { (c, rw) } else { (rw, c) }
+    };
+    let (well_along, well_across) = ax(well);
+    let axes: Vec<(f32, f32)> = sizes.iter().map(|s| ax(*s)).collect();
+    let n = axes.len();
+    let total = axes.iter().map(|a| a.0).sum::<f32>() + gap_along * n.saturating_sub(1) as f32;
+    let longest = axes.iter().map(|a| a.0).fold(0.0, f32::max);
+    let thickest = axes.iter().map(|a| a.1).fold(0.0, f32::max);
+    // Room to move along and across: one line uses three quarters of the length,
+    // a wrapping one leaves room across for its lines to break onto.
+    let fit = |room: f32, need: f32| room / need.max(1.0);
+    let s = if wraps {
+        fit(0.9 * well_along, longest + pad_along)
+            .min(fit(0.45 * well_across, thickest + pad_across))
+    } else {
+        fit(0.78 * well_along, total + pad_along)
+            .min(fit(0.62 * well_across, thickest + pad_across))
+    }
+    .min(1.0);
+    let s = if s.is_finite() { s.max(0.0) } else { 0.0 };
+    let pad = [
+        (t * s).min(0.2 * well.y),
+        (r * s).min(0.2 * well.x),
+        (b * s).min(0.2 * well.y),
+        (l * s).min(0.2 * well.x),
+    ];
+    let (gap_along, gap_across) = (gap_along * s, gap_across * s);
+    let inner = egui::vec2(
+        (well.x - pad[1] - pad[3]).max(0.0),
+        (well.y - pad[0] - pad[2]).max(0.0),
+    );
+    let (in_along, in_across) = ax(inner);
+    let items: Vec<(f32, f32)> = axes
+        .iter()
+        .map(|(a, c)| ((a * s).max(3.0), (c * s).max(3.0)))
+        .collect();
+
+    // Break into lines.
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    let mut used = 0.0;
+    for (i, (a, _)) in items.iter().enumerate() {
+        match lines.last_mut() {
+            Some(line) if !(wraps && used + gap_along + a > in_along) => {
+                used += gap_along + a;
+                line.push(i);
+            }
+            _ => {
+                used = *a;
+                lines.push(vec![i]);
+            }
+        }
+    }
+    // Each line's thickness, then `align-content` across them. One line that
+    // does not wrap is as thick as the container.
+    let mut thick: Vec<f32> = lines
+        .iter()
+        .map(|line| line.iter().map(|i| items[*i].1).fold(0.0, f32::max))
+        .collect();
+    let count = lines.len();
+    let (mut at, mut between) = (0.0, gap_across);
+    if !wraps {
+        if let Some(t) = thick.first_mut() {
+            *t = in_across;
+        }
+    } else if count > 0 {
+        let free = in_across - thick.iter().sum::<f32>() - gap_across * (count - 1) as f32;
+        let k = count as f32;
+        use AlignContent as C;
+        match flex.align_content {
+            C::Start => {}
+            C::End => at = free,
+            C::Center => at = free / 2.0,
+            C::Stretch if free > 0.0 => thick.iter_mut().for_each(|t| *t += free / k),
+            C::Stretch => {}
+            C::SpaceBetween if free > 0.0 && count > 1 => between += free / (k - 1.0),
+            C::SpaceBetween => {}
+            C::SpaceAround if free > 0.0 => (at, between) = (free / (2.0 * k), between + free / k),
+            C::SpaceEvenly if free > 0.0 => {
+                (at, between) = (free / (k + 1.0), between + free / (k + 1.0))
+            }
+            C::SpaceAround | C::SpaceEvenly => at = free / 2.0,
+        }
+    }
+
+    // From the logical frame — along from main-start, across from cross-start,
+    // inside the padding — to the well's.
+    let main_rev = reversed(flex.direction);
+    let cross_rev = flex.wrap == FlexWrap::WrapReverse;
+    let place = |along: f32, across: f32, len: f32, thick: f32| {
+        let along = if main_rev {
+            in_along - along - len
+        } else {
+            along
+        };
+        let across = if cross_rev {
+            in_across - across - thick
+        } else {
+            across
+        };
+        let origin = egui::pos2(pad[3], pad[0]);
+        if row {
+            egui::Rect::from_min_size(origin + egui::vec2(along, across), egui::vec2(len, thick))
+        } else {
+            egui::Rect::from_min_size(origin + egui::vec2(across, along), egui::vec2(thick, len))
+        }
+    };
+    let mut out = Picture {
+        kids: vec![egui::Rect::NOTHING; n],
+        pad,
+        ..Picture::default()
+    };
+    let mut line_at = at;
+    for (li, line) in lines.iter().enumerate() {
+        let line_thick = thick[li];
+        let k = line.len() as f32;
+        let free = in_along - line.iter().map(|i| items[*i].0).sum::<f32>() - gap_along * (k - 1.0);
+        let (mut along, mut step) = (0.0, gap_along);
+        use JustifyContent as J;
+        match flex.justify_content {
+            J::Start => {}
+            J::End => along = free,
+            J::Center => along = free / 2.0,
+            J::SpaceBetween if free > 0.0 && line.len() > 1 => step += free / (k - 1.0),
+            J::SpaceBetween => {}
+            J::SpaceAround if free > 0.0 => (along, step) = (free / (2.0 * k), step + free / k),
+            J::SpaceEvenly if free > 0.0 => {
+                (along, step) = (free / (k + 1.0), step + free / (k + 1.0))
+            }
+            J::SpaceAround | J::SpaceEvenly => along = free / 2.0,
+        }
+        for (pos, i) in line.iter().enumerate() {
+            let (len, own) = items[*i];
+            let (across, thick) = match flex.align_items {
+                AlignItems::Stretch => (0.0, line_thick),
+                AlignItems::Start | AlignItems::Baseline => (0.0, own),
+                AlignItems::Center => ((line_thick - own) / 2.0, own),
+                AlignItems::End => (line_thick - own, own),
+            };
+            out.kids[*i] = place(along, line_at + across, len, thick);
+            if pos + 1 < line.len() {
+                let gap = place(along + len, line_at, step, line_thick);
+                out.item_gaps.push(gap);
+            }
+            along += len + step;
+        }
+        if li + 1 < count {
+            let gap = place(0.0, line_at + line_thick, in_along, between);
+            out.line_gaps.push(gap);
+        }
+        line_at += line_thick + between;
+    }
+    out
+}
+
+/// The CSS the well draws, for its tooltip: `justify-content` and `align-items`,
+/// and `align-content` once the children wrap.
+fn css_line(flex: &Flex) -> String {
+    let j = match flex.justify_content {
+        JustifyContent::Start => "flex-start",
+        JustifyContent::End => "flex-end",
+        JustifyContent::Center => "center",
+        JustifyContent::SpaceBetween => "space-between",
+        JustifyContent::SpaceAround => "space-around",
+        JustifyContent::SpaceEvenly => "space-evenly",
+    };
+    let a = match flex.align_items {
+        AlignItems::Stretch => "stretch",
+        AlignItems::Start => "flex-start",
+        AlignItems::End => "flex-end",
+        AlignItems::Center => "center",
+        AlignItems::Baseline => "baseline",
+    };
+    let mut css = format!("justify-content: {j}; align-items: {a}");
+    if flex.wrap != FlexWrap::NoWrap {
+        let c = match flex.align_content {
+            AlignContent::Stretch => "stretch",
+            AlignContent::Start => "flex-start",
+            AlignContent::End => "flex-end",
+            AlignContent::Center => "center",
+            AlignContent::SpaceBetween => "space-between",
+            AlignContent::SpaceAround => "space-around",
+            AlignContent::SpaceEvenly => "space-evenly",
+        };
+        css.push_str(&format!("; align-content: {c}"));
+    }
+    css
+}
+
+/// The screen names of the three places along `flex`'s main axis, start first.
+fn along_names(flex: &Flex) -> [&'static str; 3] {
+    match flex.direction {
+        FlexDirection::Row => ["left", "middle", "right"],
+        FlexDirection::RowReverse => ["right", "middle", "left"],
+        FlexDirection::Column => ["top", "middle", "bottom"],
+        FlexDirection::ColumnReverse => ["bottom", "middle", "top"],
+    }
+}
+
+/// The screen names of the three places across, cross-start first.
+fn across_names(flex: &Flex) -> [&'static str; 3] {
+    let mut names = if flex.direction.is_row() {
+        ["top", "middle", "bottom"]
+    } else {
+        ["left", "middle", "right"]
+    };
+    if flex.wrap == FlexWrap::WrapReverse {
+        names.reverse();
+    }
+    names
+}
+
+/// The layout in plain words: *Left to right, packed at the left, centred top to
+/// bottom.* The alignment readout under the well.
+fn readout(flex: &Flex) -> String {
+    let flow = match flex.direction {
+        FlexDirection::Row => "Left to right",
+        FlexDirection::RowReverse => "Right to left",
+        FlexDirection::Column => "Top to bottom",
+        FlexDirection::ColumnReverse => "Bottom to top",
+    };
+    let along = match packed_at(flex.justify_content) {
+        Some(1) => "packed in the middle".to_owned(),
+        Some(p) => format!("packed at the {}", along_names(flex)[p]),
+        None => match flex.justify_content {
+            JustifyContent::SpaceBetween => "spread to both ends".to_owned(),
+            JustifyContent::SpaceAround => "spread, with half gaps at the ends".to_owned(),
+            _ => "spread with equal gaps".to_owned(),
+        },
+    };
+    let span = if flex.direction.is_row() {
+        "top to bottom"
+    } else {
+        "left to right"
+    };
+    let across = match flex.align_items {
+        AlignItems::Baseline => "aligned on their text baselines".to_owned(),
+        AlignItems::Stretch => format!("stretched {span}"),
+        AlignItems::Center => format!("centred {span}"),
+        a => format!(
+            "at the {}",
+            across_names(flex)[across_at(a).unwrap_or_default()]
+        ),
+    };
+    let wrapping = match flex.wrap {
+        FlexWrap::NoWrap => String::new(),
+        w => {
+            let lines = match flex.align_content {
+                AlignContent::Start => "packed at the start",
+                AlignContent::Center => "centred",
+                AlignContent::End => "packed at the end",
+                AlignContent::SpaceBetween => "spread to both ends",
+                AlignContent::SpaceAround => "spread, with half gaps at the ends",
+                AlignContent::SpaceEvenly => "spread with equal gaps",
+                AlignContent::Stretch => "stretched",
+            };
+            let back = if w == FlexWrap::WrapReverse {
+                " backwards"
+            } else {
+                ""
+            };
+            format!(", wrapping{back}, lines {lines}")
+        }
+    };
+    format!("{flow}, {along}, {across}{wrapping}.")
+}
+
+/// A dot's tooltip: its two places, then the CSS they write.
+fn dot_tip(along: usize, across: usize) -> String {
+    const WORD: [&str; 3] = ["Start", "Center", "End"];
+    const CSS: [&str; 3] = ["flex-start", "center", "flex-end"];
+    format!(
+        "{} · {}\njustify-content: {}; align-items: {}",
+        WORD[along], WORD[across], CSS[along], CSS[across]
+    )
+}
+
+/// What a band of the well scrubs: a padding side or pair, or a gap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scrubbed {
+    /// The padding sides (top, right, bottom, left indices) the band writes.
+    Padding(&'static [usize]),
+    /// `column-gap` when true, else `row-gap`.
+    Gap(bool),
+}
+
+impl MastikApp {
+    /// The well, its readout, *Spread* with *Stretch* and *Baseline*, and *Lines*,
+    /// in place of the three alignment dropdowns. `flexes` are the subjects'
+    /// layouts, the first drawn.
+    pub(super) fn flow_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        subjects: &[NodeId],
+        flexes: &[Flex],
+        full: f32,
+    ) {
+        let Some(&first) = flexes.first() else {
+            return;
+        };
+        let justify = shared(flexes, |f| f.justify_content);
+        let align = shared(flexes, |f| f.align_items);
+        let content = shared(flexes, |f| f.align_content);
+        let wraps = shared(flexes, |f| f.wrap) != Some(FlexWrap::NoWrap);
+        let disagree = justify.is_none()
+            || align.is_none()
+            || shared(flexes, |f| (f.direction, f.wrap)).is_none()
+            || wraps && content.is_none();
+        let spread = shared(flexes, |f| spread_cell(f.justify_content));
+        let free_across = align.is_some_and(|a| across_at(a).is_none());
+
+        let justify_mark = self.flex_mark(
+            subjects,
+            |f| f.justify_content,
+            |f, v| f.justify_content = v,
+            |v| justify_name(*v).to_owned(),
+        );
+        let align_mark = self.flex_mark(
+            subjects,
+            |f| f.align_items,
+            |f, v| f.align_items = v,
+            |v| align_name(*v).to_owned(),
+        );
+        let content_mark = self.flex_mark(
+            subjects,
+            |f| f.align_content,
+            |f, v| f.align_content = v,
+            |v| content_name(*v).to_owned(),
+        );
+        // Each mark on the one control that shows its value: a spread justify on
+        // *Spread*, a stretch or baseline on its toggle, the rest on the dots.
+        let spread_shown = spread.is_some_and(|c| c > 0);
+        let (justify_mark, well_justify) = match spread_shown {
+            true => (justify_mark, None),
+            false => (None, justify_mark),
+        };
+        let (align_mark, well_align) = match free_across {
+            true => (align_mark, None),
+            false => (None, align_mark),
+        };
+        let well_mark = OverrideMark::and(well_justify, well_align);
+
+        // --- the well -----------------------------------------------------------
+        let size = egui::vec2(full, WELL_H);
+        let kids = self.drawn_kids(subjects[0]);
+        let sizes: Vec<egui::Vec2> = match kids.is_empty() {
+            true => STAND_INS.to_vec(),
+            false => kids.iter().map(|(_, s)| *s).collect(),
+        };
+        let pic = picture(&first, &sizes, size);
+        let asked = ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(padding_sides_key(subjects)))
+            .unwrap_or(false);
+        let (bands, scrubbed) = self.well_bands(subjects, flexes, &pic, size, wraps, asked);
+        let dot_tips: [String; 9] = std::array::from_fn(|i| {
+            let (along, across) = dot_places(&first, i % 3, i / 3);
+            dot_tip(along, across)
+        });
+        let css = css_line(&first);
+        let out = ui::flow_well(
+            ui,
+            ui::FlowWell {
+                size,
+                kids: &pic.kids,
+                placeholder: kids.is_empty(),
+                faded: disagree,
+                dots: dot_states(&first, justify, align),
+                dot_tips: &dot_tips,
+                dot_inset: (pic.pad[0].min(pic.pad[3]) - 6.0).max(2.0),
+                bands: &bands,
+                mark: well_mark.as_ref().map(OverrideMark::field),
+                tip: &css,
+            },
+        );
+        self.reset_marked(out.reset, &well_mark);
+        if let Some(i) = out.kid_hovered {
+            self.layers_hover = Some(kids[i].0);
+        }
+        if let Some(i) = out.kid_double_clicked {
+            self.session.selection.set_one(kids[i].0);
+        }
+        for (what, resp) in scrubbed.iter().zip(&out.bands) {
+            self.scrub_band(subjects, flexes, *what, resp);
+        }
+        let arrows = ui::arrow_keys(ui, &out.resp, true, true);
+        let picked = out.picked.or_else(|| {
+            if !arrows.any() {
+                return None;
+            }
+            let states = dot_states(&first, justify, align);
+            let from = states.iter().position(|s| *s == WellDot::Lit).unwrap_or(4);
+            let step = |v: usize, d: i8| (v as i8 + d).clamp(0, 2) as usize;
+            Some(step(from / 3, arrows.y) * 3 + step(from % 3, arrows.x))
+        });
+        if let Some(i) = picked {
+            let (along, across) = dot_places(&first, i % 3, i / 3);
+            self.place_children(subjects, flexes, along, across);
+        }
+
+        // --- the readout ----------------------------------------------------------
+        let sentence = if disagree {
+            format!(
+                "These frames are aligned differently. Drawn: {}, 1 of {}.",
+                crate::private::layer(&self.session.doc, subjects[0]),
+                subjects.len()
+            )
+        } else {
+            readout(&first)
+        };
+        let (rect, resp) =
+            ui.allocate_exact_size(egui::vec2(full, READOUT_H), egui::Sense::hover());
+        let mut job = egui::text::LayoutJob::simple(
+            sentence.clone(),
+            egui::FontId::proportional(ui::SMALL_PT),
+            theme::text::dim(),
+            full,
+        );
+        job.wrap.max_rows = 2;
+        let galley = ui.painter().layout_job(job);
+        let cut = galley.elided;
+        ui.painter()
+            .galley(rect.left_top(), galley, theme::text::dim());
+        if cut {
+            resp.on_hover_text(sentence);
+        }
+
+        // --- spread, stretch, baseline ------------------------------------------
+        let gap = ui::CARD_COL_GAP;
+        let side = ui::CONTROL_H;
+        let orient = |g: Glyph| Orient::of(g, &first);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let (pick, reset) = ui::segmented_marked(
+                ui,
+                full - 2.0 * (side + gap),
+                ui::SEGMENT_CELL_H,
+                SPREADS.len(),
+                spread.unwrap_or(SPREADS.len()),
+                |_| true,
+                |i| SPREAD_TIPS[i],
+                justify_mark.as_ref().map(OverrideMark::field),
+                |p, i, r, on| match spread {
+                    None if i == 0 => ui::segment_mixed(p, r),
+                    _ => {
+                        let g = Glyph::Justify(SPREADS[i]);
+                        paint_glyph(p, r.center(), GLYPH_PT, g, orient(g), cell_ink(on));
+                    }
+                },
+            );
+            self.reset_marked(reset, &justify_mark);
+            if let Some(i) = pick {
+                // Packed keeps a packed justification where a frame has one.
+                let tx = self.flex_tx(subjects, |f| {
+                    if i > 0 || packed_at(f.justify_content).is_none() {
+                        f.justify_content = SPREADS[i];
+                    }
+                });
+                self.session.name_step("Justify content", icon::ALIGN_LEFT);
+                self.commit_edit(tx);
+            }
+            for (value, tip) in [
+                (
+                    AlignItems::Stretch,
+                    "Stretch — every child fills the cross axis (align-items: stretch)",
+                ),
+                (
+                    AlignItems::Baseline,
+                    "Baseline — children line up on their first text baselines \
+                     (align-items: baseline)",
+                ),
+            ] {
+                let on = align == Some(value);
+                let mixed = align.is_none() && flexes.iter().any(|f| f.align_items == value);
+                let mark = align_mark.as_ref().filter(|_| on);
+                let (resp, reset) = ui::field_button_drawn(
+                    ui,
+                    egui::Vec2::splat(side),
+                    ui::FieldButton::on_if(on),
+                    mark.map(OverrideMark::field),
+                    |p, r, ink| match mixed {
+                        true => ui::segment_mixed(p, r),
+                        false => {
+                            let g = Glyph::Align(value);
+                            paint_glyph(p, r.center(), GLYPH_PT, g, orient(g), ink);
+                        }
+                    },
+                );
+                if reset {
+                    self.reset_marked(true, &align_mark);
+                    continue;
+                }
+                let resp = match mark {
+                    Some(_) => resp,
+                    None => resp.on_hover_text(tip),
+                };
+                if resp.clicked() {
+                    let to = if on { AlignItems::Start } else { value };
+                    let tx = self.flex_tx(subjects, |f| f.align_items = to);
+                    self.session.name_step("Align items", icon::ALIGN_TOP);
+                    self.commit_edit(tx);
+                }
+            }
+        });
+
+        // --- lines --------------------------------------------------------------
+        // Live while it carries a mark, wrapping or not, so the mark can be reset.
+        let live = wraps || content_mark.is_some();
+        let ink = if live {
+            theme::text::dim()
+        } else {
+            theme::text::disabled()
+        };
+        let word = "Lines";
+        let word_w = ui
+            .painter()
+            .layout_no_wrap(
+                word.to_owned(),
+                egui::FontId::proportional(ui::SWITCH_ROW_LABEL_PT),
+                ink,
+            )
+            .size()
+            .x;
+        let at = content
+            .and_then(|c| LINES.iter().position(|x| *x == c))
+            .filter(|_| live)
+            .unwrap_or(LINES.len());
+        let (pick, reset) = ui::label_row(ui, word, ink, |ui| {
+            ui::segmented_marked(
+                ui,
+                full - word_w.ceil() - gap * 2.0,
+                ui::SEGMENT_CELL_H,
+                LINES.len(),
+                at,
+                |_| live,
+                |i| if live { LINE_TIPS[i] } else { NEEDS_WRAP },
+                content_mark.as_ref().map(OverrideMark::field),
+                |p, i, r, on| match content {
+                    None if live && i == 0 => ui::segment_mixed(p, r),
+                    _ => {
+                        let g = Glyph::Content(LINES[i]);
+                        let ink = if live {
+                            cell_ink(on)
+                        } else {
+                            theme::text::disabled()
+                        };
+                        paint_glyph(p, r.center(), GLYPH_PT, g, orient(g), ink);
+                    }
+                },
+            )
+        });
+        self.reset_marked(reset, &content_mark);
+        if let Some(i) = pick.filter(|_| wraps) {
+            let tx = self.flex_tx(subjects, |f| f.align_content = LINES[i]);
+            self.session.name_step("Align content", icon::ALIGN_TOP);
+            self.commit_edit(tx);
+        }
+    }
+
+    /// The children of `id` the well draws: its first [`DRAWN`] in the flow, with
+    /// their drawn sizes, a live gesture's included.
+    fn drawn_kids(&self, id: NodeId) -> Vec<(NodeId, egui::Vec2)> {
+        let doc = &self.session.doc;
+        let Some(node) = doc.get(id) else {
+            return Vec::new();
+        };
+        node.children()
+            .iter()
+            .copied()
+            .filter(|c| {
+                self.out_of_flow(*c).is_none()
+                    && !matches!(doc.get(*c).map(|n| n.kind()), Some(NodeKind::Slice { .. }))
+            })
+            .filter_map(|c| {
+                let b = self.session.preview_local_box(c)?;
+                Some((c, egui::vec2(b.width() as f32, b.height() as f32)))
+            })
+            .take(DRAWN)
+            .collect()
+    }
+
+    /// A dot picked: `justify-content` set to its place along where a frame packs
+    /// its children (a spread one stays spread), `align-items` to its place
+    /// across. One step, named for what it changes.
+    fn place_children(
+        &mut self,
+        subjects: &[NodeId],
+        flexes: &[Flex],
+        along: usize,
+        across: usize,
+    ) {
+        let j_moves = flexes
+            .iter()
+            .any(|f| packed_at(f.justify_content).is_some() && f.justify_content != PLACE_J[along]);
+        let a_moves = flexes.iter().any(|f| f.align_items != PLACE_A[across]);
+        let tx = self.flex_tx(subjects, |f| {
+            if packed_at(f.justify_content).is_some() {
+                f.justify_content = PLACE_J[along];
+            }
+            f.align_items = PLACE_A[across];
+        });
+        let (name, glyph) = match (j_moves, a_moves) {
+            (true, true) => ("Alignment", icon::ALIGN_CENTER_HORIZONTAL),
+            (true, false) => ("Justify content", icon::ALIGN_LEFT),
+            _ => ("Align items", icon::ALIGN_TOP),
+        };
+        self.session.name_step(name, glyph);
+        self.commit_edit(tx);
+    }
+
+    /// The well's scrubbable strips: the four padding sides — each the pair its
+    /// field is, unless the sides are apart (`asked`, or uneven) — then the gaps
+    /// between children and between lines. A bound number's strip is shown,
+    /// tipped, and not dragged.
+    fn well_bands(
+        &self,
+        subjects: &[NodeId],
+        flexes: &[Flex],
+        pic: &Picture,
+        size: egui::Vec2,
+        wraps: bool,
+        asked: bool,
+    ) -> (Vec<WellBand>, Vec<Scrubbed>) {
+        const TOP: usize = 0;
+        const RIGHT: usize = 1;
+        const BOTTOM: usize = 2;
+        const LEFT: usize = 3;
+        let Some(flex) = flexes.first() else {
+            return (Vec::new(), Vec::new());
+        };
+        let uneven = flexes.iter().any(|f| {
+            let p = f.padding;
+            p[LEFT] != p[RIGHT] || p[TOP] != p[BOTTOM]
+        });
+        let apart = uneven || asked;
+        let grab = ui::WELL_BAND_GRAB;
+        let [t, r, b, l] = pic.pad;
+        let full = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let side_band = |side: usize| -> (egui::Rect, egui::Rect) {
+            let (shown, hit) = match side {
+                TOP => (
+                    egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, t)),
+                    egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, t.max(grab))),
+                ),
+                BOTTOM => (
+                    egui::Rect::from_min_max(egui::pos2(0.0, size.y - b), full.max),
+                    egui::Rect::from_min_max(egui::pos2(0.0, size.y - b.max(grab)), full.max),
+                ),
+                LEFT => (
+                    egui::Rect::from_min_max(egui::pos2(0.0, t), egui::pos2(l, size.y - b)),
+                    egui::Rect::from_min_max(
+                        egui::pos2(0.0, t.max(grab)),
+                        egui::pos2(l.max(grab), size.y - b.max(grab)),
+                    ),
+                ),
+                _ => (
+                    egui::Rect::from_min_max(
+                        egui::pos2(size.x - r, t),
+                        egui::pos2(size.x, size.y - b),
+                    ),
+                    egui::Rect::from_min_max(
+                        egui::pos2(size.x - r.max(grab), t.max(grab)),
+                        egui::pos2(size.x, size.y - b.max(grab)),
+                    ),
+                ),
+            };
+            (shown, hit)
+        };
+        let (mut out, mut what) = (Vec::new(), Vec::new());
+        for (side, word, pair_word) in [
+            (TOP, "Top padding", "Top and bottom padding"),
+            (BOTTOM, "Bottom padding", "Top and bottom padding"),
+            (LEFT, "Left padding", "Left and right padding"),
+            (RIGHT, "Right padding", "Left and right padding"),
+        ] {
+            let sides: &'static [usize] = match (apart, side) {
+                (true, TOP) => &[TOP],
+                (true, BOTTOM) => &[BOTTOM],
+                (true, LEFT) => &[LEFT],
+                (true, _) => &[RIGHT],
+                (false, TOP | BOTTOM) => &[TOP, BOTTOM],
+                (false, _) => &[LEFT, RIGHT],
+            };
+            let slots = sides.iter().fold(0u8, |m, s| m | 1u8 << (2 + s));
+            let name = if apart { word } else { pair_word };
+            let (shown, hit) = side_band(side);
+            let value = flex.padding[side];
+            let vertical = side == TOP || side == BOTTOM;
+            out.push(self.band(subjects, slots, name, value, shown, hit, true, vertical));
+            what.push(Scrubbed::Padding(sides));
+        }
+        let row = flex.direction.is_row();
+        for (gaps, is_item) in [(&pic.item_gaps, true), (&pic.line_gaps, false)] {
+            if !is_item && !wraps {
+                continue;
+            }
+            // Between items, the gap along the flow: `column-gap` in a row.
+            let column = is_item == row;
+            let (slots, name, value) = if column {
+                (
+                    super::super::binding::COLUMN_GAP,
+                    "Column gap",
+                    flex.column_gap,
+                )
+            } else {
+                (super::super::binding::ROW_GAP, "Row gap", flex.row_gap)
+            };
+            for g in gaps.iter() {
+                let hit = if column {
+                    g.expand2(egui::vec2(((grab - g.width()) / 2.0).max(0.0), 0.0))
+                } else {
+                    g.expand2(egui::vec2(0.0, ((grab - g.height()) / 2.0).max(0.0)))
+                };
+                out.push(self.band(subjects, slots, name, value, *g, hit, false, !column));
+                what.push(Scrubbed::Gap(column));
+            }
+        }
+        (out, what)
+    }
+
+    /// One [`WellBand`] over the spacing `slots`, tipped with its name and value,
+    /// or with its binding while it is bound.
+    #[allow(clippy::too_many_arguments)]
+    fn band(
+        &self,
+        subjects: &[NodeId],
+        slots: u8,
+        name: &str,
+        value: f64,
+        shown: egui::Rect,
+        hit: egui::Rect,
+        tinted: bool,
+        vertical: bool,
+    ) -> WellBand {
+        let key = FieldKey::Spacing {
+            id: subjects[0],
+            slots,
+        };
+        let bound = match self.field_var(key) {
+            Some(var) => Some(
+                self.session
+                    .doc
+                    .variables()
+                    .get(var)
+                    .map_or_else(|| "a variable".to_owned(), |v| v.name.clone()),
+            ),
+            None => self
+                .spacing_partly_bound(subjects, slots)
+                .then(|| "variables".to_owned()),
+        };
+        let tip = match &bound {
+            Some(var) => format!("Bound to {var} — detach to edit here"),
+            None => format!(
+                "{name} · {} — drag to change",
+                super::super::component::mark_num(value)
+            ),
+        };
+        WellBand {
+            shown,
+            hit,
+            tinted,
+            vertical,
+            tip,
+            live: bound.is_none(),
+        }
+    }
+
+    /// A band of the well dragged: its number scrubbed as its field scrubs — at
+    /// the field's rate, whole units, never below zero — inward for a padding side,
+    /// right or down for a gap, previewed through the valve and one undo step.
+    fn scrub_band(
+        &mut self,
+        subjects: &[NodeId],
+        flexes: &[Flex],
+        what: Scrubbed,
+        resp: &egui::Response,
+    ) {
+        if !(resp.dragged() || resp.drag_stopped()) {
+            return;
+        }
+        let Some(first) = flexes.first() else { return };
+        let start = match what {
+            Scrubbed::Padding(sides) => first.padding[sides[0]],
+            Scrubbed::Gap(true) => first.column_gap,
+            Scrubbed::Gap(false) => first.row_gap,
+        };
+        let key = resp.id.with("scrubbed");
+        let v = if resp.dragged() {
+            let moved = resp
+                .ctx
+                .input(|i| Some(i.pointer.interact_pos()? - i.pointer.press_origin()?))
+                .unwrap_or_default();
+            let along = match what {
+                Scrubbed::Padding(sides) => match sides[0] {
+                    0 => moved.y,
+                    1 => -moved.x,
+                    2 => -moved.y,
+                    _ => moved.x,
+                },
+                Scrubbed::Gap(true) => moved.x,
+                Scrubbed::Gap(false) => moved.y,
+            };
+            // The padding and gap fields' own rate, `Scrub::whole(0.5)`.
+            let v = (start + f64::from(along) * ui::scrub(0.5)).round().max(0.0);
+            resp.ctx.data_mut(|d| d.insert_temp(key, v));
+            v
+        } else {
+            resp.ctx
+                .data_mut(|d| d.remove_temp::<f64>(key))
+                .unwrap_or(start)
+        };
+        let tx = self.display_tx(subjects, |d| match what {
+            Scrubbed::Padding(sides) => {
+                for s in sides {
+                    d.padding_mut()[*s] = v;
+                }
+            }
+            Scrubbed::Gap(column) => {
+                let (c, r) = d.gaps_mut();
+                *(if column { c } else { r }) = v;
+            }
+        });
+        let (label, glyph) = match what {
+            Scrubbed::Padding(_) => ("Padding", icon::SIDES_SEPARATE),
+            Scrubbed::Gap(true) => ("Gap", icon::ARROWS_OUT_LINE_HORIZONTAL),
+            Scrubbed::Gap(false) => ("Gap", icon::ARROWS_OUT_LINE_VERTICAL),
+        };
+        self.named_valve(label, glyph, resp, tx);
+    }
+}
+
+/// A picture cell's ink in a segmented row, as [`ui::segment_glyph`]'s.
+fn cell_ink(on: bool) -> egui::Color32 {
+    if on {
+        color::text()
+    } else {
+        theme::text::dim()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Plain backticks throughout: `cargo doc` builds without the `test` cfg.
+    use super::*;
+
+    const WELL: egui::Vec2 = egui::vec2(284.0, WELL_H);
+
+    fn row(f: impl FnOnce(&mut Flex)) -> Flex {
+        let mut flex = Flex {
+            column_gap: 8.0,
+            padding: [10.0; 4],
+            ..Flex::default()
+        };
+        f(&mut flex);
+        flex
+    }
+
+    const KIDS: [egui::Vec2; 3] = [
+        egui::vec2(40.0, 20.0),
+        egui::vec2(60.0, 30.0),
+        egui::vec2(30.0, 20.0),
+    ];
+
+    /// `center` puts the children's run in the middle of the well, and a reversed
+    /// row puts the first child at the right.
+    ///
+    /// flip: `picture`'s `main_rev` mirror dropped → fails at *"row-reverse: the
+    /// first child rightmost"*.
+    #[test]
+    fn the_picture_lays_the_children_out_as_flex_would() {
+        let p = picture(
+            &row(|f| f.justify_content = JustifyContent::Center),
+            &KIDS,
+            WELL,
+        );
+        let left = p.kids.iter().map(|k| k.left()).fold(f32::MAX, f32::min);
+        let right = p.kids.iter().map(|k| k.right()).fold(0.0, f32::max);
+        assert!(
+            ((left + right) / 2.0 - WELL.x / 2.0).abs() < 0.5,
+            "centred: {left}..{right}"
+        );
+        assert_eq!(p.item_gaps.len(), 2, "a gap between each pair");
+
+        let p = picture(
+            &row(|f| f.direction = FlexDirection::RowReverse),
+            &KIDS,
+            WELL,
+        );
+        assert!(
+            p.kids[0].right() > p.kids[1].right() && p.kids[1].right() > p.kids[2].right(),
+            "row-reverse: the first child rightmost: {:?}",
+            p.kids
+        );
+        assert!(
+            (p.kids[0].right() - (WELL.x - p.pad[1])).abs() < 0.5,
+            "against the padding"
+        );
+    }
+
+    /// A wrapping row breaks onto lines that stay inside the well, with a band
+    /// between each two; `stretch` makes every child the height of its line.
+    ///
+    /// flip: `picture` never starting a new line → fails at *"more than one line"*.
+    #[test]
+    fn a_wrapping_picture_breaks_into_lines() {
+        let seven = [egui::vec2(70.0, 24.0); 7];
+        let p = picture(
+            &row(|f| {
+                f.wrap = FlexWrap::Wrap;
+                f.align_items = AlignItems::Stretch;
+                f.row_gap = 6.0;
+            }),
+            &seven,
+            WELL,
+        );
+        assert!(!p.line_gaps.is_empty(), "more than one line: {:?}", p.kids);
+        let well = egui::Rect::from_min_size(egui::Pos2::ZERO, WELL);
+        assert!(
+            p.kids.iter().all(|k| well.contains_rect(*k)),
+            "inside: {:?}",
+            p.kids
+        );
+        assert!(
+            p.kids
+                .windows(2)
+                .all(|w| (w[0].height() - w[1].height()).abs() < 0.01),
+            "stretched to their lines"
+        );
+    }
+
+    /// The dots light where the children sit: one for a packed corner, the middle
+    /// row across a spread row, the middle row along a stretched column, the
+    /// bottom for cross-start under `wrap-reverse` — and half where one axis is
+    /// mixed.
+    #[test]
+    fn the_dots_light_where_the_children_sit() {
+        let lit = |f: &Flex| -> Vec<usize> {
+            dot_states(f, Some(f.justify_content), Some(f.align_items))
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| **s == WellDot::Lit)
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let f = row(|f| f.align_items = AlignItems::End);
+        assert_eq!(lit(&f), [6], "bottom left");
+        let f = row(|f| {
+            f.justify_content = JustifyContent::SpaceBetween;
+            f.align_items = AlignItems::Center;
+        });
+        assert_eq!(lit(&f), [3, 4, 5], "the middle row");
+        let f = row(|f| {
+            f.direction = FlexDirection::Column;
+            f.justify_content = JustifyContent::Center;
+        });
+        assert_eq!(lit(&f), [3, 4, 5], "a stretched column: across its middle");
+        let f = row(|f| {
+            f.wrap = FlexWrap::WrapReverse;
+            f.align_items = AlignItems::Start;
+        });
+        assert_eq!(lit(&f), [6], "wrap-reverse: cross-start at the bottom");
+        assert_eq!(
+            dot_states(&f, None, Some(AlignItems::Start))[6],
+            WellDot::Half,
+            "a mixed justify leaves its row half lit"
+        );
+    }
+
+    /// The readout says the layout in the frame's own words.
+    #[test]
+    fn the_readout_reads_the_layout() {
+        assert_eq!(
+            readout(&row(|f| f.align_items = AlignItems::Center)),
+            "Left to right, packed at the left, centred top to bottom."
+        );
+        assert_eq!(
+            readout(&row(|f| {
+                f.direction = FlexDirection::ColumnReverse;
+                f.align_items = AlignItems::End;
+                f.wrap = FlexWrap::Wrap;
+                f.align_content = AlignContent::SpaceBetween;
+            })),
+            "Bottom to top, packed at the bottom, at the right, wrapping, \
+             lines spread to both ends."
+        );
+    }
+}

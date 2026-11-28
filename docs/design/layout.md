@@ -42,7 +42,7 @@ pub fn next_grid_color(existing: &[LayoutGrid]) -> Color;    // first of GRID_CO
 
 ## 5.3c Container layout: flexbox, grid and insets
 
-The model is CSS under CSS's names (`display: flex`, `display: grid`), explicitly not Figma auto layout. The chrome writes the names in sentence case ("Justify content", "Flex start"); the model, file and snapshot keep CSS spelling. Where CSS and design-tool convention disagree, CSS wins:
+The model is CSS under CSS's names (`display: flex`, `display: grid`), explicitly not Figma auto layout. The chrome writes the names in sentence case ("Justify content", "Flex start"), except flex's alignment on the Container card, a picture with the CSS words in its tooltips (`inspector.md` §5.3c); the model, file and snapshot keep CSS spelling. Where CSS and design-tool convention disagree, CSS wins:
 
 - Transforms do not affect layout: a rotated item keeps its unrotated slot and may overlap neighbours.
 - Child order is flow order and paint order (`children` is z-order, §5.3), so in the layers panel a flex row reads bottom-up.

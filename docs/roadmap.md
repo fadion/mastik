@@ -155,6 +155,11 @@ After the slices:
 - animated SVG;
 - scroll-driven timelines through `animation-timeline`.
 
+## Next · Layout cards
+
+- **Item card: the flow well, read-only, with the selected child lit** (`ui::flow_well`, as the
+  Container card draws it in `panels/layout/flow.rs`).
+
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the

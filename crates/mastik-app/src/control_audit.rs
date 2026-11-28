@@ -270,11 +270,28 @@ fn grounds(ctx: &egui::Context, out: &egui::FullOutput) -> Vec<Ground> {
     let controls = controls(ctx);
     let texts = texts(out);
     let inline = ui::inline_grounds(ctx);
+    // A picture's well (`ui::flow_well`): a surface on the field ground with its
+    // hairline, painted as two shapes on one rect. A box inside one is a mark in
+    // the picture, clickable or not.
+    let shapes = rect_shapes(out);
+    let rung = |f: &dyn Fn(&RectShape) -> bool| -> Vec<Rect> {
+        shapes
+            .iter()
+            .filter(|(_, s)| surface(s) && f(s))
+            .map(|(_, s)| s.rect)
+            .collect()
+    };
+    let filled = rung(&|s| s.fill == color::field());
+    let wells: Vec<Rect> = rung(&|s| stroked(s))
+        .into_iter()
+        .filter(|r| filled.contains(r))
+        .collect();
     let mut found: Vec<Ground> = Vec::new();
     for (order, s) in rect_shapes(out)
         .into_iter()
         .filter(|(_, s)| s.fill != Color32::TRANSPARENT || stroked(s))
         .filter(|(_, s)| s.brush.is_none() && s.blur_width == 0.0 && !surface(s))
+        .filter(|(_, s)| !wells.iter().any(|w| w.contains_rect(s.rect)))
     {
         let held: Vec<(Control, Holds)> = controls
             .iter()

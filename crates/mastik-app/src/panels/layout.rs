@@ -10,6 +10,8 @@
 //! layer out of the flow, why it is out and the one button that brings it back.
 //! Every label is a CSS property's name and every value a CSS value, **in sentence
 //! case**: `justify-content` reads *Justify content*, `flex-start` *Flex start*.
+//! Flex's alignments are the exception: a picture with dots (the child module
+//! `flow`), the CSS words in its tooltips.
 //!
 //! **Cards run from the layer in its parent to its children**: Transform, Position,
 //! Item, then Container and the Layout grid, then paint. A frame that is both an item
@@ -50,6 +52,10 @@ use mastik_core::{NodeId, NodeKind, Operation, Transaction};
 /// alignments, and an item's lines. A child module so it shares this file's
 /// private pieces: `glyph_combo`, `shared`, `edited`, the gap and padding rows.
 mod grid;
+
+/// Flex's alignment as a picture that is its own control — the flow well and the
+/// rows under it — in place of three dropdowns.
+mod flow;
 
 // --- the pictures ---------------------------------------------------------
 
@@ -459,14 +465,6 @@ const DISPLAY_TIPS: [&str; 3] = [
     "Grid — lay the children out in rows and columns of tracks",
 ];
 
-const JUSTIFY: [JustifyContent; 6] = [
-    JustifyContent::Start,
-    JustifyContent::End,
-    JustifyContent::Center,
-    JustifyContent::SpaceBetween,
-    JustifyContent::SpaceAround,
-    JustifyContent::SpaceEvenly,
-];
 const ALIGN: [AlignItems; 5] = [
     AlignItems::Stretch,
     AlignItems::Start,
@@ -1320,18 +1318,16 @@ impl MastikApp {
         flexes: &[Flex],
         laid: &[Display],
     ) {
-        let Some(&first) = flexes.first() else {
+        if flexes.is_empty() {
             return;
-        };
+        }
         let full = ui.available_width();
         let gap = ui::CARD_COL_GAP;
         let direction = shared(flexes, |f| f.direction);
         let wrap = shared(flexes, |f| f.wrap);
-        // The pictures turn with the layout they describe, read off the first
-        // subject's when the selection disagrees.
-        let orient = |g: Glyph| Orient::of(g, &first);
         let wraps = wrap != Some(FlexWrap::NoWrap);
-        // An instance's overridden flex fields, each its own mark.
+        // An instance's overridden direction and wrap, each its own mark; the
+        // alignments' are `flow_rows`'.
         let direction_mark = self.flex_mark(
             subjects,
             |f| f.direction,
@@ -1343,24 +1339,6 @@ impl MastikApp {
             |f| f.wrap,
             |f, v| f.wrap = v,
             |v| tip_word(&WRAP_TIPS, WRAPS.iter().position(|w| w == v)),
-        );
-        let justify_mark = self.flex_mark(
-            subjects,
-            |f| f.justify_content,
-            |f, v| f.justify_content = v,
-            |v| justify_name(*v).to_owned(),
-        );
-        let align_mark = self.flex_mark(
-            subjects,
-            |f| f.align_items,
-            |f, v| f.align_items = v,
-            |v| align_name(*v).to_owned(),
-        );
-        let content_mark = self.flex_mark(
-            subjects,
-            |f| f.align_content,
-            |f, v| f.align_content = v,
-            |v| content_name(*v).to_owned(),
         );
 
         // --- direction and wrap ---------------------------------------------
@@ -1466,72 +1444,8 @@ impl MastikApp {
             }
         });
 
-        // --- the alignments -------------------------------------------------
-        let (pick, reset) = glyph_combo(
-            ui,
-            "flex-justify",
-            "Justify content",
-            full,
-            shared(flexes, |f| Some(f.justify_content)),
-            &JUSTIFY,
-            justify_name,
-            Glyph::Justify,
-            orient,
-            None,
-            true,
-            None,
-            justify_mark.as_ref(),
-        );
-        self.reset_marked(reset, &justify_mark);
-        if let Some(Some(j)) = pick {
-            let tx = self.flex_tx(subjects, |f| f.justify_content = j);
-            self.session.name_step("Justify content", icon::ALIGN_LEFT);
-            self.commit_edit(tx);
-        }
-        let (pick, reset) = glyph_combo(
-            ui,
-            "flex-align-items",
-            "Align items",
-            full,
-            shared(flexes, |f| Some(f.align_items)),
-            &ALIGN,
-            align_name,
-            Glyph::Align,
-            orient,
-            None,
-            true,
-            None,
-            align_mark.as_ref(),
-        );
-        self.reset_marked(reset, &align_mark);
-        if let Some(Some(a)) = pick {
-            let tx = self.flex_tx(subjects, |f| f.align_items = a);
-            self.session.name_step("Align items", icon::ALIGN_TOP);
-            self.commit_edit(tx);
-        }
-        // Dimmed in place rather than removed while nothing wraps: toggling wrap
-        // must not shift the card under the pointer.
-        let (pick, reset) = glyph_combo(
-            ui,
-            "flex-align-content",
-            "Align content",
-            full,
-            shared(flexes, |f| Some(f.align_content)),
-            &CONTENT,
-            content_name,
-            Glyph::Content,
-            orient,
-            None,
-            wraps,
-            (!wraps).then_some("Needs wrap"),
-            content_mark.as_ref(),
-        );
-        self.reset_marked(reset, &content_mark);
-        if let Some(Some(c)) = pick {
-            let tx = self.flex_tx(subjects, |f| f.align_content = c);
-            self.session.name_step("Align content", icon::ALIGN_TOP);
-            self.commit_edit(tx);
-        }
+        // --- the alignments, as a picture -------------------------------------
+        self.flow_rows(ui, subjects, flexes, full);
 
         // --- the gaps: between items first ------------------------------------
         // The first field is always the gap between items — `column-gap` in a row,
@@ -1678,7 +1592,7 @@ impl MastikApp {
             || paddings
                 .iter()
                 .any(|p| p[LEFT] != p[RIGHT] || p[TOP] != p[BOTTOM]);
-        let key = egui::Id::new(("flex-padding-sides", subjects.first().copied()));
+        let key = padding_sides_key(subjects);
         let asked = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
         let open = asked || uneven;
         let pair = egui::vec2((full - side - gap * 2.0) / 2.0, side);
@@ -2833,6 +2747,12 @@ type Limit = (
     fn(&LayoutItem) -> Dimension,
     fn(&mut LayoutItem, Dimension),
 );
+
+/// Where the padding rows keep whether the four sides were opened by hand, for
+/// the rows and for the well's bands, which write a side alone while they are.
+fn padding_sides_key(subjects: &[NodeId]) -> egui::Id {
+    egui::Id::new(("flex-padding-sides", subjects.first().copied()))
+}
 
 /// The first subject's padding on `side` — `paddings[0][side]` — or zero where
 /// there is none: the number a mixed padding field starts a scrub from.
@@ -5216,35 +5136,280 @@ mod tests {
         mastik_core::container::tracks_css(l)
     }
 
-    /// An *Align items* pick (`flex_rows`) writes the value picked and nothing else.
+    /// The flow well's ground and its nine dots' centres in screen order, read off
+    /// what the card painted: the stroked ground `flow::WELL_H` tall, and the dots'
+    /// circles in it (an unlit one's 2-point, a lit one's 4-point over its halo).
+    fn well_dots(p: &mut Panel) -> (egui::Rect, Vec<egui::Pos2>) {
+        let shapes = p.shapes();
+        let well = shapes
+            .iter()
+            .find_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Rect(r)
+                    if r.stroke.width > 0.0 && (r.rect.height() - 136.0).abs() < 0.5 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("the well");
+        let mut dots: Vec<egui::Pos2> = shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Circle(c)
+                    if well.contains(c.center) && [2.0, 4.0].contains(&c.radius) =>
+                {
+                    Some(c.center)
+                }
+                _ => None,
+            })
+            .collect();
+        dots.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+        assert_eq!(dots.len(), 9, "nine dots: {dots:?}");
+        (well, dots)
+    }
+
+    fn flex_of(app: &MastikApp, id: NodeId) -> Flex {
+        match app.session.doc.get(id).unwrap().display() {
+            Some(Display::Flex(f)) => *f,
+            _ => panic!("the fixture lost its flex layout"),
+        }
+    }
+
+    fn last_step(app: &MastikApp) -> String {
+        let step = app.session.history.done().last().expect("a step");
+        step.note.label.clone()
+    }
+
+    /// A dot sets `justify-content` and `align-items` in one step named
+    /// *Alignment*, by its place in the frame's own directions; a spread
+    /// justification stays spread, and the step is then *Align items*.
     ///
-    /// flip: the pick writing `AlignItems::Start` whatever was clicked → fails at
-    /// *"align-items, and nothing else"*.
+    /// flip: `dot_places` without the reversed direction's mirror → fails at
+    /// *"column-reverse: the top is the end"*; `place_children` leaving
+    /// `justify_content` alone → fails at *"both, nothing else"*.
     #[test]
-    fn an_align_items_pick_writes_the_value_picked() {
+    fn a_dot_sets_both_alignments_in_one_step() {
         let s = scene();
         let frame_id = s.frame;
         let mut p = Panel::new(s.app, MastikApp::inspector_container);
         p.app.session.selection.set(vec![frame_id]);
-        let flex = |app: &MastikApp| match app.session.doc.get(frame_id).unwrap().display() {
-            Some(Display::Flex(f)) => *f,
-            _ => panic!("the fixture lost its flex layout"),
-        };
-        let before = flex(&p.app);
-        assert_eq!(before.align_items, AlignItems::Stretch, "the fixture");
-        // A glyph combo's label and face are one galley.
-        let face = p.run("Align itemsStretch");
-        p.click(face);
-        let row = p.run("Center");
-        p.click(row);
+        let before = flex_of(&p.app, frame_id);
         assert_eq!(
-            flex(&p.app),
+            (before.justify_content, before.align_items),
+            (JustifyContent::Start, AlignItems::Stretch),
+            "the fixture"
+        );
+        let depth = p.app.session.history.undo_depth();
+        let (_, dots) = well_dots(&mut p);
+        p.click(dots[8]);
+        assert_eq!(
+            flex_of(&p.app, frame_id),
             Flex {
-                align_items: AlignItems::Center,
+                justify_content: JustifyContent::End,
+                align_items: AlignItems::End,
                 ..before
             },
-            "align-items, and nothing else"
+            "bottom right of a row: both, nothing else"
         );
+        assert_eq!(p.app.session.history.undo_depth(), depth + 1, "one step");
+        assert_eq!(last_step(&p.app), "Alignment");
+
+        let tx = p.app.flex_tx(&[frame_id], |f| {
+            f.direction = FlexDirection::ColumnReverse;
+        });
+        assert!(p.app.session.commit(tx));
+        let (_, dots) = well_dots(&mut p);
+        // Top middle: along a reversed column the top is the end; across, the middle.
+        p.click(dots[1]);
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::End, AlignItems::Center),
+            "column-reverse: the top is the end"
+        );
+
+        let tx = p.app.flex_tx(&[frame_id], |f| {
+            f.justify_content = JustifyContent::SpaceBetween;
+        });
+        assert!(p.app.session.commit(tx));
+        let (_, dots) = well_dots(&mut p);
+        p.click(dots[0]);
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::SpaceBetween, AlignItems::Start),
+            "a spread justification stays spread"
+        );
+        assert_eq!(last_step(&p.app), "Align items");
+    }
+
+    /// The arrows move the focused well's lit dot one place, and pick it.
+    ///
+    /// flip: `flow_rows` ignoring `arrow_keys` → fails at *"right moves to the
+    /// middle"*.
+    #[test]
+    fn the_arrows_move_the_lit_dot() {
+        let s = scene();
+        let frame_id = s.frame;
+        let tx = s_flex_start(&s);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        assert!(p.app.session.commit(tx));
+        p.app.session.selection.set(vec![frame_id]);
+        let (well, dots) = well_dots(&mut p);
+        // A click on the well's own ground, clear of the dots and the children,
+        // gives it the focus.
+        let ground = egui::pos2(well.center().x, well.bottom() - 40.0);
+        assert!(
+            dots.iter().all(|d| d.distance(ground) > 12.0),
+            "the fixture"
+        );
+        p.click(ground);
+        p.frame(vec![key(egui::Key::ArrowRight)]);
+        p.frame(Vec::new());
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::Center, AlignItems::Start),
+            "right moves to the middle"
+        );
+    }
+
+    /// The fixture's row packed at the top left, so one dot is lit.
+    fn s_flex_start(s: &Scene) -> Transaction {
+        s.app
+            .flex_tx(&[s.frame], |f| f.align_items = AlignItems::Start)
+    }
+
+    /// The toggles beside *Spread* each write their `align-items`, and a lit one
+    /// clicked goes back to `flex-start`.
+    ///
+    /// flip: the toggle's click writing `value` whether lit or not → fails at
+    /// *"stretch off: flex start"*.
+    #[test]
+    fn stretch_and_baseline_toggle_align_items() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let shapes = p.shapes();
+        let (well, _) = well_dots(&mut p);
+        // The first two square buttons under the well: Stretch, then Baseline.
+        let mut buttons: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Rect(r)
+                    if r.stroke.width > 0.0
+                        && r.rect.top() > well.bottom()
+                        && (r.rect.width() - ui::CONTROL_H).abs() < 0.5
+                        && (r.rect.height() - ui::CONTROL_H).abs() < 0.5 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        buttons.sort_by(|a, b| {
+            (a.top(), a.left())
+                .partial_cmp(&(b.top(), b.left()))
+                .unwrap()
+        });
+        let (stretch, baseline) = (buttons[0].center(), buttons[1].center());
+        assert_eq!(stretch.y, baseline.y, "side by side");
+        let before = flex_of(&p.app, frame_id);
+        p.click(stretch);
+        assert_eq!(
+            flex_of(&p.app, frame_id),
+            Flex {
+                align_items: AlignItems::Start,
+                ..before
+            },
+            "stretch off: flex start"
+        );
+        p.click(baseline);
+        assert_eq!(flex_of(&p.app, frame_id).align_items, AlignItems::Baseline);
+        p.click(stretch);
+        assert_eq!(flex_of(&p.app, frame_id).align_items, AlignItems::Stretch);
+        assert_eq!(last_step(&p.app), "Align items");
+    }
+
+    /// *Lines* writes `align-content` once the children wrap, and writes nothing
+    /// before.
+    ///
+    /// flip: the *Lines* cells' `enabled` answering true and the pick's `wraps`
+    /// filter dropped → fails at *"no wrap: nothing written"*. Two defences:
+    /// either flipped alone is held by the other.
+    #[test]
+    fn lines_write_align_content_only_once_wrapping() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let label = p.run("Lines");
+        let track = p
+            .shapes()
+            .iter()
+            .find_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Rect(r)
+                    if r.stroke.width > 0.0
+                        && r.rect.width() > 100.0
+                        && (r.rect.center().y - label.y).abs() < 2.0 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("the Lines track");
+        // The second of seven cells: Center.
+        let cell = egui::pos2(track.left() + track.width() * 1.5 / 7.0, track.center().y);
+        let before = flex_of(&p.app, frame_id);
+        let depth = p.app.session.history.undo_depth();
+        p.click(cell);
+        assert_eq!(
+            flex_of(&p.app, frame_id),
+            before,
+            "no wrap: nothing written"
+        );
+        assert_eq!(p.app.session.history.undo_depth(), depth);
+
+        let tx = p.app.flex_tx(&[frame_id], |f| f.wrap = FlexWrap::Wrap);
+        assert!(p.app.session.commit(tx));
+        // A second click on one spot needs egui's idle frames between.
+        for _ in 0..40 {
+            p.frame(Vec::new());
+        }
+        p.click(cell);
+        assert_eq!(
+            flex_of(&p.app, frame_id).align_content,
+            AlignContent::Center,
+            "wrapping: the cell's value"
+        );
+        assert_eq!(last_step(&p.app), "Align content");
+    }
+
+    /// The well's left band scrubs the left-and-right padding pair as its field
+    /// does, inward growing it, in one step. Taken between two of the dots, which
+    /// sit over a thin band and win the pointer.
+    ///
+    /// flip: `scrub_band`'s left side reading `-moved.x` → fails at *"the pair
+    /// grew"*.
+    #[test]
+    fn the_wells_padding_band_scrubs_its_pair() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let (well, dots) = well_dots(&mut p);
+        let at = egui::pos2(well.left() + 3.0, (dots[0].y + dots[3].y) / 2.0);
+        assert!(
+            dots.iter().all(|d| d.distance(at) > 12.0),
+            "clear of the dots"
+        );
+        let depth = p.app.session.history.undo_depth();
+        p.scrub(at);
+        let pad = flex_of(&p.app, frame_id).padding;
+        assert!(pad[3] > 20.0 && pad[1] == pad[3], "the pair grew: {pad:?}");
+        assert_eq!((pad[0], pad[2]), (20.0, 20.0), "top and bottom alone");
+        assert_eq!(p.app.session.history.undo_depth(), depth + 1, "one step");
     }
 
     // --- grid's rows -------------------------------------------------
