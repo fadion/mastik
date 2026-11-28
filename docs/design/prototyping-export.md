@@ -101,6 +101,10 @@ the DevTools protocol):
   pane through WebGPU and through `?cpu` over HTTP: the wheel scrolls the list, the push draws
   both frames mid-way, the overlay opens and closes, hints show, and no animation frame is
   asked for while play is still.
+- A frame filled by a video plays in the in-app pane (Chromium on macOS) through WebGPU and
+  through `?cpu` over HTTP, its frames following the file's. A 1920 × 1080 video at 30 fps is
+  copied 30 times a second, each `getImageData` about 3 ms, the whole animation frame about
+  2 ms on average.
 - The wasm is about 12.9 MB, 4.3 MB gzipped; it carries the bundled Inter, which the page
   never has to embed again.
 
@@ -214,9 +218,11 @@ canvas, the drawing and the page around them.
   the page, since some browsers decode nothing off it;
   before each `player.frame` it copies the current frame of each video the store asked a frame of
   (`wanted_videos()`, the ones on show) through a 2D canvas's `getImageData` into
-  `video_frame(id, w, h, rgba)`, skipping one whose `currentTime` has not moved. A video thus
-  plays on the browser's clock from the page's load, not exactly the store's. Compiled
-  (`build.sh --check`); not yet run in a browser.
+  `video_frame(id, w, h, rgba)`, only when the video has decoded a frame since the last copy
+  (`requestVideoFrameCallback`): `currentTime` moves on every display refresh, so read alone it
+  copies and redraws at the screen's rate rather than the video's. A browser without the callback
+  falls back to `currentTime`. A video thus plays on the browser's clock from the page's load,
+  not exactly the store's.
 - **Placing** (`shell::place`): the scaling is `PlayExport::scaling`, else the screen's page's
   own. A page's device always sets the screen's size, turned when turned, and with none
   *Responsive* lays it out at the window's size, so a resize lays it out again; other scalings

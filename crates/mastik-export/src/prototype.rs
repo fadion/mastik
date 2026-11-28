@@ -977,7 +977,14 @@ const BOOT: &str = r##"(async () => {
       v.src = URL.createObjectURL(new Blob([player.video_bytes(id)], { type: "video/mp4" }));
       document.body.appendChild(v);
       v.play().catch(() => {});
-      const e = { v, at: -1, ctx: null };
+      // `fresh` says a frame was decoded since the last copy. `currentTime`
+      // moves on every display refresh, not once a frame, so it only stands in
+      // where the browser has no `requestVideoFrameCallback`.
+      const e = { v, at: -1, ctx: null, fresh: true, counted: "requestVideoFrameCallback" in v };
+      if (e.counted) {
+        const decoded = () => { e.fresh = true; v.requestVideoFrameCallback(decoded); };
+        v.requestVideoFrameCallback(decoded);
+      }
       videos.set(id, e);
       return e;
     }
@@ -986,7 +993,8 @@ const BOOT: &str = r##"(async () => {
     function bringVideos() {
       for (const id of player.wanted_videos()) {
         const e = videos.get(id) || addVideo(id);
-        if (!e || e.v.readyState < 2 || e.v.currentTime === e.at) continue;
+        if (!e || e.v.readyState < 2) continue;
+        if (e.counted ? !e.fresh : e.v.currentTime === e.at) continue;
         const w = e.v.videoWidth, h = e.v.videoHeight;
         if (!w || !h) continue;
         if (!e.ctx || e.ctx.canvas.width !== w || e.ctx.canvas.height !== h) {
@@ -996,6 +1004,7 @@ const BOOT: &str = r##"(async () => {
           e.ctx = c.getContext("2d", { willReadFrequently: true });
         }
         e.at = e.v.currentTime;
+        e.fresh = false;
         e.ctx.drawImage(e.v, 0, 0, w, h);
         const px = e.ctx.getImageData(0, 0, w, h).data;
         player.video_frame(id, w, h, new Uint8Array(px.buffer, px.byteOffset, px.byteLength));
