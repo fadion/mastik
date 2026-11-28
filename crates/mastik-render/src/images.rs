@@ -201,6 +201,28 @@ struct Entry {
     /// Whether `motion` has been decided from the bytes: an adopted decode
     /// carries only the first frame.
     frames_read: bool,
+    /// A video's feed, when the picture is one; `data` is the newest frame it
+    /// handed over.
+    video: Option<Video>,
+}
+
+/// A video the store plays through the codec it was lent.
+struct Video {
+    /// Behind a lock because a poster is asked for where pixels are read, by a
+    /// scene walk that holds the store immutably.
+    feed: Mutex<Box<dyn crate::video::VideoFeed>>,
+    fps: f64,
+    length: f64,
+    /// Its first frame, the default poster.
+    first: ImageData,
+}
+
+/// A video's rate and length, as the chrome reads them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoInfo {
+    pub fps: f64,
+    /// One loop, in seconds.
+    pub length: f64,
 }
 
 /// The frames of a moving picture, composited at its size, and when each
@@ -256,6 +278,9 @@ impl Motion {
         self.frames.iter().map(|f| f.data.data().len()).sum()
     }
 }
+
+/// The most videos' poster frames kept at once, beyond each one's first frame.
+const VIDEO_POSTERS: usize = 16;
 
 /// The shortest a GIF frame shows, in seconds: a delay of 10 ms or less reads
 /// as 100 ms, as browsers draw it, so a GIF written with no delay plays here at
@@ -453,6 +478,11 @@ pub struct ImageStore {
     /// A moving picture held at its poster while the clock runs: the one whose
     /// poster is being scrubbed, so the person sees the frame they pick.
     held: Option<ImageId>,
+    /// What plays a video, when whoever made the store has a decoder; without
+    /// one a video is a missing picture.
+    codec: Option<crate::video::SharedCodec>,
+    /// Videos' poster frames, by picture and poster, decoded once each.
+    posters: Mutex<FxHashMap<(ImageId, u64), ImageData>>,
 }
 
 impl ImageStore {
@@ -507,7 +537,123 @@ impl ImageStore {
             time: None,
             shown_moving: Mutex::default(),
             held: None,
+            codec: None,
+            posters: Mutex::default(),
         }
+    }
+
+    /// Lend the store a video codec, so a video in the document plays.
+    pub fn with_video(mut self, codec: crate::video::SharedCodec) -> Self {
+        self.codec = Some(codec);
+        self
+    }
+
+    /// [`Self::with_video`] on a store already made, or the codec taken back.
+    /// Forgets the refusals recorded meanwhile, since a video refused for want
+    /// of a codec may now play.
+    pub fn set_video(&mut self, codec: Option<crate::video::SharedCodec>) {
+        self.codec = codec;
+        self.failed.clear();
+    }
+
+    /// The codec this store was lent, for a second store to share.
+    pub fn video_codec(&self) -> Option<crate::video::SharedCodec> {
+        self.codec.clone()
+    }
+
+    /// A video's rate and length, when `id` is one the store plays.
+    pub fn video(&self, id: &ImageId) -> Option<VideoInfo> {
+        let v = self.entries.get(id)?.video.as_ref()?;
+        Some(VideoInfo {
+            fps: v.fps,
+            length: v.length,
+        })
+    }
+
+    /// Open `id`'s video if it is not held yet, or open the feed behind pixels
+    /// adopted from an import.
+    fn ensure_video(&mut self, id: &ImageId, bytes: &Arc<[u8]>) {
+        let clock = self.clock;
+        if let Some(e) = self.entries.get_mut(id) {
+            e.touched = clock;
+            if e.frames_read {
+                return;
+            }
+            e.frames_read = true;
+        } else if self.failed.contains_key(id) {
+            return;
+        }
+        let opened = self.codec.as_ref().and_then(|c| c.open(Arc::clone(bytes)));
+        let Some(mut feed) = opened else {
+            if !self.entries.contains_key(id) {
+                self.failed.insert(id.clone(), DecodeError::Corrupt);
+            }
+            return;
+        };
+        let held = self.entries.get(id).map(|e| e.data.clone());
+        let Some(first) = held.or_else(|| feed.still(0.0)) else {
+            self.failed.insert(id.clone(), DecodeError::Corrupt);
+            return;
+        };
+        let video = Video {
+            fps: feed.fps(),
+            length: feed.length(),
+            feed: Mutex::new(feed),
+            first: first.clone(),
+        };
+        self.entries.insert(
+            id.clone(),
+            Entry {
+                bytes: first.data.data().len(),
+                data: first,
+                touched: clock,
+                motion: None,
+                frames_read: true,
+                video: Some(video),
+            },
+        );
+        self.generation += 1;
+    }
+
+    /// Take the frames videos' feeds have ready, each moving `generation`.
+    fn take_video_frames(&mut self) {
+        for e in self.entries.values_mut() {
+            let Some(v) = &mut e.video else { continue };
+            let feed = v.feed.get_mut().unwrap_or_else(|e| e.into_inner());
+            if let Some(frame) = feed.take() {
+                e.data = frame;
+                self.generation += 1;
+            }
+        }
+    }
+
+    /// A video's frame at `poster`, decoded once and kept.
+    fn video_poster(&self, id: &ImageId, v: &Video, poster: f64) -> Option<ImageData> {
+        if poster == 0.0 {
+            return Some(v.first.clone());
+        }
+        let key = (id.clone(), poster.to_bits());
+        if let Some(f) = self
+            .posters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+        {
+            return Some(f.clone());
+        }
+        let frame = v
+            .feed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .still(poster)?;
+        let mut posters = self.posters.lock().unwrap_or_else(|e| e.into_inner());
+        // A scrub asks a new moment every step; past the few a document shows,
+        // the kept frames start over rather than grow by a frame a step.
+        if posters.len() >= VIDEO_POSTERS {
+            posters.clear();
+        }
+        posters.insert(key, frame.clone());
+        Some(frame)
     }
 
     /// Hold `id`'s moving picture at its poster whatever the clock says, or
@@ -536,6 +682,21 @@ impl ImageStore {
         if moved {
             self.generation += 1;
         }
+        // A video on show is asked for the clock's frame; it lands in a later
+        // `prepare`, when its feed has it.
+        let Some(t) = self.time else { return };
+        let shown: Vec<ImageId> = {
+            let shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+            shown.keys().map(|(id, _)| id.clone()).collect()
+        };
+        for id in shown {
+            if self.held.as_ref() == Some(&id) {
+                continue;
+            }
+            if let Some(v) = self.entries.get_mut(&id).and_then(|e| e.video.as_mut()) {
+                v.feed.get_mut().unwrap_or_else(|e| e.into_inner()).want(t);
+            }
+        }
     }
 
     /// Forget which moving pictures are on show, before a drawing of the whole
@@ -553,8 +714,14 @@ impl ImageStore {
         shown
             .keys()
             .filter(|(id, _)| self.held.as_ref() != Some(id))
-            .filter_map(|(id, _)| self.entries.get(id)?.motion.as_ref())
-            .map(|m| m.due_after(t))
+            .filter_map(|(id, _)| {
+                let e = self.entries.get(id)?;
+                match (&e.motion, &e.video) {
+                    (Some(m), _) => Some(m.due_after(t)),
+                    (None, Some(v)) => Some(crate::video::due_after(t, v.fps, v.length)),
+                    (None, None) => None,
+                }
+            })
             .min_by(f64::total_cmp)
     }
 
@@ -578,8 +745,8 @@ impl ImageStore {
     }
 
     /// A number that moves whenever a picture would draw differently: a decode
-    /// lands or is evicted, the atlas factor changes, or a preview is promoted to
-    /// full resolution.
+    /// lands or is evicted, a moving picture shows another frame, the atlas
+    /// factor changes, or a preview is promoted to full resolution.
     ///
     /// What a cache of drawn pixels keys on beside the document. A first ask of an
     /// adjustment does not move it, since the frame that asked drew the answer.
@@ -599,8 +766,12 @@ impl ImageStore {
             let CoreSource::Embedded(bytes) = &entry.source else {
                 continue;
             };
-            self.ensure(id, bytes, entry.format);
+            match entry.format.is_video() {
+                true => self.ensure_video(id, bytes),
+                false => self.ensure(id, bytes, entry.format),
+            }
         }
+        self.take_video_frames();
         // Anything the document has stopped carrying: `touched` is the clock of
         // the last prepare that saw it, so it is stale exactly when it is behind.
         let now = self.clock;
@@ -825,6 +996,8 @@ impl ImageStore {
         cache
             .thumb_base
             .retain(|(id, _), _| sources.contains_key(id));
+        let posters = self.posters.get_mut().unwrap_or_else(|e| e.into_inner());
+        posters.retain(|(id, _), _| sources.contains_key(id));
         // A reduced copy for the atlas is keyed by its buffer's blob, and a buffer
         // no decode or derived entry holds any more is never asked for again: a
         // scrub makes a new blob every frame.
@@ -880,6 +1053,23 @@ impl ImageStore {
             shown.insert((r.id.clone(), r.poster.to_bits()), i);
             return Some(Pixels {
                 data: m.frames[i].clone(),
+                to_source: Affine::IDENTITY,
+            });
+        }
+        // A video is the newest frame its feed handed over while the clock runs,
+        // and its poster while it does not.
+        if let Some(v) = &base.video {
+            let data = match (self.time, self.held.as_ref() == Some(&r.id)) {
+                (Some(t), false) => {
+                    let i = crate::video::frame_index(t, v.fps, v.length) as usize;
+                    let mut shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+                    shown.insert((r.id.clone(), r.poster.to_bits()), i);
+                    base.data.clone()
+                }
+                _ => self.video_poster(&r.id, v, r.poster)?,
+            };
+            return Some(Pixels {
+                data,
                 to_source: Affine::IDENTITY,
             });
         }
@@ -949,12 +1139,15 @@ impl ImageStore {
         }
         let base = self.entries.get(&r.id)?;
         // A moving picture's thumbnail is its poster, never the frame playing.
-        let (frame, source) = match &base.motion {
-            Some(m) => {
+        let poster = (base.video.as_ref()).and_then(|v| self.video_poster(&r.id, v, r.poster));
+        let (frame, source) = match (&base.motion, &poster) {
+            (Some(m), _) => {
                 let i = m.index_at(r.poster);
                 (i, &m.frames[i])
             }
-            None => (0, &base.data),
+            // A video's poster keys by its moment, there being no frame list.
+            (None, Some(p)) => (r.poster.to_bits() as usize, p),
+            (None, None) => (0, &base.data),
         };
         let small = {
             let mut cache = self.derived.lock().unwrap_or_else(|e| e.into_inner());
@@ -970,7 +1163,7 @@ impl ImageStore {
                 }
             }
         };
-        if base.motion.is_some() {
+        if base.motion.is_some() || base.video.is_some() {
             return square_of(&small, r, edge);
         }
         // The lock is released before the sampling, the one part that is not a
@@ -1017,6 +1210,7 @@ impl ImageStore {
                 touched: self.clock,
                 motion: None,
                 frames_read: false,
+                video: None,
             },
         );
         self.generation += 1;
@@ -1055,6 +1249,7 @@ impl ImageStore {
                         touched: self.clock,
                         motion,
                         frames_read: true,
+                        video: None,
                     },
                 );
                 self.generation += 1;
@@ -1176,6 +1371,8 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
         ImageFormat::Jpeg => image::ImageFormat::Jpeg,
         ImageFormat::Webp => image::ImageFormat::WebP,
         ImageFormat::Gif => image::ImageFormat::Gif,
+        // A video's frames come from the codec a store is lent, never from here.
+        ImageFormat::Mp4 => return Err(DecodeError::Corrupt),
     };
     // Only a recognised format is refused; unknown signatures go to the hinted
     // decoder.
@@ -3400,5 +3597,99 @@ mod tests {
         };
         let t = store.thumbnail(&r, 2).unwrap();
         assert_eq!(&t.data.data()[..4], &GREEN, "the poster's frame");
+    }
+
+    /// A video of one second at 10 fps whose frame `i` is solid grey `i * 20`.
+    struct FakeFeed {
+        wanted: Option<f64>,
+    }
+
+    fn grey(t: f64) -> ImageData {
+        let i = crate::video::frame_index(t, 10.0, 1.0) as u8;
+        filled(2, 2, [i * 20, i * 20, i * 20, 255])
+    }
+
+    impl crate::video::VideoFeed for FakeFeed {
+        fn length(&self) -> f64 {
+            1.0
+        }
+        fn fps(&self) -> f64 {
+            10.0
+        }
+        fn size(&self) -> (u32, u32) {
+            (2, 2)
+        }
+        fn want(&mut self, t: f64) {
+            self.wanted = Some(t);
+        }
+        fn take(&mut self) -> Option<ImageData> {
+            self.wanted.take().map(grey)
+        }
+        fn still(&mut self, t: f64) -> Option<ImageData> {
+            Some(grey(t))
+        }
+    }
+
+    struct FakeCodec;
+
+    impl crate::video::VideoCodec for FakeCodec {
+        fn open(&self, _: Arc<[u8]>) -> Option<Box<dyn crate::video::VideoFeed>> {
+            Some(Box::new(FakeFeed { wanted: None }))
+        }
+    }
+
+    fn video_doc() -> mastik_core::Document {
+        let mut source = mastik_core::IdSource::new(3);
+        let mut doc = mastik_core::Document::new(source.mint());
+        let op = mastik_core::Operation::AddImage {
+            id: id("v"),
+            entry: mastik_core::ImageEntry {
+                source: CoreSource::Embedded(vec![0u8; 8].into()),
+                format: ImageFormat::Mp4,
+                width: 2,
+                height: 2,
+            },
+        };
+        doc.apply(&mastik_core::Transaction(vec![op])).unwrap();
+        doc
+    }
+
+    /// A video plays through the codec the store was lent: its poster with
+    /// the clock stopped, the frame its feed hands over in a later `prepare`
+    /// while it runs, each landing moving the generation; without a codec it
+    /// is a missing picture.
+    ///
+    /// flip: `set_time` not asking the feed (`want`) → fails at "a frame
+    /// landed".
+    #[test]
+    fn a_video_plays_through_the_lent_codec() {
+        let doc = video_doc();
+        let mut bare = ImageStore::new();
+        bare.prepare(&doc);
+        assert!(bare.get(&id("v")).is_none(), "no codec, no picture");
+
+        let mut store = ImageStore::new().with_video(Arc::new(FakeCodec));
+        store.prepare(&doc);
+        let info = store.video(&id("v")).expect("a video");
+        assert_eq!((info.fps, info.length), (10.0, 1.0));
+        let poster = ImageRef {
+            poster: 0.35,
+            ..ImageRef::new(id("v"))
+        };
+        assert_eq!(
+            first_pixel(&store.pixels(&poster).unwrap())[0],
+            60,
+            "frame 3"
+        );
+        store.set_time(Some(0.0));
+        store.pixels(&ImageRef::new(id("v"))).unwrap();
+        let due = store.next_frame_in().expect("on show");
+        assert!((due - 0.1).abs() < 1e-9, "{due}");
+        store.set_time(Some(0.55));
+        let g = store.generation();
+        store.prepare(&doc);
+        assert_eq!(store.generation(), g + 1, "a frame landed");
+        let px = store.pixels(&ImageRef::new(id("v"))).unwrap();
+        assert_eq!(first_pixel(&px)[0], 100, "the clock's frame landed");
     }
 }

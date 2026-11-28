@@ -93,12 +93,12 @@ fn path_of(r: &ImageRef, format: ImageFormat) -> String {
             o.quarters(),
             if o.mirrored { "m" } else { "" }
         ));
-        // A turned GIF is baked at its poster, which another use may pick apart.
-        if r.poster > 0.0 {
-            name.push_str(&format!("-p{}", (r.poster * 1000.0).round()));
-        }
     }
-    let ext = if needs_bake(r) {
+    // A baked moving picture is its poster, which another use may pick apart.
+    if needs_bake(r, format) && r.poster > 0.0 {
+        name.push_str(&format!("-p{}", (r.poster * 1000.0).round()));
+    }
+    let ext = if needs_bake(r, format) {
         "png"
     } else {
         format.extension()
@@ -107,10 +107,11 @@ fn path_of(r: &ImageRef, format: ImageFormat) -> String {
 }
 
 /// Whether the stored bytes cannot be shipped as they are: a turned or mirrored
-/// picture. A GIF ships as itself, so a moving one plays in the browser as on
-/// the canvas; turned, it is baked at its poster.
-fn needs_bake(r: &ImageRef) -> bool {
-    r.orient != ImageOrient::IDENTITY
+/// picture, or a video, which a `background` cannot play and so is its poster.
+/// A GIF ships as itself, so a moving one plays in the browser as on the
+/// canvas; turned, it is baked at its poster.
+fn needs_bake(r: &ImageRef, format: ImageFormat) -> bool {
+    r.orient != ImageOrient::IDENTITY || format.is_video()
 }
 
 /// The file at [`Layer::path`]: the stored bytes, or the decoded picture turned
@@ -118,16 +119,22 @@ fn needs_bake(r: &ImageRef) -> bool {
 pub(crate) fn file(doc: &Document, r: &ImageRef) -> Option<Vec<u8>> {
     let entry = doc.image(&r.id)?;
     let bytes = entry.bytes()?;
-    if !needs_bake(r) {
+    if !needs_bake(r, entry.format) {
         return Some(bytes.to_vec());
     }
     // The canvas's decode, so a picture's colour profile is converted before the
     // PNG, which carries none, is written.
-    let data = match mastik_render::images::decode_frames(bytes, entry.format) {
-        Some(m) => m.frame(m.index_at(r.poster))?.clone(),
-        None => mastik_render::images::decode(bytes, entry.format).ok()?,
+    let mut img = match mastik_render::images::decode_frames(bytes, entry.format) {
+        _ if entry.format.is_video() => crate::clip::poster(bytes, r.poster).ok()?,
+        Some(m) => {
+            let f = m.frame(m.index_at(r.poster))?;
+            image::RgbaImage::from_raw(f.width, f.height, f.data.data().to_vec())?
+        }
+        None => {
+            let d = mastik_render::images::decode(bytes, entry.format).ok()?;
+            image::RgbaImage::from_raw(d.width, d.height, d.data.data().to_vec())?
+        }
     };
-    let mut img = image::RgbaImage::from_raw(data.width, data.height, data.data.data().to_vec())?;
     // Mirror first, then the clockwise quarter turns, as `ImageOrient` reads.
     if r.orient.mirrored {
         img = image::imageops::flip_horizontal(&img);

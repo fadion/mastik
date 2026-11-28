@@ -19,6 +19,58 @@ pub const MAX_SOURCE_BYTES: u64 = 1 << 30;
 /// The longest clip taken, in seconds.
 pub const MAX_SECONDS: f64 = 30.0;
 
+/// What a writer that cannot carry a video reports when it writes one as a
+/// still of its first frame.
+pub const AS_STILL: &str = "a video, written as its first frame";
+
+/// A moving picture's frame count and length in seconds, read without
+/// decoding its pixels: a GIF's frame headers (delays of 10 ms or less read as
+/// 100 ms, as the canvas plays them) or a video's index. `None` for a still.
+pub fn timing(bytes: &[u8], format: mastik_core::ImageFormat) -> Option<(usize, f64)> {
+    if format.is_video() {
+        let p = probe(bytes).ok()?;
+        return Some((p.frames, p.duration_s));
+    }
+    if format != mastik_core::ImageFormat::Gif {
+        return None;
+    }
+    let mut options = gif::DecodeOptions::new();
+    options.skip_frame_decoding(true);
+    let mut decoder = options.read_info(Cursor::new(bytes)).ok()?;
+    let (mut frames, mut length) = (0, 0.0);
+    while let Ok(Some(frame)) = decoder.read_next_frame() {
+        frames += 1;
+        length += match frame.delay {
+            0 | 1 => 0.1,
+            d => f64::from(d) / 100.0,
+        };
+    }
+    (frames > 1).then_some((frames, length))
+}
+
+/// An MP4 of one solid colour per frame (`colours`, RGB), `size` pixels at
+/// `fps`, an IDR every second: a clip made without a camera, for a test
+/// outside this crate. `None` when the encoder refuses the size.
+pub fn solid(size: (u32, u32), fps: u32, colours: &[[u8; 3]]) -> Option<Vec<u8>> {
+    let config = EncoderConfig::new()
+        .usage_type(UsageType::CameraVideoRealTime)
+        .rate_control_mode(RateControlMode::Bitrate)
+        .max_frame_rate(FrameRate::from_hz(fps as f32))
+        .skip_frames(false)
+        .bitrate(BitRate::from_bps(500_000));
+    let mut w = crate::h264::Writer::new(size, config).ok()?;
+    let (sw, sh) = w.size();
+    for (i, [r, g, b]) in colours.iter().enumerate() {
+        let rgba = [*r, *g, *b, 255].repeat((sw * sh) as usize);
+        let rgba = RgbaSliceU8::new(&rgba, (sw as usize, sh as usize));
+        let key = i % fps.max(1) as usize == 0;
+        w.push(&YUVBuffer::from_rgb_source(rgba), i as u64, key)
+            .ok()?;
+    }
+    let out = w.finish(Cursor::new(Vec::new()), fps, colours.len() as u64);
+    Some(out.ok()?.into_inner())
+}
+
 /// What a prepared clip keeps to, and what a source must already keep to for
 /// its own bytes to be used.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -791,7 +843,7 @@ fn avc_config(c: &[u8]) -> Option<(usize, Vec<u8>)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::cell::RefCell;
 
@@ -817,7 +869,7 @@ mod tests {
 
     /// An MP4 of `frames` solid frames of `size` at `fps`, frame `i` in
     /// `colour(i)`, an IDR every `key_every` frames.
-    fn fixture(size: (u32, u32), fps: u32, frames: usize, key_every: usize) -> Vec<u8> {
+    pub(crate) fn fixture(size: (u32, u32), fps: u32, frames: usize, key_every: usize) -> Vec<u8> {
         let config = EncoderConfig::new()
             .usage_type(UsageType::CameraVideoRealTime)
             .rate_control_mode(RateControlMode::Bitrate)
@@ -1109,5 +1161,32 @@ mod tests {
     fn a_clip_is_send() {
         fn send<T: Send>() {}
         send::<Clip>();
+    }
+
+    /// `timing` counts a GIF's frames and delays (a zero delay as 100 ms) and
+    /// reads a video's index; a still has none.
+    ///
+    /// flip: `timing` reading a zero delay as zero → fails at "the floor".
+    #[test]
+    fn timing_reads_frames_and_length_without_decoding() {
+        use mastik_core::ImageFormat;
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for ms in [200, 0] {
+                let f = image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]));
+                let delay = image::Delay::from_numer_denom_ms(ms, 1);
+                enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        let (frames, length) = timing(&gif, ImageFormat::Gif).expect("it moves");
+        assert_eq!(frames, 2);
+        assert!((length - 0.3).abs() < 1e-9, "the floor: {length}");
+        let (frames, length) =
+            timing(&fixture((64, 48), 30, 30, 10), ImageFormat::Mp4).expect("a video");
+        assert_eq!(frames, 30);
+        assert!((length - 1.0).abs() < 0.01, "{length}");
+        assert_eq!(timing(&gif[..0], ImageFormat::Png), None);
     }
 }

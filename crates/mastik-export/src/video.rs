@@ -231,7 +231,7 @@ pub fn video_to<W: Write + Seek>(
         return Err(VideoError::Options);
     }
     let mut replay = Replay::new(doc, take.clone(), actor)?;
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     let mut renderer = VelloCpuRenderer::new();
     let total = frame_count(take, options.fps);
@@ -272,7 +272,7 @@ pub fn still(
     }
     let mut replay = Replay::new(doc, take.clone(), actor)?;
     replay.advance(at.clamp(0.0, take.length.max(0.0)));
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     let mut renderer = VelloCpuRenderer::new();
     let (frame, out, _) = draw(&replay, &mut renderer, &images, take, options, None)?;

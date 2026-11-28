@@ -1226,7 +1226,8 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     let motion = defs.motion(&img.image.id, entry);
                     // Adjustments are a `<filter>` def; a neutral picture has none,
                     // and a moving one takes none, as on the canvas.
-                    let filter = img.image.adjust.pipeline().filter(|_| motion.is_none());
+                    let moves = motion.is_some() || entry.format.is_video();
+                    let filter = img.image.adjust.pipeline().filter(|_| !moves);
                     let filter = filter.map(|p| {
                         let name = adjust_id(id, slot);
                         defs.add(name.clone(), adjust_def(&name, &p));
@@ -1234,7 +1235,19 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     });
                     // `Defs::add` dedupes, so the payload is a no-op after the first node.
                     let link = defs.linked.get(&img.image.id).cloned();
+                    let video = entry.format.is_video() && link.is_none();
                     let payload = match motion.filter(|_| link.is_none()) {
+                        // A video is its poster too, decoded at its moment.
+                        _ if video => {
+                            let ms = (img.image.poster * 1000.0).round();
+                            let payload = format!("{}-t{ms}", payload_id(&img.image.id));
+                            if !defs.has(&payload) {
+                                let body = video_payload_def(&payload, entry, img.image.poster);
+                                defs.add(payload.clone(), body);
+                                defs.stilled = true;
+                            }
+                            payload
+                        }
                         // A moving picture is its poster, as a PNG: the GIF itself
                         // would animate in a browser and stand still in a PDF.
                         Some(m) => {
@@ -1462,6 +1475,27 @@ fn poster_payload_def(name: &str, m: &mastik_render::images::Motion, frame: usiz
     format!(
         "    <image id=\"{name}\" href=\"{href}\" x=\"0\" y=\"0\" \
          width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\"/>\n",
+    )
+}
+
+/// A video's frame at `poster` seconds as an embedded PNG at the video's size;
+/// a video that will not decode writes an empty image, drawing nothing.
+fn video_payload_def(name: &str, entry: &mastik_core::ImageEntry, poster: f64) -> String {
+    use base64::Engine as _;
+    let still = entry
+        .bytes()
+        .and_then(|b| crate::clip::poster(b, poster).ok());
+    let href = still.map_or_else(String::new, |p| {
+        let (w, h) = p.dimensions();
+        let png = crate::png::encode_rgba8(p.as_raw(), w, h);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png);
+        format!("data:image/png;base64,{b64}")
+    });
+    format!(
+        "    <image id=\"{name}\" href=\"{href}\" x=\"0\" y=\"0\" \
+         width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\"/>\n",
+        w = entry.width,
+        h = entry.height,
     )
 }
 

@@ -903,12 +903,22 @@ impl Writer<'_> {
                 self.approximate("Linked or missing pictures, left out");
                 None
             }
+            Some((entry, bytes)) if entry.format.is_video() => {
+                let still = crate::clip::poster(bytes, 0.0).ok();
+                self.approximate(crate::clip::AS_STILL);
+                still.map(|p| {
+                    let (w, h) = p.dimensions();
+                    let png = crate::png::encode_rgba8(p.as_raw(), w, h);
+                    self.put_media(&image.0, ("image/png", "png"), png, (w, h))
+                })
+            }
             Some((entry, bytes)) => {
                 let (mtype, ext) = match entry.format {
                     ImageFormat::Png => ("image/png", "png"),
                     ImageFormat::Jpeg => ("image/jpeg", "jpg"),
                     ImageFormat::Webp => ("image/webp", "webp"),
                     ImageFormat::Gif => ("image/gif", "gif"),
+                    ImageFormat::Mp4 => ("video/mp4", "mp4"),
                 };
                 let size = (entry.width, entry.height);
                 Some(self.put_media(&image.0, (mtype, ext), bytes.to_vec(), size))

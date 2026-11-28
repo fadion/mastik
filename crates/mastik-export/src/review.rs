@@ -14,7 +14,7 @@ use mastik_core::kurbo::Rect;
 use mastik_core::peniko::Color;
 use mastik_core::variable::{Field, Value as VarValue};
 use mastik_core::{Brush, Document, NodeId, NodeKind, Operation, Resolved, Transaction};
-use mastik_render::{ImageStore, RenderOverrides, VelloCpuRenderer, Viewport};
+use mastik_render::{RenderOverrides, VelloCpuRenderer, Viewport};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
@@ -291,7 +291,7 @@ pub fn busy_grounds(scope: &Scope<'_>) -> Vec<Finding> {
     if texts.is_empty() {
         return Vec::new();
     }
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     let mut cpu = VelloCpuRenderer::new();
     let mut out = Vec::new();

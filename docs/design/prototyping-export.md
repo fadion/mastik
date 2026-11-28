@@ -135,6 +135,11 @@ the DevTools protocol):
   refilled in play draws its rows' pictures. *Downscale to 2×* repoints the tables too, and
   removes the original only once nothing names it. It leaves a moving picture as it is, since a
   re-encode keeps one frame.
+- **A video becomes a still**: the page's player has no H.264 decoder, so `Parts::pack` swaps
+  each video for a PNG of its first frame (`prototype::still_videos`, through
+  `edit::repoint_image`) and removes the video, which pruning has already passed, so the page
+  never carries the MP4. A still beats the missing-picture cross; a video that will not decode is
+  left and draws as missing. A phone's mirror packs the same way.
 - Each kept page keeps only its chosen flows, and `PlayExport` names the chosen flows and the
   one the file opens on, so the page needs nothing else to start.
 

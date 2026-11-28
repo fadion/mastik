@@ -27,6 +27,7 @@ pub mod play;
 pub mod renderer;
 pub mod scene;
 mod tight_stroke;
+pub mod video;
 pub mod vision;
 
 pub use cpu::{MAX_RASTER_SIDE, VelloCpuRenderer, rasterize_glyph_run, rasterize_paths};

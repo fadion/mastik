@@ -1,0 +1,263 @@
+//! The decode cache's video codec ([`mastik_render::video::VideoCodec`]) over
+//! [`crate::clip::Clip`]. [`Codec::blocking`] decodes where it is asked, as an
+//! export wants; [`Codec::threaded`] gives each video a decoder thread of its
+//! own, so the canvas never waits on a frame and is woken when one is ready.
+
+use crate::clip::{self, Clip};
+use mastik_core::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use mastik_render::video::{VideoCodec, VideoFeed};
+use std::sync::{Arc, Condvar, Mutex};
+
+/// The decode cache an export draws through: full resolution, as
+/// `ImageStore::new` is, and lent a blocking codec, so a video draws as its
+/// poster rather than as a missing picture.
+pub fn store() -> mastik_render::ImageStore {
+    mastik_render::ImageStore::new().with_video(Codec::blocking().shared())
+}
+
+/// Opens a video for the decode cache.
+pub struct Codec {
+    /// Called from a decoder thread when a frame is ready; `None` decodes on
+    /// the asking thread instead.
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Codec {
+    /// A codec that decodes each frame when it is taken.
+    pub fn blocking() -> Self {
+        Self { wake: None }
+    }
+
+    /// A codec whose videos decode on threads of their own, calling `wake`
+    /// whenever a frame is ready to take.
+    pub fn threaded(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            wake: Some(Arc::new(wake)),
+        }
+    }
+
+    /// The codec as the decode cache holds one.
+    pub fn shared(self) -> mastik_render::video::SharedCodec {
+        Arc::new(self)
+    }
+}
+
+impl VideoCodec for Codec {
+    fn open(&self, bytes: Arc<[u8]>) -> Option<Box<dyn VideoFeed>> {
+        let clip = Clip::open(Arc::clone(&bytes)).ok()?;
+        let info = Info {
+            length: clip.duration_s(),
+            fps: clip.fps(),
+            size: (clip.width(), clip.height()),
+        };
+        Some(match &self.wake {
+            None => Box::new(Blocking {
+                clip,
+                info,
+                wanted: None,
+            }),
+            Some(wake) => Box::new(Threaded::start(clip, info, bytes, Arc::clone(wake))?),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Info {
+    length: f64,
+    fps: f64,
+    size: (u32, u32),
+}
+
+/// RGBA8 of `size` as the cache's pixels.
+fn image(rgba: Vec<u8>, (width, height): (u32, u32)) -> ImageData {
+    ImageData {
+        data: Blob::new(Arc::new(rgba)),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width,
+        height,
+    }
+}
+
+fn frame(clip: &mut Clip, t: f64, size: (u32, u32)) -> Option<ImageData> {
+    clip.frame_at(t).ok().map(|rgba| image(rgba.to_vec(), size))
+}
+
+/// Decodes on the thread that takes.
+struct Blocking {
+    clip: Clip,
+    info: Info,
+    wanted: Option<f64>,
+}
+
+impl VideoFeed for Blocking {
+    fn length(&self) -> f64 {
+        self.info.length
+    }
+
+    fn fps(&self) -> f64 {
+        self.info.fps
+    }
+
+    fn size(&self) -> (u32, u32) {
+        self.info.size
+    }
+
+    fn want(&mut self, t: f64) {
+        self.wanted = Some(t);
+    }
+
+    fn take(&mut self) -> Option<ImageData> {
+        let t = self.wanted.take()?;
+        frame(&mut self.clip, t, self.info.size)
+    }
+
+    fn still(&mut self, t: f64) -> Option<ImageData> {
+        frame(&mut self.clip, t, self.info.size)
+    }
+}
+
+/// What the asking side and a decoder thread share.
+#[derive(Default)]
+struct Shared {
+    wanted: Option<f64>,
+    ready: Option<ImageData>,
+    quit: bool,
+}
+
+/// Decodes on a thread of its own, the newest ask winning over any older one
+/// it has not reached.
+struct Threaded {
+    shared: Arc<(Mutex<Shared>, Condvar)>,
+    info: Info,
+    /// The bytes again, for a poster: a second decoder, so a still never
+    /// moves the playing one off its place.
+    bytes: Arc<[u8]>,
+}
+
+impl Threaded {
+    fn start(
+        mut clip: Clip,
+        info: Info,
+        bytes: Arc<[u8]>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Self> {
+        let shared = Arc::new((Mutex::new(Shared::default()), Condvar::new()));
+        let theirs = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("mastik-video".into())
+            .spawn(move || {
+                let (lock, ready) = &*theirs;
+                let mut last: Option<u64> = None;
+                loop {
+                    let t = {
+                        let mut s = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while s.wanted.is_none() && !s.quit {
+                            s = ready.wait(s).unwrap_or_else(|e| e.into_inner());
+                        }
+                        if s.quit {
+                            return;
+                        }
+                        s.wanted.take().unwrap_or_default()
+                    };
+                    let at = mastik_render::video::frame_index(t, info.fps, info.length);
+                    if last == Some(at) {
+                        continue;
+                    }
+                    let Some(f) = frame(&mut clip, t, info.size) else {
+                        continue;
+                    };
+                    last = Some(at);
+                    lock.lock().unwrap_or_else(|e| e.into_inner()).ready = Some(f);
+                    wake();
+                }
+            })
+            .ok()?;
+        Some(Self {
+            shared,
+            info,
+            bytes,
+        })
+    }
+}
+
+impl Drop for Threaded {
+    fn drop(&mut self) {
+        let (lock, ready) = &*self.shared;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).quit = true;
+        ready.notify_all();
+    }
+}
+
+impl VideoFeed for Threaded {
+    fn length(&self) -> f64 {
+        self.info.length
+    }
+
+    fn fps(&self) -> f64 {
+        self.info.fps
+    }
+
+    fn size(&self) -> (u32, u32) {
+        self.info.size
+    }
+
+    fn want(&mut self, t: f64) {
+        let (lock, ready) = &*self.shared;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).wanted = Some(t);
+        ready.notify_all();
+    }
+
+    fn take(&mut self) -> Option<ImageData> {
+        let (lock, _) = &*self.shared;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).ready.take()
+    }
+
+    fn still(&mut self, t: f64) -> Option<ImageData> {
+        let rgba = clip::poster(&self.bytes, t).ok()?;
+        let size = rgba.dimensions();
+        Some(image(rgba.into_raw(), size))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A threaded feed hands over the frame asked for and wakes its caller;
+    /// a blocking one decodes when taken; both give a poster on demand.
+    ///
+    /// flip: `Threaded::start` never calling `wake` → fails at "woken".
+    #[test]
+    fn both_feeds_give_the_frame_asked_for() {
+        let bytes: Arc<[u8]> = crate::clip::tests::fixture((64, 48), 30, 30, 10).into();
+        let mut blocking = Codec::blocking().open(Arc::clone(&bytes)).expect("opens");
+        assert!(
+            (blocking.length() - 1.0).abs() < 0.05,
+            "{}",
+            blocking.length()
+        );
+        blocking.want(0.5);
+        let f = blocking.take().expect("decoded when taken");
+        assert_eq!(f.width, blocking.size().0);
+        assert!(blocking.take().is_none(), "one frame an ask");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        let codec = Codec::threaded(move || {
+            let _ = tx.lock().unwrap().send(());
+        });
+        let mut threaded = codec.open(Arc::clone(&bytes)).expect("opens");
+        threaded.want(0.5);
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("woken");
+        let g = threaded.take().expect("ready");
+        assert_eq!(g.data.data(), f.data.data(), "the same frame either way");
+        let poster = threaded.still(0.5).expect("a poster");
+        assert_eq!(
+            poster.data.data(),
+            f.data.data(),
+            "the poster is that frame"
+        );
+    }
+}

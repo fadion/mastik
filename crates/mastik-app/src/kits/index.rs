@@ -645,7 +645,8 @@ pub(crate) fn tiles_of(doc: &mastik_core::Document, tops: &[NodeId]) -> HashMap<
 /// `doc`'s pictures, decoded — what [`raster_fit`] draws from, made once per
 /// document however many tiles it draws.
 pub(crate) fn prepared(doc: &mastik_core::Document) -> mastik_render::ImageStore {
-    let mut images = mastik_render::ImageStore::new();
+    // Lent a codec so a video draws as its first frame, not as missing.
+    let mut images = mastik_export::clip_feed::store();
     images.prepare(doc);
     images
 }

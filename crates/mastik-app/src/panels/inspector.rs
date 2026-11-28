@@ -9310,12 +9310,20 @@ impl MastikApp {
                     let door = picture
                         && !locked_layer
                         && row_edits_the_mode_s_picture(&self.session.doc, id, slot);
+                    // A video's row says so, where a picture's says *Image*.
+                    let video = paint::image_of(brush)
+                        .and_then(|r| self.session.doc.image(&r.id))
+                        .is_some_and(|e| e.format.is_video());
+                    let edit_tip = match video {
+                        true => "Edit this video — crop it, move it, scale it",
+                        false => "Edit this picture — crop it, move it, scale it",
+                    };
                     let chip = chip.on_hover_text(if unknown {
                         "These layers are painted differently — pick one colour for all of them"
                     } else if picture && locked_layer {
                         "This layer is locked — unlock it to edit the picture"
                     } else if door {
-                        "Edit this picture — crop it, move it, scale it"
+                        edit_tip
                     } else if picture {
                         "Image paint — editing works on the topmost picture"
                     } else if matches!(brush, mastik_core::Brush::Pattern(_)) {
@@ -9366,14 +9374,17 @@ impl MastikApp {
                             let label = ui
                                 .add(
                                     egui::Label::new(
-                                        egui::RichText::new(paint::label_of(brush))
-                                            .size(ui::CONTROL_PT)
-                                            .color(theme::text::strong()),
+                                        egui::RichText::new(match video {
+                                            true => "Video".to_string(),
+                                            false => paint::label_of(brush),
+                                        })
+                                        .size(ui::CONTROL_PT)
+                                        .color(theme::text::strong()),
                                     )
                                     .sense(egui::Sense::click()),
                                 )
                                 .on_hover_text(if door {
-                                    "Edit this picture — crop it, move it, scale it"
+                                    edit_tip
                                 } else if locked_layer {
                                     "This layer is locked — unlock it to edit the picture"
                                 } else {
@@ -9646,6 +9657,76 @@ impl MastikApp {
         }
     }
 
+    /// The image card's Poster rows for a video: a time field, in seconds
+    /// rounded to the video's frames (its frames are too many for a strip),
+    /// and *First frame*. Scrubbing holds the video on the moment shown.
+    #[allow(clippy::too_many_arguments)]
+    fn video_poster_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        inner: f32,
+        id: NodeId,
+        slot: PaintSlot,
+        brush: &Brush,
+        img: &mastik_core::ImageRef,
+        v: mastik_render::images::VideoInfo,
+    ) {
+        let fps = v.fps.max(1.0);
+        let last = ((v.length * fps).ceil() - 1.0).max(0.0) / fps;
+        let at = |t: f64| {
+            paint::map_image(brush, |r| {
+                r.poster = ((t * fps).round() / fps).clamp(0.0, last)
+            })
+        };
+        let mut first = false;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.label(ui::eyebrow("Poster"));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let half = egui::vec2((inner - ui::CARD_COL_GAP) / 2.0, ui::CONTROL_H);
+                let mut seconds = img.poster;
+                let of = format!("s of {}", crate::app::spoken_length(v.length));
+                let (resp, _) = ui::value_field_suffixed(
+                    ui,
+                    half,
+                    ui::Prefix::Icon(icon::IMAGE),
+                    Some(ui::Suffix {
+                        text: &of,
+                        clickable: false,
+                        tooltip: "",
+                    }),
+                    &mut seconds,
+                    ui::Scrub::fine(0.01, 2).range(0.0..=last),
+                    |d| d.custom_formatter(ui::number(2)),
+                );
+                if resp.dragged() || resp.has_focus() {
+                    let pass = ui.ctx().cumulative_pass_nr();
+                    self.poster_hold = Some((img.id.clone(), pass));
+                }
+                self.session.name_step("Poster frame", icon::IMAGE);
+                let resp = resp.on_hover_text("The moment shown wherever nothing moves");
+                self.valve_slot(&resp, id, slot, at(seconds));
+                let at_first = img.poster == 0.0;
+                let button = ui::label_button(
+                    ui,
+                    "First frame",
+                    half,
+                    ui::FieldButton::enabled_if(!at_first),
+                )
+                .on_hover_text(match at_first {
+                    true => "The poster is already the first frame",
+                    false => "Make the first frame the poster again",
+                });
+                first = button.clicked() && !at_first;
+            });
+        });
+        if first {
+            self.session.name_step("Poster frame", icon::IMAGE);
+            self.write_slot(id, slot, at(0.0));
+        }
+    }
+
     /// Anchors image editing's card to the image row.
     ///
     /// The mode opens the card; the row supplies the id, slot, brush and — through
@@ -9700,9 +9781,11 @@ impl MastikApp {
         // A moving picture takes no adjustments, so its card is the Settings body
         // alone, under a plain head.
         let motion = self.canvas.images().motion(&img.id).cloned();
-        let card = match motion {
-            Some(_) => ImageCard::Settings,
-            None => self.image_tab,
+        let video = self.canvas.images().video(&img.id);
+        let moving = motion.is_some() || video.is_some();
+        let card = match moving {
+            true => ImageCard::Settings,
+            false => self.image_tab,
         };
         // `Some(keep_framing)`, deferred past the card: each opens a modal file
         // dialog, which mid-`show` would block with the popover half-painted.
@@ -9738,8 +9821,9 @@ impl MastikApp {
                     // The strip is also the card's heading, with the ✕ that leaves
                     // the mode beside it, as the colour picker's tabs have.
                     let current = ImageCard::ALL.iter().position(|c| *c == card).unwrap_or(0);
-                    if motion.is_some() {
-                        close |= ui::popover_head(ui, "GIF");
+                    if moving {
+                        let head = if video.is_some() { "Video" } else { "GIF" };
+                        close |= ui::popover_head(ui, head);
                     } else {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = ui::TABS_CLOSE_GAP;
@@ -9772,8 +9856,7 @@ impl MastikApp {
                     // it is drawn: an `Area` shrinks to its content but a popup
                     // never grows back, and the card must not jump between tabs.
                     let body_top = ui.cursor().top();
-                    let measured_h =
-                        ctx.data(|d| d.get_temp::<f32>(image_body_h_id(motion.is_some())));
+                    let measured_h = ctx.data(|d| d.get_temp::<f32>(image_body_h_id(moving)));
                     let body_h = measured_h.unwrap_or(IMAGE_BODY_FALLBACK_H);
 
                     if card == ImageCard::Settings {
@@ -10105,7 +10188,6 @@ impl MastikApp {
                             const MISSING: &str =
                                 "The picture's pixels are missing — replace it first";
                             let missing = !weight.embedded;
-                            let moving = motion.is_some();
                             if menu_action(
                                 ui,
                                 !missing && !moving && !replace_scoped,
@@ -10153,6 +10235,8 @@ impl MastikApp {
                         });
                         if let Some(m) = &motion {
                             self.poster_rows(ui, inner, id, slot, brush, &img, m);
+                        } else if let Some(v) = video {
+                            self.video_poster_rows(ui, inner, id, slot, brush, &img, v);
                         }
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.0;
@@ -10191,7 +10275,7 @@ impl MastikApp {
                         let measured = ui.min_rect().bottom() - body_top;
                         if measured_h.is_none_or(|h| (measured - h).abs() > 0.5) {
                             ctx.data_mut(|d| {
-                                d.insert_temp(image_body_h_id(motion.is_some()), measured);
+                                d.insert_temp(image_body_h_id(moving), measured);
                             });
                         }
                     }

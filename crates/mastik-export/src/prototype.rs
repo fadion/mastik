@@ -211,6 +211,39 @@ pub fn holds(doc: &Document) -> Vec<Hold> {
     out
 }
 
+/// Each video in `doc` swapped for a PNG of its first frame: the web player has
+/// no H.264 decoder, and a still beats the missing-picture cross. A video that
+/// will not decode is left, and draws as missing.
+fn still_videos(doc: &mut Document) {
+    let videos: Vec<(mastik_core::ImageId, ImageEntry)> = doc
+        .images()
+        .filter(|(_, e)| e.format.is_video())
+        .map(|(id, e)| (id.clone(), e.clone()))
+        .collect();
+    for (id, entry) in videos {
+        let Some(still) = entry.bytes().and_then(|b| crate::clip::poster(b, 0.0).ok()) else {
+            continue;
+        };
+        let (w, h) = still.dimensions();
+        let png = crate::png::encode_rgba8(still.as_raw(), w, h);
+        let new = mastik_core::ImageId(format!("{}-still", id.0));
+        let mut ops = vec![Operation::AddImage {
+            id: new.clone(),
+            entry: ImageEntry {
+                source: ImageSource::Embedded(png.into()),
+                format: mastik_core::ImageFormat::Png,
+                width: w,
+                height: h,
+            },
+        }];
+        let scale = f64::from(entry.width) / f64::from(w.max(1));
+        ops.extend(mastik_core::edit::repoint_image(doc, &id, &new, scale));
+        // Pruning has run already, so the video goes here or the page carries it.
+        ops.push(Operation::RemoveImage { id });
+        let _ = doc.apply(&Transaction(ops));
+    }
+}
+
 /// `doc` trimmed to what a prototype of its chosen flows shows: the
 /// [`reached_pages`] whole, with every style, variable, script and vendored main
 /// (document-wide, so kept whole), and only the pictures those pages show. Each
@@ -562,6 +595,7 @@ impl<'a> Parts<'a> {
 
     /// The parts of `pruned`, inspect mode's with `inspect`.
     fn pack(mut pruned: Document, player: Player<'a>, inspect: bool) -> Result<Self, PackError> {
+        still_videos(&mut pruned);
         let res = Resolved::settled(&mut pruned);
         let fonts = fonts_used(&pruned, &res);
         let (css, files) = match inspect {
@@ -1369,3 +1403,64 @@ const BOOT: &str = r##"(async () => {
   }
 })();
 "##;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A video becomes a PNG of its first frame for the web player, which
+    /// has no H.264 decoder, and the video itself leaves the table.
+    ///
+    /// flip: `still_videos` without its `RemoveImage` → fails at "the video
+    /// leaves".
+    #[test]
+    fn a_video_ships_as_a_still() {
+        use mastik_core::kurbo::Size;
+        let mut ids = mastik_core::IdSource::new(9);
+        let mut doc = Document::new(ids.mint());
+        let page = doc.first_page();
+        let rect = ids.mint();
+        let video = mastik_core::ImageId("v".into());
+        let colours = [[200, 40, 40]; 30];
+        let clip = crate::clip::solid((64, 48), 30, &colours).expect("a clip");
+        doc.apply(&Transaction(vec![
+            Operation::AddImage {
+                id: video.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(clip.into()),
+                    format: mastik_core::ImageFormat::Mp4,
+                    width: 64,
+                    height: 48,
+                },
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: Size::new(64.0, 48.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::image_brush(video.clone()).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+        still_videos(&mut doc);
+        let shown = match doc.get(rect).unwrap().paint().fills[0].brush.literal() {
+            Some(mastik_core::Brush::Image(b)) => b.image.id.clone(),
+            _ => panic!("still a picture fill"),
+        };
+        let entry = doc.image(&shown).expect("the still");
+        assert_eq!(entry.format, mastik_core::ImageFormat::Png);
+        assert!(doc.image(&video).is_none(), "the video leaves");
+    }
+}

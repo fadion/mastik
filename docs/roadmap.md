@@ -18,21 +18,21 @@ someone to another app or a plugin. Not in order.
   their step*). A fix grows the `<pattern>` tile by the source's ink reach and lays the
   overlapping neighbours inside it, or writes the tiles as `<use>`s clipped to the filled layer.
   Medium.
-- **Moving GIFs, the rest.** They play and take a poster (`images.md`, *Moving pictures*); still
-  open: MCP's `get_node` reporting a moving picture's frames, length and poster; the Penpot and
-  Sketch writers, which ship the GIF itself, reporting that its poster is not carried; and a
-  take's video playing its GIFs on the take's clock (`mastik-export` `video.rs` draws through a
-  store with no time, so they stand at their poster). Small.
-- **Video.** A muted, looping video as a fill, for hero sections and short feature clips.
-  `images.md` rules video out today. H.264 in MP4 only at first: `openh264` (built with its
-  decoder) and `mp4`, already used to encode a take (`mastik-export` `video.rs`), decode it; other
-  containers and codecs need ffmpeg or each OS's media API. A hard cap on the source, then a
-  transcode on import to a design preset (about 1920 px long side, 30 fps, 3–4 Mbps, audio
-  dropped, a length cap), around 10–15 MB. Blockers: `ImageStore` holds stills and needs a
-  time-indexed source; pictures are base64 in the JSON file, a third larger; the canvas repaints
-  on the GIF clock; the exported player plays it through a `<video>` element whose frames reach
-  the WebAssembly drawing; still exports take a poster frame. Check H.264 patent coverage first:
-  Cisco's licence covers its prebuilt binary, not a build from source. Large.
+- **Moving pictures, the rest.** GIFs and videos play and take a poster (`images.md`, *Moving
+  pictures*); still open:
+  - a take's video playing its GIFs and videos on the take's clock: `mastik-export` `video.rs`
+    draws through `clip_feed::store()`, a store with no time, so they stand at their poster.
+    Small.
+  - the Penpot and Sketch writers, which ship a GIF itself, reporting that its poster is not
+    carried. Small.
+  - the exported player playing a video through a `<video>` element whose frames feed the
+    WebAssembly drawing, where `prototype::still_videos` now writes its first frame. Medium.
+  - code export writing a video fill as `<video autoplay muted loop playsinline poster>` with
+    its files, where `code::image::needs_bake` now bakes the poster. Medium.
+  - while a video prepares, a dashed placeholder on the canvas with a progress pill in the size
+    badge's slot, and the busy refusal *Still preparing a video — try again in a moment*. Small.
+  - *System health* listing pictures over 50 MB. Small.
+  - other video containers and codecs, which need ffmpeg or each OS's media API.
 - **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
   brushes.
   - *Levels*: a midtone gamma and output levels beside black point, white point and fade, in
@@ -129,6 +129,10 @@ Ideas worth weighing, not yet decided or scheduled.
 - **Justify-all** — blocked upstream in parley (`align_impl`, `pub(crate)` internals); trigger is a
   parley patch (§15 D825).
 - MCP transport hardening (auth, TCP/remote).
+- **H.264 patent coverage of the decoder.** Video fills decode with OpenH264 built from source;
+  Cisco's licence covers only its prebuilt binary, so the cover is the distributor's, as for the
+  take's encoder (`decisions.md`). Whether that stands for a decoder shipped in every build is
+  the maintainer's call, still open.
 - `vello_hybrid` as a third backend if low-end GPUs demand it.
 - **`Ctrl+Alt` is `AltGr`** on many European layouts (`shortcuts.md` §12, §15 D987).
 - **One font-availability question for panel and snapshot** — only worth it if the snapshot ever

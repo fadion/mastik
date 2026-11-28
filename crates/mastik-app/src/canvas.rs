@@ -371,9 +371,20 @@ impl CanvasRenderer {
     /// what a compare draws the version through, so switching sides redraws
     /// neither. `None` with no device.
     pub(crate) fn another(&self) -> Option<Self> {
-        self.gpu
+        let mut next = self
+            .gpu
             .as_ref()
-            .map(|gpu| Self::new(gpu.render_state.clone()))
+            .map(|gpu| Self::new(gpu.render_state.clone()))?;
+        next.images.set_video(self.images.video_codec());
+        Some(next)
+    }
+
+    /// Lend this canvas's decode cache a video codec whose decoder threads wake
+    /// `ctx` when a frame is ready, so a video plays without the frame waiting.
+    pub(crate) fn lend_video(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        let codec = mastik_export::clip_feed::Codec::threaded(move || ctx.request_repaint());
+        self.images.set_video(Some(codec.shared()));
     }
 
     /// A canvas with no device behind it, for `MastikApp::headless`. The decode
@@ -8155,7 +8166,18 @@ impl MastikApp {
             self.placed_one_image();
         }
     }
+}
 
+/// The undo step that places `image`: *Place video* for a video, else *Place
+/// image*.
+fn place_step(image: &LoadedImage) -> &'static str {
+    match image.entry.format.is_video() {
+        true => "Place video",
+        false => "Place image",
+    }
+}
+
+impl MastikApp {
     /// Where the visible world is centred — what a **paste** places at.
     pub(crate) fn viewport_centre(&self) -> Point {
         self.session.camera.viewport(self.canvas_px).view.center()
@@ -8213,7 +8235,7 @@ impl MastikApp {
     pub(crate) fn create_image_at(&mut self, image: &LoadedImage, world: Point) -> bool {
         let (tx, node) = self.image_tx(None, image, world);
         if !self.session.has_step_name() {
-            self.session.name_step("Place image", icon::IMAGE);
+            self.session.name_step(place_step(image), icon::IMAGE);
         }
         if !self.session.commit(tx) {
             return false;

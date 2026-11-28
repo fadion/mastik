@@ -1931,10 +1931,11 @@ impl MastikApp {
     /// The one field list, so the two constructors cannot drift.
     fn with(
         ctx: &egui::Context,
-        canvas: CanvasRenderer,
+        mut canvas: CanvasRenderer,
         fonts: FontService,
         prefs: crate::prefs::Prefs,
     ) -> Self {
+        canvas.lend_video(ctx);
         let root = crate::library::root(prefs.base_folder.as_deref())
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         let library = crate::library::state::Library::open(root);
@@ -3700,6 +3701,9 @@ impl MastikApp {
             self.leave_compare();
         } else if self.pen.is_some() {
             self.finish_pen(false);
+        } else if self.cancel_preparing() {
+            // A video being prepared, above a gesture in flight: reached before
+            // anything is deselected.
         } else if self.cancel_gesture(ctx) {
         } else if self.chrome_focus {
             // A chrome field surrendered focus to this `Escape`. Below `cancel_gesture`,
@@ -7594,8 +7598,10 @@ impl MastikApp {
     pub(crate) fn place_image_action(&mut self) {
         let Some(paths) = rfd::FileDialog::new()
             .add_filter(
-                "Images",
-                &["png", "jpg", "jpeg", "webp", "gif", "svg", "pdf", "ai"],
+                "Images and video",
+                &[
+                    "png", "jpg", "jpeg", "webp", "gif", "mp4", "svg", "pdf", "ai",
+                ],
             )
             .pick_files()
         else {
@@ -7623,7 +7629,10 @@ impl MastikApp {
         keep_framing: bool,
     ) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif"])
+            .add_filter(
+                "Images and video",
+                &["png", "jpg", "jpeg", "webp", "gif", "mp4"],
+            )
             .pick_file()
         else {
             return;
@@ -8053,6 +8062,8 @@ pub(crate) enum ImageRefusal {
     NotAnImage,
     /// A format this app reads, refused by the decoder or by a renderer bound.
     Decode(mastik_render::images::DecodeError),
+    /// A video refused by its preparation, or one whose preparing was stopped.
+    Video(mastik_export::clip::ClipError),
 }
 
 impl ImageRefusal {
@@ -8075,7 +8086,40 @@ impl ImageRefusal {
                 crate::settings::human_bytes(*bytes),
                 crate::settings::human_bytes(MAX_DECODED_BYTES)
             ),
+            Self::Video(e) => video_refusal(e, name),
         }
+    }
+}
+
+/// What to say about a video `name` its preparation refused.
+fn video_refusal(e: &mastik_export::clip::ClipError, name: &str) -> String {
+    use mastik_export::clip::{ClipError, MAX_SECONDS, MAX_SOURCE_BYTES};
+    match e {
+        ClipError::NotH264Mp4 => {
+            format!("“{name}” isn't H.264 in MP4, the one kind of video Mastik reads for now")
+        }
+        ClipError::TooLarge { bytes } => format!(
+            "“{name}” is {}; the largest video Mastik takes is {}",
+            crate::settings::human_bytes(*bytes),
+            crate::settings::human_bytes(MAX_SOURCE_BYTES)
+        ),
+        ClipError::TooLong { seconds } => format!(
+            "“{name}” is {}; a video in a design can be at most {}. Trim it first",
+            spoken_length(*seconds),
+            spoken_length(MAX_SECONDS)
+        ),
+        ClipError::Decode(_) => format!("Could not read “{name}”"),
+        ClipError::Cancelled => format!("Stopped preparing “{name}”"),
+    }
+}
+
+/// A length as the status line says it: *3 min 10 s*, *30 s*.
+pub(crate) fn spoken_length(seconds: f64) -> String {
+    let s = seconds.max(0.0).round() as u64;
+    match (s / 60, s % 60) {
+        (0, s) => format!("{s} s"),
+        (m, 0) => format!("{m} min"),
+        (m, s) => format!("{m} min {s} s"),
     }
 }
 
@@ -9639,7 +9683,7 @@ impl MastikApp {
             E::Btn(
                 icon::IMAGE,
                 Tool::Image,
-                "Place image — pick files, then click to place each (Ctrl+Shift+K)",
+                "Place image or video — pick files, then click to place each (Ctrl+Shift+K)",
             ),
             // No crop button: `Tool::ImageEdit` needs a subject (double-click or `Enter`).
             E::Group(Group::Chart),

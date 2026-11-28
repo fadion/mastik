@@ -40,9 +40,10 @@ Part of §9.4.
   `ui::TABS_CLOSE_GAP` and `ui::close_button`, as the colour picker's header reads; the ✕ leaves the
   mode (`choose_tool(Tool::Select)`), keeping the crop made. Controls are `CELL` = 26; both tracks (this and Settings' mode strip) ask for `TRACK_CELL`,
   four less, since `ui::segmented` pads two each side.
-- **A moving picture's card is the Settings body alone**, under `ui::popover_head` *GIF* (its ✕
-  leaving the mode), since a moving picture takes no adjustments (`images.md`, *Moving pictures*).
-  `image_tab` is kept for the next still.
+- **A moving picture's card is the Settings body alone**, under `ui::popover_head` *GIF* or
+  *Video* (its ✕ leaving the mode), since a moving picture takes no adjustments (`images.md`,
+  *Moving pictures*). `image_tab` is kept for the next still. A video's fill row reads *Video*,
+  its hover *Edit this video — crop it, move it, scale it*.
 
 ### Settings tab
 
@@ -132,10 +133,14 @@ Part of §9.4.
     picture at its poster (`ImageStore::hold`), so the frame picked is the one shown;
   - *First frame*, a `ui::label_button`, dimmed with *The poster is already the first frame*.
 
-  Every write is one undo step, *Poster frame*.
+  A video's Poster rows (`inspector::video_poster_rows`) have no strip, its frames being too
+  many: a half-width seconds field rounded to the video's frames, suffixed *s of 12 s*, held on
+  the canvas while scrubbed or focused as the GIF's is (`MastikApp::poster_hold`), beside *First
+  frame*. Every write is one undo step, *Poster frame*.
 - **Asset** eyebrow, last, over the **weight readout**, two fixed lines whatever they say
   (`pictures::Weight::lines`): format, pixels and stored size (*JPEG · 6000 × 4000 · 4.8 MB*, a
-  moving picture adding its frames and length, *· 24 frames, 2.4 s*), then
+  GIF adding its frames and length, *· 24 frames, 2.4 s*, a video its rate and length, *· 30 fps,
+  12.0 s*), then
   how small it is drawn and on how many layers (*Drawn at 1/8 of its pixels · on 3 layers*, or
   *Drawn at 1:1 · on this layer only*). "Drawn at" is the **largest** drawn size across every layer
   showing the picture (`MastikApp::picture_weight`: world × framing, units per source pixel), so a

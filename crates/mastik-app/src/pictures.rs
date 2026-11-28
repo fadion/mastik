@@ -56,14 +56,17 @@ pub(crate) struct Weight {
     pub(crate) drawn: Option<f64>,
     /// A moving picture's frame count and length in seconds.
     pub(crate) motion: Option<(usize, f64)>,
+    /// A video's rate and length.
+    pub(crate) video: Option<mastik_render::images::VideoInfo>,
 }
 
-/// Whether `entry` is a picture that moves (a GIF of more than one frame),
-/// whose frames no rewrite of its bytes may flatten.
+/// Whether `entry` is a picture that moves (a video, or a GIF of more than one
+/// frame), whose frames no rewrite of its bytes may flatten.
 pub(crate) fn moves(entry: &ImageEntry) -> bool {
-    entry
-        .bytes()
-        .is_some_and(|b| mastik_render::images::moves(b, entry.format))
+    entry.format.is_video()
+        || entry
+            .bytes()
+            .is_some_and(|b| mastik_render::images::moves(b, entry.format))
 }
 
 /// The reason every door that rewrites a picture's pixels is shut on one that
@@ -94,6 +97,9 @@ impl Weight {
         );
         if let Some((frames, length)) = self.motion {
             first.push_str(&format!(" · {frames} frames, {length:.1} s"));
+        }
+        if let Some(v) = self.video {
+            first.push_str(&format!(" · {:.0} fps, {:.1} s", v.fps, v.length));
         }
         let (drawn, heavy) = match self.drawn {
             Some(f) if f < 0.95 => {
@@ -159,6 +165,7 @@ impl MastikApp {
                 .images()
                 .motion(id)
                 .map(|m| (m.frame_count(), m.length())),
+            video: self.canvas.images().video(id),
         }
     }
 
@@ -1305,6 +1312,7 @@ mod tests {
             layers,
             drawn,
             motion: None,
+            video: None,
         };
         let (first, second, heavy) = w(Some(0.125), 3).lines();
         assert_eq!(first, "JPEG · 6000 × 4000 · 4.8 MB");

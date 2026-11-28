@@ -1301,15 +1301,28 @@ impl Writer<'_> {
                 None
             }
             Some((entry, bytes)) => {
-                let ext = match entry.format {
-                    ImageFormat::Png => "png",
-                    ImageFormat::Jpeg => "jpg",
-                    ImageFormat::Webp => "webp",
-                    ImageFormat::Gif => "gif",
+                // A video goes as a PNG of its first frame, which Sketch shows.
+                let (ext, bytes) = match entry.format {
+                    ImageFormat::Png => ("png", Some(bytes.to_vec())),
+                    ImageFormat::Jpeg => ("jpg", Some(bytes.to_vec())),
+                    ImageFormat::Webp => ("webp", Some(bytes.to_vec())),
+                    ImageFormat::Gif => ("gif", Some(bytes.to_vec())),
+                    ImageFormat::Mp4 => {
+                        self.approximate(crate::clip::AS_STILL);
+                        let still = crate::clip::poster(bytes, 0.0).ok();
+                        let png = still.map(|p| {
+                            let (w, h) = p.dimensions();
+                            crate::png::encode_rgba8(p.as_raw(), w, h)
+                        });
+                        ("png", png)
+                    }
                 };
-                let name = format!("images/{}.{ext}", uuid(&["image", &image.0]).to_lowercase());
-                self.entries.push((name.clone(), bytes.to_vec()));
-                Some(name)
+                bytes.map(|bytes| {
+                    let name =
+                        format!("images/{}.{ext}", uuid(&["image", &image.0]).to_lowercase());
+                    self.entries.push((name.clone(), bytes));
+                    name
+                })
             }
         };
         self.images.insert(image.0.clone(), made.clone());

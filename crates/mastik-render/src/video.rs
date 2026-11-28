@@ -1,0 +1,72 @@
+//! How the decode cache plays a video without knowing a codec: whoever has a
+//! decoder (the app, an export) lends the store a [`VideoCodec`], and the store
+//! asks each video's [`VideoFeed`] for frames by time. `mastik-render` builds for
+//! the web player too, which plays video through the browser, so the codec stays
+//! outside it.
+
+use peniko::ImageData;
+use std::sync::Arc;
+
+/// Opens a video's bytes for playing.
+pub trait VideoCodec: Send + Sync {
+    /// A feed for `bytes`, or `None` when they do not read as a video.
+    fn open(&self, bytes: Arc<[u8]>) -> Option<Box<dyn VideoFeed>>;
+}
+
+/// One video being played: asked for a moment, it decodes that frame where it
+/// likes and hands it over when it is ready.
+pub trait VideoFeed: Send {
+    /// One loop, in seconds.
+    fn length(&self) -> f64;
+    /// Frames a second.
+    fn fps(&self) -> f64;
+    /// The pixel size of every frame.
+    fn size(&self) -> (u32, u32);
+    /// Ask for the frame showing `t` seconds in, wrapped at the length, without
+    /// waiting for it.
+    fn want(&mut self, t: f64);
+    /// The newest frame decoded since the last call.
+    fn take(&mut self) -> Option<ImageData>;
+    /// The frame showing `t` seconds in, waiting for it: a poster.
+    fn still(&mut self, t: f64) -> Option<ImageData>;
+}
+
+/// A video's frame index at `t` seconds, at `fps`, wrapped at `length`.
+pub fn frame_index(t: f64, fps: f64, length: f64) -> u64 {
+    if !(t.is_finite() && fps > 0.0 && length > 0.0) {
+        return 0;
+    }
+    (t.rem_euclid(length) * fps).floor() as u64
+}
+
+/// Seconds from `t` until the frame changes, at `fps`, wrapped at `length`.
+pub fn due_after(t: f64, fps: f64, length: f64) -> f64 {
+    if !(t.is_finite() && fps > 0.0 && length > 0.0) {
+        return f64::INFINITY;
+    }
+    let local = t.rem_euclid(length);
+    let next = ((local * fps).floor() + 1.0) / fps;
+    (next.min(length) - local).max(0.0)
+}
+
+/// A codec shared by every store that plays video.
+pub type SharedCodec = Arc<dyn VideoCodec>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Frames count from zero at the rate and wrap at the length; the next
+    /// change is the next frame's start, or the loop's end.
+    #[test]
+    fn frames_follow_the_rate_and_wrap() {
+        assert_eq!(frame_index(0.0, 30.0, 2.0), 0);
+        assert_eq!(frame_index(0.5, 30.0, 2.0), 15);
+        assert_eq!(frame_index(2.5, 30.0, 2.0), 15, "wrapped");
+        assert!((due_after(0.5, 30.0, 2.0) - 1.0 / 30.0).abs() < 1e-9);
+        assert!(
+            (due_after(1.99, 30.0, 2.0) - 0.01).abs() < 1e-9,
+            "the loop's end"
+        );
+    }
+}

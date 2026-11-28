@@ -3832,10 +3832,11 @@ pub fn delete(doc: &Document, ids: &[NodeId]) -> Transaction {
 }
 
 /// The picture `image` put into fill `index` of `id`: a picture fill keeps how it was
-/// framed and changes only which picture it shows, any other fill (a bound one
-/// detached) becomes a picture at the defaults. `entry` is the table entry to add
-/// first, for a picture the document does not hold yet. `None` when the fill is
-/// not there.
+/// framed and changes only which picture it shows, its poster back at the first
+/// frame and, for a video, which takes none, its adjustments dropped; any other
+/// fill (a bound one detached) becomes a picture at the defaults. `entry` is the
+/// table entry to add first, for a picture the document does not hold yet.
+/// `None` when the fill is not there.
 pub fn replace_image_fill(
     doc: &Document,
     id: NodeId,
@@ -3843,12 +3844,19 @@ pub fn replace_image_fill(
     image: &crate::ImageId,
     entry: Option<crate::ImageEntry>,
 ) -> Option<Transaction> {
+    let video = (entry.as_ref().map(|e| e.format))
+        .or_else(|| doc.image(image).map(|e| e.format))
+        .is_some_and(crate::ImageFormat::is_video);
     let mut fills = doc.get(id)?.paint().fills.clone();
     let fill = fills.get_mut(index)?;
     fill.brush = match fill.brush.literal() {
         Some(Brush::Image(b)) => {
             let mut b = b.clone();
             b.image.id = image.clone();
+            b.image.poster = 0.0;
+            if video {
+                b.image.adjust = crate::ImageAdjust::NEUTRAL;
+            }
             Brush::Image(b)
         }
         _ => crate::image_brush(image.clone()),
@@ -9667,5 +9675,76 @@ mod tests {
             let total: f64 = stages.iter().sum();
             assert!((total - h).abs() < 1e-9 * h, "{h} in all: {stages:?}");
         }
+    }
+
+    /// A picture dropped onto a picture fill keeps the framing, puts the poster
+    /// back at the first frame, and, a video taking none, drops adjustments.
+    ///
+    /// flip: `replace_image_fill` not resetting `poster` → fails at "poster".
+    #[test]
+    fn a_replaced_picture_starts_at_its_first_frame() {
+        let mut ids = crate::IdSource::new(4);
+        let mut doc = Document::new(ids.mint());
+        let page = doc.first_page();
+        let rect = ids.mint();
+        let old = crate::ImageRef {
+            poster: 1.5,
+            fit: crate::ImageFit::Fit,
+            adjust: crate::ImageAdjust {
+                exposure: 0.4,
+                ..crate::ImageAdjust::NEUTRAL
+            },
+            ..crate::ImageRef::new(crate::ImageId("old".into()))
+        };
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: page,
+                index: 0,
+                kind: crate::NodeKind::Rect {
+                    size: kurbo::Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: crate::keyed_by_position([crate::Fill {
+                    brush: Brush::Image(crate::ImageBrush {
+                        image: old,
+                        sampler: Default::default(),
+                    })
+                    .into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+        let shown = |doc: &Document| match doc.get(rect).unwrap().paint().fills[0].brush.literal() {
+            Some(Brush::Image(b)) => b.image.clone(),
+            _ => panic!("a picture fill"),
+        };
+        let entry = |format| crate::ImageEntry {
+            source: crate::ImageSource::Embedded(vec![1].into()),
+            format,
+            width: 1,
+            height: 1,
+        };
+        let still = crate::ImageId("still".into());
+        let tx = replace_image_fill(&doc, rect, 0, &still, Some(entry(crate::ImageFormat::Png)));
+        let mut a = doc.clone();
+        a.apply(&tx.unwrap()).unwrap();
+        let r = shown(&a);
+        assert_eq!((r.fit, r.poster), (crate::ImageFit::Fit, 0.0), "poster");
+        assert_eq!(r.adjust.exposure, 0.4, "a still keeps its adjustments");
+        let video = crate::ImageId("video".into());
+        let tx = replace_image_fill(&doc, rect, 0, &video, Some(entry(crate::ImageFormat::Mp4)));
+        doc.apply(&tx.unwrap()).unwrap();
+        assert!(
+            shown(&doc).adjust.pipeline().is_none(),
+            "a video takes none"
+        );
     }
 }

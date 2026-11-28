@@ -15,7 +15,7 @@ use mastik_render::{ImageStore, VelloCpuRenderer, Viewport};
 /// It is `ImageStore::new`, never `interactive`: the interactive store may answer
 /// a moving picture with a reduced one, and an export would write it soft.
 pub fn png(doc: &Document, res: &Resolved, vp: &Viewport, page: mastik_core::NodeId) -> Vec<u8> {
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     let (rgba, width, height) = VelloCpuRenderer::new().render_to_rgba(doc, res, vp, &images, page);
     encode_rgba8(&rgba, width, height)
@@ -97,7 +97,7 @@ pub fn raster_of(
     origins: &[mastik_core::NodeId],
     opts: &RasterOpts,
 ) -> Option<Raster> {
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     raster_of_with(doc, res, origins, opts, &images)
 }
@@ -128,7 +128,7 @@ pub fn raster_region(
     view: mastik_core::kurbo::Rect,
     opts: &RasterOpts,
 ) -> Raster {
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     raster_framed(doc, res, origins, view, opts, &images)
 }

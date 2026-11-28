@@ -69,7 +69,7 @@ pub fn entries(
         true => size_frames(doc, node, &sizes),
         false => Vec::new(),
     };
-    let mut images = ImageStore::new();
+    let mut images = crate::clip_feed::store();
     images.prepare(doc);
     let background = crate::plan::background_color(doc, node, spec);
     // A slice draws the page through its box, so its square cannot widen the view

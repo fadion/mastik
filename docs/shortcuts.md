@@ -567,7 +567,7 @@ insert picker (`kit_picker`) or the assets browser (`asset_panel`) → the
 variables browser (inner rungs first) → a text session → the find box → batch rename → the
 Clean up box → the Fill with content box → colour review (its own
 inner rungs first) → the Credits card (`credits_open`) → the Repeat card → the Blend shapes card's wait for a path (`cancel_blend_pick`) → the Blend shapes card → the Apply brush card's wait for a shape (`cancel_brush_pick`) → the Apply brush card → an open warp envelope → the path bar's mirror flyout → a compare →
-the pen →
+the pen → a video being prepared on import (`cancel_preparing`) →
 **a gesture in flight**
 (`cancel_gesture`) → **a chrome field that just lost focus** (`chrome_focus`) → the path bar's
 Offset card (`offset_card`) → the path bar's Clean up card (`cleanup`) → its Distort card (`distort`) → the Combs card (`comb_card_shown`; combs stay on) → pen bias armed over an edit → the point selection → the pivot handle → the entered group (selects it) → a tool that is

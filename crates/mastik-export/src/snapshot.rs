@@ -70,8 +70,9 @@ use std::collections::BTreeMap;
 /// - **30** `ChartSummary::kind` may read *Waterfall* or *Radar*; a chart's parts take the
 ///   new roles (stems, heads, connectors, totals, line ends, references);
 ///   `ChartSummary::highlight` and `references`, absent when unset;
-///   `ChartSummary::options`, the options that differ from the default; and
-///   `NodeSnapshot::styles` may carry `chart`, a chart style.
+///   `ChartSummary::options`, the options that differ from the default;
+///   `NodeSnapshot::styles` may carry `chart`, a chart style; and
+///   `PaintSummary::Image::moving`, on a GIF or video.
 pub const SNAPSHOT_VERSION: u32 = 30;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -827,6 +828,19 @@ pub enum TextSizingSummary {
     Fixed { width: f64, height: f64 },
 }
 
+/// A moving picture as `get_node` reports it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MovingSummary {
+    /// `gif` | `video`.
+    pub kind: String,
+    pub frames: usize,
+    /// One loop, in seconds.
+    pub length: f64,
+    /// The moment shown wherever nothing moves, in seconds from the first
+    /// frame (`ImageRef::poster`).
+    pub poster: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum PaintSummary {
@@ -875,6 +889,9 @@ pub enum PaintSummary {
         /// curve is a straight line.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         curve: Vec<[f32; 2]>,
+        /// A GIF's or a video's frames, length and poster; absent on a still.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moving: Option<MovingSummary>,
     },
     /// A pattern fill: the layer it tiles (gone when `source_name` is absent),
     /// its layout, the gap across and down, the tile's scale, where the first
@@ -1875,6 +1892,19 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
                 [hex(a.duotone_dark).0, hex(a.duotone_light).0]
             }),
             curve: img.image.adjust.curve.as_slice().to_vec(),
+            moving: doc.image(&img.image.id).and_then(|e| {
+                let (frames, length) = crate::clip::timing(e.bytes()?, e.format)?;
+                Some(MovingSummary {
+                    kind: match e.format.is_video() {
+                        true => "video",
+                        false => "gif",
+                    }
+                    .to_string(),
+                    frames,
+                    length: round4(length),
+                    poster: round4(img.image.poster),
+                })
+            }),
         },
         Brush::Pattern(p) => PaintSummary::Pattern {
             source: p.source.to_wire(),

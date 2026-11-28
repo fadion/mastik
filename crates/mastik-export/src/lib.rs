@@ -39,6 +39,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 
 pub mod clip;
+pub mod clip_feed;
 pub mod code;
 pub mod context;
 pub mod contrast;

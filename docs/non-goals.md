@@ -74,7 +74,7 @@ it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its conside
 
 ## Images
 
-- **Formats beyond PNG, JPEG, WebP and GIF** (TIFF, BMP, …) (§15 D191, D600).
+- **Picture formats beyond PNG, JPEG, WebP and GIF** (TIFF, BMP, …) (§15 D191, D600).
 - **Linked images** — *Embed*/*Link*, *Relink…* and *Embed all*; no gesture authors a linked source (§15 D819).
 
 ## Library and files

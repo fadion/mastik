@@ -24,13 +24,16 @@ impl std::fmt::Display for ImageId {
 }
 
 /// The encodings v1 accepts (§5.5a, §15 D191). A GIF of more than one frame
-/// moves, showing [`ImageRef::poster`] wherever nothing does.
+/// moves, and so does a video, each showing [`ImageRef::poster`] wherever
+/// nothing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ImageFormat {
     Png,
     Jpeg,
     Webp,
     Gif,
+    /// H.264 in MP4, muted, as prepared on import for the design.
+    Mp4,
 }
 
 impl ImageFormat {
@@ -41,7 +44,13 @@ impl ImageFormat {
             Self::Jpeg => "image/jpeg",
             Self::Webp => "image/webp",
             Self::Gif => "image/gif",
+            Self::Mp4 => "video/mp4",
         }
+    }
+
+    /// Whether this is a video, which only a store lent a codec can draw.
+    pub fn is_video(self) -> bool {
+        self == Self::Mp4
     }
 
     /// The file extension for a *stored* picture's format, which code export
@@ -53,6 +62,7 @@ impl ImageFormat {
             Self::Jpeg => "jpg",
             Self::Webp => "webp",
             Self::Gif => "gif",
+            Self::Mp4 => "mp4",
         }
     }
 }

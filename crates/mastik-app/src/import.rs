@@ -50,11 +50,42 @@ pub(crate) struct Import {
     door: Door,
     job: Option<Job<Vec<Read>>>,
     read: Option<Vec<Read>>,
+    /// A video being prepared by the worker, which the status line follows
+    /// and Escape stops.
+    preparing: Arc<Preparing>,
+    /// The percentage the status line last said for it.
+    said: Option<u32>,
+}
+
+/// A video the worker is preparing: its name while it does, how far it has
+/// got, and whether it was asked to stop.
+#[derive(Default)]
+pub(crate) struct Preparing {
+    name: std::sync::Mutex<Option<String>>,
+    /// Thousandths done.
+    done: std::sync::atomic::AtomicU32,
+    cancel: std::sync::atomic::AtomicBool,
+    /// Asks the frame loop to show the new progress.
+    ctx: std::sync::OnceLock<egui::Context>,
+}
+
+impl Preparing {
+    /// The video being prepared and how far, while one is.
+    fn now(&self) -> Option<(String, u32)> {
+        let name = self
+            .name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        let done = self.done.load(std::sync::atomic::Ordering::Relaxed);
+        Some((name, done / 10))
+    }
 }
 
 /// One file as the worker left it.
 enum Read {
-    Picture(LoadedImage, mastik_core::peniko::ImageData),
+    /// A picture, its pixels, and what preparing it cost when it is a video.
+    Picture(LoadedImage, mastik_core::peniko::ImageData, Option<String>),
     Svg {
         name: String,
         out: mastik_core::svg_in::Import,
@@ -81,15 +112,87 @@ fn importing(files: &[Incoming]) -> String {
 
 /// Read every file, on the worker. Layers hang under `parent`, a stand-in id the
 /// landing replaces with the parent it picks.
-fn read_all(files: Vec<Incoming>, ids: &mut IdSource, parent: NodeId) -> Vec<Read> {
+fn read_all(
+    files: Vec<Incoming>,
+    ids: &mut IdSource,
+    parent: NodeId,
+    preparing: &Preparing,
+) -> Vec<Read> {
     files
         .into_iter()
-        .map(|file| read_one(file, ids, parent))
+        .map(|file| read_one(file, ids, parent, preparing))
         .collect()
 }
 
-/// One file: a PDF or SVG by its bytes becomes layers, anything else a picture.
-fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId) -> Read {
+/// Whether `bytes` open as an ISO media file (an MP4, a MOV): its first box is
+/// `ftyp`. Which codec it carries is the preparation's question.
+pub(crate) fn looks_like_video(bytes: &[u8]) -> bool {
+    bytes.get(4..8) == Some(b"ftyp")
+}
+
+/// A video, prepared for the design on this worker as the import's status
+/// follows it, then its first frame decoded: what lands is the prepared file.
+fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
+    use std::sync::atomic::Ordering;
+    let refused = |e| Read::Refused(ImageRefusal::Video(e).message(name));
+    let audio = mastik_export::clip::probe(&bytes).is_ok_and(|p| p.audio);
+    *preparing.name.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_string());
+    preparing.done.store(0, Ordering::Relaxed);
+    let progress = |f: f32| {
+        let d = (f.clamp(0.0, 1.0) * 1000.0) as u32;
+        if preparing.done.swap(d, Ordering::Relaxed) / 10 != d / 10
+            && let Some(ctx) = preparing.ctx.get()
+        {
+            ctx.request_repaint();
+        }
+    };
+    let out = mastik_export::clip::prepare(&bytes, &progress, &preparing.cancel);
+    *preparing.name.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let prepared = match out {
+        Ok(p) => p,
+        Err(e) => return refused(e),
+    };
+    let poster = match mastik_export::clip::poster(&prepared.bytes, 0.0) {
+        Ok(p) => p,
+        Err(e) => return refused(e),
+    };
+    let (w, h) = (prepared.width, prepared.height);
+    let pixels = mastik_core::peniko::ImageData {
+        data: mastik_core::peniko::Blob::new(Arc::new(poster.into_raw())),
+        format: mastik_core::peniko::ImageFormat::Rgba8,
+        alpha_type: mastik_core::peniko::ImageAlphaType::Alpha,
+        width: w,
+        height: h,
+    };
+    let size = crate::settings::human_bytes(prepared.bytes.len() as u64);
+    let mut cost = format!(
+        "{}, {w} × {h}, {size}",
+        crate::app::spoken_length(prepared.duration_s)
+    );
+    if prepared.reencoded {
+        let from = crate::settings::human_bytes(bytes.len() as u64);
+        cost.push_str(&format!(", from {from}"));
+    }
+    if audio {
+        cost.push_str(" · sound dropped");
+    }
+    let image = LoadedImage {
+        id: crate::app::content_hash(&prepared.bytes),
+        entry: mastik_core::ImageEntry {
+            source: mastik_core::ImageSource::Embedded(prepared.bytes.into()),
+            format: mastik_core::ImageFormat::Mp4,
+            width: w,
+            height: h,
+        },
+        intrinsic: mastik_core::kurbo::Size::new(f64::from(w), f64::from(h)),
+        name: Some(name.to_string()),
+    };
+    Read::Picture(image, pixels, Some(format!("“{name}” — {cost}")))
+}
+
+/// One file: a PDF or SVG by its bytes becomes layers, a video is prepared, and
+/// anything else is a picture.
+fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId, preparing: &Preparing) -> Read {
     let name = file.name;
     // Another tool's document is a new library document, never layers in this one.
     if crate::panels::import_files::Kind::of(std::path::Path::new(&name)).is_document() {
@@ -109,6 +212,9 @@ fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId) -> Read {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| name.clone());
+    if looks_like_video(&bytes) {
+        return read_video(bytes, &name, preparing);
+    }
     let mut images = Decoded::default();
     // Vector art becomes layers, never a rasterized picture.
     let (kind, outcome) = if mastik_export::pdf_in::looks_like_pdf(&bytes) {
@@ -142,7 +248,7 @@ fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId) -> Read {
     } else {
         let ext = file.path.as_deref().and_then(crate::app::file_extension);
         return match crate::app::read_picture(bytes, ext, Some(name.clone())) {
-            Ok((image, pixels)) => Read::Picture(image, pixels),
+            Ok((image, pixels)) => Read::Picture(image, pixels, None),
             Err(why) => Read::Refused(why.message(&name)),
         };
     };
@@ -175,8 +281,8 @@ impl MastikApp {
             return;
         }
         let said = importing(&files);
-        self.start_reading(ctx, said, door, move |ids, parent| {
-            read_all(files, ids, parent)
+        self.start_reading(ctx, said, door, move |ids, parent, preparing| {
+            read_all(files, ids, parent, preparing)
         });
     }
 
@@ -197,19 +303,30 @@ impl MastikApp {
             keep_framing,
             was: self.slot_brush(id, slot).map(Box::new),
         };
-        self.start_reading(ctx, format!("Importing {name}…"), door, move |_, _| {
-            // An unreadable file and a non-picture share one message.
-            let read = std::fs::read(&path)
-                .map_err(|_| ImageRefusal::NotAnImage)
-                .and_then(|bytes| {
-                    let ext = crate::app::file_extension(&path);
-                    crate::app::read_picture(bytes, ext, Some(name.clone()))
-                });
-            vec![match read {
-                Ok((image, pixels)) => Read::Picture(image, pixels),
-                Err(why) => Read::Refused(why.message(&name)),
-            }]
-        });
+        self.start_reading(
+            ctx,
+            format!("Importing {name}…"),
+            door,
+            move |_, _, preparing| {
+                let bytes = std::fs::read(&path);
+                if let Ok(bytes) = &bytes
+                    && looks_like_video(bytes)
+                {
+                    return vec![read_video(bytes.clone(), &name, preparing)];
+                }
+                // An unreadable file and a non-picture share one message.
+                let read = bytes
+                    .map_err(|_| ImageRefusal::NotAnImage)
+                    .and_then(|bytes| {
+                        let ext = crate::app::file_extension(&path);
+                        crate::app::read_picture(bytes, ext, Some(name.clone()))
+                    });
+                vec![match read {
+                    Ok((image, pixels)) => Read::Picture(image, pixels, None),
+                    Err(why) => Read::Refused(why.message(&name)),
+                }]
+            },
+        );
     }
 
     /// Encode and decode a clipboard picture (`rgba`, `size` pixels) on a worker,
@@ -222,11 +339,11 @@ impl MastikApp {
         at: Option<Point>,
     ) {
         let said = "Pasting image…".to_string();
-        self.start_reading(ctx, said, Door::Paste { at }, move |_, _| {
+        self.start_reading(ctx, said, Door::Paste { at }, move |_, _, _| {
             let read = crate::app::rgba_to_png(&rgba, size)
                 .and_then(|png| crate::app::read_picture(png, None, None).ok());
             vec![match read {
-                Some((image, pixels)) => Read::Picture(image, pixels),
+                Some((image, pixels)) => Read::Picture(image, pixels, None),
                 // Our own fresh PNG refused is a bug, said plainly rather than in detail.
                 None => Read::Refused("The pasted picture could not be read".to_string()),
             }]
@@ -237,7 +354,7 @@ impl MastikApp {
     /// markup that will not read lands as text, as the paste's last arm would have.
     pub(crate) fn start_paste_svg(&mut self, ctx: &egui::Context, text: String, at: Option<Point>) {
         let said = "Pasting SVG…".to_string();
-        self.start_reading(ctx, said, Door::Paste { at }, move |ids, parent| {
+        self.start_reading(ctx, said, Door::Paste { at }, move |ids, parent, _| {
             let mut images = Decoded::default();
             vec![
                 match crate::canvas::read_svg(&text, ids, parent, None, &mut images) {
@@ -270,7 +387,7 @@ impl MastikApp {
         ctx: &egui::Context,
         said: String,
         door: Door,
-        work: impl FnOnce(&mut IdSource, NodeId) -> Vec<Read> + Send + 'static,
+        work: impl FnOnce(&mut IdSource, NodeId, &Preparing) -> Vec<Read> + Send + 'static,
     ) {
         self.session.info(said);
         let mut ids = IdSource::new(crate::session::random_actor());
@@ -278,16 +395,36 @@ impl MastikApp {
         // A worker's engine holds only Inter: an SVG naming the document's
         // families reads them as available only once they are registered there.
         let fonts = self.session.resolved.text_fonts();
+        let preparing = Arc::new(Preparing::default());
+        let _ = preparing.ctx.set(ctx.clone());
+        let theirs = Arc::clone(&preparing);
         let job = Job::spawn("mastik-import", ctx, move || {
             mastik_core::text::register_font_data(&fonts);
-            work(&mut ids, parent)
+            work(&mut ids, parent, &theirs)
         });
         self.imports.push(Import {
             tab: self.tabs.active,
             door,
             job: Some(job),
             read: None,
+            preparing,
+            said: None,
         });
+    }
+
+    /// Stop every video being prepared: Escape's rung above a gesture in
+    /// flight. Answers whether one was.
+    pub(crate) fn cancel_preparing(&mut self) -> bool {
+        let mut any = false;
+        for i in self.imports.iter().filter(|i| i.job.is_some()) {
+            if i.preparing.now().is_some() {
+                i.preparing
+                    .cancel
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                any = true;
+            }
+        }
+        any
     }
 
     /// Land every import read for the tab in front, oldest first; drop those whose
@@ -297,7 +434,16 @@ impl MastikApp {
         if self.imports.is_empty() || self.gesture_live() || self.modal_is_up() {
             return;
         }
+        let mut say = None;
         for import in &mut self.imports {
+            if let Some((name, pct)) = import.preparing.now()
+                && import.said != Some(pct)
+            {
+                import.said = Some(pct);
+                say = Some(format!(
+                    "Preparing “{name}” for the design — {pct}% · Esc to cancel"
+                ));
+            }
             if let Some(job) = &import.job {
                 match job.poll() {
                     Ok(None) => {}
@@ -314,6 +460,9 @@ impl MastikApp {
                     }
                 }
             }
+        }
+        if let Some(said) = say {
+            self.session.info(said);
         }
         self.land_ready();
     }
@@ -364,11 +513,13 @@ impl MastikApp {
     fn land_import(&mut self, door: Door, reads: Vec<Read>) {
         let (mut pictures, mut vector, mut refused) = (Vec::new(), Vec::new(), Vec::new());
         let mut text = None;
+        let mut prepared = Vec::new();
         for read in reads {
             match read {
-                Read::Picture(image, pixels) => {
+                Read::Picture(image, pixels, cost) => {
                     self.canvas.images_mut().adopt(&image.id, pixels);
                     pictures.push(image);
+                    prepared.extend(cost);
                 }
                 Read::Svg { name, out, images } => {
                     self.adopt_decoded(images);
@@ -392,6 +543,15 @@ impl MastikApp {
                 if reported {
                     self.drop_images_at(pictures, at, alone);
                     selected.extend_from_slice(self.session.selection.ids());
+                    // A video's cost to the file is never hidden; a drop that
+                    // replaced a picture says so first.
+                    if let [cost] = prepared.as_slice() {
+                        let said = self.session.status().text.clone();
+                        self.session.info(match said.starts_with("Replaced") {
+                            true => format!("{said} · {cost}"),
+                            false => format!("Placed {cost}"),
+                        });
+                    }
                 }
                 self.place_vectors(vector, at, selected, reported);
             }
@@ -400,10 +560,12 @@ impl MastikApp {
                 if n > 0 {
                     self.pending_images = pictures;
                     self.choose_tool(crate::tools::Tool::Image);
-                    self.session.info(match n {
-                        1 => "Click to place the image".to_string(),
-                        n => format!("Click to place {n} images"),
+                    self.session.info(match (n, prepared.as_slice()) {
+                        (1, [cost]) => format!("Prepared {cost} · click to place it"),
+                        (1, _) => "Click to place the image".to_string(),
+                        (n, _) => format!("Click to place {n} images"),
                     });
+                    prepared.clear();
                 }
                 self.place_vectors(vector, None, Vec::new(), reported);
             }
@@ -431,6 +593,7 @@ impl MastikApp {
                 if let Some(image) = pictures.first() {
                     if was.is_some() && self.slot_brush(id, slot).map(Box::new) == was {
                         self.replace_image_with(id, slot, keep_framing, image);
+                        prepared.clear();
                     } else {
                         self.session.fail(format!(
                             "{} was not placed: the fill it was replacing changed while it read",
@@ -517,7 +680,7 @@ mod tests {
                 bytes: Some(Arc::from(&b"PK\x03\x04"[..])),
                 path: None,
             };
-            let Read::Refused(why) = read_one(file, &mut ids, parent) else {
+            let Read::Refused(why) = read_one(file, &mut ids, parent, &Preparing::default()) else {
                 panic!("{name} is refused");
             };
             assert!(why.contains("Import files"), "{why}");
@@ -538,7 +701,7 @@ mod tests {
                 bytes: Some(Arc::from(bytes)),
                 path: None,
             };
-            match read_one(file, ids, parent) {
+            match read_one(file, ids, parent, &Preparing::default()) {
                 Read::Refused(why) => why,
                 _ => panic!("neither fixture is a PDF that parses"),
             }
@@ -564,7 +727,7 @@ mod tests {
             bytes: Some(Arc::from(&b"<svg"[..])),
             path: None,
         };
-        let Read::Refused(why) = read_one(file, &mut ids, parent) else {
+        let Read::Refused(why) = read_one(file, &mut ids, parent, &Preparing::default()) else {
             panic!("the fixture is no SVG that parses");
         };
         assert_eq!(
@@ -643,12 +806,16 @@ mod tests {
             door: Door::Paste { at: None },
             job: Some(slow),
             read: None,
+            preparing: Arc::default(),
+            said: None,
         });
         app.imports.push(Import {
             tab,
             door: Door::Paste { at: None },
             job: Some(Job::done(vec![Read::Text("second".into())])),
             read: None,
+            preparing: Arc::default(),
+            said: None,
         });
         let landed = |app: &MastikApp, s: &str| {
             page_nodes(app)
@@ -888,5 +1055,56 @@ mod tests {
         app.settle_imports();
         assert!(is_image(&app), "replaced");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A dropped MP4 is prepared on the worker and lands as a video layer the
+    /// canvas plays, its cost said; one that is not H.264 in MP4 is refused by
+    /// name, with what Mastik reads.
+    ///
+    /// flip: `read_one` without its `looks_like_video` arm → fails at the
+    /// *Placed* status.
+    #[test]
+    fn a_dropped_video_is_prepared_and_lands_as_a_video_layer() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let colours: Vec<[u8; 3]> = (0..30u8).map(|i| [i * 8, 100, 200]).collect();
+        let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let drop = |name: &str, bytes: Vec<u8>| Incoming {
+            name: name.into(),
+            bytes: Some(Arc::from(bytes)),
+            path: None,
+        };
+        let door = Door::Drop {
+            at: None,
+            alone: true,
+        };
+        app.start_import(&ctx, vec![drop("clip.mp4", clip)], door.clone());
+        app.settle_imports();
+        let status = app.session.status().text.clone();
+        assert!(
+            status.starts_with("Placed “clip.mp4” — 1 s, 64 × 48"),
+            "{status}"
+        );
+        let id = page_nodes(&app)
+            .iter()
+            .find_map(|n| match n.paint().fills.first()?.brush.literal() {
+                Some(Brush::Image(img)) => Some(img.image.id.clone()),
+                _ => None,
+            })
+            .expect("a video layer");
+        let entry = app.session.doc.image(&id).expect("its entry");
+        assert_eq!(entry.format, mastik_core::ImageFormat::Mp4);
+        app.canvas.images_mut().prepare(&app.session.doc);
+        let info = app.canvas.images().video(&id).expect("the canvas plays it");
+        assert!((info.length - 1.0).abs() < 0.05, "{info:?}");
+
+        let mut not_h264 = vec![0, 0, 0, 16];
+        not_h264.extend_from_slice(b"ftypqt  \0\0\0\0");
+        app.start_import(&ctx, vec![drop("clip.mov", not_h264)], door);
+        app.settle_imports();
+        assert_eq!(
+            app.session.status().text,
+            "“clip.mov” isn't H.264 in MP4, the one kind of video Mastik reads for now"
+        );
     }
 }
