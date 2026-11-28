@@ -20,26 +20,6 @@ pub const MAX_SOURCE_BYTES: u64 = 1 << 30;
 /// The longest clip taken, in seconds.
 pub const MAX_SECONDS: f64 = 30.0;
 
-/// What a writer that cannot carry a video reports when it writes one as a
-/// still of its first frame.
-pub const AS_STILL: &str = "a video, written as its first frame";
-
-/// What a writer that ships a GIF itself reports when a fill names a poster
-/// past its first frame, which the file cannot carry.
-pub const GIF_POSTER: &str = "a GIF's poster, which plays from its first frame";
-
-/// Whether `r` stands a moving GIF at a poster past its first frame: what a
-/// writer shipping the GIF's own bytes loses, and reports as [`GIF_POSTER`].
-pub fn gif_poster_lost(doc: &mastik_core::Document, r: &mastik_core::ImageRef) -> bool {
-    if r.poster == 0.0 {
-        return false;
-    }
-    doc.image(&r.id)
-        .filter(|e| e.format == mastik_core::ImageFormat::Gif)
-        .and_then(|e| e.bytes())
-        .is_some_and(|b| timing(b, mastik_core::ImageFormat::Gif).is_some())
-}
-
 /// A moving picture's frame count and length in seconds, read without
 /// decoding its pixels: a GIF's frame headers, by the canvas's own answer to
 /// whether it moves (`images::gif_timing`), or a video's index. `None` for a
