@@ -698,13 +698,16 @@ impl Index {
     }
 
     /// Which frames, in display order, a clip at `fps` keeps: the first in
-    /// each `1 / fps` slot of time, so a faster source loses the rest.
+    /// each `1 / fps` slot of time, so a faster source loses the rest. A frame
+    /// counts in the slot nearest it (a half rounding down), so a variable-rate
+    /// source's timestamps jittering a hair early do not lose a frame.
     fn kept(&self, fps: u32) -> Vec<bool> {
         let mut last = None;
+        let scale = u128::from(self.timescale);
         self.times
             .iter()
             .map(|&t| {
-                let slot = u128::from(t) * u128::from(fps) / u128::from(self.timescale);
+                let slot = (2 * u128::from(t) * u128::from(fps) + scale - 1) / (2 * scale);
                 let keep = last.is_none_or(|l| slot > l);
                 if keep {
                     last = Some(slot);
@@ -1335,6 +1338,19 @@ pub(crate) mod tests {
         assert_eq!(quarter_turns((0, -ONE, ONE, 0)), 3);
         assert_eq!(quarter_turns((ONE, 0, 0, ONE)), 0);
         assert_eq!(quarter_turns((-ONE, 0, 0, ONE)), 0, "a mirror");
+    }
+
+    /// A 30 fps source whose timestamps jitter either side of the frame grid
+    /// keeps every frame; a 60 fps one keeps every other, from the first.
+    ///
+    /// flip: `Index::kept` flooring the slot → fails at "jitter keeps all".
+    #[test]
+    fn jittered_timestamps_keep_every_frame() {
+        let mut index = even_index(600, 20, 8);
+        index.times = vec![0, 19, 41, 59, 80, 99, 121, 140];
+        assert!(index.kept(30).iter().all(|k| *k), "jitter keeps all");
+        let fast = even_index(60, 1, 8).kept(30);
+        assert_eq!(fast, [true, false, true, false, true, false, true, false]);
     }
 
     /// A clip can move to a worker thread.
