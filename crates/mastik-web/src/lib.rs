@@ -11,6 +11,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod shell;
+mod video;
 #[cfg(feature = "scripts")]
 mod wasi;
 
@@ -70,7 +71,13 @@ pub async fn start(
     let (start, flow) =
         shell::opening(&doc, &flows, &frame).ok_or_else(|| err(&"the export has no frame"))?;
     let play = mastik_play::Player::new(&doc, start, ACTOR).map_err(|e| err(&e))?;
-    let mut images = ImageStore::new();
+    let videos = video::Videos::default();
+    videos.read(&doc);
+    let mut images = ImageStore::new().with_video(videos.codec());
+    // Each video's first frame stands until the page's `<video>` brings one.
+    for (id, still) in videos.stills(&doc, |_| true) {
+        images.adopt(&id, still);
+    }
     images.prepare(&doc);
     let backend = match gpu {
         Some(gpu) => Backend::Gpu(Box::new(gpu)),
@@ -87,6 +94,7 @@ pub async fn start(
         doc,
         play,
         images,
+        videos,
         opened: js_sys::Date::now(),
         drawn_pictures: 0,
         backend,
@@ -112,6 +120,8 @@ pub struct Player {
     play: mastik_play::Player,
     settings: mastik_core::prototype::PlayExport,
     images: ImageStore,
+    /// The document's videos, whose frames the page's `<video>`s bring.
+    videos: video::Videos,
     /// The wall clock when the page opened, in ms: the zero of moving pictures'
     /// clock.
     opened: f64,
@@ -151,6 +161,28 @@ impl Player {
         .into()
     }
 
+    /// The ids of the document's videos, which the page plays in `<video>`s.
+    pub fn videos(&self) -> Vec<String> {
+        self.videos.ids()
+    }
+
+    /// A video's file, an MP4, for its `<video>`; empty for an id it lacks.
+    pub fn video_bytes(&self, id: &str) -> Vec<u8> {
+        self.videos.bytes(id).unwrap_or_default()
+    }
+
+    /// The videos on show that want a frame: the page brings each with
+    /// [`Player::video_frame`] before the next [`Player::frame`].
+    pub fn wanted_videos(&self) -> Vec<String> {
+        self.videos.wanted()
+    }
+
+    /// The frame `id`'s `<video>` shows, `width` × `height` straight RGBA as a
+    /// 2D canvas's `getImageData` reads it, drawn from the next frame on.
+    pub fn video_frame(&mut self, id: &str, width: u32, height: u32, rgba: Vec<u8>) -> bool {
+        self.videos.bring(id, width, height, rgba)
+    }
+
     /// Whether the export shows the player bar.
     pub fn player_bar(&self) -> bool {
         self.settings.player_bar
@@ -187,6 +219,13 @@ impl Player {
     /// page's edit from the app.
     pub fn rebase(&mut self, document: Vec<u8>) -> Result<(), JsValue> {
         let doc = mastik_core::io::load(&document).map_err(|e| err(&e))?;
+        self.videos.read(&doc);
+        // A video the edit added stands at its still, as one at the start does;
+        // a video held already keeps its frames.
+        let images = &self.images;
+        for (id, still) in self.videos.stills(&doc, |id| images.get(id).is_none()) {
+            self.images.adopt(&id, still);
+        }
         self.images.prepare(&doc);
         self.play.rebase(&doc);
         self.settings = doc.play_export().clone();
@@ -270,6 +309,10 @@ impl Player {
         // engine's own stands still while nothing in the prototype moves.
         self.images
             .set_time(Some((js_sys::Date::now() - self.opened) / 1000.0));
+        // The frames the page's `<video>`s brought land here.
+        if !self.videos.is_empty() {
+            self.images.prepare(&self.doc);
+        }
         let pictures = self.images.generation();
         let (side, area) = match &self.backend {
             Backend::Gpu(gpu) => (gpu.device.limits().max_texture_dimension_2d, f64::INFINITY),

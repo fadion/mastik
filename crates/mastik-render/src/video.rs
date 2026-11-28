@@ -52,6 +52,13 @@ pub fn due_after(t: f64, fps: f64, length: f64) -> f64 {
 /// A codec shared by every store that plays video.
 pub type SharedCodec = Arc<dyn VideoCodec>;
 
+/// The picture an exported prototype carries beside `video`: a PNG of its first
+/// frame, which the page's player draws until the browser has decoded a frame,
+/// and for good where it cannot. The export names it and the player reads it.
+pub fn still_id(video: &mastik_core::ImageId) -> mastik_core::ImageId {
+    mastik_core::ImageId(format!("{}-still", video.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

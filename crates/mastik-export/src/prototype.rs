@@ -211,9 +211,11 @@ pub fn holds(doc: &Document) -> Vec<Hold> {
     out
 }
 
-/// Each video in `doc` swapped for a PNG of its first frame: the web player has
-/// no H.264 decoder, and a still beats the missing-picture cross. A video that
-/// will not decode is left, and draws as missing.
+/// Each video in `doc` given a PNG of its first frame beside it, under
+/// `video::still_id`: the page's player decodes no H.264 itself, so it draws the
+/// still until the browser's `<video>` hands it frames, and for good where the
+/// browser cannot play the file. A video that will not decode gets none, and
+/// draws as missing.
 fn still_videos(doc: &mut Document) {
     let videos: Vec<(mastik_core::ImageId, ImageEntry)> = doc
         .images()
@@ -226,21 +228,15 @@ fn still_videos(doc: &mut Document) {
         };
         let (w, h) = still.dimensions();
         let png = crate::png::encode_rgba8(still.as_raw(), w, h);
-        let new = mastik_core::ImageId(format!("{}-still", id.0));
-        let mut ops = vec![Operation::AddImage {
-            id: new.clone(),
+        let _ = doc.apply(&Transaction(vec![Operation::AddImage {
+            id: mastik_render::video::still_id(&id),
             entry: ImageEntry {
                 source: ImageSource::Embedded(png.into()),
                 format: mastik_core::ImageFormat::Png,
                 width: w,
                 height: h,
             },
-        }];
-        let scale = f64::from(entry.width) / f64::from(w.max(1));
-        ops.extend(mastik_core::edit::repoint_image(doc, &id, &new, scale));
-        // Pruning has run already, so the video goes here or the page carries it.
-        ops.push(Operation::RemoveImage { id });
-        let _ = doc.apply(&Transaction(ops));
+        }]));
     }
 }
 
@@ -969,9 +965,46 @@ const BOOT: &str = r##"(async () => {
     const wake = () => {
       if (!queued) { queued = true; requestAnimationFrame(frame); }
     };
+    // Each video plays in a hidden, muted, looping <video>; the player decodes
+    // none itself. On the page, as some browsers decode nothing off it.
+    const videos = new Map();
+    // Made at load, and for a video a mirrored edit brings when first asked.
+    function addVideo(id) {
+      const v = document.createElement("video");
+      Object.assign(v, { muted: true, loop: true, playsInline: true, autoplay: true });
+      v.setAttribute("aria-hidden", "true");
+      Object.assign(v.style, { position: "fixed", left: "0", top: "0", width: "1px", height: "1px", opacity: "0", pointerEvents: "none" });
+      v.src = URL.createObjectURL(new Blob([player.video_bytes(id)], { type: "video/mp4" }));
+      document.body.appendChild(v);
+      v.play().catch(() => {});
+      const e = { v, at: -1, ctx: null };
+      videos.set(id, e);
+      return e;
+    }
+    for (const id of player.videos()) addVideo(id);
+    // The frame each video on show is at, for the player's next draw.
+    function bringVideos() {
+      for (const id of player.wanted_videos()) {
+        const e = videos.get(id) || addVideo(id);
+        if (!e || e.v.readyState < 2 || e.v.currentTime === e.at) continue;
+        const w = e.v.videoWidth, h = e.v.videoHeight;
+        if (!w || !h) continue;
+        if (!e.ctx || e.ctx.canvas.width !== w || e.ctx.canvas.height !== h) {
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          e.ctx = c.getContext("2d", { willReadFrequently: true });
+        }
+        e.at = e.v.currentTime;
+        e.ctx.drawImage(e.v, 0, 0, w, h);
+        const px = e.ctx.getImageData(0, 0, w, h).data;
+        player.video_frame(id, w, h, new Uint8Array(px.buffer, px.byteOffset, px.byteLength));
+      }
+    }
     function frame(t) {
       queued = false;
       const ms = last === null ? 0 : t - last;
+      bringVideos();
       const p = player.frame(ms, stage.clientWidth, stage.clientHeight, devicePixelRatio);
       place(p);
       drawHints(p[10]);
@@ -1408,13 +1441,13 @@ const BOOT: &str = r##"(async () => {
 mod tests {
     use super::*;
 
-    /// A video becomes a PNG of its first frame for the web player, which
-    /// has no H.264 decoder, and the video itself leaves the table.
+    /// A video ships with a PNG of its first frame beside it, for the web
+    /// player to draw until the browser plays it; the fill still names the
+    /// video, and both survive the page's save and load.
     ///
-    /// flip: `still_videos` without its `RemoveImage` → fails at "the video
-    /// leaves".
+    /// flip: `still_videos` adding no still → fails at "the still".
     #[test]
-    fn a_video_ships_as_a_still() {
+    fn a_video_ships_with_its_still() {
         use mastik_core::kurbo::Size;
         let mut ids = mastik_core::IdSource::new(9);
         let mut doc = Document::new(ids.mint());
@@ -1455,12 +1488,16 @@ mod tests {
         ]))
         .unwrap();
         still_videos(&mut doc);
+        let doc = mastik_core::io::load(&mastik_core::io::save(&doc).unwrap()).unwrap();
         let shown = match doc.get(rect).unwrap().paint().fills[0].brush.literal() {
             Some(mastik_core::Brush::Image(b)) => b.image.id.clone(),
             _ => panic!("still a picture fill"),
         };
-        let entry = doc.image(&shown).expect("the still");
-        assert_eq!(entry.format, mastik_core::ImageFormat::Png);
-        assert!(doc.image(&video).is_none(), "the video leaves");
+        assert_eq!(shown, video, "the fill still names the video");
+        assert!(doc.image(&video).is_some_and(|e| e.format.is_video()));
+        let still = doc
+            .image(&mastik_render::video::still_id(&video))
+            .expect("the still");
+        assert_eq!(still.format, mastik_core::ImageFormat::Png);
     }
 }
