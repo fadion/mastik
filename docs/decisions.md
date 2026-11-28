@@ -229,6 +229,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **A table edited in play is the played copy's, never the document's**: row actions write it through the player's commit door, the lists and charts over it follow, and nothing reaches the save or undo; a live edit keeps the played rows while the document's table is unchanged and otherwise drops them for the document's, and *Restart* puts every table back (`design/play.md`, *Actions*, *Live update*).
 - **An expression stores a table read by ids and resolves typed names against the real table and column names**: a rename never breaks one, and since names may hold dots (`products.csv`), a typed name that reads two ways is refused rather than guessed (`design/play.md`, *Expressions*).
 - **A video from a take encodes H.264 through OpenH264 built from source** (BSD-2-Clause), muxed by the `mp4` crate. Cisco's patent licence covers only its own binaries, so the patent cover is the distributor's. GIF needs no codec.
+- **Video fills decode H.264 through the same OpenH264 built from source**, on the same footing as the take's encoder: the decoder ships in every build and its patent cover is the distributor's. If that ever has to change, the fallback is each OS's own decoder (Media Foundation, AVFoundation), plugged in as another `mastik_render::video::VideoCodec`; nothing else moves.
 
 ## Distribution
 

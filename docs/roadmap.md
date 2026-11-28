@@ -129,10 +129,6 @@ Ideas worth weighing, not yet decided or scheduled.
 - **Justify-all** — blocked upstream in parley (`align_impl`, `pub(crate)` internals); trigger is a
   parley patch (§15 D825).
 - MCP transport hardening (auth, TCP/remote).
-- **H.264 patent coverage of the decoder.** Video fills decode with OpenH264 built from source;
-  Cisco's licence covers only its prebuilt binary, so the cover is the distributor's, as for the
-  take's encoder (`decisions.md`). Whether that stands for a decoder shipped in every build is
-  the maintainer's call, still open.
 - `vello_hybrid` as a third backend if low-end GPUs demand it.
 - **`Ctrl+Alt` is `AltGr`** on many European layouts (`shortcuts.md` §12, §15 D987).
 - **One font-availability question for panel and snapshot** — only worth it if the snapshot ever
