@@ -472,7 +472,8 @@ export card shows). Every frame is cut or padded to the first one's size. With `
 in the accent widens and fades over `CLICK_MS` (500 ms) where each press landed; with `device`,
 the screen sits in the exported page's device frame (`in_device`: a `BEZEL` of 14 units, screen
 corners 40 under 600 units on the short side, else 18) on white. `still` draws one such frame,
-for the export card's preview. A GIF loops, each frame on its own palette, its delays carrying
+for the export card's preview. GIFs and videos in it play on the take's clock, each frame at its
+time from the take's start (`draw_on_clock`, `images.md`, *The decode cache*). A GIF loops, each frame on its own palette, its delays carrying
 their rounding so they add up to the take; a frame the same as the one before adds its delay to
 that one rather than being written again, so a still stretch costs one frame. An MP4 is H.264
 from OpenH264 built from source (BSD-2-Clause; the C++ toolchain `mlua` already needs builds it,

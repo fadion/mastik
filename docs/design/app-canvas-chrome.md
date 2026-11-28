@@ -1349,7 +1349,7 @@ the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's 
     variable, and every non-zero corner of a rectangle or frame, through its corner variable.
   - Percentages are rounded down, so 99.6% never reads as all of it. `review::overall` is the
     coverage pass alone, for a summary read more often than the card is open.
-- **To tidy**, nine rows:
+- **To tidy**, its rows in `Row::ALL`'s order:
 
   | Row | Reads | Button |
   | --- | --- | --- |
@@ -1359,6 +1359,7 @@ the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's 
   | Detached | `detached`: layers with `Node::detached_from` (`components.md`, *The verbs*) | *Select* |
   | Prototypes naming something gone | `dangling`: the layers `dangling_targets` finds, copies left out; a flow's missing start is the review's alone, a page being nothing to select. The row wears `icon::WARNING`, the Prototype tab's mark for a missing target | *Select* |
   | Main components with no instances | `unused_components`: mains in scope with no instance anywhere, a set counted once when no variant has one; vault mains skipped | *Select* |
+  | Heavy pictures (*layers show pictures over 50 MB*) | `heavy_pictures`: the scope's own layers, copies left out, with any fill or stroke, hidden ones included, whose literal picture brush names an embedded picture over `review::HEAVY_PICTURE_BYTES` (50 × 1024 × 1024, binary as the app prints sizes), since it is in the file whether or not it shows. The row wears `icon::IMAGE`; its hover says such a picture slows every save and open | *Select* |
   | Variables nothing uses | `tokens::unused_variables`, document-wide whatever the scope | *Show*: the browser's *Unused* on its Variables tab |
   | Unused styles | `style::unused`, document-wide | *Show*: *Unused* on its Styles tab (`MastikApp::open_unused`) |
   | Kit updates waiting | `MastikApp::kits_waiting` | *Open*: the kit update popover, as its pill opens it (`open_kit_updates`) |
@@ -1378,7 +1379,7 @@ the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's 
   every page.
 - **Bound to the system.** An eyebrow with *N% of M uses*, then three `ui::meter_readout` rows,
   *Paint*, *Type*, *Spacing and radii*, each *bound of total*; a click selects the raw layers.
-- **To tidy.** An eyebrow with *k of 9* (rows with something to report), then every row, always,
+- **To tidy.** An eyebrow with *k of n* (rows with something to report, of every row), then every row, always,
   so the card keeps one height: glyph, count, sentence, button. A row at zero is off, its glyph and sentence in `text::off()`, shows its zero
   in `color::saved()` and has no button. Each row's hover says what it counts; a live row stays
   lit while the pointer is over its button.

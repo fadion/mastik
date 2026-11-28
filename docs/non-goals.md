@@ -75,6 +75,7 @@ it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its conside
 ## Images
 
 - **Picture formats beyond PNG, JPEG, WebP and GIF** (TIFF, BMP, …) (§15 D191, D600).
+- **Video beyond H.264 in MP4** — no other container or codec, and no ffmpeg or OS media API to read one (`images.md`, *Moving pictures*).
 - **Linked images** — *Embed*/*Link*, *Relink…* and *Embed all*; no gesture authors a linked source (§15 D819).
 
 ## Library and files

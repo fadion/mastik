@@ -18,21 +18,6 @@ someone to another app or a plugin. Not in order.
   their step*). A fix grows the `<pattern>` tile by the source's ink reach and lays the
   overlapping neighbours inside it, or writes the tiles as `<use>`s clipped to the filled layer.
   Medium.
-- **Moving pictures, the rest.** GIFs and videos play and take a poster (`images.md`, *Moving
-  pictures*); still open:
-  - a take's video playing its GIFs and videos on the take's clock: `mastik-export` `video.rs`
-    draws through `clip_feed::store()`, a store with no time, so they stand at their poster.
-    Small.
-  - the Penpot and Sketch writers, which ship a GIF itself, reporting that its poster is not
-    carried. Small.
-  - the exported player playing a video through a `<video>` element whose frames feed the
-    WebAssembly drawing, where `prototype::still_videos` now writes its first frame. Medium.
-  - code export writing a video fill as `<video autoplay muted loop playsinline poster>` with
-    its files, where `code::image::needs_bake` now bakes the poster. Medium.
-  - while a video prepares, a dashed placeholder on the canvas with a progress pill in the size
-    badge's slot, and the busy refusal *Still preparing a video — try again in a moment*. Small.
-  - *System health* listing pictures over 50 MB. Small.
-  - other video containers and codecs, which need ffmpeg or each OS's media API.
 - **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
   brushes.
   - *Levels*: a midtone gamma and output levels beside black point, white point and fade, in

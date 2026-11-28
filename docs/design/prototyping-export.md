@@ -135,11 +135,12 @@ the DevTools protocol):
   refilled in play draws its rows' pictures. *Downscale to 2×* repoints the tables too, and
   removes the original only once nothing names it. It leaves a moving picture as it is, since a
   re-encode keeps one frame.
-- **A video becomes a still**: the page's player has no H.264 decoder, so `Parts::pack` swaps
-  each video for a PNG of its first frame (`prototype::still_videos`, through
-  `edit::repoint_image`) and removes the video, which pruning has already passed, so the page
-  never carries the MP4. A still beats the missing-picture cross; a video that will not decode is
-  left and draws as missing. A phone's mirror packs the same way.
+- **A video goes with its first frame**: the page's player decodes no H.264, so `Parts::pack`
+  keeps each video and adds a PNG of its first frame beside it under
+  `mastik_render::video::still_id` (`<id>-still`), named by no layer (`prototype::still_videos`).
+  The page draws the still until the browser brings a frame, and for good where it cannot play
+  the file (*The player in the page*). A video that will not decode gets no still and draws as
+  missing. A phone's mirror packs the same way.
 - Each kept page keeps only its chosen flows, and `PlayExport` names the chosen flows and the
   one the file opens on, so the page needs nothing else to start.
 
@@ -202,6 +203,20 @@ canvas, the drawing and the page around them.
   first ticking by 0. Moving pictures read the wall clock from the page's opening
   (`js_sys::Date::now`), since the engine's clock stands still while nothing in the prototype
   moves, and a frame is drawn when the store's `generation` moves.
+- **Videos play through the browser** (`src/video.rs`). The store is lent a `Codec` that decodes
+  nothing: each feed passes on the frames the page's script brings, paced at 30 fps with a
+  nominal 3,600 s loop, since the browser loops the file itself, and its `still` answers none.
+  `start` adopts each video's still as its first frame before the first `prepare`, and
+  `rebase` (a mirrored edit) adopts the still of each video the store does not hold yet; each
+  `frame` prepares again while the document holds a video, so brought frames land. The script
+  makes a hidden, muted, looping, inline, autoplaying `<video>` per video (`videos()`,
+  `video_bytes(id)` as a Blob) at load, and one for a video first asked for later, appended to
+  the page, since some browsers decode nothing off it;
+  before each `player.frame` it copies the current frame of each video the store asked a frame of
+  (`wanted_videos()`, the ones on show) through a 2D canvas's `getImageData` into
+  `video_frame(id, w, h, rgba)`, skipping one whose `currentTime` has not moved. A video thus
+  plays on the browser's clock from the page's load, not exactly the store's. Compiled
+  (`build.sh --check`); not yet run in a browser.
 - **Placing** (`shell::place`): the scaling is `PlayExport::scaling`, else the screen's page's
   own. A page's device always sets the screen's size, turned when turned, and with none
   *Responsive* lays it out at the window's size, so a resize lays it out again; other scalings
