@@ -90,7 +90,7 @@ Each gradient face opens with its geometry row:
 | Linear | angle field, *Flip 180°*, *Reverse the stops*, ends button |
 | Radial | CX and CY fields, ends button |
 | Angular (`PaintKind::Sweep`) | start-angle field, *Reverse the stops*, ends button |
-| Mesh | *Columns* and *Rows* fields (`icon::COLUMNS`, `icon::ROWS`, 2–12, in the Repeat card's order), ends button |
+| Mesh | *Columns* and *Rows* fields (`icon::COLUMNS`, `icon::ROWS`, 0–10, in the Repeat card's order), counting the lines inside the edges, so a plain mesh reads 0; ends button |
 
 The ends button (`picker::ends_button`, `icon::SLIDERS_HORIZONTAL`, *Ends and mixing*) closes every
 row, taking its width from the angle or centre fields, so the face keeps its height. It is On while

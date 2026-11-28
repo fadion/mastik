@@ -14,8 +14,9 @@ use std::collections::BTreeSet;
 
 impl MastikApp {
     /// The Columns and Rows fields and the ends button, whose menu holds the
-    /// mixing alone. A new count lays the lines out evenly again, each point
-    /// taking the colour the mesh had there.
+    /// mixing alone. The fields count the lines inside the edges, so a plain
+    /// mesh reads 0 and each split adds one. A new count lays the lines out
+    /// evenly again, each point taking the colour the mesh had there.
     pub(super) fn mesh_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -30,14 +31,17 @@ impl MastikApp {
             ui.spacing_mut().item_spacing.x = 7.0;
             // As the radial's CX and CY split the room the ends button leaves.
             let fw = (ui.available_width() - 7.0 - (ui::CONTROL_H + 7.0)) / 2.0;
-            let lines = f64::from(*LINES.start() as u32)..=f64::from(*LINES.end() as u32);
+            // The two edge lines are always there and never counted.
+            const EDGES: usize = 2;
+            let inner = |n: usize| (n - EDGES) as f64;
+            let lines = inner(*LINES.start())..=inner(*LINES.end());
             for (tip, glyph, across) in [
-                ("Columns", icon::COLUMNS, true),
-                ("Rows", icon::ROWS, false),
+                ("Columns inside the edges", icon::COLUMNS, true),
+                ("Rows inside the edges", icon::ROWS, false),
             ] {
                 let mut n = match across {
-                    true => m.cols as f64,
-                    false => m.rows as f64,
+                    true => inner(m.cols),
+                    false => inner(m.rows),
                 };
                 let resp = ui::value_field(
                     ui,
@@ -48,7 +52,7 @@ impl MastikApp {
                     |d| d.custom_formatter(ui::number(0)),
                 )
                 .on_hover_text(tip);
-                let n = (n.round() as usize).clamp(*LINES.start(), *LINES.end());
+                let n = (n.max(0.0).round() as usize + EDGES).clamp(*LINES.start(), *LINES.end());
                 let (rows, cols) = match across {
                     true => (m.rows, n),
                     false => (n, m.cols),
