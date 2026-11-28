@@ -762,13 +762,19 @@ pub fn top_level_ink(
 
 /// The children of `page` that are or hold each of `ids` or a layer tiling one
 /// of them as a pattern, once each. The page itself, nodes on other pages and
-/// nodes the document does not hold name none.
-pub fn tops_of(doc: &Document, page: NodeId, ids: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
+/// nodes the document does not hold name none. `users` is
+/// [`mastik_core::pattern::users`] of `doc`, kept by a caller asking every frame.
+pub fn tops_of(
+    doc: &Document,
+    users: &mastik_core::pattern::Users,
+    page: NodeId,
+    ids: impl IntoIterator<Item = NodeId>,
+) -> Vec<NodeId> {
     // A moved frame names every node under it, so the walk up is a set's work.
     let mut seen = rustc_hash::FxHashSet::default();
     let mut tops: Vec<NodeId> = Vec::new();
     // A layer tiling one of them as a pattern draws it too, wherever it lies.
-    'ids: for id in mastik_core::pattern::with_users(doc, ids) {
+    'ids: for id in mastik_core::pattern::with_users_in(doc, users, ids) {
         if !seen.insert(id) {
             continue;
         }
@@ -792,18 +798,19 @@ pub fn tops_of(doc: &Document, page: NodeId, ids: impl IntoIterator<Item = NodeI
 /// The device rectangles a frame drawn under `before` has to redraw to show
 /// `after`, the document and the view standing still: what each top-level item
 /// either preview touches ([`RenderOverrides::touched`]) draws under both. `None`
-/// when that cannot be said ([`top_level_ink`]'s cases).
+/// when that cannot be said ([`top_level_ink`]'s cases). `users` as [`tops_of`].
 pub fn damage(
     doc: &Document,
     res: &Resolved,
     vp: &Viewport,
     page: NodeId,
+    users: &mastik_core::pattern::Users,
     before: &RenderOverrides,
     after: &RenderOverrides,
 ) -> Option<Vec<Rect>> {
     // The page itself stands for its ghosts, which `top_level_ink` measures
     // whatever is named.
-    let tops = tops_of(doc, page, before.touched().chain(after.touched()));
+    let tops = tops_of(doc, users, page, before.touched().chain(after.touched()));
     let mut out = top_level_ink(doc, res, vp, before, page, &tops)?;
     out.extend(top_level_ink(doc, res, vp, after, page, &tops)?);
     Some(out)
@@ -908,15 +915,17 @@ pub fn spread_through_backdrops(
 
 /// The device box of what `overrides` changes about `page`'s drawing: each
 /// top-level item it touches and each ghost, as drawn under it. Empty for a
-/// preview that touches nothing; `None` in [`top_level_ink`]'s cases.
+/// preview that touches nothing; `None` in [`top_level_ink`]'s cases. `users` as
+/// [`tops_of`].
 pub fn preview_ink(
     doc: &Document,
     res: &Resolved,
     vp: &Viewport,
     overrides: &RenderOverrides,
     page: NodeId,
+    users: &mastik_core::pattern::Users,
 ) -> Option<Vec<Rect>> {
-    let tops = tops_of(doc, page, overrides.touched());
+    let tops = tops_of(doc, users, page, overrides.touched());
     top_level_ink(doc, res, vp, overrides, page, &tops)
 }
 

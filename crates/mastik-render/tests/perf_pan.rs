@@ -180,6 +180,8 @@ fn a_pan_against_a_full_frame() {
     };
     let from = doc.get(dragged).expect("a node").transform();
     let mut before = ov.clone();
+    // Once per gesture, as the canvas keeps it.
+    let users = mastik_core::pattern::users(&doc);
     let (mut patch, mut whole, mut unbounded) = (Vec::new(), Vec::new(), 0);
     for i in 1..=30 {
         let tx = mastik_core::Transaction(vec![mastik_core::Operation::SetTransform {
@@ -189,7 +191,8 @@ fn a_pan_against_a_full_frame() {
         let mut after = RenderOverrides::from_transaction(&doc, &res, &tx).expect("a preview");
         after.set_level_of_detail(true);
         let t = Instant::now();
-        let Some(damage) = mastik_render::scene::damage(&doc, &res, &vp, page, &before, &after)
+        let Some(damage) =
+            mastik_render::scene::damage(&doc, &res, &vp, page, &users, &before, &after)
         else {
             unbounded += 1;
             continue;

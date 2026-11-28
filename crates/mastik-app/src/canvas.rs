@@ -84,9 +84,10 @@ fn patch_regions(damage: &[KRect], size: (u32, u32)) -> Option<Vec<Region>> {
 /// covered `before_ink` there, has to redraw to show `at` after the document
 /// changed by `edit`: the old ink `edit` recorded, `before_ink`, and what every
 /// top-level layer the edit or either preview touched draws now. `None` in
-/// `scene::top_level_ink`'s cases.
+/// `scene::top_level_ink`'s cases. `users` is `pattern::users` of `at.doc`.
 fn edit_damage(
     at: &Inputs<'_>,
+    users: &mastik_core::pattern::Users,
     before: &RenderOverrides,
     before_ink: &[KRect],
     edit: EditInk,
@@ -96,7 +97,7 @@ fn edit_damage(
         .into_iter()
         .chain(before.touched())
         .chain(at.overrides.touched());
-    let tops = mastik_render::scene::tops_of(at.doc, at.page, named);
+    let tops = mastik_render::scene::tops_of(at.doc, users, at.page, named);
     let mut out =
         mastik_render::scene::top_level_ink(at.doc, at.res, at.vp, at.overrides, at.page, &tops)?;
     out.extend_from_slice(before_ink);
@@ -106,6 +107,20 @@ fn edit_damage(
             .map(|r| mastik_render::scene::device_box(at.vp, *r)),
     );
     Some(out)
+}
+
+/// `pattern::users` of `doc`, the document at `revision`, scanned once per
+/// revision and kept in `kept`: a drag's frames all draw one document, and a
+/// commit, giving the next, drops it.
+fn users_at<'a>(
+    kept: &'a mut Option<(u64, mastik_core::pattern::Users)>,
+    doc: &Document,
+    revision: u64,
+) -> &'a mastik_core::pattern::Users {
+    if kept.as_ref().is_none_or(|(at, _)| *at != revision) {
+        *kept = Some((revision, mastik_core::pattern::users(doc)));
+    }
+    &kept.as_ref().expect("just kept").1
 }
 
 /// Everything about the canvas that needs a GPU. Only [`CanvasRenderer::render`]
@@ -310,6 +325,8 @@ pub struct CanvasRenderer {
     /// (`mastik_render::scene::preview_ink`), never smaller: what a commit ending
     /// it has to redraw. `None` when it could not be measured.
     shown_ink: Option<Vec<KRect>>,
+    /// Who tiles what in the document at a revision, for damage (`users_at`).
+    users: Option<(u64, mastik_core::pattern::Users)>,
     /// How many times the page has been drawn, for the tests that pin when it is
     /// not. Headless counts the draws it would have made.
     #[cfg(test)]
@@ -352,6 +369,7 @@ impl CanvasRenderer {
             shown: None,
             shown_preview: None,
             shown_ink: None,
+            users: None,
             #[cfg(test)]
             draws: 0,
             #[cfg(test)]
@@ -396,6 +414,7 @@ impl CanvasRenderer {
             shown: None,
             shown_preview: None,
             shown_ink: None,
+            users: None,
             draws: 0,
             patched: None,
             frame: 0,
@@ -506,6 +525,7 @@ impl CanvasRenderer {
             .filter(|s| !wants_frame && s.edits_to(&key))
             .and_then(|s| ink.between(s.revision, key.revision));
         let vp = camera.viewport(pixel_size);
+        let users = users_at(&mut self.users, doc, revision);
         let inputs = Inputs {
             doc,
             res,
@@ -518,12 +538,12 @@ impl CanvasRenderer {
         let damage = match (pan, previewed, edited) {
             (Some(_), ..) => None,
             (None, Some(before), _) => {
-                mastik_render::scene::damage(doc, res, &vp, page, before, overrides)
+                mastik_render::scene::damage(doc, res, &vp, page, users, before, overrides)
             }
             (None, None, Some(edit)) => before
                 .as_ref()
                 .zip(before_ink.as_deref())
-                .and_then(|(before, ink)| edit_damage(&inputs, before, ink, edit)),
+                .and_then(|(before, ink)| edit_damage(&inputs, users, before, ink, edit)),
             (None, None, None) => None,
         };
         let damage = damage.map(|d| {
@@ -540,7 +560,7 @@ impl CanvasRenderer {
                 before_ink.map(|ink| ink.into_iter().map(|r| r + by).collect())
             }
             (true, None) if previewing => damage,
-            _ => mastik_render::scene::preview_ink(doc, res, &vp, overrides, page),
+            _ => mastik_render::scene::preview_ink(doc, res, &vp, overrides, page, users),
         };
         #[cfg(test)]
         {
@@ -28922,6 +28942,80 @@ mod redraw_tests {
             px,
             Color::WHITE,
             session.page,
+        );
+    }
+
+    /// A previewed pattern source redraws the layer tiling it through the map of
+    /// who tiles what, kept for the document's revision across the drag's frames,
+    /// equal to a fresh scan, and replaced once a commit makes a new revision.
+    /// flip: `users_at` keeping a map whatever its revision → fails at "the user".
+    #[test]
+    fn a_previewed_source_redraws_its_users_through_the_kept_map() {
+        let (mut session, [_, _, b, c]) = edit_fixture();
+        let mut canvas = CanvasRenderer::headless();
+        let camera = Camera {
+            center: Point::new(220.0, 170.0),
+            zoom: 1.0,
+        };
+        let px = (400, 300);
+        let kept = |canvas: &CanvasRenderer| canvas.users.as_ref().map(|(at, u)| (*at, u.clone()));
+        draw(&mut canvas, &session, &camera, px);
+        let untiled = session.revision();
+        assert_eq!(
+            kept(&canvas),
+            Some((untiled, Default::default())),
+            "fixture"
+        );
+        session
+            .try_commit(Transaction(vec![Operation::SetFills {
+                id: c,
+                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::Brush::Pattern(mastik_core::pattern::PatternPaint::new(b))
+                        .into(),
+                    visible: true,
+                }]),
+            }]))
+            .expect("c tiles b");
+        draw(&mut canvas, &session, &camera, px);
+        let tiled = session.revision();
+        let vp = camera.viewport(px);
+        let (doc, res, _) = session.render_inputs();
+        let user = mastik_render::scene::device_box(&vp, res.ink_bounds(c).expect("c's ink"));
+        let scanned = mastik_core::pattern::users(doc);
+        assert_eq!(scanned.get(&b), Some(&vec![c]), "fixture: c tiles b");
+        for x in [310.0, 320.0, 330.0] {
+            session.set_preview(&Transaction(vec![Operation::SetTransform {
+                id: b,
+                transform: Affine::translate((x, 40.0)),
+            }]));
+            draw(&mut canvas, &session, &camera, px);
+            let patched = canvas.patched().expect("a patch, not a whole frame");
+            assert!(
+                patched.iter().any(|r| {
+                    let (x0, y0) = (f64::from(r.at.0), f64::from(r.at.1));
+                    let (x1, y1) = (x0 + f64::from(r.size.0), y0 + f64::from(r.size.1));
+                    x0 < user.x1 && user.x0 < x1 && y0 < user.y1 && user.y0 < y1
+                }),
+                "the user redraws: {patched:?} misses {user:?}"
+            );
+            assert_eq!(
+                kept(&canvas),
+                Some((tiled, scanned.clone())),
+                "kept across the drag"
+            );
+        }
+        session
+            .try_commit(Transaction(vec![Operation::SetTransform {
+                id: b,
+                transform: Affine::translate((330.0, 40.0)),
+            }]))
+            .expect("the drag commits");
+        draw(&mut canvas, &session, &camera, px);
+        assert_ne!(session.revision(), tiled, "fixture: a new revision");
+        assert_eq!(
+            kept(&canvas).map(|(at, _)| at),
+            Some(session.revision()),
+            "dropped on commit"
         );
     }
 

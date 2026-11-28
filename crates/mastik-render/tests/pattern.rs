@@ -330,12 +330,13 @@ fn a_dragged_source_stays_put_in_its_tiles() {
 }
 
 /// An edit to the source damages the layers tiling it, on whatever page.
-/// flip: `tops_of` walking `ids` without `pattern::with_users` → fails at "tiles it".
+/// flip: `tops_of` walking `ids` without `pattern::with_users_in` → fails at "tiles it".
 #[test]
 fn editing_the_source_damages_the_layers_tiling_it() {
     let (mut doc, target, source) = doc(true);
     patterned(&mut doc, target, PatternPaint::new(source));
-    let tops = mastik_render::scene::tops_of(&doc, doc.first_page(), [source]);
+    let users = mastik_core::pattern::users(&doc);
+    let tops = mastik_render::scene::tops_of(&doc, &users, doc.first_page(), [source]);
     assert!(tops.contains(&target), "tiles it: {tops:?}");
 }
 

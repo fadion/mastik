@@ -264,9 +264,13 @@ pub fn sources_of(node: &crate::Node) -> impl Iterator<Item = NodeId> + '_ {
         })
 }
 
-/// Every layer tiling each source, by source.
-pub fn users(doc: &Document) -> FxHashMap<NodeId, Vec<NodeId>> {
-    let mut out: FxHashMap<NodeId, Vec<NodeId>> = FxHashMap::default();
+/// Every layer tiling each source, by source: what [`users`] returns.
+pub type Users = FxHashMap<NodeId, Vec<NodeId>>;
+
+/// Every layer tiling each source, by source. A scan of every node, so a caller
+/// asking each frame of one document keeps the map ([`with_users_in`]).
+pub fn users(doc: &Document) -> Users {
+    let mut out: Users = FxHashMap::default();
     for id in doc.node_ids() {
         let Some(node) = doc.get(id) else { continue };
         for s in sources_of(node) {
@@ -283,8 +287,16 @@ pub fn users(doc: &Document) -> FxHashMap<NodeId, Vec<NodeId>> {
 /// pattern: a fill tiling one of them or an ancestor of one, and so on through
 /// fills tiling those. What damage follows when a source is edited.
 pub fn with_users(doc: &Document, ids: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
+    with_users_in(doc, &users(doc), ids)
+}
+
+/// [`with_users`] over `users`, which must be [`users`] of `doc` as it stands.
+pub fn with_users_in(
+    doc: &Document,
+    users: &Users,
+    ids: impl IntoIterator<Item = NodeId>,
+) -> Vec<NodeId> {
     let mut out: Vec<NodeId> = ids.into_iter().collect();
-    let users = users(doc);
     if users.is_empty() {
         return out;
     }

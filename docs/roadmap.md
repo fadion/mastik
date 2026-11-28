@@ -28,10 +28,6 @@ someone to another app or a plugin. Not in order.
 
 ## Later · Performance
 
-- **Cache who tiles what during a drag.** Every frame of a drag asks `pattern::with_users`
-  (through `scene::tops_of`), which scans every node for pattern sources (`pattern::users`). It
-  is unmeasurable at ordinary sizes; the trigger is a profile of a large document where the
-  scan shows. The cache is the map from `users`, kept across a gesture and dropped on commit.
 - **Open a video off the frame.** `ImageStore::ensure_video` runs `Clip::open` (the sample index
   and the first IDR decode) inside `prepare`, so the frame a document's videos first appear in
   pays for every one. The fix is an asynchronous open in the store, the layer drawn at its poster

@@ -10,6 +10,7 @@
 //! `cargo test -p mastik-render --release --test gpu_regions -- --ignored --nocapture`.
 
 use mastik_core::kurbo::{Affine, Rect, RoundedRectRadii, Size, Vec2};
+use mastik_core::pattern::users;
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Effect, EffectKind, Fill, IdSource, NodeKind, Operation, Resolved, Shadow,
@@ -571,9 +572,10 @@ fn a_frame_patched_where_a_preview_changed_is_the_full_frame() {
     let spare = target(&g, size);
     let mut before = RenderOverrides::default();
     full(&mut g, &doc, &res, &vp, &shown);
+    let users = users(&doc);
     for (i, tx) in steps.iter().enumerate() {
         let after = RenderOverrides::from_transaction(&doc, &res, tx).expect("a preview");
-        let damage = mastik_render::scene::damage(&doc, &res, &vp, page, &before, &after)
+        let damage = mastik_render::scene::damage(&doc, &res, &vp, page, &users, &before, &after)
             .expect("bounded damage");
         let regions: Vec<Region> = damage
             .iter()
@@ -639,7 +641,7 @@ fn damage_is_unbounded_where_the_pages_children_depend_on_each_other() {
     let none = RenderOverrides::default();
     let ov = RenderOverrides::from_transaction(&doc, &res, &moved).expect("a preview");
     assert!(
-        mastik_render::scene::damage(&doc, &res, &vp, page, &none, &ov).is_some(),
+        mastik_render::scene::damage(&doc, &res, &vp, page, &users(&doc), &none, &ov).is_some(),
         "fixture: a move is bounded"
     );
     let reorder = Transaction(vec![Operation::Reorder {
@@ -652,7 +654,7 @@ fn damage_is_unbounded_where_the_pages_children_depend_on_each_other() {
         "fixture: the page is reordered"
     );
     assert!(
-        mastik_render::scene::damage(&doc, &res, &vp, page, &none, &ov).is_none(),
+        mastik_render::scene::damage(&doc, &res, &vp, page, &users(&doc), &none, &ov).is_none(),
         "a reorder of the page"
     );
     let mask = IdSource::new(10_000).mint();
@@ -678,7 +680,7 @@ fn damage_is_unbounded_where_the_pages_children_depend_on_each_other() {
     let res = Resolved::rebuild(&doc);
     let ov = RenderOverrides::from_transaction(&doc, &res, &moved).expect("a preview");
     assert!(
-        mastik_render::scene::damage(&doc, &res, &vp, page, &none, &ov).is_none(),
+        mastik_render::scene::damage(&doc, &res, &vp, page, &users(&doc), &none, &ov).is_none(),
         "a mask on the page"
     );
 }
@@ -1151,7 +1153,8 @@ fn a_group_dragged_past_the_rest_of_its_page_is_still_drawn() {
         let after = RenderOverrides::from_transaction(&doc, &res, &tx).expect("a preview");
         let reference = target(&g, size);
         full_under(&mut g, &doc, &res, &vp, &after, &reference);
-        let damage = mastik_render::scene::damage(&doc, &res, &vp, page, &before, &after)
+        let users = users(&doc);
+        let damage = mastik_render::scene::damage(&doc, &res, &vp, page, &users, &before, &after)
             .expect("bounded damage");
         let regions: Vec<Region> = damage
             .iter()
