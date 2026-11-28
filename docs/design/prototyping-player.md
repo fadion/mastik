@@ -233,8 +233,9 @@ which answer the same files under the same names; a video does not.
   settings are committed to the document when the file is written, as one step.
   - **The size meter**, measured on a worker before anything is written, once per change of
     settings, document or downscaled pictures: *On disk, about ‹size›*, a `ui::level_bar_parts`
-    split into Player, Fonts, Images and Document (`Parts::breakdown`, `prototyping-export.md`
-    *The file*), and under it a `ui::level_bar_legend` of each part's size.
+    split into Player, Fonts, Images, Video and Document (`Parts::breakdown`,
+    `prototyping-export.md` *The file*), and under it a `ui::level_bar_legend` of each part's
+    size, a part of none left out of the legend.
   - Its warnings and notes are `ui::note_line`s, the design Export card's warning line.
   - **A heavy picture**: one the file carries that is drawn below `pictures::HEAVY_BELOW` (a
     quarter) of its pixels across is named by the first layer showing it, with *Downscale to 2×*:

@@ -545,23 +545,29 @@ pub struct Parts<'a> {
     pub files: Vec<InspectFile>,
     /// The pictures the pruned document carries, each with its stored bytes.
     pub pictures: Vec<(mastik_core::ImageId, u64)>,
+    /// The stored bytes of the videos among [`Self::pictures`]; their stills
+    /// are pictures.
+    pub videos: u64,
 }
 
-/// What the file's size is made of, in bytes on disk: the four shares sum to
+/// What the file's size is made of, in bytes on disk: the five shares sum to
 /// [`Parts::estimate`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Breakdown {
     /// The wasm player and its loader, with the page around them.
     pub player: u64,
     pub fonts: u64,
+    /// The still pictures, a video's poster among them.
     pub images: u64,
+    /// The videos' MP4s.
+    pub video: u64,
     /// The document without its pictures.
     pub document: u64,
 }
 
 impl Breakdown {
     pub fn total(&self) -> u64 {
-        self.player + self.fonts + self.images + self.document
+        self.player + self.fonts + self.images + self.video + self.document
     }
 }
 
@@ -614,6 +620,11 @@ impl<'a> Parts<'a> {
             .map(|(id, e)| (id.clone(), e.bytes().map_or(0, |b| b.len() as u64)))
             .collect();
         pictures.sort();
+        let videos = pruned
+            .images()
+            .filter(|(_, e)| e.format.is_video())
+            .map(|(_, e)| e.bytes().map_or(0, |b| b.len() as u64))
+            .sum();
         Ok(Self {
             player,
             document,
@@ -622,6 +633,7 @@ impl<'a> Parts<'a> {
             css,
             files,
             pictures,
+            videos,
         })
     }
 
@@ -630,21 +642,23 @@ impl<'a> Parts<'a> {
     /// shrink), and the total shared out by those weights.
     pub fn breakdown(&self) -> Breakdown {
         let total = self.estimate();
-        let images: u64 = self.pictures.iter().map(|(_, n)| n).sum();
+        let pictures: u64 = self.pictures.iter().map(|(_, n)| n).sum();
         let fonts: Vec<&[u8]> = self.fonts.iter().map(|f| f.bytes.as_slice()).collect();
         let weights = [
             gz_len(&[self.player.wasm, self.player.glue.as_bytes()]),
             gz_len(&fonts),
-            images,
-            gz_len(&[&self.document]).saturating_sub(images),
+            pictures.saturating_sub(self.videos),
+            self.videos,
+            gz_len(&[&self.document]).saturating_sub(pictures),
         ];
         let sum: u64 = weights.iter().sum::<u64>().max(1);
         let share = |w: u64| (u128::from(total) * u128::from(w) / u128::from(sum)) as u64;
-        let (fonts, images, document) = (share(weights[1]), share(weights[2]), share(weights[3]));
+        let [_, fonts, images, video, document] = weights.map(share);
         Breakdown {
-            player: total - fonts - images - document,
+            player: total - fonts - images - video - document,
             fonts,
             images,
+            video,
             document,
         }
     }

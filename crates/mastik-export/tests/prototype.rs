@@ -1456,6 +1456,52 @@ fn the_breakdown_adds_up_to_the_estimate() {
     );
 }
 
+/// A video's MP4 is the breakdown's video share, and its still, a PNG, is
+/// among the images; the five shares still add up to the estimate.
+///
+/// flip: `breakdown` weighing every picture as an image → fails at "its own line".
+#[test]
+fn a_video_has_its_own_share_of_the_breakdown() {
+    let mut f = fixture();
+    choose(&mut f.doc, vec![f.main]);
+    let home = f.doc.page(f.flows_page).expect("page").flows[0].value.start;
+    let clip = mastik_export::clip::solid((64, 48), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let video = ImageId("v".into());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddImage {
+                id: video.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(clip.clone().into()),
+                    format: ImageFormat::Mp4,
+                    width: 64,
+                    height: 48,
+                },
+            },
+            Operation::SetFills {
+                id: home,
+                fills: keyed_by_position([Fill {
+                    brush: image_brush(video).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("the video fill");
+    let parts = Parts::of(
+        &f.doc,
+        Player {
+            wasm: WASM,
+            glue: GLUE,
+        },
+    )
+    .expect("parts");
+    assert_eq!(parts.videos, clip.len() as u64, "the MP4's bytes");
+    let b = parts.breakdown();
+    assert_eq!(b.total(), parts.estimate(), "adds up");
+    assert!(b.video > 0, "its own line: {b:?}");
+    assert!(b.images > 0, "the still is a picture: {b:?}");
+}
+
 /// A layer the file carries whose action names a layer that is gone, or whose
 /// condition does not read, holds the export, named once per kind.
 ///

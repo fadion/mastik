@@ -180,9 +180,10 @@ as `serve` does.
 - **The size before writing** is `Parts::estimate`: the parts packed at gzip's fastest level,
   base64'd, plus the page; the file is packed at the best level, so the estimate is a little
   over, never under. `Parts::breakdown` splits it into `Breakdown`'s player (with the page round
-  it), fonts, images and document: each part weighed by its own size gzipped at the fast level (a
-  picture by its stored bytes, which gzip does not shrink; the document less its pictures), and
-  the estimate shared out by those weights, so the four sum to it.
+  it), fonts, images, video and document: each part weighed by its own size gzipped at the fast
+  level (a picture by its stored bytes, which gzip does not shrink; the document less its
+  pictures), and the estimate shared out by those weights, so the five sum to it. Video is the
+  videos' MP4s (`Parts::videos`); a video's still is a PNG, so it counts among the images.
 - **What holds the export** (`holds`): on the pages the chosen flows reach, each layer with an
   action naming a layer or table that is gone, or with an expression that does not read
   (`Expr::check`, over every expression an action holds, a row action's cells included),
