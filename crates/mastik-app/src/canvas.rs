@@ -2074,9 +2074,16 @@ const PDF_PAGE_GAP: f64 = 40.0;
 
 /// The pictures inside imported SVG or PDF (`mastik_core::svg_in::ImageSink`),
 /// decoded where the import reads, for the decode cache once it lands
-/// ([`MastikApp::adopt_decoded`]), each under its `app::content_hash`.
+/// ([`MastikApp::adopt_decoded`]), each under its `app::content_hash`. A GIF
+/// that moves has every frame decoded there too, not on the frame it lands in.
 #[derive(Default)]
-pub(crate) struct Decoded(Vec<(mastik_core::ImageId, mastik_core::peniko::ImageData)>);
+pub(crate) struct Decoded(
+    Vec<(
+        mastik_core::ImageId,
+        mastik_core::peniko::ImageData,
+        Option<std::sync::Arc<mastik_render::images::Motion>>,
+    )>,
+);
 
 impl mastik_core::svg_in::ImageSink for Decoded {
     fn place(
@@ -2086,12 +2093,14 @@ impl mastik_core::svg_in::ImageSink for Decoded {
     ) -> Option<(mastik_core::ImageId, mastik_core::ImageEntry)> {
         let id = crate::app::content_hash(&bytes);
         // The decode both proves the file drawable and supplies its size.
-        let (w, h) = match self.0.iter().find(|(held, _)| *held == id) {
-            Some((_, data)) => (data.width, data.height),
+        let (w, h) = match self.0.iter().find(|(held, ..)| *held == id) {
+            Some((_, data, _)) => (data.width, data.height),
             None => {
                 let data = mastik_render::images::decode(&bytes, format).ok()?;
                 let size = (data.width, data.height);
-                self.0.push((id.clone(), data));
+                let motion =
+                    mastik_render::images::decode_frames(&bytes, format).map(std::sync::Arc::new);
+                self.0.push((id.clone(), data, motion));
                 size
             }
         };
@@ -8391,8 +8400,11 @@ impl MastikApp {
 
     /// Hand pictures an import decoded to the decode cache.
     pub(crate) fn adopt_decoded(&mut self, images: Decoded) {
-        for (id, data) in images.0 {
-            self.canvas.images_mut().adopt(&id, data);
+        for (id, data, motion) in images.0 {
+            match motion {
+                Some(m) => self.canvas.images_mut().adopt_motion(&id, m),
+                None => self.canvas.images_mut().adopt(&id, data),
+            }
         }
     }
 

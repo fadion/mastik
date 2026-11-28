@@ -1397,16 +1397,7 @@ mod tests {
     /// "frames from the worker".
     #[test]
     fn a_dropped_gif_lands_with_its_frames() {
-        let mut gif = Vec::new();
-        {
-            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
-            for px in [[255, 0, 0, 255], [0, 255, 0, 255]] {
-                let f = image::RgbaImage::from_pixel(2, 2, image::Rgba(px));
-                let delay = image::Delay::from_numer_denom_ms(100, 1);
-                enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
-                    .unwrap();
-            }
-        }
+        let gif = moving_gif();
         let ctx = egui::Context::default();
         let mut app = MastikApp::headless(&ctx);
         let drop = Incoming {
@@ -1427,6 +1418,40 @@ mod tests {
                 _ => None,
             })
             .expect("a picture layer");
+        let frames = app.canvas.images().motion(&id).map(|m| m.frame_count());
+        assert_eq!(frames, Some(2), "frames from the worker");
+    }
+
+    /// A 2×2 GIF of two frames, red then green, 100 ms each.
+    fn moving_gif() -> Vec<u8> {
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for px in [[255, 0, 0, 255], [0, 255, 0, 255]] {
+                let f = image::RgbaImage::from_pixel(2, 2, image::Rgba(px));
+                let delay = image::Delay::from_numer_denom_ms(100, 1);
+                enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        gif
+    }
+
+    /// A moving GIF inside an imported SVG or PDF has its frames decoded by
+    /// the import's sink, on the worker, and lands with them in the store.
+    ///
+    /// flip: `Decoded::place` not reading the frames → fails at "frames from
+    /// the worker"; `adopt_decoded` adopting only the first frame → the same.
+    #[test]
+    fn a_gif_inside_an_imported_file_lands_with_its_frames() {
+        use mastik_core::svg_in::ImageSink;
+        let mut sink = Decoded::default();
+        let (id, _) = sink
+            .place(moving_gif(), mastik_core::ImageFormat::Gif)
+            .expect("placed");
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        app.adopt_decoded(sink);
         let frames = app.canvas.images().motion(&id).map(|m| m.frame_count());
         assert_eq!(frames, Some(2), "frames from the worker");
     }

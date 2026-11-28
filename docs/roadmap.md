@@ -26,12 +26,6 @@ someone to another app or a plugin. Not in order.
     through crop and orientation, and re-encodes in the picture's own format (a JPEG as JPEG).
     Spot heal is a Poisson blend of a small area, tens of milliseconds on the CPU. Medium.
 
-## Later · Performance
-
-- **A GIF from an imported SVG or PDF decodes on the frame.** Drop, *Place* and *Replace* decode a
-  moving GIF's frames on the import worker; a GIF inside an imported file goes through plain
-  `adopt`, so its frames decode on the next `prepare`. Small.
-
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the
