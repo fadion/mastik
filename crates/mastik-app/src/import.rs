@@ -160,9 +160,55 @@ fn read_all(
 }
 
 /// Whether `bytes` open as an ISO media file (an MP4, a MOV): its first box is
-/// `ftyp`. Which codec it carries is the preparation's question.
+/// `ftyp`, naming no still-image brand. HEIC and AVIF share the box and are
+/// pictures, refused as one. Which codec a video carries is the preparation's
+/// question.
 pub(crate) fn looks_like_video(bytes: &[u8]) -> bool {
-    bytes.get(4..8) == Some(b"ftyp")
+    const STILLS: [&[u8; 4]; 8] = [
+        b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1", b"avif", b"avis",
+    ];
+    if bytes.get(4..8) != Some(b"ftyp") {
+        return false;
+    }
+    let size = bytes
+        .get(0..4)
+        .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    // The major brand at 8, the minor version at 12, compatible brands after.
+    let ftyp = &bytes[..size.clamp(8, bytes.len())];
+    let major = ftyp.get(8..12).and_then(|b| b.try_into().ok());
+    let compatible = ftyp.get(16..).unwrap_or_default().as_chunks::<4>().0;
+    !major
+        .iter()
+        .chain(compatible)
+        .any(|brand| STILLS.contains(&brand))
+}
+
+/// The most of a file read to tell whether it is a video before reading it
+/// whole: an `ftyp` box is a few dozen bytes.
+const SNIFF_BYTES: usize = 512;
+
+/// The bytes of the file at `path`, or what to say instead: a video past
+/// `MAX_SOURCE_BYTES` is refused before any of it is read whole.
+fn read_path(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    let unread = || ImageRefusal::NotAnImage.message(name);
+    let mut file = std::fs::File::open(path).map_err(|_| unread())?;
+    let len = file.metadata().map_err(|_| unread())?.len();
+    let mut head = Vec::with_capacity(SNIFF_BYTES);
+    (&mut file)
+        .take(SNIFF_BYTES as u64)
+        .read_to_end(&mut head)
+        .map_err(|_| unread())?;
+    let named_video = crate::app::file_extension(path)
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp4" | "m4v" | "mov"));
+    let max = mastik_export::clip::MAX_SOURCE_BYTES;
+    if (named_video || looks_like_video(&head)) && len > max {
+        let e = mastik_export::clip::ClipError::TooLarge { bytes: len };
+        return Err(ImageRefusal::Video(e).message(name));
+    }
+    let mut bytes = head;
+    file.read_to_end(&mut bytes).map_err(|_| unread())?;
+    Ok(bytes)
 }
 
 /// A video, prepared for the design on this worker as the import's status
@@ -259,12 +305,12 @@ fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId, preparing: &Prep
         ));
     }
     let bytes = match (file.bytes, &file.path) {
-        (Some(b), _) => Some(b.to_vec()),
-        (None, Some(p)) => std::fs::read(p).ok(),
-        (None, None) => None,
-    };
-    let Some(bytes) = bytes else {
-        return Read::Refused(ImageRefusal::NotAnImage.message(&name));
+        (Some(b), _) => b.to_vec(),
+        (None, Some(p)) => match read_path(p, &name) {
+            Ok(b) => b,
+            Err(said) => return Read::Refused(said),
+        },
+        (None, None) => return Read::Refused(ImageRefusal::NotAnImage.message(&name)),
     };
     let stem = std::path::Path::new(&name)
         .file_stem()
@@ -366,19 +412,16 @@ impl MastikApp {
             format!("Importing {name}…"),
             door,
             move |_, _, preparing| {
-                let bytes = std::fs::read(&path);
-                if let Ok(bytes) = &bytes
-                    && looks_like_video(bytes)
-                {
-                    return vec![read_video(bytes.clone(), &name, preparing)];
-                }
                 // An unreadable file and a non-picture share one message.
-                let read = bytes
-                    .map_err(|_| ImageRefusal::NotAnImage)
-                    .and_then(|bytes| {
-                        let ext = crate::app::file_extension(&path);
-                        crate::app::read_picture(bytes, ext, Some(name.clone()))
-                    });
+                let bytes = match read_path(&path, &name) {
+                    Ok(bytes) => bytes,
+                    Err(said) => return vec![Read::Refused(said)],
+                };
+                if looks_like_video(&bytes) {
+                    return vec![read_video(bytes, &name, preparing)];
+                }
+                let ext = crate::app::file_extension(&path);
+                let read = crate::app::read_picture(bytes, ext, Some(name.clone()));
                 vec![match read {
                     Ok((image, pixels)) => Read::Picture(image, pixels, None),
                     Err(why) => Read::Refused(why.message(&name)),
@@ -1241,6 +1284,74 @@ mod tests {
             app.session.status().text,
             "“clip.mov” isn't H.264 in MP4, the one kind of video Mastik reads for now"
         );
+    }
+
+    /// An `ftyp` box naming a still-image brand, major or compatible, is a
+    /// picture: a HEIC dropped while a video prepares is refused as a picture,
+    /// never told to wait.
+    ///
+    /// flip: `looks_like_video` reading only the box type → fails at "a
+    /// HEIC is no video".
+    #[test]
+    fn a_heic_or_avif_is_refused_as_a_picture() {
+        let ftyp = |major: &[u8; 4], compatible: &[&[u8; 4]]| {
+            let mut b = ((16 + 4 * compatible.len()) as u32).to_be_bytes().to_vec();
+            b.extend_from_slice(b"ftyp");
+            b.extend_from_slice(major);
+            b.extend_from_slice(&[0; 4]);
+            compatible.iter().for_each(|c| b.extend_from_slice(&c[..]));
+            b.extend_from_slice(&[0, 0, 0, 8, b'm', b'e', b't', b'a']);
+            b
+        };
+        let heic = ftyp(b"heic", &[b"mif1", b"heic"]);
+        assert!(!looks_like_video(&heic), "a HEIC is no video");
+        assert!(!looks_like_video(&ftyp(b"avif", &[b"avif", b"mif1"])));
+        assert!(!looks_like_video(&ftyp(b"isom", &[b"isom", b"avis"])));
+        assert!(looks_like_video(&ftyp(b"isom", &[b"isom", b"avc1"])));
+        assert!(looks_like_video(&ftyp(b"qt  ", &[])));
+
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        app.video_busy
+            .store(true, std::sync::atomic::Ordering::Release);
+        let drop = Incoming {
+            name: "photo.heic".into(),
+            bytes: Some(Arc::from(heic)),
+            path: None,
+        };
+        let door = Door::Drop {
+            at: None,
+            alone: true,
+        };
+        app.start_import(&ctx, vec![drop], door);
+        app.settle_imports();
+        assert_eq!(app.session.status().text, "Could not read “photo.heic”");
+    }
+
+    /// A video file past the size cap is refused from its length on disk,
+    /// before it is read whole; the same length of anything else is read.
+    ///
+    /// flip: `read_path` without its cap → fails at "refused unread", the
+    /// whole sparse gigabyte read.
+    #[test]
+    fn an_oversized_video_is_refused_before_it_is_read() {
+        let dir = std::env::temp_dir().join(format!("mastik-big-video-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("long.mp4");
+        let mut head = vec![0, 0, 0, 16];
+        head.extend_from_slice(b"ftypisom\0\0\0\0");
+        std::fs::write(&path, &head).unwrap();
+        // Sparse, so the test spends no disk on it.
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(mastik_export::clip::MAX_SOURCE_BYTES + 1)
+            .unwrap();
+        drop(file);
+        let got = read_path(&path, "long.mp4");
+        let _ = std::fs::remove_dir_all(&dir);
+        let Err(said) = got else {
+            panic!("refused unread");
+        };
+        assert!(said.starts_with("“long.mp4” is 1"), "{said}");
     }
 
     /// A video dropped on bare canvas shows its placeholder centred on the
