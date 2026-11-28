@@ -215,6 +215,7 @@ fn image_ref_is_finite(r: &crate::ImageRef) -> bool {
                     .iter()
                     .flat_map(|c| c.as_slice().iter().flatten().copied()),
             )
+            .chain(a.levels.iter().flat_map(crate::Levels::amounts))
             .chain(a.balance.iter().flatten().copied())
             .all(f32::is_finite)
 }

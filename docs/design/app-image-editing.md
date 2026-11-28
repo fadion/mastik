@@ -185,8 +185,8 @@ Part of §9.4.
   darkest tones black*, Fade *Lift black towards grey, for a muted print*, Dim *What white becomes:
   higher turns the brightest parts grey*. The undo step is the image fill's, as every slider's.
 - A per-row reset is **dimmed, not absent**, at zero; *Reset adjustments* is a `menu_action` that puts
-  every amount back, balance included, the duotone colours to their defaults and all four curves to
-  straight lines.
+  every amount back, balance included, the duotone colours to their defaults and all four curves,
+  the channels' Levels with them, to straight lines.
 - **The Balance fold** (`panels::image_balance`): a `ui::segmented` tone strip *Shadows · Midtones ·
   Highlights*, as wide as a row with its reset, each tone wearing `ui::segment_label_marked`'s dot
   while any of its amounts is off zero, over three signed rows for the picked tone, *Cyan · Red*,
@@ -201,8 +201,9 @@ Part of §9.4.
 ### Curves tab (`panels::image_curves`)
 
 - **A channel strip leads**: a `ui::segmented` *RGB · Red · Green · Blue*, each cell wearing
-  `ui::segment_label_marked`'s dot while its curve is no longer straight. RGB edits the master curve
-  with its Levels ends and midtone; a channel edits that channel's own curve (`ImageAdjust::curves`).
+  `ui::segment_label_marked`'s dot while its curve is no longer straight, its points or its Levels
+  moved. RGB edits the master curve with its Levels ends and midtone; a channel edits that channel's
+  own curve and Levels (`ImageAdjust::curves`, `ImageAdjust::levels`), which no other surface shows.
 - **The graph** sits right of the output strip, the body's width less the strip and
   `ui::CARD_COL_GAP`, and as tall as the body allows after the channel strip, the input strip and the
   In/Out row, up to square; its ground is a `color::field()` rounded rect.
@@ -212,28 +213,32 @@ Part of §9.4.
   histogram are in neutral inks; on a channel in that channel's ink (`color::channel_red`,
   `channel_green`, `channel_blue`, set in both palettes), with the other channels' bent curves drawn
   faintly behind.
-- **On RGB the ends are the Levels rows.** The black end's square sits at (black point, fade) and the
-  white end's at (1 − white point, 1 − dim). Dragging the black end writes black point and fade,
-  dragging the white end writes white point and dim: the same numbers the Adjustments rows show. An
-  end stops `MIN_GAP` short of the other. A channel's curve has no end handles: its ends are fixed.
-- **The input strip** sits under the graph: a black-to-white ramp spanning the graph's input axis,
-  corners masked as the gradient stop bar's are, and under it a triangle pointing up at each end's
-  input, filled and edged as that end's square (the accent while held), and a grey one between them
-  at the midtone (`ImageAdjust::midpoint_input`), which writes midpoint. A triangle slides across
-  only, so the black end keeps its fade; the cursor is `ResizeHorizontal`, as on a gradient stop.
+- **The ends are the edited curve's Levels**: on RGB the Levels rows, on a channel its own. The black
+  end's square sits at (black point, fade) and the white end's at (1 − white point, 1 − dim).
+  Dragging the black end writes black point and fade, dragging the white end writes white point and
+  dim; on RGB they are the numbers the Adjustments rows show. An end stops `MIN_GAP` short of the
+  other.
+- **The input strip** sits under the graph: a ramp spanning the graph's input axis, black to white on
+  RGB and black to the channel's ink on a channel, corners masked as the gradient stop bar's are, and
+  under it a triangle pointing up at each end's input, filled and edged as that end's square (the
+  accent while held), and a grey one between them at the midtone (`Levels::midpoint_input`), which
+  writes midpoint. A triangle slides across only, so the black end keeps its fade; the cursor is
+  `ResizeHorizontal`, as on a gradient stop.
 - **The output strip** sits at the graph's left, the input strip turned a quarter: a ramp up the
   graph's output axis (`ui::paint_ramp_up`) and a triangle pointing left at each end's output, fade's
   and dim's, sliding up and down only under `ResizeVertical`.
 - On either strip a press takes the triangle nearest within `HIT_R`; a click or a drag takes it, so
-  In and Out follow it. Each triangle's tooltip is its row's hint. The strips add to the body's
-  height, so the graph stays square when the body has room. On a channel they are not drawn and
-  sense nothing, since they are the master's Levels.
+  In and Out follow it. The strips add to the body's height, so the graph stays square when the body
+  has room. On RGB each triangle's tooltip is its row's hint; on a channel it names the channel
+  (`Channel::strip_tip`): black point *Take red out of the darkest tones*, white point *Turn the
+  lightest tones full red*, midtone *Brighten or darken red in the middle tones*, fade *Lift red in
+  the darkest tones*, dim *Hold red down in the lightest tones*.
 - **Inner points** (round): a click on the graph adds one where the curve already is, so nothing
   changes until it is moved (up to eight; a click on an end's side or beside a point adds none). A
   press that drags adds and moves in one step. A drag moves a point between its neighbours and
   between the ends; dragged more than `OFF_GRAPH` past the graph's edge it goes, as does a
-  double-click (`ui::double_clicked`). The master's points are stored between the ends and under
-  the midtone (`ImageAdjust::curve`), so moving an end or the midtone carries them.
+  double-click (`ui::double_clicked`). A curve's points are stored between its ends and under its
+  midtone (`images.md`, *Adjustments*), so moving an end or the midtone carries them.
 - Tooltip *Click to add a point, drag it off to remove it*; the cursor is a grab hand over a handle
   and while dragging. The held handle is drawn in `color::accent_400()`.
 - **In and Out** are half-width `ui::value_field`s for the held handle, in percent, written through
@@ -242,8 +247,8 @@ Part of §9.4.
   Out is dimmed with *The midtone is where the tones come out half way*.
 - **The reset names what it resets**, a `menu_action` at the reset row's place: *Reset curve* on RGB
   puts the ends, the midtone and the points back to rest (dimmed with *The curve is already a
-  straight line*); *Reset red*, *Reset green* or *Reset blue* on a channel drops that curve's points
-  (dimmed with *Red's curve is already a straight line*).
+  straight line*); *Reset red*, *Reset green* or *Reset blue* on a channel puts that curve's points
+  and Levels back (dimmed with *Red's curve is already a straight line*).
 - Every write is the image fill's own undo step, as the sliders' are; a drag is one step.
 
 ## Image editing mode (`Tool::ImageEdit`)

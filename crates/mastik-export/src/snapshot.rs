@@ -895,6 +895,10 @@ pub enum PaintSummary {
         /// absent when all three are straight.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         curves: Vec<Vec<[f32; 2]>>,
+        /// Red's, green's and blue's own Levels ends and midtone, in that order,
+        /// each with only its amounts off zero; absent when all three are at rest.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        levels: Vec<mastik_core::Levels>,
         /// Colour balance's amounts off zero, by `tone.axis` —
         /// `{"shadows.cyan_red": -0.12}`; absent when none has moved.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1907,6 +1911,13 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
                 match c.iter().all(mastik_core::CurvePoints::is_empty) {
                     true => Vec::new(),
                     false => c.iter().map(|p| p.as_slice().to_vec()).collect(),
+                }
+            },
+            levels: {
+                let l = &img.image.adjust.levels;
+                match l.iter().all(mastik_core::Levels::is_neutral) {
+                    true => Vec::new(),
+                    false => l.to_vec(),
                 }
             },
             balance: {

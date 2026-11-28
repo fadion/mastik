@@ -721,6 +721,11 @@ pub struct ImageAdjust {
     /// ends are fixed at black-to-black and white-to-white.
     #[serde(default, skip_serializing_if = "curves_straight")]
     pub curves: [CurvePoints; 3],
+    /// Red's, green's and blue's own Levels ends and midtone, which place each
+    /// channel's curve on its graph as the master's five amounts place the master
+    /// curve. Run after the master curve, on the channel alone.
+    #[serde(default, skip_serializing_if = "levels_neutral")]
+    pub levels: [Levels; 3],
     /// Colour balance, `[tone][axis]` in [`BalanceTone::ALL`] × [`BalanceAxis::ALL`]
     /// order, each `-1..=1`. Axis `c` shifts channel `c` alone, weighted by that
     /// channel's own value ([`balance_shift`]), so it folds into the channel's
@@ -739,6 +744,155 @@ fn curves_straight(c: &[CurvePoints; 3]) -> bool {
 
 fn balance_neutral(b: &[[f32; 3]; 3]) -> bool {
     b.iter().flatten().all(|v| *v == 0.0)
+}
+
+fn levels_neutral(l: &[Levels; 3]) -> bool {
+    l.iter().all(Levels::is_neutral)
+}
+
+/// One curve's Levels: where its black and white ends sit, and the midtone's
+/// gamma between them. The master curve's are [`ImageAdjust`]'s own five
+/// amounts ([`ImageAdjust::master_levels`]); each channel's are
+/// [`ImageAdjust::levels`]. Every amount is zero at rest, over the range
+/// [`Adjustment::range`] gives its master namesake.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Levels {
+    /// Input under this maps to black (or to [`Self::fade`]).
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub black_point: f32,
+    /// Input over `1 − white_point` maps to white (or to `1 − dim`).
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub white_point: f32,
+    /// The midtone's gamma, `-1..=1`; see [`Self::midtone_exponent`].
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub midpoint: f32,
+    /// What black comes out as, `0..=1`.
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub fade: f32,
+    /// How far white comes out below white, `0..=1`.
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub dim: f32,
+}
+
+impl Levels {
+    pub const NEUTRAL: Levels = Levels {
+        black_point: 0.0,
+        white_point: 0.0,
+        midpoint: 0.0,
+        fade: 0.0,
+        dim: 0.0,
+    };
+
+    /// Compared exactly, as [`ImageAdjust::is_default`] is.
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::NEUTRAL
+    }
+
+    /// The five amounts, in black point, white point, midpoint, fade, dim order.
+    pub fn amounts(&self) -> [f32; 5] {
+        [
+            self.black_point,
+            self.white_point,
+            self.midpoint,
+            self.fade,
+            self.dim,
+        ]
+    }
+
+    /// Every amount finite and inside its master namesake's range.
+    pub fn is_usable(&self) -> bool {
+        let unit = [self.black_point, self.white_point, self.fade, self.dim];
+        unit.iter()
+            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            && self.midpoint.is_finite()
+            && (-1.0..=1.0).contains(&self.midpoint)
+    }
+
+    /// Where the curve's black end and white end sit on its graph, as
+    /// `[input, output]`: the black end at (black point, fade) and the white end
+    /// at (1 − white point, 1 − dim).
+    pub fn ends(&self) -> ([f32; 2], [f32; 2]) {
+        (
+            [self.black_point, self.fade],
+            [1.0 - self.white_point, 1.0 - self.dim],
+        )
+    }
+
+    /// The gamma [`Self::midpoint`] puts on the tones between the ends: `3^−m`,
+    /// so `+1` is ⅓ (brighter) and `-1` is 3.
+    pub fn midtone_exponent(&self) -> f32 {
+        3f32.powf(-self.midpoint)
+    }
+
+    /// The input the midtone triangle marks: where the tones between the ends
+    /// come out half way, the middle of the ends at rest.
+    pub fn midpoint_input(&self) -> f32 {
+        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
+        lo + 0.5f32.powf(1.0 / self.midtone_exponent()) * (hi - lo)
+    }
+
+    /// The [`Self::midpoint`] that puts the midtone triangle at input `x`, held
+    /// inside its range; `0` when the ends meet.
+    pub fn midpoint_at(&self, x: f32) -> f32 {
+        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
+        if hi - lo <= f32::EPSILON {
+            return 0.0;
+        }
+        // 3^−m = ln ½ / ln t, so m = −log₃(ln ½ / ln t).
+        let t = ((x - lo) / (hi - lo)).clamp(0.01, 0.99);
+        let exponent = 0.5f32.ln() / t.ln();
+        (-exponent.ln() / 3f32.ln()).clamp(-1.0, 1.0)
+    }
+
+    /// A stored inner point ([`CurvePoints`]) as the graph shows it, on the
+    /// curve's tone axes: carried by the ends and by the midtone's gamma, which
+    /// runs before the points, so each point stays on the drawn curve.
+    pub fn shown(&self, p: [f32; 2]) -> [f32; 2] {
+        let ([x0, y0], [x1, y1]) = self.ends();
+        let t = p[0].powf(1.0 / self.midtone_exponent());
+        [x0 + t * (x1 - x0), y0 + p[1] * (y1 - y0)]
+    }
+
+    /// A point on the graph as an inner point stores it; [`Self::shown`]
+    /// undone. Ends that meet store `0`.
+    pub fn stored(&self, p: [f32; 2]) -> [f32; 2] {
+        let ([x0, y0], [x1, y1]) = self.ends();
+        let along = |v: f32, a: f32, b: f32| {
+            if (b - a).abs() > f32::EPSILON {
+                ((v - a) / (b - a)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let t = along(p[0], x0, x1);
+        [t.powf(self.midtone_exponent()), along(p[1], y0, y1)]
+    }
+
+    /// `curve` placed by these Levels, at input `x`: flat at fade under the
+    /// black point, `1 − dim` over the white point, and between them the
+    /// midtone's gamma, then the inner points' monotone cubic.
+    ///
+    /// Ends that cross (black point past the white point's input) make a step
+    /// half way between them, so every in-range pair still draws.
+    pub fn at(&self, curve: &CurvePoints, x: f32) -> f32 {
+        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
+        let y = if hi <= lo {
+            if x < (lo + hi) / 2.0 { 0.0 } else { 1.0 }
+        } else if x <= lo {
+            0.0
+        } else if x >= hi {
+            1.0
+        } else {
+            let t = (x - lo) / (hi - lo);
+            let t = if self.midpoint == 0.0 {
+                t
+            } else {
+                t.powf(self.midtone_exponent())
+            };
+            curve.eval(t)
+        };
+        self.fade + (1.0 - self.dim - self.fade) * y
+    }
 }
 
 /// Colour balance's tonal ranges, which the Light rows' *Shadows* and
@@ -895,11 +1049,12 @@ impl ImageAdjust {
         duotone_light: DUOTONE_LIGHT,
         curve: CurvePoints::EMPTY,
         curves: [CurvePoints::EMPTY; 3],
+        levels: [Levels::NEUTRAL; 3],
         balance: [[0.0; 3]; 3],
     };
 
     /// How many numbers [`Self::key_bits`] answers.
-    pub const KEY_LEN: usize = Adjustment::ALL.len() + 8 + 4 * (1 + 2 * CURVE_POINTS) + 9;
+    pub const KEY_LEN: usize = Adjustment::ALL.len() + 8 + 4 * (1 + 2 * CURVE_POINTS) + 15 + 9;
 
     /// Whether this is the value a missing key means (§5.11). **Compared exactly,
     /// and a non-finite value is not neutral**: a `NaN` must reach
@@ -911,6 +1066,7 @@ impl ImageAdjust {
             && self.duotone_light == DUOTONE_LIGHT
             && self.curve.is_empty()
             && curves_straight(&self.curves)
+            && levels_neutral(&self.levels)
             && balance_neutral(&self.balance)
     }
 
@@ -939,7 +1095,7 @@ impl ImageAdjust {
     /// Every number this draws with, as bits, for a cache key: the amounts in
     /// [`Adjustment::ALL`]'s order, the two duotone colours, then each curve's
     /// point count and its points (master, red, green, blue; unused slots are
-    /// zero), then colour balance.
+    /// zero), then each channel's Levels, then colour balance.
     pub fn key_bits(&self) -> [u32; Self::KEY_LEN] {
         let mut out = [0u32; Self::KEY_LEN];
         let amounts = Adjustment::ALL.iter().map(|k| k.of(self));
@@ -951,108 +1107,82 @@ impl ImageAdjust {
         let curves = std::iter::once(&self.curve)
             .chain(&self.curves)
             .flat_map(|c| std::iter::once(f32::from(c.len)).chain(c.points.into_iter().flatten()));
+        let levels = self.levels.iter().flat_map(Levels::amounts);
         let balance = self.balance.into_iter().flatten();
-        for (o, v) in out
-            .iter_mut()
-            .zip(amounts.chain(colours).chain(curves).chain(balance))
-        {
+        for (o, v) in out.iter_mut().zip(
+            amounts
+                .chain(colours)
+                .chain(curves)
+                .chain(levels)
+                .chain(balance),
+        ) {
             *o = v.to_bits();
         }
         out
     }
 
-    /// Where the curve's black end and white end sit on the Curves graph, as
-    /// `[input, output]`: the black end at (black point, fade) and the white end
-    /// at (1 − white point, 1 − dim).
-    pub fn curve_ends(&self) -> ([f32; 2], [f32; 2]) {
-        (
-            [self.black_point, self.fade],
-            [1.0 - self.white_point, 1.0 - self.dim],
-        )
-    }
-
-    /// The gamma [`Self::midpoint`] puts on the tones between the ends: `3^−m`,
-    /// so `+1` is ⅓ (brighter) and `-1` is 3.
-    pub fn midtone_exponent(&self) -> f32 {
-        3f32.powf(-self.midpoint)
-    }
-
-    /// The input the midtone triangle marks: where the tones between the ends
-    /// come out half way, the middle of the ends at rest.
-    pub fn midpoint_input(&self) -> f32 {
-        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
-        lo + 0.5f32.powf(1.0 / self.midtone_exponent()) * (hi - lo)
-    }
-
-    /// The [`Self::midpoint`] that puts the midtone triangle at input `x`, held
-    /// inside its range; `0` when the ends meet.
-    pub fn midpoint_at(&self, x: f32) -> f32 {
-        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
-        if hi - lo <= f32::EPSILON {
-            return 0.0;
+    /// The master curve's Levels: the five amounts the Adjustments tab shows as
+    /// rows (black point, white point, midpoint, fade, dim).
+    pub fn master_levels(&self) -> Levels {
+        Levels {
+            black_point: self.black_point,
+            white_point: self.white_point,
+            midpoint: self.midpoint,
+            fade: self.fade,
+            dim: self.dim,
         }
-        // 3^−m = ln ½ / ln t, so m = −log₃(ln ½ / ln t).
-        let t = ((x - lo) / (hi - lo)).clamp(0.01, 0.99);
-        let exponent = 0.5f32.ln() / t.ln();
-        (-exponent.ln() / 3f32.ln()).clamp(-1.0, 1.0)
     }
 
-    /// A stored inner point ([`CurvePoints`]) as the graph shows it, on the
-    /// picture's tone axes: carried by the ends and by the midtone's gamma, which
-    /// runs before the points, so each point stays on the drawn curve.
+    /// Write the master curve's Levels back into the five amounts.
+    pub fn set_master_levels(&mut self, l: Levels) {
+        self.black_point = l.black_point;
+        self.white_point = l.white_point;
+        self.midpoint = l.midpoint;
+        self.fade = l.fade;
+        self.dim = l.dim;
+    }
+
+    /// The master curve's ends on the Curves graph ([`Levels::ends`]).
+    pub fn curve_ends(&self) -> ([f32; 2], [f32; 2]) {
+        self.master_levels().ends()
+    }
+
+    /// The master midtone's gamma ([`Levels::midtone_exponent`]).
+    pub fn midtone_exponent(&self) -> f32 {
+        self.master_levels().midtone_exponent()
+    }
+
+    /// The master midtone triangle's input ([`Levels::midpoint_input`]).
+    pub fn midpoint_input(&self) -> f32 {
+        self.master_levels().midpoint_input()
+    }
+
+    /// The master [`Self::midpoint`] for a triangle at `x` ([`Levels::midpoint_at`]).
+    pub fn midpoint_at(&self, x: f32) -> f32 {
+        self.master_levels().midpoint_at(x)
+    }
+
+    /// A stored master inner point as the graph shows it ([`Levels::shown`]).
     pub fn curve_shown(&self, p: [f32; 2]) -> [f32; 2] {
-        let ([x0, y0], [x1, y1]) = self.curve_ends();
-        let t = p[0].powf(1.0 / self.midtone_exponent());
-        [x0 + t * (x1 - x0), y0 + p[1] * (y1 - y0)]
+        self.master_levels().shown(p)
     }
 
-    /// A point on the graph as an inner point stores it; [`Self::curve_shown`]
-    /// undone. Ends that meet store `0`.
+    /// A graph point as a master inner point stores it ([`Levels::stored`]).
     pub fn curve_stored(&self, p: [f32; 2]) -> [f32; 2] {
-        let ([x0, y0], [x1, y1]) = self.curve_ends();
-        let along = |v: f32, a: f32, b: f32| {
-            if (b - a).abs() > f32::EPSILON {
-                ((v - a) / (b - a)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
-        };
-        let t = along(p[0], x0, x1);
-        [t.powf(self.midtone_exponent()), along(p[1], y0, y1)]
+        self.master_levels().stored(p)
     }
 
-    /// The master Curves stage alone at input `x`: flat at fade under the black
-    /// point, `1 − dim` over the white point, and between them the midtone's
-    /// gamma, then the inner points' monotone cubic.
-    ///
-    /// Ends that cross (black point past the white point's input) make a step
-    /// half way between them, so every in-range pair still draws.
+    /// The master Curves stage alone at input `x` ([`Levels::at`]).
     pub fn curve_at(&self, x: f32) -> f32 {
-        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
-        let y = if hi <= lo {
-            if x < (lo + hi) / 2.0 { 0.0 } else { 1.0 }
-        } else if x <= lo {
-            0.0
-        } else if x >= hi {
-            1.0
-        } else {
-            let t = (x - lo) / (hi - lo);
-            let t = if self.midpoint == 0.0 {
-                t
-            } else {
-                t.powf(self.midtone_exponent())
-            };
-            self.curve.eval(t)
-        };
-        self.fade + (1.0 - self.dim - self.fade) * y
+        self.master_levels().at(&self.curve, x)
     }
 
     /// Channel `c`'s Curves stage at input `x` (red, green, blue): the master
-    /// curve, then the channel's own, then its colour balance. The channel's
-    /// table samples it after highlights and shadows.
+    /// curve, then the channel's own placed by its own Levels, then its colour
+    /// balance. The channel's table samples it after highlights and shadows.
     pub fn channel_at(&self, c: usize, x: f32) -> f32 {
         let master = self.curve_at(x);
-        let own = self.curves[c].eval(master);
+        let own = self.levels[c].at(&self.curves[c], master);
         let shifts = BalanceTone::ALL.map(|t| self.balance[t.index()][c]);
         balance_shift(shifts, own)
     }
@@ -1067,7 +1197,8 @@ impl ImageAdjust {
     /// [`None`] for the neutral value **and for any amount outside its
     /// [`Adjustment::range`]**, including non-finite ones, or a non-finite duotone
     /// colour (§15 D538), or a curve point outside `0..=1` or out of order, or a
-    /// balance amount outside `-1..=1`: `"exposure": 1000.0` makes every matrix
+    /// channel's Levels amount outside its master namesake's range, or a balance
+    /// amount outside `-1..=1`: `"exposure": 1000.0` makes every matrix
     /// coefficient `NaN`, and `"shadows": 2.0` makes [`Self::tone_tables`]
     /// non-monotonic. **Refused
     /// rather than clamped**, since clamping would make the file *draw* what it does
@@ -1079,6 +1210,7 @@ impl ImageAdjust {
             !v.is_finite() || !k.range().contains(&v)
         }) || !self.curve.is_usable()
             || !self.curves.iter().all(CurvePoints::is_usable)
+            || !self.levels.iter().all(Levels::is_usable)
             || !self
                 .balance
                 .iter()
@@ -1182,6 +1314,7 @@ impl ImageAdjust {
             && ends == [0.0; 5]
             && self.curve.is_empty()
             && curves_straight(&self.curves)
+            && levels_neutral(&self.levels)
             && balance_neutral(&self.balance)
         {
             return None;
@@ -4146,6 +4279,73 @@ mod adjust_tests {
         let table = a.tone_table().expect("dim is a table");
         assert!((table[TONE_STEPS - 1] - 0.75).abs() < 1e-6, "white is 75%");
         assert_eq!(table[0], 0.0, "black stays");
+    }
+
+    /// A channel's Levels place that channel's curve alone, after the master's:
+    /// red's black point and dim move red's table and leave green and blue, a
+    /// channel's out-of-range amount is refused, and the file carries them.
+    ///
+    /// flip: `channel_at` evaluating `curves[c]` bare, without `levels[c]` → fails
+    /// at "red's black point clips".
+    #[test]
+    fn a_channels_levels_move_that_channel_alone() {
+        let mut a = ImageAdjust::NEUTRAL;
+        a.levels[0] = Levels {
+            black_point: 0.25,
+            dim: 0.2,
+            ..Levels::NEUTRAL
+        };
+        assert!(!a.is_default(), "channel Levels are not the neutral value");
+        let t = a.tone_tables().expect("red's Levels draw");
+        assert_eq!(t[0][TONE_STEPS / 8], 0.0, "red's black point clips");
+        assert!(
+            (t[0][TONE_STEPS - 1] - 0.8).abs() < 1e-6,
+            "red's white dims"
+        );
+        assert_eq!(t[1], t[2], "green and blue untouched");
+        assert!(
+            (t[1][TONE_STEPS - 1] - 1.0).abs() < 1e-6,
+            "green's white stays"
+        );
+        // After the master: master fade lifts black before red's own ends see it.
+        a.fade = 0.5;
+        assert!(
+            a.channel_at(0, 0.0) > 0.0,
+            "the master's lift reaches red's curve"
+        );
+
+        let bad = ImageAdjust {
+            levels: [
+                Levels::NEUTRAL,
+                Levels {
+                    midpoint: 2.0,
+                    ..Levels::NEUTRAL
+                },
+                Levels::NEUTRAL,
+            ],
+            ..ImageAdjust::NEUTRAL
+        };
+        assert!(bad.pipeline().is_none(), "green's midpoint 2 is refused");
+        assert!(!bad.is_default(), "and is not written away");
+
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(json.contains("\"levels\""), "{json}");
+        let back: ImageAdjust = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, a, "the levels round-trip");
+        let plain = serde_json::to_string(&ImageAdjust::NEUTRAL).unwrap();
+        assert!(
+            !plain.contains("levels"),
+            "neutral Levels are not written: {plain}"
+        );
+        assert_ne!(
+            a.key_bits(),
+            ImageAdjust {
+                levels: [Levels::NEUTRAL; 3],
+                ..a
+            }
+            .key_bits(),
+            "the cache key sees them"
+        );
     }
 
     /// A channel's curve and its balance move that channel alone, and balance
