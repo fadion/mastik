@@ -1497,31 +1497,57 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
     })
 }
 
-/// Whether `bytes` are a GIF of more than one frame, reading two frames at most:
-/// the question for a door that must not rewrite a moving picture's bytes.
-pub fn moves(bytes: &[u8], format: ImageFormat) -> bool {
-    use image::AnimationDecoder;
-    if format != ImageFormat::Gif || !bytes.starts_with(b"GIF8") {
-        return false;
-    }
-    image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
-        .is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() == 2)
-}
-
-/// Every frame of an animated GIF, composited at its size, or `None` for a
-/// picture that does not move: another format, a GIF of one frame, one that
-/// will not read whole, or one whose frames together pass
-/// [`MAX_DECODED_BYTES`], which then shows its first frame as a still.
-pub fn decode_frames(bytes: &[u8], format: ImageFormat) -> Option<Motion> {
-    use image::AnimationDecoder;
-    if format != ImageFormat::Gif || !bytes.starts_with(b"GIF8") {
+/// A GIF's frame count and length in seconds, read from its frame headers
+/// without decoding pixels; `None` for a GIF that does not move. The one answer
+/// to "does this GIF move?", which every reader shares: more than one frame,
+/// counted up to the first that does not read whole, and all of them composited
+/// at the GIF's size within [`MAX_DECODED_BYTES`]. A delay of 10 ms or less reads
+/// as [`GIF_FLOOR_DELAY`].
+pub fn gif_timing(bytes: &[u8]) -> Option<(usize, f64)> {
+    if !bytes.starts_with(b"GIF8") {
         return None;
     }
+    let mut options = gif::DecodeOptions::new();
+    options.skip_frame_decoding(true);
+    let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
+    let (w, h) = (u32::from(decoder.width()), u32::from(decoder.height()));
+    if w == 0 || h == 0 || w > MAX_EDGE || h > MAX_EDGE {
+        return None;
+    }
+    let (mut frames, mut length) = (0u64, 0.0);
+    while let Ok(Some(frame)) = decoder.read_next_frame() {
+        frames += 1;
+        length += match frame.delay {
+            0 | 1 => GIF_FLOOR_DELAY,
+            d => f64::from(d) / 100.0,
+        };
+    }
+    let held = frames * u64::from(w) * u64::from(h) * 4;
+    (frames > 1 && held <= MAX_DECODED_BYTES).then_some((frames as usize, length))
+}
+
+/// Whether `bytes` are a GIF that moves ([`gif_timing`]): the question for a
+/// door that must not rewrite a moving picture's bytes.
+pub fn moves(bytes: &[u8], format: ImageFormat) -> bool {
+    format == ImageFormat::Gif && gif_timing(bytes).is_some()
+}
+
+/// Every frame of a GIF that moves ([`gif_timing`]), composited at its size,
+/// or `None` for a picture that does not, which shows its first frame as a
+/// still. The frames stop at the count [`gif_timing`] gave.
+pub fn decode_frames(bytes: &[u8], format: ImageFormat) -> Option<Motion> {
+    use image::AnimationDecoder;
+    if format != ImageFormat::Gif {
+        return None;
+    }
+    let (count, _) = gif_timing(bytes)?;
     let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let (mut frames, mut starts, mut at) = (Vec::new(), Vec::new(), 0.0);
     let mut held = 0u64;
-    for frame in decoder.into_frames() {
-        let frame = frame.ok()?;
+    for frame in decoder.into_frames().take(count) {
+        // A frame whose blocks read whole but whose pixels do not decode ends
+        // the GIF there; fewer than two left, it is a still after all.
+        let Ok(frame) = frame else { break };
         let (numer, denom) = frame.delay().numer_denom_ms();
         let ms = f64::from(numer) / f64::from(denom.max(1));
         let delay = match ms <= 10.0 {
@@ -3681,6 +3707,43 @@ mod tests {
         };
         let t = store.thumbnail(&r, 2).unwrap();
         assert_eq!(&t.data.data()[..4], &GREEN, "the poster's frame");
+    }
+
+    /// Every reader agrees whether a GIF moves: a GIF whose last frame is cut
+    /// short moves on the frames before it, and one whose frames together pass
+    /// the decode cap is a still to all of them.
+    ///
+    /// flip: `decode_frames` reading past `gif_timing`'s count and refusing
+    /// at the cut frame → fails at "the frames before the cut"; `moves`
+    /// counting two decoded frames without the cap → fails at "a still
+    /// everywhere". Its `break` on an undecodable frame is not reached here.
+    #[test]
+    fn every_reader_agrees_whether_a_gif_moves() {
+        let whole = gif(&[(RED, 100), (GREEN, 100), (BLUE, 100)]);
+        // The trailer and the last frame's final data blocks cut off.
+        let cut = &whole[..whole.len() - 6];
+        assert_eq!(gif_timing(cut).map(|t| t.0), Some(2), "two frames read");
+        assert!(moves(cut, ImageFormat::Gif));
+        let m = decode_frames(cut, ImageFormat::Gif);
+        assert_eq!(
+            m.map(|m| m.frame_count()),
+            Some(2),
+            "the frames before the cut"
+        );
+
+        // Two 1×1 frames on a 6000×6000 screen: 288 MB composited.
+        let mut big = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut big, 6000, 6000, &[0, 0, 0, 255, 0, 0]).unwrap();
+            for _ in 0..2 {
+                let mut f = gif::Frame::from_indexed_pixels(1, 1, vec![1], None);
+                f.delay = 10;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        assert_eq!(gif_timing(&big), None);
+        assert!(!moves(&big, ImageFormat::Gif), "a still everywhere");
+        assert!(decode_frames(&big, ImageFormat::Gif).is_none());
     }
 
     /// A video of one second at 10 fps whose frame `i` is solid grey `i * 20`.

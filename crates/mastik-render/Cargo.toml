@@ -26,6 +26,10 @@ image.workspace = true
 # Already in this crate's tree through `image`, with the same default features,
 # so naming it adds nothing to the closure. BSD-3-Clause OR Apache-2.0.
 moxcms = "0.8.1"
+# Reads a GIF's frame headers without decoding its pixels (`images::gif_timing`),
+# the one answer to whether it moves. Already in this crate's tree through
+# `image`. MIT OR Apache-2.0.
+gif = "0.14.2"
 kurbo.workspace = true
 rustc-hash.workspace = true
 peniko.workspace = true

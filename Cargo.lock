@@ -2635,6 +2635,7 @@ dependencies = [
 name = "mastik-render"
 version = "0.18.0"
 dependencies = [
+ "gif",
  "image",
  "kurbo",
  "mastik-core",

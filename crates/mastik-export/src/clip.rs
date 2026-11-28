@@ -41,8 +41,9 @@ pub fn gif_poster_lost(doc: &mastik_core::Document, r: &mastik_core::ImageRef) -
 }
 
 /// A moving picture's frame count and length in seconds, read without
-/// decoding its pixels: a GIF's frame headers (delays of 10 ms or less read as
-/// 100 ms, as the canvas plays them) or a video's index. `None` for a still.
+/// decoding its pixels: a GIF's frame headers, by the canvas's own answer to
+/// whether it moves (`images::gif_timing`), or a video's index. `None` for a
+/// still.
 pub fn timing(bytes: &[u8], format: mastik_core::ImageFormat) -> Option<(usize, f64)> {
     if format.is_video() {
         let p = probe(bytes).ok()?;
@@ -51,18 +52,7 @@ pub fn timing(bytes: &[u8], format: mastik_core::ImageFormat) -> Option<(usize, 
     if format != mastik_core::ImageFormat::Gif {
         return None;
     }
-    let mut options = gif::DecodeOptions::new();
-    options.skip_frame_decoding(true);
-    let mut decoder = options.read_info(Cursor::new(bytes)).ok()?;
-    let (mut frames, mut length) = (0, 0.0);
-    while let Ok(Some(frame)) = decoder.read_next_frame() {
-        frames += 1;
-        length += match frame.delay {
-            0 | 1 => 0.1,
-            d => f64::from(d) / 100.0,
-        };
-    }
-    (frames > 1).then_some((frames, length))
+    mastik_render::images::gif_timing(bytes)
 }
 
 /// An MP4 of one solid colour per frame (`colours`, RGB), `size` pixels at
