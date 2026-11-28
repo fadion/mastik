@@ -1,11 +1,13 @@
 //! Flex's alignment on the **Container** card, drawn instead of listed: the flow
 //! well, a sentence reading it, then *Spread*, *Stretch*, *Baseline* and *Lines*.
 //!
-//! **The picture is the control.** The well draws the container's first children
-//! where they land, and nine dots over it set `justify-content` (the dot's place
-//! along the flow) and `align-items` (across it) in one click. The dots sit in
-//! the frame's own left, right, top and bottom, so they turn with the direction
-//! and the wrap as the segment pictures do; the CSS words stay in the tooltips.
+//! **The picture is the control.** The well draws the flex model, not the frame:
+//! generic boxes laid out by the container's own direction, wrap, alignments,
+//! gaps and padding — the frame itself is on the canvas, beside it. Nine dots over
+//! it set `justify-content` (the dot's place along the flow) and `align-items`
+//! (across it) in one click. The dots sit in the frame's own left, right, top and
+//! bottom, so they turn with the direction and the wrap as the segment pictures
+//! do; the CSS words stay in the tooltips.
 //!
 //! **No value is lost** from the three dropdowns the rows replace: `flex-start`,
 //! `center` and `flex-end` of both are the dots; the three `space-*`
@@ -19,23 +21,59 @@
 use super::*;
 use crate::ui::{WellBand, WellDot};
 
-/// The well's height: room for two lines of children and their padding at a
-/// glance, fixed so the card does not move as values change.
-const WELL_H: f32 = 136.0;
+/// The well's height: three rows of dots and two wrapped lines of boxes, fixed so
+/// the card does not move as values change.
+const WELL_H: f32 = 112.0;
 
 /// The readout's height: two lines at [`ui::SMALL_PT`] and their leading. Fixed,
 /// the sentence cut with an ellipsis and whole in its tooltip.
 const READOUT_H: f32 = 34.0;
 
-/// How many children the well draws, in their order.
-const DRAWN: usize = 7;
-
-/// What a container with no children in its flow draws instead, in points.
-const STAND_INS: [egui::Vec2; 3] = [
-    egui::vec2(40.0, 28.0),
-    egui::vec2(58.0, 44.0),
-    egui::vec2(30.0, 20.0),
+/// The boxes the well lays out, each (along the flow, across it) in points: three
+/// of unlike sizes on one line, so every alignment moves something visibly; seven
+/// smaller ones once wrapping, enough to break onto two lines for *Lines* to move.
+const ONE_LINE: [(f32, f32); 3] = [(40.0, 26.0), (58.0, 40.0), (30.0, 18.0)];
+const WRAPPING: [(f32, f32); 7] = [
+    (40.0, 20.0),
+    (58.0, 26.0),
+    (30.0, 16.0),
+    (46.0, 22.0),
+    (34.0, 18.0),
+    (52.0, 24.0),
+    (28.0, 20.0),
 ];
+
+/// The most of a padding side or a gap the well draws: past it, the boxes would
+/// have no room to move. The fields hold the number; the picture only shows that
+/// there is one.
+const DRAWN_PAD: f64 = 14.0;
+const DRAWN_GAP: f64 = 10.0;
+
+/// `flex`'s boxes as sizes on screen: (along, across) turned for a column, which
+/// runs them shorter along, the well being wide and short.
+fn stand_ins(flex: &Flex) -> Vec<egui::Vec2> {
+    let boxes: &[(f32, f32)] = match flex.wrap {
+        FlexWrap::NoWrap => &ONE_LINE,
+        _ => &WRAPPING,
+    };
+    boxes
+        .iter()
+        .map(|&(along, across)| match flex.direction.is_row() {
+            true => egui::vec2(along, across),
+            false => egui::vec2(across * 1.4, along * 0.4),
+        })
+        .collect()
+}
+
+/// `flex` with its padding and gaps held to what the well draws.
+fn as_drawn(flex: &Flex) -> Flex {
+    Flex {
+        padding: flex.padding.map(|p| p.clamp(0.0, DRAWN_PAD)),
+        row_gap: flex.row_gap.clamp(0.0, DRAWN_GAP),
+        column_gap: flex.column_gap.clamp(0.0, DRAWN_GAP),
+        ..*flex
+    }
+}
 
 /// The dots' places along an axis, start to end: `flex-start`, `center`,
 /// `flex-end` of both properties.
@@ -154,13 +192,13 @@ struct Picture {
     line_gaps: Vec<egui::Rect>,
 }
 
-/// Where flex puts children of `sizes` in a container of `well`, laid out by
+/// Where flex puts boxes of `sizes` in a container of `well`, laid out by
 /// `flex`'s own rules and scaled so that the free space alignment moves them
 /// through stays in view.
 ///
-/// The scale is one for the children, the padding and the gaps alike, so their
-/// proportions are the frame's; it never enlarges. `baseline` is drawn as
-/// `flex-start`, the picture having no text to line up.
+/// The scale is one for the boxes, the padding and the gaps alike, and never
+/// enlarges. `baseline` is drawn as `flex-start`, the picture having no text to
+/// line up.
 fn picture(flex: &Flex, sizes: &[egui::Vec2], well: egui::Vec2) -> Picture {
     let row = flex.direction.is_row();
     let wraps = flex.wrap != FlexWrap::NoWrap;
@@ -516,12 +554,7 @@ impl MastikApp {
 
         // --- the well -----------------------------------------------------------
         let size = egui::vec2(full, WELL_H);
-        let kids = self.drawn_kids(subjects[0]);
-        let sizes: Vec<egui::Vec2> = match kids.is_empty() {
-            true => STAND_INS.to_vec(),
-            false => kids.iter().map(|(_, s)| *s).collect(),
-        };
-        let pic = picture(&first, &sizes, size);
+        let pic = picture(&as_drawn(&first), &stand_ins(&first), size);
         let asked = ui
             .ctx()
             .data(|d| d.get_temp::<bool>(padding_sides_key(subjects)))
@@ -537,7 +570,6 @@ impl MastikApp {
             ui::FlowWell {
                 size,
                 kids: &pic.kids,
-                placeholder: kids.is_empty(),
                 faded: disagree,
                 dots: dot_states(&first, justify, align),
                 dot_tips: &dot_tips,
@@ -548,12 +580,6 @@ impl MastikApp {
             },
         );
         self.reset_marked(out.reset, &well_mark);
-        if let Some(i) = out.kid_hovered {
-            self.layers_hover = Some(kids[i].0);
-        }
-        if let Some(i) = out.kid_double_clicked {
-            self.session.selection.set_one(kids[i].0);
-        }
         for (what, resp) in scrubbed.iter().zip(&out.bands) {
             self.scrub_band(subjects, *what, resp);
         }
@@ -716,28 +742,6 @@ impl MastikApp {
             self.session.name_step("Align content", icon::ALIGN_TOP);
             self.commit_edit(tx);
         }
-    }
-
-    /// The children of `id` the well draws: its first [`DRAWN`] in the flow, with
-    /// their drawn sizes, a live gesture's included.
-    fn drawn_kids(&self, id: NodeId) -> Vec<(NodeId, egui::Vec2)> {
-        let doc = &self.session.doc;
-        let Some(node) = doc.get(id) else {
-            return Vec::new();
-        };
-        node.children()
-            .iter()
-            .copied()
-            .filter(|c| {
-                self.out_of_flow(*c).is_none()
-                    && !matches!(doc.get(*c).map(|n| n.kind()), Some(NodeKind::Slice { .. }))
-            })
-            .filter_map(|c| {
-                let b = self.session.preview_local_box(c)?;
-                Some((c, egui::vec2(b.width() as f32, b.height() as f32)))
-            })
-            .take(DRAWN)
-            .collect()
     }
 
     /// A dot picked: `justify-content` set to its place along where a frame packs
@@ -1088,6 +1092,40 @@ mod tests {
                 .all(|w| (w[0].height() - w[1].height()).abs() < 0.01),
             "stretched to their lines"
         );
+    }
+
+    /// The well's own boxes stay inside it on one line, and once wrapping break
+    /// onto at least two lines, for a row and a column, at the most padding and
+    /// gap it draws — so *Lines* always has lines to move.
+    ///
+    /// flip: `stand_ins` giving the one-line three when wrapping → fails at
+    /// *"wrapping: two lines"*.
+    #[test]
+    fn the_stand_ins_fit_and_wrap_in_the_well() {
+        let well = egui::Rect::from_min_size(egui::Pos2::ZERO, WELL);
+        for direction in [FlexDirection::Row, FlexDirection::Column] {
+            for wrap in [FlexWrap::NoWrap, FlexWrap::Wrap] {
+                let flex = Flex {
+                    direction,
+                    wrap,
+                    row_gap: 100.0,
+                    column_gap: 100.0,
+                    padding: [100.0; 4],
+                    ..Flex::default()
+                };
+                let p = picture(&as_drawn(&flex), &stand_ins(&flex), WELL);
+                assert!(
+                    p.kids.iter().all(|k| well.contains_rect(*k)),
+                    "{direction:?} {wrap:?}: inside: {:?}",
+                    p.kids
+                );
+                assert_eq!(
+                    p.line_gaps.is_empty(),
+                    wrap == FlexWrap::NoWrap,
+                    "{direction:?} {wrap:?}: wrapping: two lines"
+                );
+            }
+        }
     }
 
     /// The dots light where the children sit: one for a packed corner, the middle

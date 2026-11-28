@@ -157,8 +157,9 @@ After the slices:
 
 ## Next · Layout cards
 
-- **Item card: the flow well, read-only, with the selected child lit** (`ui::flow_well`, as the
-  Container card draws it in `panels/layout/flow.rs`).
+- **Item card: the parent's flow well, read-only** (`ui::flow_well`, as the Container card draws
+  it in `panels/layout/flow.rs`). The well draws generic boxes, not the real children, so how
+  it would single out the selected item is still to decide.
 
 ## Later · Player
 

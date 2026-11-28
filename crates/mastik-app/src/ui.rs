@@ -8325,11 +8325,9 @@ const WELL_DOT_HIT: f32 = 26.0;
 /// tinted edge, the children as boxes, and nine dots over them.
 pub struct FlowWell<'a> {
     pub size: egui::Vec2,
-    /// The children, in the well's space, drawn in order.
+    /// The children's boxes, in the well's space — a picture of the model, not
+    /// the container's own children.
     pub kids: &'a [egui::Rect],
-    /// The children are stand-ins for a container with none: drawn in the
-    /// neutral ink rather than the accent.
-    pub placeholder: bool,
     /// The selection disagrees: what is drawn is its first container, faded.
     pub faded: bool,
     /// Screen order, left to right and top to bottom.
@@ -8341,7 +8339,7 @@ pub struct FlowWell<'a> {
     /// The override mark of what the dots set: its dot at the well's top right, its
     /// reset on the well's right-click menu.
     pub mark: Option<FieldMark<'a>>,
-    /// The well's own tooltip, where no dot, band or child is under the pointer.
+    /// The well's own tooltip, where no dot or band is under the pointer.
     pub tip: &'a str,
 }
 
@@ -8352,17 +8350,14 @@ pub struct FlowWellOut {
     pub picked: Option<usize>,
     /// Each [`WellBand`]'s response, in order.
     pub bands: Vec<egui::Response>,
-    pub kid_hovered: Option<usize>,
-    pub kid_double_clicked: Option<usize>,
     /// The mark's reset was asked for.
     pub reset: bool,
 }
 
 /// Paint and sense a [`FlowWell`].
 ///
-/// One focus stop: the dots, bands and children sense clicks and drags without
-/// being tab stops, so the well is Tabbed past as one control. Hit order runs
-/// well, bands, children, dots, so a dot over a child or a band wins.
+/// One focus stop: the dots and bands sense clicks and drags without being tab
+/// stops, so the well is Tabbed past as one control. A dot over a band wins.
 pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     let (rect, resp) = ui.allocate_exact_size(w.size, egui::Sense::click());
     let painter = ui.painter_at(rect);
@@ -8428,38 +8423,21 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         });
     }
 
-    let mut kid_hovered = None;
-    let mut kid_double_clicked = None;
-    for (i, kid) in w.kids.iter().enumerate() {
+    // The boxes are a picture: they sense nothing.
+    for kid in w.kids {
         let r = at(*kid);
-        let k = ui.interact(r, resp.id.with(("kid", i)), egui::Sense::CLICK);
-        let hot = !w.placeholder && k.hovered() && !on_dot;
-        let (fill, edge) = match (w.placeholder, hot) {
-            (true, _) => (theme::color::text_a(13), theme::color::text_a(64)),
-            (false, false) => (
-                color::accent().gamma_multiply(0.14),
-                color::accent().gamma_multiply(0.7),
-            ),
-            (false, true) => (color::accent().gamma_multiply(0.24), color::accent_300()),
-        };
-        painter.rect_filled(r, 3.0, fill.gamma_multiply(fade));
+        painter.rect_filled(r, 3.0, color::accent().gamma_multiply(0.14 * fade));
         painter.rect_stroke(
             r,
             3.0,
-            egui::Stroke::new(1.0, edge.gamma_multiply(fade)),
+            egui::Stroke::new(1.0, color::accent().gamma_multiply(0.7 * fade)),
             egui::StrokeKind::Inside,
         );
-        if hot {
-            kid_hovered = Some(i);
-        }
-        if !w.placeholder && double_clicked(ui, &k) {
-            kid_double_clicked = Some(i);
-        }
     }
 
-    // An unlit dot is the size a lit one was drawn at; lit, a point larger, the
-    // accent saying the rest.
-    const DOT_R: f32 = 4.0;
+    // Radii: an unlit dot small, so the picture reads first; lit, larger, the
+    // accent saying the rest. The hit square is the same for both.
+    const DOT_R: f32 = 3.0;
     const LIT_R: f32 = 5.0;
     let mut picked = None;
     for (i, state) in w.dots.iter().enumerate() {
@@ -8509,8 +8487,6 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         resp,
         picked,
         bands,
-        kid_hovered,
-        kid_double_clicked,
         reset,
     }
 }

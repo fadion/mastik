@@ -5148,14 +5148,14 @@ mod tests {
 
     /// The flow well's ground and its nine dots' centres in screen order, read off
     /// what the card painted: the stroked ground `flow::WELL_H` tall, and the dots'
-    /// circles in it (an unlit one's 4-point, a lit one's 5-point over its halo).
+    /// circles in it (an unlit one's 3-point radius, a lit one's 5 over its halo).
     fn well_dots(p: &mut Panel) -> (egui::Rect, Vec<egui::Pos2>) {
         let shapes = p.shapes();
         let well = shapes
             .iter()
             .find_map(|cs| match &cs.shape {
                 egui::epaint::Shape::Rect(r)
-                    if r.stroke.width > 0.0 && (r.rect.height() - 136.0).abs() < 0.5 =>
+                    if r.stroke.width > 0.0 && (r.rect.height() - 112.0).abs() < 0.5 =>
                 {
                     Some(r.rect)
                 }
@@ -5166,7 +5166,7 @@ mod tests {
             .iter()
             .filter_map(|cs| match &cs.shape {
                 egui::epaint::Shape::Circle(c)
-                    if well.contains(c.center) && [4.0, 5.0].contains(&c.radius) =>
+                    if well.contains(c.center) && [3.0, 5.0].contains(&c.radius) =>
                 {
                     Some(c.center)
                 }
@@ -5266,11 +5266,11 @@ mod tests {
         assert!(p.app.session.commit(tx));
         p.app.session.selection.set(vec![frame_id]);
         let (well, dots) = well_dots(&mut p);
-        // A click on the well's own ground, clear of the dots and the children,
-        // gives it the focus.
-        let ground = egui::pos2(well.center().x, well.bottom() - 40.0);
+        // A click on the well's own ground — right of the packed boxes and the gap
+        // bands between them, clear of the dots and the padding — gives it the focus.
+        let ground = egui::pos2(well.right() - 40.0, (dots[3].y + dots[6].y) / 2.0);
         assert!(
-            dots.iter().all(|d| d.distance(ground) > 12.0),
+            dots.iter().all(|d| d.distance(ground) > 13.0),
             "the fixture"
         );
         p.click(ground);
@@ -5443,8 +5443,8 @@ mod tests {
             p.frame(Vec::new()).platform_output.cursor_icon
         };
         // On the thin left band and inside the middle-left dot's reach.
-        let both = egui::pos2(well.left() + 4.0, dots[3].y);
-        assert!(dots[3].x - both.x < 10.0, "the fixture: {:?}", dots[3]);
+        let both = egui::pos2(well.left() + 8.0, dots[3].y);
+        assert!(dots[3].x - both.x < 12.0, "the fixture: {:?}", dots[3]);
         assert_eq!(
             cursor(&mut p, both),
             egui::CursorIcon::Default,
