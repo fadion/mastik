@@ -37,7 +37,7 @@ Read the file for the exact wording before relying on one.
 | `kits.md` | 5.3e | Kits: shared component libraries |
 | `styles-variables.md` | 5.3f | Variables, collections and modes (a collection picked by width, width queries), scope, bindings, styles, design tokens import and the linked tokens file |
 | `text.md` | 5.4, 5.4a | The text node and fonts, spell check |
-| `images.md` | 5.5a | Images; the brush, pattern fills, gradient stops, ends and mixing, mesh gradients |
+| `images.md` | 5.5a | Images; the brush, pattern fills, gradient stops, ends and mixing, mesh gradients, moving pictures |
 | `io.md` | 5.11, 5.11a | Save format, schema migration, clipboard envelope, the library block |
 | `prototyping-model.md` | — | The saved prototype: a layer's reactions and play settings, a page's flows, the export settings, their ops, dangling targets, instances and copies |
 | `play.md` | — | The play engine (`mastik-play`): the played copy and its door, play values, play state, the shell's contract, triggers, actions, inputs, scrolling, a layer that follows the drag, a scroll effect, motion, live update, takes; the expression language and its table reads; row actions on the played copy's tables |

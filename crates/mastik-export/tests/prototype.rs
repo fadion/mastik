@@ -881,7 +881,7 @@ fn the_page_calls_the_player_with_its_arity_and_reads_frames_slots() {
             "p.screen.height",
             "p.bezel",
             "p.radius",
-            "f64::from(u8::from(self.play.is_moving()))",
+            "f64::from(u8::from(moving))",
             "flash",
             "hint_density",
         ],

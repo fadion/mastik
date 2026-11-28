@@ -93,8 +93,12 @@ fn path_of(r: &ImageRef, format: ImageFormat) -> String {
             o.quarters(),
             if o.mirrored { "m" } else { "" }
         ));
+        // A turned GIF is baked at its poster, which another use may pick apart.
+        if r.poster > 0.0 {
+            name.push_str(&format!("-p{}", (r.poster * 1000.0).round()));
+        }
     }
-    let ext = if needs_bake(r, format) {
+    let ext = if needs_bake(r) {
         "png"
     } else {
         format.extension()
@@ -103,10 +107,10 @@ fn path_of(r: &ImageRef, format: ImageFormat) -> String {
 }
 
 /// Whether the stored bytes cannot be shipped as they are: a turned or mirrored
-/// picture, or a GIF, which the canvas draws as its first frame and a browser
-/// would animate.
-fn needs_bake(r: &ImageRef, format: ImageFormat) -> bool {
-    r.orient != ImageOrient::IDENTITY || format == ImageFormat::Gif
+/// picture. A GIF ships as itself, so a moving one plays in the browser as on
+/// the canvas; turned, it is baked at its poster.
+fn needs_bake(r: &ImageRef) -> bool {
+    r.orient != ImageOrient::IDENTITY
 }
 
 /// The file at [`Layer::path`]: the stored bytes, or the decoded picture turned
@@ -114,12 +118,15 @@ fn needs_bake(r: &ImageRef, format: ImageFormat) -> bool {
 pub(crate) fn file(doc: &Document, r: &ImageRef) -> Option<Vec<u8>> {
     let entry = doc.image(&r.id)?;
     let bytes = entry.bytes()?;
-    if !needs_bake(r, entry.format) {
+    if !needs_bake(r) {
         return Some(bytes.to_vec());
     }
     // The canvas's decode, so a picture's colour profile is converted before the
     // PNG, which carries none, is written.
-    let data = mastik_render::images::decode(bytes, entry.format).ok()?;
+    let data = match mastik_render::images::decode_frames(bytes, entry.format) {
+        Some(m) => m.frame(m.index_at(r.poster))?.clone(),
+        None => mastik_render::images::decode(bytes, entry.format).ok()?,
+    };
     let mut img = image::RgbaImage::from_raw(data.width, data.height, data.data.data().to_vec())?;
     // Mirror first, then the clockwise quarter turns, as `ImageOrient` reads.
     if r.orient.mirrored {

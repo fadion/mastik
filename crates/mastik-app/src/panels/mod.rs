@@ -60,7 +60,7 @@ pub use layers::LayerDrag;
 pub(crate) use layers::node_icon as layers_icon;
 /// The boolean-operation glyph, shared by the tree and the inspector's dropdown.
 pub(crate) use layers::op_glyph;
-pub(crate) use paint::{CharSlot, PaintDrag, PaintSlot, map_image};
+pub(crate) use paint::{CharSlot, PaintDrag, PaintSlot, image_of, map_image};
 pub(crate) use picker::Picker;
 /// The picker's window id, for the eyedropper tests' layer fixture.
 #[cfg(test)]

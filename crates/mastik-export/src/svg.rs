@@ -245,6 +245,9 @@ fn svg_framed(
         collect_defs(doc, res, *id, origin_outer(doc, res, *id), &mut defs);
     }
     let mut report = Report::default();
+    if defs.stilled {
+        report.approximate(STILLED);
+    }
     fill_patterns(doc, res, &mut defs, &mut report);
 
     let mut out = String::new();
@@ -305,6 +308,13 @@ struct Defs {
     seen: std::collections::HashSet<DefKey>,
     /// Pictures written as a link to this path, not embedded ([`svg_linking`]).
     linked: std::collections::HashMap<mastik_core::ImageId, String>,
+    /// Each GIF's frames, read once per pass; `None` for one that does not move.
+    moving: std::collections::HashMap<
+        mastik_core::ImageId,
+        Option<std::sync::Arc<mastik_render::images::Motion>>,
+    >,
+    /// A moving picture was written as its poster.
+    stilled: bool,
     /// Not a def: the pass's text mode, kept here because every emitter is
     /// handed the defs.
     text: ExportText,
@@ -411,6 +421,21 @@ thread_local! {
 }
 
 impl Defs {
+    /// The frames of `id`, when it is a GIF that moves.
+    fn motion(
+        &mut self,
+        id: &mastik_core::ImageId,
+        entry: &mastik_core::ImageEntry,
+    ) -> Option<std::sync::Arc<mastik_render::images::Motion>> {
+        self.moving
+            .entry(id.clone())
+            .or_insert_with(|| {
+                let bytes = entry.bytes()?;
+                mastik_render::images::decode_frames(bytes, entry.format).map(std::sync::Arc::new)
+            })
+            .clone()
+    }
+
     fn add(&mut self, id: String, body: String) {
         let id = DefKey(id);
         if self.seen.insert(id.clone()) {
@@ -1198,16 +1223,36 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     doc.image(&img.image.id),
                     framing_of(doc, node, res, id, brush),
                 ) {
-                    // Adjustments are a `<filter>` def; a neutral picture has none.
-                    let filter = img.image.adjust.pipeline().map(|p| {
+                    let motion = defs.motion(&img.image.id, entry);
+                    // Adjustments are a `<filter>` def; a neutral picture has none,
+                    // and a moving one takes none, as on the canvas.
+                    let filter = img.image.adjust.pipeline().filter(|_| motion.is_none());
+                    let filter = filter.map(|p| {
                         let name = adjust_id(id, slot);
                         defs.add(name.clone(), adjust_def(&name, &p));
                         name
                     });
                     // `Defs::add` dedupes, so the payload is a no-op after the first node.
-                    let payload = payload_id(&img.image.id);
                     let link = defs.linked.get(&img.image.id).cloned();
-                    defs.add(payload.clone(), image_payload_def(&payload, entry, link));
+                    let payload = match motion.filter(|_| link.is_none()) {
+                        // A moving picture is its poster, as a PNG: the GIF itself
+                        // would animate in a browser and stand still in a PDF.
+                        Some(m) => {
+                            let frame = m.index_at(img.image.poster);
+                            let payload = format!("{}-f{frame}", payload_id(&img.image.id));
+                            if !defs.has(&payload) {
+                                let body = poster_payload_def(&payload, &m, frame);
+                                defs.add(payload.clone(), body);
+                                defs.stilled = true;
+                            }
+                            payload
+                        }
+                        None => {
+                            let payload = payload_id(&img.image.id);
+                            defs.add(payload.clone(), image_payload_def(&payload, entry, link));
+                            payload
+                        }
+                    };
                     let name = image_id(id, slot);
                     let body = image_def(
                         &name,
@@ -1397,6 +1442,26 @@ fn image_payload_def(name: &str, entry: &mastik_core::ImageEntry, link: Option<S
         w = entry.width,
         h = entry.height,
         href = escape_xml(&link.unwrap_or_else(|| entry.href())),
+    )
+}
+
+/// What the report says of a moving picture, which a still file shows at its
+/// poster.
+pub const STILLED: &str = "a moving picture, written as its poster frame";
+
+/// One frame of a moving picture as an embedded PNG, at the picture's size, so
+/// the `<pattern>` round it is the one a still would have.
+fn poster_payload_def(name: &str, m: &mastik_render::images::Motion, frame: usize) -> String {
+    use base64::Engine as _;
+    let href = m.frame(frame).map_or_else(String::new, |f| {
+        let png = crate::png::encode_rgba8(f.data.data(), f.width, f.height);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png);
+        format!("data:image/png;base64,{b64}")
+    });
+    let (w, h) = m.frame(frame).map_or((0, 0), |f| (f.width, f.height));
+    format!(
+        "    <image id=\"{name}\" href=\"{href}\" x=\"0\" y=\"0\" \
+         width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\"/>\n",
     )
 }
 

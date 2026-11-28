@@ -163,9 +163,10 @@ pub(crate) fn image_fold_key(section: mastik_core::AdjustSection) -> &'static st
 pub(crate) const IMAGE_FOLDED: [&str; 2] = ["Image colour", "Image looks"];
 
 /// Where the image card remembers the Settings tab's body height, which every
-/// tab's body keeps so the card never changes height.
-fn image_body_h_id() -> egui::Id {
-    egui::Id::new("image-card-body-h")
+/// tab's body keeps so the card never changes height. Kept per kind, still or
+/// `moving`, since a moving picture's body is taller by its Poster rows.
+fn image_body_h_id(moving: bool) -> egui::Id {
+    egui::Id::new(("image-card-body-h", moving))
 }
 
 /// The body height every tab keeps until the Settings tab has been drawn once and
@@ -173,6 +174,15 @@ fn image_body_h_id() -> egui::Id {
 /// `every_tab_keeps_the_settings_tabs_height`, since a card opened on another tab
 /// could never grow back to it.
 pub(super) const IMAGE_BODY_FALLBACK_H: f32 = 383.0;
+
+/// The most frames the image card's Poster strip shows, evenly spaced: eight
+/// fill the card's width at a size that still reads as a picture.
+const POSTER_CELLS: usize = 8;
+/// The air between the Poster strip's cells.
+const POSTER_CELL_GAP: f32 = 2.0;
+/// How far a Poster cell's picture sits inside its ground, so the lit ring
+/// shows round it.
+const POSTER_CELL_INSET: f32 = 2.0;
 
 /// The Transform card's marks — `MastikApp::transform_marks`.
 #[derive(Default)]
@@ -9538,6 +9548,104 @@ impl MastikApp {
         }
         out
     }
+
+    /// The image card's Poster rows for a moving picture: a strip of up to
+    /// [`POSTER_CELLS`] evenly spaced frames, the poster lit, then a frame field
+    /// and *First frame*. While the field is scrubbed the picture stops on the
+    /// frame shown, so the person sees what they pick.
+    #[allow(clippy::too_many_arguments)]
+    fn poster_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        inner: f32,
+        id: NodeId,
+        slot: PaintSlot,
+        brush: &Brush,
+        img: &mastik_core::ImageRef,
+        m: &mastik_render::images::Motion,
+    ) {
+        let n = m.frame_count();
+        let shown = m.index_at(img.poster);
+        let set_frame = |i: usize| paint::map_image(brush, |r| r.poster = m.start(i));
+        let mut picked: Option<usize> = None;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.label(ui::eyebrow("Poster"));
+            let cells = n.clamp(1, POSTER_CELLS);
+            let side = (inner - POSTER_CELL_GAP * (cells - 1) as f32) / cells as f32;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = POSTER_CELL_GAP;
+                for k in 0..cells {
+                    let i = match cells {
+                        1 => 0,
+                        c => k * (n - 1) / (c - 1),
+                    };
+                    let (rect, resp) =
+                        ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
+                    ui::tile_ground(ui.painter(), rect, i == shown, resp.hovered());
+                    let frame = mastik_core::ImageRef {
+                        poster: m.start(i),
+                        ..img.clone()
+                    };
+                    let edge = side - 2.0 * POSTER_CELL_INSET;
+                    if let Some(tex) =
+                        self.thumbs
+                            .texture(ui.ctx(), self.canvas.images(), &frame, edge)
+                    {
+                        let at = rect.shrink(POSTER_CELL_INSET);
+                        ui.painter()
+                            .image(tex, at, crate::thumbs::FULL_UV, egui::Color32::WHITE);
+                    }
+                    let tip = format!("Frame {} — make it the poster", i + 1);
+                    if resp.on_hover_text(tip).clicked() && i != shown {
+                        picked = Some(i);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let half = egui::vec2((inner - ui::CARD_COL_GAP) / 2.0, ui::CONTROL_H);
+                let mut number = (shown + 1) as f64;
+                let of = format!("of {n}");
+                let (resp, _) = ui::value_field_suffixed(
+                    ui,
+                    half,
+                    ui::Prefix::Text("Frame"),
+                    Some(ui::Suffix {
+                        text: &of,
+                        clickable: false,
+                        tooltip: "",
+                    }),
+                    &mut number,
+                    ui::Scrub::whole(0.2).range(1.0..=n as f64),
+                    |d| d,
+                );
+                if resp.dragged() || resp.has_focus() {
+                    let pass = ui.ctx().cumulative_pass_nr();
+                    self.poster_hold = Some((img.id.clone(), pass));
+                }
+                let at = (number.round().max(1.0) as usize - 1).min(n - 1);
+                self.session.name_step("Poster frame", icon::IMAGE);
+                let resp = resp.on_hover_text("The frame shown wherever nothing moves");
+                self.valve_slot(&resp, id, slot, set_frame(at));
+                let first = shown == 0;
+                let button =
+                    ui::label_button(ui, "First frame", half, ui::FieldButton::enabled_if(!first))
+                        .on_hover_text(match first {
+                            true => "The poster is already the first frame",
+                            false => "Make the first frame the poster again",
+                        });
+                if button.clicked() && !first {
+                    picked = Some(0);
+                }
+            });
+        });
+        if let Some(i) = picked {
+            self.session.name_step("Poster frame", icon::IMAGE);
+            self.write_slot(id, slot, set_frame(i));
+        }
+    }
+
     /// Anchors image editing's card to the image row.
     ///
     /// The mode opens the card; the row supplies the id, slot, brush and — through
@@ -9589,7 +9697,13 @@ impl MastikApp {
         let Some(img) = paint::image_of(brush).cloned() else {
             return;
         };
-        let card = self.image_tab;
+        // A moving picture takes no adjustments, so its card is the Settings body
+        // alone, under a plain head.
+        let motion = self.canvas.images().motion(&img.id).cloned();
+        let card = match motion {
+            Some(_) => ImageCard::Settings,
+            None => self.image_tab,
+        };
         // `Some(keep_framing)`, deferred past the card: each opens a modal file
         // dialog, which mid-`show` would block with the popover half-painted.
         let mut replace: Option<bool> = None;
@@ -9624,24 +9738,31 @@ impl MastikApp {
                     // The strip is also the card's heading, with the ✕ that leaves
                     // the mode beside it, as the colour picker's tabs have.
                     let current = ImageCard::ALL.iter().position(|c| *c == card).unwrap_or(0);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = ui::TABS_CLOSE_GAP;
-                        if let Some(i) = segmented(
-                            ui,
-                            inner - ui::CLOSE_BUTTON_W - ui::TABS_CLOSE_GAP,
-                            TRACK_CELL,
-                            ImageCard::ALL.len(),
-                            current,
-                            |p, i, r, on| segment_label(p, r, ImageCard::ALL[i].title(), on),
-                        ) {
-                            picked_tab = Some(ImageCard::ALL[i]);
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui::close_button(ui).clicked() {
-                                close = true;
+                    if motion.is_some() {
+                        close |= ui::popover_head(ui, "GIF");
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = ui::TABS_CLOSE_GAP;
+                            if let Some(i) = segmented(
+                                ui,
+                                inner - ui::CLOSE_BUTTON_W - ui::TABS_CLOSE_GAP,
+                                TRACK_CELL,
+                                ImageCard::ALL.len(),
+                                current,
+                                |p, i, r, on| segment_label(p, r, ImageCard::ALL[i].title(), on),
+                            ) {
+                                picked_tab = Some(ImageCard::ALL[i]);
                             }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui::close_button(ui).clicked() {
+                                        close = true;
+                                    }
+                                },
+                            );
                         });
-                    });
+                    }
                     // Below the strip: switching tabs and leaving the mode write
                     // nothing, so a styled fill locks only the controls that do.
                     if locked {
@@ -9651,7 +9772,8 @@ impl MastikApp {
                     // it is drawn: an `Area` shrinks to its content but a popup
                     // never grows back, and the card must not jump between tabs.
                     let body_top = ui.cursor().top();
-                    let measured_h = ctx.data(|d| d.get_temp::<f32>(image_body_h_id()));
+                    let measured_h =
+                        ctx.data(|d| d.get_temp::<f32>(image_body_h_id(motion.is_some())));
                     let body_h = measured_h.unwrap_or(IMAGE_BODY_FALLBACK_H);
 
                     if card == ImageCard::Settings {
@@ -9983,17 +10105,19 @@ impl MastikApp {
                             const MISSING: &str =
                                 "The picture's pixels are missing — replace it first";
                             let missing = !weight.embedded;
+                            let moving = motion.is_some();
                             if menu_action(
                                 ui,
-                                !missing && !replace_scoped,
+                                !missing && !moving && !replace_scoped,
                                 icon::CORNERS_IN,
                                 "Reduce picture…",
-                                &|on| match (on, missing) {
-                                    (true, _) => "Make the picture smaller in the file, \
+                                &|on| match (on, missing, moving) {
+                                    (true, ..) => "Make the picture smaller in the file, \
                                                       on every layer that uses it"
                                         .into(),
-                                    (false, true) => MISSING.into(),
-                                    (false, false) => {
+                                    (false, true, _) => MISSING.into(),
+                                    (false, false, true) => crate::pictures::MOVING.into(),
+                                    (false, false, false) => {
                                         "Reducing works on one layer at a time".into()
                                     }
                                 },
@@ -10003,6 +10127,8 @@ impl MastikApp {
                             let uncut = img.crop == mastik_core::whole_crop();
                             let why_not = if missing {
                                 Some(MISSING)
+                            } else if moving {
+                                Some(crate::pictures::MOVING)
                             } else if uncut {
                                 Some("This picture has not been cropped")
                             } else if img.fit != mastik_core::ImageFit::Crop {
@@ -10025,6 +10151,9 @@ impl MastikApp {
                                 apply_crop = true;
                             }
                         });
+                        if let Some(m) = &motion {
+                            self.poster_rows(ui, inner, id, slot, brush, &img, m);
+                        }
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.0;
                             ui.label(ui::eyebrow("Asset"));
@@ -10061,7 +10190,9 @@ impl MastikApp {
                     if card == ImageCard::Settings {
                         let measured = ui.min_rect().bottom() - body_top;
                         if measured_h.is_none_or(|h| (measured - h).abs() > 0.5) {
-                            ctx.data_mut(|d| d.insert_temp(image_body_h_id(), measured));
+                            ctx.data_mut(|d| {
+                                d.insert_temp(image_body_h_id(motion.is_some()), measured);
+                            });
                         }
                     }
                     // The other tabs' bodies stop a reset row short of Settings',

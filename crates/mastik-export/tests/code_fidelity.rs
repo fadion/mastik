@@ -4787,18 +4787,25 @@ fn image_fills_match_the_canvas() {
     );
 }
 
-/// A GIF ships as a PNG of its first frame, the frame the canvas draws, since a
-/// browser would animate the GIF; and two pictures sampled differently on one
-/// layer go to SVG, `image-rendering` being the element's.
+/// A moving GIF ships as itself, so the browser plays it as the canvas does;
+/// and two pictures sampled differently on one layer go to SVG,
+/// `image-rendering` being the element's.
+///
+/// flip: `needs_bake` baking every GIF again → fails at "the GIF ships as
+/// itself".
 #[test]
-fn a_gif_is_baked_and_mixed_sampling_is_svg() {
+fn a_gif_ships_whole_and_mixed_sampling_is_svg() {
     use mastik_core::peniko::{ImageQuality, ImageSampler};
     use mastik_core::{ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
-    let frame = image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]));
     let mut gif = Vec::new();
-    image::codecs::gif::GifEncoder::new(&mut gif)
-        .encode_frame(image::Frame::new(frame))
-        .expect("a gif");
+    {
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+        for px in [[200, 30, 30, 255], [30, 200, 30, 255]] {
+            let frame = image::RgbaImage::from_pixel(4, 4, image::Rgba(px));
+            enc.encode_frame(image::Frame::new(frame)).expect("a gif");
+        }
+    }
+    let original = gif.clone();
     let mut d = Doc::new();
     let id = ImageId("anim".into());
     d.apply(vec![Operation::AddImage {
@@ -4830,11 +4837,12 @@ fn a_gif_is_baked_and_mixed_sampling_is_svg() {
     }]);
     let (doc, res) = d.done();
     let export = html_of(&doc, &res, &[f]);
-    let png = export
-        .file("assets/anim.png")
-        .expect("the GIF is written as PNG");
-    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
-    assert!(export.file("assets/anim.gif").is_none());
+    assert_eq!(
+        export.file("assets/anim.gif"),
+        Some(&original[..]),
+        "the GIF ships as itself"
+    );
+    assert!(export.file("assets/anim.png").is_none());
     let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
     assert!(css.contains("image-rendering: pixelated"), "{css}");
     assert_eq!(

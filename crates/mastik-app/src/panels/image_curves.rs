@@ -663,7 +663,7 @@ mod card_tests {
     use mastik_core::kurbo::Size;
     use mastik_core::{NodeKind, Operation, Transaction};
 
-    fn frame(
+    pub(super) fn frame(
         app: &mut MastikApp,
         ctx: &egui::Context,
         events: Vec<egui::Event>,
@@ -683,7 +683,7 @@ mod card_tests {
     }
 
     /// A rect filled with a picture, selected and in image editing.
-    fn editing(ctx: &egui::Context) -> (MastikApp, NodeId) {
+    pub(super) fn editing(ctx: &egui::Context) -> (MastikApp, NodeId) {
         crate::theme::install(ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(ctx);
@@ -768,12 +768,12 @@ mod card_tests {
         let (mut app, rect) = editing(&ctx);
         let settings = card_h(&mut app, &ctx, rect, ImageCard::Settings);
         assert!(
-            ctx.data(|d| d.get_temp::<f32>(egui::Id::new("image-card-body-h")))
+            ctx.data(|d| d.get_temp::<f32>(egui::Id::new(("image-card-body-h", false))))
                 .is_some(),
             "the Settings tab's body is measured where it is drawn, not guessed"
         );
         let body = ctx
-            .data(|d| d.get_temp::<f32>(egui::Id::new("image-card-body-h")))
+            .data(|d| d.get_temp::<f32>(egui::Id::new(("image-card-body-h", false))))
             .unwrap_or_default();
         assert!(
             (body - super::super::inspector::IMAGE_BODY_FALLBACK_H).abs() < 0.5,
@@ -1283,5 +1283,86 @@ mod tests {
         assert_eq!(hit(&a, plot(), to_screen(plot(), [0.5, 0.5])), None);
         let back = from_screen(plot(), to_screen(plot(), [0.25, 0.75]));
         assert!((back[0] - 0.25).abs() < 1e-5 && (back[1] - 0.75).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod moving_card_tests {
+    //! The image card on a moving picture.
+    use super::card_tests::{editing, frame};
+    use crate::panels::ImageCard;
+    use mastik_core::{ImageId, Operation, Transaction};
+
+    fn texts(out: &egui::FullOutput) -> Vec<String> {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A moving GIF's card is the Settings body under a plain *GIF* head, with
+    /// the Poster rows and the frames in its readout, whatever tab was last
+    /// picked for a still.
+    ///
+    /// flip: `image_edit_card` taking `image_tab` for a moving picture → fails
+    /// at "the Poster rows".
+    #[test]
+    fn a_gif_card_is_settings_under_a_plain_head_with_a_poster() {
+        let ctx = egui::Context::default();
+        let (mut app, rect) = editing(&ctx);
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for px in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+                let f = image::RgbaImage::from_pixel(4, 3, image::Rgba(px));
+                enc.encode_frame(image::Frame::new(f)).unwrap();
+            }
+        }
+        let id = ImageId("a-gif".into());
+        app.session.commit(Transaction(vec![
+            Operation::AddImage {
+                id: id.clone(),
+                entry: mastik_core::ImageEntry {
+                    source: mastik_core::ImageSource::Embedded(gif.into()),
+                    format: mastik_core::ImageFormat::Gif,
+                    width: 4,
+                    height: 3,
+                },
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::image_brush(id.clone()).into(),
+                    visible: true,
+                }]),
+            },
+        ]));
+        app.canvas.images_mut().prepare(&app.session.doc);
+        assert!(
+            app.canvas.images().motion(&id).is_some(),
+            "fixture: it moves"
+        );
+        app.image_tab = ImageCard::Adjustments;
+        let mut out = frame(&mut app, &ctx, Vec::new());
+        for _ in 0..3 {
+            out = frame(&mut app, &ctx, Vec::new());
+        }
+        let t = texts(&out);
+        assert!(t.iter().any(|s| s == "GIF"), "the plain head: {t:?}");
+        assert!(!t.iter().any(|s| s == "Adjustments"), "no tab strip: {t:?}");
+        assert!(t.iter().any(|s| s == "POSTER"), "the Poster rows: {t:?}");
+        assert!(t.iter().any(|s| s == "First frame"), "{t:?}");
+        assert!(
+            t.iter().any(|s| s.ends_with("2 frames, 0.2 s")),
+            "the readout counts frames and length: {t:?}"
+        );
+        assert!(
+            ctx.data(|d| d.get_temp::<f32>(egui::Id::new(("image-card-body-h", true))))
+                .is_some(),
+            "a moving picture's body height is its own"
+        );
     }
 }

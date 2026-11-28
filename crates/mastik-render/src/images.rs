@@ -194,7 +194,73 @@ struct Entry {
     bytes: usize,
     /// `prepare`'s clock when this was last seen in the document.
     touched: u64,
+    /// Every frame, when the picture moves; `data` is the first of them.
+    /// `None` both for a still and for pixels adopted from elsewhere until a
+    /// `prepare` has read the frames from the bytes (`frames_read`).
+    motion: Option<Arc<Motion>>,
+    /// Whether `motion` has been decided from the bytes: an adopted decode
+    /// carries only the first frame.
+    frames_read: bool,
 }
+
+/// The frames of a moving picture, composited at its size, and when each
+/// starts.
+pub struct Motion {
+    frames: Vec<ImageData>,
+    /// Each frame's start in seconds from the first; `starts[0]` is `0.0`.
+    starts: Vec<f64>,
+    /// One loop, in seconds; more than the last start.
+    length: f64,
+}
+
+impl Motion {
+    pub fn frame_count(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// One loop, in seconds.
+    pub fn length(&self) -> f64 {
+        self.length
+    }
+
+    /// When frame `i` starts, in seconds from the first.
+    pub fn start(&self, i: usize) -> f64 {
+        self.starts.get(i).copied().unwrap_or(0.0)
+    }
+
+    pub fn frame(&self, i: usize) -> Option<&ImageData> {
+        self.frames.get(i)
+    }
+
+    /// The frame showing `t` seconds in, wrapped at the length.
+    pub fn index_at(&self, t: f64) -> usize {
+        let t = self.wrap(t);
+        self.starts.partition_point(|&s| s <= t).saturating_sub(1)
+    }
+
+    /// Seconds from `t` until the frame changes.
+    fn due_after(&self, t: f64) -> f64 {
+        let t = self.wrap(t);
+        let next = self.starts.get(self.index_at(t) + 1).copied();
+        next.unwrap_or(self.length) - t
+    }
+
+    fn wrap(&self, t: f64) -> f64 {
+        match t.is_finite() && self.length > 0.0 {
+            true => t.rem_euclid(self.length),
+            false => 0.0,
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.frames.iter().map(|f| f.data.data().len()).sum()
+    }
+}
+
+/// The shortest a GIF frame shows, in seconds: a delay of 10 ms or less reads
+/// as 100 ms, as browsers draw it, so a GIF written with no delay plays here at
+/// the speed it plays on the web.
+const GIF_FLOOR_DELAY: f64 = 0.1;
 
 /// What an image reference resolves to: pixels, and where they sit relative to
 /// the picture's own grid.
@@ -291,6 +357,8 @@ pub struct ThumbKey {
     /// `quarters()` so a hand-written `4` keys as the `0` it draws as.
     orient: (u8, bool),
     crop: [u64; 4],
+    /// A moving picture's poster, as bits; a still's draws the same at any.
+    poster: u64,
     /// Device pixels, not points, so display scale changes the key and the
     /// caller's stale sweep collects the old size.
     edge: u32,
@@ -310,6 +378,8 @@ impl ThumbKey {
             },
             orient: (r.orient.quarters(), r.orient.mirrored),
             crop: [r.crop.x0, r.crop.y0, r.crop.x1, r.crop.y1].map(f64::to_bits),
+            // `+ 0.0` folds `-0.0` into the `0.0` it draws as.
+            poster: (r.poster + 0.0).to_bits(),
             edge,
         }
     }
@@ -321,9 +391,9 @@ struct Adjusted {
     /// One reduced copy per picture, shared by every adjustment of it.
     small: FxHashMap<ImageId, (ImageData, Affine)>,
     /// One picture reduced to [`THUMB_BASE`], shared by every thumbnail of it.
-    /// Keyed by picture alone, so a scrub's new [`ThumbKey`] each frame never
-    /// recomputes it.
-    thumb_base: FxHashMap<ImageId, ImageData>,
+    /// Keyed by picture and frame (`0` for a still), so a scrub's new
+    /// [`ThumbKey`] each frame never recomputes it.
+    thumb_base: FxHashMap<(ImageId, usize), ImageData>,
     /// One picture reduced to the atlas budget's factor (§15 D745).
     ///
     /// Keyed by the *blob's* id, not the picture's: the buffer
@@ -370,6 +440,19 @@ pub struct ImageStore {
     generation: u64,
     /// The one full-resolution buffer being built off the frame, if any.
     promotion: Option<Promotion>,
+    /// Where moving pictures are: seconds on the one clock every moving picture
+    /// reads, or `None` to show each one's poster, as an export and the paused
+    /// canvas do.
+    time: Option<f64>,
+    /// The moving pictures the drawing on show asked for, by id and poster,
+    /// with the frame each was given: what [`Self::set_time`] checks for a
+    /// frame that has changed, and what [`Self::next_frame_in`] waits on, so a
+    /// moving picture off screen costs no repaint. Cleared by
+    /// [`Self::begin_draw`].
+    shown_moving: Mutex<FxHashMap<(ImageId, u64), usize>>,
+    /// A moving picture held at its poster while the clock runs: the one whose
+    /// poster is being scrubbed, so the person sees the frame they pick.
+    held: Option<ImageId>,
 }
 
 impl ImageStore {
@@ -421,6 +504,76 @@ impl ImageStore {
             mesh_side: crate::mesh::ATLAS_SIDE,
             generation: 0,
             promotion: None,
+            time: None,
+            shown_moving: Mutex::default(),
+            held: None,
+        }
+    }
+
+    /// Hold `id`'s moving picture at its poster whatever the clock says, or
+    /// release it with `None`.
+    pub fn hold(&mut self, id: Option<ImageId>) {
+        if self.held != id {
+            self.held = id;
+            self.generation += 1;
+        }
+    }
+
+    /// Put every moving picture at `time` seconds on the one clock, or at its
+    /// poster with `None`. Moves [`Self::generation`] when a moving picture the
+    /// last drawing showed would now show another frame.
+    pub fn set_time(&mut self, time: Option<f64>) {
+        self.time = time.filter(|t| t.is_finite());
+        let moved = {
+            let shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+            shown.iter().any(|((id, poster), &was)| {
+                let Some(m) = self.entries.get(id).and_then(|e| e.motion.as_ref()) else {
+                    return false;
+                };
+                m.index_at(self.moment(id, f64::from_bits(*poster))) != was
+            })
+        };
+        if moved {
+            self.generation += 1;
+        }
+    }
+
+    /// Forget which moving pictures are on show, before a drawing of the whole
+    /// view; a drawing of part of it (a pan, a patch) adds to what is kept.
+    pub fn begin_draw(&self) {
+        let mut shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+        shown.clear();
+    }
+
+    /// Seconds until a moving picture on show changes frame, `None` when none
+    /// is on show or the clock is stopped: when the caller owes a repaint.
+    pub fn next_frame_in(&self) -> Option<f64> {
+        let t = self.time?;
+        let shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+        shown
+            .keys()
+            .filter(|(id, _)| self.held.as_ref() != Some(id))
+            .filter_map(|(id, _)| self.entries.get(id)?.motion.as_ref())
+            .map(|m| m.due_after(t))
+            .min_by(f64::total_cmp)
+    }
+
+    /// The frames of `id`, when it moves.
+    pub fn motion(&self, id: &ImageId) -> Option<&Arc<Motion>> {
+        self.entries.get(id)?.motion.as_ref()
+    }
+
+    /// The frame `r` shows now: the clock's, or its poster's when stopped.
+    fn frame_of(&self, r: &ImageRef, m: &Motion) -> usize {
+        m.index_at(self.moment(&r.id, r.poster))
+    }
+
+    /// The moment `id` shows: the clock's, or `poster` when the clock is
+    /// stopped or `id` is held.
+    fn moment(&self, id: &ImageId, poster: f64) -> f64 {
+        match (self.time, self.held.as_ref() == Some(id)) {
+            (Some(t), false) => t,
+            _ => poster,
         }
     }
 
@@ -669,13 +822,21 @@ impl ImageStore {
         // The thumbnail base goes with the picture, not the last adjustment of it:
         // `thumbnail` makes no derived entry, so the `small` rule would throw the
         // base away every frame.
-        cache.thumb_base.retain(|id, _| sources.contains_key(id));
+        cache
+            .thumb_base
+            .retain(|(id, _), _| sources.contains_key(id));
         // A reduced copy for the atlas is keyed by its buffer's blob, and a buffer
         // no decode or derived entry holds any more is never asked for again: a
         // scrub makes a new blob every frame.
         let held: rustc_hash::FxHashSet<u64> = sources
             .values()
             .map(|e| e.data.data.id())
+            .chain(
+                sources
+                    .values()
+                    .filter_map(|e| e.motion.as_ref())
+                    .flat_map(|m| m.frames.iter().map(|f| f.data.id())),
+            )
             .chain(cache.entries.values().map(|d| d.data.data.id()))
             .collect();
         cache.atlas.retain(|(blob, _), _| held.contains(blob));
@@ -712,6 +873,16 @@ impl ImageStore {
     /// blob, no cache entry.
     pub fn pixels(&self, r: &ImageRef) -> Option<Pixels> {
         let base = self.entries.get(&r.id)?;
+        // A moving picture takes no adjustments: its frame is drawn as decoded.
+        if let Some(m) = &base.motion {
+            let i = self.frame_of(r, m);
+            let mut shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+            shown.insert((r.id.clone(), r.poster.to_bits()), i);
+            return Some(Pixels {
+                data: m.frames[i].clone(),
+                to_source: Affine::IDENTITY,
+            });
+        }
         let Some(pipeline) = r.adjust.pipeline() else {
             return Some(Pixels {
                 data: base.data.clone(),
@@ -777,20 +948,31 @@ impl ImageStore {
             return None;
         }
         let base = self.entries.get(&r.id)?;
+        // A moving picture's thumbnail is its poster, never the frame playing.
+        let (frame, source) = match &base.motion {
+            Some(m) => {
+                let i = m.index_at(r.poster);
+                (i, &m.frames[i])
+            }
+            None => (0, &base.data),
+        };
         let small = {
             let mut cache = self.derived.lock().unwrap_or_else(|e| e.into_inner());
-            match cache.thumb_base.get(&r.id) {
+            let key = (r.id.clone(), frame);
+            match cache.thumb_base.get(&key) {
                 Some(d) => d.clone(),
                 None => {
                     // `reduced` declines a picture under twice `THUMB_BASE`,
                     // which is already small enough to cut from directly.
-                    let d = reduced(&base.data, THUMB_BASE)
-                        .map_or_else(|| base.data.clone(), |(d, _)| d);
-                    cache.thumb_base.insert(r.id.clone(), d.clone());
+                    let d = reduced(source, THUMB_BASE).map_or_else(|| source.clone(), |(d, _)| d);
+                    cache.thumb_base.insert(key, d.clone());
                     d
                 }
             }
         };
+        if base.motion.is_some() {
+            return square_of(&small, r, edge);
+        }
         // The lock is released before the sampling, the one part that is not a
         // hash lookup.
         let square = square_of(&small, r, edge)?;
@@ -833,6 +1015,8 @@ impl ImageStore {
                 data,
                 bytes,
                 touched: self.clock,
+                motion: None,
+                frames_read: false,
             },
         );
         self.generation += 1;
@@ -841,6 +1025,15 @@ impl ImageStore {
     fn ensure(&mut self, id: &ImageId, bytes: &[u8], format: ImageFormat) {
         if let Some(entry) = self.entries.get_mut(id) {
             entry.touched = self.clock;
+            if !entry.frames_read {
+                entry.frames_read = true;
+                if let Some(m) = decode_frames(bytes, format) {
+                    entry.bytes = m.bytes();
+                    entry.data = m.frames[0].clone();
+                    entry.motion = Some(Arc::new(m));
+                    self.generation += 1;
+                }
+            }
             return;
         }
         if self.failed.contains_key(id) {
@@ -848,13 +1041,20 @@ impl ImageStore {
         }
         match decode(bytes, format) {
             Ok(data) => {
-                let bytes = data.data.data().len();
+                let motion = decode_frames(bytes, format).map(Arc::new);
+                let bytes = motion
+                    .as_ref()
+                    .map_or_else(|| data.data.data().len(), |m| m.bytes());
+                // The first frame is shared, not held twice.
+                let data = motion.as_ref().map_or(data, |m| m.frames[0].clone());
                 self.entries.insert(
                     id.clone(),
                     Entry {
                         data,
                         bytes,
                         touched: self.clock,
+                        motion,
+                        frames_read: true,
                     },
                 );
                 self.generation += 1;
@@ -1013,6 +1213,63 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
         alpha_type: ImageAlphaType::Alpha,
         width,
         height,
+    })
+}
+
+/// Whether `bytes` are a GIF of more than one frame, reading two frames at most:
+/// the question for a door that must not rewrite a moving picture's bytes.
+pub fn moves(bytes: &[u8], format: ImageFormat) -> bool {
+    use image::AnimationDecoder;
+    if format != ImageFormat::Gif || !bytes.starts_with(b"GIF8") {
+        return false;
+    }
+    image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+        .is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() == 2)
+}
+
+/// Every frame of an animated GIF, composited at its size, or `None` for a
+/// picture that does not move: another format, a GIF of one frame, one that
+/// will not read whole, or one whose frames together pass
+/// [`MAX_DECODED_BYTES`], which then shows its first frame as a still.
+pub fn decode_frames(bytes: &[u8], format: ImageFormat) -> Option<Motion> {
+    use image::AnimationDecoder;
+    if format != ImageFormat::Gif || !bytes.starts_with(b"GIF8") {
+        return None;
+    }
+    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (mut frames, mut starts, mut at) = (Vec::new(), Vec::new(), 0.0);
+    let mut held = 0u64;
+    for frame in decoder.into_frames() {
+        let frame = frame.ok()?;
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        let ms = f64::from(numer) / f64::from(denom.max(1));
+        let delay = match ms <= 10.0 {
+            true => GIF_FLOOR_DELAY,
+            false => ms / 1000.0,
+        };
+        let buffer = frame.into_buffer();
+        let (width, height) = buffer.dimensions();
+        if width == 0 || height == 0 || width > MAX_EDGE || height > MAX_EDGE {
+            return None;
+        }
+        held += u64::from(width) * u64::from(height) * 4;
+        if held > MAX_DECODED_BYTES {
+            return None;
+        }
+        starts.push(at);
+        at += delay;
+        frames.push(ImageData {
+            data: Blob::new(Arc::new(buffer.into_raw())),
+            format: PenikoFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width,
+            height,
+        });
+    }
+    (frames.len() > 1).then_some(Motion {
+        frames,
+        starts,
+        length: at,
     })
 }
 
@@ -2954,7 +3211,7 @@ mod tests {
             }
             let cache = store.derived.lock().unwrap();
             assert_eq!(cache.thumb_base.len(), 1, "one base for five thumbnails");
-            let base = &cache.thumb_base[&id("a")];
+            let base = &cache.thumb_base[&(id("a"), 0)];
             assert!(
                 base.width <= 2 * THUMB_BASE && base.width >= THUMB_BASE,
                 "reduced by a whole factor towards the floor, not past it: {}",
@@ -2991,5 +3248,157 @@ mod tests {
                 "the base outlived the picture it was cut from"
             );
         }
+    }
+
+    /// A 2×2 GIF of one solid colour per frame, each shown for its delay in ms.
+    fn gif(frames: &[([u8; 4], u32)]) -> Vec<u8> {
+        use image::{Delay, Frame, RgbaImage};
+        let mut out = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut out);
+            for &(px, ms) in frames {
+                let buffer = RgbaImage::from_pixel(2, 2, image::Rgba(px));
+                let delay = Delay::from_numer_denom_ms(ms, 1);
+                enc.encode_frame(Frame::from_parts(buffer, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        out
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    fn gif_doc(bytes: Vec<u8>) -> mastik_core::Document {
+        let mut source = mastik_core::IdSource::new(3);
+        let mut doc = mastik_core::Document::new(source.mint());
+        let op = mastik_core::Operation::AddImage {
+            id: id("g"),
+            entry: mastik_core::ImageEntry {
+                source: CoreSource::Embedded(bytes.into()),
+                format: ImageFormat::Gif,
+                width: 2,
+                height: 2,
+            },
+        };
+        doc.apply(&mastik_core::Transaction(vec![op])).unwrap();
+        doc
+    }
+
+    fn first_pixel(px: &Pixels) -> [u8; 4] {
+        let d = px.data.data.data();
+        [d[0], d[1], d[2], d[3]]
+    }
+
+    /// Three frames of 100, 200 and 0 ms (read as 100, as a browser does).
+    fn three() -> mastik_core::Document {
+        gif_doc(gif(&[(RED, 100), (GREEN, 200), (BLUE, 0)]))
+    }
+
+    /// A GIF shows the frame its poster names with the clock stopped or while
+    /// held, and the clock's frame, wrapped at its length, while it runs.
+    ///
+    /// flip: `decode_frames` dropping the floor on a zero delay → fails at
+    /// "the length counts the floor"; `moment` ignoring `held` → fails at "held".
+    #[test]
+    fn a_gif_plays_on_the_clock_and_stops_at_its_poster() {
+        let mut store = ImageStore::new();
+        store.prepare(&three());
+        let m = store.motion(&id("g")).expect("the GIF moves").clone();
+        assert_eq!(m.frame_count(), 3);
+        assert!(
+            (m.length() - 0.4).abs() < 1e-9,
+            "the length counts the floor"
+        );
+        let at = |store: &ImageStore, poster: f64| {
+            let r = ImageRef {
+                poster,
+                ..ImageRef::new(id("g"))
+            };
+            first_pixel(&store.pixels(&r).unwrap())
+        };
+        assert_eq!(
+            at(&store, 0.0),
+            RED,
+            "the first frame is the default poster"
+        );
+        assert_eq!(at(&store, 0.15), GREEN, "a chosen poster");
+        store.set_time(Some(0.35));
+        assert_eq!(at(&store, 0.0), BLUE, "the clock wins over the poster");
+        store.hold(Some(id("g")));
+        assert_eq!(at(&store, 0.15), GREEN, "held at its poster while scrubbed");
+        store.hold(None);
+        store.set_time(Some(0.45));
+        assert_eq!(at(&store, 0.0), RED, "wrapped at the length");
+        store.set_time(None);
+        assert_eq!(at(&store, 0.15), GREEN, "stopped again");
+    }
+
+    /// Only a moving picture the drawing asked for is waited on, and a frame
+    /// change moves the generation only for one on show.
+    ///
+    /// flip: `begin_draw` not clearing → fails at "nothing on show".
+    #[test]
+    fn only_a_gif_on_show_asks_for_frames() {
+        let mut store = ImageStore::new();
+        store.prepare(&three());
+        store.set_time(Some(0.05));
+        assert_eq!(store.next_frame_in(), None, "never drawn");
+        let g0 = store.generation();
+        store.set_time(Some(0.15));
+        assert_eq!(store.generation(), g0, "off screen, no new drawing");
+        store.pixels(&ImageRef::new(id("g"))).unwrap();
+        let due = store.next_frame_in().expect("on show");
+        assert!((due - 0.15).abs() < 1e-9, "green ends at 0.3: {due}");
+        store.set_time(Some(0.2));
+        assert_eq!(store.generation(), g0, "the same frame");
+        store.set_time(Some(0.31));
+        assert_eq!(store.generation(), g0 + 1, "a new frame on show");
+        store.set_time(None);
+        assert_eq!(
+            store.next_frame_in(),
+            None,
+            "a stopped clock asks for nothing"
+        );
+        store.set_time(Some(0.0));
+        store.begin_draw();
+        assert_eq!(store.next_frame_in(), None, "nothing on show");
+    }
+
+    /// Pixels adopted from an import carry one frame; the next `prepare` reads
+    /// the rest from the bytes. A GIF of one frame stays a still.
+    ///
+    /// flip: `ensure` returning early for a held entry → fails at "adopted,
+    /// then read whole".
+    #[test]
+    fn an_adopted_gif_reads_its_frames_and_a_one_frame_gif_is_still() {
+        let doc = three();
+        let bytes = doc.images().next().unwrap().1.bytes().unwrap().to_vec();
+        let mut store = ImageStore::new();
+        store.adopt(&id("g"), decode(&bytes, ImageFormat::Gif).unwrap());
+        assert!(store.motion(&id("g")).is_none());
+        store.prepare(&doc);
+        assert!(store.motion(&id("g")).is_some(), "adopted, then read whole");
+        let mut still = ImageStore::new();
+        still.prepare(&gif_doc(gif(&[(RED, 100)])));
+        assert!(still.motion(&id("g")).is_none(), "one frame");
+    }
+
+    /// A moving picture's thumbnail is its poster, whatever the clock says.
+    ///
+    /// flip: `thumbnail` reading `base.data` for a moving picture → fails at
+    /// "the poster's frame".
+    #[test]
+    fn a_gif_thumbnail_is_its_poster() {
+        let mut store = ImageStore::new();
+        store.prepare(&three());
+        store.set_time(Some(0.35));
+        let r = ImageRef {
+            poster: 0.15,
+            ..ImageRef::new(id("g"))
+        };
+        let t = store.thumbnail(&r, 2).unwrap();
+        assert_eq!(&t.data.data()[..4], &GREEN, "the poster's frame");
     }
 }

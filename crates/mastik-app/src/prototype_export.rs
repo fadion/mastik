@@ -214,6 +214,10 @@ pub(crate) fn downscale(doc: &mut Document, list: &[Downscale]) {
         let Some(entry) = doc.image(id).cloned() else {
             continue;
         };
+        // A moving picture's frames can't be rewritten: a re-encode keeps one.
+        if crate::pictures::moves(&entry) {
+            continue;
+        }
         let Some(px) = decode_rgba(&entry) else {
             continue;
         };

@@ -552,6 +552,8 @@ impl CanvasRenderer {
         };
         if !patched {
             let target = gpu.target.as_ref()?;
+            // A whole drawing says afresh which moving pictures are on show.
+            self.images.begin_draw();
             gpu.vello
                 .render(
                     &gpu.render_state.device,
@@ -590,6 +592,7 @@ impl CanvasRenderer {
             return None;
         }
         self.images.prepare(doc);
+        self.images.begin_draw();
         self.frame += 1;
         let gpu = self.gpu.as_mut()?;
         gpu.ensure_target(pixel_size);
@@ -11657,6 +11660,14 @@ impl MastikApp {
         .flatten()
         .map(|p| p.lattice);
         let mut grid_shaded = false;
+        // One clock for every moving picture: two copies of a GIF stay in step.
+        let time = (!self.pause_animations).then(|| ui.input(|i| i.time));
+        let pass = ui.ctx().cumulative_pass_nr();
+        let held = (self.poster_hold.as_ref())
+            .filter(|(_, at)| at + 1 >= pass)
+            .map(|(id, _)| id.clone());
+        self.canvas.images_mut().hold(held);
+        self.canvas.images_mut().set_time(time);
         let (doc, res, overrides) = self.session.render_inputs();
         let ink = self.session.ink();
         let drawn = self.canvas.render(
@@ -11689,6 +11700,11 @@ impl MastikApp {
         // promotes it, or the soft picture stays until the pointer moves.
         if self.canvas.images().wants_frame() {
             ui.ctx().request_repaint();
+        }
+        // A moving picture on show is owed its next frame, and only then.
+        if let Some(due) = self.canvas.images().next_frame_in() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(due.max(0.0)));
         }
         // The eyedropper reads what was just drawn.
         if self.dropper_frame(ui, resp, rect, ppp) {

@@ -414,7 +414,7 @@ const TEXT_CHORDS: [TextChord; 13] = [
     TextChord::Align(mastik_core::TextAlign::Justify),
 ];
 
-const SWITCHES: [ViewSwitch; 25] = [
+const SWITCHES: [ViewSwitch; 26] = [
     ViewSwitch::Rulers,
     ViewSwitch::Guides,
     ViewSwitch::GuideLock,
@@ -422,6 +422,7 @@ const SWITCHES: [ViewSwitch; 25] = [
     ViewSwitch::LayoutGrid,
     ViewSwitch::Outline,
     ViewSwitch::PixelPreview,
+    ViewSwitch::PauseAnimations,
     ViewSwitch::Layers,
     ViewSwitch::History,
     ViewSwitch::Minimap,

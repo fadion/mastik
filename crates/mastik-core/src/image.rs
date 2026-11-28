@@ -23,8 +23,8 @@ impl std::fmt::Display for ImageId {
     }
 }
 
-/// The encodings v1 accepts (§5.5a, §15 D191). A GIF is its first frame;
-/// animation is out of v1.
+/// The encodings v1 accepts (§5.5a, §15 D191). A GIF of more than one frame
+/// moves, showing [`ImageRef::poster`] wherever nothing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ImageFormat {
     Png,
@@ -1364,6 +1364,16 @@ pub struct ImageRef {
     /// keys derived pixels by `(id, adjust)`.
     #[serde(default, skip_serializing_if = "ImageAdjust::is_default")]
     pub adjust: ImageAdjust,
+    /// The moment of a moving picture (an animated GIF, a video) that stands in
+    /// wherever nothing moves: still exports, thumbnails and the paused canvas.
+    /// Seconds from the first frame, wrapped at the picture's length; `0.0` is
+    /// the first frame, and a still picture ignores it.
+    #[serde(default, skip_serializing_if = "is_first_frame")]
+    pub poster: f64,
+}
+
+fn is_first_frame(s: &f64) -> bool {
+    *s == 0.0
 }
 
 impl ImageRef {
@@ -1375,6 +1385,7 @@ impl ImageRef {
             tile_scale: unit_scale(),
             orient: ImageOrient::IDENTITY,
             adjust: ImageAdjust::NEUTRAL,
+            poster: 0.0,
         }
     }
 

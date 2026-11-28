@@ -160,6 +160,9 @@ pub(crate) struct Playing {
     texture: Option<egui::TextureId>,
     /// What the texture holds: the scene and its pixel size.
     drawn: Option<(Scene, (u32, u32))>,
+    /// The picture store's generation the texture was drawn at, so a moving
+    /// picture's next frame redraws it.
+    drawn_pictures: Option<u64>,
     /// egui's clock at the last tick.
     last_time: Option<f64>,
     /// The hotspot hints are shown.
@@ -349,6 +352,7 @@ impl Playing {
             canvas: None,
             texture: None,
             drawn: None,
+            drawn_pictures: None,
             last_time: None,
             hints: false,
             card: false,
@@ -623,8 +627,15 @@ impl Playing {
         let limit = ui.ctx().input(|i| i.max_texture_side);
         let px = screen_pixels(rect.size(), ppp, limit);
         let moved = !self.player.take_dirty().is_empty();
+        // Moving pictures play on the canvas's clock; *Pause animations* does
+        // not reach the player, which shows the design as it runs.
+        let pictures = self.canvas.as_mut().map(|c| {
+            c.images_mut().set_time(Some(ui.input(|i| i.time)));
+            c.images().generation()
+        });
         let stale = moved
             || self.texture.is_none()
+            || pictures != self.drawn_pictures
             || self
                 .drawn
                 .as_ref()
@@ -639,6 +650,15 @@ impl Playing {
                 backdrop,
             );
             self.drawn = Some((scene.clone(), px));
+            self.drawn_pictures = Some(canvas.images().generation());
+        }
+        if let Some(due) = self
+            .canvas
+            .as_ref()
+            .and_then(|c| c.images().next_frame_in())
+        {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(due.max(0.0)));
         }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, ground);

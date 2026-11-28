@@ -87,6 +87,8 @@ pub async fn start(
         doc,
         play,
         images,
+        opened: js_sys::Date::now(),
+        drawn_pictures: 0,
         backend,
         canvas,
         flows,
@@ -110,6 +112,11 @@ pub struct Player {
     play: mastik_play::Player,
     settings: mastik_core::prototype::PlayExport,
     images: ImageStore,
+    /// The wall clock when the page opened, in ms: the zero of moving pictures'
+    /// clock.
+    opened: f64,
+    /// The picture store's generation the canvas was drawn at.
+    drawn_pictures: u64,
     backend: Backend,
     canvas: HtmlCanvasElement,
     flows: Vec<(FlowRef, String)>,
@@ -259,6 +266,11 @@ impl Player {
         let p = shell::place(scaling, scene.size, Size::new(room_w, room_h), device);
         self.placed = Some(p);
         let changed = !self.play.take_dirty().is_empty();
+        // Moving pictures read the wall clock from the page's opening: the
+        // engine's own stands still while nothing in the prototype moves.
+        self.images
+            .set_time(Some((js_sys::Date::now() - self.opened) / 1000.0));
+        let pictures = self.images.generation();
         let (side, area) = match &self.backend {
             Backend::Gpu(gpu) => (gpu.device.limits().max_texture_dimension_2d, f64::INFINITY),
             Backend::Cpu(..) => (CANVAS_SIDE, CANVAS_AREA),
@@ -266,13 +278,17 @@ impl Player {
         let scale = shell::draw_scale(scene.size, p.scale * dpr.max(0.1), side, area);
         let vp = mastik_render::play::viewport(&scene, scale);
         let same = !changed
+            && self.drawn_pictures == pictures
             && self
                 .drawn
                 .as_ref()
                 .is_some_and(|(s, px)| *s == scene && *px == vp.pixel_size);
         if !same {
             self.draw(&scene, &vp, scale)?;
+            self.drawn_pictures = pictures;
         }
+        // A moving picture on show keeps the page's frames coming.
+        let moving = self.play.is_moving() || self.images.next_frame_in().is_some();
         let flash = f64::from(scene.hint_flash.unwrap_or(0.0));
         let hint_density = shell::hint_density(&p, dpr);
         self.drawn = Some((scene, vp.pixel_size));
@@ -286,7 +302,7 @@ impl Player {
             p.screen.height,
             p.bezel,
             p.radius,
-            f64::from(u8::from(self.play.is_moving())),
+            f64::from(u8::from(moving)),
             flash,
             hint_density,
         ])
@@ -539,6 +555,7 @@ impl Player {
         }
         let doc = self.play.document();
         let res = self.play.resolved();
+        self.images.begin_draw();
         match &mut self.backend {
             Backend::Gpu(gpu) => gpu.draw(doc, res, vp, &self.images, scene),
             Backend::Cpu(ctx, renderer) => {

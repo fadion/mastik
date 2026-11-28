@@ -133,7 +133,8 @@ the DevTools protocol):
   with their pictures, and the page plays the document's own pages, never the copy.
 - **Pictures** go with the pages that showed them, unless a kept table's rows name them: a list
   refilled in play draws its rows' pictures. *Downscale to 2×* repoints the tables too, and
-  removes the original only once nothing names it.
+  removes the original only once nothing names it. It leaves a moving picture as it is, since a
+  re-encode keeps one frame.
 - Each kept page keeps only its chosen flows, and `PlayExport` names the chosen flows and the
   one the file opens on, so the page needs nothing else to start.
 
@@ -191,8 +192,11 @@ canvas, the drawing and the page around them.
   the last frame, places the screen, and draws `scene()` through `mastik_render::play` — on
   either backend, the canvas's backing store sized to the scene at the placement's scale times
   the device pixel ratio. A frame whose scene, dirty nodes and pixel size are unchanged is not
-  drawn. The page asks for the next frame only while `is_moving()`; an input or a resize
-  asks for one, the first ticking by 0.
+  drawn. The page asks for the next frame only while `is_moving()`, which is also true while a
+  moving picture is on show (`ImageStore::next_frame_in`); an input or a resize asks for one, the
+  first ticking by 0. Moving pictures read the wall clock from the page's opening
+  (`js_sys::Date::now`), since the engine's clock stands still while nothing in the prototype
+  moves, and a frame is drawn when the store's `generation` moves.
 - **Placing** (`shell::place`): the scaling is `PlayExport::scaling`, else the screen's page's
   own. A page's device always sets the screen's size, turned when turned, and with none
   *Responsive* lays it out at the window's size, so a resize lays it out again; other scalings

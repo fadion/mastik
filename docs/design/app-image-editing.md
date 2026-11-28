@@ -31,7 +31,8 @@ Part of §9.4.
   only `image_tab: ImageCard` (the last tab, kept across entries); which layer and paint is
   `canvas::edited_image`'s answer.
 - **The card keeps one height: the Settings tab's.** The Settings body's height is measured where it
-  is drawn and remembered in the context (`image_body_h_id`; `IMAGE_BODY_FALLBACK_H` until it has been
+  is drawn and remembered in the context, a still's and a moving picture's apart, since the second
+  carries the Poster rows (`image_body_h_id(moving)`; `IMAGE_BODY_FALLBACK_H` until it has been
   drawn once; a test holds the constant to the measured body, since a card opened on another tab
   keeps it). The other tabs' bodies stop one reset row short of it, so their reset rows sit where
   Settings' last row ends. Nothing grows the popup: an egui popup can shrink but never grow back.
@@ -39,6 +40,9 @@ Part of §9.4.
   `ui::TABS_CLOSE_GAP` and `ui::close_button`, as the colour picker's header reads; the ✕ leaves the
   mode (`choose_tool(Tool::Select)`), keeping the crop made. Controls are `CELL` = 26; both tracks (this and Settings' mode strip) ask for `TRACK_CELL`,
   four less, since `ui::segmented` pads two each side.
+- **A moving picture's card is the Settings body alone**, under `ui::popover_head` *GIF* (its ✕
+  leaving the mode), since a moving picture takes no adjustments (`images.md`, *Moving pictures*).
+  `image_tab` is kept for the next still.
 
 ### Settings tab
 
@@ -81,11 +85,13 @@ Part of §9.4.
 - Then *Replace…* (pick one file, embed it, **keep the framing** — the repair for a
   missing picture) and *Replace and reset* (framing fields to defaults, adjustments kept). Both decline
   for a selection slot and run after the `Area` closure (the dialog is modal); the card stays behind
-  the dialog.
+  the dialog. Either puts the poster back at the first frame; a moving replacement also clears the
+  adjustments in the same step, the status adding *Adjustments cleared: a moving picture takes none*.
 - Then the two actions that **rewrite a picture's bytes** — the only exceptions to "the original
   goes out", each its own undo step, run only from here, neither asking for confirmation (undo
   brings back every byte; the tooltips state the cost). Both dim with *The picture's pixels are
-  missing — replace it first*. Each commits through `MastikApp::rewrite_tx`: the new entry is
+  missing — replace it first*, then, on a moving picture, *A moving picture's frames can't be
+  rewritten in the file* (`pictures::MOVING`; `open_reduce` and `apply_crop` refuse it too). Each commits through `MastikApp::rewrite_tx`: the new entry is
   added, and the old one is removed in the same step once nothing names it (`io::unused_images`
   on the document as it would stand), so the file gets lighter at once.
   - *Reduce picture…* (`icon::CORNERS_IN`) opens a modal canvas card (`MastikApp::reduce_ui`, the
@@ -116,8 +122,20 @@ Part of §9.4.
     mode to Crop first*. Status *Cropped Hero photo to 2400 × 1800 — 4.8 MB to 1.1 MB*. Linked-source entries (*Embed/Link*, *Relink…*) are not built — no linking is authored.
   A replacement drops the layer's photo credit (`credit::dropped_by_replace`, in `replace_image_with`),
   since the photo it credited is gone; an icon's credit stays.
+- **Poster** eyebrow, a moving picture's only (`inspector::poster_rows`), between the actions and
+  Asset:
+  - a strip of up to `POSTER_CELLS` (8) evenly spaced frames, first and last included, each a
+    thumbnail on `ui::tile_ground`, the poster's tile lit. A click makes that frame the poster
+    (tooltip *Frame N — make it the poster*);
+  - a half-width `ui::value_field_suffixed` *Frame N of M* (*The frame shown wherever nothing
+    moves*), written through `valve_slot`. While it is scrubbed or focused the canvas holds the
+    picture at its poster (`ImageStore::hold`), so the frame picked is the one shown;
+  - *First frame*, a `ui::label_button`, dimmed with *The poster is already the first frame*.
+
+  Every write is one undo step, *Poster frame*.
 - **Asset** eyebrow, last, over the **weight readout**, two fixed lines whatever they say
-  (`pictures::Weight::lines`): format, pixels and stored size (*JPEG · 6000 × 4000 · 4.8 MB*), then
+  (`pictures::Weight::lines`): format, pixels and stored size (*JPEG · 6000 × 4000 · 4.8 MB*, a
+  moving picture adding its frames and length, *· 24 frames, 2.4 s*), then
   how small it is drawn and on how many layers (*Drawn at 1/8 of its pixels · on 3 layers*, or
   *Drawn at 1:1 · on this layer only*). "Drawn at" is the **largest** drawn size across every layer
   showing the picture (`MastikApp::picture_weight`: world × framing, units per source pixel), so a

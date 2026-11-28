@@ -625,6 +625,8 @@ pub mod icon {
     /// Playing: present mode, *Play prototype*, a flow (its canvas chip and the
     /// export card's rows) and a table edited in play.
     pub const PLAY: &str = "\u{e3d0}";
+    /// View's *Pause animations*: moving pictures stopped at their posters.
+    pub const PAUSE: &str = "\u{e39e}";
     pub const ASTERISK: &str = "\u{e0aa}"; // a star's point count
     pub const ANGLE: &str = "\u{e7bc}"; // a stroke's mitre limit
     /// A star's inner ratio: a star with its inner radius drawn to a dot.
@@ -1472,6 +1474,7 @@ pub mod icon {
         ("triangle", TRIANGLE),
         ("star", STAR),
         ("play", PLAY),
+        ("pause", PAUSE),
         ("asterisk", ASTERISK),
         ("angle", ANGLE),
         ("star-ratio", STAR_RATIO),

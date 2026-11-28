@@ -356,7 +356,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
     *Show grid*, *Show layout grid*, then the things hung on the selection: *Show dimension
     badge* (the size badge, *The create box and size pill*), *Show ask assistant* (the assistant's ask button over the
     selection, `assistant.md` §4) and *Show assistant scope* (its scope button on a top-level frame);
-  - the modes, `ViewSwitch::VIEW_MODES`: *Outline mode*, *Pixel preview*, *Private mode*, *Focus mode*, then *Present
+  - the modes, `ViewSwitch::VIEW_MODES`: *Outline mode*, *Pixel preview*, *Pause animations*, *Private mode*, *Focus mode*, then *Present
     mode* — a verb, not a switch: a check row that never ticks, which closes the menu and dispatches
     `Action::Present`;
   - *Panels ▸* (`PANELS_ROW`, a `ui::submenu_check_row`), whose flyout
@@ -418,7 +418,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
   holds the typed text while the field has focus, `None` otherwise.
 - View and Snap render rows from `input::ViewSwitch`, the enum chords name, so label, order and state come from
   one place; the *Panels ▸* flyout alone drops the "Show" its labels need elsewhere. `input::BINDINGS` has no chord for *Snap to baselines*, *Show layout grid*, *Outline mode*,
-  *Show history*, *Show messages*, *Show annotations*, *Show dimension badge*.
+  *Pause animations*, *Show history*, *Show messages*, *Show annotations*, *Show dimension badge*.
 - **Outline mode** draws the artwork as one-device-pixel hairlines of every path the walk would fill
   or stroke, with type in the same ink, in near-black or near-white by the page ground's luminance.
   It pushes no layer, so nothing is clipped, masked, faded or given an effect: the view exists to
@@ -446,7 +446,11 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
     texture at device pixels.
   - Per session, as outline mode is: a launch into blurred artwork would look like a broken
     renderer.
-- The switches are **view state**, not document state. All but focus mode, outline view, pixel preview and align by visual centre are kept in `prefs.view`
+- **Pause animations** (`MastikApp::pause_animations`, unbound, glyph `PAUSE`) stops every moving
+  picture on the canvas at its poster (`images.md`, *Moving pictures*), and the canvas asks for no
+  frames for them. Turning it on says *Animations paused · moving pictures show their poster*.
+  Present mode and the player play regardless: they show the design as it runs. Per session.
+- The switches are **view state**, not document state. All but focus mode, outline view, pixel preview, pause animations and align by visual centre are kept in `prefs.view`
   (`prefs::ViewPrefs`), written once a frame when one has changed
   (`MastikApp::remember_view_switches`, which also catches side doors such as a guide pulled from a
   ruler turning guides on), and a launch opens on them. All default on except *Lock guides*,

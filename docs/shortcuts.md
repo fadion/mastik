@@ -743,7 +743,7 @@ selects its layer, `Shift` + a label adds it; a label is two letters, the first 
 ## Implementation notes
 
 - **View toggles are one action**, `Action::ToggleView(ViewSwitch)`: rulers, guides, guide lock,
-  grid, layout grid, layers panel, history, minimap, size preview, toolbar, messages, outline mode, pixel preview, focus, private
+  grid, layout grid, layers panel, history, minimap, size preview, toolbar, messages, outline mode, pixel preview, pause animations, focus, private
   mode, the marquee's shape (lasso), align by visual centre, prototype mode, the curvature combs
   and the snap switches.
   `ViewSwitch` also drives both dropdowns' rows, labelled by one `label()` but for the View menu's

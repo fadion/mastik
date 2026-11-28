@@ -505,6 +505,10 @@ pub enum ViewSwitch {
     /// enlarged with hard pixel edges, so the anti-aliasing a viewer at 1x gets is
     /// visible (`canvas::pixel_preview`).
     PixelPreview,
+    /// Every moving picture on the canvas stopped at its poster, and the canvas
+    /// asking for no frames for them. Unbound, as Outline mode is; the player
+    /// ignores it.
+    PauseAnimations,
     /// `Ctrl+Alt+\`.
     Layers,
     /// The History section at the foot of the layers pane (`panels::history`).
@@ -585,6 +589,7 @@ impl ViewSwitch {
             Self::LayoutGrid => "Show layout grid",
             Self::Outline => "Outline mode",
             Self::PixelPreview => "Pixel preview",
+            Self::PauseAnimations => "Pause animations",
             Self::Layers => "Show layers",
             Self::History => "Show history",
             Self::Minimap => "Show minimap",
@@ -626,9 +631,10 @@ impl ViewSwitch {
     ];
 
     /// The View menu's modes, which *Present mode* follows as a verb.
-    pub const VIEW_MODES: [Self; 4] = [
+    pub const VIEW_MODES: [Self; 5] = [
         Self::Outline,
         Self::PixelPreview,
+        Self::PauseAnimations,
         Self::Private,
         Self::Focus,
     ];
@@ -653,7 +659,7 @@ impl ViewSwitch {
     /// `#[cfg(test)]` because the tests are its only readers; an `#[allow]` would
     /// keep every item it names alive.
     #[cfg(test)]
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Rulers,
         Self::Guides,
         Self::GuideLock,
@@ -661,6 +667,7 @@ impl ViewSwitch {
         Self::LayoutGrid,
         Self::Outline,
         Self::PixelPreview,
+        Self::PauseAnimations,
         Self::Layers,
         Self::History,
         Self::Minimap,

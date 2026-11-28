@@ -354,6 +354,7 @@ flag. A hidden, unlocked layer gets an ordinary menu reading *Show*.
 | Show layout grid ✓ | — | |
 | Outline mode ✓ | — | |
 | Pixel preview ✓ | `Ctrl+Alt+Y` | |
+| Pause animations ✓ | — | |
 
 No selection rows, even while something is selected (C3). The View rows are the View menu's
 canvas and mode switches less *Focus mode*, *Private mode*, *Show annotations*, *Show dimension

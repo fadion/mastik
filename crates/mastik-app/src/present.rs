@@ -385,6 +385,9 @@ impl crate::app::MastikApp {
             self.session.drawn(),
             self.session.shaped(),
         );
+        // Moving pictures play here even while the canvas has them paused.
+        let time = ctx.input(|i| i.time);
+        self.canvas.images_mut().set_time(Some(time));
         let (doc, res, overrides) = self.session.render_inputs();
         if let Some(tex) = self.canvas.render(
             doc,
@@ -406,6 +409,9 @@ impl crate::app::MastikApp {
         }
         if self.canvas.images().wants_frame() {
             ctx.request_repaint();
+        }
+        if let Some(due) = self.canvas.images().next_frame_in() {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(due.max(0.0)));
         }
         // The matte over whatever lies outside the frame: its neighbours, and its
         // own children overflowing an unclipped edge.

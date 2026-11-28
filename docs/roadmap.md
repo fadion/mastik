@@ -18,13 +18,11 @@ someone to another app or a plugin. Not in order.
   their step*). A fix grows the `<pattern>` tile by the source's ink reach and lays the
   overlapping neighbours inside it, or writes the tiles as `<use>`s clipped to the filled layer.
   Medium.
-- **Animated GIF.** Plays on the canvas and in the player; still exports, goldens and code export
-  take frame one. The decoder is compiled (`image`'s `AnimationDecoder` for GIF) and the file
-  already stores the original bytes, so the save format does not change. `ImageStore` keeps frames
-  and delays. One clock for every GIF: a frame is the time since the document opened, wrapped at
-  the GIF's length, and after a draw the canvas asks for a repaint when the next visible GIF frame
-  is due, none when no GIF is on screen (the canvas draws only when its `canvas::DrawnKey`
-  changes). A *Pause animations* switch. Medium.
+- **Moving GIFs, the rest.** They play and take a poster (`images.md`, *Moving pictures*); still
+  open: MCP's `get_node` reporting a moving picture's frames, length and poster; the Penpot and
+  Sketch writers, which ship the GIF itself, reporting that its poster is not carried; and a
+  take's video playing its GIFs on the take's clock (`mastik-export` `video.rs` draws through a
+  store with no time, so they stand at their poster). Small.
 - **Video.** A muted, looping video as a fill, for hero sections and short feature clips.
   `images.md` rules video out today. H.264 in MP4 only at first: `openh264` (built with its
   decoder) and `mp4`, already used to encode a take (`mastik-export` `video.rs`), decode it; other

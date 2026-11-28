@@ -21,7 +21,7 @@ use kurbo::{Affine, BezPath, Rect, Shape, Stroke};
 use mastik_core::peniko::{
     BlendMode, Brush as BackendBrush, Color, Compose, Fill as VelloFill, ImageSampler, Mix,
 };
-use mastik_core::{Brush, Document, Effect, ImageId, Resolved};
+use mastik_core::{Brush, Document, Effect, Resolved};
 use rustc_hash::FxHashMap;
 use vello_cpu::{
     Glyph, Image as CpuImage, ImageSource, Level, Pixmap, RasterizerSettings, RenderContext,
@@ -285,8 +285,7 @@ struct CpuPainter<'a> {
     /// Decoded images, keyed by the id a fill refers to.
     images: &'a ImageStore,
     /// `ImageSource`s built this render — see [`CpuPainter::image_source`].
-    image_memo:
-        FxHashMap<(ImageId, [u32; mastik_core::ImageAdjust::KEY_LEN]), (ImageSource, Affine)>,
+    image_memo: FxHashMap<u64, (ImageSource, Affine)>,
     /// The page. Drawing goes here whenever no effect layer is open.
     root: &'a mut RenderContext,
     /// One frame per open effect layer, innermost last — see
@@ -486,14 +485,16 @@ impl CpuPainter<'_> {
     /// the size of the image, and caching it on the store would make the GPU canvas
     /// carry premultiplied buffers it never paints with.
     ///
-    /// Keyed by the picture and its adjustment (as bits, per `images::AdjustKey`),
-    /// since two fills of one photograph at two exposures are two buffers.
+    /// Keyed by the buffer the store answers with (its blob), so two exposures of
+    /// one photograph or two posters of one GIF are two sources. The store is
+    /// asked every time: its answer is a lookup, and asking is what records a
+    /// moving picture as on show.
     fn image_source(&mut self, r: &mastik_core::ImageRef) -> Option<(ImageSource, Affine)> {
-        let key = (r.id.clone(), r.adjust.key_bits());
+        let px = self.images.pixels(r)?;
+        let key = px.data.data.id();
         if let Some((source, to_source)) = self.image_memo.get(&key) {
             return Some((source.clone(), *to_source));
         }
-        let px = self.images.pixels(r)?;
         let source = ImageSource::from_peniko_image_data(&px.data);
         self.image_memo.insert(key, (source.clone(), px.to_source));
         Some((source, px.to_source))

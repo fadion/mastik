@@ -5537,3 +5537,188 @@ fn a_mesh_exports_as_its_picture_and_is_reported() {
         code.approximated
     );
 }
+
+/// A moving GIF exports as a PNG of its poster frame, never the GIF itself,
+/// which a browser would animate; two posters of one GIF are two payloads.
+///
+/// flip: `Defs::motion` answering `None` → fails at "no GIF in a still".
+#[test]
+fn a_moving_gif_exports_its_poster_as_png() {
+    use base64::Engine as _;
+    use mastik_core::{
+        Fill, ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource, Operation,
+        Resolved, Transaction,
+    };
+    let mut gif = Vec::new();
+    {
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+        for px in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            let frame = image::RgbaImage::from_pixel(2, 2, image::Rgba(px));
+            let delay = image::Delay::from_numer_denom_ms(500, 1);
+            enc.encode_frame(image::Frame::from_parts(frame, 0, 0, delay))
+                .unwrap();
+        }
+    }
+    let mut f = common::fixture();
+    let id = ImageId("anim".into());
+    let brush = |poster| {
+        mastik_core::Brush::Image(ImageBrush {
+            image: ImageRef {
+                poster,
+                ..ImageRef::new(id.clone())
+            },
+            sampler: Default::default(),
+        })
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddImage {
+                id: id.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(gif.into()),
+                    format: ImageFormat::Gif,
+                    width: 2,
+                    height: 2,
+                },
+            },
+            Operation::SetFills {
+                id: f.rect,
+                fills: keyed_by_position([
+                    Fill {
+                        brush: brush(0.0).into(),
+                        visible: true,
+                    },
+                    Fill {
+                        brush: brush(0.6).into(),
+                        visible: true,
+                    },
+                ]),
+            },
+        ]))
+        .expect("give the rect a GIF twice");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = svg(&f.doc, &f.res, f.doc.first_page(), None);
+    assert!(!out.contains("data:image/gif"), "no GIF in a still:\n{out}");
+    let reported = mastik_export::svg::svg_of_reported(&f.doc, &f.res, &[f.artboard]);
+    assert!(
+        reported
+            .approximated
+            .iter()
+            .any(|s| s == mastik_export::svg::STILLED),
+        "the stilled GIF is reported: {:?}",
+        reported.approximated
+    );
+    let frame_of = |payload: &str| {
+        let at = out
+            .find(&format!(r#"id="{payload}" href="data:image/png;base64,"#))
+            .unwrap_or_else(|| panic!("{payload} as a PNG:\n{out}"));
+        let rest = &out[at..];
+        let b64 = rest
+            .split("base64,")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
+        image::load_from_memory(&png)
+            .unwrap()
+            .to_rgba8()
+            .get_pixel(0, 0)
+            .0
+    };
+    assert_eq!(frame_of("pix-anim-f0"), [255, 0, 0, 255], "the first frame");
+    assert_eq!(
+        frame_of("pix-anim-f1"),
+        [0, 0, 255, 255],
+        "the chosen poster"
+    );
+}
+
+/// Two layers showing one GIF at two posters draw two frames in one PNG: the
+/// CPU renderer's per-render memo keys on the buffer the store answers with.
+///
+/// flip: `CpuPainter::image_source` keying on the picture's id → fails at "the
+/// second layer's poster".
+#[test]
+fn two_posters_of_one_gif_draw_two_frames_in_a_png() {
+    use mastik_core::kurbo::{Affine, Size};
+    use mastik_core::{
+        Fill, IdSource, ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource,
+        NodeKind, Operation, Resolved, Transaction,
+    };
+    let mut gif = Vec::new();
+    {
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+        for px in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            let frame = image::RgbaImage::from_pixel(2, 2, image::Rgba(px));
+            let delay = image::Delay::from_numer_denom_ms(500, 1);
+            enc.encode_frame(image::Frame::from_parts(frame, 0, 0, delay))
+                .unwrap();
+        }
+    }
+    let mut f = common::fixture();
+    let second = IdSource::new(0x77).mint();
+    let id = ImageId("anim".into());
+    let fill = |poster| {
+        keyed_by_position([Fill {
+            brush: mastik_core::Brush::Image(ImageBrush {
+                image: ImageRef {
+                    poster,
+                    ..ImageRef::new(id.clone())
+                },
+                sampler: Default::default(),
+            })
+            .into(),
+            visible: true,
+        }])
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddImage {
+                id: id.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(gif.into()),
+                    format: ImageFormat::Gif,
+                    width: 2,
+                    height: 2,
+                },
+            },
+            Operation::CreateNode {
+                id: second,
+                parent: f.artboard,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(80.0, 40.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((20.0, 200.0))),
+                name: None,
+            },
+            Operation::SetFills {
+                id: f.rect,
+                fills: fill(0.0),
+            },
+            Operation::SetFills {
+                id: second,
+                fills: fill(0.6),
+            },
+        ]))
+        .expect("give two layers the GIF");
+    f.res = Resolved::rebuild(&f.doc);
+    let r = mastik_export::png::raster_of(&f.doc, &f.res, &[f.rect, second], &Default::default())
+        .expect("a raster");
+    let at = |x: u32, y: u32| {
+        let i = ((y * r.width + x) * 4) as usize;
+        [r.rgba[i], r.rgba[i + 1], r.rgba[i + 2]]
+    };
+    assert_eq!(at(40, 20), [255, 0, 0], "the first layer's poster");
+    assert_eq!(
+        at(40, r.height - 20),
+        [0, 0, 255],
+        "the second layer's poster"
+    );
+}

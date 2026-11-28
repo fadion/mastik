@@ -54,7 +54,21 @@ pub(crate) struct Weight {
     /// The largest it is drawn anywhere, in document units per source pixel
     /// across: `1.0` is one unit a pixel. `None` when no layer draws it.
     pub(crate) drawn: Option<f64>,
+    /// A moving picture's frame count and length in seconds.
+    pub(crate) motion: Option<(usize, f64)>,
 }
+
+/// Whether `entry` is a picture that moves (a GIF of more than one frame),
+/// whose frames no rewrite of its bytes may flatten.
+pub(crate) fn moves(entry: &ImageEntry) -> bool {
+    entry
+        .bytes()
+        .is_some_and(|b| mastik_render::images::moves(b, entry.format))
+}
+
+/// The reason every door that rewrites a picture's pixels is shut on one that
+/// moves.
+pub(crate) const MOVING: &str = "A moving picture's frames can't be rewritten in the file";
 
 impl Weight {
     /// The readout's two lines and whether the second is a warning: format,
@@ -71,13 +85,16 @@ impl Weight {
             };
             return (first, ui::upper_first(&layers), false);
         };
-        let first = format!(
+        let mut first = format!(
             "{} · {} × {} · {}",
             e.format.extension().to_uppercase().replace("JPG", "JPEG"),
             e.width,
             e.height,
             crate::settings::human_bytes(self.bytes)
         );
+        if let Some((frames, length)) = self.motion {
+            first.push_str(&format!(" · {frames} frames, {length:.1} s"));
+        }
         let (drawn, heavy) = match self.drawn {
             Some(f) if f < 0.95 => {
                 let n = (1.0 / f).round().max(2.0);
@@ -137,6 +154,11 @@ impl MastikApp {
             entry,
             layers,
             drawn,
+            motion: self
+                .canvas
+                .images()
+                .motion(id)
+                .map(|m| (m.frame_count(), m.length())),
         }
     }
 
@@ -228,6 +250,10 @@ impl MastikApp {
         let Some((img, entry)) = self.fill_picture(id, fill) else {
             return;
         };
+        if moves(&entry) {
+            self.session.fail(MOVING);
+            return;
+        }
         let Some(cut) = mastik_core::edit::crop_source_px(&img, entry.width, entry.height) else {
             return;
         };
@@ -371,6 +397,10 @@ impl MastikApp {
         let Some(entry) = self.session.doc.image(&picture).cloned() else {
             return;
         };
+        if moves(&entry) {
+            self.session.fail(MOVING);
+            return;
+        }
         let weight = self.picture_weight(&picture);
         let sizes = reduce_sizes(entry.width, entry.height, weight.drawn);
         let pick = reduce_pick(&sizes);
@@ -1274,6 +1304,7 @@ mod tests {
             bytes: 5_000_000,
             layers,
             drawn,
+            motion: None,
         };
         let (first, second, heavy) = w(Some(0.125), 3).lines();
         assert_eq!(first, "JPEG · 6000 × 4000 · 4.8 MB");
@@ -1288,6 +1319,15 @@ mod tests {
             ..w(None, 1)
         };
         assert_eq!(missing.lines().0, "Missing · 6000 × 4000 when saved");
+        let moving = Weight {
+            motion: Some((24, 2.4)),
+            ..w(None, 1)
+        };
+        assert_eq!(
+            moving.lines().0,
+            "JPEG · 6000 × 4000 · 4.8 MB · 24 frames, 2.4 s",
+            "a moving picture adds its frames and length"
+        );
     }
 
     /// *Remove unused pictures* takes out only what nothing shows, as one step.

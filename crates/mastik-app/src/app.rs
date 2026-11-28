@@ -1268,6 +1268,13 @@ pub struct MastikApp {
     /// *View ▸ Pixel preview* (`canvas::pixel_preview`). Per session, as Outline
     /// mode is: a launch into blurred artwork would look like a broken renderer.
     pub(crate) pixel_preview: bool,
+    /// *View ▸ Pause animations*: the canvas shows each moving picture's poster.
+    /// Per session, as Pixel preview is: a new window plays again.
+    pub(crate) pause_animations: bool,
+    /// The moving picture whose Poster field is being scrubbed, and the pass
+    /// that said so: the canvas holds it at its poster only while the card
+    /// keeps saying it, so a card that goes mid-scrub cannot leave it stopped.
+    pub(crate) poster_hold: Option<(ImageId, u64)>,
     /// *View ▸ Show layers* and *Show toolbar*: whether the left pane and the tool rail
     /// are on screen.
     pub(crate) show_layers: bool,
@@ -2113,6 +2120,8 @@ impl MastikApp {
             clip_keys: Default::default(),
             os_opens: true,
             pixel_preview: false,
+            pause_animations: false,
+            poster_hold: None,
             show_layers: view.layers,
             show_history: view.history,
             show_minimap: view.minimap,
@@ -7654,6 +7663,18 @@ impl MastikApp {
             }),
             _ => mastik_core::image_brush(image.id.clone()),
         };
+        // The poster named a moment of the old picture. A moving picture takes no
+        // adjustments, so a still's go in the same step, and the status says so.
+        let moving = crate::pictures::moves(&image.entry);
+        let adjusted =
+            crate::panels::image_of(&next).is_some_and(|r| r.adjust.pipeline().is_some());
+        let cleared = moving && adjusted;
+        let next = crate::panels::map_image(&next, |r| {
+            r.poster = 0.0;
+            if moving {
+                r.adjust = mastik_core::ImageAdjust::NEUTRAL;
+            }
+        });
         let mut ops = Vec::new();
         if !known {
             ops.push(Operation::AddImage {
@@ -7677,7 +7698,10 @@ impl MastikApp {
         self.session.name_step("Replace image", icon::IMAGE);
         if self.commit_edit(Transaction(ops)) {
             let said = self.replaced_status(image.label(), None);
-            self.session.info(said);
+            self.session.info(match cleared {
+                true => format!("{said} · Adjustments cleared: a moving picture takes none"),
+                false => said,
+            });
         }
     }
 
@@ -9194,6 +9218,7 @@ impl MastikApp {
             ViewSwitch::LayoutGrid => self.show_layout_grids,
             ViewSwitch::Outline => self.outline_view,
             ViewSwitch::PixelPreview => self.pixel_preview,
+            ViewSwitch::PauseAnimations => self.pause_animations,
             ViewSwitch::Layers => self.show_layers,
             ViewSwitch::History => self.show_history,
             ViewSwitch::Minimap => self.show_minimap,
@@ -9231,6 +9256,14 @@ impl MastikApp {
             ViewSwitch::LayoutGrid => self.show_layout_grids = on,
             ViewSwitch::Outline => self.outline_view = on,
             ViewSwitch::PixelPreview => self.pixel_preview = on,
+            ViewSwitch::PauseAnimations => {
+                self.pause_animations = on;
+                if on {
+                    self.session
+                        .info("Animations paused · moving pictures show their poster");
+                    return;
+                }
+            }
             ViewSwitch::Layers => self.show_layers = on,
             ViewSwitch::History => {
                 self.show_history = on;
