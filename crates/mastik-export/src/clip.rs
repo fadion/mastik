@@ -674,12 +674,13 @@ impl Index {
     /// The frame, in display order, showing `seconds` in, wrapped at the
     /// duration.
     fn at(&self, seconds: f64) -> usize {
-        let d = self.duration_s();
-        let t = match seconds.is_finite() {
-            true => seconds.rem_euclid(d),
+        // A thousandth of a tick of tolerance, so a moment computed as a
+        // frame's start that rounds a hair under it still finds that frame;
+        // wrapped in ticks after it, so a hair under the end is the first.
+        let tick = match seconds.is_finite() {
+            true => (seconds * f64::from(self.timescale) + 1e-3).rem_euclid(self.end as f64),
             false => 0.0,
-        };
-        let tick = (t * f64::from(self.timescale)) as u64;
+        } as u64;
         self.times.partition_point(|&x| x <= tick).saturating_sub(1)
     }
 
@@ -1170,6 +1171,42 @@ pub(crate) mod tests {
         let img = poster(&fixture((64, 48), 30, 30, 10), 0.5).unwrap();
         assert_eq!(img.dimensions(), (64, 48));
         assert_eq!(which(img.as_raw(), (64, 48)), 15);
+    }
+
+    /// An index of `frames` frames `step` ticks apart at `timescale`, every
+    /// one a sync sample, made without a file.
+    fn even_index(timescale: u32, step: u64, frames: usize) -> Index {
+        let samples: Vec<(u64, bool)> = (0..frames as u64).map(|i| (i * step, true)).collect();
+        Index {
+            track: 1,
+            timescale,
+            length_size: 4,
+            params: Vec::new(),
+            times: samples.iter().map(|s| s.0).collect(),
+            rank: (0..frames).collect(),
+            syncs: (0..frames).collect(),
+            samples,
+            end: frames as u64 * step,
+            header_size: (2, 2),
+            audio: false,
+            sample_bytes: 0,
+        }
+    }
+
+    /// A moment computed as a take computes it, frame `i` at `i * (1000 / 30)`
+    /// ms, finds frame `i` however the float rounds, at the 30-tick and 90 kHz
+    /// timescales, across the wrap of a 5 s loop.
+    ///
+    /// flip: `Index::at` truncating the tick with no tolerance → fails at the
+    /// first frame whose moment lands a hair under its start.
+    #[test]
+    fn a_frames_own_moment_finds_that_frame() {
+        for index in [even_index(30, 1, 150), even_index(90_000, 3000, 150)] {
+            for i in 0..600usize {
+                let t = i as f64 * (1000.0 / 30.0) / 1000.0;
+                assert_eq!(index.at(t), i % 150, "frame {i} at {}", index.timescale);
+            }
+        }
     }
 
     /// A clip can move to a worker thread.

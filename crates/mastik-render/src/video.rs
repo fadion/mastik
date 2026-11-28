@@ -31,12 +31,18 @@ pub trait VideoFeed: Send {
     fn still(&mut self, t: f64) -> Option<ImageData>;
 }
 
+/// How far under a frame's start, in frames, a moment still counts as that
+/// frame: a moment computed as `i / fps` rounds a hair either side of it.
+const FRAME_TOLERANCE: f64 = 1e-6;
+
 /// A video's frame index at `t` seconds, at `fps`, wrapped at `length`.
 pub fn frame_index(t: f64, fps: f64, length: f64) -> u64 {
     if !(t.is_finite() && fps > 0.0 && length > 0.0) {
         return 0;
     }
-    (t.rem_euclid(length) * fps).floor() as u64
+    // Wrapped in frames after the tolerance, so a moment a hair under the
+    // loop's end is the next loop's first frame.
+    (t * fps + FRAME_TOLERANCE).rem_euclid(length * fps).floor() as u64
 }
 
 /// Seconds from `t` until the frame changes, at `fps`, wrapped at `length`.
@@ -45,7 +51,7 @@ pub fn due_after(t: f64, fps: f64, length: f64) -> f64 {
         return f64::INFINITY;
     }
     let local = t.rem_euclid(length);
-    let next = ((local * fps).floor() + 1.0) / fps;
+    let next = (frame_index(t, fps, length) as f64 + 1.0) / fps;
     (next.min(length) - local).max(0.0)
 }
 
@@ -75,5 +81,21 @@ mod tests {
             (due_after(1.99, 30.0, 2.0) - 0.01).abs() < 1e-9,
             "the loop's end"
         );
+    }
+
+    /// A moment computed as a take computes it, frame `i` at `i * (1000 / 30)`
+    /// ms, finds frame `i` however the float rounds, across the wrap of a 5 s
+    /// loop, and the next change is never behind it.
+    ///
+    /// flip: `frame_index` flooring with no tolerance → fails at the first
+    /// frame whose moment lands a hair under its start.
+    #[test]
+    fn a_frames_own_moment_finds_that_frame() {
+        for i in 0..600u64 {
+            let t = i as f64 * (1000.0 / 30.0) / 1000.0;
+            assert_eq!(frame_index(t, 30.0, 5.0), i % 150, "frame {i}");
+            let due = due_after(t, 30.0, 5.0);
+            assert!(due > 1.0 / 31.0 && due <= 1.0 / 30.0 + 1e-9, "{i}: {due}");
+        }
     }
 }
