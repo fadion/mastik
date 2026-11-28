@@ -412,13 +412,19 @@ pub fn for_export(doc: &Document, roots: &[NodeId]) -> Option<(Document, Resolve
 
 /// The operations that take off the fills of every frame under `roots` set to
 /// stay out of exports (`Node::fill_hidden_in_export`); empty when there is no
-/// such frame. For a caller folding them into a copy it makes anyway.
+/// such frame. A pattern's source is reached too, since its tiles draw it as an
+/// export does. For a caller folding them into a copy it makes anyway.
 pub fn strip_fills(doc: &Document, roots: &[NodeId]) -> Vec<Operation> {
     let mut ops = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut stack: Vec<NodeId> = roots.to_vec();
     while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
         let Some(n) = doc.get(id) else { continue };
         stack.extend(n.children().iter().copied());
+        stack.extend(mastik_core::pattern::sources_of(n));
         if n.fill_hidden_in_export() && n.kind().clips_children() && !n.paint().fills.is_empty() {
             // The style link first: a linked list is the style's to write.
             ops.push(Operation::SetFillStyle { id, style: None });

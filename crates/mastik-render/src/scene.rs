@@ -2419,6 +2419,14 @@ fn paint_node_pass<P: ScenePainter>(
         decorations: true,
         runs: RunInk::All,
     };
+    // A tile draws its source as an export does: a frame whose fill stays out of
+    // exports tiles without it.
+    if node.fill_hidden_in_export()
+        && node.kind().clips_children()
+        && !walk.shared.patterns.borrow().is_empty()
+    {
+        painted.paint.to_mut().fills.clear();
+    }
     if previewed && !masking && drawn_too_large(&painted, node.children().is_empty(), world) {
         return;
     }

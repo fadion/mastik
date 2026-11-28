@@ -303,3 +303,56 @@ fn editing_the_source_damages_the_layers_tiling_it() {
     let tops = mastik_render::scene::tops_of(&doc, doc.first_page(), [source]);
     assert!(tops.contains(&target), "tiles it: {tops:?}");
 }
+
+/// A frame source whose fill stays out of exports tiles without that fill, its
+/// content kept; with the flag off the fill tiles too.
+/// flip: `paint_node` ignoring `fill_hidden_in_export` in a tile → fails at
+/// "the fill is left out".
+#[test]
+fn a_frame_tiles_without_the_fill_its_exports_leave_out() {
+    for hidden in [true, false] {
+        let (mut doc, target, _) = doc(false);
+        let mut ids = IdSource::new(4);
+        let (frame, dot) = (ids.mint(), ids.mint());
+        let page = doc.first_page();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: page,
+                index: 2,
+                kind: NodeKind::Artboard {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((300.0, 300.0))),
+                name: None,
+            },
+            Operation::SetFills {
+                id: frame,
+                fills: fill(Brush::Solid(Color::WHITE)),
+            },
+            Operation::SetFillHiddenInExport { id: frame, hidden },
+            Operation::CreateNode {
+                id: dot,
+                parent: frame,
+                index: 0,
+                kind: rect((10.0, 10.0)),
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: dot,
+                fills: fill(Brush::Solid(BLUE)),
+            },
+        ]))
+        .expect("the frame");
+        patterned(&mut doc, target, PatternPaint::new(frame));
+        let px = render(&doc);
+        assert!(is_blue(at(&px, 5, 5)), "the content tiles");
+        match hidden {
+            true => assert_eq!(at(&px, 15, 15)[3], 0, "the fill is left out"),
+            false => assert_eq!(at(&px, 15, 15), [255, 255, 255, 255], "the fill tiles"),
+        }
+    }
+}

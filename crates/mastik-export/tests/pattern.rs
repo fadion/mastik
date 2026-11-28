@@ -168,3 +168,55 @@ fn penpot_and_sketch_write_a_pattern_as_its_picture() {
         assert!(alpha(50, 10) > 240, "{name}: the second tile");
     }
 }
+
+/// An export of a layer tiling a frame strips that frame's fill when its
+/// exports leave it out, though the frame is not among the exported roots.
+/// flip: `strip_fills` not following `pattern::sources_of` → fails at "the
+/// source's fill".
+#[test]
+fn an_export_strips_the_fill_of_a_frame_it_tiles() {
+    let (mut doc, _, target) = doc(|_| {});
+    let mut ids = IdSource::new(6);
+    let frame = ids.mint();
+    let page = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: page,
+            index: 2,
+            kind: NodeKind::Artboard {
+                size: Size::new(20.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetFills {
+            id: frame,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::WHITE).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetFillHiddenInExport {
+            id: frame,
+            hidden: true,
+        },
+        Operation::SetFills {
+            id: target,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Pattern(PatternPaint::new(frame)).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .expect("the frame");
+    let ops = mastik_export::plan::strip_fills(&doc, &[target]);
+    assert!(
+        ops.iter().any(
+            |op| matches!(op, Operation::SetFills { id, fills } if *id == frame && fills.is_empty())
+        ),
+        "the source's fill: {ops:?}"
+    );
+}
