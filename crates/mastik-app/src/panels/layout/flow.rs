@@ -555,7 +555,7 @@ impl MastikApp {
             self.session.selection.set_one(kids[i].0);
         }
         for (what, resp) in scrubbed.iter().zip(&out.bands) {
-            self.scrub_band(subjects, flexes, *what, resp);
+            self.scrub_band(subjects, *what, resp);
         }
         let arrows = ui::arrow_keys(ui, &out.resp, true, true);
         let picked = out.picked.or_else(|| {
@@ -679,30 +679,17 @@ impl MastikApp {
 
         // --- lines --------------------------------------------------------------
         // Live while it carries a mark, wrapping or not, so the mark can be reset.
+        // Its eyebrow stays lit while the cells are dimmed: a disabled `Ui` would
+        // swap the cells' *Needs wrap* tooltip for none.
         let live = wraps || content_mark.is_some();
-        let ink = if live {
-            theme::text::dim()
-        } else {
-            theme::text::disabled()
-        };
-        let word = "Lines";
-        let word_w = ui
-            .painter()
-            .layout_no_wrap(
-                word.to_owned(),
-                egui::FontId::proportional(ui::SWITCH_ROW_LABEL_PT),
-                ink,
-            )
-            .size()
-            .x;
         let at = content
             .and_then(|c| LINES.iter().position(|x| *x == c))
             .filter(|_| live)
             .unwrap_or(LINES.len());
-        let (pick, reset) = ui::label_row(ui, word, ink, |ui| {
+        let (pick, reset) = ui::labelled(ui, "Lines", |ui| {
             ui::segmented_marked(
                 ui,
-                full - word_w.ceil() - gap * 2.0,
+                full,
                 ui::SEGMENT_CELL_H,
                 LINES.len(),
                 at,
@@ -942,21 +929,22 @@ impl MastikApp {
     /// A band of the well dragged: its number scrubbed as its field scrubs — at
     /// the field's rate, whole units, never below zero — inward for a padding side,
     /// right or down for a gap, previewed through the valve and one undo step.
-    fn scrub_band(
-        &mut self,
-        subjects: &[NodeId],
-        flexes: &[Flex],
-        what: Scrubbed,
-        resp: &egui::Response,
-    ) {
+    ///
+    /// ⚠️ The drag starts from the **committed** number: the card's layouts carry
+    /// the valve's preview, and a drag measured from those would add itself again
+    /// every frame.
+    fn scrub_band(&mut self, subjects: &[NodeId], what: Scrubbed, resp: &egui::Response) {
         if !(resp.dragged() || resp.drag_stopped()) {
             return;
         }
-        let Some(first) = flexes.first() else { return };
+        let Some(first) = self.session.doc.get(subjects[0]).and_then(|n| n.display()) else {
+            return;
+        };
+        let (column, row) = first.gaps();
         let start = match what {
-            Scrubbed::Padding(sides) => first.padding[sides[0]],
-            Scrubbed::Gap(true) => first.column_gap,
-            Scrubbed::Gap(false) => first.row_gap,
+            Scrubbed::Padding(sides) => first.padding()[sides[0]],
+            Scrubbed::Gap(true) => column,
+            Scrubbed::Gap(false) => row,
         };
         let key = resp.id.with("scrubbed");
         let v = if resp.dragged() {

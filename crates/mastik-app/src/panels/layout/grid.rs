@@ -694,8 +694,12 @@ impl MastikApp {
             self.grid_alignments(ui, subjects, grids, full);
         }
         if self.card_fold(ui, "Grid spacing", "Spacing") {
-            self.gap_row(ui, subjects, laid, true, true, full);
-            self.padding_rows(ui, subjects, laid, full);
+            ui::labelled(ui, "Gap", |ui| {
+                self.gap_row(ui, subjects, laid, true, true, full);
+            });
+            ui::labelled(ui, "Padding", |ui| {
+                self.padding_rows(ui, subjects, laid, full)
+            });
         }
     }
 

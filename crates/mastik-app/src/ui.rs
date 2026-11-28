@@ -8312,8 +8312,13 @@ pub struct WellBand {
 /// taken: [`DRAG_EDGE_GRAB`], the app's grab for any edge.
 pub const WELL_BAND_GRAB: f32 = DRAG_EDGE_GRAB;
 
-/// A [`flow_well`]'s dot cell: wide enough to aim at, the dot centred in it.
+/// A [`flow_well`]'s dot cell, which places the outer dots in from the grid's
+/// edge; the dot is centred in it.
 const WELL_DOT_CELL: f32 = 18.0;
+
+/// What a [`flow_well`]'s dot takes of the pointer, centred on it: wider than its
+/// cell, so a dot is easy to hit over a thin band or a child.
+const WELL_DOT_HIT: f32 = 26.0;
 
 /// A container drawn as a picture that is its own control (the Container card's
 /// flex alignment): the inset diagram's ground and hairline, the padding as a
@@ -8372,15 +8377,36 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     let at = |r: egui::Rect| r.translate(rect.min.to_vec2());
     let fade = if w.faded { 0.35 } else { 1.0 };
 
+    // The dots' centres and the rects they take, known before anything under them
+    // senses: egui hovers a drag target and a click target apart, so a band under a
+    // dot would otherwise show its cursor over the dot.
+    let grid = rect.shrink(w.dot_inset);
+    let dot_mids: [egui::Pos2; 9] = std::array::from_fn(|i| {
+        let slot = |lo: f32, len: f32, k: usize| {
+            lo + WELL_DOT_CELL / 2.0 + (len - WELL_DOT_CELL) * k as f32 / 2.0
+        };
+        egui::pos2(
+            slot(grid.left(), grid.width(), i % 3),
+            slot(grid.top(), grid.height(), i / 3),
+        )
+    });
+    let dot_hit =
+        |i: usize| egui::Rect::from_center_size(dot_mids[i], egui::Vec2::splat(WELL_DOT_HIT));
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    let on_dot = pointer.is_some_and(|p| (0..9).any(|i| dot_hit(i).contains(p)));
+
     let mut bands = Vec::with_capacity(w.bands.len());
     for (i, band) in w.bands.iter().enumerate() {
-        let sense = if band.live {
+        let id = resp.id.with(("band", i));
+        // Over a dot the band stands aside, unless it is the one being dragged.
+        let held = ui.ctx().is_being_dragged(id);
+        let sense = if band.live && (held || !on_dot) {
             egui::Sense::DRAG
         } else {
             egui::Sense::hover()
         };
-        let b = ui.interact(at(band.hit), resp.id.with(("band", i)), sense);
-        let hot = band.live && (b.hovered() || b.dragged());
+        let b = ui.interact(at(band.hit), id, sense);
+        let hot = band.live && (held || b.hovered() && !on_dot);
         let wash = match (band.tinted, hot) {
             (_, true) => Some(color::accent_a(56)),
             (true, false) => Some(color::accent_a(23)),
@@ -8396,7 +8422,10 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
                 egui::CursorIcon::ResizeHorizontal
             });
         }
-        bands.push(b.on_hover_text(&band.tip));
+        bands.push(match on_dot {
+            true => b,
+            false => b.on_hover_text(&band.tip),
+        });
     }
 
     let mut kid_hovered = None;
@@ -8404,7 +8433,7 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     for (i, kid) in w.kids.iter().enumerate() {
         let r = at(*kid);
         let k = ui.interact(r, resp.id.with(("kid", i)), egui::Sense::CLICK);
-        let hot = !w.placeholder && k.hovered();
+        let hot = !w.placeholder && k.hovered() && !on_dot;
         let (fill, edge) = match (w.placeholder, hot) {
             (true, _) => (theme::color::text_a(13), theme::color::text_a(64)),
             (false, false) => (
@@ -8428,30 +8457,25 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         }
     }
 
-    let grid = rect.shrink(w.dot_inset);
+    // An unlit dot is the size a lit one was drawn at; lit, a point larger, the
+    // accent saying the rest.
+    const DOT_R: f32 = 4.0;
+    const LIT_R: f32 = 5.0;
     let mut picked = None;
     for (i, state) in w.dots.iter().enumerate() {
-        let (c, r) = (i % 3, i / 3);
-        let slot = |lo: f32, len: f32, k: usize| lo + (len - WELL_DOT_CELL) * k as f32 / 2.0;
-        let cell = egui::Rect::from_min_size(
-            egui::pos2(
-                slot(grid.left(), grid.width(), c),
-                slot(grid.top(), grid.height(), r),
-            ),
-            egui::Vec2::splat(WELL_DOT_CELL),
-        );
-        let d = ui.interact(cell, resp.id.with(("dot", i)), egui::Sense::CLICK);
+        let mid = dot_mids[i];
+        let d = ui.interact(dot_hit(i), resp.id.with(("dot", i)), egui::Sense::CLICK);
         if d.hovered() {
-            segment_ground(&painter, cell, false, true);
+            let ground = egui::Rect::from_center_size(mid, egui::Vec2::splat(WELL_DOT_CELL + 2.0));
+            segment_ground(&painter, ground, false, true);
         }
-        let mid = cell.center();
         match state {
             WellDot::Lit => {
-                painter.circle_filled(mid, 6.0, color::field());
-                painter.circle_filled(mid, 4.0, color::accent_300());
+                painter.circle_filled(mid, LIT_R + 2.0, color::field());
+                painter.circle_filled(mid, LIT_R, color::accent_300());
             }
             WellDot::Half => {
-                painter.circle_filled(mid, 3.0, color::accent_300().gamma_multiply(0.6));
+                painter.circle_filled(mid, DOT_R, color::accent_300().gamma_multiply(0.6));
             }
             WellDot::Off => {
                 let ink = if d.hovered() {
@@ -8459,7 +8483,7 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
                 } else {
                     theme::color::text_a(87)
                 };
-                painter.circle_filled(mid, 2.0, ink);
+                painter.circle_filled(mid, DOT_R, ink);
             }
         }
         if d.on_hover_text(&w.dot_tips[i]).clicked() {

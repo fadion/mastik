@@ -1452,10 +1452,14 @@ impl MastikApp {
         // `row-gap` in a column — and a selection that disagrees about direction
         // reads in row order.
         let column = direction.is_some_and(|d| !d.is_row());
-        self.gap_row(ui, subjects, laid, !column, wraps, full);
+        ui::labelled(ui, "Gap", |ui| {
+            self.gap_row(ui, subjects, laid, !column, wraps, full);
+        });
 
         // --- the padding ------------------------------------------------------
-        self.padding_rows(ui, subjects, laid, full);
+        ui::labelled(ui, "Padding", |ui| {
+            self.padding_rows(ui, subjects, laid, full)
+        });
     }
 
     /// The two gaps, side by side — `column-gap` first when `column_first`, and
@@ -1518,27 +1522,22 @@ impl MastikApp {
                 // field does not sense, so its reset could not be clicked.
                 let live = is_first || second_live || mark.is_some();
                 ui::disable_unless(ui, live, |ui| {
-                    // Bound, the field is a chip: the CSS name trailing it gives way,
-                    // the glyph naming the field.
+                    // Bound, the field is a chip, the glyph naming the field.
                     if self.bound_field_ui(ui, key, half.x, &mark) {
                         return;
                     }
                     let mut v = shown.unwrap_or_else(|| get(first));
                     let start = v;
-                    let (resp, _, hit) = ui::value_field_unit_marked(
+                    let (resp, hit) = ui::value_field_marked(
                         ui,
                         half,
                         Prefix::Icon(glyph),
-                        Some(Suffix {
-                            text: word,
-                            clickable: false,
-                            tooltip: "",
-                        }),
                         mark.as_ref().map(OverrideMark::field),
                         &mut v,
                         Scrub::whole(0.5).range(0.0..=f64::MAX),
                         |d| mixed_if(d.custom_formatter(ui::number(2)), shown.is_none()),
                     );
+                    let resp = super::inspector::tip_unless_marked(resp, &mark, word);
                     self.reset_marked(hit, &mark);
                     let tx = if !edited(&resp, v != start) {
                         Transaction(Vec::new())
@@ -1595,10 +1594,14 @@ impl MastikApp {
         let key = padding_sides_key(subjects);
         let asked = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
         let open = asked || uneven;
-        let pair = egui::vec2((full - side - gap * 2.0) / 2.0, side);
+        // The first pair exactly half the row and the second the rest beside the
+        // button, so the split lines up with the halved rows above and below — the
+        // Transform card's W and H.
+        let first_w = (full - gap) / 2.0;
+        let widths = [first_w, full - first_w - side - gap * 2.0];
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for (sides, glyph, word) in [
+            for (pair_w, (sides, glyph, word)) in widths.into_iter().zip([
                 (
                     [LEFT, RIGHT],
                     icon::SIDES_LEFT_RIGHT,
@@ -1609,7 +1612,8 @@ impl MastikApp {
                     icon::SIDES_TOP_BOTTOM,
                     "Top and bottom padding",
                 ),
-            ] {
+            ]) {
+                let pair = egui::vec2(pair_w, side);
                 let slots = bit(sides[0]) | bit(sides[1]);
                 let key = super::binding::FieldKey::Spacing {
                     id: subjects[0],
@@ -4653,7 +4657,13 @@ mod tests {
         let frame_id = s.frame;
         let mut p = Panel::new(s.app, MastikApp::inspector_container);
         p.app.session.selection.set(vec![frame_id]);
-        let (column_gap, row_gap) = (p.run("Column gap"), p.run("Row gap"));
+        let gaps = |p: &mut Panel| {
+            (
+                p.run(icon::ARROWS_OUT_LINE_HORIZONTAL),
+                p.run(icon::ARROWS_OUT_LINE_VERTICAL),
+            )
+        };
+        let (column_gap, row_gap) = gaps(&mut p);
         assert!(
             column_gap.x < row_gap.x,
             "a row: column-gap first, {column_gap:?} against {row_gap:?}"
@@ -4662,7 +4672,7 @@ mod tests {
             .app
             .flex_tx(&[frame_id], |f| f.direction = FlexDirection::Column);
         p.app.session.commit(tx);
-        let (column_gap, row_gap) = (p.run("Column gap"), p.run("Row gap"));
+        let (column_gap, row_gap) = gaps(&mut p);
         assert!(
             row_gap.x < column_gap.x,
             "a column: row-gap first, {row_gap:?} against {column_gap:?}"
@@ -5138,7 +5148,7 @@ mod tests {
 
     /// The flow well's ground and its nine dots' centres in screen order, read off
     /// what the card painted: the stroked ground `flow::WELL_H` tall, and the dots'
-    /// circles in it (an unlit one's 2-point, a lit one's 4-point over its halo).
+    /// circles in it (an unlit one's 4-point, a lit one's 5-point over its halo).
     fn well_dots(p: &mut Panel) -> (egui::Rect, Vec<egui::Pos2>) {
         let shapes = p.shapes();
         let well = shapes
@@ -5156,7 +5166,7 @@ mod tests {
             .iter()
             .filter_map(|cs| match &cs.shape {
                 egui::epaint::Shape::Circle(c)
-                    if well.contains(c.center) && [2.0, 4.0].contains(&c.radius) =>
+                    if well.contains(c.center) && [4.0, 5.0].contains(&c.radius) =>
                 {
                     Some(c.center)
                 }
@@ -5344,15 +5354,17 @@ mod tests {
         let frame_id = s.frame;
         let mut p = Panel::new(s.app, MastikApp::inspector_container);
         p.app.session.selection.set(vec![frame_id]);
-        let label = p.run("Lines");
+        let label = p.run("LINES");
         let track = p
             .shapes()
             .iter()
             .find_map(|cs| match &cs.shape {
+                // The first full-width track under its eyebrow.
                 egui::epaint::Shape::Rect(r)
                     if r.stroke.width > 0.0
                         && r.rect.width() > 100.0
-                        && (r.rect.center().y - label.y).abs() < 2.0 =>
+                        && r.rect.top() > label.y
+                        && r.rect.top() - label.y < 30.0 =>
                 {
                     Some(r.rect)
                 }
@@ -5386,12 +5398,13 @@ mod tests {
         assert_eq!(last_step(&p.app), "Align content");
     }
 
-    /// The well's left band scrubs the left-and-right padding pair as its field
-    /// does, inward growing it, in one step. Taken between two of the dots, which
-    /// sit over a thin band and win the pointer.
+    /// The well's left band scrubs the left-and-right padding pair at its field's
+    /// rate, inward growing it, in one step: 80 points is 20. Taken between two of
+    /// the dots, which sit over a thin band and win the pointer.
     ///
     /// flip: `scrub_band`'s left side reading `-moved.x` → fails at *"the pair
-    /// grew"*.
+    /// grew"*; `scrub_band` starting from the previewed padding (the drag added
+    /// again every frame) → fails there too, at far more than 40.
     #[test]
     fn the_wells_padding_band_scrubs_its_pair() {
         let s = scene();
@@ -5407,9 +5420,42 @@ mod tests {
         let depth = p.app.session.history.undo_depth();
         p.scrub(at);
         let pad = flex_of(&p.app, frame_id).padding;
-        assert!(pad[3] > 20.0 && pad[1] == pad[3], "the pair grew: {pad:?}");
+        assert_eq!((pad[3], pad[1]), (40.0, 40.0), "the pair grew: {pad:?}");
         assert_eq!((pad[0], pad[2]), (20.0, 20.0), "top and bottom alone");
         assert_eq!(p.app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
+    /// Over a dot that sits on a padding band, the pointer is the dot's: no resize
+    /// cursor, though the band's resize cursor shows just clear of it.
+    ///
+    /// flip: `flow_well`'s band sensing a drag over a dot as well as its `hot`
+    /// ignoring `on_dot` → fails at *"no resize cursor over the dot"*. The sense is
+    /// what holds; `hot` alone flipped is held by it.
+    #[test]
+    fn a_dot_over_a_band_keeps_the_pointer() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let (well, dots) = well_dots(&mut p);
+        let cursor = |p: &mut Panel, at: egui::Pos2| {
+            p.frame(vec![egui::Event::PointerMoved(at)]);
+            p.frame(Vec::new()).platform_output.cursor_icon
+        };
+        // On the thin left band and inside the middle-left dot's reach.
+        let both = egui::pos2(well.left() + 4.0, dots[3].y);
+        assert!(dots[3].x - both.x < 10.0, "the fixture: {:?}", dots[3]);
+        assert_eq!(
+            cursor(&mut p, both),
+            egui::CursorIcon::Default,
+            "no resize cursor over the dot"
+        );
+        let clear = egui::pos2(well.left() + 3.0, (dots[0].y + dots[3].y) / 2.0);
+        assert_eq!(
+            cursor(&mut p, clear),
+            egui::CursorIcon::ResizeHorizontal,
+            "the band's own cursor clear of it"
+        );
     }
 
     // --- grid's rows -------------------------------------------------
@@ -6729,11 +6775,11 @@ mod tests {
             slots: COLUMN_GAP,
         };
         // `--` typed into the field opens its list.
-        let label = p.run("Column gap");
+        let glyph = p.run(icon::ARROWS_OUT_LINE_HORIZONTAL);
         let value = p
             .runs("10")
             .into_iter()
-            .find(|r| (r.y - label.y).abs() < 6.0 && r.x < label.x)
+            .find(|r| (r.y - glyph.y).abs() < 6.0 && r.x > glyph.x)
             .expect("the column gap's 10");
         p.click(value);
         p.frame(vec![egui::Event::Text("--".into())]);
@@ -6759,8 +6805,8 @@ mod tests {
         );
         p.run("space/4");
         assert!(
-            p.runs("Column gap").is_empty(),
-            "the field is the chip, its CSS name gone"
+            p.runs("10").is_empty(),
+            "the field is the chip, its number gone"
         );
 
         p.app.var_retype = Some(Retype {
