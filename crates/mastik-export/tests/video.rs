@@ -255,6 +255,71 @@ fn a_wider_screen_later_keeps_the_first_scale() {
     );
 }
 
+/// `red_to_blue` with the blue screen filled by a 10 fps video: green, then
+/// yellow, then magenta for the rest of its second.
+fn red_to_video() -> (Document, Take) {
+    let (mut doc, mut take) = red_to_blue();
+    take.length = 300.0;
+    let page = doc.first_page();
+    let blue = doc.get(page).expect("the page").children()[1];
+    let mut colours = vec![[255, 0, 255]; 10];
+    colours[0] = [0, 200, 0];
+    colours[1] = [255, 255, 0];
+    let clip = mastik_export::clip::solid((40, 30), 10, &colours).expect("a clip");
+    let video = mastik_core::ImageId("v".into());
+    doc.apply(&Transaction(vec![
+        Operation::AddImage {
+            id: video.clone(),
+            entry: mastik_core::ImageEntry {
+                source: mastik_core::ImageSource::Embedded(clip.into()),
+                format: mastik_core::ImageFormat::Mp4,
+                width: 40,
+                height: 30,
+            },
+        },
+        Operation::SetFills {
+            id: blue,
+            fills: keyed_by_position([Fill {
+                brush: mastik_core::image_brush(video).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .expect("a video fill");
+    (doc, take)
+}
+
+/// A video in a take plays on the take's clock: the screen it fills comes on
+/// at 100 ms showing the video's frame at 100 ms, not its first, and the next
+/// frame time shows the frame after.
+///
+/// flip: `draw_on_clock` never calling `catch_up_videos` → fails at "the
+/// clock's frame as it comes on"; without its `set_time` → fails at the frame
+/// count, the video standing at its poster. The frames asked in `set_time` are
+/// only a saving: the catch-up would draw them too.
+#[test]
+fn a_video_in_a_take_plays_on_the_take_clock() {
+    let (doc, take) = red_to_video();
+    let gif = video(&doc, &take, ACTOR, &options(Format::Gif), &mut |_, _| true).expect("a gif");
+    let mut opts = gif::DecodeOptions::new();
+    opts.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = opts.read_info(&gif[..]).expect("it reads back");
+    let mut frames = Vec::new();
+    while let Some(f) = decoder.read_next_frame().expect("a frame") {
+        frames.push(f.buffer[..4].to_vec());
+    }
+    let yellow = |p: &[u8]| p[0] > 200 && p[1] > 200 && p[2] < 80;
+    let magenta = |p: &[u8]| p[0] > 200 && p[1] < 80 && p[2] > 200;
+    // Four frame times; the codec's noise may keep the last two apart.
+    assert!(frames.len() >= 3, "{frames:?}");
+    assert!(is_red(&frames[0]), "red at the start: {frames:?}");
+    assert!(
+        yellow(&frames[1]),
+        "the clock's frame as it comes on: {frames:?}"
+    );
+    assert!(magenta(&frames[2]), "the next frame after: {frames:?}");
+}
+
 /// Answering `false` from the progress stops the video.
 #[test]
 fn a_video_can_be_stopped() {

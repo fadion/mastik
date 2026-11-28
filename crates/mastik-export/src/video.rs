@@ -232,7 +232,6 @@ pub fn video_to<W: Write + Seek>(
     }
     let mut replay = Replay::new(doc, take.clone(), actor)?;
     let mut images = crate::clip_feed::store();
-    images.prepare(doc);
     let mut renderer = VelloCpuRenderer::new();
     let total = frame_count(take, options.fps);
     let step = 1000.0 / f64::from(options.fps);
@@ -248,7 +247,15 @@ pub fn video_to<W: Write + Seek>(
             let at = i as f64 * step;
             replay.advance(at - replay.player().now());
         }
-        let (frame, out, fixed) = draw(&replay, &mut renderer, &images, take, options, first)?;
+        let (frame, out, fixed) = draw_on_clock(
+            doc,
+            &replay,
+            &mut renderer,
+            &mut images,
+            take,
+            options,
+            first,
+        )?;
         first.get_or_insert(fixed);
         sink.push(frame, out, i, options.fps)?;
         if !progress(i + 1, total) {
@@ -273,10 +280,41 @@ pub fn still(
     let mut replay = Replay::new(doc, take.clone(), actor)?;
     replay.advance(at.clamp(0.0, take.length.max(0.0)));
     let mut images = crate::clip_feed::store();
-    images.prepare(doc);
     let mut renderer = VelloCpuRenderer::new();
-    let (frame, out, _) = draw(&replay, &mut renderer, &images, take, options, None)?;
+    let (frame, out, _) = draw_on_clock(
+        doc,
+        &replay,
+        &mut renderer,
+        &mut images,
+        take,
+        options,
+        None,
+    )?;
     Ok((frame, out))
+}
+
+/// [`draw`] with every moving picture at the replay's time from the take's
+/// start: the frames asked of the videos the last frame showed land in
+/// `prepare`, and a video coming on show in this frame is caught up and the
+/// frame drawn again.
+fn draw_on_clock(
+    doc: &Document,
+    replay: &Replay,
+    renderer: &mut VelloCpuRenderer,
+    images: &mut ImageStore,
+    take: &Take,
+    options: &Options,
+    fixed: Option<Fixed>,
+) -> Result<Drawn, VideoError> {
+    images.set_time(Some(replay.player().now() / 1000.0));
+    images.prepare(doc);
+    images.begin_draw();
+    let drawn = draw(replay, renderer, images, take, options, fixed)?;
+    if !images.catch_up_videos() {
+        return Ok(drawn);
+    }
+    images.begin_draw();
+    draw(replay, renderer, images, take, options, fixed)
 }
 
 /// The size of the screen `take` starts on, in screen units: what a video of it

@@ -215,6 +215,10 @@ struct Video {
     length: f64,
     /// Its first frame, the default poster.
     first: ImageData,
+    /// The frame index last asked of the feed, and the one `Entry::data`
+    /// shows: exact through a blocking feed, which hands over what was asked.
+    wanted: Option<u64>,
+    at: u64,
 }
 
 /// A video's rate and length, as the chrome reads them.
@@ -600,6 +604,8 @@ impl ImageStore {
             length: feed.length(),
             feed: Mutex::new(feed),
             first: first.clone(),
+            wanted: None,
+            at: 0,
         };
         self.entries.insert(
             id.clone(),
@@ -622,9 +628,46 @@ impl ImageStore {
             let feed = v.feed.get_mut().unwrap_or_else(|e| e.into_inner());
             if let Some(frame) = feed.take() {
                 e.data = frame;
+                v.at = v.wanted.take().unwrap_or(v.at);
                 self.generation += 1;
             }
         }
+    }
+
+    /// Bring each video the last drawing showed up to the clock's frame now,
+    /// answering whether any frame changed. A video that came on show in that
+    /// drawing stood at the frame it last showed; a caller drawing through a
+    /// blocking codec (a take's video) draws again when this answers true.
+    pub fn catch_up_videos(&mut self) -> bool {
+        let Some(t) = self.time else { return false };
+        let shown: Vec<ImageId> = {
+            let shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+            shown.keys().map(|(id, _)| id.clone()).collect()
+        };
+        let mut changed = false;
+        for id in shown {
+            if self.held.as_ref() == Some(&id) {
+                continue;
+            }
+            let Some(e) = self.entries.get_mut(&id) else {
+                continue;
+            };
+            let Some(v) = &mut e.video else { continue };
+            let i = crate::video::frame_index(t, v.fps, v.length);
+            if v.at == i {
+                continue;
+            }
+            let feed = v.feed.get_mut().unwrap_or_else(|e| e.into_inner());
+            feed.want(t);
+            if let Some(frame) = feed.take() {
+                e.data = frame;
+                v.at = i;
+                v.wanted = None;
+                self.generation += 1;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// A video's frame at `poster`, decoded once and kept.
@@ -695,6 +738,7 @@ impl ImageStore {
             }
             if let Some(v) = self.entries.get_mut(&id).and_then(|e| e.video.as_mut()) {
                 v.feed.get_mut().unwrap_or_else(|e| e.into_inner()).want(t);
+                v.wanted = Some(crate::video::frame_index(t, v.fps, v.length));
             }
         }
     }
@@ -3691,5 +3735,24 @@ mod tests {
         assert_eq!(store.generation(), g + 1, "a frame landed");
         let px = store.pixels(&ImageRef::new(id("v"))).unwrap();
         assert_eq!(first_pixel(&px)[0], 100, "the clock's frame landed");
+    }
+
+    /// A video coming on show with the clock already running stands at the
+    /// frame it last showed until `catch_up_videos` brings it to the clock's,
+    /// which answers whether it did, and nothing once it is caught up.
+    ///
+    /// flip: `catch_up_videos` skipping the feed's `take` → fails at "it was
+    /// behind".
+    #[test]
+    fn a_video_coming_on_show_catches_up_to_the_clock() {
+        let doc = video_doc();
+        let mut store = ImageStore::new().with_video(Arc::new(FakeCodec));
+        store.prepare(&doc);
+        store.set_time(Some(0.55));
+        let r = ImageRef::new(id("v"));
+        assert_eq!(first_pixel(&store.pixels(&r).unwrap())[0], 0, "first frame");
+        assert!(store.catch_up_videos(), "it was behind");
+        assert_eq!(first_pixel(&store.pixels(&r).unwrap())[0], 100, "caught up");
+        assert!(!store.catch_up_videos(), "nothing left to catch up");
     }
 }
