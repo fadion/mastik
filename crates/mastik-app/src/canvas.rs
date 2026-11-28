@@ -2565,8 +2565,7 @@ impl MastikApp {
                 Tool::Knife => create_cursor(false),
                 // The same crosshair, badged with how many images are left to place.
                 Tool::Image => {
-                    match Remaining::of(self.pending_images.len() + usize::from(self.pending_video))
-                    {
+                    match Remaining::of(self.pending_images.len() + self.pending_videos) {
                         Some(n) => (egui::CursorIcon::Crosshair, Some(Bitmap::Loaded(n))),
                         None => create_cursor(mods.alt),
                     }
@@ -8217,36 +8216,48 @@ impl MastikApp {
         }
     }
 
-    /// Make a layer for `image` spanning `spot`, parented as a layer drawn
-    /// from `spot.at` is: a video drawn while it prepared, landing. Returns
-    /// whether it landed.
-    pub(crate) fn place_image_in(
+    /// Make a layer for each image spanning its spot, parented as a layer
+    /// drawn from `spot.at` is: videos drawn while they prepared, landing in
+    /// one undo step. Returns the layers made.
+    pub(crate) fn place_images_in(
         &mut self,
-        image: &LoadedImage,
-        spot: crate::import::Spot,
-    ) -> bool {
-        let (parent, parent_world) = self.draw_target(spot.at);
-        let id = self.session.ids.mint();
-        let index = self.child_count(parent);
-        let entry = (!self.session.doc.has_image(&image.id)).then(|| image.entry.clone());
-        let name = self.image_layer_name(parent, image.name.clone());
-        let tx = tools::create_image_in_box(
-            id,
-            parent,
-            index,
-            parent_world,
-            Point::new(spot.world.x0, spot.world.y0),
-            Point::new(spot.world.x1, spot.world.y1),
-            image.id.clone(),
-            entry,
-            Some(name),
-        );
-        self.session.name_step(place_step(image), icon::IMAGE);
-        if !self.session.commit(tx) {
-            return false;
+        placed: &[(LoadedImage, crate::import::Spot)],
+    ) -> Vec<NodeId> {
+        // The document is advanced per picture: index, free name and
+        // embedded-blob checks read the tree.
+        let mut advanced = self.session.doc.clone();
+        let (mut ops, mut made) = (Vec::new(), Vec::new());
+        for (image, spot) in placed {
+            let (parent, parent_world) = self.draw_target(spot.at);
+            let id = self.session.ids.mint();
+            let index = advanced.get(parent).map_or(0, |n| n.children().len());
+            let entry = (!advanced.has_image(&image.id)).then(|| image.entry.clone());
+            let name = image_layer_name(&advanced, parent, image.name.clone());
+            let tx = tools::create_image_in_box(
+                id,
+                parent,
+                index,
+                parent_world,
+                Point::new(spot.world.x0, spot.world.y0),
+                Point::new(spot.world.x1, spot.world.y1),
+                image.id.clone(),
+                entry,
+                Some(name),
+            );
+            if advanced.apply(&tx).is_ok() {
+                ops.extend(tx.0);
+                made.push(id);
+            }
         }
-        self.session.selection.set_one(id);
-        true
+        let step = match placed {
+            [(one, _)] => place_step(one),
+            _ => "Place video",
+        };
+        self.session.name_step(step, icon::IMAGE);
+        if made.is_empty() || !self.session.commit(Transaction(ops)) {
+            return Vec::new();
+        }
+        made
     }
 }
 
@@ -12743,8 +12754,9 @@ impl MastikApp {
 
     /// Each video being prepared where it will land, and one the Image tool
     /// holds where it is being drawn: its first frame once decoded, dashed
-    /// round, and in its middle a pill reading the progress with a 3 px line
-    /// under it. Chrome, not a layer: nothing on it is selectable, and it goes
+    /// round, and in its middle a pill reading the progress (*Waiting* before
+    /// it starts) with a 3 px line under it. Chrome, not a layer: nothing on
+    /// it is selectable, and it goes
     /// when the video lands or is stopped.
     fn draw_preparing(
         &self,
@@ -12785,7 +12797,10 @@ impl MastikApp {
                 painter.image(tex, screen, uv, egui::Color32::WHITE);
             }
             crate::ui::dashed_rect(&painter, screen, egui::Stroke::new(1.5, color::SELECT));
-            let word = format!("Preparing · {}%", p.pct);
+            let word = match p.queued {
+                true => "Waiting".to_owned(),
+                false => format!("Preparing · {}%", p.pct),
+            };
             // The pill and its line centred together on the box.
             let centre = screen.center() - egui::vec2(0.0, (LINE_GAP + LINE) * 0.5);
             let pill = crate::ui::canvas_pill(

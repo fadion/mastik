@@ -23,6 +23,25 @@ pub(crate) struct Incoming {
     pub(crate) path: Option<PathBuf>,
 }
 
+impl Incoming {
+    /// Whether this file is a video, by its bytes when they are given and by
+    /// its name otherwise: how many videos an import holds is known before
+    /// the worker reads them.
+    fn is_video(&self) -> bool {
+        match (&self.bytes, &self.path) {
+            (Some(bytes), _) => looks_like_video(bytes),
+            (None, Some(path)) => named_video(path),
+            (None, None) => false,
+        }
+    }
+}
+
+/// Whether `path` is named as a video.
+fn named_video(path: &std::path::Path) -> bool {
+    crate::app::file_extension(path)
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp4" | "m4v" | "mov"))
+}
+
 /// Which door the files came through, which decides how they land.
 #[derive(Clone)]
 pub(crate) enum Door {
@@ -30,9 +49,10 @@ pub(crate) enum Door {
     /// needs to replace the fill under it.
     Drop { at: Option<Point>, alone: bool },
     /// Picked in *Place image*: pictures arm the Image tool, vector art lands where
-    /// a paste would. A video arms the tool while it prepares, and `spot` is where
-    /// it was drawn meanwhile, which it lands in.
-    Place { spot: Option<Spot> },
+    /// a paste would. Videos arm the tool while they prepare, and `spots` are
+    /// where they were drawn meanwhile, in the order they prepare, which they
+    /// land in.
+    Place { spots: Vec<Spot> },
     /// Pasted, at *Paste here*'s point or, with `None`, aimed by the selection.
     Paste { at: Option<Point> },
     /// Picked in *Replace image*, for the picture in `slot` of `id`, which held
@@ -58,9 +78,15 @@ pub(crate) struct Spot {
 pub(crate) struct Import {
     tab: Option<TabId>,
     door: Door,
-    /// Whether the Image tool was armed with this import's video while it
-    /// prepared ([`MastikApp::pending_video`]), so it is armed once only.
+    /// Whether the Image tool was armed with this import's videos while they
+    /// prepared ([`MastikApp::pending_videos`]), so it is armed once only.
     armed: bool,
+    /// How many of its files are videos, by name or by their first bytes:
+    /// what the tool is armed with.
+    videos: usize,
+    /// The size its last video was probed at: what a click on a video still
+    /// waiting to prepare fits, since its own is not known yet.
+    probed: Option<(u32, u32)>,
     job: Option<Job<Vec<Read>>>,
     read: Option<Vec<Read>>,
     /// A video being prepared by the worker, which the status line follows
@@ -68,10 +94,10 @@ pub(crate) struct Import {
     preparing: Arc<Preparing>,
     /// The percentage the status line last said for it.
     said: Option<u32>,
-    /// The video's first frame as the placeholder shows it, once the worker
+    /// Each video's first frame as its placeholder shows it, once the worker
     /// has decoded it, and which of the import's videos it is
     /// (`Preparing::videos`).
-    first: Option<(egui::TextureHandle, u32)>,
+    firsts: Vec<(egui::TextureHandle, u32)>,
 }
 
 /// A video the worker is preparing: its name while it does, how far it has
@@ -89,9 +115,11 @@ pub(crate) struct Preparing {
     /// The source's first frame, decoded before preparing starts, until the
     /// frame loop makes a texture of it, and its count in `videos`.
     first: std::sync::Mutex<Option<(egui::ColorImage, u32)>>,
-    /// How many videos this import has begun to prepare: a texture made for
-    /// an earlier one is dropped when this moves on.
+    /// How many videos this import has begun to prepare, and how many it has
+    /// finished, refused ones included: a drawn video's placeholder reads
+    /// waiting, preparing or ready from the two.
     videos: std::sync::atomic::AtomicU32,
+    finished: std::sync::atomic::AtomicU32,
     /// Set while any import of the app prepares a video: one at a time, since
     /// each takes every core the encoder can use.
     busy: Arc<std::sync::atomic::AtomicBool>,
@@ -105,6 +133,8 @@ pub(crate) struct Placeholder {
     /// How far it has got, 0 to 1, and as the pill's whole percentage.
     pub(crate) done: f32,
     pub(crate) pct: u32,
+    /// Drawn, but waiting for the videos before it to finish preparing.
+    pub(crate) queued: bool,
     /// The first frame's texture and its pixel size.
     pub(crate) first: Option<(egui::TextureId, egui::Vec2)>,
 }
@@ -122,19 +152,54 @@ impl Drop for Busy<'_> {
 }
 
 impl Import {
-    /// This import's video as a placeholder at `world`, while it prepares.
+    /// The video preparing now as a placeholder at `world`.
     fn placeholder(&self, world: mastik_core::kurbo::Rect) -> Option<Placeholder> {
-        let (_, pct) = self.preparing.now()?;
-        let done = self
+        self.preparing.now()?;
+        let n = self
             .preparing
-            .done
-            .load(std::sync::atomic::Ordering::Relaxed);
+            .videos
+            .load(std::sync::atomic::Ordering::Acquire);
+        self.nth_placeholder(n, world)
+    }
+
+    /// The import's `n`th video (from 1) as a placeholder at `world`: full
+    /// once it has finished preparing, at its progress while it prepares,
+    /// queued before it starts. `None` once the worker is done.
+    fn nth_placeholder(&self, n: u32, world: mastik_core::kurbo::Rect) -> Option<Placeholder> {
+        use std::sync::atomic::Ordering;
+        self.job.as_ref()?;
+        let p = &self.preparing;
+        let (begun, finished) = (
+            p.videos.load(Ordering::Acquire),
+            p.finished.load(Ordering::Acquire),
+        );
+        let progress = || p.done.load(Ordering::Relaxed);
+        let done = match n {
+            n if n == begun && p.now().is_some() => progress(),
+            n if n <= finished => 1000,
+            n if n == begun => progress(),
+            _ => 0,
+        };
         Some(Placeholder {
             world,
             done: done as f32 / 1000.0,
-            pct,
-            first: self.first.as_ref().map(|(t, _)| (t.id(), t.size_vec2())),
+            pct: done / 10,
+            queued: n > begun,
+            first: (self.firsts.iter())
+                .find(|(_, of)| *of == n)
+                .map(|(t, _)| (t.id(), t.size_vec2())),
         })
+    }
+
+    /// The drawn spots still owed to this import's videos, while the tool
+    /// holds them.
+    fn spots_owed(&self) -> usize {
+        match &self.door {
+            Door::Place { spots } if self.armed && self.job.is_some() => {
+                self.videos.saturating_sub(spots.len())
+            }
+            _ => 0,
+        }
     }
 }
 
@@ -153,12 +218,13 @@ impl Preparing {
 
 /// One file as the worker left it.
 enum Read {
-    /// A picture, its pixels, what preparing it cost when it is a video, and
+    /// A picture, its pixels, what preparing it cost and which of the
+    /// import's videos it is (`Preparing::videos`) when it is a video, and
     /// every frame of a GIF that moves, decoded here rather than on the frame.
     Picture(
         LoadedImage,
         mastik_core::peniko::ImageData,
-        Option<String>,
+        Option<(String, u32)>,
         Option<Arc<mastik_render::images::Motion>>,
     ),
     Svg {
@@ -239,10 +305,8 @@ fn read_path(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
         .take(SNIFF_BYTES as u64)
         .read_to_end(&mut head)
         .map_err(|_| unread())?;
-    let named_video = crate::app::file_extension(path)
-        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp4" | "m4v" | "mov"));
     let max = mastik_export::clip::MAX_SOURCE_BYTES;
-    if (named_video || looks_like_video(&head)) && len > max {
+    if (named_video(path) || looks_like_video(&head)) && len > max {
         let e = mastik_export::clip::ClipError::TooLarge { bytes: len };
         return Err(ImageRefusal::Video(e).message(name));
     }
@@ -296,6 +360,7 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
     };
     let out = mastik_export::clip::prepare(&bytes, &progress, &preparing.cancel);
     *preparing.name.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    preparing.finished.store(count, Ordering::Release);
     let prepared = match out {
         Ok(p) => p,
         Err(e) => return refused(e),
@@ -335,7 +400,12 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
         intrinsic: mastik_core::kurbo::Size::new(f64::from(w), f64::from(h)),
         name: Some(name.to_string()),
     };
-    Read::Picture(image, pixels, Some(format!("“{name}” — {cost}")), None)
+    Read::Picture(
+        image,
+        pixels,
+        Some((format!("“{name}” — {cost}"), count)),
+        None,
+    )
 }
 
 /// A picture read on the worker, with every frame of it decoded there when it
@@ -441,9 +511,13 @@ impl MastikApp {
             return;
         }
         let said = importing(&files);
+        let videos = files.iter().filter(|f| f.is_video()).count();
         self.start_reading(ctx, said, door, move |ids, parent, preparing| {
             read_all(files, ids, parent, preparing)
         });
+        if let Some(import) = self.imports.last_mut() {
+            import.videos = videos;
+        }
     }
 
     /// Read a picture picked in *Replace image* on a worker, for the picture in
@@ -566,11 +640,13 @@ impl MastikApp {
             tab: self.tabs.active,
             door,
             armed: false,
+            videos: 0,
+            probed: None,
             job: Some(job),
             read: None,
             preparing,
             said: None,
-            first: None,
+            firsts: Vec::new(),
         });
     }
 
@@ -609,7 +685,16 @@ impl MastikApp {
                         }
                     }
                 }
-                Door::Place { spot } => spot.map(|s| s.world),
+                // Each drawn video where it was drawn, preparing or not.
+                Door::Place { spots } => {
+                    out.extend(
+                        spots
+                            .iter()
+                            .zip(1..)
+                            .filter_map(|(s, n)| import.nth_placeholder(n, s.world)),
+                    );
+                    None
+                }
                 Door::Paste { .. } => None,
             };
             out.extend(world.and_then(|world| import.placeholder(world)));
@@ -617,69 +702,67 @@ impl MastikApp {
         out
     }
 
-    /// The video the Image tool holds while it prepares, as a placeholder at
-    /// `world`: the box a draw of it spans so far.
+    /// The next video the Image tool holds while it prepares, as a
+    /// placeholder at `world`: the box a draw of it spans so far.
     pub(crate) fn pending_video_placeholder(
         &self,
         world: mastik_core::kurbo::Rect,
     ) -> Option<Placeholder> {
-        self.pending_video_import()?.placeholder(world)
+        let import = self.pending_video_import()?;
+        let Door::Place { spots } = &import.door else {
+            return None;
+        };
+        import.nth_placeholder(spots.len() as u32 + 1, world)
     }
 
-    /// The import whose video the Image tool holds while it prepares.
+    /// The import whose videos the Image tool holds while they prepare.
     fn pending_video_import(&self) -> Option<&Import> {
-        if !self.pending_video {
+        if self.pending_videos == 0 {
             return None;
         }
-        self.imports.iter().find(|i| {
-            i.armed
-                && i.job.is_some()
-                && i.tab == self.tabs.active
-                && matches!(i.door, Door::Place { spot: None })
-        })
+        let active = self.tabs.active;
+        (self.imports.iter()).find(|i| i.tab == active && i.spots_owed() > 0)
     }
 
-    /// The size a video the Image tool holds while it prepares lands at by a
-    /// click, as `fitted_at` fits it there.
+    /// The size the next video the Image tool holds lands at by a click, as
+    /// `fitted_at` fits it there: the last one probed's, while its own is not
+    /// known.
     pub(crate) fn pending_video_size(&self) -> Option<(u32, u32)> {
-        *self
-            .pending_video_import()?
-            .preparing
-            .size
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.pending_video_import()?.probed
     }
 
-    /// Mark `spot` as where the video the Image tool holds lands once prepared,
-    /// and put the tool down: its placeholder shows there meanwhile. Answers
-    /// whether the tool held one.
+    /// Mark `spot` as where the next video the Image tool holds lands once
+    /// prepared, its placeholder showing there meanwhile; the tool is put down
+    /// with the last. Answers whether the tool held one.
     pub(crate) fn spot_pending_video(&mut self, spot: Spot) -> bool {
-        if !self.pending_video {
+        if self.pending_videos == 0 {
             return false;
         }
-        self.pending_video = false;
         let active = self.tabs.active;
-        let import = self.imports.iter_mut().find(|i| {
-            i.armed
-                && i.job.is_some()
-                && i.tab == active
-                && matches!(i.door, Door::Place { spot: None })
-        });
-        if let Some(import) = import {
-            import.door = Door::Place { spot: Some(spot) };
-            // The status says the progress again, over the tool's prompt.
-            import.said = None;
+        let import = (self.imports.iter_mut()).find(|i| i.tab == active && i.spots_owed() > 0);
+        let Some(import) = import else {
+            self.pending_videos = 0;
+            self.choose_tool(crate::tools::Tool::Select);
+            return false;
+        };
+        if let Door::Place { spots } = &mut import.door {
+            spots.push(spot);
         }
-        self.choose_tool(crate::tools::Tool::Select);
+        // The status says the progress again, over the tool's prompt.
+        import.said = None;
+        self.pending_videos = import.spots_owed();
+        if self.pending_videos == 0 {
+            self.choose_tool(crate::tools::Tool::Select);
+        }
         true
     }
 
-    /// Arm the Image tool with a video *Place image* is still preparing, once
-    /// its size is known, so it can be drawn before it is ready. Never over
-    /// pictures the tool already holds, and once per import: a tool put down
-    /// leaves the video to arm it when it lands, as a still does.
+    /// Arm the Image tool with the videos *Place image* is still preparing,
+    /// once the first is probed, so they can be drawn before they are ready.
+    /// Never over pictures the tool already holds, and once per import: a
+    /// tool put down leaves the rest to arm it when they land, as stills do.
     fn arm_pending_video(&mut self) {
-        if !self.pending_images.is_empty() || self.pending_video {
+        if !self.pending_images.is_empty() || self.pending_videos > 0 {
             return;
         }
         let active = self.tabs.active;
@@ -687,21 +770,20 @@ impl MastikApp {
             !i.armed
                 && i.job.is_some()
                 && i.tab == active
-                && matches!(i.door, Door::Place { spot: None })
+                && matches!(&i.door, Door::Place { spots } if spots.is_empty())
                 && i.preparing.now().is_some()
-                && i.preparing
-                    .size
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .is_some()
+                && i.probed.is_some()
         });
         let Some(import) = ready else {
             return;
         };
         import.armed = true;
+        // A video the name did not give away still counts once it prepares.
+        import.videos = import.videos.max(1);
         import.said = None;
+        let owed = import.spots_owed();
         self.choose_tool(crate::tools::Tool::Image);
-        self.pending_video = true;
+        self.pending_videos = owed;
     }
 
     /// Stop every video being prepared: Escape's rung above a gesture in
@@ -724,10 +806,12 @@ impl MastikApp {
     /// while a modal is up, which may be asking about the document as it stands.
     pub(crate) fn poll_imports(&mut self) {
         for import in &mut self.imports {
-            let now = (import.preparing.videos).load(std::sync::atomic::Ordering::Acquire);
-            if import.first.as_ref().is_some_and(|(_, of)| *of != now) {
-                import.first = None;
-            }
+            let probed = *import
+                .preparing
+                .size
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            import.probed = probed.or(import.probed);
             if let Some(ctx) = import.preparing.ctx.get()
                 && let Some((image, video)) = import
                     .preparing
@@ -738,7 +822,8 @@ impl MastikApp {
             {
                 let options = egui::TextureOptions::LINEAR;
                 let texture = ctx.load_texture("preparing-video", image, options);
-                import.first = Some((texture, video));
+                import.firsts.retain(|(_, of)| *of != video);
+                import.firsts.push((texture, video));
             }
         }
         if self.imports.is_empty() || self.gesture_live() || self.modal_is_up() {
@@ -746,20 +831,21 @@ impl MastikApp {
         }
         self.arm_pending_video();
         let mut say = None;
-        let held = self.pending_video;
+        let held = self.pending_videos > 0;
         for import in &mut self.imports {
             if let Some((name, pct)) = import.preparing.now()
                 && import.said != Some(pct)
             {
                 import.said = Some(pct);
-                let drawable =
-                    held && import.armed && matches!(import.door, Door::Place { spot: None });
-                say = Some(match drawable {
-                    true => format!(
-                        "Preparing “{name}” — {pct}% · click or drag to place it now · Esc to cancel"
-                    ),
-                    false => format!("Preparing “{name}” for the design — {pct}% · Esc to cancel"),
-                });
+                let place = match import.spots_owed() {
+                    _ if !held => "",
+                    0 => "",
+                    1 => " · click or drag to place it now",
+                    _ => " · click or drag to place them now",
+                };
+                say = Some(format!(
+                    "Preparing “{name}” for the design — {pct}%{place} · Esc to cancel"
+                ));
             }
             if let Some(job) = &import.job {
                 match job.poll() {
@@ -829,12 +915,19 @@ impl MastikApp {
     /// own. `armed` says the Image tool was armed with its video while it
     /// prepared, and is put down if it still holds it.
     fn land_import(&mut self, door: Door, armed: bool, reads: Vec<Read>) {
-        if armed && self.pending_video {
-            self.pending_video = false;
+        if armed && self.pending_videos > 0 {
+            self.pending_videos = 0;
             if self.tool == crate::tools::Tool::Image && self.pending_images.is_empty() {
                 self.choose_tool(crate::tools::Tool::Select);
             }
         }
+        // Videos drawn while they prepared land where they were drawn, each
+        // by its number, so one refused leaves its spot empty, not the next's.
+        let spots = match &door {
+            Door::Place { spots } => spots.clone(),
+            _ => Vec::new(),
+        };
+        let (mut spotted, mut placed) = (Vec::new(), Vec::new());
         let (mut pictures, mut vector, mut refused) = (Vec::new(), Vec::new(), Vec::new());
         let mut text = None;
         let mut prepared = Vec::new();
@@ -845,8 +938,18 @@ impl MastikApp {
                         Some(m) => self.canvas.images_mut().adopt_motion(&image.id, m),
                         None => self.canvas.images_mut().adopt(&image.id, pixels),
                     }
-                    pictures.push(image);
-                    prepared.extend(cost);
+                    let spot =
+                        (cost.as_ref()).and_then(|(_, n)| spots.get((*n as usize).checked_sub(1)?));
+                    match spot {
+                        Some(&spot) => {
+                            spotted.push((image, spot));
+                            placed.extend(cost.map(|(c, _)| c));
+                        }
+                        None => {
+                            pictures.push(image);
+                            prepared.extend(cost.map(|(c, _)| c));
+                        }
+                    }
                 }
                 Read::Svg { name, out, images } => {
                     self.adopt_decoded(images);
@@ -863,7 +966,18 @@ impl MastikApp {
         if !refused.is_empty() {
             self.session.fail(refused.join("; "));
         }
-        let reported = !pictures.is_empty();
+        let landed = match spotted.is_empty() {
+            true => Vec::new(),
+            false => self.place_images_in(&spotted),
+        };
+        if !landed.is_empty() {
+            self.session.selection.set(landed.clone());
+            self.session.info(match placed.as_slice() {
+                [cost] => format!("Placed {cost}"),
+                _ => format!("Placed {} videos", landed.len()),
+            });
+        }
+        let reported = !pictures.is_empty() || !landed.is_empty();
         match door {
             Door::Drop { at, alone } => {
                 let mut selected = Vec::new();
@@ -882,16 +996,7 @@ impl MastikApp {
                 }
                 self.place_vectors(vector, at, selected, reported);
             }
-            // Drawn while it prepared: the one picture lands where it was drawn.
-            // Several files arm the tool with them all, as without a spot.
-            Door::Place { spot: Some(spot) } if pictures.len() == 1 => {
-                if self.place_image_in(&pictures[0], spot)
-                    && let [cost] = prepared.as_slice()
-                {
-                    self.session.info(format!("Placed {cost}"));
-                }
-                self.place_vectors(vector, None, Vec::new(), reported);
-            }
+            // What was not drawn arms the tool; drawn videos landed above.
             Door::Place { .. } => {
                 let n = pictures.len();
                 if n > 0 {
@@ -999,6 +1104,27 @@ enum Vector {
 mod tests {
     use super::*;
     use mastik_core::{Brush, NodeKind};
+
+    /// An import through `door` whose worker `job` is still reading.
+    fn reading(
+        tab: Option<TabId>,
+        door: Door,
+        job: Job<Vec<Read>>,
+        preparing: Arc<Preparing>,
+    ) -> Import {
+        Import {
+            tab,
+            door,
+            armed: false,
+            videos: 0,
+            probed: None,
+            job: Some(job),
+            read: None,
+            preparing,
+            said: None,
+            firsts: Vec::new(),
+        }
+    }
 
     /// A document dropped on a canvas is refused with a pointer to the library,
     /// whoever's it is, rather than read as a picture that fails.
@@ -1138,26 +1264,12 @@ mod tests {
             vec![Read::Text("first".into())]
         });
         let tab = app.tabs.active;
-        app.imports.push(Import {
-            tab,
-            door: Door::Paste { at: None },
-            armed: false,
-            job: Some(slow),
-            read: None,
-            preparing: Arc::default(),
-            said: None,
-            first: None,
-        });
-        app.imports.push(Import {
-            tab,
-            door: Door::Paste { at: None },
-            armed: false,
-            job: Some(Job::done(vec![Read::Text("second".into())])),
-            read: None,
-            preparing: Arc::default(),
-            said: None,
-            first: None,
-        });
+        let paste = Door::Paste { at: None };
+        app.imports
+            .push(reading(tab, paste.clone(), slow, Arc::default()));
+        let second = Job::done(vec![Read::Text("second".into())]);
+        app.imports
+            .push(reading(tab, paste, second, Arc::default()));
         let landed = |app: &MastikApp, s: &str| {
             page_nodes(app)
                 .iter()
@@ -1634,19 +1746,12 @@ mod tests {
             Vec::new()
         });
         let tab = app.tabs.active;
-        app.imports.push(Import {
-            tab,
-            door: Door::Drop {
-                at: Some(at),
-                alone: true,
-            },
-            armed: false,
-            job: Some(job),
-            read: None,
-            preparing: Arc::clone(&preparing),
-            said: None,
-            first: None,
-        });
+        let door = Door::Drop {
+            at: Some(at),
+            alone: true,
+        };
+        app.imports
+            .push(reading(tab, door, job, Arc::clone(&preparing)));
         assert!(app.preparing_placeholders().is_empty(), "not yet preparing");
         *preparing.name.lock().unwrap() = Some("hero.mp4".into());
         let shown = app.preparing_placeholders();
@@ -1661,86 +1766,123 @@ mod tests {
             "fitted to the view: {:?} in {view:?}",
             p.world
         );
-        app.imports[0].door = Door::Place { spot: None };
+        app.imports[0].door = Door::Place { spots: Vec::new() };
         assert!(
             app.preparing_placeholders().is_empty(),
             "Place, not yet drawn"
         );
     }
 
-    /// A video *Place image* is still preparing arms the Image tool once it
-    /// prepares; a click marks where it lands and puts the tool down, the
-    /// placeholder shows on that spot meanwhile, and the video lands there.
+    /// Two videos *Place image* is still preparing arm the Image tool with
+    /// both once the first prepares. Each click marks where the next lands,
+    /// the tool going down with the last; each placeholder stays on its spot,
+    /// the second waiting, the first full once prepared, and both land on
+    /// their spots in one step.
     ///
-    /// flip: `land_import` arming the tool for a drawn import as for one not
-    /// drawn → fails at "the video placed and selected".
+    /// flip: `spot_pending_video` putting the tool down on the first spot →
+    /// fails at "the tool still holds the second".
     #[test]
-    fn a_video_drawn_while_it_prepares_lands_where_it_was_drawn() {
+    fn videos_drawn_while_they_prepare_land_where_they_were_drawn() {
         use crate::tools::Tool;
+        use std::sync::atomic::Ordering;
         let ctx = egui::Context::default();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_px = (800, 600);
-        let colours = [[200u8, 40, 40]; 30];
-        let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let clip = |c: u8| {
+            let colours = [[c, 40, 40]; 30];
+            mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip")
+        };
+        let (a, b) = (clip(200), clip(40));
         let preparing = Arc::new(Preparing::default());
-        *preparing.size.lock().unwrap() = Some((64, 48));
+        let theirs = Arc::clone(&preparing);
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let job = Job::spawn("test-import", &ctx, move || {
             let _ = wait.recv();
-            vec![read_video(clip, "clip.mp4", &Preparing::default())]
+            vec![
+                read_video(a, "a.mp4", &theirs),
+                read_video(b, "b.mp4", &theirs),
+            ]
         });
         let tab = app.tabs.active;
-        app.imports.push(Import {
-            tab,
-            door: Door::Place { spot: None },
-            armed: false,
-            job: Some(job),
-            read: None,
-            preparing: Arc::clone(&preparing),
-            said: None,
-            first: None,
-        });
+        let door = Door::Place { spots: Vec::new() };
+        let mut import = reading(tab, door, job, Arc::clone(&preparing));
+        import.videos = 2;
+        app.imports.push(import);
         app.poll_imports();
-        assert!(!app.pending_video, "not armed before it prepares");
-        *preparing.name.lock().unwrap() = Some("clip.mp4".into());
+        assert_eq!(app.pending_videos, 0, "not armed before it prepares");
+        // The first video prepares, as `read_video` would say.
+        *preparing.size.lock().unwrap() = Some((64, 48));
+        *preparing.name.lock().unwrap() = Some("a.mp4".into());
+        preparing.videos.store(1, Ordering::Release);
         app.poll_imports();
         assert!(
-            app.pending_video && app.tool == Tool::Image,
-            "armed while it prepares"
+            app.pending_videos == 2 && app.tool == Tool::Image,
+            "armed with both while the first prepares"
         );
-        let at = Point::new(100.0, 80.0);
-        app.place_image_at(at);
+        let (at_a, at_b) = (Point::new(100.0, 80.0), Point::new(300.0, 200.0));
+        app.place_image_at(at_a);
         assert!(
-            !app.pending_video && app.tool == Tool::Select,
-            "the tool is put down"
+            app.pending_videos == 1 && app.tool == Tool::Image,
+            "the tool still holds the second"
         );
-        let [p] = &app.preparing_placeholders()[..] else {
-            panic!("one placeholder, on the spot");
+        app.place_image_at(at_b);
+        assert!(
+            app.pending_videos == 0 && app.tool == Tool::Select,
+            "the tool is put down with the last"
+        );
+        let shown = app.preparing_placeholders();
+        let [first, second] = &shown[..] else {
+            panic!("a placeholder on each spot");
         };
-        let spot = p.world;
-        assert!((spot.center() - at).hypot() < 1e-6, "centred on the click");
+        assert!(!first.queued && second.queued, "the second waits its turn");
+        let spots = [first.world, second.world];
+        assert!(
+            (spots[0].center() - at_a).hypot() < 1e-6,
+            "on the first click"
+        );
+        assert!(
+            (spots[1].center() - at_b).hypot() < 1e-6,
+            "on the second click"
+        );
+        // The first is prepared and the second begins: the first stays, full.
+        preparing.finished.store(1, Ordering::Release);
+        preparing.videos.store(2, Ordering::Release);
+        let shown = app.preparing_placeholders();
+        assert!(
+            shown.len() == 2 && shown[0].done == 1.0 && !shown[1].queued,
+            "the first stays up, full, while the second prepares"
+        );
+        // The worker prepares both itself from here.
         *preparing.name.lock().unwrap() = None;
+        preparing.videos.store(0, Ordering::Release);
+        preparing.finished.store(0, Ordering::Release);
         go.send(()).unwrap();
         app.settle_imports();
-        let &[id] = app.session.selection.ids() else {
-            panic!("the video placed and selected");
-        };
-        let bounds = app.session.resolved.world_bounds(id).expect("bounds");
+        let ids = app.session.selection.ids().to_vec();
+        assert_eq!(ids.len(), 2, "both placed and selected");
+        for (id, spot) in ids.iter().zip(spots) {
+            let bounds = app.session.resolved.world_bounds(*id).expect("bounds");
+            assert!(
+                (bounds.origin() - spot.origin()).hypot() < 1e-6
+                    && (bounds.size() - spot.size()).to_vec2().hypot() < 1e-6,
+                "landed on its spot: {bounds:?} vs {spot:?}"
+            );
+        }
+        assert_eq!(app.session.status().text, "Placed 2 videos");
+        assert!(app.session.undo(), "one step");
         assert!(
-            (bounds.origin() - spot.origin()).hypot() < 1e-6
-                && (bounds.size() - spot.size()).to_vec2().hypot() < 1e-6,
-            "landed on the spot: {bounds:?} vs {spot:?}"
+            ids.iter().all(|id| app.session.doc.get(*id).is_none()),
+            "both undone together"
         );
-        let status = app.session.status().text.clone();
-        assert!(status.starts_with("Placed “clip.mp4”"), "{status}");
     }
 
     /// The placeholder of each video in one import shows that video's frame:
-    /// a second video's frame replaces the first's, and a video with no frame
-    /// yet shows none rather than the last one's.
+    /// the first keeps its own once the second's arrives, since a drawn
+    /// video's placeholder stays up until the import lands, and a video with
+    /// no frame yet shows none rather than the last one's.
     ///
-    /// flip: `poll_imports` making a texture only while it has none and never
-    /// dropping one → fails at "the second video's frame".
+    /// flip: `poll_imports` clearing every frame before keeping the new one →
+    /// fails at "the first video's frame kept".
     #[test]
     fn each_video_of_an_import_shows_its_own_frame() {
         use std::sync::atomic::Ordering;
@@ -1754,34 +1896,32 @@ mod tests {
             Vec::new()
         });
         let tab = app.tabs.active;
-        app.imports.push(Import {
-            tab,
-            door: Door::Drop {
-                at: None,
-                alone: true,
-            },
-            armed: false,
-            job: Some(job),
-            read: None,
-            preparing: Arc::clone(&preparing),
-            said: None,
-            first: None,
-        });
+        let door = Door::Drop {
+            at: None,
+            alone: true,
+        };
+        app.imports
+            .push(reading(tab, door, job, Arc::clone(&preparing)));
         let frame = |w: usize, h: usize| egui::ColorImage::filled([w, h], egui::Color32::RED);
-        let shown = |app: &MastikApp| app.imports[0].first.as_ref().map(|(t, _)| t.size());
+        let shown = |app: &MastikApp, n: u32| {
+            (app.imports[0].firsts.iter())
+                .find(|(_, of)| *of == n)
+                .map(|(t, _)| t.size())
+        };
         let video = |n: u32, image: Option<egui::ColorImage>| {
             preparing.videos.store(n, Ordering::Release);
             *preparing.first.lock().unwrap() = image.map(|i| (i, n));
         };
         video(1, Some(frame(4, 2)));
         app.poll_imports();
-        assert_eq!(shown(&app), Some([4, 2]), "the first video's frame");
+        assert_eq!(shown(&app, 1), Some([4, 2]), "the first video's frame");
         video(2, Some(frame(2, 4)));
         app.poll_imports();
-        assert_eq!(shown(&app), Some([2, 4]), "the second video's frame");
+        assert_eq!(shown(&app, 2), Some([2, 4]), "the second video's frame");
+        assert_eq!(shown(&app, 1), Some([4, 2]), "the first video's frame kept");
         video(3, None);
         app.poll_imports();
-        assert_eq!(shown(&app), None, "no frame yet, not the last one's");
+        assert_eq!(shown(&app, 3), None, "no frame yet, not the last one's");
     }
 
     /// A video brought in while another prepares is refused, saying so; the
