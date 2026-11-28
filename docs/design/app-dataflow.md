@@ -80,8 +80,8 @@ saying *This colour can't be a gradient or a pattern*. No cell is lit over a bin
 the paint (`paint::convert`: stops kept and geometry reframed on the box between gradients; a mesh is
 `paint::mesh_from`, a 2 × 2 of what the paint draws at the box's four corners, a radial read by true
 distance across its ellipse (`drawn_offset`), a solid's one colour, the mixing a gradient's own). Pattern instead starts on the last source the
-document tiled, or, with none, shows the Pattern face waiting on its source list
-(`Picker::pattern_wait`) with the paint untouched. Noise is no face: it is an effect (effects.md,
+document tiled, or, with none, shows the Pattern face waiting for a source, its dropdown closed
+(`Picker::pattern_wait`) with the paint untouched; any other cell ends the wait. Noise is no face: it is an effect (effects.md,
 §5.3a), whose two colours are ordinary slots (`PaintSlot::Effect`).
 Each gradient face opens with its geometry row:
 
@@ -118,18 +118,21 @@ gradient face's).
 *Gap down* (negative overlaps), then *Scale* (`icon::IMAGE_TILE`, %, `SCALE_RANGE`) beside *Offset*
 (`icon::ROWS_OFFSET`, %, only under offset rows). With no source yet every row but the dropdown is disabled.
 
-- **The dropdown** (`ComboBox`, `ui::menu_rows`, one height whatever it lists) has a search box over
-  two groups, *Used as patterns* (sources this document already tiles) then *This document* (its
-  components outside the vault), by name; a source `pattern::refusal` refuses is listed disabled with
-  its reason as the hover. Last, *Pick a layer…* (`icon::CROSSHAIR`) arms the canvas
-  (`Picker::pattern_pick`): the crosshair cursor, the layer under the pointer, the outermost under its
-  page so a click on a part takes the whole component, ringed in the accent, a refused one unringed
-  with its reason on the status line, and *Click a layer to tile · Esc to cancel* kept up while it
-  waits. `Escape` ends the wait (`cancel_pattern_pick`), its own rung just above the picker's. A
+- **The dropdown** (`ComboBox`, `ui::menu_rows`) lists two groups, *Used as patterns* (sources this
+  document already tiles) then *This document* (its components outside the vault), by name, with no
+  search: the list is short and fixed while open, so it is sized to what it holds and scrolls past
+  `SOURCE_LIST_H`. A source `pattern::refusal` refuses is listed disabled with its reason as the
+  hover. Last, *Pick a layer…* (`icon::CROSSHAIR`) arms the canvas (`Picker::pattern_pick`): the
+  crosshair cursor, the layer a click would select ringed in the accent (`pick_whole`: a shape is
+  itself even inside a frame, a part of a group or an instance is the whole, and a frame's empty part
+  or edge is the frame with everything in it), a refused one unringed with its reason on the status
+  line, and *Click a layer to tile · Esc to cancel* kept up while it waits. `Escape` ends the wait (`cancel_pattern_pick`), its own rung just above the picker's. A
   source that is gone reads *Missing*.
 - **The preview** is the source's thumbnail (drawn on the CPU, shown even when hidden, once per
-  revision, `pattern_thumb`) tiled as the pattern lays it out, each tile at least 8 points, over the
-  checkerboard. It takes what the other rows measured last frame leave, so the face keeps the
+  revision, `pattern_thumb`, without a frame's fill its exports leave out) tiled as the pattern lays
+  it out, over the checkerboard. It shows the rhythm rather than the size, which the canvas already
+  shows: the tiles are drawn so two rows and at least four across fill it whatever the scale, so the
+  source, the gaps against the tile and the row offset read as they are edited. It takes what the other rows measured last frame leave, so the face keeps the
   picker's one height. With no source it says *Pick a layer to tile*; with one gone, *The source was
   deleted*.
 

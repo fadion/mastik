@@ -9370,30 +9370,32 @@ impl MastikApp {
                                 enter_image = true;
                             }
                         }
-                        // The source's name; a source that is gone says so in the
+                        // The kind alone, as a gradient's row says it; the chip
+                        // shows the source. A source that is gone turns it the
                         // warning ink.
                         PaintKind::Pattern => {
-                            let source = match brush {
-                                mastik_core::Brush::Pattern(p) => Some(p.source),
-                                _ => None,
-                            };
                             let doc = &self.session.doc;
-                            let (text, ink) = match source.filter(|s| doc.get(*s).is_some()) {
-                                Some(s) => (
-                                    format!("Pattern · {}", crate::private::layer(doc, s)),
-                                    theme::text::strong(),
-                                ),
-                                None => ("Pattern · missing".to_owned(), color::warn()),
+                            let gone = match brush {
+                                mastik_core::Brush::Pattern(p) => doc.get(p.source).is_none(),
+                                _ => false,
+                            };
+                            let ink = match gone {
+                                true => color::warn(),
+                                false => theme::text::strong(),
                             };
                             let label = ui
                                 .add(
                                     egui::Label::new(
-                                        egui::RichText::new(text).size(ui::CONTROL_PT).color(ink),
+                                        egui::RichText::new(paint::label_of(brush))
+                                            .size(ui::CONTROL_PT)
+                                            .color(ink),
                                     )
-                                    .truncate()
                                     .sense(egui::Sense::click()),
                                 )
-                                .on_hover_text("Edit this pattern");
+                                .on_hover_text(match gone {
+                                    true => "The source was deleted. Pick another to draw again.",
+                                    false => "Edit this pattern",
+                                });
                             if label.clicked() {
                                 open = true;
                             }

@@ -1709,6 +1709,97 @@ mod canvas_tests {
         assert!(app.picker.is_none(), "the next press closes it");
     }
 
+    /// In a frame holding the filled rect, a circle beside it is tiled itself,
+    /// not the frame; the frame's empty part names the frame, refused as the
+    /// rect's own; another frame's empty part tiles that frame whole.
+    ///
+    /// flip: `pattern_source_at` lifting the hit to the page's top layer →
+    /// fails at "the circle, not its frame".
+    #[test]
+    fn a_pick_takes_the_shape_or_the_frame_under_it() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x6AF);
+        let root = ids.mint();
+        let [one, rect, circle, two, dot] = std::array::from_fn(|_| ids.mint());
+        let board = |w, h| NodeKind::Artboard {
+            size: Size::new(w, h),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        };
+        let shape = |id, parent, index, ellipse: bool, at: (f64, f64)| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: match ellipse {
+                true => NodeKind::Ellipse {
+                    size: Size::new(40.0, 40.0),
+                    arc: Default::default(),
+                },
+                false => NodeKind::Rect {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+            },
+            transform: Some(Affine::translate(at)),
+            name: None,
+        };
+        let mut doc = Document::new(root);
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: one,
+                parent: root,
+                index: 0,
+                kind: board(200.0, 100.0),
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            shape(rect, one, 0, false, (10.0, 10.0)),
+            shape(circle, one, 1, true, (100.0, 10.0)),
+            Operation::CreateNode {
+                id: two,
+                parent: root,
+                index: 1,
+                kind: board(100.0, 100.0),
+                transform: Some(Affine::translate((300.0, 0.0))),
+                name: None,
+            },
+            shape(dot, two, 0, true, (10.0, 10.0)),
+        ]))
+        .expect("the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.camera.center = Point::new(200.0, 50.0);
+        app.session.camera.zoom = 1.0;
+        app.session.selection.set_one(rect);
+        app.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        for _ in 0..2 {
+            frame(&ctx, &mut app, Vec::new(), Default::default());
+        }
+        assert!(app.session.doc.is_page(root), "the frames stand on a page");
+        let at = |app: &MastikApp, x, y| app.pattern_source_at(Point::new(x, y));
+        assert_eq!(
+            at(&app, 120.0, 30.0),
+            Some(Ok(circle)),
+            "the circle, not its frame"
+        );
+        assert_eq!(
+            at(&app, 180.0, 90.0),
+            Some(Err(mastik_core::pattern::Refusal::PartOf)),
+            "the rect's own frame"
+        );
+        assert_eq!(
+            at(&app, 380.0, 90.0),
+            Some(Ok(two)),
+            "the other frame whole"
+        );
+        assert_eq!(
+            at(&app, 30.0, 30.0),
+            Some(Err(mastik_core::pattern::Refusal::PartOf))
+        );
+    }
+
     /// Deleting a source says how many fills it leaves without one.
     #[test]
     fn deleting_a_source_says_what_lost_it() {

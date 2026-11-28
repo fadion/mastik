@@ -4222,9 +4222,6 @@ mod tests {
             for _ in 0..3 {
                 picker_frame(&ctx, &mut app, vec![]);
             }
-            // A pattern waiting on its source opens its list, which is no part
-            // of the face's height.
-            egui::Popup::close_all(&ctx);
             let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
             match kind {
                 // With no source tiled yet, the face waits and the paint stays.
@@ -4233,6 +4230,41 @@ mod tests {
                 None => {}
             }
             assert_eq!(h(&ctx, &mut app), solid, "{t} is the Solid face's height");
+        }
+    }
+
+    /// A Pattern waiting for its first source opens no list, and another kind's
+    /// cell leaves the wait: the face follows the paint again.
+    ///
+    /// flip: the kind cell not clearing `pattern_wait` → fails at "Linear's face".
+    #[test]
+    fn a_waiting_pattern_gives_way_to_another_kind() {
+        let (ctx, mut app, rect, _, _) = fixture();
+        crate::theme::install(&ctx);
+        app.session.selection.set(vec![rect]);
+        app.picker = Some(crate::panels::picker::Picker::new(
+            rect,
+            PaintSlot::Fill(0),
+            egui::pos2(400.0, 100.0),
+        ));
+        use crate::panels::paint::PaintKind as K;
+        for _ in 0..3 {
+            picker_frame(&ctx, &mut app, vec![]);
+        }
+        click_text(&ctx, &mut app, K::Pattern.glyph());
+        for _ in 0..3 {
+            picker_frame(&ctx, &mut app, vec![]);
+        }
+        assert!(app.picker.as_ref().is_some_and(|p| p.pattern_wait), "waits");
+        assert!(!egui::Popup::is_any_open(&ctx), "no list opens by itself");
+        for k in [K::Linear, K::Pattern, K::Solid] {
+            click_text(&ctx, &mut app, k.glyph());
+            for _ in 0..3 {
+                picker_frame(&ctx, &mut app, vec![]);
+            }
+            let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
+            let shown = app.shown_kind(crate::panels::paint::kind_of(&brush));
+            assert_eq!(shown, k, "{k:?}'s face");
         }
     }
 

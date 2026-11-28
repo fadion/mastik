@@ -10000,6 +10000,24 @@ impl MastikApp {
         self.leaf_of(&self.hits_at(world))
     }
 
+    /// The whole layer a click at `world` names, as a click selects it: the
+    /// leaf lifted to its outermost group or instance, else the innermost
+    /// occupied frame whose empty part or edge is under `world`.
+    pub(crate) fn pick_whole(&self, world: Point) -> Option<NodeId> {
+        let hits = self.hits_at(world);
+        match self.leaf_of(&hits) {
+            Some(leaf) => {
+                let chain = mastik_core::group_chain(&self.session.doc, leaf, None);
+                Some(pick_from_chain(false, false, &chain, leaf))
+            }
+            None => hits
+                .iter()
+                .copied()
+                .find(|id| self.is_occupied_frame(*id))
+                .or_else(|| self.frame_edge_at(world)),
+        }
+    }
+
     /// Every layer under `world`, topmost first ([`hit_test`]).
     fn hits_at(&self, world: Point) -> Vec<NodeId> {
         hit_test(

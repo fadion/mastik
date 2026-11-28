@@ -39,7 +39,7 @@ impl MastikApp {
     }
 
     /// The Pattern cell picked: a pattern of the last source used in this
-    /// document, or, with none, the Pattern face waiting on its source list.
+    /// document, or, with none, the Pattern face waiting for a source.
     pub(super) fn pick_pattern_kind(&mut self, node: NodeId, slot: PaintSlot, brush: &Brush) {
         if matches!(brush, Brush::Pattern(_)) {
             return;
@@ -117,17 +117,11 @@ impl MastikApp {
         world: mastik_core::kurbo::Point,
     ) -> Option<Result<NodeId, mastik_core::pattern::Refusal>> {
         let node = self.picker.as_ref()?.node;
-        let hit = self.pick_leaf(world)?;
-        // The outermost layer under the page holding the hit, so a click on a
-        // component's part tiles the component.
+        // What a click there selects: a shape in a frame is itself, a part of
+        // a group or an instance is the whole, and the frame's empty part or
+        // edge is the frame with everything in it.
+        let top = self.pick_whole(world)?;
         let doc = &self.session.doc;
-        let mut top = hit;
-        while let Some(parent) = doc.get(top).and_then(|n| n.parent()) {
-            if doc.is_page(parent) {
-                break;
-            }
-            top = parent;
-        }
         Some(match mastik_core::pattern::refusal(doc, node, top) {
             Some(r) => Err(r),
             None => Ok(top),
@@ -241,8 +235,6 @@ impl MastikApp {
             .filter(|id| !used.contains(id))
             .collect();
         mains.sort_by_key(|s| crate::private::layer(doc, *s).to_lowercase());
-        let search_id = egui::Id::new(("pattern-source-search", node, slot_key(slot)));
-        let wait = self.picker.as_ref().is_some_and(|p| p.pattern_wait);
         let mut pick: Option<NodeId> = None;
         let mut arm = false;
         ui::combo_height(ui);
@@ -251,59 +243,26 @@ impl MastikApp {
             .width(w)
             .truncate()
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .height(SOURCE_LIST_H + 80.0)
+            .height(SOURCE_LIST_H + 40.0)
             .selected_text(ui::combo_text(&shown));
         let resp = combo.show_ui(ui, |ui| {
             ui::menu_rows(ui);
             ui.spacing_mut().item_spacing.y = 3.0;
-            let mut search = ui
-                .data(|d| d.get_temp::<String>(search_id))
-                .unwrap_or_default();
-            let private = crate::private::on();
-            ui::disable_unless(ui, !private, |ui| {
-                ui::search_box(
-                    ui,
-                    egui::vec2(w.max(160.0), ui::CONTROL_H),
-                    &mut search,
-                    if private {
-                        crate::private::DECLINE_SEARCH
-                    } else {
-                        "Search…"
-                    },
-                    search_id.with("field"),
-                );
-            });
-            ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
-            let needle = if private {
-                String::new()
-            } else {
-                search.to_lowercase()
-            };
             let doc = &self.session.doc;
-            let matches = |id: &NodeId| {
-                needle.is_empty()
-                    || crate::private::layer(doc, *id)
-                        .to_lowercase()
-                        .contains(&needle)
-            };
-            // One height whatever the list holds: a popup can shrink but never
-            // grow back.
+            // The list cannot change while it is open, so it is sized to what it
+            // holds, scrolling past `SOURCE_LIST_H`.
             egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
                 .max_height(SOURCE_LIST_H)
-                .min_scrolled_height(SOURCE_LIST_H)
                 .show(ui, |ui| {
                     let groups = [("Used as patterns", &used), ("This document", &mains)];
                     let mut any = false;
                     for (heading, ids) in groups {
-                        let shown: Vec<NodeId> =
-                            ids.iter().copied().filter(|i| matches(i)).collect();
-                        if shown.is_empty() {
+                        if ids.is_empty() {
                             continue;
                         }
                         any = true;
                         ui::menu_eyebrow(ui, heading);
-                        for id in shown {
+                        for id in ids.iter().copied() {
                             let refused = mastik_core::pattern::refusal(doc, node, id);
                             let on = pattern.is_some_and(|p| p.source == id);
                             let name = crate::private::layer(doc, id).into_owned();
@@ -327,10 +286,9 @@ impl MastikApp {
                             }
                         }
                     }
-                    if !any {
-                        ui::empty_note(ui, "No layers match");
+                    if any {
+                        ui::menu_sep(ui);
                     }
-                    ui::menu_sep(ui);
                     let row = ui::MenuRow::new(icon::CROSSHAIR, "Pick a layer…");
                     if ui::menu_row(ui, row, ui::MENU_ROW_H)
                         .on_hover_text("Click a layer on the canvas to tile it")
@@ -341,18 +299,6 @@ impl MastikApp {
                     }
                 });
         });
-        // A pattern waiting on its first source opens on the list, once.
-        let list_id = egui::Popup::default_response_id(&resp.response);
-        let opened = egui::Id::new(("pattern-list-opened", node, slot_key(slot)));
-        if wait && !ui.data(|d| d.get_temp::<bool>(opened).unwrap_or(false)) {
-            egui::Popup::open_id(ui.ctx(), list_id);
-            ui.data_mut(|d| d.insert_temp(opened, true));
-        } else if !wait {
-            ui.data_mut(|d| d.remove::<bool>(opened));
-        }
-        if resp.inner.is_none() {
-            ui.data_mut(|d| d.remove::<String>(search_id));
-        }
         let missing = pattern.is_some_and(|p| self.session.doc.get(p.source).is_none());
         if missing {
             resp.response
@@ -367,20 +313,27 @@ impl MastikApp {
         }
     }
 
-    /// The fill drawn at the face's width: the source's thumbnail tiled as the
-    /// pattern lays it out, a checkerboard behind.
+    /// The pattern's rhythm at the face's width: the source's thumbnail tiled as
+    /// the pattern lays it out, at a density of its own, a checkerboard behind.
     fn pattern_preview(&mut self, ui: &egui::Ui, rect: egui::Rect, pattern: Option<&PatternPaint>) {
         let p = ui.painter_at(rect);
         ui::paint_checkerboard(&p, rect, 6.0);
         let thumb = pattern.and_then(|pat| self.pattern_thumb(ui.ctx(), pat.source));
         if let (Some(pat), Some(t)) = (pattern, thumb) {
-            // The tile at the size it is drawn on the layer, held to at least 8
-            // points so a fine pattern still reads.
+            // The pattern's rhythm, not its size, which the canvas shows: tiles
+            // drawn so two rows and at least four across fill the strip whatever
+            // the scale, so the gaps and the offset read as they change. An
+            // overlap is measured by the tile, so it never blows the tile up.
             let size = t.size * pat.scale;
-            let fit = (8.0 / size.width.min(size.height).max(1e-6)).max(1.0);
-            let k = fit as f32;
-            let tile = egui::vec2(size.width as f32, size.height as f32) * k;
             let step = pat.step(size);
+            let k = (f64::from(rect.height()) / (2.0 * step.y.max(size.height)))
+                .min(f64::from(rect.width()) / (4.0 * step.x.max(size.width)));
+            let k = if k.is_finite() && k > 0.0 {
+                k as f32
+            } else {
+                1.0
+            };
+            let tile = egui::vec2(size.width as f32, size.height as f32) * k;
             let step = egui::vec2(step.x as f32, step.y as f32) * k;
             let shift = match pat.layout {
                 PatternLayout::Grid => 0.0,
@@ -452,11 +405,14 @@ impl MastikApp {
             view: world,
             pixel_size: (w, h),
         };
-        // Drawn shown, as the pattern tiles it even while hidden on its page.
-        let shown = mastik_core::Transaction(vec![mastik_core::Operation::SetVisible {
+        // Drawn as it tiles: shown even while hidden on its page, and without a
+        // frame's fill its exports leave out.
+        let mut ops = vec![mastik_core::Operation::SetVisible {
             id: source,
             visible: true,
-        }]);
+        }];
+        ops.extend(mastik_export::plan::strip_fills(doc, &[source]));
+        let shown = mastik_core::Transaction(ops);
         let ov =
             mastik_render::RenderOverrides::from_transaction(doc, res, &shown).unwrap_or_default();
         let (rgba, w, h) = mastik_render::VelloCpuRenderer::new().render_subtrees_with(

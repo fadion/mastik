@@ -99,8 +99,8 @@ pub struct Picker {
     /// row's *was* label.
     was: Option<String>,
     /// The Pattern cell was picked over a paint that is not one and no source
-    /// has been used here yet: the Pattern face shows, its source list open,
-    /// and the paint is untouched until a source is picked.
+    /// has been used here yet: the Pattern face shows and the paint is
+    /// untouched until a source is picked.
     pub(crate) pattern_wait: bool,
     /// *Pick a layer…* armed: the canvas waits for a click on the layer the
     /// pattern is to tile (`MastikApp::pattern_pick_at`).
@@ -740,9 +740,13 @@ impl MastikApp {
         match picked.map(|i| kinds[i]) {
             Some(to) if to == shown && !on_vars => {}
             Some(to) => {
+                // Any other kind ends a pattern's wait for its first source, or
+                // the face would stay on Pattern over the paint it now is.
+                self.cancel_pattern_pick();
                 if let Some(p) = &mut self.picker {
                     p.browse = false;
                     p.stop = 0;
+                    p.pattern_wait = false;
                 }
                 match (bound, key) {
                     // Solid off a binding: the colour drawn, `%` folded in.
