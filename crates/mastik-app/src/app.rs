@@ -7708,7 +7708,8 @@ impl MastikApp {
                 replaced,
             ));
         }
-        self.session.name_step("Replace image", icon::IMAGE);
+        self.session
+            .name_step(crate::canvas::replace_step(image), icon::IMAGE);
         if self.commit_edit(Transaction(ops)) {
             let said = self.replaced_status(image.label(), None);
             self.session.info(match cleared {
@@ -7852,7 +7853,11 @@ impl MastikApp {
         }
         let placed = made.len();
         if !self.session.has_step_name() {
-            self.session.name_step("Place image", icon::IMAGE);
+            let step = match &loaded[..] {
+                [one] => crate::canvas::place_step(one),
+                _ => "Place image",
+            };
+            self.session.name_step(step, icon::IMAGE);
         }
         if placed == 0 || !self.session.commit(Transaction(ops)) {
             self.session.fail("Could not place the images");
@@ -7887,7 +7892,8 @@ impl MastikApp {
             .map(|v| v.name.clone());
         let tx = build::replace_image_fill(doc, id, index, &image.id, Some(image.entry.clone()))?;
         if !self.session.has_step_name() {
-            self.session.name_step("Replace image", icon::IMAGE);
+            self.session
+                .name_step(crate::canvas::replace_step(image), icon::IMAGE);
         }
         if !self.commit_edit(tx) {
             return None;

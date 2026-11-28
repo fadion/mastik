@@ -1269,11 +1269,13 @@ mod tests {
     }
 
     /// A dropped MP4 is prepared on the worker and lands as a video layer the
-    /// canvas plays, its cost said; one that is not H.264 in MP4 is refused by
-    /// name, with what Mastik reads.
+    /// canvas plays, its cost said, as *Place video*; another put in its place
+    /// is *Replace video*; one that is not H.264 in MP4 is refused by name,
+    /// with what Mastik reads.
     ///
     /// flip: `read_one` without its `looks_like_video` arm → fails at the
-    /// *Placed* status.
+    /// *Placed* status; `replace_step` ignoring a video → fails at "Replace
+    /// video".
     #[test]
     fn a_dropped_video_is_prepared_and_lands_as_a_video_layer() {
         let ctx = egui::Context::default();
@@ -1305,6 +1307,32 @@ mod tests {
             .expect("a video layer");
         let entry = app.session.doc.image(&id).expect("its entry");
         assert_eq!(entry.format, mastik_core::ImageFormat::Mp4);
+        let step = |app: &MastikApp| {
+            app.session
+                .history
+                .done()
+                .last()
+                .unwrap()
+                .note
+                .label
+                .clone()
+        };
+        assert_eq!(step(&app), "Place video");
+        let node = page_nodes(&app)
+            .iter()
+            .find(|n| !n.paint().fills.is_empty())
+            .expect("the video layer")
+            .id();
+        let colours: Vec<[u8; 3]> = (0..30u8).map(|i| [200, i * 8, 100]).collect();
+        let other = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let path = std::env::temp_dir().join(format!("mastik-replace-{}.mp4", std::process::id()));
+        std::fs::write(&path, other).unwrap();
+        let slot = PaintSlot::Fill(0);
+        app.start_replace_image(&ctx, path.clone(), node, slot, true);
+        app.settle_imports();
+        let _ = std::fs::remove_file(&path);
+        let status = app.session.status().text.clone();
+        assert_eq!(step(&app), "Replace video", "{status}");
         app.canvas.images_mut().prepare(&app.session.doc);
         let info = app.canvas.images().video(&id).expect("the canvas plays it");
         assert!((info.length - 1.0).abs() < 0.05, "{info:?}");

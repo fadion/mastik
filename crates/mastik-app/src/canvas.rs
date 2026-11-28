@@ -8170,10 +8170,19 @@ impl MastikApp {
 
 /// The undo step that places `image`: *Place video* for a video, else *Place
 /// image*.
-fn place_step(image: &LoadedImage) -> &'static str {
+pub(crate) fn place_step(image: &LoadedImage) -> &'static str {
     match image.entry.format.is_video() {
         true => "Place video",
         false => "Place image",
+    }
+}
+
+/// The undo step that puts `image` in place of a picture: *Replace video* for
+/// a video, else *Replace image*.
+pub(crate) fn replace_step(image: &LoadedImage) -> &'static str {
+    match image.entry.format.is_video() {
+        true => "Replace video",
+        false => "Replace image",
     }
 }
 
