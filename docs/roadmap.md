@@ -26,6 +26,154 @@ someone to another app or a plugin. Not in order.
     through crop and orientation, and re-encodes in the picture's own format (a JPEG as JPEG).
     Spot heal is a Poisson blend of a small area, tens of milliseconds on the CPU. Medium.
 
+## Next · Animations
+
+Keyframe timelines for motion *within* a screen or a state: a screen settling in, a loader, a
+hovered icon nudging. Prototyping keeps the motion *between* them. The bound that decides
+everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
+and code export play the same numbers, and code export never needs a script. The rules go into a
+new `design/motion.md` as slice 1 lands. Taken in slice order.
+
+**The model**, decided:
+- **Owners.** A timeline belongs to a top-level frame or a main: a plain component, or each variant
+  of a set. Never a set, never a nested frame. A layer belongs to one timeline, its nearest owner;
+  a nested instance's inside belongs to its main.
+- **Clocks.** An instance plays its main's timeline on its own clock (Flash's movie clip, never the
+  graphic symbol synced to its parent's frame), so tweens nest as components do.
+- **Tracks.** A track is one property of one layer: keys of time in ms (60 fps snap), value, and
+  the ease to the next key. It is stored on the layer (`Node::tracks`); the timeline's settings are
+  stored on the owner, and an instance's clock on the instance.
+- **Values.** Decomposed, never the `Affine`. Position, rotation (degrees, turns kept) and scale
+  are offsets from the design value; opacity and colours are absolute. Skew and flip are never
+  keyed. Transforms compose in CSS's order (translate, rotate, scale about the pivot, then the static
+  skew and flip), and the player follows it.
+- **The design is the timeline at its *design time*** (0 ms unless moved; "poster" already names a
+  moving picture's still). Readers that know no time stay correct.
+  - Every door keeps that true: a commit pass in `propagate::owed`'s order runs whenever any op
+    changes a keyed field. It shifts a numeric track by the change, or sets a colour's
+    design-time key.
+  - Before a timeline starts, its owner shows the first key. So an entrance whose first key is
+    hidden puts its design time at the settled end, which PNG export and reduced motion show.
+- **The playhead is view state.** It is a standing render layer of its own, beneath
+  `session_preview` and outside `preview_holds_gesture`, built per instance clock without
+  `propagate`'s follows. In Motion mode, hit tests, handles, snapping and fields read it, and one
+  commit-door rewrite turns an edit of a keyed property into a key edit (projecting the inspector's
+  world values onto local offsets). A scrub is never an undo step.
+- **Two owners on one element.** An instance root keyed by both its parent's timeline and its
+  main's adds their transforms and multiplies their opacities. Any other property may be keyed by
+  one of them only.
+- **Overrides.** A track is one field under the override rule; editing a keyed field on an
+  instance overrides its whole track.
+- **Lifecycles.**
+  - Reparenting keeps tracks, with keys past the new length marked.
+  - Duplicate and paste, within a document or across documents, carry tracks.
+  - Detaching an instance writes its main's tracks on, retimed by delay and speed, and says what it
+    dropped.
+  - Kit publish carries tracks; compare reports *Motion* per layer.
+  - A motion path's reference follows the prototype rules for dangling targets.
+- **Not keyable**, each with its reason in the tooltip:
+  - masks, and layers inside groups written as SVG or PNG;
+  - chart parts, and list copies (a list frame gets *Stagger* instead);
+  - fields bound to a variable;
+  - path points, text, gradient stops, image framing, gap and padding, blend modes.
+- **Saving** takes a number-only bump (a released version takes no new key) with the kit's
+  published document; the snapshot gains `motion` under its own `snapshot_version` bump.
+
+**When a timeline plays**, decided:
+- **There is no trigger setting.** A screen's timeline plays when the screen is shown (navigate,
+  overlay, a flow's start; on load in code export). A variant's plays when an instance shows it:
+  hover, focus and press are interaction states, and a click goes through *Change state*.
+- **It starts after the move that showed it.** *Start: with the transition* overlaps them.
+- **Leaving stops it, and coming back replays it.**
+- **Nothing new in prototyping.** There is no *Play timeline* action, and an overlay's timeline
+  does not reverse on close. Smart animate keeps morphing stored designs; a switch mid-timeline
+  morphs from the drawn pose. GIF and video fills keep their own clock.
+- **The instance's *Motion* card** lists its variants' timelines, each with how it is reached, and
+  holds the clock: start, delay, repeat (once, n, forever, hold), direction, speed, and before and
+  after (design, first key, last key, both — the default).
+
+**The editor**, decided:
+- **Motion mode adds to design mode and replaces nothing.** It adds the timeline, the Motion cards,
+  a Transform *Scale* field, and key marks on fields. It and Prototype mode exclude each other; its
+  top-bar switch sits after undo and redo, ruled off from Prototype mode and Play.
+- **The timeline is the app's first bottom panel**, spanning the canvas, with the inspector's area
+  ending above it. It has a header (breadcrumb, play, loop, length, fps snap, design time, *After
+  the transition*, *Auto-key*, *Resizing keys: Scale · Size*), rows nested as layers, keys as
+  diamonds, segments showing their ease, and nested instances as clock bars.
+- **Keys on fields.** On hover in Motion mode, a keyable field's prefix shows a key diamond, and a
+  click with no drag on it toggles the key (`FieldMark`'s press); drag still scrubs. A keyed field
+  keeps its label, tinted, with a small diamond where the override dot goes, filled at a key. In
+  Motion mode an instance field's ↺ moves to the right-click menu and the track row. Fields
+  without a prefix key from the right-click menu, `F6`, or the panel.
+- **Resizing at the playhead keys scale.** The header switch makes it key size; `Alt` keeps
+  meaning resize about the centre.
+- **Eases.** `transition_fields`' timing rows split out as `timing_fields`, shared by both cards,
+  with `steps(n)` on keys only. A spring exports as `linear()` sampled from `motion::progress`;
+  its segment is its settle time, cut and marked at the next key or the end.
+- **Keys** (Motion mode only):
+  - `F6` / `Shift+F6` key and clear;
+  - `,` / `.` step a frame;
+  - `[` / `]` jump to the previous and next key (bare brackets are free; shifted comma and period
+    become `;` and `:` on German and Nordic layouts);
+  - `Shift+Space` plays, with `canvas::space_down` ignoring Space under Shift;
+  - `Home` / `End`, and arrows move keys, while the panel has focus.
+
+**Export**, decided:
+- **Tracks animate registered custom properties** (`@property --m-x`), one `@keyframes` per track
+  over the timeline's length, `linear` timing, and each segment's ease on its keyframe. So x and y
+  keep their own keys, and nothing collides with the walk's centring `translate`.
+  - A keyed element's static transform splits: rotation and scale into `rotate` and `scale`, skew
+    and flip into `transform`, and the pivot into `transform-origin`.
+  - Tracks sharing one CSS property (two shadows) merge, sampled.
+- **The clock is custom properties on the use** (`--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`,
+  `--m-fill`), which reaches through React modules and Vue scoped styles. An instance root
+  keyed by both owners reads `--p-*` and `--m-*`.
+- **Where a variant's motion goes.** An interaction-state variant's motion goes under
+  `code::states`' selectors. A *Change state* variant's plays under its prop's class in React and
+  Vue, and is left out of plain HTML and reported.
+  - Switches between merged elements become CSS `transition`, with discrete fades through
+    `transition-behavior: allow-discrete` and `@starting-style`. Unmerged ones jump and are
+    reported.
+- **A layer with an opacity or visibility track is always written.** Everything sits inside
+  `@media (prefers-reduced-motion: no-preference)` (an option drops it; the player previews it).
+- **The fidelity check runs with `--force-prefers-reduced-motion`.** `report.txt` gains a *Motion:*
+  list.
+- **The player and the static writers.** The player evaluates tracks as closed functions of its
+  tick, applied as patches like scrolling, so takes replay them and a live re-clone carries
+  clocks by id. SVG, PDF and PNG draw the design.
+
+**Slices**:
+1. **A screen's timeline.**
+   - Position, rotation, scale, opacity and fill colour.
+   - The panel, key marks and Auto-key.
+   - The playhead layer, tool evaluation and the commit-door rewrite.
+   - The every-door pass and the lifecycles.
+   - The save and snapshot bumps.
+   - A renderer audit of blurs, shadows, grain and glass under scale, which the transform has never
+     held.
+   - The player, HTML code export, the reduced-motion wrap and the report. Large.
+2. **Component timelines.**
+   - Variant timelines, instance clocks and the Motion card.
+   - Two-owner composition and track overrides.
+   - State transitions as CSS `transition`.
+   - React and Vue. Large.
+3. **The rest of the keyable set.**
+   - Stroke colour and width (`outline-color` / `stroke`), radii, shadows and blur.
+   - Size, through *Resizing keys*.
+   - Visibility on `steps(1)`.
+   - Motion along a path (`offset-path`, `offset-rotate: 0deg` unless it turns with it; refused
+     with rotation or scale tracks).
+   - List *Stagger*. Medium.
+4. **The draggable curve primitive in `ui.rs`** (from the image Curves graph and
+   `motion_preview`), onion skin, and the MCP verbs `set_timeline`, `set_track` and
+   `set_instance_motion` (in `mcp.md` §8.4's parsed list). Medium.
+
+After the slices:
+- trim, which needs a `Stroke` field and goes through `pathLength`, refused with dashes;
+- gradient stops through `@property`;
+- animated SVG;
+- scroll-driven timelines through `animation-timeline`.
+
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the
