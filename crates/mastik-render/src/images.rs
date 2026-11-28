@@ -712,14 +712,21 @@ impl ImageStore {
     /// poster with `None`. Moves [`Self::generation`] when a moving picture the
     /// last drawing showed would now show another frame.
     pub fn set_time(&mut self, time: Option<f64>) {
+        let was_running = self.time.is_some();
         self.time = time.filter(|t| t.is_finite());
+        // A video on show swaps between its feed's frame and its poster when the
+        // clock starts or stops.
+        let toggled = was_running != self.time.is_some();
         let moved = {
             let shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
             shown.iter().any(|((id, poster), &was)| {
-                let Some(m) = self.entries.get(id).and_then(|e| e.motion.as_ref()) else {
+                let Some(e) = self.entries.get(id) else {
                     return false;
                 };
-                m.index_at(self.moment(id, f64::from_bits(*poster))) != was
+                match &e.motion {
+                    Some(m) => m.index_at(self.moment(id, f64::from_bits(*poster))) != was,
+                    None => toggled && e.video.is_some(),
+                }
             })
         };
         if moved {
@@ -1101,17 +1108,18 @@ impl ImageStore {
             });
         }
         // A video is the newest frame its feed handed over while the clock runs,
-        // and its poster while it does not.
+        // and its poster while it does not. Noted on show either way, so the
+        // clock starting or stopping redraws it.
         if let Some(v) = &base.video {
-            let data = match (self.time, self.held.as_ref() == Some(&r.id)) {
-                (Some(t), false) => {
-                    let i = crate::video::frame_index(t, v.fps, v.length) as usize;
-                    let mut shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
-                    shown.insert((r.id.clone(), r.poster.to_bits()), i);
-                    base.data.clone()
-                }
-                _ => self.video_poster(&r.id, v, r.poster)?,
+            let (i, data) = match (self.time, self.held.as_ref() == Some(&r.id)) {
+                (Some(t), false) => (
+                    crate::video::frame_index(t, v.fps, v.length) as usize,
+                    base.data.clone(),
+                ),
+                _ => (0, self.video_poster(&r.id, v, r.poster)?),
             };
+            let mut shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
+            shown.insert((r.id.clone(), r.poster.to_bits()), i);
             return Some(Pixels {
                 data,
                 to_source: Affine::IDENTITY,
@@ -3754,5 +3762,34 @@ mod tests {
         assert!(store.catch_up_videos(), "it was behind");
         assert_eq!(first_pixel(&store.pixels(&r).unwrap())[0], 100, "caught up");
         assert!(!store.catch_up_videos(), "nothing left to catch up");
+    }
+
+    /// Stopping the clock on a video on show moves the generation and shows
+    /// its poster, and starting it again moves the generation back.
+    ///
+    /// flip: `set_time` reading only GIF frames for `moved` → fails at
+    /// "paused, redrawn".
+    #[test]
+    fn pausing_a_video_on_show_redraws_it_at_its_poster() {
+        let doc = video_doc();
+        let mut store = ImageStore::new().with_video(Arc::new(FakeCodec));
+        store.prepare(&doc);
+        let r = ImageRef {
+            poster: 0.25,
+            ..ImageRef::new(id("v"))
+        };
+        store.set_time(Some(0.0));
+        store.pixels(&r).unwrap();
+        store.set_time(Some(0.55));
+        store.prepare(&doc);
+        assert_eq!(first_pixel(&store.pixels(&r).unwrap())[0], 100, "playing");
+        let g = store.generation();
+        store.set_time(None);
+        assert_eq!(store.generation(), g + 1, "paused, redrawn");
+        assert_eq!(first_pixel(&store.pixels(&r).unwrap())[0], 40, "the poster");
+        store.set_time(None);
+        assert_eq!(store.generation(), g + 1, "still paused, nothing new");
+        store.set_time(Some(0.55));
+        assert_eq!(store.generation(), g + 2, "resumed, redrawn");
     }
 }
