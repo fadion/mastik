@@ -3,7 +3,7 @@
 //! export wants; [`Codec::threaded`] gives each video a decoder thread of its
 //! own, so the canvas never waits on a frame and is woken when one is ready.
 
-use crate::clip::{self, Clip};
+use crate::clip::Clip;
 use mastik_core::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use mastik_render::video::{VideoCodec, VideoFeed};
 use std::sync::{Arc, Condvar, Mutex};
@@ -43,20 +43,24 @@ impl Codec {
 }
 
 impl VideoCodec for Codec {
+    /// Opening decodes the first frame to learn the size; it is kept for the
+    /// store's first ask, so the opening thread decodes it only once.
     fn open(&self, bytes: Arc<[u8]>) -> Option<Box<dyn VideoFeed>> {
-        let clip = Clip::open(Arc::clone(&bytes)).ok()?;
+        let mut clip = Clip::open(Arc::clone(&bytes)).ok()?;
         let info = Info {
             length: clip.duration_s(),
             fps: clip.fps(),
             size: (clip.width(), clip.height()),
         };
+        let first = frame(&mut clip, 0.0, info.size);
         Some(match &self.wake {
             None => Box::new(Blocking {
                 clip,
                 info,
                 wanted: None,
+                first,
             }),
-            Some(wake) => Box::new(Threaded::start(clip, info, bytes, Arc::clone(wake))?),
+            Some(wake) => Box::new(Threaded::start(clip, info, bytes, first, Arc::clone(wake))?),
         })
     }
 }
@@ -88,6 +92,8 @@ struct Blocking {
     clip: Clip,
     info: Info,
     wanted: Option<f64>,
+    /// The first frame, decoded to open, until it is asked for.
+    first: Option<ImageData>,
 }
 
 impl VideoFeed for Blocking {
@@ -115,6 +121,10 @@ impl VideoFeed for Blocking {
     fn still(&mut self, t: f64) -> Option<ImageData> {
         frame(&mut self.clip, t, self.info.size)
     }
+
+    fn first(&mut self) -> Option<ImageData> {
+        self.first.take().or_else(|| self.still(0.0))
+    }
 }
 
 /// What the asking side and a decoder thread share.
@@ -131,8 +141,12 @@ struct Threaded {
     shared: Arc<(Mutex<Shared>, Condvar)>,
     info: Info,
     /// The bytes again, for a poster: a second decoder, so a still never
-    /// moves the playing one off its place.
+    /// moves the playing one off its place. Opened at the first poster past
+    /// the first frame and kept, so a scrub decodes on from its last frame.
     bytes: Arc<[u8]>,
+    posters: Option<Clip>,
+    /// The first frame, decoded to open, until it is asked for.
+    first: Option<ImageData>,
 }
 
 impl Threaded {
@@ -140,6 +154,7 @@ impl Threaded {
         mut clip: Clip,
         info: Info,
         bytes: Arc<[u8]>,
+        first: Option<ImageData>,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
         let shared = Arc::new((Mutex::new(Shared::default()), Condvar::new()));
@@ -177,6 +192,8 @@ impl Threaded {
             shared,
             info,
             bytes,
+            posters: None,
+            first,
         })
     }
 }
@@ -214,9 +231,17 @@ impl VideoFeed for Threaded {
     }
 
     fn still(&mut self, t: f64) -> Option<ImageData> {
-        let rgba = clip::poster(&self.bytes, t).ok()?;
-        let size = rgba.dimensions();
-        Some(image(rgba.into_raw(), size))
+        let clip = match &mut self.posters {
+            Some(c) => c,
+            None => self
+                .posters
+                .insert(Clip::open(Arc::clone(&self.bytes)).ok()?),
+        };
+        frame(clip, t, self.info.size)
+    }
+
+    fn first(&mut self) -> Option<ImageData> {
+        self.first.take().or_else(|| self.still(0.0))
     }
 }
 
@@ -225,13 +250,19 @@ mod tests {
     use super::*;
 
     /// A threaded feed hands over the frame asked for and wakes its caller;
-    /// a blocking one decodes when taken; both give a poster on demand.
+    /// a blocking one decodes when taken; both give a poster on demand, and
+    /// the frame they decoded to open as their first.
     ///
     /// flip: `Threaded::start` never calling `wake` → fails at "woken".
     #[test]
     fn both_feeds_give_the_frame_asked_for() {
         let bytes: Arc<[u8]> = crate::clip::tests::fixture((64, 48), 30, 30, 10).into();
         let mut blocking = Codec::blocking().open(Arc::clone(&bytes)).expect("opens");
+        let zero = blocking.still(0.0).expect("frame 0");
+        assert_eq!(
+            blocking.first().expect("first").data.data(),
+            zero.data.data()
+        );
         assert!(
             (blocking.length() - 1.0).abs() < 0.05,
             "{}",
@@ -248,6 +279,8 @@ mod tests {
             let _ = tx.lock().unwrap().send(());
         });
         let mut threaded = codec.open(Arc::clone(&bytes)).expect("opens");
+        let first = threaded.first().expect("the frame decoded to open");
+        assert_eq!(first.data.data(), zero.data.data());
         threaded.want(0.5);
         rx.recv_timeout(std::time::Duration::from_secs(10))
             .expect("woken");

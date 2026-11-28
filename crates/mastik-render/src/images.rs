@@ -486,7 +486,42 @@ pub struct ImageStore {
     /// one a video is a missing picture.
     codec: Option<crate::video::SharedCodec>,
     /// Videos' poster frames, by picture and poster, decoded once each.
-    posters: Mutex<FxHashMap<(ImageId, u64), ImageData>>,
+    posters: Mutex<Posters>,
+}
+
+/// Videos' poster frames past their first. Past [`VIDEO_POSTERS`], a new one
+/// pushes out the one least lately asked for, never one asked since the last
+/// `prepare`: a drawing showing more posters than the cap keeps them all,
+/// rather than decoding each again every drawing.
+#[derive(Default)]
+struct Posters {
+    /// Each frame by picture and poster, and the `prepare` clock and the ask
+    /// it was last asked at.
+    frames: FxHashMap<(ImageId, u64), (ImageData, u64, u64)>,
+    asks: u64,
+}
+
+impl Posters {
+    fn get(&mut self, key: &(ImageId, u64), clock: u64) -> Option<ImageData> {
+        self.asks += 1;
+        let (frame, at, asked) = self.frames.get_mut(key)?;
+        (*at, *asked) = (clock, self.asks);
+        Some(frame.clone())
+    }
+
+    fn insert(&mut self, key: (ImageId, u64), frame: ImageData, clock: u64) {
+        if self.frames.len() >= VIDEO_POSTERS {
+            let oldest = (self.frames.iter())
+                .filter(|(_, (_, at, _))| *at < clock)
+                .min_by_key(|(_, (_, _, asked))| *asked)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                self.frames.remove(&k);
+            }
+        }
+        self.asks += 1;
+        self.frames.insert(key, (frame, clock, self.asks));
+    }
 }
 
 impl ImageStore {
@@ -595,7 +630,7 @@ impl ImageStore {
             return;
         };
         let held = self.entries.get(id).map(|e| e.data.clone());
-        let Some(first) = held.or_else(|| feed.still(0.0)) else {
+        let Some(first) = held.or_else(|| feed.first()) else {
             self.failed.insert(id.clone(), DecodeError::Corrupt);
             return;
         };
@@ -680,22 +715,19 @@ impl ImageStore {
             .posters
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
+            .get(&key, self.clock)
         {
-            return Some(f.clone());
+            return Some(f);
         }
         let frame = v
             .feed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .still(poster)?;
+        // A scrub asks a new moment every step: the frames it passed go before
+        // the posters a document shows, which are asked every drawing.
         let mut posters = self.posters.lock().unwrap_or_else(|e| e.into_inner());
-        // A scrub asks a new moment every step; past the few a document shows,
-        // the kept frames start over rather than grow by a frame a step.
-        if posters.len() >= VIDEO_POSTERS {
-            posters.clear();
-        }
-        posters.insert(key, frame.clone());
+        posters.insert(key, frame.clone(), self.clock);
         Some(frame)
     }
 
@@ -1048,7 +1080,7 @@ impl ImageStore {
             .thumb_base
             .retain(|(id, _), _| sources.contains_key(id));
         let posters = self.posters.get_mut().unwrap_or_else(|e| e.into_inner());
-        posters.retain(|(id, _), _| sources.contains_key(id));
+        (posters.frames).retain(|(id, _), _| sources.contains_key(id));
         // A reduced copy for the atlas is keyed by its buffer's blob, and a buffer
         // no decode or derived entry holds any more is never asked for again: a
         // scrub makes a new blob every frame.
@@ -3762,6 +3794,101 @@ mod tests {
         assert!(store.catch_up_videos(), "it was behind");
         assert_eq!(first_pixel(&store.pixels(&r).unwrap())[0], 100, "caught up");
         assert!(!store.catch_up_videos(), "nothing left to catch up");
+    }
+
+    /// How often a [`CountingFeed`]'s first frame and its stills were decoded.
+    #[derive(Default)]
+    struct Decodes {
+        first: std::sync::atomic::AtomicUsize,
+        stills: std::sync::atomic::AtomicUsize,
+    }
+
+    /// A [`FakeFeed`] counting what it decodes.
+    struct CountingFeed(FakeFeed, Arc<Decodes>);
+
+    impl crate::video::VideoFeed for CountingFeed {
+        fn length(&self) -> f64 {
+            self.0.length()
+        }
+        fn fps(&self) -> f64 {
+            self.0.fps()
+        }
+        fn size(&self) -> (u32, u32) {
+            self.0.size()
+        }
+        fn want(&mut self, t: f64) {
+            self.0.want(t);
+        }
+        fn take(&mut self) -> Option<ImageData> {
+            self.0.take()
+        }
+        fn still(&mut self, t: f64) -> Option<ImageData> {
+            self.1
+                .stills
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.still(t)
+        }
+        fn first(&mut self) -> Option<ImageData> {
+            self.1
+                .first
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.still(0.0)
+        }
+    }
+
+    struct CountingCodec(Arc<Decodes>);
+
+    impl crate::video::VideoCodec for CountingCodec {
+        fn open(&self, _: Arc<[u8]>) -> Option<Box<dyn crate::video::VideoFeed>> {
+            let feed = FakeFeed { wanted: None };
+            Some(Box::new(CountingFeed(feed, Arc::clone(&self.0))))
+        }
+    }
+
+    /// A video's first frame comes from the feed's `first`, once; a drawing
+    /// showing more posters than `VIDEO_POSTERS` decodes each once, not again
+    /// at every drawing; a scrub's frames give way to later ones.
+    ///
+    /// flip: `Posters::insert` pushing out a poster asked since the last
+    /// `prepare` → fails at "kept while on show"; `ensure_video` asking
+    /// `still(0.0)` → fails at "the first frame, once".
+    #[test]
+    fn a_videos_posters_decode_once_while_on_show() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let doc = video_doc();
+        let decodes = Arc::new(Decodes::default());
+        let codec = CountingCodec(Arc::clone(&decodes));
+        let mut store = ImageStore::new().with_video(Arc::new(codec));
+        store.prepare(&doc);
+        assert_eq!(decodes.first.load(Relaxed), 1, "the first frame, once");
+        assert_eq!(decodes.stills.load(Relaxed), 0, "and not again as a still");
+        let shown = VIDEO_POSTERS + 4;
+        let draw = |store: &ImageStore, from: usize| {
+            for i in from..from + shown {
+                let r = ImageRef {
+                    poster: 0.001 * (i + 1) as f64,
+                    ..ImageRef::new(id("v"))
+                };
+                store.pixels(&r).unwrap();
+            }
+        };
+        draw(&store, 0);
+        assert_eq!(decodes.stills.load(Relaxed), shown);
+        store.prepare(&doc);
+        draw(&store, 0);
+        assert_eq!(decodes.stills.load(Relaxed), shown, "kept while on show");
+        // A scrub: each step a new moment, a drawing apart.
+        for step in 0..VIDEO_POSTERS * 2 {
+            store.prepare(&doc);
+            draw(&store, 0);
+            let r = ImageRef {
+                poster: 0.5 + 0.001 * step as f64,
+                ..ImageRef::new(id("v"))
+            };
+            store.pixels(&r).unwrap();
+        }
+        let kept = store.posters.lock().unwrap().frames.len();
+        assert!(kept <= shown + 1, "a scrub's frames give way: {kept}");
     }
 
     /// Stopping the clock on a video on show moves the generation and shows

@@ -29,6 +29,11 @@ pub trait VideoFeed: Send {
     fn take(&mut self) -> Option<ImageData>;
     /// The frame showing `t` seconds in, waiting for it: a poster.
     fn still(&mut self, t: f64) -> Option<ImageData>;
+    /// The first frame, the default poster, asked once as the store opens
+    /// the feed: a feed that decoded it to open hands that over.
+    fn first(&mut self) -> Option<ImageData> {
+        self.still(0.0)
+    }
 }
 
 /// How far under a frame's start, in frames, a moment still counts as that
