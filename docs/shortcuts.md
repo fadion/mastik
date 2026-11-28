@@ -533,8 +533,8 @@ combinations asserts the two **partition** the space.
 
 | Key | Action | |
 |---|---|---|
-| `Ctrl+Z` | undo | ✅ a step with nothing on the current page switches to the page its layers are on and selects them (`design/app-chrome.md`, *Pages*) |
-| `Ctrl+Shift+Z`, `Ctrl+Y` | redo | ✅ as undo |
+| `Ctrl+Z` | undo | ✅ a step with nothing on the current page switches to the page its layers are on and selects them (`design/app-chrome.md`, *Pages*). In the retouch mode it takes back the last dab instead, the mode's own undo; document history is untouched (`dispatch`) |
+| `Ctrl+Shift+Z`, `Ctrl+Y` | redo | ✅ as undo; nothing in the retouch mode |
 | `Ctrl+A` | select all | ✅ the current page's layers |
 | `Ctrl+PageDown` / `Ctrl+PageUp` | next / previous page | ✅ as a browser steps tabs; stops at either end (`Action::StepPage`). Plain `Page Down`/`Page Up` stay present mode's |
 | `Ctrl+G` / `Ctrl+Shift+G` | group / ungroup | ✅ |
@@ -545,6 +545,7 @@ combinations asserts the two **partition** the space.
 | `Ctrl+Alt+U` `S` `I` `X` | union, subtract, intersect, exclude | ✅ Figma; `X` from the **release** (§L2) |
 | `Ctrl+]` / `[` | bring forward / send backward | ✅ |
 | `Ctrl+Shift+]` / `[` | bring to front / send to back | ✅ curly spellings handled |
+| `]` / `[` | retouch brush larger / smaller, ×1.2 a step | ✅ the painting tools' convention (`Action::BrushSize`); live only in the retouch mode, the keys doing nothing elsewhere. On the cheatsheet as a hand row |
 | `Shift+D` | reverse subpath direction | ✅ (§15 D125); no app binds this |
 | `Alt+C` | curvature combs on the path whose points are edited or the pen draws (`ViewSwitch::Combs`; `design/app-pen-and-nodes.md`, *Curvature combs*) | ✅ a preference, so it survives a restart |
 | `Delete`, `Backspace` | delete | ✅ pen point, path points, the action whose popover is open in prototype mode, then layers. With mesh points picked it removes nothing and says *A mesh point can't be removed alone: remove its row or column* |
@@ -570,7 +571,7 @@ inner rungs first) → the Credits card (`credits_open`) → the Repeat card →
 the pen → a video being prepared on import (`cancel_preparing`) →
 **a gesture in flight**
 (`cancel_gesture`) → **a chrome field that just lost focus** (`chrome_focus`) → the path bar's
-Offset card (`offset_card`) → the path bar's Clean up card (`cleanup`) → its Distort card (`distort`) → the Combs card (`comb_card_shown`; combs stay on) → pen bias armed over an edit → the point selection → the pivot handle → the entered group (selects it) → a tool that is
+Offset card (`offset_card`) → the path bar's Clean up card (`cleanup`) → its Distort card (`distort`) → the Combs card (`comb_card_shown`; combs stay on) → pen bias armed over an edit → the point selection → the retouch mode (discards its dabs; image editing stays) → the pivot handle → the entered group (selects it) → a tool that is
 not Select (to Select) → **the layer selection**, the fall-through `else`.
 
 🚨 A prose ordering is the least checkable thing this project writes down: an earlier list omitted
@@ -613,7 +614,8 @@ rung. ⚠️ **Image editing's card is deliberately
 not in that set**: it is a tool, and leaving it is the ladder's last rung.
 
 **Image editing's only keyboard door is `Enter`** (§15 D268); `Escape` or a second `Enter` leaves,
-as does the **Done** pill (`choose_tool`, §15 D270). **All three `Enter` targets refuse on a locked
+as does the **Done** pill (`choose_tool`, §15 D270). In its retouch mode `Enter` and the pill are
+*Done* (the picture is written) and `Escape` discards the dabs; either way the tool stays. **All three `Enter` targets refuse on a locked
 layer** (§15 D320, D321) through `query::is_effectively_locked`, so a locked *group* shuts the door
 on its contents: `MastikApp::begin_image_edit`, `canvas::begin_edit_text` and the `Path` arm of
 `enter_action` each refuse, so chord and menu row agree. `A` arms with no check and is shut in

@@ -201,6 +201,10 @@ fn sections(lead: Lead) -> Vec<Section> {
     layer.rows.push(hand_row("Opacity 10–100%", &["0–9"]));
     // Nor the blend chords, each a mode (`BlendMode::of_chord`).
     layer.rows.push(hand_row("Blend mode", &["Shift+3–9"]));
+    // Live only while retouching a picture, a mode no registry row is.
+    layer
+        .rows
+        .push(hand_row("Retouch brush smaller, larger", &["[", "]"]));
     let view: Vec<Item> = [
         ViewSwitch::Rulers,
         ViewSwitch::Guides,
@@ -921,6 +925,7 @@ mod tests {
                     | A::PasteRelease
                     | A::OpacityDigit(_)
                     | A::BlendChord(_)
+                    | A::BrushSize(_)
             )
         };
         let m = |ctrl, alt, shift| egui::Modifiers {

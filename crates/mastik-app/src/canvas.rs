@@ -2616,6 +2616,8 @@ impl MastikApp {
                 })),
                 // Handles get resize cursors from `crop_hover`; a held handle
                 // keeps its own wherever the pointer goes.
+                // The brush's ring is the cursor while retouching.
+                Tool::ImageEdit if self.retouch.is_some() => (egui::CursorIcon::None, None),
                 Tool::ImageEdit => match self.drag {
                     Drag::CropPan { .. } => (egui::CursorIcon::Grabbing, Some(Bitmap::Panning)),
                     Drag::CropResize { id, handle, .. } => match self.crop_frame(id) {
@@ -3115,7 +3117,10 @@ impl MastikApp {
 
         // Routed from here to keep this path's guards (pan, Space, focus).
         if self.tool == Tool::ImageEdit && !panning_armed && !matches!(self.drag, Drag::Pan) {
-            self.image_edit_input(ui, resp, rect, ppp);
+            match self.retouch.is_some() {
+                true => self.retouch_input(ui, resp, rect, ppp),
+                false => self.image_edit_input(ui, resp, rect, ppp),
+            }
             return;
         }
 
@@ -6367,7 +6372,7 @@ impl MastikApp {
 
     /// The cropped node's frame: its world transform, and its box in local space
     /// — the rectangle `ImageRef::framing` is given, so gesture and renderer agree.
-    fn crop_frame(&self, id: NodeId) -> Option<(Affine, KRect)> {
+    pub(crate) fn crop_frame(&self, id: NodeId) -> Option<(Affine, KRect)> {
         let world = self.session.resolved.world_transform(id)?;
         let kind = self.session.resolved.used_kind(&self.session.doc, id)?;
         let frame = {
@@ -6553,6 +6558,9 @@ impl MastikApp {
     /// with `whole_crop`, carrying the reference's orientation and adjustments.
     /// Re-installed every frame by `draw_canvas` (`RenderOverrides::chrome`).
     fn image_ghost(&self) -> Option<(NodeId, mastik_render::Ghost)> {
+        if self.retouch.is_some() {
+            return None;
+        }
         let (id, fill) = self.edited_image()?;
         if !self.image_ghost_live(id, fill) {
             return None;
@@ -9730,6 +9738,10 @@ impl MastikApp {
     /// `tools::crop_resized`), drawn only under `Crop`. Read through
     /// [`Self::shown_crop`], so it tracks a drag.
     fn draw_crop_box(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
+        // Retouching hides the crop's handles; the brush takes their place.
+        if self.retouch.is_some() {
+            return self.draw_retouch_brush(painter, rect, ppp);
+        }
         let Some((id, fill)) = self.edited_image() else {
             return;
         };
@@ -12472,10 +12484,13 @@ impl MastikApp {
         let hover = egui::Color32::from_white_alpha(26);
         let (id, fill) = self.edited_image()?;
         let (edge, _) = self.badge_placement(rect, ppp, egui::Vec2::ZERO)?;
-        // The held shape is named on the canvas too, where the drag happens.
-        let word = match self.crop_shape_in_force(id, fill) {
-            Some((_, shape)) => format!("Done · {shape}"),
-            None => "Done".to_string(),
+        // The held shape is named on the canvas too, where the drag happens;
+        // retouching counts its dabs instead.
+        let retouching = self.retouch.as_ref().map(crate::retouch::Retouch::dabs);
+        let word = match (retouching, self.crop_shape_in_force(id, fill)) {
+            (Some(n), _) => format!("Done · {n}"),
+            (None, Some((_, shape))) => format!("Done · {shape}"),
+            (None, None) => "Done".to_string(),
         };
 
         let size = crate::ui::canvas_pill_size(ui.painter(), &word);
@@ -12498,8 +12513,12 @@ impl MastikApp {
                 done = resp.clicked();
             });
         if done {
-            // Through `choose_tool`, as `Enter` and `Escape` do.
-            self.choose_tool(Tool::Select);
+            match retouching {
+                // As Enter does: the picture is written, the tool stays.
+                Some(_) => self.finish_retouch(),
+                // Through `choose_tool`, as `Enter` and `Escape` do.
+                None => self.choose_tool(Tool::Select),
+            }
         }
         Some(())
     }

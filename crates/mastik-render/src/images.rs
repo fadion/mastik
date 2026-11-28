@@ -1438,6 +1438,31 @@ impl ImageStore {
         self.generation += 1;
     }
 
+    /// Hold `data` under `id`, **replacing** whatever it held, and drop every copy
+    /// made from the old pixels: the retouch mode's live picture, under an id the
+    /// document never carries. Unlike [`Self::adopt`], which keeps what it holds,
+    /// so each call is a new picture to every cache: call it when the pixels
+    /// change, and [`Self::adopt`] each frame between to keep it from eviction.
+    /// [`Self::forget`] lets it go.
+    pub fn stand_in(&mut self, id: &ImageId, data: ImageData) {
+        self.forget(id);
+        self.adopt(id, data);
+    }
+
+    /// Drop `id`'s pixels and every copy made from them.
+    pub fn forget(&mut self, id: &ImageId) {
+        if self.entries.remove(id).is_none() {
+            return;
+        }
+        self.failed.remove(id);
+        let mut cache = self.derived.lock().unwrap_or_else(|e| e.into_inner());
+        cache.entries.retain(|(k, _), _| k != id);
+        cache.small.remove(id);
+        cache.thumb_base.retain(|(k, _), _| k != id);
+        drop(cache);
+        self.generation += 1;
+    }
+
     fn ensure(&mut self, id: &ImageId, bytes: &[u8], format: ImageFormat) {
         if let Some(entry) = self.entries.get_mut(id) {
             entry.touched = self.clock;

@@ -1,7 +1,8 @@
 # Image fills and image editing
 
 The inspector's image fill row, the image-editing card (Settings, Adjustments and Curves tabs), image editing
-mode (`Tool::ImageEdit`, the crop by handles and pan), and pictures arriving by drop or paste.
+mode (`Tool::ImageEdit`, the crop by handles and pan), its retouch mode (spot heal and clone), and
+pictures arriving by drop or paste.
 Part of §9.4.
 
 ## 9.4 The image fill row
@@ -76,7 +77,7 @@ Part of §9.4.
     `floor.max(10_000.0)` — the one inspector bound from the document. Writes via `image::crop_scaled`
     (uniform about the window centre); readout seeded from `cover_crop` outside Crop. Scrubs in
     hundredths (multiplicative); Tile in whole units.
-- Then five actions in one run, the readout they act on below them.
+- Then the actions in one run, the readout they act on below them.
 - *Reset crop* puts the picture back as it was placed (`MastikApp::crop_reset_tx`): the framing
   fields at their defaults (mode, crop, tile scale, orientation; the adjustments are another tab's
   and stay), the card's Aspect back to Free, and the box set to the whole picture where it is drawn
@@ -88,13 +89,15 @@ Part of §9.4.
   for a selection slot and run after the `Area` closure (the dialog is modal); the card stays behind
   the dialog. Either puts the poster back at the first frame; a moving replacement also clears the
   adjustments in the same step, the status adding *Adjustments cleared: a moving picture takes none*.
-- Then the two actions that **rewrite a picture's bytes** — the only exceptions to "the original
-  goes out", each its own undo step, run only from here, neither asking for confirmation (undo
-  brings back every byte; the tooltips state the cost). Both dim with *The picture's pixels are
-  missing — replace it first*, then, on a moving picture, *A moving picture's frames can't be
-  rewritten in the file* (`pictures::MOVING`; `open_reduce` and `apply_crop` refuse it too). Each commits through `MastikApp::rewrite_tx`: the new entry is
+- Then the three actions that **rewrite a picture's bytes** — the only exceptions to "the original
+  goes out", each its own undo step, none asking for confirmation (undo brings back every byte;
+  the tooltips state the cost). They run from here, *Retouch picture…* also from the layer menu.
+  All dim with *The picture's pixels are missing — replace it first*, then, on a moving picture,
+  *A moving picture's frames can't be rewritten in the file* (`pictures::MOVING`; `open_reduce`,
+  `apply_crop` and `begin_retouch` refuse it too). Each commits through `MastikApp::rewrite_tx`: the new entry is
   added, and the old one is removed in the same step once nothing names it (`io::unused_images`
-  on the document as it would stand), so the file gets lighter at once.
+  on the document as it would stand), so the file gets lighter at once. One rewrite runs on a
+  worker at a time; a second is refused with *Still rewriting a picture — try again in a moment*.
   - *Reduce picture…* (`icon::CORNERS_IN`) opens a modal canvas card (`MastikApp::reduce_ui`, the
     Trace card's pattern): **Size** offered as multiples of the largest drawn size (1×, 2×, 3× as
     drawn, each only while smaller than the original, then *Original*, which only re-encodes;
@@ -116,11 +119,12 @@ Part of §9.4.
     shown (`edit::crop_after_cut`): whole unless the cut was rounded outward to pixels, so the layer
     draws exactly what it drew, a box stretched against the cut included. This layer gets a new
     entry; others showing the original keep it. Decoded and encoded on a worker
-    (`MastikApp::apply_crop`), landed by `poll_pictures` only on the document it was asked of; a
-    second rewrite while one is on its worker is refused with *Still rewriting a picture — try
-    again in a moment*. A JPEG is re-encoded at quality 92, anything else as PNG. Dimmed with *This picture has not
+    (`MastikApp::apply_crop`), landed by `poll_pictures` only on the document it was asked of. A
+    JPEG is re-encoded at quality 92, anything else as PNG. Dimmed with *This picture has not
     been cropped* (the whole-crop sentinel), then *Only Crop keeps part of the picture — switch the
     mode to Crop first*. Status *Cropped Hero photo to 2400 × 1800 — 4.8 MB to 1.1 MB*. Linked-source entries (*Embed/Link*, *Relink…*) are not built — no linking is authored.
+  - *Retouch picture…* (`icon::BANDAIDS`, two crossed bandages) opens the retouch mode (*Retouch*,
+    below). Dimmed first with *This layer is locked*.
   A replacement drops the layer's photo credit (`credit::dropped_by_replace`, in `replace_image_with`),
   since the photo it credited is gone; an icon's credit stays.
 - **Poster** eyebrow, a moving picture's only (`inspector::poster_rows`), between the actions and
@@ -284,7 +288,8 @@ window onto its picture. There is no crop tool, rail button or `C` key.
 
 - **The offcut is real ink**: `canvas::image_ghost` builds a `RenderOverrides` **chrome ghost** — a
   `Rect` at `picture_box` filled with the uncropped picture (orientation and adjustments included) at
-  `GHOST_ALPHA` × layer opacity, at the layer's index so it draws under it. Only in `Crop`.
+  `GHOST_ALPHA` × layer opacity, at the layer's index so it draws under it. Only in `Crop`, and
+  not while retouching.
 - The chrome ghost lives in its own `RenderOverrides` field so `is_empty` (`has_gesture_preview`) stays
   false while the mode is merely open. `ghosts_of` chains it. Re-installed every frame at the top of
   `draw_canvas` (survives commits; `set_preview` replaces overrides wholesale).
@@ -298,7 +303,62 @@ window onto its picture. There is no crop tool, rail button or `C` key.
   outline's `SELECT_DIM`); a pan does not show them.
 - **Done pill** (`canvas::crop_exit_pill`) in the size badge's slot, same ground, ink, radius, gap and
   `badge_placement`. A `Foreground` `Area`; `wheel_input`'s exemption names its layer. While the card
-  holds a shape the pill names it (*Done · 4:3*), so the shape shows where the drag happens.
+  holds a shape the pill names it (*Done · 4:3*), so the shape shows where the drag happens; while
+  retouching it counts the dabs (*Done · 3*) and is the mode's *Done*.
+
+### Retouch (`crate::retouch`)
+
+Spot heal and clone, baked into the picture: dabs paint live on a working copy with the mode's own
+undo, and *Done* writes one new picture through `rewrite_tx`, as *Reduce picture* and *Apply crop*
+do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and closes inside
+`Tool::ImageEdit`.
+
+- **Doors**: *Retouch picture…* in the Settings tab, and the same row in the layer menu after *Edit
+  image*, which enters image editing first (`begin_retouch`). Refused, with the card's reasons, by
+  `MastikApp::retouch_refusal`: a locked layer, missing pixels, a moving picture.
+- **The card** (`panels::image_retouch`, `retouch_card`): the tab strip gives way to a *Retouch*
+  `ui::popover_head` with its ✕, in the card's own `Area` id and anchor, padded to the still's
+  measured Settings body so the card keeps its size and the tabs come back where they were. Then a
+  *Spot heal · Clone* `ui::segmented`; half-width *Size* (source pixels across, 2–500) and *Hardness*
+  (%) fields; on Clone an *Aligned* switch; the brush's hint line; a *This picture* eyebrow over
+  *N dabs · Ctrl+Z takes back the last* (or *No dabs yet*) and *On this layer only*, or *On N layers,
+  all retouched together* in `color::warn()`, as Reduce's note; and *Discard dabs* at the foot. The
+  crop handles and the ghost are hidden.
+- **The brush on the canvas** (`draw_retouch_brush`, in `draw_crop_box`'s place): the cursor is
+  hidden and the brush is a ring at its size, a 1pt white line over a 2.5pt dark one so it reads
+  on any photograph. On Clone the source is a dashed ring with a cross, travelling with the brush
+  while Aligned holds.
+- **Painting** (`retouch_input`, routed where the crop's input is): a press starts a dab, a drag
+  stamps every quarter of the size, and the release files the stroke as one dab with the pixels it
+  covered, for the mode's undo. Alt-click sets the clone source and switches to Clone; Clone with
+  no source says how to set one.
+  - **Clone** copies from the pixels as they were at the press, so a stroke never copies its own
+    paint, offset by source − press; Aligned keeps the first stroke's offset for every later one.
+  - **Spot heal** per stamp picks, of eight patches 1.6× the radius away (2.4× when none fits
+    inside the picture), the one whose ring best matches the dab's own (sum of squared
+    differences), and Poisson-blends it: the difference along the dab's edge carried inward by SOR,
+    30–200 sweeps by radius.
+  - Both blend in by a smoothstep falloff from hardness × radius to the radius.
+- **It edits the original pixels**, under the adjustments, through the crop and the orientation: a
+  press goes through the layer's world transform and `ImageRef::framing` back to a source pixel
+  (`retouch::to_source`). A tiled picture wraps; any other misses off the picture.
+- **The live preview**: the working pixels are held in the store under a stand-in id,
+  `retouch:<picture>:<n>`, a fresh `n` at each change and never in the document
+  (`ImageStore::stand_in`, the old one forgotten), and the gesture preview repoints every layer
+  showing the picture to it (`edit::repoint_image`). `tend_retouch` keeps it current once a frame.
+- **Keys** (`dispatch`): `Ctrl+Z` takes back the last dab, the document's history untouched;
+  redo does nothing; `[` and `]` step the size by 1.2 (`Action::BrushSize`, live only here);
+  `Enter` is *Done*.
+- **Done** (the pill or `Enter`, `finish_retouch`) encodes on a worker (`write_retouched`, *Apply
+  crop*'s rule: a JPEG at quality 92, anything else PNG), status *Retouching the picture…*. It lands
+  as one *Retouch* step (`icon::BANDAIDS`) moving every layer that uses the picture to the new one,
+  as Reduce does; status *Retouched Hero — 3 dabs,
+  4.8 MB to 5.1 MB*. With no dabs *Done* only leaves (*Left retouching*).
+- **Discard**: `Escape`, the ✕ or *Discard dabs* throws the dabs away (*Discarded 3 dabs*). Escape
+  is its own rung of the ladder (`shortcuts.md`), so it never starts a lossy rewrite. Either way the
+  card returns to its tabs, still in image editing.
+- **An edit under the mode, or image editing ending, ends it** (`tend_retouch`, against the
+  revision at entry), discarding, and saying so when there were dabs.
 
 ## Pictures by drop and paste
 
@@ -382,3 +442,10 @@ window onto its picture. There is no crop tool, rail button or `C` key.
   tool); where a `&mut self` method is called from is not testable.
 - Counting the chrome ghost as a preview makes every right-click "cancel" a gesture nobody started.
 - Refusing only at the four doors misses the routes into the mode that bypass `begin_image_edit`.
+- The retouch preview stands on the gesture preview while no dab is painted, so
+  `cancel_gesture` must count it as standing (`retouch_preview_standing`), as the Repeat card's;
+  without it `cancel_gesture` takes every `Escape` above the retouch rung and every right-click
+  that should open the menu, while the preview simply comes back the next frame.
+- The retouch arms of `dispatch` sit above the general undo: removed, `Ctrl+Z` undoes the document
+  under the mode, which then ends on the revision change and loses the dabs
+  (`the_modes_undo_and_escape_touch_only_the_dabs`).

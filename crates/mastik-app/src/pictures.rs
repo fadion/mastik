@@ -1,8 +1,8 @@
 //! The document's pictures as files: what each weighs, how small it is drawn,
 //! *Remove unused pictures*, which takes the ones nothing draws out of the table,
-//! and the two actions that rewrite a picture's bytes, *Apply crop* and *Reduce
-//! picture…* (`docs/design/app-image-editing.md`). Each rewrite decodes and
-//! encodes on a worker and lands as one undo step.
+//! and the actions that rewrite a picture's bytes, *Apply crop*, *Reduce
+//! picture…* and the retouch mode's *Done* (`docs/design/app-image-editing.md`).
+//! Each rewrite encodes on a worker and lands as one undo step.
 
 use crate::app::MastikApp;
 use crate::job::Job;
@@ -287,9 +287,48 @@ impl MastikApp {
         });
     }
 
+    /// The retouch mode's *Done*: encode `pixels` on a worker by *Apply crop*'s
+    /// rule (a JPEG stays a JPEG at [`JPEG_KEEP`], anything else becomes a PNG),
+    /// landed by [`Self::poll_pictures`] as one *Retouch* step that moves every
+    /// layer showing `picture` to the new one.
+    pub(crate) fn write_retouched(
+        &mut self,
+        layer: NodeId,
+        fill: usize,
+        picture: ImageId,
+        revision: u64,
+        pixels: image::RgbaImage,
+        dabs: usize,
+    ) {
+        if self.picture_busy() {
+            return;
+        }
+        let Some(entry) = self.session.doc.image(&picture) else {
+            return;
+        };
+        let out = match entry.format {
+            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
+            _ => Out::Png,
+        };
+        let job = Job::spawn("mastik-retouch", &self.egui_ctx, move || {
+            encode(&pixels, out)
+        });
+        self.session.info("Retouching the picture…");
+        self.picture_job = Some(PictureJob {
+            job,
+            target: Target {
+                layer,
+                fill,
+                picture,
+                revision,
+                kind: Rewrite::Retouch(dabs),
+            },
+        });
+    }
+
     /// Whether a rewrite is still on its worker, said on the status line: one runs
     /// at a time, and a second would drop the first unlanded.
-    fn picture_busy(&mut self) -> bool {
+    pub(crate) fn picture_busy(&mut self) -> bool {
         let busy = self.picture_job.is_some();
         if busy {
             self.session
@@ -390,6 +429,16 @@ impl MastikApp {
                 "Reduce picture",
                 icon::CORNERS_IN,
                 format!("Reduced {name} — {sizes}"),
+            ),
+            // The same size, so tiles keep their scale.
+            Rewrite::Retouch(dabs) => (
+                mastik_core::edit::repoint_image(doc, &p.picture, &new, 1.0),
+                "Retouch",
+                icon::BANDAIDS,
+                format!(
+                    "Retouched {name} — {}, {sizes}",
+                    crate::ui::count_as(dabs, "dab", "dabs")
+                ),
             ),
         };
         let tx = self.rewrite_tx(&p.picture, &new, entry, ops);
@@ -511,8 +560,8 @@ impl MastikApp {
 /// *Reduce picture…*'s card width.
 const REDUCE_W: f32 = 380.0;
 
-/// The quality a JPEG keeps when *Apply crop* re-encodes it: the cut is not the
-/// place to lose detail.
+/// The quality a JPEG keeps when *Apply crop* or the retouch mode re-encodes it:
+/// neither is the place to lose detail.
 const JPEG_KEEP: u8 = 92;
 
 /// How a rewrite encodes.
@@ -536,6 +585,8 @@ pub(crate) struct Encoded {
 pub(crate) enum Rewrite {
     ApplyCrop,
     Reduce,
+    /// The retouch mode's *Done*, with how many dabs it writes.
+    Retouch(usize),
 }
 
 /// What a rewrite was asked of: the layer and fill it started from (whose name
@@ -1461,5 +1512,149 @@ mod tests {
         app.session.undo();
         assert!(app.session.doc.get(layer).is_some());
         assert!(app.session.doc.has_image(&placed));
+    }
+
+    /// The world point at the middle of `halves`' pixel `(x, y)` on `app_with`'s
+    /// rect under Fill: ten units a pixel from (10, 10).
+    fn pixel_at(x: u32, y: u32) -> mastik_core::kurbo::Point {
+        mastik_core::kurbo::Point::new(15.0 + 10.0 * f64::from(x), 15.0 + 10.0 * f64::from(y))
+    }
+
+    /// A clone dab from the red half onto the blue, as the retouch mode makes it.
+    fn cloned_dab(app: &mut MastikApp, rect: NodeId) {
+        app.begin_retouch(rect, 0);
+        let r = app.retouch.as_mut().expect("the mode opens");
+        r.size = 2.0;
+        r.hardness = 1.0;
+        app.set_clone_source(pixel_at(0, 0));
+        app.begin_dab(pixel_at(3, 0));
+        app.end_dab();
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(1),
+            "fixture: one dab"
+        );
+    }
+
+    /// *Done* writes the retouched pixels as one *Retouch* step that moves the
+    /// layer to the new picture, says what it wrote, and undo brings the old back.
+    ///
+    /// flip: `land_rewrite`'s retouch arm repointing nothing → fails at "the layer
+    /// shows the retouched picture".
+    #[test]
+    fn done_writes_the_dabs_as_one_retouch_step() {
+        let ctx = egui::Context::default();
+        let (mut app, rect, old) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        cloned_dab(&mut app, rect);
+        assert_eq!(
+            app.tool,
+            crate::tools::Tool::ImageEdit,
+            "the mode is image editing's"
+        );
+        app.finish_retouch();
+        assert!(app.retouch.is_none(), "Done closes the mode");
+        let p = app.picture_job.take().expect("a worker");
+        let e = p.job.wait().flatten().expect("encoded");
+        app.land_rewrite(&p.target, e);
+        let now = shown(&app, rect);
+        assert_ne!(now.id, old, "the layer shows the retouched picture");
+        let entry = app
+            .session
+            .doc
+            .image(&now.id)
+            .expect("in the table")
+            .clone();
+        let px = decode_rgba(&entry).expect("decodes");
+        assert_eq!(
+            px.get_pixel(3, 0).0,
+            [255, 0, 0, 255],
+            "red copied onto blue"
+        );
+        assert_eq!(
+            px.get_pixel(3, 1).0,
+            [0, 0, 255, 255],
+            "past the dab untouched"
+        );
+        assert_eq!(entry.format, ImageFormat::Png, "a PNG stays a PNG");
+        let said = app.session.status().text.clone();
+        assert!(said.starts_with("Retouched Hero — 1 dab, "), "{said}");
+        app.session.undo();
+        assert_eq!(shown(&app, rect).id, old, "one undo step");
+    }
+
+    /// Inside the mode, Ctrl+Z takes back the last dab and not the document's
+    /// step, and Escape throws the dabs away, saying how many, while image
+    /// editing stays.
+    ///
+    /// flip: `dispatch` without the retouch arm for Undo → fails at "the dab goes".
+    #[test]
+    fn the_modes_undo_and_escape_touch_only_the_dabs() {
+        let ctx = egui::Context::default();
+        let (mut app, rect, old) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let depth = app.session.history.undo_depth();
+        cloned_dab(&mut app, rect);
+        app.dispatch(&ctx, crate::input::Action::Undo);
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(0),
+            "the dab goes"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth,
+            "the document's history untouched"
+        );
+        app.begin_dab(pixel_at(3, 0));
+        app.end_dab();
+        app.escape(&ctx);
+        assert!(app.retouch.is_none(), "Escape leaves the mode");
+        assert_eq!(app.tool, crate::tools::Tool::ImageEdit, "and only the mode");
+        assert_eq!(app.session.status().text, "Discarded 1 dab");
+        assert_eq!(shown(&app, rect).id, old, "nothing written");
+        assert!(app.picture_job.is_none());
+    }
+
+    /// *Done* while another rewrite is on its worker is refused and leaves the
+    /// mode open with its dabs, rather than dropping them.
+    ///
+    /// flip: `finish_retouch` asking `picture_busy` after taking the mode →
+    /// fails at "the dabs stay".
+    #[test]
+    fn done_while_a_rewrite_runs_keeps_the_dabs() {
+        let ctx = egui::Context::default();
+        let (mut app, rect, _) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        cloned_dab(&mut app, rect);
+        app.finish_retouch();
+        assert!(
+            app.picture_job.is_some(),
+            "fixture: the first write is on its worker"
+        );
+        cloned_dab(&mut app, rect);
+        app.finish_retouch();
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(1),
+            "the dabs stay"
+        );
+    }
+
+    /// The door is shut on a locked layer, with the reason every pixel action
+    /// gives.
+    #[test]
+    fn retouch_refuses_a_locked_layer() {
+        let ctx = egui::Context::default();
+        let (mut app, rect, _) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        assert_eq!(app.retouch_refusal(rect, 0), None);
+        app.session.commit(Transaction(vec![Operation::SetLocked {
+            id: rect,
+            locked: true,
+        }]));
+        assert_eq!(app.retouch_refusal(rect, 0), Some("This layer is locked"));
+        app.begin_retouch(rect, 0);
+        assert!(app.retouch.is_none());
     }
 }

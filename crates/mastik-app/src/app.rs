@@ -972,6 +972,9 @@ pub struct MastikApp {
     pub(crate) picture_job: Option<crate::pictures::PictureJob>,
     /// *Reduce picture…*'s card, while it is open.
     pub(crate) reduce: Option<crate::pictures::ReduceCard>,
+    /// The retouch mode, while a picture is being healed or cloned
+    /// (`crate::retouch`).
+    pub(crate) retouch: Option<crate::retouch::Retouch>,
     /// The strokes whose sides selector row is showing. The only thing deciding whether
     /// the row shows; a collapsed row still declares its setting through
     /// [`crate::ui::FieldButton::Set`], so losing this never loses a setting.
@@ -2207,6 +2210,7 @@ impl MastikApp {
             unused_cache: Default::default(),
             picture_job: None,
             reduce: None,
+            retouch: None,
             stroke_sides_open: Vec::new(),
             prefs,
             settings: None,
@@ -2738,6 +2742,7 @@ impl MastikApp {
         self.poll_chart_read();
         self.poll_imports();
         self.poll_pictures();
+        self.tend_retouch();
         // Before the bar and the canvas's next frame read the envelope.
         self.tend_warp();
         if !self.focus {
@@ -2969,6 +2974,24 @@ impl MastikApp {
             }
             return;
         }
+        // The retouch mode keeps its own history and its own way out.
+        if self.retouch.is_some() {
+            match action {
+                Action::Undo => {
+                    self.undo_dab();
+                    return;
+                }
+                Action::Redo => return,
+                Action::Enter => return self.finish_retouch(),
+                Action::BrushSize(larger) => {
+                    if let Some(r) = self.retouch.as_mut() {
+                        r.step_size(larger);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         // A menu row that forwards here has already named its step, more particularly.
         if !self.session.has_step_name()
             && let Some((label, glyph)) = crate::menu::Item::step_name(action)
@@ -3136,6 +3159,8 @@ impl MastikApp {
             Action::SizeStep(d) => self.size_step(d),
             Action::StepPoint(forward) => self.step_point(forward),
             Action::Restack(mv) => self.restack(mv),
+            // Answered above while retouching; nothing else has a brush.
+            Action::BrushSize(_) => {}
             // Reads the layer selection when no points are picked.
             Action::ReverseSubpaths => self.reverse_subpaths(),
             // `V` is the pointer, the box marquee's member of its rail slot.
@@ -3470,7 +3495,8 @@ impl MastikApp {
             || self.brush_preview_standing()
             || self.warp_preview_standing()
             || self.cleanup_preview_standing()
-            || self.distort_preview_standing();
+            || self.distort_preview_standing()
+            || self.retouch_preview_standing();
         let field = ctx.dragged_id().is_some()
             || (self.session.has_gesture_preview() && !standing)
             || self.in_flight.any()
@@ -3732,6 +3758,9 @@ impl MastikApp {
             self.session.info("Pen off; still editing points");
         } else if !self.points.is_empty() {
             self.points.clear();
+        } else if self.retouch.is_some() {
+            // Its own rung, above the image edit tool's: the dabs go, the tool stays.
+            self.discard_retouch();
         } else if self.show_pivot {
             // Puts the pivot handle away; placed pivots stay.
             self.show_pivot = false;
@@ -10648,7 +10677,7 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 28] = [
+        let panels: [(&str, &str); 29] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
@@ -10661,6 +10690,7 @@ mod tests {
             ("history.rs", include_str!("panels/history.rs")),
             ("image_balance.rs", include_str!("panels/image_balance.rs")),
             ("image_curves.rs", include_str!("panels/image_curves.rs")),
+            ("image_retouch.rs", include_str!("panels/image_retouch.rs")),
             ("import_files.rs", include_str!("panels/import_files.rs")),
             ("inspector.rs", include_str!("panels/inspector.rs")),
             ("layers.rs", include_str!("panels/layers.rs")),

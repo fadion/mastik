@@ -1406,6 +1406,8 @@ pub mod icon {
     /// A pattern's *Offset*: two tiles over one slid between them, how far each
     /// other row slides. Not [`ARROWS_OUT_LINE_HORIZONTAL`], the gap across.
     pub const ROWS_OFFSET: &str = "\u{f0a4}";
+    /// *Retouch picture…* and its step: two crossed bandages, a spot fixed.
+    pub const BANDAIDS: &str = "\u{f0a5}";
     /// The **glass** effect's row glyph: a rounded pane with a highlight arc in
     /// its top-left corner. Not [`SQUARE_DOTS`], the background blur it extends.
     pub const GLASS: &str = "\u{f099}";
@@ -1745,6 +1747,7 @@ pub mod icon {
         ("paint-mesh", PAINT_MESH),
         ("paint-pattern", PAINT_PATTERN),
         ("rows-offset", ROWS_OFFSET),
+        ("bandaids", BANDAIDS),
         ("table", TABLE),
         ("visual-centre", VISUAL_CENTRE),
         ("size-preview", SIZE_PREVIEW),

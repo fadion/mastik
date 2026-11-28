@@ -306,6 +306,7 @@ Gated on `edit::croppable_fill`, the predicate image editing uses; composes with
 | Row | Shown / enabled |
 |---|---|
 | Edit image | one layer; dims on lock (the mode refuses too) |
+| Retouch picture… | one layer; enters image editing, then the retouch mode (`app-image-editing.md`, *Retouch*). Dims on lock, and with the mode's own refusal (`MastikApp::retouch_refusal`) for missing pixels (*The picture's pixels are missing — replace it first*) or a moving picture (`pictures::MOVING`) |
 | Original size | one layer; resizes to the picture's own (turned) pixels; dims on lock |
 | Trace image… | one layer; dims in a boolean, a main or an instance (*Can't trace inside a boolean, a component or an instance*), and on lock, since without *Keep the picture* the trace deletes it. Opens the trace card (`images.md`, *Trace image*) |
 

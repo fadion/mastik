@@ -219,6 +219,8 @@ pub enum Item {
     /// §5.7 — `Tool::ImageEdit`. Named for the mode and carries no ellipsis, since
     /// it opens no dialog, like *Edit text* and *Edit points*.
     EditImage,
+    /// *Retouch picture…*: image editing's retouch mode (`crate::retouch`).
+    RetouchImage,
     /// §5.7 — the picture's own pixels, *turned* for a turned picture.
     OriginalSize,
     /// *Trace image…*: the picture to filled paths, on a card (`crate::trace`).
@@ -731,6 +733,7 @@ impl Item {
         Item::TextSizing(2),
         Item::EditPoints,
         Item::EditImage,
+        Item::RetouchImage,
         Item::OriginalSize,
         Item::TraceImage,
         Item::Cut,
@@ -926,6 +929,7 @@ impl Item {
             Item::EditPoints => s("Edit points", icon::BEZIER_CURVE, None, Group::Head),
             // `CROP`, not `IMAGE`: the rail's *Place image* button already wears `IMAGE`.
             Item::EditImage => s("Edit image", icon::CROP, None, Group::Head),
+            Item::RetouchImage => s("Retouch picture…", icon::BANDAIDS, None, Group::Head),
             Item::OriginalSize => s("Original size", icon::NUMBER_SQUARE_ONE, None, Group::Head),
             Item::TraceImage => s("Trace image…", icon::TRACE, None, Group::Head),
 
@@ -1608,6 +1612,7 @@ impl Item {
                 "perspective",
             ],
             Item::TraceImage => &["vectorize", "vectorise", "bitmap", "raster", "autotrace"],
+            Item::RetouchImage => &["heal", "spot", "clone", "stamp", "blemish", "remove"],
             Item::TransformAgain => &["repeat", "again", "redo", "step"],
             Item::Repeat(Way::Around) => {
                 &["radial", "rotate", "copies", "ring", "circular", "array"]
@@ -2208,6 +2213,8 @@ pub struct LayerState {
     /// Why *Trace image…* cannot place a trace where the picture stands
     /// (`trace::refusal`), if not.
     pub trace_refusal: Option<&'static str>,
+    /// Why *Retouch picture…* cannot open on the picture, the card row's reasons.
+    pub retouch_refusal: Option<&'static str>,
     /// The layer is a path mirrored across its own axes, which *Flatten* makes plain.
     pub mirrored: bool,
     /// Every selected layer is a slice, so *Slice selection* has nothing new to cut.
@@ -3009,6 +3016,14 @@ fn head_rows(cx: &Context<'_>) -> Vec<Row> {
         // Dimmed by the lock because the mode itself refuses
         // (`MastikApp::begin_image_edit`), and a crop is a resize like *Original size*.
         rows.push(Row::new(Item::EditImage).dim_if(locked, why));
+        rows.push(
+            Row::new(Item::RetouchImage)
+                .dim_if(
+                    st.retouch_refusal.is_some(),
+                    st.retouch_refusal.unwrap_or_default(),
+                )
+                .dim_if(locked, why),
+        );
         rows.push(Row::new(Item::OriginalSize).dim_if(locked, why));
         // The lock reaches it: without *Keep the picture* the trace deletes it.
         rows.push(
@@ -3079,6 +3094,7 @@ pub const KIND_VERBS: &[(Item, &str)] = &[
     (Item::EditText, "Needs a text layer"),
     (Item::EditPoints, "Needs one path"),
     (Item::EditImage, "Needs one layer with a picture"),
+    (Item::RetouchImage, "Needs one layer with a picture"),
     (Item::OriginalSize, "Needs one layer with a picture"),
     (Item::TraceImage, "Needs one layer with a picture"),
     (
@@ -3991,6 +4007,7 @@ impl MastikApp {
             runs_along: mastik_core::live_brush::runs_along(node.kind()),
             warp_refusal: self.warp_refusal(),
             trace_refusal: mastik_core::trace::refusal(&self.session.doc, id),
+            retouch_refusal: picture.and_then(|i| self.retouch_refusal(id, i)),
             mirrored: build::is_mirrored_path(&self.session.doc, id),
             all_slices: self.session.selection.ids().iter().all(|s| {
                 matches!(
@@ -4428,6 +4445,18 @@ impl MastikApp {
             Item::EditImage => {
                 if let Some(id) = hit {
                     self.begin_image_edit(id);
+                }
+            }
+            // Enters image editing first; `begin_retouch` carries the refusals.
+            Item::RetouchImage => {
+                if let Some(id) = hit
+                    && let Some(fill) = self
+                        .session
+                        .doc
+                        .get(id)
+                        .and_then(|n| crate::tools::croppable_fill(n.paint()))
+                {
+                    self.begin_retouch(id, fill);
                 }
             }
             // The box the picture fills at one unit per pixel; a quarter turn swaps it.

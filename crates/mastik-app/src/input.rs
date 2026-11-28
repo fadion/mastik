@@ -359,6 +359,9 @@ pub enum Action {
     StepPoint(bool),
     /// Restack the selection within its parent.
     Restack(build::ZMove),
+    /// `]` (`true`) or `[`: the retouch brush a step larger or smaller. Live only
+    /// in the retouch mode; elsewhere the keys do nothing.
+    BrushSize(bool),
     /// Traverse a path's subpaths the other way round —
     /// `MastikApp::reverse_subpaths`, on `Shift+D` for *direction*.
     ///
@@ -890,6 +893,9 @@ const BINDINGS: &[Binding] = {
         bind(CTRL, K::CloseBracket, A::Restack(build::ZMove::Forward)),
         bind(CTRL, K::OpenBracket, A::Restack(build::ZMove::Backward)),
         bind(CTRL_SHIFT, K::OpenBracket, A::Restack(build::ZMove::Back)),
+        // The retouch brush's size, the painting tools' convention.
+        bind(NONE, K::CloseBracket, A::BrushSize(true)),
+        bind(NONE, K::OpenBracket, A::BrushSize(false)),
         // Zoom.
         bind(CTRL, K::Equals, A::ZoomIn),
         bind(CTRL, K::Minus, A::ZoomOut),
@@ -1992,9 +1998,13 @@ mod tests {
             ),
             vec![Action::Restack(build::ZMove::Back)]
         );
-        // Unmodified brackets are not commands — they are characters.
+        // Unmodified brackets restack nothing: they size the retouch brush,
+        // which answers them only while retouching.
         let none = egui::Modifiers::NONE;
-        assert!(actions(Mode::Normal, vec![key(egui::Key::CloseBracket, none)], none).is_empty());
+        assert_eq!(
+            actions(Mode::Normal, vec![key(egui::Key::CloseBracket, none)], none),
+            vec![Action::BrushSize(true)]
+        );
 
         // `Alt` excludes all eight spellings (four keys × Shift): the curly forms
         // reach a different arm of the same loop, covered only because the guard

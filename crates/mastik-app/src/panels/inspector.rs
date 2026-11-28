@@ -166,7 +166,7 @@ pub(crate) const IMAGE_FOLDED: [&str; 3] = ["Image colour", "Image balance", "Im
 /// Where the image card remembers the Settings tab's body height, which every
 /// tab's body keeps so the card never changes height. Kept per kind, still or
 /// `moving`, since a moving picture's body is taller by its Poster rows.
-fn image_body_h_id(moving: bool) -> egui::Id {
+pub(super) fn image_body_h_id(moving: bool) -> egui::Id {
     egui::Id::new(("image-card-body-h", moving))
 }
 
@@ -174,7 +174,7 @@ fn image_body_h_id(moving: bool) -> egui::Id {
 /// measured: the Settings tab's own, held to it by
 /// `every_tab_keeps_the_settings_tabs_height`, since a card opened on another tab
 /// could never grow back to it.
-pub(super) const IMAGE_BODY_FALLBACK_H: f32 = 383.0;
+pub(super) const IMAGE_BODY_FALLBACK_H: f32 = 409.0;
 
 /// The most frames the image card's Poster strip shows, evenly spaced: eight
 /// fill the card's width at a size that still reads as a picture.
@@ -9849,6 +9849,10 @@ impl MastikApp {
         let Some(img) = paint::image_of(brush).cloned() else {
             return;
         };
+        // Retouching takes the card over, tabs and all, until it is done.
+        if self.retouch_on(id).is_some() {
+            return self.retouch_card(ui, row, id);
+        }
         // A moving picture takes no adjustments, so its card is the Settings body
         // alone, under a plain head.
         let motion = self.canvas.images().motion(&img.id).cloned();
@@ -9862,7 +9866,7 @@ impl MastikApp {
         // dialog, which mid-`show` would block with the popover half-painted.
         let mut replace: Option<bool> = None;
         // Deferred too: Reduce opens a card, and Apply crop starts a worker.
-        let (mut reduce, mut apply_crop) = (false, false);
+        let (mut reduce, mut apply_crop, mut retouch) = (false, false, false);
         // Unreachable while the guard above requires `PaintSlot::Fill`; kept so a
         // future multi-selection entry cannot replace three pictures with one file.
         let replace_scoped = matches!(
@@ -10303,6 +10307,21 @@ impl MastikApp {
                             }) {
                                 apply_crop = true;
                             }
+                            let retouch_why = self.retouch_refusal(id, index);
+                            if menu_action(
+                                ui,
+                                retouch_why.is_none(),
+                                icon::BANDAIDS,
+                                "Retouch picture…",
+                                &|on| match (on, retouch_why) {
+                                    (true, _) | (_, None) => "Heal spots and clone pixels, \
+                                                              written into the picture"
+                                        .into(),
+                                    (false, Some(why)) => why.into(),
+                                },
+                            ) {
+                                retouch = true;
+                            }
                         });
                         if let Some(m) = &motion {
                             self.poster_rows(ui, inner, id, slot, brush, &img, m);
@@ -10499,6 +10518,9 @@ impl MastikApp {
         }
         if apply_crop {
             self.apply_crop(id, index);
+        }
+        if retouch {
+            self.begin_retouch(id, index);
         }
         // The ✕ leaves the mode as `Enter` does; the crop made stays made.
         if close {

@@ -172,6 +172,7 @@ mod rail;
 mod reader;
 mod render_cli;
 mod repeat;
+mod retouch;
 mod rulers;
 mod run_cli;
 mod scripts;

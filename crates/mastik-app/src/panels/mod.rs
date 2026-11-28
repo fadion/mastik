@@ -16,6 +16,7 @@ mod export;
 pub(crate) mod history;
 mod image_balance;
 mod image_curves;
+mod image_retouch;
 pub(crate) mod import_files;
 mod inspector;
 pub(crate) mod layers;

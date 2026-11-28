@@ -7,20 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Next · Editing parity
-
-Mastik as a standalone tool: the effects, paints, media and path tools that would otherwise send
-someone to another app or a plugin. Not in order.
-
-- **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
-  brushes.
-  - *Clone* and *Spot heal*, baked into the picture. A retouch mode on the picture whose dabs are
-    previews with the mode's own undo; *Done* commits one rewritten picture through
-    `MastikApp::rewrite_tx`, as *Reduce picture* and *Apply crop* do, the old entry dropped once
-    nothing names it. It edits the original pixels, under the adjustments, mapping the brush
-    through crop and orientation, and re-encodes in the picture's own format (a JPEG as JPEG).
-    Spot heal is a Poisson blend of a small area, tens of milliseconds on the CPU. Medium.
-
 ## Next · Animations
 
 Keyframe timelines for motion *within* a screen or a state: a screen settling in, a loader, a
