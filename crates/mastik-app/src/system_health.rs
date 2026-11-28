@@ -56,19 +56,21 @@ enum Row {
     Detached,
     Dangling,
     UnusedComponents,
+    HeavyPictures,
     UnusedVariables,
     UnusedStyles,
     Kits,
 }
 
 impl Row {
-    const ALL: [Row; 9] = [
+    const ALL: [Row; 10] = [
         Row::RawMatch,
         Row::NearDuplicates,
         Row::OffScale,
         Row::Detached,
         Row::Dangling,
         Row::UnusedComponents,
+        Row::HeavyPictures,
         Row::UnusedVariables,
         Row::UnusedStyles,
         Row::Kits,
@@ -83,6 +85,7 @@ impl Row {
             // The Prototype tab marks an action whose target is gone with it.
             Row::Dangling => icon::WARNING,
             Row::UnusedComponents => icon::HEXAGON,
+            Row::HeavyPictures => icon::IMAGE,
             Row::UnusedVariables => icon::BRACKETS_CURLY,
             Row::UnusedStyles => icon::STACK,
             Row::Kits => icon::ARROW_CIRCLE_DOWN,
@@ -117,6 +120,10 @@ impl Row {
                 "main component with no instances",
                 "main components with no instances",
             ),
+            Row::HeavyPictures => both(
+                "layer shows a picture over 50 MB",
+                "layers show pictures over 50 MB",
+            ),
             Row::UnusedVariables => both("variable nothing uses", "variables nothing uses"),
             Row::UnusedStyles => both("unused style", "unused styles"),
             Row::Kits => both("kit update waiting", "kit updates waiting"),
@@ -138,6 +145,9 @@ impl Row {
                 "Reactions, scroll effects and inputs naming a layer, variable, script, mode or table that was deleted. Play skips them."
             }
             Row::UnusedComponents => "Main components no instance shows, here or on any page",
+            Row::HeavyPictures => {
+                "Pictures the file holds at more than 50 MB, which slow every save and open. Reduce picture shrinks a still one."
+            }
             Row::UnusedVariables => "This document's variables no layer, style or alias reads",
             Row::UnusedStyles => "This document's styles no layer uses",
             Row::Kits => "Kits this document uses that have a newer version",
@@ -196,6 +206,7 @@ impl SystemHealth {
             Row::Detached => h.detached.count,
             Row::Dangling => h.dangling.count,
             Row::UnusedComponents => h.unused_components.count,
+            Row::HeavyPictures => h.heavy_pictures.count,
             Row::UnusedVariables => h.unused_variables.len(),
             Row::UnusedStyles => h.unused_styles.len(),
             Row::Kits => self.kits,
@@ -211,7 +222,11 @@ impl SystemHealth {
                 _ => "Select",
             },
             Row::NearDuplicates => "Review",
-            Row::OffScale | Row::Detached | Row::Dangling | Row::UnusedComponents => "Select",
+            Row::OffScale
+            | Row::Detached
+            | Row::Dangling
+            | Row::UnusedComponents
+            | Row::HeavyPictures => "Select",
             Row::UnusedVariables | Row::UnusedStyles => "Show",
             Row::Kits => "Open",
         }
@@ -371,6 +386,10 @@ impl MastikApp {
             Row::UnusedComponents => {
                 let ids = h.unused_components.ids.clone();
                 self.select_counted(c, ids, "no instances");
+            }
+            Row::HeavyPictures => {
+                let ids = h.heavy_pictures.ids.clone();
+                self.select_counted(c, ids, "a heavy picture");
             }
             Row::UnusedVariables => self.open_unused(false),
             Row::UnusedStyles => self.open_unused(true),

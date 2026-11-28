@@ -461,7 +461,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "health",
-        doc: "How much paint, type and spacing is `bound` to variables and styles against raw, and what to tidy, each with a count and ids: `raw_match` (raw values a variable or style holds), `near_duplicates`, `off_scale`, `detached`, and `unused` components, variables and styles.",
+        doc: "How much paint, type and spacing is `bound` to variables and styles or raw, and what to tidy, with counts and ids: `raw_match` (raw values a variable or style has), `near_duplicates`, `off_scale`, `detached`, `heavy_pictures`, `unused` components, variables and styles.",
         params: &[
             param(
                 "ids",

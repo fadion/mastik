@@ -1160,6 +1160,9 @@ pub struct Health {
     /// Layers whose prototype names something gone ([`dangling_targets`]); a
     /// flow's start is said by the review alone, a page being no layer to select.
     pub dangling: Tidy,
+    /// Layers filled or stroked with a picture the file holds at more than
+    /// [`HEAVY_PICTURE_BYTES`] ([`heavy_pictures`]).
+    pub heavy_pictures: Tidy,
     /// The document's own variables nothing reads, whatever the scope.
     pub unused_variables: Vec<mastik_core::VarId>,
     /// The document's own styles no layer takes, whatever the scope.
@@ -1193,6 +1196,7 @@ impl Health {
             + self.detached.count
             + self.unused_components.count
             + self.dangling.count
+            + self.heavy_pictures.count
             + self.unused_variables.len()
             + self.unused_styles.len()
     }
@@ -1222,6 +1226,7 @@ impl Health {
             "off_scale": tidy(&self.off_scale),
             "detached": tidy(&self.detached),
             "dangling": tidy(&self.dangling),
+            "heavy_pictures": tidy(&self.heavy_pictures),
             "unused": {
                 "components": tidy(&self.unused_components),
                 "variables": self.unused_variables.iter().map(|v| var_name(*v)).collect::<Vec<_>>(),
@@ -1248,6 +1253,7 @@ impl Health {
         out.push_str(&format!("off_scale  {}\n", self.off_scale.count));
         out.push_str(&format!("detached   {}\n", self.detached.count));
         out.push_str(&format!("dangling   {}\n", self.dangling.count));
+        out.push_str(&format!("heavy_pic  {}\n", self.heavy_pictures.count));
         out.push_str(&format!(
             "unused     components {}  variables {}  styles {}\n",
             self.unused_components.count,
@@ -1420,6 +1426,7 @@ pub fn health(scope: &Scope<'_>, step: f64) -> Health {
             .filter(|id| !doc.is_page(*id))
             .collect(),
     );
+    h.heavy_pictures = Tidy::of(heavy_pictures(scope));
     h.unused_variables = mastik_core::tokens::unused_variables(doc);
     h.unused_styles = mastik_core::style::unused(doc);
     h.checked = scope.own().count();
@@ -1428,6 +1435,35 @@ pub fn health(scope: &Scope<'_>, step: f64) -> Health {
     pages.dedup();
     h.pages = pages.len();
     h
+}
+
+/// The stored size past which a picture is heavy: it weighs on every save,
+/// open and copy of the file. Binary, as the app prints sizes.
+pub const HEAVY_PICTURE_BYTES: usize = 50 * 1024 * 1024;
+
+/// The scope's own layers, copies left out, with a fill or stroke of a picture
+/// the file embeds at more than [`HEAVY_PICTURE_BYTES`], hidden paint
+/// included: it is in the file whether or not it shows.
+fn heavy_pictures(scope: &Scope<'_>) -> Vec<NodeId> {
+    let doc = scope.doc;
+    let heavy = |b: &mastik_core::variable::BrushSource| match b.literal() {
+        Some(Brush::Image(img)) => doc
+            .image(&img.image.id)
+            .and_then(|e| e.bytes())
+            .is_some_and(|bytes| bytes.len() > HEAVY_PICTURE_BYTES),
+        _ => false,
+    };
+    scope
+        .own()
+        .filter(|id| !is_copy(doc, *id))
+        .filter(|id| {
+            doc.get(*id).is_some_and(|n| {
+                let paint = n.paint();
+                paint.fills.iter().any(|f| heavy(&f.brush))
+                    || paint.strokes.iter().any(|s| heavy(&s.brush))
+            })
+        })
+        .collect()
 }
 
 /// The variable or style a [`raw_matches`] key names.
@@ -2329,5 +2365,69 @@ mod tests {
         let res = Resolved::rebuild(&doc);
         let found = overlaps(&Scope::new(&doc, &res, &[page]));
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// `health` lists the layer showing a picture past the heavy bound, hidden
+    /// or not, and passes by one showing a picture just inside it.
+    ///
+    /// flip: `heavy_pictures` reading only visible fills → fails at "hidden
+    /// paint is in the file too".
+    #[test]
+    fn health_lists_layers_showing_a_heavy_picture() {
+        use mastik_core::{
+            Fill, ImageEntry, ImageFormat, ImageId, ImageSource, Operation, Transaction,
+        };
+        let mut ids = IdSource::new(0x4eb);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let mut ops = Vec::new();
+        let mut layers = Vec::new();
+        for (i, len) in [HEAVY_PICTURE_BYTES + 1, HEAVY_PICTURE_BYTES]
+            .into_iter()
+            .enumerate()
+        {
+            let picture = ImageId(format!("p{i}"));
+            let id = ids.mint();
+            layers.push(id);
+            ops.extend([
+                Operation::AddImage {
+                    id: picture.clone(),
+                    entry: ImageEntry {
+                        source: ImageSource::Embedded(vec![0u8; len].into()),
+                        format: ImageFormat::Png,
+                        width: 1,
+                        height: 1,
+                    },
+                },
+                Operation::CreateNode {
+                    id,
+                    parent: page,
+                    index: i,
+                    kind: NodeKind::Rect {
+                        size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                        corner_radii: Default::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: None,
+                    name: None,
+                },
+                Operation::SetFills {
+                    id,
+                    fills: mastik_core::keyed_by_position([Fill {
+                        brush: mastik_core::image_brush(picture).into(),
+                        visible: false,
+                    }]),
+                },
+            ]);
+        }
+        doc.apply(&Transaction(ops)).expect("the fixture builds");
+        let res = Resolved::rebuild(&doc);
+        let h = health(&Scope::new(&doc, &res, &[page]), 4.0);
+        assert_eq!(
+            h.heavy_pictures.ids,
+            vec![layers[0]],
+            "hidden paint is in the file too"
+        );
+        assert_eq!(h.to_json(&doc)["heavy_pictures"]["count"], 1);
     }
 }
