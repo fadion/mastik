@@ -550,6 +550,7 @@ impl Engine {
         let path = self.client(&call).document.clone();
         if let Some(s) = path.and_then(|p| docs.session(&p))
             && let Err(why) = pages_by_name(s, &call.tool, &mut call.args)
+                .and_then(|()| posters_by_frame(&s.doc, &mut call.args))
         {
             return Output::error(why);
         }
@@ -1101,6 +1102,58 @@ fn page_by_name(s: &EditorSession, args: &mut Value, labels: bool) -> Result<(),
         "`page`: `{name}` {why}; the pages are {}",
         listed.join(", ")
     ))
+}
+
+/// Each picture in `args`, anywhere, that names its poster by `poster_frame`
+/// (a frame index, as `get_node`'s `moving.frames` counts them), written as
+/// the `poster` in seconds the model keeps: a moment showing that frame.
+/// Refused for a still picture or a frame past the last.
+fn posters_by_frame(doc: &mastik_core::Document, args: &mut Value) -> Result<(), String> {
+    let items: Vec<&mut Value> = match args {
+        Value::Array(list) => list.iter_mut().collect(),
+        Value::Object(map) => map.values_mut().collect(),
+        _ => return Ok(()),
+    };
+    for item in items {
+        posters_by_frame(doc, item)?;
+    }
+    let Some(map) = args.as_object_mut() else {
+        return Ok(());
+    };
+    let Some(frame) = map.remove("poster_frame") else {
+        return Ok(());
+    };
+    let why = |s: &str| format!("`poster_frame`: {s}");
+    let n = frame
+        .as_u64()
+        .ok_or_else(|| why("a frame index, 0 for the first"))? as usize;
+    if map.contains_key("poster") {
+        return Err(why("give it or `poster` (seconds), not both"));
+    }
+    let id = map.get("id").and_then(Value::as_str).unwrap_or_default();
+    let entry = doc
+        .image(&mastik_core::ImageId(id.to_owned()))
+        .ok_or_else(|| why("beside the `id` of a picture the document holds"))?;
+    let bytes = entry.bytes().ok_or_else(|| why("the picture is linked"))?;
+    let (frames, length) = mastik_export::clip::timing(bytes, entry.format)
+        .ok_or_else(|| why("the picture does not move"))?;
+    if n >= frames {
+        return Err(why(&format!(
+            "the picture has {frames} frames, 0 to {}",
+            frames - 1
+        )));
+    }
+    // A video's frames are evenly spaced and a moment is read down to its
+    // frame, so its middle, never a hair under the start; a GIF's frames each
+    // keep their own delay, and its start shows it exactly.
+    let start = match entry.format.is_video() {
+        true => length * (n as f64 + 0.5) / frames as f64,
+        false => {
+            mastik_render::images::decode_frames(bytes, entry.format).map_or(0.0, |m| m.start(n))
+        }
+    };
+    map.insert("poster".into(), json!(start));
+    Ok(())
 }
 
 /// A list of layer ids, `None` when absent.
@@ -4371,5 +4424,78 @@ mod tests {
         assert!(resolve("nothing", &open, None).is_err());
         let missing = std::env::temp_dir().join("mastik-no-such-file.mastik");
         assert!(resolve(&missing.display().to_string(), &open, None).is_err());
+    }
+
+    /// A picture's `poster_frame` is written as the `poster` that shows that
+    /// frame: a GIF's frame's start, a video's frame's middle; a frame past the
+    /// last, or a still picture, is refused.
+    ///
+    /// flip: `answer_ids` without `posters_by_frame` → fails at "the GIF's third
+    /// frame".
+    #[test]
+    fn a_poster_is_set_by_its_frame() {
+        use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, Operation};
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for ms in [100, 200, 100] {
+                let f = image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]));
+                let delay = image::Delay::from_numer_denom_ms(ms, 1);
+                enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
+                    .expect("a frame");
+            }
+        }
+        let clip = mastik_export::clip::solid((16, 16), 10, &[[9, 9, 9]; 10]).expect("a clip");
+        let still = mastik_export::png::encode_rgba8(&[9, 9, 9, 255], 1, 1);
+        let add = |id: &str, bytes: Vec<u8>, format| Operation::AddImage {
+            id: ImageId(id.into()),
+            entry: ImageEntry {
+                source: ImageSource::Embedded(bytes.into()),
+                format,
+                width: 2,
+                height: 2,
+            },
+        };
+        assert!(docs.session.commit(mastik_core::Transaction(vec![
+            add("g", gif, ImageFormat::Gif),
+            add("v", clip, ImageFormat::Mp4),
+            add("s", still, ImageFormat::Png),
+        ])));
+        let layer = rect(&mut engine, &mut docs, 1, "Picture");
+        let set = |engine: &mut Engine, docs: &mut One, id: &str, frame: u64| {
+            let mut fill = serde_json::to_value(mastik_core::Fill {
+                brush: mastik_core::image_brush(ImageId(id.into())).into(),
+                visible: true,
+            })
+            .unwrap();
+            fill["brush"]["Image"]["image"]["poster_frame"] = json!(frame);
+            let props = json!({ "fills": [fill] });
+            call(
+                engine,
+                docs,
+                1,
+                "set",
+                json!({ "nodes": [layer], "props": props }),
+            )
+        };
+        let id = NodeId::from_wire(&layer).expect("a layer id");
+        let poster = |docs: &One| match docs.session.doc.get(id).unwrap().paint().fills[0]
+            .brush
+            .literal()
+        {
+            Some(mastik_core::Brush::Image(i)) => i.image.poster,
+            _ => f64::NAN,
+        };
+        ok(&set(&mut engine, &mut docs, "g", 2));
+        assert!((poster(&docs) - 0.3).abs() < 1e-9, "the GIF's third frame");
+        ok(&set(&mut engine, &mut docs, "v", 3));
+        assert!((poster(&docs) - 0.35).abs() < 1e-6, "the video's fourth");
+        let past = set(&mut engine, &mut docs, "g", 3);
+        let text = format!("{:?}", past.content);
+        assert!(past.is_error && text.contains("3 frames"), "{text}");
+        let still = set(&mut engine, &mut docs, "s", 0);
+        assert!(still.is_error, "a still has no frames");
     }
 }
