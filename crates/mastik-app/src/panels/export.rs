@@ -6220,6 +6220,36 @@ mod code_export_tests {
         }
     }
 
+    /// `Escape` held mid-scrub of *Precision* winds it back and leaves the popover
+    /// open: the gesture takes the press before `claim_popup_escape` gives it to
+    /// the popover.
+    /// flip: `frame_body` without its live-gesture `Escape` → fails at "the
+    /// Escape closed nothing".
+    #[test]
+    fn escape_mid_scrub_winds_a_precision_back_and_keeps_the_popover() {
+        let ctx = egui::Context::default();
+        let (mut app, frame) = svg_settings_app(&ctx);
+        let steps = app.session.history.undo_depth();
+        crate::repeat::tests::scrub_then_cancel(
+            &ctx,
+            &mut app,
+            egui::Id::new(("export-settings", 0usize)),
+            "Precision",
+            |at| at,
+            |app| {
+                let held = app.in_flight.export_scrub.map(|(_, _, v)| v);
+                assert!(
+                    held.is_some_and(|v| v != 2.0),
+                    "the drag scrubbed it: {held:?}"
+                );
+            },
+            true,
+        );
+        assert_eq!(app.export_row_open, Some(0), "the Escape closed nothing");
+        assert_eq!(precision_of(&app, frame), 2, "the precision is back");
+        assert_eq!(app.session.history.undo_depth(), steps, "nothing written");
+    }
+
     /// A set whose SVG row exports each variant plans a file per variant, and the
     /// row's caption counts them into the set's folder.
     #[test]

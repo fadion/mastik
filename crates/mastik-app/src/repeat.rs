@@ -1495,6 +1495,20 @@ pub(crate) mod tests {
         away: impl Fn(egui::Pos2) -> egui::Pos2,
         mid: impl Fn(&MastikApp),
     ) -> egui::Pos2 {
+        scrub_then_cancel(ctx, app, card, label, away, mid, false)
+    }
+
+    /// `scrub_then_right_click`, cancelling with `Escape` while the button is
+    /// still held when `escape`, as a trackpad does.
+    pub(crate) fn scrub_then_cancel(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        card: egui::Id,
+        label: &str,
+        away: impl Fn(egui::Pos2) -> egui::Pos2,
+        mid: impl Fn(&MastikApp),
+        escape: bool,
+    ) -> egui::Pos2 {
         let mut out = pass(ctx, app, Vec::new());
         for _ in 0..10 {
             out = pass(ctx, app, Vec::new());
@@ -1535,16 +1549,30 @@ pub(crate) mod tests {
         let to = away(field + egui::vec2(90.0, 0.0));
         pass(ctx, app, vec![egui::Event::PointerMoved(to)]);
         mid(app);
-        pass(
-            ctx,
-            app,
-            vec![button(true, to, egui::PointerButton::Secondary)],
-        );
-        pass(
-            ctx,
-            app,
-            vec![button(false, to, egui::PointerButton::Secondary)],
-        );
+        if escape {
+            pass(
+                ctx,
+                app,
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        } else {
+            pass(
+                ctx,
+                app,
+                vec![button(true, to, egui::PointerButton::Secondary)],
+            );
+            pass(
+                ctx,
+                app,
+                vec![button(false, to, egui::PointerButton::Secondary)],
+            );
+        }
         pass(
             ctx,
             app,
@@ -1594,5 +1622,35 @@ pub(crate) mod tests {
                 "a popover's gap left of the cards"
             );
         }
+    }
+
+    /// `Escape` with the button still held cancels a scrub as a right-click does,
+    /// and only that: the count comes back and the card stays open.
+    /// flip: `frame_body` without its live-gesture `Escape` → fails at "the
+    /// Escape closed nothing" (the ladder closes the card and the release keeps
+    /// the scrubbed count).
+    #[test]
+    fn escape_mid_scrub_winds_it_back_and_keeps_the_card() {
+        let id = egui::Id::new("repeat-around");
+        let ctx = egui::Context::default();
+        let (mut app, _, _) = tick_app(&ctx);
+        pass(&ctx, &mut app, Vec::new());
+        app.open_repeat();
+        let before = app.repeat.count;
+        scrub_then_cancel(
+            &ctx,
+            &mut app,
+            id,
+            "Count",
+            |at| at,
+            |app| {
+                assert_ne!(app.repeat.count, before, "the drag scrubbed the count");
+                assert!(app.in_flight.repeat_scrub.is_some(), "the scrub is armed");
+            },
+            true,
+        );
+        assert!(app.repeat.open, "the Escape closed nothing");
+        assert_eq!(app.repeat.count, before, "the count is back");
+        assert!(app.in_flight.repeat_scrub.is_none(), "nothing held");
     }
 }

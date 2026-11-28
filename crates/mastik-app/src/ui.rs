@@ -6790,23 +6790,30 @@ pub fn claim_popup_escape(ctx: &egui::Context) {
     let modal_claimed = !open && modal && pressed;
     let popover_claimed = !open && !modal && popover && pressed;
     if claimed {
-        ctx.input_mut(|i| {
-            i.events.retain(|e| {
-                !matches!(
-                    e,
-                    egui::Event::Key {
-                        key: egui::Key::Escape,
-                        ..
-                    }
-                )
-            });
-        });
+        spend_escape(ctx);
         egui::Popup::close_all(ctx);
     }
     ctx.data_mut(|d| {
         d.insert_temp(escaped_id(), claimed);
         d.insert_temp(modal_escaped_id(), modal_claimed);
         d.insert_temp(popover_escaped_id(), popover_claimed);
+    });
+}
+
+/// Removes this frame's `Escape` presses from the input, so no reader after this
+/// one hears them: neither the app's readers nor egui's own popups, modals and
+/// focus, which all count the key events.
+pub fn spend_escape(ctx: &egui::Context) {
+    ctx.input_mut(|i| {
+        i.events.retain(|e| {
+            !matches!(
+                e,
+                egui::Event::Key {
+                    key: egui::Key::Escape,
+                    ..
+                }
+            )
+        });
     });
 }
 

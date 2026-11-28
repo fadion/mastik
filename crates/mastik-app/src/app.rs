@@ -2320,6 +2320,14 @@ impl MastikApp {
         if self.dialog_is_up() || self.palette.is_some() {
             crate::ui::keep_modal_escape(&ctx);
         }
+        // A live gesture takes `Escape` before any popup or surface: with a button
+        // held, the press cancels what a right-click would (a trackpad has no
+        // right button mid-drag) and is spent, so the card hosting the field stays.
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape) && i.pointer.any_down())
+            && self.cancel_gesture(&ctx)
+        {
+            crate::ui::spend_escape(&ctx);
+        }
         // Before every key reader: an open popup takes `Escape` and nothing behind it.
         crate::ui::claim_popup_escape(&ctx);
         // A push asked for by a menu is this frame's reset's to take; one no door

@@ -584,6 +584,12 @@ used to clear the selection too. `Enter` is the ladder's counterpart, not its al
 **asymmetric** (§15 D228): it toggles the two tools it can enter and only goes **deeper** into a
 group; coming back out is the ladder's job.
 
+**A gesture held under the button takes the press before everything** (`frame_body`, ahead of
+`ui::claim_popup_escape`): with a button down, `Escape` is the right-click that calls the scrub or
+drag off (`cancel_gesture`), and it is spent there, so the popup, popover, card or dialog around
+the field stays and no rung pays out. The ladder's own `cancel_gesture` rung answers what is in
+flight once the button is up.
+
 **An open dropdown, menu or suggestion list takes the press before anything else**: egui's own
 popups (every `ComboBox`, `Popup::menu`, a picker's *Ends and mixing*, a dialog's dropdown) and
 the ones that call `ui::keep_escape` (the context menu, its submenu first, the tab menu, the rail's
