@@ -133,7 +133,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **A page and a top-level frame isolate when they hold a blended layer** (a mode or a visible shadow's mode), so what is inside blends with the page's or the frame's content and never the canvas ground: the canvas looks the same as every export, which lays its ground after drawing.
 - **A shadow with a blend mode is drawn in its own pass**, since it blends with what lies under the layer and the effect buffer does not hold that; a stack without one keeps the single effect layer. An SVG filter cannot see beneath its element, so the SVG writer draws the shadow Normal and reports it.
 - **A mesh gradient draws as a picture of its patches**, evaluated by one function in core (`MeshGradient::picture`) and cached per size, since peniko has no mesh brush. No writer has a mesh of its own either (PDF goes through SVG, and krilla writes no mesh shading), so every writer gets that same picture and reports it.
-- **D414** `vello_cpu` is pinned exactly; raster goldens are per architecture and version. **D434** Raster output is capped at 65408 px per side.
+- **D414** `vello_cpu` is pinned exactly; its stroke edges move with the version and the SIMD level, so the raster golden is compared within a tolerance. **D434** Raster output is capped at 65408 px per side.
 - **D702** SVG export uses `mastik_render::effects` for effect arithmetic, so there is one implementation of it.
 - **D780** SVG export reports its losses (`svg_of_reported`).
 - **D81** SVG text is one `<text>` per line and one `<tspan>` per run. **D611** A layer's name is written as `data-name`.
@@ -181,7 +181,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **D445** `panic = "unwind"` is enforced by a `compile_error!`, since `catch_unwind` guards boolean evaluation and font decoding.
 - **2026-11-20 · The exported prototype's player unwinds too, so it is built on a pinned nightly**: `-Zbuild-std=std,panic_unwind` with `-C panic=unwind` and wasm exception handling on `wasm32-unknown-unknown`, in `crates/mastik-web`, a workspace of its own so the nightly never reaches the app (`prototyping-export.md`). The cost: a nightly to keep pinned, wasm-bindgen held at 0.2.108 (later versions want unwind-safe closures wgpu 29 does not pass), and Luau in the page only through a second, wasi-sdk-built player (below).
 - **D303** `MastikApp::headless(&ctx)` builds the app without GPU, font threads or prefs, so app decisions are testable.
-- **D304** SVG and JSON goldens are byte-compared; PNG goldens are not.
+- **D304** SVG and JSON goldens are byte-compared; the PNG golden is compared premultiplied, within 2 steps per channel on at most 0.1% of pixels.
 - **D1095** The MCP tool list covers the model as it is: reads, writes, components, variables, styles, kits and the library. **D1097** Invariant 10 covers document-level actions on §8.3's queue.
 
 ## Agents and Command Mode

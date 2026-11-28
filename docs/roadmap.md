@@ -93,10 +93,9 @@ Ideas worth weighing, not yet decided or scheduled.
   protocol and conflict rules undesigned; this shape needs no hosting and no accounts. The cost:
   the session ends when the host closes the file.
 - **A tolerant pixel diff.** A compare with anti-aliasing detection and SSIM that writes an HTML
-  report. The PNG golden is absent because `vello_cpu`'s bytes vary with SIMD level and version
-  (*Parked decisions*); a compare that forgives edge pixels and still catches a moved shape is what
-  would unblock it. The same harness could hold approved screenshots of the chrome as regression
-  baselines.
+  report. The PNG golden's per-channel tolerance (`testing.md`) is enough for one fixture of
+  shapes; a harness like this is what approved screenshots of the chrome would need as
+  regression baselines.
 - **Background removal by a model.** The feature designers expect of an image card, but it brings
   a model and a native runtime, so it is a project of its own. The model must be MIT or Apache
   licensed: BiRefNet's lite variant (about 1024 px input, good on hair) cuts out a subject in one
@@ -133,8 +132,6 @@ Ideas worth weighing, not yet decided or scheduled.
   parley patch (§15 D825).
 - MCP transport hardening (auth, TCP/remote).
 - `vello_hybrid` as a third backend if low-end GPUs demand it.
-- **PNG goldens** — wait on an aarch64/NEON measurement (§15 D304); per-`vello_cpu` too (D414).
-  `num_threads` is still a default.
 - **`Ctrl+Alt` is `AltGr`** on many European layouts (`shortcuts.md` §12, §15 D987).
 - **One font-availability question for panel and snapshot** — only worth it if the snapshot ever
   reads a live `FontService`.

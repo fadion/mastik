@@ -4,15 +4,14 @@
 //!
 //! Byte-comparable across machines of one architecture only because the SIMD
 //! level is pinned (see [`export_settings`]): a stroked path rasterizes
-//! differently under AVX2 than under SSE4.2 or the scalar fallback. Every other
-//! primitive is level-invariant. The pin is on the export path alone;
+//! differently under AVX2 or NEON than under SSE4.2 or the scalar fallback. Every
+//! other primitive is level-invariant. The pin is on the export path alone;
 //! [`rasterize_glyph_run`] keeps the detected level.
 //!
-//! aarch64/NEON is untested, so the pin is `Level::baseline()` (a per-architecture
-//! answer) and a golden carried between architectures is not to be relied on.
-//! A golden does not survive a `vello_cpu` bump either: a stroked path is also
-//! the only version-variant primitive, so a checked-in PNG is a golden for one
-//! architecture and one `vello_cpu` (§15 D414).
+//! The pin is `Level::baseline()`, which is target-derived (the fallback on
+//! x86_64, NEON on aarch64), so bytes still differ between architectures; a
+//! stroked path is also the only primitive a `vello_cpu` bump moves. The PNG
+//! golden is compared within a tolerance for both reasons.
 
 use crate::color;
 use crate::images::ImageStore;
@@ -32,20 +31,18 @@ use vello_cpu::{
 /// The rasterizer settings every export uses, with the SIMD level pinned to
 /// [`Level::baseline`] rather than detected (§15 D304).
 ///
-/// `RenderSettings::default()` detects the level, and a stroked path rasterizes
-/// differently per level, which would make a checked-in PNG golden for one machine.
-/// `baseline()` rather than the scalar fallback because `Level::fallback()` needs a
-/// `fearless_simd` feature neither `vello_cpu` nor `vello_common` re-exports, and
-/// may still be auto-vectorised; `baseline()` is target-derived, so goldens are
-/// per-architecture. `num_threads` is never read without `multithreading` and is
-/// left to `Default`.
+/// A detected level would let two machines of one architecture export different
+/// strokes. `baseline()` rather than `Level::fallback()`, which needs a
+/// `fearless_simd` feature `vello_cpu` does not re-export and may still be
+/// auto-vectorised. `num_threads` is 0, as `multithreading` is off; both fields are
+/// named so a field added upstream fails to compile instead of defaulting.
 ///
 /// Export only: [`rasterize_glyph_run`] keeps the detected level, as its strips are
 /// never compared.
 fn export_settings() -> RenderSettings {
     RenderSettings {
         level: Level::baseline(),
-        ..Default::default()
+        num_threads: 0,
     }
 }
 

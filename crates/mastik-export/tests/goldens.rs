@@ -1,15 +1,15 @@
 //! Golden files (§11): one fixture document of every kind, its SVG and its JSON
 //! snapshot, plus the charts' pages and a prototype-and-data document's snapshot,
-//! compared byte for byte against files checked into `tests/goldens/`.
+//! compared byte for byte against files checked into `tests/goldens/`; and the
+//! fixture's PNG, compared within a tolerance.
 //!
 //! Other export tests assert on substrings and measurements, which catch a wrong
 //! value and miss a changed one; a golden notices the gradient that stopped being
 //! emitted or the field that left the snapshot schema.
 //!
-//! SVG and JSON only: a raster golden is pinned to the architecture (the CPU
-//! backend's SIMD level, aarch64 unmeasured) and to the `vello_cpu` version, whose
-//! last bump moved only the mitered outside stroke by one channel step. A raster
-//! golden would be regenerated after checking the residual is confined to strokes.
+//! The PNG is not byte-compared because the CPU backend's stroke edges move by a
+//! step or two with the SIMD level (so with the architecture) and the `vello_cpu`
+//! version; one file serves every architecture.
 //!
 //! When one fails, the diff is the review. Regenerate with
 //! `MASTIK_UPDATE_GOLDENS=1 cargo test -p mastik-export --test goldens`, then read
@@ -947,6 +947,155 @@ fn the_fixture_holds_one_node_of_every_effect_kind() {
 fn svg_matches_its_golden() {
     let (doc, res) = golden_document();
     check_golden("every-kind.svg", &svg(&doc, &res, doc.first_page(), None));
+}
+
+/// The most a premultiplied channel may move against the raster golden. The CPU
+/// backend's SIMD level and `vello_cpu` version move stroke edges by 1 or 2
+/// steps and nothing else; a moved or recoloured shape moves far more.
+const RASTER_MAX_DELTA: u8 = 2;
+
+/// The most pixels that may differ at all, as a fraction of the raster: stroke
+/// noise touches a few dozen pixels of the fixture, a real change a whole shape.
+const RASTER_MAX_DIFFERING: f64 = 0.001;
+
+/// `rgba` (straight alpha, as a PNG holds it) premultiplied, so a near-transparent
+/// edge pixel cannot turn a 1-step coverage difference into a 9-step colour one.
+fn premultiplied(rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| {
+            let a = u16::from(p[3]);
+            let m = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
+            [m(p[0]), m(p[1]), m(p[2]), p[3]]
+        })
+        .collect()
+}
+
+/// How far `actual` is from `golden`, both straight-alpha RGBA8 of one size:
+/// the pixels differing at all, the worst premultiplied channel delta, where the
+/// worst one is, and the box around every differing pixel.
+struct RasterDiff {
+    differing: usize,
+    worst: u8,
+    worst_at: (usize, usize),
+    bounds: Option<(usize, usize, usize, usize)>,
+}
+
+fn raster_diff(golden: &[u8], actual: &[u8], width: usize) -> RasterDiff {
+    let (g, a) = (premultiplied(golden), premultiplied(actual));
+    let mut diff = RasterDiff {
+        differing: 0,
+        worst: 0,
+        worst_at: (0, 0),
+        bounds: None,
+    };
+    let (g, a) = (g.as_chunks::<4>().0, a.as_chunks::<4>().0);
+    for (i, (pg, pa)) in g.iter().zip(a).enumerate() {
+        let delta = pg
+            .iter()
+            .zip(pa)
+            .map(|(x, y)| x.abs_diff(*y))
+            .max()
+            .unwrap_or(0);
+        if delta == 0 {
+            continue;
+        }
+        let (x, y) = (i % width, i / width);
+        diff.differing += 1;
+        if delta > diff.worst {
+            (diff.worst, diff.worst_at) = (delta, (x, y));
+        }
+        diff.bounds = Some(match diff.bounds {
+            None => (x, y, x, y),
+            Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+        });
+    }
+    diff
+}
+
+/// PNG output, within [`RASTER_MAX_DELTA`] and [`RASTER_MAX_DIFFERING`] of the
+/// golden rather than byte for byte: the raster's stroke edges vary with the CPU's
+/// SIMD level and the `vello_cpu` version. One file serves every architecture.
+///
+/// `MASTIK_UPDATE_GOLDENS=1` rewrites the file only when the render is outside
+/// the tolerance, so regenerating the text goldens on another machine leaves it
+/// alone. On failure the render is written under `CARGO_TARGET_TMPDIR`.
+#[test]
+fn png_is_within_tolerance_of_its_golden() {
+    let name = "every-kind.png";
+    let (doc, res) = golden_document();
+    let raster = mastik_export::png::raster_of(
+        &doc,
+        &res,
+        &[doc.first_page()],
+        &mastik_export::png::RasterOpts::default(),
+    )
+    .expect("the page has bounds");
+    let encoded = mastik_export::png::encode_rgba8(&raster.rgba, raster.width, raster.height);
+    let path = golden_path(name);
+    let update = std::env::var(UPDATE_ENV).is_ok_and(|v| v == "1");
+
+    let golden = match std::fs::read(&path) {
+        Ok(bytes) => Some(
+            image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                .expect("the golden is a PNG")
+                .to_rgba8(),
+        ),
+        Err(_) if update => None,
+        Err(e) => panic!(
+            "cannot read the golden {}: {e}\n\
+             If it has never been generated, run:\n  {}",
+            path.display(),
+            regenerate_hint()
+        ),
+    };
+    let verdict = golden.as_ref().map(|g| {
+        if g.dimensions() != (raster.width, raster.height) {
+            return Err(format!(
+                "the golden is {}×{} and the render {}×{}",
+                g.width(),
+                g.height(),
+                raster.width,
+                raster.height
+            ));
+        }
+        let diff = raster_diff(g.as_raw(), &raster.rgba, raster.width as usize);
+        let allowed = (RASTER_MAX_DIFFERING * f64::from(raster.width * raster.height)) as usize;
+        match diff.worst <= RASTER_MAX_DELTA && diff.differing <= allowed {
+            true => Ok(diff.differing),
+            false => Err(format!(
+                "{} pixels differ (at most {allowed} may), inside {:?} as (x0, y0, x1, y1); \
+                 the worst premultiplied channel moved {} (at most {RASTER_MAX_DELTA} may), at {:?}",
+                diff.differing, diff.bounds, diff.worst, diff.worst_at
+            )),
+        }
+    });
+
+    match verdict {
+        Some(Ok(differing)) => {
+            if update {
+                eprintln!("{name}: within tolerance ({differing} differing pixels), kept");
+            }
+        }
+        _ if update => {
+            std::fs::write(&path, &encoded).expect("write golden");
+            eprintln!("wrote {}", path.display());
+        }
+        Some(Err(why)) => {
+            let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+            std::fs::write(&out, &encoded).expect("write the render");
+            panic!(
+                "{name} is no longer within tolerance of its golden: {why}.\n\
+                 The render is at {}.\n\
+                 If the change is intended, regenerate with\n  {}\n\
+                 and compare the two images before committing it.\n",
+                out.display(),
+                regenerate_hint()
+            );
+        }
+        None => unreachable!("a missing golden panicked above unless updating"),
+    }
 }
 
 /// A page holding `charts`, each a frame of its size, one under the other, and
