@@ -1128,6 +1128,9 @@ pub struct MastikApp {
     pub(crate) exports: Vec<crate::panels::RunningExport>,
     /// Dropped and picked files being read on workers, oldest first (`crate::import`).
     pub(crate) imports: Vec<crate::import::Import>,
+    /// Set while one of those imports prepares a video, which another refuses
+    /// (`import::STILL_PREPARING`).
+    pub(crate) video_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// *Copy as PNG*'s render on a worker, and how many layers it shows.
     pub(crate) png_copy: Option<(crate::job::Job<Option<mastik_export::png::Raster>>, usize)>,
     /// The order those exports write in.
@@ -2068,6 +2071,7 @@ impl MastikApp {
             distort_numbers: Default::default(),
             exports: Vec::new(),
             imports: Vec::new(),
+            video_busy: Default::default(),
             png_copy: None,
             export_turns: Default::default(),
             egui_ctx: ctx.clone(),

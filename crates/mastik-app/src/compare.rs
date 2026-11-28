@@ -1167,7 +1167,7 @@ impl MastikApp {
         let z = self.to_screen(mastik_core::kurbo::Point::new(b.x1, b.y1), rect, ppp);
         let was = egui::Rect::from_two_pos(a, z).expand(MARK_OUTSET);
         let stroke = egui::Stroke::new(1.0, REMOVED.gamma_multiply(0.8));
-        dashed_rect(painter, was, stroke);
+        crate::ui::dashed_rect(painter, was, stroke);
         painter.line_segment([was.center(), at.center()], egui::Stroke::new(1.0, REMOVED));
     }
 }
@@ -1837,7 +1837,7 @@ fn paint_mark(painter: &egui::Painter, row: &Row, name: &str, at: egui::Rect, cu
             egui::StrokeKind::Middle,
         );
     } else if row.status == Status::Removed {
-        dashed_rect(painter, at, egui::Stroke::new(1.5, hue));
+        crate::ui::dashed_rect(painter, at, egui::Stroke::new(1.5, hue));
     } else {
         painter.rect_stroke(
             at,
@@ -1908,18 +1908,6 @@ fn paint_version(
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         painter.image(tex, rect, uv, egui::Color32::WHITE);
     }
-}
-
-/// The outline of `r` in dashes.
-fn dashed_rect(painter: &egui::Painter, r: egui::Rect, stroke: egui::Stroke) {
-    let pts = [
-        r.left_top(),
-        r.right_top(),
-        r.right_bottom(),
-        r.left_bottom(),
-        r.left_top(),
-    ];
-    painter.extend(egui::Shape::dashed_line(&pts, stroke, 5.0, 3.0));
 }
 
 /// Swipe's split: a line down the canvas, a grip on it, and which side is which.

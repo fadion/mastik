@@ -55,6 +55,9 @@ pub(crate) struct Import {
     preparing: Arc<Preparing>,
     /// The percentage the status line last said for it.
     said: Option<u32>,
+    /// The video's first frame as the placeholder shows it, once the worker
+    /// has decoded it.
+    first: Option<egui::TextureHandle>,
 }
 
 /// A video the worker is preparing: its name while it does, how far it has
@@ -67,6 +70,38 @@ pub(crate) struct Preparing {
     cancel: std::sync::atomic::AtomicBool,
     /// Asks the frame loop to show the new progress.
     ctx: std::sync::OnceLock<egui::Context>,
+    /// The size the video lands at, once probed, for the placeholder.
+    size: std::sync::Mutex<Option<(u32, u32)>>,
+    /// The source's first frame, decoded before preparing starts, until the
+    /// frame loop makes a texture of it.
+    first: std::sync::Mutex<Option<egui::ColorImage>>,
+    /// Set while any import of the app prepares a video: one at a time, since
+    /// each takes every core the encoder can use.
+    busy: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// A video being prepared, as the canvas shows it until it lands: chrome, not a
+/// layer ([`MastikApp::preparing_placeholders`]).
+pub(crate) struct Placeholder {
+    /// Where it will land, in world space.
+    pub(crate) world: mastik_core::kurbo::Rect,
+    /// How far it has got, 0 to 1, and as the pill's whole percentage.
+    pub(crate) done: f32,
+    pub(crate) pct: u32,
+    /// The first frame's texture and its pixel size.
+    pub(crate) first: Option<(egui::TextureId, egui::Vec2)>,
+}
+
+/// What a video brought in while another prepares is refused with.
+pub(crate) const STILL_PREPARING: &str = "Still preparing a video — try again in a moment";
+
+/// Clears [`Preparing::busy`] however the preparation ends.
+struct Busy<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
 }
 
 impl Preparing {
@@ -135,9 +170,32 @@ pub(crate) fn looks_like_video(bytes: &[u8]) -> bool {
 fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
     use std::sync::atomic::Ordering;
     let refused = |e| Read::Refused(ImageRefusal::Video(e).message(name));
-    let audio = mastik_export::clip::probe(&bytes).is_ok_and(|p| p.audio);
+    if preparing.busy.swap(true, Ordering::AcqRel) {
+        return Read::Refused(STILL_PREPARING.to_string());
+    }
+    let _busy = Busy(&preparing.busy);
+    let probe = mastik_export::clip::probe(&bytes).ok();
+    let audio = probe.as_ref().is_some_and(|p| p.audio);
+    // The placeholder's size and picture, before the long part starts.
+    if let Some(p) = &probe {
+        let long = p.width.max(p.height).max(1);
+        let max = mastik_export::clip::Preset::DESIGN.max_side;
+        let scale = (f64::from(max) / f64::from(long)).min(1.0);
+        let side = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
+        *preparing.size.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((side(p.width), side(p.height)));
+        if let Ok(f) = mastik_export::clip::poster(&bytes, 0.0) {
+            let (w, h) = f.dimensions();
+            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &f);
+            *preparing.first.lock().unwrap_or_else(|e| e.into_inner()) = Some(image);
+        }
+    }
     *preparing.name.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_string());
     preparing.done.store(0, Ordering::Relaxed);
+    // The placeholder shows from now, before the first percent.
+    if let Some(ctx) = preparing.ctx.get() {
+        ctx.request_repaint();
+    }
     let progress = |f: f32| {
         let d = (f.clamp(0.0, 1.0) * 1000.0) as u32;
         if preparing.done.swap(d, Ordering::Relaxed) / 10 != d / 10
@@ -395,7 +453,10 @@ impl MastikApp {
         // A worker's engine holds only Inter: an SVG naming the document's
         // families reads them as available only once they are registered there.
         let fonts = self.session.resolved.text_fonts();
-        let preparing = Arc::new(Preparing::default());
+        let preparing = Arc::new(Preparing {
+            busy: Arc::clone(&self.video_busy),
+            ..Preparing::default()
+        });
         let _ = preparing.ctx.set(ctx.clone());
         let theirs = Arc::clone(&preparing);
         let job = Job::spawn("mastik-import", ctx, move || {
@@ -409,7 +470,65 @@ impl MastikApp {
             read: None,
             preparing,
             said: None,
+            first: None,
         });
+    }
+
+    /// Where each video being prepared will land, in world space, with how far
+    /// it has got and its first frame once decoded: the canvas's dashed
+    /// placeholders. A drop lands as `drop_images_at` places it, on the shape
+    /// it replaces or centred on the drop point at its fitted size; *Replace
+    /// image* on the shape; *Place image* arms the tool after, so it has none.
+    pub(crate) fn preparing_placeholders(&self) -> Vec<Placeholder> {
+        let mut out = Vec::new();
+        for import in self.imports.iter().filter(|i| i.job.is_some()) {
+            if import.tab != self.tabs.active {
+                continue;
+            }
+            let Some((_, pct)) = import.preparing.now() else {
+                continue;
+            };
+            let Some((w, h)) = *import
+                .preparing
+                .size
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+            else {
+                continue;
+            };
+            let on_shape = |id: NodeId| self.session.preview_world_bounds(id);
+            let world = match &import.door {
+                Door::Replace { id, .. } => on_shape(*id),
+                Door::Drop { at, alone } => {
+                    let target = at
+                        .filter(|_| *alone)
+                        .and_then(|p| self.image_drop_target(Some(p)));
+                    match target {
+                        Some((id, _)) => on_shape(id),
+                        None => {
+                            let p = at.unwrap_or_else(|| self.viewport_centre());
+                            let size = self.fitted_at(p, (w, h));
+                            Some(mastik_core::kurbo::Rect::from_center_size(p, size))
+                        }
+                    }
+                }
+                Door::Place | Door::Paste { .. } => None,
+            };
+            if let Some(world) = world {
+                out.push(Placeholder {
+                    world,
+                    done: import
+                        .preparing
+                        .done
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                        as f32
+                        / 1000.0,
+                    pct,
+                    first: import.first.as_ref().map(|t| (t.id(), t.size_vec2())),
+                });
+            }
+        }
+        out
     }
 
     /// Stop every video being prepared: Escape's rung above a gesture in
@@ -431,6 +550,20 @@ impl MastikApp {
     /// tab has closed. Held while a gesture is live ([`Self::gesture_live`]) and
     /// while a modal is up, which may be asking about the document as it stands.
     pub(crate) fn poll_imports(&mut self) {
+        for import in &mut self.imports {
+            if import.first.is_none()
+                && let Some(ctx) = import.preparing.ctx.get()
+                && let Some(image) = import
+                    .preparing
+                    .first
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+            {
+                let options = egui::TextureOptions::LINEAR;
+                import.first = Some(ctx.load_texture("preparing-video", image, options));
+            }
+        }
         if self.imports.is_empty() || self.gesture_live() || self.modal_is_up() {
             return;
         }
@@ -808,6 +941,7 @@ mod tests {
             read: None,
             preparing: Arc::default(),
             said: None,
+            first: None,
         });
         app.imports.push(Import {
             tab,
@@ -816,6 +950,7 @@ mod tests {
             read: None,
             preparing: Arc::default(),
             said: None,
+            first: None,
         });
         let landed = |app: &MastikApp, s: &str| {
             page_nodes(app)
@@ -1105,6 +1240,94 @@ mod tests {
         assert_eq!(
             app.session.status().text,
             "“clip.mov” isn't H.264 in MP4, the one kind of video Mastik reads for now"
+        );
+    }
+
+    /// A video dropped on bare canvas shows its placeholder centred on the
+    /// drop point at the size it will land at, with its progress, only while
+    /// it prepares; *Place image* shows none.
+    ///
+    /// flip: `preparing_placeholders` not fitting the size (`fitted_at`) →
+    /// fails at "fitted to the view".
+    #[test]
+    fn a_preparing_drop_shows_where_it_will_land() {
+        use std::sync::atomic::Ordering;
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        app.canvas_px = (800, 600);
+        let at = Point::new(40.0, 30.0);
+        let preparing = Arc::new(Preparing::default());
+        *preparing.size.lock().unwrap() = Some((4000, 3000));
+        preparing.done.store(420, Ordering::Relaxed);
+        let (_go, wait) = std::sync::mpsc::channel::<()>();
+        let job = Job::spawn("test-import", &ctx, move || {
+            let _ = wait.recv();
+            Vec::new()
+        });
+        let tab = app.tabs.active;
+        app.imports.push(Import {
+            tab,
+            door: Door::Drop {
+                at: Some(at),
+                alone: true,
+            },
+            job: Some(job),
+            read: None,
+            preparing: Arc::clone(&preparing),
+            said: None,
+            first: None,
+        });
+        assert!(app.preparing_placeholders().is_empty(), "not yet preparing");
+        *preparing.name.lock().unwrap() = Some("hero.mp4".into());
+        let shown = app.preparing_placeholders();
+        let [p] = &shown[..] else {
+            panic!("one placeholder");
+        };
+        assert_eq!(p.pct, 42);
+        assert!((p.world.center() - at).hypot() < 1e-6, "on the drop point");
+        let view = app.session.camera.viewport(app.canvas_px).view;
+        assert!(
+            p.world.width() <= view.width() + 1e-6 && p.world.height() <= view.height() + 1e-6,
+            "fitted to the view: {:?} in {view:?}",
+            p.world
+        );
+        app.imports[0].door = Door::Place;
+        assert!(app.preparing_placeholders().is_empty(), "Place arms after");
+    }
+
+    /// A video brought in while another prepares is refused, saying so; the
+    /// next one, once that is done, prepares.
+    ///
+    /// flip: `read_video` without its `busy` check → fails at "refused".
+    #[test]
+    fn a_second_video_waits_for_the_first() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let colours = [[200u8, 40, 40]; 30];
+        let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let drop = || Incoming {
+            name: "clip.mp4".into(),
+            bytes: Some(Arc::from(clip.clone())),
+            path: None,
+        };
+        let door = Door::Drop {
+            at: None,
+            alone: true,
+        };
+        app.video_busy
+            .store(true, std::sync::atomic::Ordering::Release);
+        app.start_import(&ctx, vec![drop()], door.clone());
+        app.settle_imports();
+        assert_eq!(app.session.status().text, STILL_PREPARING, "refused");
+        app.video_busy
+            .store(false, std::sync::atomic::Ordering::Release);
+        app.start_import(&ctx, vec![drop()], door);
+        app.settle_imports();
+        let status = app.session.status().text.clone();
+        assert!(status.contains("Placed “clip.mp4”"), "{status}");
+        assert!(
+            !app.video_busy.load(std::sync::atomic::Ordering::Acquire),
+            "cleared when done"
         );
     }
 }

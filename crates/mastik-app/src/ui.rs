@@ -572,6 +572,19 @@ pub fn pill_ink(hue: egui::Color32) -> egui::Color32 {
     }
 }
 
+/// The outline of `r` in dashes, 5 on and 3 off: something on the canvas that
+/// is not a layer (Compare's moved box, a video still preparing).
+pub fn dashed_rect(painter: &egui::Painter, r: egui::Rect, stroke: egui::Stroke) {
+    let pts = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        r.left_top(),
+    ];
+    painter.extend(egui::Shape::dashed_line(&pts, stroke, 5.0, 3.0));
+}
+
 /// The size a [`canvas_pill`] saying `text` takes, for a caller that places it
 /// by its size.
 pub fn canvas_pill_size(painter: &egui::Painter, text: &str) -> egui::Vec2 {

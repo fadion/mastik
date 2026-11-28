@@ -8261,13 +8261,7 @@ impl MastikApp {
             image.name.clone(),
         );
         let (parent, parent_world) = self.draw_target(world);
-        let frame = match self.session.resolved.used_kind(&self.session.doc, parent) {
-            Some(NodeKind::Artboard { size, .. }) => *size,
-            _ => {
-                let view = self.session.camera.viewport(self.canvas_px).view;
-                mastik_core::kurbo::Size::new(view.width(), view.height())
-            }
-        };
+        let frame = self.placing_frame(parent);
         let over = over.unwrap_or(&self.session.doc);
         let index = over.get(parent).map_or(0, |n| n.children().len());
         let name = image_layer_name(over, parent, name);
@@ -8286,6 +8280,26 @@ impl MastikApp {
             Some(name),
         );
         (tx, node)
+    }
+
+    /// The box a picture placed under `parent` is fitted into: the frame's
+    /// size, or the view's on the page.
+    fn placing_frame(&self, parent: NodeId) -> mastik_core::kurbo::Size {
+        match self.session.resolved.used_kind(&self.session.doc, parent) {
+            Some(NodeKind::Artboard { size, .. }) => *size,
+            _ => {
+                let view = self.session.camera.viewport(self.canvas_px).view;
+                mastik_core::kurbo::Size::new(view.width(), view.height())
+            }
+        }
+    }
+
+    /// The size a picture of `pixels` placed at `world` lands at, as
+    /// [`Self::image_tx`] fits it.
+    pub(crate) fn fitted_at(&self, world: Point, pixels: (u32, u32)) -> mastik_core::kurbo::Size {
+        let intrinsic = mastik_core::kurbo::Size::new(f64::from(pixels.0), f64::from(pixels.1));
+        let frame = self.placing_frame(self.draw_target(world).0);
+        mastik_core::edit::fitted_image_size(intrinsic, frame)
     }
 
     /// Make a text layer holding the clipboard's text and select it (not open it
@@ -12250,6 +12264,7 @@ impl MastikApp {
         }
 
         self.draw_drop_indicator(ui, painter, rect, ppp);
+        self.draw_preparing(painter, rect, ppp);
 
         // Over everything.
         self.draw_rulers_and_guides(painter, rect, ppp, resp.hover_pos());
@@ -12630,6 +12645,61 @@ impl MastikApp {
         };
         paint_size_pill(painter, edge, label, &[], color::BADGE);
         Some(())
+    }
+
+    /// Each video being prepared where it will land: its first frame once
+    /// decoded, dashed round, and in the size badge's slot a pill reading the
+    /// progress with a 3 px line under it. Chrome, not a layer: nothing on it
+    /// is selectable, and it goes when the video lands or is stopped.
+    fn draw_preparing(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
+        /// The progress line's thickness, and its air under the pill.
+        const LINE: f32 = 3.0;
+        const LINE_GAP: f32 = 2.0;
+        let inner = self.canvas_inner(rect);
+        let painter = painter.with_clip_rect(inner);
+        for p in self.preparing_placeholders() {
+            let screen = self.world_rect_to_screen(p.world, rect, ppp);
+            // Covering the box, as a Fill frames it: a shape it replaces may
+            // not have the video's proportions.
+            if let Some((tex, px)) = p.first
+                && px.x > 0.0
+                && px.y > 0.0
+                && screen.height() > 0.0
+            {
+                let (box_aspect, aspect) = (screen.aspect_ratio(), px.x / px.y);
+                let half = match aspect > box_aspect {
+                    true => egui::vec2(0.5 * box_aspect / aspect, 0.5),
+                    false => egui::vec2(0.5, 0.5 * aspect / box_aspect),
+                };
+                let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), half * 2.0);
+                painter.image(tex, screen, uv, egui::Color32::WHITE);
+            }
+            crate::ui::dashed_rect(&painter, screen, egui::Stroke::new(1.5, color::SELECT));
+            let word = format!("Preparing · {}%", p.pct);
+            let size = crate::ui::canvas_pill_size(&painter, &word);
+            let edge = BadgeEdge {
+                mid: egui::pos2(screen.center().x, screen.bottom()),
+                dir: egui::vec2(1.0, 0.0),
+                out: egui::vec2(0.0, 1.0),
+            };
+            let centre = badge_frame(edge, size, HANDLE_PICK_PX).origin;
+            let pill = crate::ui::canvas_pill(
+                &painter,
+                centre,
+                egui::Align2::CENTER_CENTER,
+                &word,
+                color::BADGE,
+            );
+            let track = egui::Rect::from_min_size(
+                egui::pos2(pill.left(), pill.bottom() + LINE_GAP),
+                egui::vec2(pill.width(), LINE),
+            );
+            let radius = LINE * 0.5;
+            painter.rect_filled(track, radius, color::BADGE.gamma_multiply(0.3));
+            let mut filled = track;
+            filled.set_width(track.width() * p.done.clamp(0.0, 1.0));
+            painter.rect_filled(filled, radius, color::BADGE);
+        }
     }
 
     /// Announce a drag of files over the window and what a release would do: place
