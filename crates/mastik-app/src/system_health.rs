@@ -121,8 +121,8 @@ impl Row {
                 "main components with no instances",
             ),
             Row::HeavyPictures => both(
-                "layer shows a picture over 50 MB",
-                "layers show pictures over 50 MB",
+                "layer shows a picture in a file over 50 MB",
+                "layers show pictures in a file over 50 MB",
             ),
             Row::UnusedVariables => both("variable nothing uses", "variables nothing uses"),
             Row::UnusedStyles => both("unused style", "unused styles"),
@@ -146,7 +146,7 @@ impl Row {
             }
             Row::UnusedComponents => "Main components no instance shows, here or on any page",
             Row::HeavyPictures => {
-                "Pictures the file holds at more than 50 MB, which slow every save and open. Reduce picture shrinks a still one."
+                "The file's pictures come to more than 50 MB, which slows every save and open. The layers showing the heaviest come first. Reduce picture shrinks a still one."
             }
             Row::UnusedVariables => "This document's variables no layer, style or alias reads",
             Row::UnusedStyles => "This document's styles no layer uses",

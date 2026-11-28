@@ -461,7 +461,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "health",
-        doc: "How much paint, type and spacing is `bound` to variables and styles or raw, and what to tidy, with counts and ids: `raw_match` (raw values a variable or style has), `near_duplicates`, `off_scale`, `detached`, `heavy_pictures`, `unused` components, variables and styles.",
+        doc: "How much paint, type and spacing is `bound` to variables and styles or raw, and what to tidy, with counts and ids: `raw_match` (raw values a variable or style has), `near_duplicates`, `off_scale`, `detached`, `heavy_pictures` (past 50 MB of pictures, `picture_bytes`: their layers, heaviest first), `unused` components, variables and styles.",
         params: &[
             param(
                 "ids",
@@ -1279,7 +1279,7 @@ mod tests {
     #[test]
     fn the_tool_list_stays_within_its_budget() {
         const CORE_BUDGET: usize = 28_900;
-        const ALL_BUDGET: usize = 131_500;
+        const ALL_BUDGET: usize = 131_600;
         let core = listed_bytes(crate::tools::CORE.iter());
         assert!(
             core <= CORE_BUDGET,
