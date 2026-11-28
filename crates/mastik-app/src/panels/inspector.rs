@@ -9697,7 +9697,8 @@ impl MastikApp {
                         tooltip: "",
                     }),
                     &mut seconds,
-                    ui::Scrub::fine(0.01, 2).range(0.0..=last),
+                    // Scrubbed a frame at a time, the clip's own: `at` snaps to it.
+                    ui::Scrub::fine(1.0 / fps, 2).range(0.0..=last),
                     |d| d.custom_formatter(ui::number(2)),
                 );
                 if resp.dragged() || resp.has_focus() {

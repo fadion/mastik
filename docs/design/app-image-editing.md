@@ -134,7 +134,8 @@ Part of §9.4.
   - *First frame*, a `ui::label_button`, dimmed with *The poster is already the first frame*.
 
   A video's Poster rows (`inspector::video_poster_rows`) have no strip, its frames being too
-  many: a half-width seconds field rounded to the video's frames, suffixed *s of 12 s*, held on
+  many: a half-width seconds field rounded to the video's frames and scrubbed a frame at a time
+  (the clip's own, 1/30 s at the preset's rate), suffixed *s of 12 s*, held on
   the canvas while scrubbed or focused as the GIF's is (`MastikApp::poster_hold`), beside *First
   frame*. Every write is one undo step, *Poster frame*.
 - **Asset** eyebrow, last, over the **weight readout**, two fixed lines whatever they say
