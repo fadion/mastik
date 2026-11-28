@@ -28,10 +28,6 @@ someone to another app or a plugin. Not in order.
 
 ## Later · Performance
 
-- **Open a video off the frame.** `ImageStore::ensure_video` runs `Clip::open` (the sample index
-  and the first IDR decode) inside `prepare`, so the frame a document's videos first appear in
-  pays for every one. The fix is an asynchronous open in the store, the layer drawn at its poster
-  until the codec is ready. Medium.
 - **A GIF from an imported SVG or PDF decodes on the frame.** Drop, *Place* and *Replace* decode a
   moving GIF's frames on the import worker; a GIF inside an imported file goes through plain
   `adopt`, so its frames decode on the next `prepare`. Small.

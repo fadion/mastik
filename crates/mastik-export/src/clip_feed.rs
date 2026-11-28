@@ -63,6 +63,10 @@ impl VideoCodec for Codec {
             Some(wake) => Box::new(Threaded::start(clip, info, bytes, first, Arc::clone(wake))?),
         })
     }
+
+    fn waker(&self) -> Option<mastik_render::video::Waker> {
+        self.wake.clone()
+    }
 }
 
 #[derive(Clone, Copy)]

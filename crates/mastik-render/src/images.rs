@@ -221,6 +221,19 @@ struct Video {
     at: u64,
 }
 
+/// A video's feed and first frame as a codec opened it: `None` when the bytes
+/// did not open, the frame `None` when the store already held one.
+type Opened = Option<(Box<dyn crate::video::VideoFeed>, Option<ImageData>)>;
+
+/// A video being opened on a worker; the worker fills `done`, then wakes.
+struct Opening {
+    done: Arc<Mutex<Option<Opened>>>,
+    /// Until [`ImageStore::settle_opens`] waits on it.
+    worker: Option<std::thread::JoinHandle<()>>,
+    /// `prepare`'s clock when the document last carried it.
+    touched: u64,
+}
+
 /// A video's rate and length, as the chrome reads them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VideoInfo {
@@ -485,6 +498,8 @@ pub struct ImageStore {
     /// What plays a video, when whoever made the store has a decoder; without
     /// one a video is a missing picture.
     codec: Option<crate::video::SharedCodec>,
+    /// Videos being opened off the frame, through a codec with a waker.
+    opening: FxHashMap<ImageId, Opening>,
     /// Videos' poster frames, by picture and poster, decoded once each.
     posters: Mutex<Posters>,
 }
@@ -577,6 +592,7 @@ impl ImageStore {
             shown_moving: Mutex::default(),
             held: None,
             codec: None,
+            opening: FxHashMap::default(),
             posters: Mutex::default(),
         }
     }
@@ -593,6 +609,7 @@ impl ImageStore {
     pub fn set_video(&mut self, codec: Option<crate::video::SharedCodec>) {
         self.codec = codec;
         self.failed.clear();
+        self.opening.clear();
     }
 
     /// The codec this store was lent, for a second store to share.
@@ -610,27 +627,115 @@ impl ImageStore {
     }
 
     /// Open `id`'s video if it is not held yet, or open the feed behind pixels
-    /// adopted from an import.
+    /// adopted from an import. Through a codec with a waker the open (a sample
+    /// index and a keyframe decode) runs on a worker and lands in a later
+    /// `prepare`; adopted pixels draw meanwhile, else the picture is missing.
     fn ensure_video(&mut self, id: &ImageId, bytes: &Arc<[u8]>) {
         let clock = self.clock;
-        if let Some(e) = self.entries.get_mut(id) {
-            e.touched = clock;
-            if e.frames_read {
+        let held = match self.entries.get_mut(id) {
+            Some(e) if e.frames_read => {
+                e.touched = clock;
                 return;
             }
-            e.frames_read = true;
-        } else if self.failed.contains_key(id) {
+            Some(e) => {
+                e.touched = clock;
+                true
+            }
+            None if self.failed.contains_key(id) => return,
+            None => false,
+        };
+        if let Some(o) = self.opening.get_mut(id) {
+            o.touched = clock;
             return;
         }
-        let opened = self.codec.as_ref().and_then(|c| c.open(Arc::clone(bytes)));
-        let Some(mut feed) = opened else {
-            if !self.entries.contains_key(id) {
+        let Some(codec) = self.codec.clone() else {
+            return self.install_video(id, None);
+        };
+        let open = {
+            let bytes = Arc::clone(bytes);
+            move || {
+                let mut feed = codec.open(bytes)?;
+                let first = (!held).then(|| feed.first()).flatten();
+                Some((feed, first))
+            }
+        };
+        let Some(wake) = self.codec.as_ref().and_then(|c| c.waker()) else {
+            return self.install_video(id, open());
+        };
+        let done: Arc<Mutex<Option<Opened>>> = Arc::default();
+        let theirs = Arc::clone(&done);
+        let open = Arc::new(Mutex::new(Some(open)));
+        let worker = std::thread::Builder::new()
+            .name("mastik-video-open".into())
+            .spawn({
+                let open = Arc::clone(&open);
+                move || {
+                    let open = open.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    let opened = open.and_then(|f| f());
+                    *theirs.lock().unwrap_or_else(|e| e.into_inner()) = Some(opened);
+                    wake();
+                }
+            });
+        let Ok(worker) = worker else {
+            // A machine that will not start a thread opens on the frame.
+            let open = open.lock().unwrap_or_else(|e| e.into_inner()).take();
+            return self.install_video(id, open.and_then(|f| f()));
+        };
+        self.opening.insert(
+            id.clone(),
+            Opening {
+                done,
+                worker: Some(worker),
+                touched: clock,
+            },
+        );
+    }
+
+    /// Wait for every video opening off the frame and install it, for a caller
+    /// that must draw it now, as a test does.
+    pub fn settle_opens(&mut self) {
+        for worker in self.opening.values_mut().filter_map(|o| o.worker.take()) {
+            let _ = worker.join();
+        }
+        self.land_opened();
+    }
+
+    /// Install the videos whose open has landed, and let go of those the
+    /// document stopped carrying meanwhile.
+    fn land_opened(&mut self) {
+        let clock = self.clock;
+        let mut landed = Vec::new();
+        self.opening.retain(|id, o| {
+            let done = o.done.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match done {
+                Some(opened) => {
+                    if o.touched == clock {
+                        landed.push((id.clone(), opened));
+                    }
+                    false
+                }
+                None => o.touched == clock,
+            }
+        });
+        for (id, opened) in landed {
+            self.install_video(&id, opened);
+        }
+    }
+
+    /// Hold a video `ensure_video` opened, or record that it did not open.
+    fn install_video(&mut self, id: &ImageId, opened: Opened) {
+        let clock = self.clock;
+        let held = self.entries.get_mut(id).map(|e| {
+            e.frames_read = true;
+            e.data.clone()
+        });
+        let Some((feed, first)) = opened else {
+            if held.is_none() {
                 self.failed.insert(id.clone(), DecodeError::Corrupt);
             }
             return;
         };
-        let held = self.entries.get(id).map(|e| e.data.clone());
-        let Some(first) = held.or_else(|| feed.first()) else {
+        let Some(first) = held.or(first) else {
             self.failed.insert(id.clone(), DecodeError::Corrupt);
             return;
         };
@@ -854,6 +959,8 @@ impl ImageStore {
                 false => self.ensure(id, bytes, entry.format),
             }
         }
+        // After the walk, which marks the opens the document still carries.
+        self.land_opened();
         self.take_video_frames();
         // Anything the document has stopped carrying: `touched` is the clock of
         // the last prepare that saw it, so it is stale exactly when it is behind.
@@ -4012,5 +4119,85 @@ mod tests {
         assert_eq!(store.generation(), g + 1, "still paused, nothing new");
         store.set_time(Some(0.55));
         assert_eq!(store.generation(), g + 2, "resumed, redrawn");
+    }
+
+    /// A `FakeCodec` with a waker, whose open waits for `gate` to open.
+    struct GatedCodec {
+        gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+        woken: Mutex<std::sync::mpsc::Sender<()>>,
+    }
+
+    impl crate::video::VideoCodec for GatedCodec {
+        fn open(&self, bytes: Arc<[u8]>) -> Option<Box<dyn crate::video::VideoFeed>> {
+            let (open, cv) = &*self.gate;
+            let mut g = open.lock().unwrap();
+            while !*g {
+                g = cv.wait(g).unwrap();
+            }
+            FakeCodec.open(bytes)
+        }
+        fn waker(&self) -> Option<crate::video::Waker> {
+            let tx = self.woken.lock().unwrap().clone();
+            Some(Arc::new(move || {
+                let _ = tx.send(());
+            }))
+        }
+    }
+
+    /// Through a codec with a waker, `prepare` returns while the video is
+    /// still opening, and the open lands in the `prepare` after the wake,
+    /// moving the generation; one the document dropped meanwhile is let go.
+    ///
+    /// flip: `ensure_video` ignoring the waker → the first `prepare` never
+    /// returns (the gate is shut); `land_opened` keeping an open the document
+    /// dropped → fails at "let go".
+    #[test]
+    fn a_video_opens_off_the_frame_through_a_waking_codec() {
+        let doc = video_doc();
+        let gated = || {
+            let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let codec = GatedCodec {
+                gate: Arc::clone(&gate),
+                woken: Mutex::new(tx),
+            };
+            let release = move || {
+                *gate.0.lock().unwrap() = true;
+                gate.1.notify_all();
+            };
+            (codec, release, rx)
+        };
+        let wait = |rx: &std::sync::mpsc::Receiver<()>| {
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("woken")
+        };
+
+        let (codec, release, rx) = gated();
+        let mut store = ImageStore::new().with_video(Arc::new(codec));
+        store.prepare(&doc);
+        assert!(store.video(&id("v")).is_none(), "still opening");
+        assert!(store.failure(&id("v")).is_none(), "and not refused");
+        store.prepare(&doc);
+        release();
+        wait(&rx);
+        let g = store.generation();
+        store.prepare(&doc);
+        assert!(store.video(&id("v")).is_some(), "landed");
+        assert!(store.generation() > g, "and drawn again");
+        assert_eq!(
+            first_pixel(&store.pixels(&ImageRef::new(id("v"))).unwrap())[0],
+            0
+        );
+
+        let (codec, release, rx) = gated();
+        let mut store = ImageStore::new().with_video(Arc::new(codec));
+        store.prepare(&doc);
+        assert_eq!(store.opening.len(), 1);
+        store.prepare(&mastik_core::Document::new(
+            mastik_core::IdSource::new(4).mint(),
+        ));
+        assert!(store.opening.is_empty(), "let go");
+        release();
+        wait(&rx);
     }
 }

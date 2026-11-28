@@ -1334,6 +1334,7 @@ mod tests {
         let status = app.session.status().text.clone();
         assert_eq!(step(&app), "Replace video", "{status}");
         app.canvas.images_mut().prepare(&app.session.doc);
+        app.canvas.images_mut().settle_opens();
         let info = app.canvas.images().video(&id).expect("the canvas plays it");
         assert!((info.length - 1.0).abs() < 0.05, "{info:?}");
 

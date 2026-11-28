@@ -11,7 +11,16 @@ use std::sync::Arc;
 pub trait VideoCodec: Send + Sync {
     /// A feed for `bytes`, or `None` when they do not read as a video.
     fn open(&self, bytes: Arc<[u8]>) -> Option<Box<dyn VideoFeed>>;
+    /// What to call when work done off the asking thread is ready, for a codec
+    /// whose feeds decode there; the store then opens its videos off the frame
+    /// too. `None`, the default, opens where asked, as an export wants.
+    fn waker(&self) -> Option<Waker> {
+        None
+    }
 }
+
+/// Called from a worker when what it made is ready to take.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// One video being played: asked for a moment, it decodes that frame where it
 /// likes and hands it over when it is ready.
