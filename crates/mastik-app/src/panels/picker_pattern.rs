@@ -498,31 +498,19 @@ impl MastikApp {
                 }
             });
         });
+        // Scale takes the row alone on a grid, and shares it with Offset under
+        // offset rows.
+        let PatternLayout::OffsetRows { offset } = p.layout else {
+            self.pattern_scale_field(ui, node, slot, p, live);
+            if let Some(next) = write {
+                self.write_slot(node, slot, Brush::Pattern(next));
+            }
+            return;
+        };
         crate::repeat::pair(ui, |ui, left| {
             if left {
-                ui::labelled(ui, "Scale", |ui| {
-                    let mut pct = p.scale * 100.0;
-                    let lo = mastik_core::pattern::SCALE_RANGE.start() * 100.0;
-                    let hi = mastik_core::pattern::SCALE_RANGE.end() * 100.0;
-                    let resp = ui::value_field(
-                        ui,
-                        egui::vec2(ui.available_width(), ui::CONTROL_H),
-                        Prefix::Icon(icon::IMAGE_TILE),
-                        &mut pct,
-                        Scrub::whole(0.5).range(lo..=hi),
-                        |d| d.suffix("%").max_decimals(0),
-                    );
-                    let resp = resp.on_hover_text("The tile's size over its source's");
-                    if live {
-                        let mut next = p.clone();
-                        next.scale = (pct / 100.0).clamp(
-                            *mastik_core::pattern::SCALE_RANGE.start(),
-                            *mastik_core::pattern::SCALE_RANGE.end(),
-                        );
-                        self.valve_slot(&resp, node, slot, Brush::Pattern(next));
-                    }
-                });
-            } else if let PatternLayout::OffsetRows { offset } = p.layout {
+                self.pattern_scale_field(ui, node, slot, p, live);
+            } else {
                 ui::labelled(ui, "Offset", |ui| {
                     let mut pct = offset * 100.0;
                     let resp = ui::value_field(
@@ -547,6 +535,39 @@ impl MastikApp {
         if let Some(next) = write {
             self.write_slot(node, slot, Brush::Pattern(next));
         }
+    }
+
+    /// The labelled Scale field, as wide as the room it is given.
+    fn pattern_scale_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: NodeId,
+        slot: PaintSlot,
+        p: &PatternPaint,
+        live: bool,
+    ) {
+        ui::labelled(ui, "Scale", |ui| {
+            let mut pct = p.scale * 100.0;
+            let lo = mastik_core::pattern::SCALE_RANGE.start() * 100.0;
+            let hi = mastik_core::pattern::SCALE_RANGE.end() * 100.0;
+            let resp = ui::value_field(
+                ui,
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
+                Prefix::Icon(icon::IMAGE_TILE),
+                &mut pct,
+                Scrub::whole(0.5).range(lo..=hi),
+                |d| d.suffix("%").max_decimals(0),
+            );
+            let resp = resp.on_hover_text("The tile's size over its source's");
+            if live {
+                let mut next = p.clone();
+                next.scale = (pct / 100.0).clamp(
+                    *mastik_core::pattern::SCALE_RANGE.start(),
+                    *mastik_core::pattern::SCALE_RANGE.end(),
+                );
+                self.valve_slot(&resp, node, slot, Brush::Pattern(next));
+            }
+        });
     }
 }
 

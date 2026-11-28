@@ -115,8 +115,8 @@ gradient face's).
 
 **The Pattern face** (`picker_pattern.rs`) is, top to bottom, the source dropdown, a live preview,
 *Layout* (`ui::segmented`, *Grid* / *Offset rows*, offset rows starting at 50%), *Gap across* and
-*Gap down* (negative overlaps), then *Scale* (`icon::IMAGE_TILE`, %, `SCALE_RANGE`) beside *Offset*
-(`icon::ROWS_OFFSET`, %, only under offset rows). With no source yet every row but the dropdown is disabled.
+*Gap down* (negative overlaps), then *Scale* (`icon::IMAGE_TILE`, %, `SCALE_RANGE`), the whole row on a grid
+and beside *Offset* (`icon::ROWS_OFFSET`, %) under offset rows. With no source yet every row but the dropdown is disabled.
 
 - **The dropdown** (`ComboBox`, `ui::menu_rows`) lists two groups, *Used as patterns* (sources this
   document already tiles) then *This document* (its components outside the vault), by name, with no
