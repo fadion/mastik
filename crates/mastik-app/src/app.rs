@@ -213,6 +213,9 @@ pub(crate) struct InFlight {
     pub(crate) mirror_copies_scrub: Option<u8>,
     /// *Generate scale…*'s step count as it was when its scrub began, likewise.
     pub(crate) scale_scrub: Option<usize>,
+    /// The retouch brush's size and hardness as they were when a scrub of one
+    /// began, likewise.
+    pub(crate) retouch_scrub: Option<(f32, f32)>,
     /// The vision bar's condition and its severity as it was when the slider was
     /// pressed, likewise (`crate::vision`).
     pub(crate) vision_scrub: Option<(mastik_render::vision::Condition, f32)>,
@@ -375,6 +378,13 @@ mod in_flight_tests {
                 "scale_scrub",
                 InFlight {
                     scale_scrub: Some(11),
+                    ..Default::default()
+                },
+            ),
+            (
+                "retouch_scrub",
+                InFlight {
+                    retouch_scrub: Some((20.0, 0.4)),
                     ..Default::default()
                 },
             ),
@@ -3465,6 +3475,7 @@ impl MastikApp {
         self.in_flight.offset_scrub = None;
         self.in_flight.mirror_copies_scrub = None;
         self.in_flight.scale_scrub = None;
+        self.in_flight.retouch_scrub = None;
         self.in_flight.vision_scrub = None;
         self.in_flight.track_drag = None;
         // A live scrub whose field was not drawn on its release frame keeps the
@@ -3640,6 +3651,13 @@ impl MastikApp {
         // And *Generate scale…*'s step count.
         if let Some(steps) = self.in_flight.scale_scrub.take() {
             self.restore_scale_steps(steps);
+        }
+        // And the retouch brush's numbers.
+        if let Some((size, hardness)) = self.in_flight.retouch_scrub.take()
+            && let Some(r) = self.retouch.as_mut()
+        {
+            r.size = size;
+            r.hardness = hardness;
         }
         // And the vision bar's severity, never saved while the slider was held.
         if let Some((condition, from)) = self.in_flight.vision_scrub.take() {

@@ -1,7 +1,7 @@
 //! *Retouch picture…*: spot heal and clone, baked into the picture's pixels. A
 //! mode of image editing (`docs/design/app-image-editing.md`, *Retouch*): dabs
 //! draw live under a stand-in picture the document never carries, the mode has
-//! its own undo, and *Done* writes one new picture through the rewrite every
+//! its own undo, and *Apply* writes one new picture through the rewrite every
 //! other pixel action uses, as one *Retouch* step.
 //!
 //! The brush works on the original pixels, under the adjustments, the crop and
@@ -31,14 +31,6 @@ impl Brush {
         match self {
             Brush::Heal => "Spot heal",
             Brush::Clone => "Clone",
-        }
-    }
-
-    /// The card's one line under the brush's numbers.
-    pub(crate) fn hint(self) -> &'static str {
-        match self {
-            Brush::Heal => "Paint over a spot to heal it from what surrounds it.",
-            Brush::Clone => "Alt-click the picture to set where to copy from, then paint.",
         }
     }
 }
@@ -577,7 +569,7 @@ impl MastikApp {
         self.drop_retouch(Some(said));
     }
 
-    /// *Done* or Enter: write the retouched picture on a worker, one *Retouch*
+    /// *Apply* (the pill, the card's row) or Enter: write the retouched picture on a worker, one *Retouch*
     /// step, or just leave when nothing was painted.
     pub(crate) fn finish_retouch(&mut self) {
         let Some(r) = &self.retouch else { return };
@@ -785,17 +777,26 @@ impl MastikApp {
 
     /// The brush on the canvas: a ring at its size, a white line over a dark
     /// one so it reads on any photograph, and in Clone the source as a dashed
-    /// ring with a cross, travelling with the brush while Aligned holds.
-    pub(crate) fn draw_retouch_brush(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
+    /// ring with a cross, travelling with the brush while Aligned holds. Only
+    /// while the canvas is under the pointer, or a dab is being painted: over
+    /// a card or a pill the pointer is the card's.
+    pub(crate) fn draw_retouch_brush(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+    ) {
         let Some(r) = &self.retouch else { return };
         let Some(scale) = self.retouch_scale(rect, ppp) else {
             return;
         };
-        let Some(pointer) = painter
-            .ctx()
-            .pointer_hover_pos()
-            .filter(|p| rect.contains(*p))
-        else {
+        let held = r
+            .stroke
+            .is_some()
+            .then(|| resp.interact_pointer_pos())
+            .flatten();
+        let Some(pointer) = resp.hover_pos().or(held).filter(|p| rect.contains(*p)) else {
             return;
         };
         let radius = (r.size / 2.0 * scale).max(2.0);

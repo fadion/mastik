@@ -9738,10 +9738,6 @@ impl MastikApp {
     /// `tools::crop_resized`), drawn only under `Crop`. Read through
     /// [`Self::shown_crop`], so it tracks a drag.
     fn draw_crop_box(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
-        // Retouching hides the crop's handles; the brush takes their place.
-        if self.retouch.is_some() {
-            return self.draw_retouch_brush(painter, rect, ppp);
-        }
         let Some((id, fill)) = self.edited_image() else {
             return;
         };
@@ -12322,7 +12318,11 @@ impl MastikApp {
 
         // Image editing's crop window; not inside `draw_points`, which returns
         // unless the node tool has a path.
-        self.draw_crop_box(painter, rect, ppp);
+        // Retouching hides the crop's handles; the brush takes their place.
+        match self.retouch.is_some() {
+            true => self.draw_retouch_brush(painter, rect, ppp, resp),
+            false => self.draw_crop_box(painter, rect, ppp),
+        }
 
         self.draw_gradient_handles(painter, rect, ppp);
         let pointer = resp
@@ -12477,7 +12477,8 @@ impl MastikApp {
 
     /// Image editing's pointer exit: a *Done* pill in the size badge's slot (free
     /// because `chrome_hidden` holds for the mode). "Done" because every drag
-    /// commits on release. An `Area` like [`Self::origin_fields`], so egui routes
+    /// commits on release; while retouching with dabs it is *Apply · N*, the
+    /// mode's way to write them. An `Area` like [`Self::origin_fields`], so egui routes
     /// the press itself (`overlay_claim`); upright, as a widget cannot rotate.
     fn crop_exit_pill(&mut self, ui: &mut egui::Ui, rect: egui::Rect, ppp: f32) -> Option<()> {
         // A white wash: the ground is the accent, so there is no darker tier.
@@ -12485,10 +12486,11 @@ impl MastikApp {
         let (id, fill) = self.edited_image()?;
         let (edge, _) = self.badge_placement(rect, ppp, egui::Vec2::ZERO)?;
         // The held shape is named on the canvas too, where the drag happens;
-        // retouching counts its dabs instead.
+        // retouching counts the dabs it applies, and is only Done with none.
         let retouching = self.retouch.as_ref().map(crate::retouch::Retouch::dabs);
         let word = match (retouching, self.crop_shape_in_force(id, fill)) {
-            (Some(n), _) => format!("Done · {n}"),
+            (Some(0), _) => "Done".to_string(),
+            (Some(n), _) => format!("Apply · {n}"),
             (None, Some((_, shape))) => format!("Done · {shape}"),
             (None, None) => "Done".to_string(),
         };

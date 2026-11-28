@@ -1657,4 +1657,120 @@ mod tests {
         app.begin_retouch(rect, 0);
         assert!(app.retouch.is_none());
     }
+
+    /// `Escape` with the button held on a scrub of the retouch card's Size puts
+    /// the size back and keeps the mode and its dabs.
+    /// flip: `retouch_card` not arming `retouch_scrub` → fails at "the Escape kept
+    /// the mode" (the press falls to the ladder's discard rung).
+    #[test]
+    fn escape_mid_scrub_of_the_brush_size_keeps_the_mode() {
+        use crate::repeat::tests::pass;
+        let ctx = egui::Context::default();
+        let (mut app, rect, _) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        cloned_dab(&mut app, rect);
+        let mut out = pass(&ctx, &mut app, Vec::new());
+        for _ in 0..10 {
+            out = pass(&ctx, &mut app, Vec::new());
+        }
+        let card = ctx
+            .memory(|m| m.area_rect(crate::panels::image_retouch::retouch_area(rect)))
+            .expect("the retouch card is up");
+        let label = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Size" && card.contains(t.pos) => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .expect("the Size field");
+        let field = label.center() + egui::vec2(40.0, 0.0);
+        let before = app.retouch.as_ref().map(|r| r.size);
+        let button = |pressed, pos| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut app, vec![egui::Event::PointerMoved(field)]);
+        pass(&ctx, &mut app, vec![button(true, field)]);
+        for dx in [10.0, 30.0, 60.0, 90.0] {
+            pass(
+                &ctx,
+                &mut app,
+                vec![egui::Event::PointerMoved(field + egui::vec2(dx, 0.0))],
+            );
+        }
+        assert_ne!(
+            app.retouch.as_ref().map(|r| r.size),
+            before,
+            "the drag scrubbed the size"
+        );
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut app, vec![escape]);
+        let to = field + egui::vec2(90.0, 0.0);
+        pass(&ctx, &mut app, vec![button(false, to)]);
+        for _ in 0..3 {
+            pass(&ctx, &mut app, Vec::new());
+        }
+        let r = app.retouch.as_ref().expect("the Escape kept the mode");
+        assert_eq!(r.dabs(), 1, "the dab stays");
+        assert_eq!(Some(r.size), before, "the size is back");
+    }
+
+    /// The brush's ring follows the pointer over the canvas and is not drawn
+    /// while the retouch card is under it.
+    /// flip: `draw_retouch_brush` reading `pointer_hover_pos` → fails at "no ring
+    /// over the card".
+    #[test]
+    fn the_brush_ring_stays_off_the_card() {
+        use crate::repeat::tests::pass;
+        let ctx = egui::Context::default();
+        let (mut app, rect, _) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        cloned_dab(&mut app, rect);
+        for _ in 0..10 {
+            pass(&ctx, &mut app, Vec::new());
+        }
+        let card = ctx
+            .memory(|m| m.area_rect(crate::panels::image_retouch::retouch_area(rect)))
+            .expect("the retouch card is up");
+        let ring = |out: &egui::FullOutput| {
+            out.shapes.iter().any(|c| {
+                matches!(&c.shape, egui::Shape::Circle(s)
+                    if s.stroke.color == egui::Color32::WHITE && s.stroke.width == 1.0)
+            })
+        };
+        let on_picture = app.to_screen(pixel_at(1, 1), app.canvas_rect, app.canvas_ppp);
+        assert!(
+            app.canvas_rect.contains(on_picture),
+            "fixture: the picture is on screen"
+        );
+        assert!(
+            !card.contains(on_picture),
+            "fixture: the card is clear of it"
+        );
+        pass(&ctx, &mut app, vec![egui::Event::PointerMoved(on_picture)]);
+        let out = pass(&ctx, &mut app, Vec::new());
+        assert!(ring(&out), "the ring over the picture");
+        pass(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(card.center())],
+        );
+        let out = pass(&ctx, &mut app, Vec::new());
+        assert!(
+            app.canvas_rect.contains(card.center()),
+            "fixture: the card is over the canvas"
+        );
+        assert!(!ring(&out), "no ring over the card");
+    }
 }

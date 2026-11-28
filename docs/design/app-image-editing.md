@@ -304,12 +304,13 @@ window onto its picture. There is no crop tool, rail button or `C` key.
 - **Done pill** (`canvas::crop_exit_pill`) in the size badge's slot, same ground, ink, radius, gap and
   `badge_placement`. A `Foreground` `Area`; `wheel_input`'s exemption names its layer. While the card
   holds a shape the pill names it (*Done · 4:3*), so the shape shows where the drag happens; while
-  retouching it counts the dabs (*Done · 3*) and is the mode's *Done*.
+  retouching with dabs it is the mode's *Apply* and counts them (*Apply · 3*), and with none it is
+  plain *Done* and only leaves the mode.
 
 ### Retouch (`crate::retouch`)
 
 Spot heal and clone, baked into the picture: dabs paint live on a working copy with the mode's own
-undo, and *Done* writes one new picture through `rewrite_tx`, as *Reduce picture* and *Apply crop*
+undo, and *Apply* writes one new picture through `rewrite_tx`, as *Reduce picture* and *Apply crop*
 do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and closes inside
 `Tool::ImageEdit`.
 
@@ -317,17 +318,24 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   image*, which enters image editing first (`begin_retouch`). Refused, with the card's reasons, by
   `MastikApp::retouch_refusal`: a locked layer, missing pixels, a moving picture.
 - **The card** (`panels::image_retouch`, `retouch_card`): the tab strip gives way to a *Retouch*
-  `ui::popover_head` with its ✕, in the card's own `Area` id and anchor, padded to the still's
-  measured Settings body so the card keeps its size and the tabs come back where they were. Then a
-  *Spot heal · Clone* `ui::segmented`; half-width *Size* (source pixels across, 2–500) and *Hardness*
-  (%) fields; on Clone an *Aligned* switch; the brush's hint line; a *This picture* eyebrow over
-  *N dabs · Ctrl+Z takes back the last* (or *No dabs yet*) and *On this layer only*, or *On N layers,
-  all retouched together* in `color::warn()`, as Reduce's note; and *Discard dabs* at the foot. The
-  crop handles and the ghost are hidden.
-- **The brush on the canvas** (`draw_retouch_brush`, in `draw_crop_box`'s place): the cursor is
-  hidden and the brush is a ring at its size, a 1pt white line over a 2.5pt dark one so it reads
-  on any photograph. On Clone the source is a dashed ring with a cross, travelling with the brush
-  while Aligned holds.
+  `ui::popover_head` with its ✕, at the image card's anchor, and the card fits its content. Its `Area`
+  is its own (`image_retouch::retouch_area`), not the image card's: an egui `Area` that shrank never
+  grows back, so a shared id would clip the image card's tabs after leaving. Then a *Spot heal ·
+  Clone* `ui::segmented`; half-width *Size* (source pixels across, 2–500) and *Hardness* (%) fields;
+  an *Aligned* switch, always shown and disabled under Spot heal (*Only Clone copies from a source*)
+  so the card keeps its height across brushes; a muted count, *N dabs* or *No dabs yet*, and, only
+  when more than one layer shows the picture, *On N layers, all retouched together* in
+  `color::warn()`, as Reduce's note. The foot has *Apply dabs* (`icon::BANDAIDS`, *Write the dabs
+  into the picture — undo brings it back*) over *Discard dabs*, both dimmed with *Nothing painted
+  yet*. The crop handles and the ghost are hidden.
+- **Scrubbing Size or Hardness** arms `InFlight::retouch_scrub` with the numbers at the press, as
+  the Repeat card's scrub does: `Escape` or a right-click with the button held puts them back
+  (`cancel_gesture`) and keeps the mode and its dabs; `end_released_gestures` clears it.
+- **The brush on the canvas** (`draw_retouch_brush`, in `draw_crop_box`'s place): over the canvas the
+  cursor is hidden and the brush is a ring at its size, a 1pt white line over a 2.5pt dark one so it
+  reads on any photograph. The ring is drawn only while the canvas response is hovered or a dab is
+  being painted, so it never shows under the card or around the pill, where the pointer is theirs.
+  On Clone the source is a dashed ring with a cross, travelling with the brush while Aligned holds.
 - **Painting** (`retouch_input`, routed where the crop's input is): a press starts a dab, a drag
   stamps every quarter of the size, and the release files the stroke as one dab with the pixels it
   covered, for the mode's undo. Alt-click sets the clone source and switches to Clone; Clone with
@@ -348,12 +356,12 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   showing the picture to it (`edit::repoint_image`). `tend_retouch` keeps it current once a frame.
 - **Keys** (`dispatch`): `Ctrl+Z` takes back the last dab, the document's history untouched;
   redo does nothing; `[` and `]` step the size by 1.2 (`Action::BrushSize`, live only here);
-  `Enter` is *Done*.
-- **Done** (the pill or `Enter`, `finish_retouch`) encodes on a worker (`write_retouched`, *Apply
+  `Enter` is *Apply*.
+- **Apply** (`Enter`, the pill or *Apply dabs*, `finish_retouch`) encodes on a worker (`write_retouched`, *Apply
   crop*'s rule: a JPEG at quality 92, anything else PNG), status *Retouching the picture…*. It lands
   as one *Retouch* step (`icon::BANDAIDS`) moving every layer that uses the picture to the new one,
   as Reduce does; status *Retouched Hero — 3 dabs,
-  4.8 MB to 5.1 MB*. With no dabs *Done* only leaves (*Left retouching*).
+  4.8 MB to 5.1 MB*. With no dabs it only leaves (*Left retouching*).
 - **Discard**: `Escape`, the ✕ or *Discard dabs* throws the dabs away (*Discarded 3 dabs*). Escape
   is its own rung of the ladder (`shortcuts.md`), so it never starts a lossy rewrite. Either way the
   card returns to its tabs, still in image editing.
@@ -449,3 +457,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
 - The retouch arms of `dispatch` sit above the general undo: removed, `Ctrl+Z` undoes the document
   under the mode, which then ends on the revision change and loses the dabs
   (`the_modes_undo_and_escape_touch_only_the_dabs`).
+- `draw_retouch_brush` places the ring by the canvas response's `hover_pos`; the context's
+  `pointer_hover_pos` looks equivalent and draws it under the card (`the_brush_ring_stays_off_the_card`).
+- Giving the retouch card the image card's `Area` id back clips the tabs after leaving retouch; no
+  test pins it.

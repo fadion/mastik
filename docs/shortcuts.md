@@ -615,7 +615,9 @@ not in that set**: it is a tool, and leaving it is the ladder's last rung.
 
 **Image editing's only keyboard door is `Enter`** (§15 D268); `Escape` or a second `Enter` leaves,
 as does the **Done** pill (`choose_tool`, §15 D270). In its retouch mode `Enter` and the pill are
-*Done* (the picture is written) and `Escape` discards the dabs; either way the tool stays. **All three `Enter` targets refuse on a locked
+*Apply* (the picture is written; with no dabs they only leave the mode) and `Escape` discards the
+dabs, unless it lands mid-scrub of the card's Size or Hardness, where it puts the number back;
+either way the tool stays. **All three `Enter` targets refuse on a locked
 layer** (§15 D320, D321) through `query::is_effectively_locked`, so a locked *group* shuts the door
 on its contents: `MastikApp::begin_image_edit`, `canvas::begin_edit_text` and the `Path` arm of
 `enter_action` each refuse, so chord and menu row agree. `A` arms with no check and is shut in
