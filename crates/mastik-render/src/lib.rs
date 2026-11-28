@@ -34,7 +34,7 @@ pub use cpu::{MAX_RASTER_SIDE, VelloCpuRenderer, rasterize_glyph_run, rasterize_
 pub use gpu::VelloGpuRenderer;
 pub use images::{
     ADJUSTED_BYTES, DECODED_BYTES, DecodeError, HISTOGRAM_BINS, ImageStore, PREVIEW_EDGE, Pixels,
-    THUMB_BASE, ThumbKey, luminance_histogram,
+    THUMB_BASE, ThumbKey, tone_histograms,
 };
 pub use renderer::{
     Ghost, GhostNode, NodeOverride, PreviewBrush, RenderOverrides, Viewport, ghost_as_drawn,

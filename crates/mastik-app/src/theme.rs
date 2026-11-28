@@ -159,6 +159,13 @@ pub mod color {
         /// Yellow, the one hue the selection, key, component and measure marks
         /// leave free, and light so a dark group label reads apart by lightness.
         leap,
+        /// The Curves tab's red channel: its curve, its points and its histogram.
+        /// The three channel inks share one lightness, so none reads louder.
+        channel_red,
+        /// The Curves tab's green channel.
+        channel_green,
+        /// The Curves tab's blue channel.
+        channel_blue,
     }
 
     /// The dark palette. Grounds are `color-mix(in srgb, var(--color-text) N%,
@@ -205,6 +212,9 @@ pub mod color {
         danger_700: Color32::from_rgb(148, 76, 71),
         danger_200: Color32::from_rgb(243, 201, 198),
         leap: Color32::from_rgb(0xf7, 0xd4, 0x4c),
+        channel_red: Color32::from_rgb(0xe6, 0x6e, 0x6e),
+        channel_green: Color32::from_rgb(0x5a, 0xb8, 0x6e),
+        channel_blue: Color32::from_rgb(0x6e, 0x98, 0xf0),
     };
 
     /// The light palette, the dark one's mirror: grounds are the text mixed
@@ -256,6 +266,9 @@ pub mod color {
         // A shade deeper than the dark theme's, as `warn` and `star` are; still
         // light enough to carry `LEAP_INK`.
         leap: Color32::from_rgb(0xf0, 0xc4, 0x1e),
+        channel_red: Color32::from_rgb(0xc8, 0x3c, 0x3c),
+        channel_green: Color32::from_rgb(0x23, 0x8a, 0x46),
+        channel_blue: Color32::from_rgb(0x2f, 0x62, 0xd0),
     };
 
     /// The chrome's two palettes.

@@ -1,10 +1,13 @@
-//! The image card's Curves tab: one master tone curve for R, G and B together,
-//! drawn over the picture's luminance histogram.
+//! The image card's Curves tab: the master tone curve for R, G and B together
+//! and each channel's own, drawn over the picture's histogram.
 //!
-//! The curve's ends are the black point, white point and fade amounts the
-//! Adjustments tab shows as rows, so both controls write the same three numbers.
-//! The input strip under the graph slides the same two ends across only. Its
-//! inner points are `ImageAdjust::curve`, stored between those ends.
+//! The master curve's ends and midtone are the Levels amounts the Adjustments
+//! tab shows as rows (black point, white point, midpoint, fade, dim), so both
+//! controls write the same numbers. The input strip under the graph slides black
+//! point, the midtone and white point across only; the output strip at its left
+//! slides fade and dim up and down only. Its inner points are
+//! `ImageAdjust::curve`, stored between those ends; a channel's are
+//! `ImageAdjust::curves`, between ends fixed at black and white.
 
 use super::inspector::menu_action;
 use super::paint::{self, PaintSlot};
@@ -12,18 +15,152 @@ use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, Prefix, Scrub};
 use eframe::egui;
-use mastik_core::{Adjustment, Brush, CURVE_POINTS, ImageAdjust, ImageId, ImageRef, NodeId};
+use mastik_core::{
+    Adjustment, Brush, CURVE_POINTS, CurvePoints, ImageAdjust, ImageId, ImageRef, NodeId,
+};
 use mastik_render::HISTOGRAM_BINS;
 use std::sync::Arc;
 
-/// One thing on the graph a pointer can hold.
+/// Which curve the tab edits, picked on the channel strip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Channel {
+    /// The master curve, with the Levels ends.
+    #[default]
+    Master,
+    /// Red's (0), green's (1) or blue's (2) own curve, run after the master.
+    Own(usize),
+}
+
+impl Channel {
+    /// The strip's order.
+    const ALL: [Channel; 4] = [
+        Channel::Master,
+        Channel::Own(0),
+        Channel::Own(1),
+        Channel::Own(2),
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Channel::Master => "RGB",
+            Channel::Own(0) => "Red",
+            Channel::Own(1) => "Green",
+            Channel::Own(_) => "Blue",
+        }
+    }
+
+    /// The footer's words: what it resets.
+    fn reset_label(self) -> &'static str {
+        match self {
+            Channel::Master => "Reset curve",
+            Channel::Own(0) => "Reset red",
+            Channel::Own(1) => "Reset green",
+            Channel::Own(_) => "Reset blue",
+        }
+    }
+
+    /// The curve's and the histogram's ink.
+    fn ink(self) -> egui::Color32 {
+        match self {
+            Channel::Master => theme::text::strong(),
+            Channel::Own(0) => color::channel_red(),
+            Channel::Own(1) => color::channel_green(),
+            Channel::Own(_) => color::channel_blue(),
+        }
+    }
+
+    /// Which of `mastik_render::tone_histograms`' four this draws over.
+    fn histogram(self) -> usize {
+        match self {
+            Channel::Master => 0,
+            Channel::Own(c) => c + 1,
+        }
+    }
+
+    fn points(self, a: &ImageAdjust) -> &CurvePoints {
+        match self {
+            Channel::Master => &a.curve,
+            Channel::Own(c) => &a.curves[c],
+        }
+    }
+
+    fn points_mut(self, a: &mut ImageAdjust) -> &mut CurvePoints {
+        match self {
+            Channel::Master => &mut a.curve,
+            Channel::Own(c) => &mut a.curves[c],
+        }
+    }
+
+    /// Where the curve's two ends sit on the graph: the Levels ends on the
+    /// master, black and white on a channel.
+    fn ends(self, a: &ImageAdjust) -> ([f32; 2], [f32; 2]) {
+        match self {
+            Channel::Master => a.curve_ends(),
+            Channel::Own(_) => ([0.0, 0.0], [1.0, 1.0]),
+        }
+    }
+
+    /// A stored inner point as the graph shows it.
+    fn shown(self, a: &ImageAdjust, p: [f32; 2]) -> [f32; 2] {
+        match self {
+            Channel::Master => a.curve_shown(p),
+            Channel::Own(_) => p,
+        }
+    }
+
+    /// A point on the graph as an inner point stores it.
+    fn stored(self, a: &ImageAdjust, p: [f32; 2]) -> [f32; 2] {
+        match self {
+            Channel::Master => a.curve_stored(p),
+            Channel::Own(_) => p.map(|v| v.clamp(0.0, 1.0)),
+        }
+    }
+
+    /// The curve the graph draws, at input `x`.
+    fn at(self, a: &ImageAdjust, x: f32) -> f32 {
+        match self {
+            Channel::Master => a.curve_at(x),
+            Channel::Own(c) => a.curves[c].eval(x),
+        }
+    }
+
+    /// `a` with this curve straight again: the master's ends, midtone and points
+    /// at rest, or the channel's points gone.
+    fn straightened(self, a: &ImageAdjust) -> ImageAdjust {
+        match self {
+            Channel::Master => ImageAdjust {
+                black_point: 0.0,
+                white_point: 0.0,
+                midpoint: 0.0,
+                fade: 0.0,
+                dim: 0.0,
+                curve: CurvePoints::EMPTY,
+                ..*a
+            },
+            Channel::Own(c) => {
+                let mut out = *a;
+                out.curves[c] = CurvePoints::EMPTY;
+                out
+            }
+        }
+    }
+
+    /// Whether this curve is no longer straight: the strip's dot.
+    fn bent(self, a: &ImageAdjust) -> bool {
+        self.straightened(a) != *a
+    }
+}
+
+/// One thing on the graph or a strip a pointer can hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Handle {
-    /// The black end: black point across, fade up.
+    /// The master's black end: black point across, fade up.
     Black,
-    /// The white end: white point across; it always maps to white.
+    /// The master's white end: white point across, dim down.
     White,
-    /// An inner point, by its index in `ImageAdjust::curve`.
+    /// The master's midtone, on the input strip only: midpoint across.
+    Mid,
+    /// An inner point, by its index in the edited curve.
     Inner(usize),
 }
 
@@ -38,26 +175,27 @@ struct Held {
 }
 
 impl Held {
-    fn of(handle: Handle, a: &ImageAdjust) -> Self {
+    fn of(handle: Handle, a: &ImageAdjust, ch: Channel) -> Self {
+        let pts = ch.points(a);
         let x = match handle {
-            Handle::Inner(i) => a.curve.as_slice().get(i).map_or(f32::NAN, |p| p[0]),
+            Handle::Inner(i) => pts.as_slice().get(i).map_or(f32::NAN, |p| p[0]),
             _ => f32::NAN,
         };
         Self {
             handle,
             x,
-            len: a.curve.len(),
+            len: pts.len(),
         }
     }
 
     /// The handle on `a`: the point holding the same input, else the same index
     /// while the curve keeps its length (a live edit moving the held point
     /// itself), else nothing.
-    fn on(self, a: &ImageAdjust) -> Option<Handle> {
+    fn on(self, a: &ImageAdjust, ch: Channel) -> Option<Handle> {
         let Handle::Inner(i) = self.handle else {
             return Some(self.handle);
         };
-        let pts = a.curve.as_slice();
+        let pts = ch.points(a).as_slice();
         pts.iter()
             .position(|p| p[0] == self.x)
             .or((pts.len() == self.len).then_some(i))
@@ -65,8 +203,8 @@ impl Held {
     }
 }
 
-/// A drag on the graph: the handle held, and the adjustment it started from,
-/// holding the point the press added when it began on the curve.
+/// A drag on the graph or a strip: the handle held, and the adjustment it
+/// started from, holding the point the press added when it began on the curve.
 #[derive(Clone, Copy)]
 struct Drag {
     handle: Handle,
@@ -115,100 +253,131 @@ fn from_screen(plot: egui::Rect, pos: egui::Pos2) -> [f32; 2] {
     ]
 }
 
-/// Where `h` sits on the graph, or [`None`] for an inner point that is gone.
-fn position(a: &ImageAdjust, h: Handle) -> Option<[f32; 2]> {
+/// Where `h` sits on `ch`'s graph, or [`None`] for an inner point that is gone
+/// or an end a channel does not have. The midtone sits on the curve at its input.
+fn position(a: &ImageAdjust, ch: Channel, h: Handle) -> Option<[f32; 2]> {
     let (black, white) = a.curve_ends();
-    match h {
-        Handle::Black => Some(black),
-        Handle::White => Some(white),
-        Handle::Inner(i) => a.curve.as_slice().get(i).map(|p| a.curve_shown(*p)),
+    match (ch, h) {
+        (Channel::Master, Handle::Black) => Some(black),
+        (Channel::Master, Handle::White) => Some(white),
+        (Channel::Master, Handle::Mid) => {
+            let x = a.midpoint_input();
+            Some([x, a.curve_at(x)])
+        }
+        (_, Handle::Inner(i)) => ch.points(a).as_slice().get(i).map(|p| ch.shown(a, *p)),
+        _ => None,
     }
 }
 
-/// Every handle on `a`, inner points before the ends so a point lying on an end
-/// is the one taken.
-fn handles(a: &ImageAdjust) -> impl Iterator<Item = (Handle, [f32; 2])> + '_ {
-    (0..a.curve.len())
+/// Every handle on `ch`'s graph, inner points before the ends so a point lying
+/// on an end is the one taken. The midtone is the input strip's alone.
+fn handles(a: &ImageAdjust, ch: Channel) -> impl Iterator<Item = (Handle, [f32; 2])> + '_ {
+    (0..ch.points(a).len())
         .map(Handle::Inner)
         .chain([Handle::Black, Handle::White])
-        .filter_map(|h| position(a, h).map(|p| (h, p)))
+        .filter_map(move |h| position(a, ch, h).map(|p| (h, p)))
 }
 
 /// The handle nearest `pos` within [`HIT_R`].
-fn hit(a: &ImageAdjust, plot: egui::Rect, pos: egui::Pos2) -> Option<Handle> {
-    handles(a)
+fn hit(a: &ImageAdjust, ch: Channel, plot: egui::Rect, pos: egui::Pos2) -> Option<Handle> {
+    handles(a, ch)
         .map(|(h, p)| (h, to_screen(plot, p).distance(pos)))
         .filter(|(_, d)| *d <= HIT_R)
         .min_by(|x, y| x.1.total_cmp(&y.1))
         .map(|(h, _)| h)
 }
 
-/// The end whose triangle on the input strip is nearest `x` across, within
-/// [`HIT_R`]: the strip has one row, so only the distance across counts.
+/// The triangle on the input strip nearest `x` across (black, midtone or white),
+/// within [`HIT_R`]: the strip has one row, so only the distance across counts.
 fn strip_hit(a: &ImageAdjust, plot: egui::Rect, x: f32) -> Option<Handle> {
-    let (black, white) = a.curve_ends();
-    [(Handle::Black, black), (Handle::White, white)]
+    [Handle::Black, Handle::Mid, Handle::White]
         .into_iter()
+        .filter_map(|h| position(a, Channel::Master, h).map(|p| (h, p)))
         .map(|(h, p)| (h, (to_screen(plot, p).x - x).abs()))
         .filter(|(_, d)| *d <= HIT_R)
         .min_by(|p, q| p.1.total_cmp(&q.1))
         .map(|(h, _)| h)
 }
 
-/// `base` with end `h` slid to input `x` on the input strip: across only, so the
-/// black end keeps its fade.
-fn slid(base: &ImageAdjust, h: Handle, x: f32) -> ImageAdjust {
-    let y = position(base, h).map_or(0.0, |p| p[1]);
-    moved(base, h, [x, y], false)
+/// The triangle on the output strip nearest `y` up and down (black's fade or
+/// white's dim), within [`HIT_R`].
+fn out_hit(a: &ImageAdjust, plot: egui::Rect, y: f32) -> Option<Handle> {
+    let (black, white) = a.curve_ends();
+    [(Handle::Black, black), (Handle::White, white)]
+        .into_iter()
+        .map(|(h, p)| (h, (to_screen(plot, p).y - y).abs()))
+        .filter(|(_, d)| *d <= HIT_R)
+        .min_by(|p, q| p.1.total_cmp(&q.1))
+        .map(|(h, _)| h)
 }
 
-/// `a` with a point added on the curve at input `x`, and its index, or [`None`]
-/// when the curve is full or `x` is not clear of both ends and every point.
-/// The point lands where the curve already is, so adding one changes nothing
-/// until it is moved.
-fn added(a: &ImageAdjust, x: f32) -> Option<(ImageAdjust, usize)> {
-    let ([x0, _], [x1, _]) = a.curve_ends();
-    if a.curve.len() >= CURVE_POINTS || x <= x0 + MIN_GAP || x >= x1 - MIN_GAP {
+/// `base` with `h` slid to input `x` on the input strip: across only, so the
+/// black end keeps its fade and the white end its dim.
+fn slid(base: &ImageAdjust, h: Handle, x: f32) -> ImageAdjust {
+    let y = position(base, Channel::Master, h).map_or(0.0, |p| p[1]);
+    moved(base, Channel::Master, h, [x, y], false)
+}
+
+/// `base` with end `h` slid to output `y` on the output strip: up and down only,
+/// so the ends keep their inputs.
+fn out_slid(base: &ImageAdjust, h: Handle, y: f32) -> ImageAdjust {
+    let x = position(base, Channel::Master, h).map_or(0.0, |p| p[0]);
+    moved(base, Channel::Master, h, [x, y], false)
+}
+
+/// `a` with a point added on `ch`'s curve at input `x`, and its index, or
+/// [`None`] when the curve is full or `x` is not clear of both ends and every
+/// point. The point lands where the curve already is, so adding one changes
+/// nothing until it is moved.
+fn added(a: &ImageAdjust, ch: Channel, x: f32) -> Option<(ImageAdjust, usize)> {
+    let ([x0, _], [x1, _]) = ch.ends(a);
+    let pts = ch.points(a);
+    if pts.len() >= CURVE_POINTS || x <= x0 + MIN_GAP || x >= x1 - MIN_GAP {
         return None;
     }
-    if a.curve
+    if pts
         .as_slice()
         .iter()
-        .any(|p| (a.curve_shown(*p)[0] - x).abs() < MIN_GAP)
+        .any(|p| (ch.shown(a, *p)[0] - x).abs() < MIN_GAP)
     {
         return None;
     }
     let mut out = *a;
-    let i = out.curve.insert(a.curve_stored([x, a.curve_at(x)]))?;
+    let p = ch.stored(a, [x, ch.at(a, x)]);
+    let i = ch.points_mut(&mut out).insert(p)?;
     Some((out, i))
 }
 
-/// `base` with `h` moved to `to` on the graph, held between its neighbours, or
-/// with the inner point removed when `off` says it was dragged off the graph.
-fn moved(base: &ImageAdjust, h: Handle, to: [f32; 2], off: bool) -> ImageAdjust {
+/// `base` with `h` moved to `to` on `ch`'s graph, held between its neighbours,
+/// or with the inner point removed when `off` says it was dragged off the graph.
+/// The ends keep their outputs apart, so fade never passes dim's white.
+fn moved(base: &ImageAdjust, ch: Channel, h: Handle, to: [f32; 2], off: bool) -> ImageAdjust {
     let mut a = *base;
-    let ([bx, _], [wx, _]) = base.curve_ends();
+    let ([bx, by], [wx, wy]) = base.curve_ends();
     let clamp = |v: f32, lo: f32, hi: f32| if lo <= hi { v.clamp(lo, hi) } else { lo };
     match h {
         Handle::Black => {
             a.black_point = clamp(to[0], 0.0, wx - MIN_GAP).max(0.0);
-            a.fade = to[1].clamp(0.0, 1.0);
+            a.fade = clamp(to[1], 0.0, wy - MIN_GAP).max(0.0);
         }
         Handle::White => {
             a.white_point = 1.0 - clamp(to[0], bx + MIN_GAP, 1.0).min(1.0);
+            a.dim = 1.0 - clamp(to[1], by + MIN_GAP, 1.0).min(1.0);
         }
+        Handle::Mid => a.midpoint = base.midpoint_at(to[0]),
         Handle::Inner(i) => {
             if off {
-                a.curve.remove(i);
+                ch.points_mut(&mut a).remove(i);
                 return a;
             }
-            let pts = base.curve.as_slice();
+            let ([lx, ly], [rx, ry]) = ch.ends(base);
+            let pts = ch.points(base).as_slice();
             let left = i
                 .checked_sub(1)
                 .and_then(|j| pts.get(j))
-                .map_or(bx, |p| base.curve_shown(*p)[0]);
-            let right = pts.get(i + 1).map_or(wx, |p| base.curve_shown(*p)[0]);
-            let Some(here) = pts.get(i).map(|p| base.curve_shown(*p)[0]) else {
+                .map_or(lx, |p| ch.shown(base, *p)[0]);
+            let right = pts.get(i + 1).map_or(rx, |p| ch.shown(base, *p)[0]);
+            let Some(here) = pts.get(i).map(|p| ch.shown(base, *p)[0]) else {
                 return a;
             };
             // Crowded between its neighbours, a point keeps its input and still
@@ -218,13 +387,14 @@ fn moved(base: &ImageAdjust, h: Handle, to: [f32; 2], off: bool) -> ImageAdjust 
             } else {
                 to[0].clamp(left + MIN_GAP, right - MIN_GAP)
             };
-            let y = to[1].clamp(base.fade, 1.0);
-            a.curve.set(i, base.curve_stored([x, y]));
+            let y = to[1].clamp(ly.min(ry), ly.max(ry));
+            let p = ch.stored(base, [x, y]);
+            ch.points_mut(&mut a).set(i, p);
         }
     }
     // A move that would put the points out of order, or onto an end, is no move:
     // the model refuses such a curve rather than draw it.
-    let pts = a.curve.as_slice();
+    let pts = ch.points(&a).as_slice();
     let ordered =
         pts.iter().all(|p| p[0] > 0.0 && p[0] < 1.0) && pts.windows(2).all(|w| w[0][0] < w[1][0]);
     if ordered { a } else { *base }
@@ -235,7 +405,7 @@ fn moved(base: &ImageAdjust, h: Handle, to: [f32; 2], off: bool) -> ImageAdjust 
 fn field_reason(pick: Option<Handle>, axis: usize) -> Option<&'static str> {
     match (pick, axis) {
         (None, _) => Some("Pick a point on the curve to set it"),
-        (Some(Handle::White), 1) => Some("The white end always maps to white"),
+        (Some(Handle::Mid), 1) => Some("The midtone is where the tones come out half way"),
         _ => None,
     }
 }
@@ -244,31 +414,21 @@ fn field_reason(pick: Option<Handle>, axis: usize) -> Option<&'static str> {
 /// or Out field.
 fn typed(
     base: &ImageAdjust,
+    ch: Channel,
     h: Handle,
     mut at: [f32; 2],
     axis: usize,
     percent: f64,
 ) -> ImageAdjust {
     at[axis] = (percent / 100.0) as f32;
-    moved(base, h, at, false)
-}
-
-/// The straight curve: every end at rest and no inner points.
-fn straightened(a: &ImageAdjust) -> ImageAdjust {
-    ImageAdjust {
-        black_point: 0.0,
-        white_point: 0.0,
-        fade: 0.0,
-        curve: mastik_core::CurvePoints::EMPTY,
-        ..*a
-    }
+    moved(base, ch, h, at, false)
 }
 
 impl MastikApp {
-    /// The Curves tab's body: the graph, the input strip, the held handle's In
-    /// and Out, and *Reset curve*. `body_h` is the height above the reset row,
-    /// the same as the Adjustments tab's scrolled body, so the card keeps one
-    /// height.
+    /// The Curves tab's body: the channel strip, the graph between the output
+    /// strip and the input strip, the held handle's In and Out, and the reset.
+    /// `body_h` is the height above the reset row, the same as the Adjustments
+    /// tab's scrolled body, so the card keeps one height.
     pub(super) fn image_curves_tab(
         &mut self,
         ui: &mut egui::Ui,
@@ -281,24 +441,77 @@ impl MastikApp {
         let ctx = ui.ctx().clone();
         let pick_id = egui::Id::new(("image-curve-pick", id));
         let drag_id = egui::Id::new(("image-curve-drag", id));
+        let channel_id = egui::Id::new(("image-curve-channel", id));
         let a = img.adjust;
         let mut drag = ctx.data(|d| d.get_temp::<Option<Drag>>(drag_id)).flatten();
+        let picked = ctx
+            .data(|d| d.get_temp::<usize>(channel_id))
+            .unwrap_or(0)
+            .min(Channel::ALL.len() - 1);
+        let mut ch = Channel::ALL[picked];
         let mut pick = ctx
             .data(|d| d.get_temp::<Option<Held>>(pick_id))
             .flatten()
-            .and_then(|h| h.on(&a))
-            .filter(|h| position(&a, *h).is_some());
+            .and_then(|h| h.on(&a, ch))
+            .filter(|h| position(&a, ch, *h).is_some());
         // The curve this frame leaves, which the held point is filed against.
         let mut landed = a;
         let inner = ui.available_width();
         let gap = ui.spacing().item_spacing.y;
-        let graph_h = (body_h - 2.0 * gap - STRIP_H - ui::CONTROL_H)
-            .min(inner)
+
+        // The channel strip: a dot on each curve that is no longer straight.
+        let bent = Channel::ALL.map(|c| c.bent(&a));
+        if let Some(i) = ui::segmented(
+            ui,
+            inner,
+            ui::SEGMENT_CELL_H,
+            Channel::ALL.len(),
+            picked,
+            |p, i, rect, on| {
+                ui::segment_label_marked(p, rect, Channel::ALL[i].label(), on, bent[i])
+            },
+        ) && i != picked
+        {
+            ctx.data_mut(|d| d.insert_temp(channel_id, i));
+            ch = Channel::ALL[i];
+            pick = None;
+            drag = None;
+        }
+        let master = ch == Channel::Master;
+
+        // The output strip at the graph's left; the graph keeps the rest, square
+        // while the card is tall enough.
+        let graph_w = inner - STRIP_H - ui::CARD_COL_GAP;
+        let graph_h = (body_h - 3.0 * gap - STRIP_H - 2.0 * ui::CONTROL_H)
+            .min(graph_w)
             .max(GRAPH_MIN_H);
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(inner, graph_h), egui::Sense::click_and_drag());
-        let (strip, strip_resp) =
-            ui.allocate_exact_size(egui::vec2(inner, STRIP_H), egui::Sense::click_and_drag());
+        let (out_strip, rect) = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let (o, _) =
+                    ui.allocate_exact_size(egui::vec2(STRIP_H, graph_h), egui::Sense::hover());
+                let (g, _) =
+                    ui.allocate_exact_size(egui::vec2(graph_w, graph_h), egui::Sense::hover());
+                (o, g)
+            })
+            .inner;
+        let (strip, _) = ui.allocate_exact_size(egui::vec2(inner, STRIP_H), egui::Sense::hover());
+        // The strips are the Levels ends', so on a channel they sense nothing.
+        let strip_sense = match master {
+            true => egui::Sense::click_and_drag(),
+            false => egui::Sense::hover(),
+        };
+        let resp = ui.interact(
+            rect,
+            egui::Id::new(("image-curve-graph", id)),
+            egui::Sense::click_and_drag(),
+        );
+        let out_resp = ui.interact(
+            out_strip,
+            egui::Id::new(("image-curve-out", id)),
+            strip_sense,
+        );
+        let strip_resp = ui.interact(strip, egui::Id::new(("image-curve-in", id)), strip_sense);
         let plot = rect.shrink(GRAPH_PAD);
 
         // A press that moves holds what it began on, or adds a point there.
@@ -306,9 +519,9 @@ impl MastikApp {
             let origin = ctx
                 .input(|i| i.pointer.press_origin())
                 .or(resp.interact_pointer_pos());
-            drag = origin.and_then(|o| match hit(&a, plot, o) {
+            drag = origin.and_then(|o| match hit(&a, ch, plot, o) {
                 Some(handle) => Some(Drag { handle, base: a }),
-                None => added(&a, from_screen(plot, o)[0]).map(|(base, i)| Drag {
+                None => added(&a, ch, from_screen(plot, o)[0]).map(|(base, i)| Drag {
                     handle: Handle::Inner(i),
                     base,
                 }),
@@ -321,7 +534,7 @@ impl MastikApp {
         {
             if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
                 let off = !rect.expand(OFF_GRAPH).contains(pos);
-                live = moved(&d.base, d.handle, from_screen(plot, pos), off);
+                live = moved(&d.base, ch, d.handle, from_screen(plot, pos), off);
                 if off && matches!(d.handle, Handle::Inner(_)) {
                     pick = None;
                 }
@@ -341,9 +554,9 @@ impl MastikApp {
         // point where the curve is.
         let pressed_at = resp.interact_pointer_pos();
         if ui::double_clicked(ui, &resp) {
-            if let Some(Handle::Inner(i)) = pressed_at.and_then(|p| hit(&a, plot, p)) {
+            if let Some(Handle::Inner(i)) = pressed_at.and_then(|p| hit(&a, ch, plot, p)) {
                 let mut next = a;
-                next.curve.remove(i);
+                ch.points_mut(&mut next).remove(i);
                 self.write_slot(id, slot, paint::map_image(brush, |r| r.adjust = next));
                 landed = next;
                 pick = None;
@@ -351,10 +564,10 @@ impl MastikApp {
         } else if resp.clicked()
             && let Some(p) = pressed_at
         {
-            match hit(&a, plot, p) {
+            match hit(&a, ch, plot, p) {
                 Some(h) => pick = Some(h),
                 None => {
-                    if let Some((next, i)) = added(&a, from_screen(plot, p)[0]) {
+                    if let Some((next, i)) = added(&a, ch, from_screen(plot, p)[0]) {
                         self.write_slot(id, slot, paint::map_image(brush, |r| r.adjust = next));
                         landed = next;
                         pick = Some(Handle::Inner(i));
@@ -399,34 +612,89 @@ impl MastikApp {
         {
             pick = Some(h);
         }
+        // The output strip, the input strip's twin up and down: fade and dim.
+        if out_resp.drag_started() {
+            let origin = ctx
+                .input(|i| i.pointer.press_origin())
+                .or(out_resp.interact_pointer_pos());
+            drag = origin
+                .and_then(|o| out_hit(&a, plot, o.y))
+                .map(|handle| Drag { handle, base: a });
+            if let Some(d) = drag {
+                pick = Some(d.handle);
+            }
+        }
+        if let Some(d) = drag
+            && (out_resp.dragged() || out_resp.drag_stopped())
+        {
+            if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+                live = out_slid(&d.base, d.handle, from_screen(plot, pos)[1]);
+            }
+            landed = live;
+            self.valve_slot(
+                &out_resp,
+                id,
+                slot,
+                paint::map_image(brush, |r| r.adjust = live),
+            );
+            if out_resp.drag_stopped() {
+                drag = None;
+            }
+        }
+        if out_resp.clicked()
+            && let Some(h) = out_resp
+                .interact_pointer_pos()
+                .and_then(|p| out_hit(&a, plot, p.y))
+        {
+            pick = Some(h);
+        }
         let on_strip = strip_resp
             .hover_pos()
+            .filter(|_| master)
             .and_then(|p| strip_hit(&live, plot, p.x));
+        let on_out = out_resp
+            .hover_pos()
+            .filter(|_| master)
+            .and_then(|p| out_hit(&live, plot, p.y));
         if (drag.is_some() && strip_resp.dragged()) || (drag.is_none() && on_strip.is_some()) {
             // Across only, as a gradient's stop slides on its bar.
             ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        } else if (drag.is_some() && out_resp.dragged()) || (drag.is_none() && on_out.is_some()) {
+            ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
         } else if drag.is_some() {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if resp
             .hover_pos()
-            .is_some_and(|p| hit(&live, plot, p).is_some())
+            .is_some_and(|p| hit(&live, ch, plot, p).is_some())
         {
             ctx.set_cursor_icon(egui::CursorIcon::Grab);
         }
+        let histograms = self.image_histograms(&ctx, &img.id);
         paint_graph(
             ui,
             rect,
             plot,
             &live,
+            ch,
             pick,
-            self.image_histogram(&ctx, &img.id).as_deref(),
+            histograms.as_deref().map(|h| &h[ch.histogram()]),
         );
-        paint_strip(ui, strip, plot, &live, pick);
+        if master {
+            paint_strip(ui, strip, plot, &live, pick);
+            paint_out_strip(ui, out_strip, plot, &live, pick);
+        }
         resp.on_hover_text(GRAPH_TIP);
         if let Some(h) = on_strip {
             strip_resp.on_hover_text(match h {
                 Handle::White => Adjustment::WhitePoint.hint(),
+                Handle::Mid => Adjustment::Midpoint.hint(),
                 _ => Adjustment::BlackPoint.hint(),
+            });
+        }
+        if let Some(h) = on_out {
+            out_resp.on_hover_text(match h {
+                Handle::White => Adjustment::Dim.hint(),
+                _ => Adjustment::Fade.hint(),
             });
         }
 
@@ -435,7 +703,7 @@ impl MastikApp {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let half = (inner - ui::CARD_COL_GAP) / 2.0;
-            let at = pick.and_then(|h| position(&live, h));
+            let at = pick.and_then(|h| position(&live, ch, h));
             for (axis, word) in [(0, "In"), (1, "Out")] {
                 let reason = field_reason(pick, axis);
                 let blank = at.is_none();
@@ -458,7 +726,7 @@ impl MastikApp {
                 .inner;
                 match (reason, pick, at) {
                     (None, Some(h), Some(to)) => {
-                        let next = typed(&a, h, to, axis, v);
+                        let next = typed(&a, ch, h, to, axis, v);
                         landed = next;
                         self.valve_slot(
                             &field,
@@ -476,55 +744,56 @@ impl MastikApp {
                 }
             }
         });
-        let used = graph_h + gap + STRIP_H + gap + ui::CONTROL_H;
+        let used = ui::CONTROL_H + gap + graph_h + gap + STRIP_H + gap + ui::CONTROL_H;
         if body_h > used {
             ui.add_space(body_h - used);
         }
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            let curved = straightened(&a) != a;
+            let name = ch.label().to_lowercase();
             if menu_action(
                 ui,
-                curved,
+                ch.bent(&a),
                 icon::ARROW_COUNTER_CLOCKWISE,
-                "Reset curve",
-                &|on| match on {
-                    true => "Put the curve back to a straight line".into(),
-                    false => "The curve is already a straight line".into(),
+                ch.reset_label(),
+                &|on| match (on, ch) {
+                    (true, Channel::Master) => "Put the curve back to a straight line".into(),
+                    (false, Channel::Master) => "The curve is already a straight line".into(),
+                    (true, _) => format!("Put {name}'s curve back to a straight line"),
+                    (false, _) => format!("{}'s curve is already a straight line", ch.label()),
                 },
             ) {
                 self.write_slot(
                     id,
                     slot,
-                    paint::map_image(brush, |r| r.adjust = straightened(&a)),
+                    paint::map_image(brush, |r| r.adjust = ch.straightened(&a)),
                 );
                 pick = None;
             }
         });
-        let held = pick.map(|h| Held::of(h, &landed));
+        let held = pick.map(|h| Held::of(h, &landed, ch));
         ctx.data_mut(|d| {
             d.insert_temp(drag_id, drag);
             d.insert_temp(pick_id, held);
         });
     }
 
-    /// The luminance histogram of picture `id`, counted once per picture and
-    /// kept in the context, or [`None`] while it has no pixels.
-    fn image_histogram(
-        &self,
-        ctx: &egui::Context,
-        id: &ImageId,
-    ) -> Option<Arc<[u32; HISTOGRAM_BINS]>> {
+    /// Picture `id`'s histograms (luminance, red, green, blue), counted once per
+    /// picture and kept in the context, or [`None`] while it has no pixels.
+    fn image_histograms(&self, ctx: &egui::Context, id: &ImageId) -> Option<Arc<Histograms>> {
         let key = egui::Id::new(("image-histogram", &id.0));
-        if let Some(h) = ctx.data(|d| d.get_temp::<Arc<[u32; HISTOGRAM_BINS]>>(key)) {
+        if let Some(h) = ctx.data(|d| d.get_temp::<Arc<Histograms>>(key)) {
             return Some(h);
         }
         let data = self.canvas.images().get(id)?;
-        let h = Arc::new(mastik_render::luminance_histogram(data));
+        let h = Arc::new(mastik_render::tone_histograms(data));
         ctx.data_mut(|d| d.insert_temp(key, h.clone()));
         Some(h)
     }
 }
+
+/// `mastik_render::tone_histograms`' four counts.
+type Histograms = [[u32; HISTOGRAM_BINS]; 4];
 
 /// A handle's fill: the accent while it is held, the card's ground otherwise.
 fn handle_fill(pick: Option<Handle>, h: Handle) -> egui::Color32 {
@@ -540,9 +809,57 @@ fn handle_edge() -> egui::Stroke {
     egui::Stroke::new(1.5, theme::text::strong())
 }
 
+/// The midtone triangle's fill at rest: grey, as Levels draws it, between the
+/// black end's and the white end's grounds.
+fn mid_fill(pick: Option<Handle>) -> egui::Color32 {
+    match pick == Some(Handle::Mid) {
+        true => color::accent_400(),
+        false => theme::text::muted(),
+    }
+}
+
+/// A triangle with its tip at `tip`, its base `TRI_H` away along `toward`.
+fn triangle(p: &egui::Painter, tip: egui::Pos2, toward: egui::Vec2, fill: egui::Color32) {
+    let across = egui::vec2(-toward.y, toward.x) * (TRI_W / 2.0);
+    let base = tip + toward * TRI_H;
+    p.add(egui::Shape::convex_polygon(
+        vec![tip, base + across, base - across],
+        fill,
+        handle_edge(),
+    ));
+}
+
+/// The output strip, the input strip turned a quarter: a black-to-white ramp up
+/// the graph's output axis, and right of it a triangle pointing left at each
+/// end's output, fade's and dim's.
+fn paint_out_strip(
+    ui: &egui::Ui,
+    strip: egui::Rect,
+    plot: egui::Rect,
+    a: &ImageAdjust,
+    pick: Option<Handle>,
+) {
+    let p = ui.painter_at(strip.expand2(egui::vec2(0.0, 1.0)));
+    let ramp = egui::Rect::from_min_max(
+        egui::pos2(strip.left(), plot.top()),
+        egui::pos2(strip.left() + RAMP_H, plot.bottom()),
+    );
+    ui::paint_ramp_up(
+        &p,
+        ramp,
+        &[(0.0, egui::Color32::BLACK), (1.0, egui::Color32::WHITE)],
+    );
+    ui::mask_corners(&p, ramp, 2.0, color::card());
+    let (black, white) = a.curve_ends();
+    for (h, end) in [(Handle::Black, black), (Handle::White, white)] {
+        let tip = egui::pos2(ramp.right() + 1.0, to_screen(plot, end).y);
+        triangle(&p, tip, egui::vec2(1.0, 0.0), handle_fill(pick, h));
+    }
+}
+
 /// The input strip: a black-to-white ramp spanning the graph's input axis, and
 /// under it a triangle pointing up at each end's input, drawn as the graph
-/// draws that end.
+/// draws that end, and a grey one at the midtone's.
 fn paint_strip(
     ui: &egui::Ui,
     strip: egui::Rect,
@@ -564,27 +881,26 @@ fn paint_strip(
     );
     ui::mask_corners(&p, ramp, 2.0, color::card());
     let (black, white) = a.curve_ends();
-    for (h, end) in [(Handle::Black, black), (Handle::White, white)] {
-        let tip = egui::pos2(to_screen(plot, end).x, ramp.bottom() + 1.0);
-        p.add(egui::Shape::convex_polygon(
-            vec![
-                tip,
-                tip + egui::vec2(TRI_W / 2.0, TRI_H),
-                tip + egui::vec2(-TRI_W / 2.0, TRI_H),
-            ],
-            handle_fill(pick, h),
-            handle_edge(),
-        ));
+    let mid = [a.midpoint_input(), 0.0];
+    for (at, fill) in [
+        (black, handle_fill(pick, Handle::Black)),
+        (mid, mid_fill(pick)),
+        (white, handle_fill(pick, Handle::White)),
+    ] {
+        let tip = egui::pos2(to_screen(plot, at).x, ramp.bottom() + 1.0);
+        triangle(&p, tip, egui::vec2(0.0, 1.0), fill);
     }
 }
 
 /// The graph: its ground, the histogram, quarter lines, the straight line dashed
-/// behind the curve, the curve and every handle, the held one in the accent.
+/// behind the curve, on a channel the other channels' bent curves faintly, the
+/// curve in `ch`'s ink and every handle, the held one in the accent.
 fn paint_graph(
     ui: &egui::Ui,
     rect: egui::Rect,
     plot: egui::Rect,
     a: &ImageAdjust,
+    ch: Channel,
     pick: Option<Handle>,
     histogram: Option<&[u32; HISTOGRAM_BINS]>,
 ) {
@@ -594,7 +910,10 @@ fn paint_graph(
         // Square-root heights, so a picture's few darkest pixels still show
         // beside a sky that fills half the frame.
         let top = bins.iter().copied().max().unwrap_or(0).max(1) as f32;
-        let ink = theme::text::faint().gamma_multiply(0.5);
+        let ink = match ch {
+            Channel::Master => theme::text::faint().gamma_multiply(0.5),
+            Channel::Own(_) => ch.ink().gamma_multiply(0.3),
+        };
         let w = plot.width() / HISTOGRAM_BINS as f32;
         for (i, n) in bins.iter().enumerate() {
             let h = plot.height() * (*n as f32 / top).sqrt();
@@ -623,17 +942,29 @@ fn paint_graph(
         3.0,
     ));
     let steps = (plot.width() / 2.0).max(2.0) as usize;
-    let line: Vec<egui::Pos2> = (0..=steps)
-        .map(|i| {
-            let x = i as f32 / steps as f32;
-            to_screen(plot, [x, a.curve_at(x)])
-        })
-        .collect();
+    let line = |c: Channel| -> Vec<egui::Pos2> {
+        (0..=steps)
+            .map(|i| {
+                let x = i as f32 / steps as f32;
+                to_screen(plot, [x, c.at(a, x)])
+            })
+            .collect()
+    };
+    if ch != Channel::Master {
+        for other in Channel::ALL {
+            if other != ch && other != Channel::Master && other.bent(a) {
+                p.add(egui::Shape::line(
+                    line(other),
+                    egui::Stroke::new(1.0, other.ink().gamma_multiply(0.45)),
+                ));
+            }
+        }
+    }
     p.add(egui::Shape::line(
-        line,
-        egui::Stroke::new(1.5, theme::text::strong()),
+        line(ch),
+        egui::Stroke::new(1.5, ch.ink()),
     ));
-    for (h, at) in handles(a) {
+    for (h, at) in handles(a, ch) {
         let c = to_screen(plot, at);
         let fill = handle_fill(pick, h);
         let edge = handle_edge();
@@ -641,7 +972,8 @@ fn paint_graph(
             Handle::Inner(_) => {
                 p.circle(c, POINT_R, fill, edge);
             }
-            Handle::Black | Handle::White => {
+            // `handles` never answers the midtone: it lives on the input strip.
+            Handle::Black | Handle::White | Handle::Mid => {
                 let sq = egui::Rect::from_center_size(c, egui::vec2(END_SIDE, END_SIDE));
                 p.rect(
                     sq,
@@ -817,22 +1149,7 @@ mod card_tests {
     fn a_click_on_the_graph_adds_a_point() {
         let ctx = egui::Context::default();
         let (mut app, rect) = editing(&ctx);
-        card_h(&mut app, &ctx, rect, ImageCard::Curves);
-        let out = frame(&mut app, &ctx, Vec::new());
-        // Found by shape, not by colour: the card fades in, scaling its fills.
-        let inner = ui::menu_inner_w(crate::app::POPOVER_W, ui::POPOVER_PAD);
-        let graph = out
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                egui::Shape::Rect(r)
-                    if (r.rect.width() - inner).abs() < 0.5 && r.rect.height() >= GRAPH_MIN_H =>
-                {
-                    Some(r.rect)
-                }
-                _ => None,
-            })
-            .expect("the graph is drawn");
+        let graph = graph_rect(&mut app, &ctx, rect);
         let at = graph.center();
         let button = |pressed| egui::Event::PointerButton {
             pos: at,
@@ -854,23 +1171,95 @@ mod card_tests {
         assert!((x - 0.5).abs() < 0.02, "where the click was: {x}");
     }
 
-    /// The graph's rect on the Curves tab, found by shape (the card fades in,
-    /// scaling its fills).
-    fn graph_rect(app: &mut MastikApp, ctx: &egui::Context, rect: NodeId) -> egui::Rect {
-        card_h(app, ctx, rect, ImageCard::Curves);
-        let out = frame(app, ctx, Vec::new());
+    /// On a channel, a click on the graph adds a point to that channel's own
+    /// curve and leaves the master's alone; the strips draw no triangles.
+    ///
+    /// flip: `added` called with `Channel::Master` in the click arm → fails at
+    /// "red's own curve".
+    #[test]
+    fn a_click_on_a_channel_adds_to_its_own_curve() {
+        let ctx = egui::Context::default();
+        let (mut app, rect) = editing(&ctx);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new(("image-curve-channel", rect)), 1usize));
+        let graph = graph_rect(&mut app, &ctx, rect);
+        let out = frame(&mut app, &ctx, Vec::new());
+        let triangles = out
+            .shapes
+            .iter()
+            .filter(|c| matches!(&c.shape, egui::Shape::Path(p) if p.points.len() == 3))
+            .count();
+        assert_eq!(triangles, 0, "a channel has no Levels strips");
+        let at = graph.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+        frame(&mut app, &ctx, vec![button(true)]);
+        frame(&mut app, &ctx, vec![button(false)]);
+        frame(&mut app, &ctx, Vec::new());
+        let a = adjust_of(&app, rect);
+        assert_eq!(a.curves[0].len(), 1, "red's own curve");
+        assert!(a.curve.is_empty(), "the master is untouched");
+    }
+
+    /// The Balance fold, opened, draws the tone strip and its three rows.
+    #[test]
+    fn the_balance_fold_draws_its_tones_and_rows() {
+        let ctx = egui::Context::default();
+        let (mut app, rect) = editing(&ctx);
+        app.collapsed_panels.remove(super::super::image_fold_key(
+            mastik_core::AdjustSection::Balance,
+        ));
+        for key in ["Image light", "Image colour"] {
+            app.collapsed_panels.insert(key);
+        }
+        card_h(&mut app, &ctx, rect, ImageCard::Adjustments);
+        let out = frame(&mut app, &ctx, Vec::new());
+        let mut words = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape {
+                words.push(t.galley.text().to_owned());
+            }
+        }
+        for want in [
+            "Balance",
+            "Midtones",
+            "Cyan · Red",
+            "Magenta · Green",
+            "Yellow · Blue",
+        ] {
+            assert!(words.iter().any(|w| w == want), "{want} drawn: {words:?}");
+        }
+    }
+
+    /// The graph's rect in `out`, found by shape (the card fades in, scaling its
+    /// fills): the one rect inside the card's width at least the graph's least
+    /// size each way.
+    fn find_graph(out: &egui::FullOutput) -> egui::Rect {
         let inner = ui::menu_inner_w(crate::app::POPOVER_W, ui::POPOVER_PAD);
         out.shapes
             .iter()
             .find_map(|c| match &c.shape {
                 egui::Shape::Rect(r)
-                    if (r.rect.width() - inner).abs() < 0.5 && r.rect.height() >= GRAPH_MIN_H =>
+                    if r.rect.width() < inner - 0.5
+                        && r.rect.width() >= GRAPH_MIN_H
+                        && r.rect.height() >= GRAPH_MIN_H =>
                 {
                     Some(r.rect)
                 }
                 _ => None,
             })
             .expect("the graph is drawn")
+    }
+
+    /// The graph's rect on the Curves tab.
+    fn graph_rect(app: &mut MastikApp, ctx: &egui::Context, rect: NodeId) -> egui::Rect {
+        card_h(app, ctx, rect, ImageCard::Curves);
+        let out = frame(app, ctx, Vec::new());
+        find_graph(&out)
     }
 
     /// The picture's adjustments as the document holds them.
@@ -970,7 +1359,7 @@ mod card_tests {
             .data(|d| d.get_temp::<Option<Held>>(egui::Id::new(("image-curve-pick", rect))))
             .flatten();
         assert_eq!(
-            held.and_then(|h| h.on(&a)),
+            held.and_then(|h| h.on(&a, Channel::Master)),
             Some(Handle::Inner(1)),
             "held after"
         );
@@ -1007,24 +1396,15 @@ mod card_tests {
         card_h(&mut app, &ctx, rect, ImageCard::Curves);
         let out = frame(&mut app, &ctx, Vec::new());
         let inner = ui::menu_inner_w(crate::app::POPOVER_W, ui::POPOVER_PAD);
-        let graph = out
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                egui::Shape::Rect(r)
-                    if (r.rect.width() - inner).abs() < 0.5 && r.rect.height() >= GRAPH_MIN_H =>
-                {
-                    Some(r.rect)
-                }
-                _ => None,
-            })
-            .expect("the graph is drawn");
+        let graph = find_graph(&out);
         assert!(
-            (graph.height() - inner).abs() < 0.5,
-            "the strip did not take the graph's height: {} against {inner}",
-            graph.height()
+            (graph.height() - graph.width()).abs() < 0.5,
+            "the strips did not take the graph's square: {} against {}",
+            graph.height(),
+            graph.width()
         );
-        // Found by shape: the triangles are the only three-cornered paths.
+        // Found by shape: the triangles are the only three-cornered paths, and
+        // the input strip's are the ones under the graph.
         let black = out
             .shapes
             .iter()
@@ -1034,6 +1414,7 @@ mod card_tests {
                 }
                 _ => None,
             })
+            .filter(|t| t.top() > graph.bottom())
             .min_by(|p, q| p.center().x.total_cmp(&q.center().x))
             .expect("the triangles are drawn");
         assert!(
@@ -1090,30 +1471,34 @@ mod tests {
     }
 
     /// Dragging the black end writes black point and fade, and the white end
-    /// writes white point, the three numbers the Adjustments rows show.
+    /// white point and dim, the numbers the Adjustments rows show.
     /// flip: `moved` writing `a.white_point = x` for the white end → fails at
     /// "white point 20".
     #[test]
     fn dragging_an_end_writes_its_rows() {
-        let a = moved(&ImageAdjust::NEUTRAL, Handle::Black, [0.14, 0.3], false);
+        let m = Channel::Master;
+        let a = moved(&ImageAdjust::NEUTRAL, m, Handle::Black, [0.14, 0.3], false);
         assert!((a.black_point - 0.14).abs() < 1e-6 && (a.fade - 0.3).abs() < 1e-6);
-        let a = moved(&ImageAdjust::NEUTRAL, Handle::White, [0.8, 0.5], false);
+        let a = moved(&ImageAdjust::NEUTRAL, m, Handle::White, [0.8, 0.5], false);
         assert!(
             (a.white_point - 0.2).abs() < 1e-6,
             "white point 20, got {}",
             a.white_point
         );
-        assert_eq!(a.fade, 0.0, "the white end has no output to move");
+        assert!((a.dim - 0.5).abs() < 1e-6, "dim 50, got {}", a.dim);
+        assert_eq!(a.fade, 0.0, "the white end leaves fade alone");
     }
 
     /// The input strip slides an end across only: the black end keeps its fade
-    /// and the white end its white, and a slide stops short of the other end.
+    /// and the white end its dim, and a slide stops short of the other end. The
+    /// output strip slides an end up and down only.
     /// flip: `slid` passing output 0 → fails at "fade kept".
     #[test]
     fn sliding_an_end_moves_it_across_only() {
         let a = ImageAdjust {
             fade: 0.3,
             white_point: 0.2,
+            dim: 0.1,
             ..ImageAdjust::NEUTRAL
         };
         let b = slid(&a, Handle::Black, 0.25);
@@ -1121,16 +1506,31 @@ mod tests {
         assert!((b.fade - 0.3).abs() < 1e-6, "fade kept, got {}", b.fade);
         let w = slid(&a, Handle::White, 0.6);
         assert!((w.white_point - 0.4).abs() < 1e-6, "{}", w.white_point);
+        assert!((w.dim - 0.1).abs() < 1e-6, "dim kept, got {}", w.dim);
         let far = slid(&a, Handle::Black, 0.95);
         assert!(
             far.black_point <= 0.8 - MIN_GAP + 1e-6,
             "{}",
             far.black_point
         );
+        let up = out_slid(&a, Handle::Black, 0.5);
+        assert!(
+            (up.fade - 0.5).abs() < 1e-6 && up.black_point == 0.0,
+            "{up:?}"
+        );
+        let down = out_slid(&a, Handle::White, 0.6);
+        assert!((down.dim - 0.4).abs() < 1e-6, "dim 40, got {}", down.dim);
+        assert!((down.white_point - 0.2).abs() < 1e-6, "input kept");
+        let past = out_slid(&a, Handle::Black, 0.95);
+        assert!(
+            past.fade <= 0.9 - MIN_GAP + 1e-6,
+            "fade stops under dim's white"
+        );
     }
 
-    /// A press on the strip takes the end nearest across within reach, whatever
-    /// its height, and none far from both.
+    /// A press on the input strip takes the triangle nearest across within
+    /// reach, whatever its height (the midtone's at rest half way between the
+    /// ends), and none far from all three; the output strip's, nearest up and down.
     #[test]
     fn a_strip_press_takes_the_nearest_end_across() {
         let a = ImageAdjust {
@@ -1142,7 +1542,57 @@ mod tests {
         let x = |v| to_screen(plot(), [v, 0.0]).x;
         assert_eq!(strip_hit(&a, plot(), x(0.1) + 3.0), Some(Handle::Black));
         assert_eq!(strip_hit(&a, plot(), x(0.7) - 3.0), Some(Handle::White));
-        assert_eq!(strip_hit(&a, plot(), x(0.4)), None);
+        assert_eq!(strip_hit(&a, plot(), x(0.4)), Some(Handle::Mid));
+        assert_eq!(strip_hit(&a, plot(), x(0.25)), None);
+        let y = |v| to_screen(plot(), [0.0, v]).y;
+        assert_eq!(out_hit(&a, plot(), y(0.5) + 2.0), Some(Handle::Black));
+        assert_eq!(out_hit(&a, plot(), y(1.0)), Some(Handle::White));
+        assert_eq!(out_hit(&a, plot(), y(0.75)), None);
+    }
+
+    /// Sliding the midtone writes midpoint alone, the triangle lands where it
+    /// was let go, and it never reaches an end.
+    #[test]
+    fn sliding_the_midtone_writes_midpoint() {
+        let a = ImageAdjust::NEUTRAL;
+        let b = slid(&a, Handle::Mid, 0.3);
+        assert!(
+            b.midpoint > 0.0,
+            "left of half way brightens: {}",
+            b.midpoint
+        );
+        assert!(
+            (b.midpoint_input() - 0.3).abs() < 1e-3,
+            "{}",
+            b.midpoint_input()
+        );
+        assert_eq!(ImageAdjust { midpoint: 0.0, ..b }, a, "nothing else moved");
+        let far = slid(&a, Handle::Mid, 0.0);
+        assert!(far.midpoint_input() > 0.0, "short of the black end");
+    }
+
+    /// A channel's curve has no ends to hold, adds and moves its points on its
+    /// own axes, and leaves the master curve alone.
+    #[test]
+    fn a_channel_edits_its_own_points() {
+        let red = Channel::Own(0);
+        let a = ImageAdjust {
+            black_point: 0.2,
+            ..ImageAdjust::NEUTRAL
+        };
+        assert_eq!(
+            position(&a, red, Handle::Black),
+            None,
+            "no ends on a channel"
+        );
+        assert_eq!(hit(&a, red, plot(), to_screen(plot(), [0.2, 0.0])), None);
+        let (b, i) = added(&a, red, 0.5).expect("room");
+        assert_eq!(b.curves[0].as_slice(), &[[0.5, 0.5]], "on its own axes");
+        assert!(b.curve.is_empty() && b.curves[1].is_empty(), "alone");
+        let c = moved(&b, red, Handle::Inner(i), [0.4, 0.8], false);
+        assert_eq!(c.curves[0].as_slice(), &[[0.4, 0.8]]);
+        assert!(red.bent(&c) && !Channel::Own(1).bent(&c));
+        assert_eq!(red.straightened(&c), a, "its reset takes its points only");
     }
 
     /// An end is held short of the other end, so a drag never crosses them.
@@ -1152,7 +1602,7 @@ mod tests {
             white_point: 0.5,
             ..ImageAdjust::NEUTRAL
         };
-        let moved = moved(&a, Handle::Black, [0.9, 0.0], false);
+        let moved = moved(&a, Channel::Master, Handle::Black, [0.9, 0.0], false);
         assert!(
             moved.black_point <= 0.5 - MIN_GAP + 1e-6,
             "the black end passed the white end: {}",
@@ -1168,7 +1618,8 @@ mod tests {
             fade: 0.2,
             ..ImageAdjust::NEUTRAL
         };
-        let (b, i) = added(&a, 0.5).expect("room on the curve");
+        let m = Channel::Master;
+        let (b, i) = added(&a, m, 0.5).expect("room on the curve");
         assert_eq!(i, 0);
         let [x, y] = b.curve_shown(b.curve.as_slice()[0]);
         assert!((x - 0.5).abs() < 1e-6 && (y - a.curve_at(0.5)).abs() < 1e-6);
@@ -1182,8 +1633,8 @@ mod tests {
         for k in 0..CURVE_POINTS {
             full.curve.insert([0.1 + 0.1 * k as f32, 0.5]);
         }
-        assert!(added(&full, 0.95).is_none(), "the curve holds eight");
-        assert!(added(&a, 0.0).is_none(), "nothing is added on an end");
+        assert!(added(&full, m, 0.95).is_none(), "the curve holds eight");
+        assert!(added(&a, m, 0.0).is_none(), "nothing is added on an end");
     }
 
     /// An inner point moves between its neighbours, and dragged off the graph it
@@ -1193,33 +1644,48 @@ mod tests {
         let mut a = ImageAdjust::NEUTRAL;
         a.curve.insert([0.3, 0.3]);
         a.curve.insert([0.6, 0.6]);
-        let b = moved(&a, Handle::Inner(0), [0.9, 0.5], false);
+        let m = Channel::Master;
+        let b = moved(&a, m, Handle::Inner(0), [0.9, 0.5], false);
         let x = b.curve_shown(b.curve.as_slice()[0])[0];
         assert!(
             x <= 0.6 - MIN_GAP + 1e-6,
             "the point passed its neighbour: {x}"
         );
         assert!(b.pipeline().is_some(), "and the curve still draws");
-        let gone = moved(&a, Handle::Inner(0), [0.3, 2.0], true);
+        let gone = moved(&a, m, Handle::Inner(0), [0.3, 2.0], true);
         assert_eq!(gone.curve.len(), 1, "dragged off, it goes");
     }
 
     /// The In and Out fields are dimmed with their reasons when nothing is held
-    /// and on the white end's Out, and a typed In lands the held point there.
-    /// flip: `field_reason` without the white end's arm → fails at "white's Out".
+    /// and on the midtone's Out, and a typed In lands the held point there; the
+    /// white end's Out is dim's.
+    /// flip: `field_reason` without the midtone's arm → fails at "the midtone's Out".
     #[test]
     fn the_in_and_out_fields_say_why_and_land_a_typed_value() {
         assert!(field_reason(None, 0).is_some() && field_reason(None, 1).is_some());
         assert!(
-            field_reason(Some(Handle::White), 1).is_some(),
-            "white's Out"
+            field_reason(Some(Handle::Mid), 1).is_some(),
+            "the midtone's Out"
         );
-        assert_eq!(field_reason(Some(Handle::White), 0), None);
+        assert_eq!(
+            field_reason(Some(Handle::White), 1),
+            None,
+            "white's Out is dim"
+        );
+        assert_eq!(field_reason(Some(Handle::Mid), 0), None);
         assert_eq!(field_reason(Some(Handle::Inner(0)), 1), None);
+        let m = Channel::Master;
+        let white = position(&ImageAdjust::NEUTRAL, m, Handle::White).unwrap();
+        let dimmed = typed(&ImageAdjust::NEUTRAL, m, Handle::White, white, 1, 80.0);
+        assert!(
+            (dimmed.dim - 0.2).abs() < 1e-6,
+            "Out 80 is dim 20: {}",
+            dimmed.dim
+        );
         let mut a = ImageAdjust::NEUTRAL;
         a.curve.insert([0.5, 0.5]);
-        let at = position(&a, Handle::Inner(0)).expect("held");
-        let b = typed(&a, Handle::Inner(0), at, 0, 30.0);
+        let at = position(&a, m, Handle::Inner(0)).expect("held");
+        let b = typed(&a, m, Handle::Inner(0), at, 0, 30.0);
         let [x, _] = b.curve_shown(b.curve.as_slice()[0]);
         assert!((x - 0.30).abs() < 1e-6, "In 30 lands at 0.30: {x}");
     }
@@ -1234,13 +1700,17 @@ mod tests {
         both.curve.insert([0.7, 0.7]);
         let mut one = ImageAdjust::NEUTRAL;
         one.curve.insert([0.7, 0.7]);
-        let held = Held::of(Handle::Inner(0), &one);
-        assert_eq!(held.on(&both), Some(Handle::Inner(1)), "the same point");
+        let m = Channel::Master;
+        let held = Held::of(Handle::Inner(0), &one, m);
+        assert_eq!(held.on(&both, m), Some(Handle::Inner(1)), "the same point");
         // A live edit moving the held point keeps it by index.
         let mut moved_it = one;
         moved_it.curve.set(0, [0.75, 0.7]);
-        assert_eq!(held.on(&moved_it), Some(Handle::Inner(0)));
-        assert_eq!(Held::of(Handle::White, &one).on(&both), Some(Handle::White));
+        assert_eq!(held.on(&moved_it, m), Some(Handle::Inner(0)));
+        assert_eq!(
+            Held::of(Handle::White, &one, m).on(&both, m),
+            Some(Handle::White)
+        );
     }
 
     /// A point with no room across between its neighbours keeps its input and
@@ -1254,7 +1724,13 @@ mod tests {
         }
         a.white_point = 0.4;
         let before = a.curve_shown(a.curve.as_slice()[1]);
-        let b = moved(&a, Handle::Inner(1), [before[0] + 0.05, 0.9], false);
+        let b = moved(
+            &a,
+            Channel::Master,
+            Handle::Inner(1),
+            [before[0] + 0.05, 0.9],
+            false,
+        );
         let after = b.curve_shown(b.curve.as_slice()[1]);
         assert!((after[1] - 0.9).abs() < 1e-6, "it moved up: {after:?}");
         assert!(
@@ -1271,16 +1747,17 @@ mod tests {
             black_point: 0.1,
             ..ImageAdjust::NEUTRAL
         };
+        let m = Channel::Master;
         let at = to_screen(plot(), [0.1, 0.0]);
         assert_eq!(
-            hit(&a, plot(), at + egui::vec2(2.0, -2.0)),
+            hit(&a, m, plot(), at + egui::vec2(2.0, -2.0)),
             Some(Handle::Black)
         );
         assert_eq!(
-            hit(&a, plot(), to_screen(plot(), [1.0, 1.0])),
+            hit(&a, m, plot(), to_screen(plot(), [1.0, 1.0])),
             Some(Handle::White)
         );
-        assert_eq!(hit(&a, plot(), to_screen(plot(), [0.5, 0.5])), None);
+        assert_eq!(hit(&a, m, plot(), to_screen(plot(), [0.5, 0.5])), None);
         let back = from_screen(plot(), to_screen(plot(), [0.25, 0.75]));
         assert!((back[0] - 0.25).abs() < 1e-5 && (back[1] - 0.75).abs() < 1e-5);
     }

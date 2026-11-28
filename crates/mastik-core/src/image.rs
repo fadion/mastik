@@ -637,9 +637,10 @@ impl From<CurvePoints> for Vec<[f32; 2]> {
     }
 }
 
-/// The per-pixel adjustments an image fill carries: fourteen amounts, each `0.0`
-/// at rest and running over [`Adjustment::range`], duotone's two colours, and the
-/// Curves tab's inner points.
+/// The per-pixel adjustments an image fill carries: the amounts in
+/// [`Adjustment::ALL`], each `0.0` at rest and running over [`Adjustment::range`],
+/// duotone's two colours, the Curves tab's inner points (the master curve's and
+/// each channel's), and colour balance.
 ///
 /// **Per fill, not per image** (on [`ImageRef`], not [`ImageEntry`]). **Every amount
 /// is zero at rest**, so the default is the identity (§5.11); the duotone colours
@@ -674,6 +675,11 @@ pub struct ImageAdjust {
     /// to white. The curve's white end.
     #[serde(default, skip_serializing_if = "is_neutral")]
     pub white_point: f32,
+    /// Levels' midtone, `-1..=1`: a gamma on the tones between the black and the
+    /// white point, `+1` brightening the middle (exponent ⅓) and `-1` darkening
+    /// it (exponent 3), the ends held. See [`ImageAdjust::midtone_exponent`].
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub midpoint: f32,
     /// Turns the darkest tones black, `0..=1`: input under `black_point` maps to
     /// black. The input of the curve's black end.
     #[serde(default, skip_serializing_if = "is_neutral")]
@@ -685,6 +691,11 @@ pub struct ImageAdjust {
     /// stays. The output of the curve's black end.
     #[serde(default, skip_serializing_if = "is_neutral")]
     pub fade: f32,
+    /// Pulls white down towards grey, `0..=1`: white becomes `1 − dim` and black
+    /// stays. The output of the curve's white end, as [`Self::fade`] is the black
+    /// end's.
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub dim: f32,
     /// Drains the colour, `0..=1`: `1` is grey.
     #[serde(default, skip_serializing_if = "is_neutral")]
     pub greyscale: f32,
@@ -705,10 +716,133 @@ pub struct ImageAdjust {
     /// [`Self::white_point`] and [`Self::fade`] place.
     #[serde(default, skip_serializing_if = "CurvePoints::is_empty")]
     pub curve: CurvePoints,
+    /// Red's, green's and blue's own curves, run after the master one on their
+    /// channel alone. Inner points only, on the channel's own axes: each curve's
+    /// ends are fixed at black-to-black and white-to-white.
+    #[serde(default, skip_serializing_if = "curves_straight")]
+    pub curves: [CurvePoints; 3],
+    /// Colour balance, `[tone][axis]` in [`BalanceTone::ALL`] × [`BalanceAxis::ALL`]
+    /// order, each `-1..=1`. Axis `c` shifts channel `c` alone, weighted by that
+    /// channel's own value ([`balance_shift`]), so it folds into the channel's
+    /// tone table and never mixes one channel into another.
+    #[serde(default, skip_serializing_if = "balance_neutral")]
+    pub balance: [[f32; 3]; 3],
 }
 
 fn is_neutral(v: &f32) -> bool {
     *v == 0.0
+}
+
+fn curves_straight(c: &[CurvePoints; 3]) -> bool {
+    c.iter().all(CurvePoints::is_empty)
+}
+
+fn balance_neutral(b: &[[f32; 3]; 3]) -> bool {
+    b.iter().flatten().all(|v| *v == 0.0)
+}
+
+/// Colour balance's tonal ranges, which the Light rows' *Shadows* and
+/// *Highlights* name too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BalanceTone {
+    Shadows,
+    Midtones,
+    Highlights,
+}
+
+impl BalanceTone {
+    pub const ALL: [BalanceTone; 3] = [Self::Shadows, Self::Midtones, Self::Highlights];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shadows => "Shadows",
+            Self::Midtones => "Midtones",
+            Self::Highlights => "Highlights",
+        }
+    }
+
+    /// The tone's name in the snapshot's `balance` map.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Shadows => "shadows",
+            Self::Midtones => "midtones",
+            Self::Highlights => "highlights",
+        }
+    }
+
+    /// The row in [`ImageAdjust::balance`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// How much of a full shift this tone gives a channel at value `v`: the
+    /// shadows' `(1−v)²` and the highlights' `v²` leave the other end alone, as
+    /// the Light rows do, and the midtones' bump is zero at both ends.
+    ///
+    /// The strengths keep a channel's curve rising at every value with all three
+    /// tones at full either way: the slope at either end is at least
+    /// `1 − 2·0.25 − 0.48`.
+    fn weight(self, v: f32) -> f32 {
+        match self {
+            Self::Shadows => 0.25 * (1.0 - v) * (1.0 - v),
+            Self::Midtones => 0.48 * v * (1.0 - v),
+            Self::Highlights => 0.25 * v * v,
+        }
+    }
+}
+
+/// Colour balance's three axes; axis `i` moves channel `i` (red, green, blue).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BalanceAxis {
+    CyanRed,
+    MagentaGreen,
+    YellowBlue,
+}
+
+impl BalanceAxis {
+    pub const ALL: [BalanceAxis; 3] = [Self::CyanRed, Self::MagentaGreen, Self::YellowBlue];
+
+    /// The row's word: the colour at `-100`, then the one at `+100`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CyanRed => "Cyan · Red",
+            Self::MagentaGreen => "Magenta · Green",
+            Self::YellowBlue => "Yellow · Blue",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::CyanRed => "More red to the right, more cyan to the left",
+            Self::MagentaGreen => "More green to the right, more magenta to the left",
+            Self::YellowBlue => "More blue to the right, more yellow to the left",
+        }
+    }
+
+    /// The axis's name in the snapshot's `balance` map.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::CyanRed => "cyan_red",
+            Self::MagentaGreen => "magenta_green",
+            Self::YellowBlue => "yellow_blue",
+        }
+    }
+
+    /// The column in [`ImageAdjust::balance`], which is also the channel it moves.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Channel value `v` after colour balance's `shifts` for that channel, one per
+/// [`BalanceTone::ALL`], clamped to `0..=1`.
+fn balance_shift(shifts: [f32; 3], v: f32) -> f32 {
+    let moved: f32 = BalanceTone::ALL
+        .iter()
+        .zip(shifts)
+        .map(|(t, s)| s * t.weight(v))
+        .sum();
+    (v + moved).clamp(0.0, 1.0)
 }
 
 /// Duotone's dark end before anyone picks one: a deep indigo.
@@ -749,19 +883,23 @@ impl ImageAdjust {
         highlights: 0.0,
         shadows: 0.0,
         white_point: 0.0,
+        midpoint: 0.0,
         black_point: 0.0,
         hue: 0.0,
         fade: 0.0,
+        dim: 0.0,
         greyscale: 0.0,
         invert: 0.0,
         duotone: 0.0,
         duotone_dark: DUOTONE_DARK,
         duotone_light: DUOTONE_LIGHT,
         curve: CurvePoints::EMPTY,
+        curves: [CurvePoints::EMPTY; 3],
+        balance: [[0.0; 3]; 3],
     };
 
     /// How many numbers [`Self::key_bits`] answers.
-    pub const KEY_LEN: usize = Adjustment::ALL.len() + 8 + 1 + 2 * CURVE_POINTS;
+    pub const KEY_LEN: usize = Adjustment::ALL.len() + 8 + 4 * (1 + 2 * CURVE_POINTS) + 9;
 
     /// Whether this is the value a missing key means (§5.11). **Compared exactly,
     /// and a non-finite value is not neutral**: a `NaN` must reach
@@ -772,17 +910,36 @@ impl ImageAdjust {
             && self.duotone_dark == DUOTONE_DARK
             && self.duotone_light == DUOTONE_LIGHT
             && self.curve.is_empty()
+            && curves_straight(&self.curves)
+            && balance_neutral(&self.balance)
     }
 
-    /// Every slider back to zero, duotone back to its own colours and the curve
-    /// back to a straight line.
+    /// How many of colour balance's nine amounts are off zero.
+    pub fn balance_moved(&self) -> usize {
+        self.balance.iter().flatten().filter(|v| **v != 0.0).count()
+    }
+
+    /// Write one colour-balance amount, held inside `-1..=1` as
+    /// [`Adjustment::set`] holds the others.
+    pub fn set_balance(&mut self, tone: BalanceTone, axis: BalanceAxis, v: f32) {
+        let v = if v.is_finite() {
+            v.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        self.balance[tone.index()][axis.index()] = v;
+    }
+
+    /// Every slider back to zero, duotone back to its own colours and the curves
+    /// back to straight lines.
     pub fn reset(&mut self) {
         *self = Self::NEUTRAL;
     }
 
     /// Every number this draws with, as bits, for a cache key: the amounts in
-    /// [`Adjustment::ALL`]'s order, the two duotone colours, then the curve's
-    /// point count and its points (unused slots are zero).
+    /// [`Adjustment::ALL`]'s order, the two duotone colours, then each curve's
+    /// point count and its points (master, red, green, blue; unused slots are
+    /// zero), then colour balance.
     pub fn key_bits(&self) -> [u32; Self::KEY_LEN] {
         let mut out = [0u32; Self::KEY_LEN];
         let amounts = Adjustment::ALL.iter().map(|k| k.of(self));
@@ -791,11 +948,13 @@ impl ImageAdjust {
             .components
             .into_iter()
             .chain(self.duotone_light.components);
-        let count = std::iter::once(f32::from(self.curve.len));
-        let points = self.curve.points.into_iter().flatten();
+        let curves = std::iter::once(&self.curve)
+            .chain(&self.curves)
+            .flat_map(|c| std::iter::once(f32::from(c.len)).chain(c.points.into_iter().flatten()));
+        let balance = self.balance.into_iter().flatten();
         for (o, v) in out
             .iter_mut()
-            .zip(amounts.chain(colours).chain(count).chain(points))
+            .zip(amounts.chain(colours).chain(curves).chain(balance))
         {
             *o = v.to_bits();
         }
@@ -804,16 +963,47 @@ impl ImageAdjust {
 
     /// Where the curve's black end and white end sit on the Curves graph, as
     /// `[input, output]`: the black end at (black point, fade) and the white end
-    /// at (1 − white point, 1).
+    /// at (1 − white point, 1 − dim).
     pub fn curve_ends(&self) -> ([f32; 2], [f32; 2]) {
-        ([self.black_point, self.fade], [1.0 - self.white_point, 1.0])
+        (
+            [self.black_point, self.fade],
+            [1.0 - self.white_point, 1.0 - self.dim],
+        )
+    }
+
+    /// The gamma [`Self::midpoint`] puts on the tones between the ends: `3^−m`,
+    /// so `+1` is ⅓ (brighter) and `-1` is 3.
+    pub fn midtone_exponent(&self) -> f32 {
+        3f32.powf(-self.midpoint)
+    }
+
+    /// The input the midtone triangle marks: where the tones between the ends
+    /// come out half way, the middle of the ends at rest.
+    pub fn midpoint_input(&self) -> f32 {
+        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
+        lo + 0.5f32.powf(1.0 / self.midtone_exponent()) * (hi - lo)
+    }
+
+    /// The [`Self::midpoint`] that puts the midtone triangle at input `x`, held
+    /// inside its range; `0` when the ends meet.
+    pub fn midpoint_at(&self, x: f32) -> f32 {
+        let (lo, hi) = (self.black_point, 1.0 - self.white_point);
+        if hi - lo <= f32::EPSILON {
+            return 0.0;
+        }
+        // 3^−m = ln ½ / ln t, so m = −log₃(ln ½ / ln t).
+        let t = ((x - lo) / (hi - lo)).clamp(0.01, 0.99);
+        let exponent = 0.5f32.ln() / t.ln();
+        (-exponent.ln() / 3f32.ln()).clamp(-1.0, 1.0)
     }
 
     /// A stored inner point ([`CurvePoints`]) as the graph shows it, on the
-    /// picture's tone axes.
+    /// picture's tone axes: carried by the ends and by the midtone's gamma, which
+    /// runs before the points, so each point stays on the drawn curve.
     pub fn curve_shown(&self, p: [f32; 2]) -> [f32; 2] {
         let ([x0, y0], [x1, y1]) = self.curve_ends();
-        [x0 + p[0] * (x1 - x0), y0 + p[1] * (y1 - y0)]
+        let t = p[0].powf(1.0 / self.midtone_exponent());
+        [x0 + t * (x1 - x0), y0 + p[1] * (y1 - y0)]
     }
 
     /// A point on the graph as an inner point stores it; [`Self::curve_shown`]
@@ -821,17 +1011,19 @@ impl ImageAdjust {
     pub fn curve_stored(&self, p: [f32; 2]) -> [f32; 2] {
         let ([x0, y0], [x1, y1]) = self.curve_ends();
         let along = |v: f32, a: f32, b: f32| {
-            if b - a > f32::EPSILON {
+            if (b - a).abs() > f32::EPSILON {
                 ((v - a) / (b - a)).clamp(0.0, 1.0)
             } else {
                 0.0
             }
         };
-        [along(p[0], x0, x1), along(p[1], y0, y1)]
+        let t = along(p[0], x0, x1);
+        [t.powf(self.midtone_exponent()), along(p[1], y0, y1)]
     }
 
-    /// The Curves stage alone at input `x`: flat at fade under the black point,
-    /// white over the white point, and the inner points' monotone cubic between.
+    /// The master Curves stage alone at input `x`: flat at fade under the black
+    /// point, `1 − dim` over the white point, and between them the midtone's
+    /// gamma, then the inner points' monotone cubic.
     ///
     /// Ends that cross (black point past the white point's input) make a step
     /// half way between them, so every in-range pair still draws.
@@ -844,9 +1036,25 @@ impl ImageAdjust {
         } else if x >= hi {
             1.0
         } else {
-            self.curve.eval((x - lo) / (hi - lo))
+            let t = (x - lo) / (hi - lo);
+            let t = if self.midpoint == 0.0 {
+                t
+            } else {
+                t.powf(self.midtone_exponent())
+            };
+            self.curve.eval(t)
         };
-        self.fade + (1.0 - self.fade) * y
+        self.fade + (1.0 - self.dim - self.fade) * y
+    }
+
+    /// Channel `c`'s Curves stage at input `x` (red, green, blue): the master
+    /// curve, then the channel's own, then its colour balance. The channel's
+    /// table samples it after highlights and shadows.
+    pub fn channel_at(&self, c: usize, x: f32) -> f32 {
+        let master = self.curve_at(x);
+        let own = self.curves[c].eval(master);
+        let shifts = BalanceTone::ALL.map(|t| self.balance[t.index()][c]);
+        balance_shift(shifts, own)
     }
 
     /// The per-pixel function these numbers describe, or [`None`] when they
@@ -858,9 +1066,10 @@ impl ImageAdjust {
     ///
     /// [`None`] for the neutral value **and for any amount outside its
     /// [`Adjustment::range`]**, including non-finite ones, or a non-finite duotone
-    /// colour (§15 D538), or a curve point outside `0..=1` or out of order:
-    /// `"exposure": 1000.0` makes every matrix coefficient `NaN`, and
-    /// `"shadows": 2.0` makes [`Self::tone_table`] non-monotonic. **Refused
+    /// colour (§15 D538), or a curve point outside `0..=1` or out of order, or a
+    /// balance amount outside `-1..=1`: `"exposure": 1000.0` makes every matrix
+    /// coefficient `NaN`, and `"shadows": 2.0` makes [`Self::tone_tables`]
+    /// non-monotonic. **Refused
     /// rather than clamped**, since clamping would make the file *draw* what it does
     /// not *say*; `an_impossible_value_is_refused_at_both_doors` asserts on
     /// `pipeline().is_none()` to tell the two apart.
@@ -869,6 +1078,12 @@ impl ImageAdjust {
             let v = k.of(self);
             !v.is_finite() || !k.range().contains(&v)
         }) || !self.curve.is_usable()
+            || !self.curves.iter().all(CurvePoints::is_usable)
+            || !self
+                .balance
+                .iter()
+                .flatten()
+                .all(|v| v.is_finite() && (-1.0..=1.0).contains(v))
         {
             return None;
         }
@@ -880,7 +1095,7 @@ impl ImageAdjust {
             return None;
         }
         let matrix = self.matrix();
-        let curve = self.tone_table();
+        let curve = self.tone_tables();
         (matrix.is_some() || curve.is_some()).then_some(AdjustPipeline { matrix, curve })
     }
 
@@ -939,31 +1154,54 @@ impl ImageAdjust {
         Some(compose(&invert, &compose(&duotone, &tone)))
     }
 
-    /// The one tone table, sampled at [`TONE_STEPS`] points, or [`None`] when
-    /// every tone amount is neutral and the curve has no points.
+    /// The three tone tables, red, green and blue, sampled at [`TONE_STEPS`]
+    /// points, or [`None`] when every tone amount is neutral and every curve
+    /// straight.
     ///
-    /// Highlights and shadows first, then the Curves stage ([`Self::curve_at`]:
-    /// the inner points, then black point, white point and fade at the ends). With
-    /// the ends at rest and no points the second stage is exactly the identity,
-    /// so a highlights-and-shadows table is the one it always was.
+    /// Highlights and shadows first, then the Curves stage on each channel
+    /// ([`Self::channel_at`]: the master curve with its Levels ends and midtone,
+    /// the channel's own curve, its colour balance). With everything after the
+    /// first stage at rest it is exactly the identity, so a highlights-and-shadows
+    /// table is the one it always was, the same on all three channels.
     ///
     /// **Highlights and shadows are weighted so that each leaves the other end
     /// alone** — `(1−v)²` for the shadows and `v²` for the highlights — and the
     /// ±0.4 strength is the largest that keeps the curve monotonic at both ends
     /// (the derivative of `v + a(1−v)²` at `v = 0` is `1 − 2a`).
-    fn tone_table(&self) -> Option<[f32; TONE_STEPS]> {
+    fn tone_tables(&self) -> Option<[[f32; TONE_STEPS]; 3]> {
         let (h, s) = (self.highlights, self.shadows);
-        let ends = [self.black_point, self.white_point, self.fade];
-        if h == 0.0 && s == 0.0 && ends == [0.0; 3] && self.curve.is_empty() {
+        let ends = [
+            self.black_point,
+            self.white_point,
+            self.fade,
+            self.midpoint,
+            self.dim,
+        ];
+        if h == 0.0
+            && s == 0.0
+            && ends == [0.0; 5]
+            && self.curve.is_empty()
+            && curves_straight(&self.curves)
+            && balance_neutral(&self.balance)
+        {
             return None;
         }
-        let mut table = [0.0f32; TONE_STEPS];
-        for (i, out) in table.iter_mut().enumerate() {
+        let mut tables = [[0.0f32; TONE_STEPS]; 3];
+        for i in 0..TONE_STEPS {
             let v = i as f32 / (TONE_STEPS - 1) as f32;
-            let lifted = v + 0.4 * s * (1.0 - v) * (1.0 - v) + 0.4 * h * v * v;
-            *out = self.curve_at(lifted.clamp(0.0, 1.0));
+            let lifted = (v + 0.4 * s * (1.0 - v) * (1.0 - v) + 0.4 * h * v * v).clamp(0.0, 1.0);
+            for (c, table) in tables.iter_mut().enumerate() {
+                table[i] = self.channel_at(c, lifted);
+            }
         }
-        Some(table)
+        Some(tables)
+    }
+
+    /// Red's table, which the tests of the master stages read: the three agree
+    /// while no channel curve or balance amount moves.
+    #[cfg(test)]
+    fn tone_table(&self) -> Option<[f32; TONE_STEPS]> {
+        self.tone_tables().map(|t| t[0])
     }
 }
 
@@ -1044,9 +1282,10 @@ pub struct AdjustPipeline {
     /// A 4×5 colour matrix over straight-alpha sRGB, row-major, as
     /// `feColorMatrix type="matrix"` takes it.
     pub matrix: Option<[f32; 20]>,
-    /// A [`TONE_STEPS`]-point transfer table applied to R, G and B **after** the
-    /// matrix (`feComponentTransfer type="table"`).
-    pub curve: Option<[f32; TONE_STEPS]>,
+    /// [`TONE_STEPS`]-point transfer tables for R, G and B, in that order,
+    /// applied **after** the matrix (`feComponentTransfer type="table"`, one
+    /// `feFuncR/G/B` each).
+    pub curve: Option<[[f32; TONE_STEPS]; 3]>,
 }
 
 impl AdjustPipeline {
@@ -1066,7 +1305,7 @@ impl AdjustPipeline {
             });
         }
         if let Some(c) = &self.curve {
-            v = v.map(|x| transfer(c, x));
+            v = [0, 1, 2].map(|ch| transfer(&c[ch], v[ch]));
         }
         v
     }
@@ -1098,12 +1337,14 @@ pub enum Adjustment {
     Highlights,
     Shadows,
     WhitePoint,
+    Midpoint,
     BlackPoint,
     Saturation,
     Temperature,
     Tint,
     Hue,
     Fade,
+    Dim,
     Greyscale,
     Invert,
     Duotone,
@@ -1115,18 +1356,22 @@ pub enum AdjustSection {
     /// What a photograph needs most often: exposure and the tones.
     Light,
     Colour,
+    /// Colour balance: no [`Adjustment`] of its own, its nine amounts are
+    /// [`ImageAdjust::balance`].
+    Balance,
     /// The amounts that restyle a picture rather than repair it.
     Looks,
 }
 
 impl AdjustSection {
-    pub const ALL: [AdjustSection; 3] = [Self::Light, Self::Colour, Self::Looks];
+    pub const ALL: [AdjustSection; 4] = [Self::Light, Self::Colour, Self::Balance, Self::Looks];
 
     /// The fold's heading.
     pub fn title(self) -> &'static str {
         match self {
             Self::Light => "Light",
             Self::Colour => "Colour",
+            Self::Balance => "Balance",
             Self::Looks => "Looks",
         }
     }
@@ -1140,25 +1385,30 @@ impl AdjustSection {
 
     /// How many of this section's amounts are away from rest on `a`.
     pub fn moved(self, a: &ImageAdjust) -> usize {
-        self.members().filter(|k| k.of(a) != 0.0).count()
+        match self {
+            Self::Balance => a.balance_moved(),
+            _ => self.members().filter(|k| k.of(a) != 0.0).count(),
+        }
     }
 }
 
 impl Adjustment {
     /// Every amount, in the order the panel, the file and the MCP list read them:
     /// grouped by [`AdjustSection`].
-    pub const ALL: [Adjustment; 14] = [
+    pub const ALL: [Adjustment; 16] = [
         Self::Exposure,
         Self::Contrast,
         Self::Highlights,
         Self::Shadows,
         Self::WhitePoint,
+        Self::Midpoint,
         Self::BlackPoint,
         Self::Saturation,
         Self::Temperature,
         Self::Tint,
         Self::Hue,
         Self::Fade,
+        Self::Dim,
         Self::Greyscale,
         Self::Invert,
         Self::Duotone,
@@ -1172,9 +1422,12 @@ impl Adjustment {
             | Self::Highlights
             | Self::Shadows
             | Self::WhitePoint
+            | Self::Midpoint
             | Self::BlackPoint => AdjustSection::Light,
             Self::Saturation | Self::Temperature | Self::Tint | Self::Hue => AdjustSection::Colour,
-            Self::Fade | Self::Greyscale | Self::Invert | Self::Duotone => AdjustSection::Looks,
+            Self::Fade | Self::Dim | Self::Greyscale | Self::Invert | Self::Duotone => {
+                AdjustSection::Looks
+            }
         }
     }
 
@@ -1186,12 +1439,14 @@ impl Adjustment {
             Self::Highlights => "Highlights",
             Self::Shadows => "Shadows",
             Self::WhitePoint => "White point",
+            Self::Midpoint => "Midpoint",
             Self::BlackPoint => "Black point",
             Self::Saturation => "Saturation",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
             Self::Hue => "Hue",
             Self::Fade => "Fade",
+            Self::Dim => "Dim",
             Self::Greyscale => "Greyscale",
             Self::Invert => "Invert",
             Self::Duotone => "Duotone",
@@ -1206,12 +1461,14 @@ impl Adjustment {
             Self::Highlights => "highlights",
             Self::Shadows => "shadows",
             Self::WhitePoint => "white_point",
+            Self::Midpoint => "midpoint",
             Self::BlackPoint => "black_point",
             Self::Saturation => "saturation",
             Self::Temperature => "temperature",
             Self::Tint => "tint",
             Self::Hue => "hue",
             Self::Fade => "fade",
+            Self::Dim => "dim",
             Self::Greyscale => "greyscale",
             Self::Invert => "invert",
             Self::Duotone => "duotone",
@@ -1229,9 +1486,13 @@ impl Adjustment {
             Self::Highlights => "Lift or recover the bright end, leaving the dark end",
             Self::Shadows => "Lift or deepen the dark end, leaving the bright end",
             Self::WhitePoint => "Turn the lightest tones white",
+            Self::Midpoint => {
+                "Brightens or darkens the middle tones, leaving black and white where they are"
+            }
             Self::BlackPoint => "Turn the darkest tones black",
             Self::Hue => "Turn every colour round the wheel, up to half a turn either way",
             Self::Fade => "Lift black towards grey, for a muted print",
+            Self::Dim => "What white becomes: higher turns the brightest parts grey",
             Self::Greyscale => "Drain the colour; 100 is grey",
             Self::Invert => "Swap light for dark; 50 is flat grey, 100 the negative",
             Self::Duotone => "Map the tones onto two colours, dark to light",
@@ -1239,13 +1500,14 @@ impl Adjustment {
     }
 
     /// The values the model holds: `-1..=1` for the offsets either way, `0..=1`
-    /// for the amounts with no opposite (the two points, fade, greyscale, invert,
-    /// duotone).
+    /// for the amounts with no opposite (the two points, fade, dim, greyscale,
+    /// invert, duotone).
     pub fn range(self) -> std::ops::RangeInclusive<f32> {
         match self {
             Self::WhitePoint
             | Self::BlackPoint
             | Self::Fade
+            | Self::Dim
             | Self::Greyscale
             | Self::Invert
             | Self::Duotone => 0.0..=1.0,
@@ -1272,9 +1534,11 @@ impl Adjustment {
             Self::Highlights => a.highlights,
             Self::Shadows => a.shadows,
             Self::WhitePoint => a.white_point,
+            Self::Midpoint => a.midpoint,
             Self::BlackPoint => a.black_point,
             Self::Hue => a.hue,
             Self::Fade => a.fade,
+            Self::Dim => a.dim,
             Self::Greyscale => a.greyscale,
             Self::Invert => a.invert,
             Self::Duotone => a.duotone,
@@ -1302,9 +1566,11 @@ impl Adjustment {
             Self::Highlights => a.highlights = v,
             Self::Shadows => a.shadows = v,
             Self::WhitePoint => a.white_point = v,
+            Self::Midpoint => a.midpoint = v,
             Self::BlackPoint => a.black_point = v,
             Self::Hue => a.hue = v,
             Self::Fade => a.fade = v,
+            Self::Dim => a.dim = v,
             Self::Greyscale => a.greyscale = v,
             Self::Invert => a.invert = v,
             Self::Duotone => a.duotone = v,
@@ -1641,6 +1907,14 @@ pub fn missing_placeholder(bounds: kurbo::Rect) -> Option<Missing> {
 /// every saved document loads unchanged. A pattern and a mesh have no peniko
 /// counterpart: the render boundary draws a pattern by walking its source and a
 /// mesh as a picture of its patches (`mastik_render::color::brush_to_backend`).
+///
+/// The picture's arm is the large one: its adjustments carry four curves inline,
+/// so `ImageAdjust` stays `Copy` for the panels that preview it every frame.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "boxing the picture would put an allocation on every image fill to \
+              shrink the solid and gradient ones, and lose `ImageAdjust: Copy`"
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Brush {
     Solid(peniko::Color),
@@ -3375,7 +3649,7 @@ mod adjust_tests {
 
     /// The tone curve never doubles back at either extreme of either slider.
     ///
-    /// flip: raising the ±0.4 strength to 0.55 in `ImageAdjust::tone_table` → the
+    /// flip: raising the ±0.4 strength to 0.55 in `ImageAdjust::tone_tables` → the
     /// shadow arm fails the monotonic assertion.
     #[test]
     fn the_tone_curve_is_monotonic_at_every_extreme() {
@@ -3641,7 +3915,7 @@ mod adjust_tests {
                 a.curve_at(x)
             );
         }
-        let table = a.pipeline().and_then(|p| p.curve).expect("a curve draws");
+        let table = a.pipeline().and_then(|p| p.curve).expect("a curve draws")[0];
         for w in table.windows(2) {
             assert!(w[1] >= w[0] - 1e-6, "the curve never turns back: {table:?}");
         }
@@ -3803,20 +4077,119 @@ mod adjust_tests {
                 Adjustment::Highlights,
                 Adjustment::Shadows,
                 Adjustment::WhitePoint,
+                Adjustment::Midpoint,
                 Adjustment::BlackPoint,
             ]
         );
         assert_eq!(Adjustment::Fade.section(), AdjustSection::Looks);
-        let a = ImageAdjust {
+        assert_eq!(Adjustment::Dim.section(), AdjustSection::Looks);
+        assert_eq!(AdjustSection::Balance.members().count(), 0);
+        let mut a = ImageAdjust {
             exposure: 0.18,
             shadows: 0.24,
             black_point: 0.14,
             fade: 0.3,
             ..ImageAdjust::NEUTRAL
         };
+        a.set_balance(BalanceTone::Shadows, BalanceAxis::CyanRed, -0.12);
+        a.set_balance(BalanceTone::Highlights, BalanceAxis::YellowBlue, 0.2);
         assert_eq!(AdjustSection::Light.moved(&a), 3);
         assert_eq!(AdjustSection::Colour.moved(&a), 0);
+        assert_eq!(AdjustSection::Balance.moved(&a), 2);
         assert_eq!(AdjustSection::Looks.moved(&a), 1);
+    }
+
+    /// Midpoint is a gamma between the ends: it moves the middle and holds both
+    /// ends, the midtone triangle sits where the tones come out half way, and an
+    /// inner point is still drawn on the curve.
+    ///
+    /// flip: `curve_shown` without the gamma's inverse → fails at "round trip".
+    #[test]
+    fn the_midpoint_bends_the_middle_and_holds_the_ends() {
+        let mut a = ImageAdjust {
+            black_point: 0.1,
+            white_point: 0.2,
+            ..ImageAdjust::NEUTRAL
+        };
+        assert!(
+            (a.midpoint_input() - 0.45).abs() < 1e-6,
+            "at rest, half way"
+        );
+        a.midpoint = 0.5;
+        assert!(a.curve_at(0.45) > 0.55, "brighter in the middle");
+        assert_eq!(a.curve_at(0.1), 0.0, "black stays");
+        assert_eq!(a.curve_at(0.8), 1.0, "white stays");
+        let at = a.midpoint_input();
+        assert!(
+            (a.curve_at(at) - 0.5).abs() < 1e-4,
+            "the triangle is half way"
+        );
+        assert!((a.midpoint_at(at) - 0.5).abs() < 1e-3, "and maps back");
+        a.curve.insert(a.curve_stored([0.5, 0.7])).unwrap();
+        let [x, y] = a.curve_shown(a.curve.as_slice()[0]);
+        assert!(
+            (x - 0.5).abs() < 1e-4 && (y - 0.7).abs() < 1e-4,
+            "round trip"
+        );
+        assert!((a.curve_at(x) - y).abs() < 1e-3, "on the curve");
+    }
+
+    /// Dim pulls the white end's output down; its Out and fade's agree with the
+    /// table.
+    #[test]
+    fn dim_is_the_white_ends_output() {
+        let a = ImageAdjust {
+            dim: 0.25,
+            ..ImageAdjust::NEUTRAL
+        };
+        assert_eq!(a.curve_ends().1, [1.0, 0.75]);
+        let table = a.tone_table().expect("dim is a table");
+        assert!((table[TONE_STEPS - 1] - 0.75).abs() < 1e-6, "white is 75%");
+        assert_eq!(table[0], 0.0, "black stays");
+    }
+
+    /// A channel's curve and its balance move that channel alone, and balance
+    /// keeps the channel's table rising with every tone at full either way.
+    ///
+    /// flip: the midtones' 0.48 raised to 0.9 in `BalanceTone::weight` → fails at
+    /// "never turns back".
+    #[test]
+    fn channels_move_alone_and_balance_stays_monotone() {
+        let mut a = ImageAdjust::NEUTRAL;
+        a.curves[2].insert([0.5, 0.7]).unwrap();
+        let p = a.pipeline().expect("a blue curve draws");
+        let t = p.curve.expect("tables");
+        assert_eq!(t[0], t[1], "red and green untouched");
+        assert!(t[2][16] > t[0][16] + 0.1, "blue lifted in the middle");
+        let mid = p.apply([0.5, 0.5, 0.5]);
+        assert!((mid[0] - 0.5).abs() < 1e-6 && mid[2] > 0.6, "{mid:?}");
+        // Every sign of the three: the steepest fall is shadows and midtones
+        // pulling opposite ways.
+        for signs in 0..8 {
+            let mut b = ImageAdjust::NEUTRAL;
+            for (i, tone) in BalanceTone::ALL.into_iter().enumerate() {
+                let sign = if signs >> i & 1 == 1 { 1.0 } else { -1.0 };
+                b.set_balance(tone, BalanceAxis::CyanRed, sign);
+            }
+            let t = b.tone_tables().expect("balance draws");
+            for w in t[0].windows(2) {
+                assert!(w[1] >= w[0] - 1e-6, "never turns back: {:?}", t[0]);
+            }
+            assert_eq!(t[1], t[2], "green and blue untouched");
+        }
+        let mut c = ImageAdjust::NEUTRAL;
+        c.set_balance(BalanceTone::Highlights, BalanceAxis::YellowBlue, 0.4);
+        let t = c.tone_tables().unwrap();
+        assert_eq!(t[2][0], 0.0, "highlights leave black alone");
+        assert!(
+            t[2][TONE_STEPS - 2] > t[0][TONE_STEPS - 2],
+            "and lift blue's top"
+        );
+        c.balance[0][0] = 2.0;
+        assert!(
+            c.pipeline().is_none(),
+            "an amount past its range is refused"
+        );
     }
 
     /// Every amount's key is its field's name in the file.

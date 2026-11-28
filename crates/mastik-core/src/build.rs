@@ -188,9 +188,9 @@ pub fn effect_is_finite(effect: &crate::Effect) -> bool {
 
 /// The numbers an [`crate::ImageRef`] carries, which are not peniko's.
 ///
-/// Crop, tile scale, the poster (never negative), the adjustment sliders and the
-/// curve's points, so checking `peniko::Brush` alone stops one level short. The
-/// second guard behind `image::usable_span`.
+/// Crop, tile scale, the poster (never negative), the adjustment sliders, every
+/// curve's points and colour balance, so checking `peniko::Brush` alone stops
+/// one level short. The second guard behind `image::usable_span`.
 fn image_ref_is_finite(r: &crate::ImageRef) -> bool {
     let a = &r.adjust;
     [
@@ -210,6 +210,12 @@ fn image_ref_is_finite(r: &crate::ImageRef) -> bool {
             .chain(a.duotone_dark.components)
             .chain(a.duotone_light.components)
             .chain(a.curve.as_slice().iter().flatten().copied())
+            .chain(
+                a.curves
+                    .iter()
+                    .flat_map(|c| c.as_slice().iter().flatten().copied()),
+            )
+            .chain(a.balance.iter().flatten().copied())
             .all(f32::is_finite)
 }
 

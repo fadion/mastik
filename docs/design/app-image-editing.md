@@ -156,32 +156,38 @@ Part of §9.4.
 
 ### Adjustments tab
 
-- **Three folds**, one per `AdjustSection`, each headed by `ui::fold_rule` as the Chart card's are:
-  **Light** (Exposure, Contrast, Highlights, Shadows, White point, Black point), **Colour** (Saturation,
-  Temperature, Tint, Hue) and **Looks** (Fade, Greyscale, Invert, Duotone with its two ends). The heads
-  have no tooltip. Each head carries a count (`AdjustSection::moved`, drawn as a card header's
-  overrides): the amounts in that fold away from rest, so a folded section is never silently
-  adjusted.
+- **Four folds**, one per `AdjustSection`, each headed by `ui::fold_rule` as the Chart card's are:
+  **Light** (Exposure, Contrast, Highlights, Shadows, White point, Midpoint, Black point), **Colour**
+  (Saturation, Temperature, Tint, Hue), **Balance** (below) and **Looks** (Fade, Dim, Greyscale,
+  Invert, Duotone with its two ends). The heads have no tooltip. Each head carries a count
+  (`AdjustSection::moved`, drawn as a card header's overrides): the amounts in that fold away from
+  rest, so a folded section is never silently adjusted.
 - **Folds are remembered per section** in `collapsed_panels` (`inspector::image_fold_key`) and open
-  independently. A new session opens Light and folds Colour and Looks (`IMAGE_FOLDED`).
+  independently. A new session opens Light and folds Colour, Balance and Looks (`IMAGE_FOLDED`).
 - **The folds scroll** in a body of fixed height between the tab strip and *Reset adjustments*, with no
   bar and `ui::scroll_fade_top` once scrolled; the strip and the reset stay put.
-- One row per amount, in `Adjustment::ALL`'s order, at `ui::CARD_ROW_GAP`. Each is a
-  `ui::value_field_metered` with the **word** as prefix, scrubbing `Adjustment::shown_scale` (percent,
-  hue in degrees) over the model's `Adjustment::range`, written through `valve_slot` (one undo step
-  per scrub).
+- One row per amount, in `Adjustment::ALL`'s order, at `ui::CARD_ROW_GAP`, each drawn by
+  `inspector::image_amount_row` (the Balance rows too): a `ui::value_field_metered` with the **word**
+  as prefix, scrubbing `Adjustment::shown_scale` (percent, hue in degrees) over the model's
+  `Adjustment::range`, written through `valve_slot` (one undo step per scrub), and its reset.
 - The meter (`ui::Meter`) is an accent wash across the field's ink. A two-sided amount is
   `Meter::Signed`, **growing from the middle** (negative left, positive right, ±1 reaching an edge)
   over a 1pt centre tick (`ui::METER_TICK_W`, from `ui::meter_wash()`) that is always drawn. A
-  `0..=1` amount (white point, black point, fade, greyscale, invert, duotone) is `Meter::Amount`, **filling from the left edge
+  `0..=1` amount (white point, black point, fade, dim, greyscale, invert, duotone) is `Meter::Amount`, **filling from the left edge
   across the whole field**, as an opacity reads, with no tick: no half of the field is dead. The number is right-aligned: signed
   via `inspector::signed_number` for a two-sided amount (hue with a `°` suffix), unsigned for a
   `0..=1` one.
 - Tooltips are `Adjustment::hint`: White point *Turn the lightest tones white*, Black point *Turn the
-  darkest tones black*, Fade *Lift black towards grey, for a muted print*. The undo step is the
-  image fill's, as every slider's.
+  darkest tones black*, Fade *Lift black towards grey, for a muted print*, Dim *What white becomes:
+  higher turns the brightest parts grey*. The undo step is the image fill's, as every slider's.
 - A per-row reset is **dimmed, not absent**, at zero; *Reset adjustments* is a `menu_action` that puts
-  every amount back, the duotone colours to their defaults and the curve to a straight line.
+  every amount back, balance included, the duotone colours to their defaults and all four curves to
+  straight lines.
+- **The Balance fold** (`panels::image_balance`): a `ui::segmented` tone strip *Shadows · Midtones ·
+  Highlights*, as wide as a row with its reset, each tone wearing `ui::segment_label_marked`'s dot
+  while any of its amounts is off zero, over three signed rows for the picked tone, *Cyan · Red*,
+  *Magenta · Green*, *Yellow · Blue* (`BalanceAxis::label`; tooltips `BalanceAxis::hint`, *More red
+  to the right, more cyan to the left*). The picked tone is kept per layer for the session.
 - **Duotone's ends** sit under its row whenever Looks is open (picking one before raising the amount
   is allowed): two half-width `slot_color_row`s (chip and hex, no opacity, its `alpha` switch off) on
   `PaintSlot::Duotone(fill_index, DuotoneEnd)`. That slot's read and write go through the image
@@ -190,37 +196,50 @@ Part of §9.4.
 
 ### Curves tab (`panels::image_curves`)
 
-- **One master curve for R, G and B**, since the pipeline holds one table. The graph is the body's
-  full width and as tall as the body allows after the input strip and the In/Out row, up to square; its ground is a
-  `color::field()` rounded rect.
-- Behind the curve: the picture's **luminance histogram** (`mastik_render::luminance_histogram`,
-  square-root heights in faint ink, cached per picture in the context), quarter lines in
-  `color::divider()`, and the straight line dashed.
-- **The ends are the tone rows.** The black end's square sits at (black point, fade) and the white
-  end's at (1 − white point, 1). Dragging the black end writes black point and fade, dragging the
-  white end writes white point: the same numbers the Adjustments rows show. An end stops `MIN_GAP`
-  short of the other.
+- **A channel strip leads**: a `ui::segmented` *RGB · Red · Green · Blue*, each cell wearing
+  `ui::segment_label_marked`'s dot while its curve is no longer straight. RGB edits the master curve
+  with its Levels ends and midtone; a channel edits that channel's own curve (`ImageAdjust::curves`).
+- **The graph** sits right of the output strip, the body's width less the strip and
+  `ui::CARD_COL_GAP`, and as tall as the body allows after the channel strip, the input strip and the
+  In/Out row, up to square; its ground is a `color::field()` rounded rect.
+- Behind the curve: the picture's **histogram** for the edited curve (`mastik_render::tone_histograms`:
+  luminance on RGB, the channel's own otherwise; square-root heights, cached per picture in the
+  context), quarter lines in `color::divider()`, and the straight line dashed. On RGB the curve and
+  histogram are in neutral inks; on a channel in that channel's ink (`color::channel_red`,
+  `channel_green`, `channel_blue`, set in both palettes), with the other channels' bent curves drawn
+  faintly behind.
+- **On RGB the ends are the Levels rows.** The black end's square sits at (black point, fade) and the
+  white end's at (1 − white point, 1 − dim). Dragging the black end writes black point and fade,
+  dragging the white end writes white point and dim: the same numbers the Adjustments rows show. An
+  end stops `MIN_GAP` short of the other. A channel's curve has no end handles: its ends are fixed.
 - **The input strip** sits under the graph: a black-to-white ramp spanning the graph's input axis,
   corners masked as the gradient stop bar's are, and under it a triangle pointing up at each end's
-  input, filled and edged as that end's square (the accent while held). A triangle slides its end
-  across only, so the black end keeps its fade; the cursor is `ResizeHorizontal`, as on a gradient
-  stop. A press takes the end nearest across within `HIT_R`; a click or a drag takes that end, so In
-  and Out follow it. Each triangle's tooltip is its row's hint. The strip adds to the body's height,
-  so the graph stays square when the body has room.
+  input, filled and edged as that end's square (the accent while held), and a grey one between them
+  at the midtone (`ImageAdjust::midpoint_input`), which writes midpoint. A triangle slides across
+  only, so the black end keeps its fade; the cursor is `ResizeHorizontal`, as on a gradient stop.
+- **The output strip** sits at the graph's left, the input strip turned a quarter: a ramp up the
+  graph's output axis (`ui::paint_ramp_up`) and a triangle pointing left at each end's output, fade's
+  and dim's, sliding up and down only under `ResizeVertical`.
+- On either strip a press takes the triangle nearest within `HIT_R`; a click or a drag takes it, so
+  In and Out follow it. Each triangle's tooltip is its row's hint. The strips add to the body's
+  height, so the graph stays square when the body has room. On a channel they are not drawn and
+  sense nothing, since they are the master's Levels.
 - **Inner points** (round): a click on the graph adds one where the curve already is, so nothing
   changes until it is moved (up to eight; a click on an end's side or beside a point adds none). A
   press that drags adds and moves in one step. A drag moves a point between its neighbours and
-  between fade and white; dragged more than `OFF_GRAPH` past the graph's edge it goes, as does a
-  double-click (`ui::double_clicked`). Points are stored between the ends (`ImageAdjust::curve`),
-  so moving an end carries them.
+  between the ends; dragged more than `OFF_GRAPH` past the graph's edge it goes, as does a
+  double-click (`ui::double_clicked`). The master's points are stored between the ends and under
+  the midtone (`ImageAdjust::curve`), so moving an end or the midtone carries them.
 - Tooltip *Click to add a point, drag it off to remove it*; the cursor is a grab hand over a handle
   and while dragging. The held handle is drawn in `color::accent_400()`.
 - **In and Out** are half-width `ui::value_field`s for the held handle, in percent, written through
   `valve_slot`, so arrows step it and a typed value lands exactly. With nothing held they read `–`,
-  dimmed with *Pick a point on the curve to set it*; the white end's Out is dimmed with *The white
-  end always maps to white*.
-- *Reset curve* is a `menu_action` at the reset row's place: black point, white point, fade and the
-  points back to rest, dimmed with *The curve is already a straight line*.
+  dimmed with *Pick a point on the curve to set it*. The white end's Out writes dim; the midtone's
+  Out is dimmed with *The midtone is where the tones come out half way*.
+- **The reset names what it resets**, a `menu_action` at the reset row's place: *Reset curve* on RGB
+  puts the ends, the midtone and the points back to rest (dimmed with *The curve is already a
+  straight line*); *Reset red*, *Reset green* or *Reset blue* on a channel drops that curve's points
+  (dimmed with *Red's curve is already a straight line*).
 - Every write is the image fill's own undo step, as the sliders' are; a drag is one step.
 
 ## Image editing mode (`Tool::ImageEdit`)

@@ -8800,6 +8800,27 @@ pub fn paint_ramp(painter: &egui::Painter, rect: egui::Rect, stops: &[(f32, egui
         painter.rect_filled(rect, egui::CornerRadius::ZERO, stops[0].1);
         return;
     }
+    painter.add(egui::Shape::mesh(ramp_mesh(rect, stops)));
+}
+
+/// [`paint_ramp`] turned a quarter: `stops` run bottom to top across `rect`, as
+/// the Curves tab's output strip reads.
+pub fn paint_ramp_up(painter: &egui::Painter, rect: egui::Rect, stops: &[(f32, egui::Color32)]) {
+    if stops.len() < 2 {
+        return paint_ramp(painter, rect, stops);
+    }
+    // Laid out across a box of the turned size, then each vertex turned onto `rect`.
+    let across =
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(rect.height(), rect.width()));
+    let mut mesh = ramp_mesh(across, stops);
+    for v in &mut mesh.vertices {
+        v.pos = egui::pos2(rect.min.x + v.pos.y, rect.max.y - v.pos.x);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The mesh [`paint_ramp`] paints, for two stops or more.
+fn ramp_mesh(rect: egui::Rect, stops: &[(f32, egui::Color32)]) -> egui::Mesh {
     // A column pair per stop, with the ends extended flat to the box edges so
     // stops that start past 0 (or end before 1) hold their colour to the edge.
     fn column(mesh: &mut egui::Mesh, rect: egui::Rect, x: f32, c: egui::Color32) -> u32 {
@@ -8822,7 +8843,7 @@ pub fn paint_ramp(painter: &egui::Painter, rect: egui::Rect, stops: &[(f32, egui
     let last = column(&mut mesh, rect, rect.max.x, stops[stops.len() - 1].1);
     mesh.add_triangle(prev, prev + 1, last);
     mesh.add_triangle(prev + 1, last, last + 1);
-    painter.add(egui::Shape::mesh(mesh));
+    mesh
 }
 
 /// Paint the saturation/value plane for `hue` (0..1): white → hue across, and

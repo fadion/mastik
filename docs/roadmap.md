@@ -14,11 +14,6 @@ someone to another app or a plugin. Not in order.
 
 - **Image editing for quick fixes.** Not a retouching suite: no adjustment layers, painted masks or
   brushes.
-  - *Levels*: a midtone gamma and output levels beside black point, white point and fade, in
-    `ImageAdjust::tone_table`. Small.
-  - *Curves per channel* and *Colour balance*: the one tone table becomes three
-    (`ImageAdjust::pipeline`), which SVG's `feFuncR/G/B` express, so the canvas, PNG and SVG still
-    agree. Small.
   - *Clone* and *Spot heal*, baked into the picture. A retouch mode on the picture whose dabs are
     previews with the mode's own undo; *Done* commits one rewritten picture through
     `MastikApp::rewrite_tx`, as *Reduce picture* and *Apply crop* do, the old entry dropped once

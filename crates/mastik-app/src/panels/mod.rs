@@ -14,6 +14,7 @@ pub(crate) mod credit;
 pub(crate) mod dashboard;
 mod export;
 pub(crate) mod history;
+mod image_balance;
 mod image_curves;
 pub(crate) mod import_files;
 mod inspector;

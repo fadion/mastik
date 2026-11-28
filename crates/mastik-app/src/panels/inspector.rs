@@ -124,10 +124,10 @@ pub(crate) enum ImageCard {
     /// orientation, the scale, the rectangle's own actions, and the asset.
     #[default]
     Settings,
-    /// The per-pixel adjustments, in `AdjustSection`'s three folds.
+    /// The per-pixel adjustments, in `AdjustSection`'s folds.
     Adjustments,
-    /// The one master tone curve, whose ends are the black point, white point and
-    /// fade rows.
+    /// The master tone curve, whose ends and midtone are the Levels rows, and
+    /// each channel's own curve.
     Curves,
 }
 
@@ -154,13 +154,14 @@ pub(crate) fn image_fold_key(section: mastik_core::AdjustSection) -> &'static st
     match section {
         mastik_core::AdjustSection::Light => "Image light",
         mastik_core::AdjustSection::Colour => "Image colour",
+        mastik_core::AdjustSection::Balance => "Image balance",
         mastik_core::AdjustSection::Looks => "Image looks",
     }
 }
 
 /// The adjustment folds a new session opens shut: Light is what a photograph
 /// needs most often.
-pub(crate) const IMAGE_FOLDED: [&str; 2] = ["Image colour", "Image looks"];
+pub(crate) const IMAGE_FOLDED: [&str; 3] = ["Image colour", "Image balance", "Image looks"];
 
 /// Where the image card remembers the Settings tab's body height, which every
 /// tab's body keeps so the card never changes height. Kept per kind, still or
@@ -237,6 +238,74 @@ fn signed_number(v: f64, _: std::ops::RangeInclusive<usize>) -> String {
         true => format!("+{n}"),
         false => n.to_string(),
     }
+}
+
+/// How an Adjustments-tab amount reads: its word, tooltip, the model's range and
+/// what the panel shows at the model's `1.0`.
+pub(super) struct AmountRow {
+    pub label: &'static str,
+    pub hint: &'static str,
+    pub range: std::ops::RangeInclusive<f32>,
+    pub scale: f64,
+    /// Hue reads in degrees.
+    pub degrees: bool,
+}
+
+/// One amount's row on the Adjustments tab: a metered field `field_w` wide and
+/// its reset, `ui::CONTROL_H` tall. `value` is the model's; answers the field's
+/// response with the value it now holds, and whether the reset was clicked.
+pub(super) fn image_amount_row(
+    ui: &mut egui::Ui,
+    field_w: f32,
+    row: &AmountRow,
+    value: f32,
+) -> (egui::Response, f32, bool) {
+    let at_rest = value == 0.0;
+    let scale = row.scale;
+    let mut shown = f64::from(value) * scale;
+    let (lo, hi) = (*row.range.start(), *row.range.end());
+    let one_sided = lo == 0.0;
+    let degrees = row.degrees;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+        let resp = ui::value_field_metered(
+            ui,
+            egui::vec2(field_w, ui::CONTROL_H),
+            Prefix::Text(row.label),
+            // An amount fills from the left; an offset grows either way from the
+            // middle.
+            match one_sided {
+                true => ui::Meter::Amount(value),
+                false => ui::Meter::Signed(value),
+            },
+            &mut shown,
+            Scrub::whole(0.25).range(f64::from(lo) * scale..=f64::from(hi) * scale),
+            |d| match (degrees, one_sided) {
+                (true, _) => d.suffix("°").custom_formatter(signed_number),
+                (_, true) => d.custom_formatter(ui::number(0)),
+                (_, false) => d.custom_formatter(signed_number),
+            },
+        )
+        .on_hover_text(row.hint);
+        // Dimmed at rest; re-asked after the click because a dim `icon_button`
+        // still senses one.
+        let reset = ui::icon_button(
+            ui,
+            icon::ARROW_COUNTER_CLOCKWISE,
+            ui::CONTROL_H,
+            12.0,
+            false,
+            !at_rest,
+        )
+        .on_hover_text(match at_rest {
+            true => format!("{} is already at rest", row.label),
+            false => format!("Reset {}", row.label.to_lowercase()),
+        })
+        .clicked()
+            && !at_rest;
+        (resp, (shown / scale) as f32, reset)
+    })
+    .inner
 }
 
 /// A numeric field of the multi-selection Transform panel.
@@ -10320,84 +10389,41 @@ impl MastikApp {
                                     }
                                     ui.scope(|ui| {
                                         for k in section.members() {
-                                            let at_rest = k.of(&img.adjust) == 0.0;
-                                            let scale = k.shown_scale();
-                                            let mut shown = f64::from(k.of(&img.adjust)) * scale;
-                                            let (lo, hi) = (*k.range().start(), *k.range().end());
-                                            let one_sided = lo == 0.0;
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                                                let resp = ui::value_field_metered(
-                                                    ui,
-                                                    egui::vec2(field_w, CELL),
-                                                    Prefix::Text(k.label()),
-                                                    // An amount fills from the left; an offset
-                                                    // grows either way from the middle.
-                                                    match one_sided {
-                                                        true => ui::Meter::Amount(
-                                                            (shown / scale) as f32,
-                                                        ),
-                                                        false => ui::Meter::Signed(
-                                                            (shown / scale) as f32,
-                                                        ),
-                                                    },
-                                                    &mut shown,
-                                                    Scrub::whole(0.25).range(
-                                                        f64::from(lo) * scale
-                                                            ..=f64::from(hi) * scale,
-                                                    ),
-                                                    |d| match (k, one_sided) {
-                                                        (Adjustment::Hue, _) => d
-                                                            .suffix("°")
-                                                            .custom_formatter(signed_number),
-                                                        (_, true) => {
-                                                            d.custom_formatter(ui::number(0))
-                                                        }
-                                                        (_, false) => {
-                                                            d.custom_formatter(signed_number)
-                                                        }
-                                                    },
-                                                )
-                                                .on_hover_text(k.hint());
-                                                self.valve_slot(
-                                                    &resp,
+                                            let row = AmountRow {
+                                                label: k.label(),
+                                                hint: k.hint(),
+                                                range: k.range(),
+                                                scale: k.shown_scale(),
+                                                degrees: k == Adjustment::Hue,
+                                            };
+                                            let (resp, v, reset) = image_amount_row(
+                                                ui,
+                                                field_w,
+                                                &row,
+                                                k.of(&img.adjust),
+                                            );
+                                            self.valve_slot(
+                                                &resp,
+                                                id,
+                                                slot,
+                                                paint::map_image(brush, |r| {
+                                                    k.set(&mut r.adjust, v)
+                                                }),
+                                            );
+                                            if reset {
+                                                self.write_slot(
                                                     id,
                                                     slot,
                                                     paint::map_image(brush, |r| {
-                                                        k.set(&mut r.adjust, (shown / scale) as f32)
+                                                        k.set(&mut r.adjust, 0.0)
                                                     }),
                                                 );
-                                                // Dimmed at rest; re-asked after the click because a dim
-                                                // `icon_button` still senses one.
-                                                if ui::icon_button(
-                                                    ui,
-                                                    icon::ARROW_COUNTER_CLOCKWISE,
-                                                    CELL,
-                                                    12.0,
-                                                    false,
-                                                    !at_rest,
-                                                )
-                                                .on_hover_text(match at_rest {
-                                                    true => {
-                                                        format!("{} is already at rest", k.label())
-                                                    }
-                                                    false => format!(
-                                                        "Reset {}",
-                                                        k.label().to_lowercase()
-                                                    ),
-                                                })
-                                                .clicked()
-                                                    && !at_rest
-                                                {
-                                                    self.write_slot(
-                                                        id,
-                                                        slot,
-                                                        paint::map_image(brush, |r| {
-                                                            k.set(&mut r.adjust, 0.0)
-                                                        }),
-                                                    );
-                                                }
-                                            });
+                                            }
+                                        }
+                                        if section == mastik_core::AdjustSection::Balance {
+                                            self.image_balance_rows(
+                                                ui, id, slot, brush, &img, field_w,
+                                            );
                                         }
                                         // Duotone's two ends under its slider, always drawn with
                                         // it; picking one before raising the amount is allowed.

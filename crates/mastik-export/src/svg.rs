@@ -1565,15 +1565,15 @@ fn adjust_def(name: &str, p: &mastik_core::AdjustPipeline) -> String {
         );
     }
     if let Some(c) = &p.curve {
-        let table = c
-            .iter()
-            .map(|v| fmt_unit(*v as f64))
-            .collect::<Vec<_>>()
-            .join(" ");
         out.push_str("      <feComponentTransfer>\n");
-        // The same table on three channels and no `feFuncA`: on alpha, a shadow
-        // lift would turn a soft edge opaque.
-        for ch in ["R", "G", "B"] {
+        // A table per channel and no `feFuncA`: on alpha, a shadow lift would
+        // turn a soft edge opaque.
+        for (ch, values) in ["R", "G", "B"].into_iter().zip(c) {
+            let table = values
+                .iter()
+                .map(|v| fmt_unit(*v as f64))
+                .collect::<Vec<_>>()
+                .join(" ");
             let _ = writeln!(
                 out,
                 "        <feFunc{ch} type=\"table\" tableValues=\"{table}\"/>"

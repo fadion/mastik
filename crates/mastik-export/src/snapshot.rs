@@ -71,8 +71,10 @@ use std::collections::BTreeMap;
 ///   new roles (stems, heads, connectors, totals, line ends, references);
 ///   `ChartSummary::highlight` and `references`, absent when unset;
 ///   `ChartSummary::options`, the options that differ from the default;
-///   `NodeSnapshot::styles` may carry `chart`, a chart style; and
-///   `PaintSummary::Image::moving`, on a GIF or video.
+///   `NodeSnapshot::styles` may carry `chart`, a chart style;
+///   `PaintSummary::Image::moving`, on a GIF or video; and on a picture,
+///   `adjust` may name `midpoint` and `dim`, with `curves` (each channel's
+///   points) and `balance`, absent at rest.
 pub const SNAPSHOT_VERSION: u32 = 30;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -884,11 +886,19 @@ pub enum PaintSummary {
         /// `duotone` above zero; absent otherwise, since they then draw nothing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         duotone: Option<[String; 2]>,
-        /// The tone curve's inner points as the file holds them, `[x, y]` between
-        /// the curve's ends (black point and fade, white point); absent when the
-        /// curve is a straight line.
+        /// The master curve's inner points as the file holds them, `[x, y]`
+        /// between the curve's ends (black point and fade, white point and dim),
+        /// inputs under the midtone's gamma; absent when the curve is straight.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         curve: Vec<[f32; 2]>,
+        /// Red's, green's and blue's own curves' inner points, in that order;
+        /// absent when all three are straight.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        curves: Vec<Vec<[f32; 2]>>,
+        /// Colour balance's amounts off zero, by `tone.axis` —
+        /// `{"shadows.cyan_red": -0.12}`; absent when none has moved.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        balance: BTreeMap<String, f32>,
         /// A GIF's or a video's frames, length and poster; absent on a still.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         moving: Option<MovingSummary>,
@@ -1892,6 +1902,23 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
                 [hex(a.duotone_dark).0, hex(a.duotone_light).0]
             }),
             curve: img.image.adjust.curve.as_slice().to_vec(),
+            curves: {
+                let c = &img.image.adjust.curves;
+                match c.iter().all(mastik_core::CurvePoints::is_empty) {
+                    true => Vec::new(),
+                    false => c.iter().map(|p| p.as_slice().to_vec()).collect(),
+                }
+            },
+            balance: {
+                let a = &img.image.adjust;
+                mastik_core::BalanceTone::ALL
+                    .iter()
+                    .flat_map(|t| mastik_core::BalanceAxis::ALL.map(|x| (*t, x)))
+                    .map(|(t, x)| (t, x, a.balance[t.index()][x.index()]))
+                    .filter(|(.., v)| *v != 0.0)
+                    .map(|(t, x, v)| (format!("{}.{}", t.key(), x.key()), v))
+                    .collect()
+            },
             moving: doc.image(&img.image.id).and_then(|e| {
                 let (frames, length) = crate::clip::timing(e.bytes()?, e.format)?;
                 Some(MovingSummary {

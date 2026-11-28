@@ -1845,13 +1845,13 @@ struct AdjustLut {
     /// The matrix as [`Contributions`], with its fifth column beside as the
     /// per-output-channel offset.
     matrix: Option<(Contributions, [i64; 3])>,
-    /// The tone curve at each of the 256 levels a byte has, read when there is
-    /// no matrix and the input is a byte.
-    curve: Option<[u8; 256]>,
-    /// The tone curve at [`CURVE_STEPS`] + 1 levels, read from the matrix's
-    /// fixed-point sum: end points that meet make the curve a step as steep as
-    /// 32, which a byte of input would carry up to sixteen levels off.
-    fine: Option<Box<[u8; CURVE_STEPS + 1]>>,
+    /// Each channel's tone curve at each of the 256 levels a byte has, read when
+    /// there is no matrix and the input is a byte.
+    curve: Option<[[u8; 256]; 3]>,
+    /// Each channel's tone curve at [`CURVE_STEPS`] + 1 levels, read from the
+    /// matrix's fixed-point sum: end points that meet make the curve a step as
+    /// steep as 32, which a byte of input would carry up to sixteen levels off.
+    fine: Option<Box<[[u8; CURVE_STEPS + 1]; 3]>>,
 }
 
 /// How finely [`AdjustLut::fine`] reads the curve between 0 and 1.
@@ -1877,16 +1877,20 @@ impl AdjustLut {
             (mastik_core::transfer(c, x) * 255.0 + 0.5) as u8
         };
         let curve = p.curve.filter(|_| matrix.is_none()).map(|c| {
-            let mut lut = [0u8; 256];
-            for (v, cell) in lut.iter_mut().enumerate() {
-                *cell = level(&c, v as f32 / 255.0);
+            let mut lut = [[0u8; 256]; 3];
+            for (table, out) in c.iter().zip(lut.iter_mut()) {
+                for (v, cell) in out.iter_mut().enumerate() {
+                    *cell = level(table, v as f32 / 255.0);
+                }
             }
             lut
         });
         let fine = p.curve.filter(|_| matrix.is_some()).map(|c| {
-            let mut lut = Box::new([0u8; CURVE_STEPS + 1]);
-            for (v, cell) in lut.iter_mut().enumerate() {
-                *cell = level(&c, v as f32 / CURVE_STEPS as f32);
+            let mut lut = Box::new([[0u8; CURVE_STEPS + 1]; 3]);
+            for (table, out) in c.iter().zip(lut.iter_mut()) {
+                for (v, cell) in out.iter_mut().enumerate() {
+                    *cell = level(table, v as f32 / CURVE_STEPS as f32);
+                }
             }
             lut
         });
@@ -1905,7 +1909,7 @@ impl AdjustLut {
     fn apply(&self, rgb: [u8; 3]) -> [u8; 3] {
         let Some((c, off)) = &self.matrix else {
             return match &self.curve {
-                Some(lut) => rgb.map(|x| lut[x as usize]),
+                Some(lut) => [0, 1, 2].map(|ch| lut[ch][rgb[ch] as usize]),
                 None => rgb,
             };
         };
@@ -1924,7 +1928,7 @@ impl AdjustLut {
             match &self.fine {
                 Some(lut) => {
                     let at = (i64::from(sum) * CURVE_STEPS as i64 + i64::from(FIXED_ONE / 2)) >> 16;
-                    lut[at as usize]
+                    lut[out][at as usize]
                 }
                 None => ((sum * 255 + FIXED_ONE / 2) >> 16) as u8,
             }
@@ -1998,19 +2002,20 @@ fn adjusted_data(src: &ImageData, pipeline: &AdjustPipeline) -> ImageData {
     }
 }
 
-/// How many even bins [`luminance_histogram`] counts into.
+/// How many even bins [`tone_histograms`] counts into.
 pub const HISTOGRAM_BINS: usize = 64;
 
-/// The most pixels [`luminance_histogram`] reads; a larger picture is read on a
+/// The most pixels [`tone_histograms`] reads; a larger picture is read on a
 /// stride, which a histogram drawn a few hundred points wide cannot tell apart.
 const HISTOGRAM_READS: u64 = 1 << 16;
 
-/// How `src`'s tones spread, for the Curves graph: its pixels counted by
-/// luminance (SVG's coefficients, as the adjustments use) into
-/// [`HISTOGRAM_BINS`] bins, dark to light. Fully transparent pixels are not
-/// counted; a buffer that is not straight RGBA8 counts nothing.
-pub fn luminance_histogram(src: &ImageData) -> [u32; HISTOGRAM_BINS] {
-    let mut bins = [0u32; HISTOGRAM_BINS];
+/// How `src`'s tones spread, for the Curves graph: its pixels counted into
+/// [`HISTOGRAM_BINS`] bins, dark to light, four ways in one pass — by luminance
+/// (SVG's coefficients, as the adjustments use), then by red, green and blue
+/// alone. Fully transparent pixels are not counted; a buffer that is not
+/// straight RGBA8 counts nothing.
+pub fn tone_histograms(src: &ImageData) -> [[u32; HISTOGRAM_BINS]; 4] {
+    let mut bins = [[0u32; HISTOGRAM_BINS]; 4];
     let (w, h) = (src.width as usize, src.height as usize);
     let bytes = src.data.data();
     if src.format != PenikoFormat::Rgba8 || bytes.len() < w * h * 4 {
@@ -2027,8 +2032,11 @@ pub fn luminance_histogram(src: &ImageData) -> [u32; HISTOGRAM_BINS] {
                 continue;
             }
             let l = (lr * f32::from(px[0]) + lg * f32::from(px[1]) + lb * f32::from(px[2])) / 255.0;
-            let bin = ((l * HISTOGRAM_BINS as f32) as usize).min(HISTOGRAM_BINS - 1);
-            bins[bin] += 1;
+            let bin = |v: f32| ((v * HISTOGRAM_BINS as f32) as usize).min(HISTOGRAM_BINS - 1);
+            bins[0][bin(l)] += 1;
+            for c in 0..3 {
+                bins[c + 1][bin(f32::from(px[c]) / 255.0)] += 1;
+            }
         }
     }
     bins
@@ -2227,9 +2235,10 @@ mod tests {
     }
 
     /// The histogram puts black in the first bin and white in the last, skips
-    /// clear pixels, and reads a large picture on a stride.
+    /// clear pixels, counts each channel by its own value, and reads a large
+    /// picture on a stride.
     ///
-    /// flip: dropping the `px[3] == 0` skip in `luminance_histogram` → fails at
+    /// flip: dropping the `px[3] == 0` skip in `tone_histograms` → fails at
     /// "a clear pixel is not a tone".
     #[test]
     fn the_histogram_counts_tones_dark_to_light() {
@@ -2239,13 +2248,17 @@ mod tests {
             data: Blob::new(Arc::new(bytes)),
             ..filled(4, 1, [0; 4])
         };
-        let bins = luminance_histogram(&picture);
+        let [bins, ..] = tone_histograms(&picture);
         assert_eq!(bins[0], 1, "black is the darkest bin");
         assert_eq!(bins[HISTOGRAM_BINS - 1], 1, "white is the lightest bin");
         assert_eq!(bins[HISTOGRAM_BINS / 2], 1, "mid-grey sits in the middle");
         assert_eq!(bins.iter().sum::<u32>(), 3, "a clear pixel is not a tone");
 
-        let big = luminance_histogram(&filled(2000, 1500, [90, 90, 90, 255]));
+        let [_, red, green, _] = tone_histograms(&filled(1, 1, [255, 0, 0, 255]));
+        assert_eq!(red[HISTOGRAM_BINS - 1], 1, "red counts red's own value");
+        assert_eq!(green[0], 1, "and green its own");
+
+        let [big, ..] = tone_histograms(&filled(2000, 1500, [90, 90, 90, 255]));
         let read: u64 = big.iter().map(|b| u64::from(*b)).sum();
         assert!(
             read > 0 && read <= HISTOGRAM_READS,

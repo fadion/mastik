@@ -2801,9 +2801,39 @@ fn a_specs_places_leave_the_adjustment_numbers_alone() {
     assert!(close(&m, &pipeline.matrix.unwrap()), "the matrix: {m:?}");
     let table = numbers(&out, r#"tableValues=""#);
     assert!(
-        close(&table, &pipeline.curve.unwrap()),
+        close(&table, &pipeline.curve.unwrap()[0]),
         "the curve: {table:?}"
     );
+}
+
+/// A channel's own curve and colour balance reach the file as that channel's
+/// `feFuncR/G/B` table, each the pipeline's, so canvas and SVG agree per channel.
+///
+/// flip: `adjust_def` writing red's table on all three → fails at "green's own".
+#[test]
+fn each_channel_writes_its_own_table() {
+    let mut adjust = mastik_core::ImageAdjust::NEUTRAL;
+    adjust.curves[2].insert([0.5, 0.7]).unwrap();
+    adjust.set_balance(
+        mastik_core::BalanceTone::Shadows,
+        mastik_core::BalanceAxis::CyanRed,
+        0.3,
+    );
+    let f = image_fixture_adjusted(mastik_core::ImageFit::Fill, adjust);
+    let out = mastik_export::svg::svg(&f.doc, &f.res, f.doc.first_page(), None);
+    let tables = adjust.pipeline().and_then(|p| p.curve).expect("tables");
+    let close = |file: &[f32], canvas: &[f32]| {
+        file.len() == canvas.len() && file.iter().zip(canvas).all(|(a, b)| (a - b).abs() < 1e-4)
+    };
+    for (ch, want, word) in [
+        ("R", 0, "red's own"),
+        ("G", 1, "green's own"),
+        ("B", 2, "blue's own"),
+    ] {
+        let written = numbers(&out, &format!(r#"<feFunc{ch} type="table" tableValues=""#));
+        assert!(close(&written, &tables[want]), "{word}: {written:?}");
+    }
+    assert_ne!(tables[0], tables[2], "fixture: the channels differ");
 }
 
 /// **A frame's background and a stroke are adjusted too**, which is the half of
