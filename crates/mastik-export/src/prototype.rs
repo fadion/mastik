@@ -969,18 +969,19 @@ const BOOT: &str = r##"(async () => {
     // none itself. On the page, as some browsers decode nothing off it.
     const videos = new Map();
     // Made at load, and for a video a mirrored edit brings when first asked.
+    // Paused until the player wants its frames, so a video off show costs nothing.
     function addVideo(id) {
       const v = document.createElement("video");
-      Object.assign(v, { muted: true, loop: true, playsInline: true, autoplay: true });
+      Object.assign(v, { muted: true, loop: true, playsInline: true, preload: "auto" });
       v.setAttribute("aria-hidden", "true");
       Object.assign(v.style, { position: "fixed", left: "0", top: "0", width: "1px", height: "1px", opacity: "0", pointerEvents: "none" });
-      v.src = URL.createObjectURL(new Blob([player.video_bytes(id)], { type: "video/mp4" }));
+      const url = URL.createObjectURL(new Blob([player.video_bytes(id)], { type: "video/mp4" }));
+      v.src = url;
       document.body.appendChild(v);
-      v.play().catch(() => {});
       // `fresh` says a frame was decoded since the last copy. `currentTime`
       // moves on every display refresh, not once a frame, so it only stands in
       // where the browser has no `requestVideoFrameCallback`.
-      const e = { v, at: -1, ctx: null, fresh: true, counted: "requestVideoFrameCallback" in v };
+      const e = { v, url, at: -1, ctx: null, fresh: true, counted: "requestVideoFrameCallback" in v, seen: -Infinity, blocked: false };
       if (e.counted) {
         const decoded = () => { e.fresh = true; v.requestVideoFrameCallback(decoded); };
         v.requestVideoFrameCallback(decoded);
@@ -989,11 +990,47 @@ const BOOT: &str = r##"(async () => {
       return e;
     }
     for (const id of player.videos()) addVideo(id);
-    // The frame each video on show is at, for the player's next draw.
+    // The player asks for a frame at its own pace, not every refresh, so a video
+    // it stops asking of is paused only after this long.
+    const VIDEO_REST_MS = 500;
+    const onShow = (e, now) => now - e.seen <= VIDEO_REST_MS;
+    // A video the browser refused to start before the visitor acted is asked
+    // again on the next press or key.
+    function startVideo(e) {
+      e.v.play().then(() => { e.blocked = false; }, () => { e.blocked = true; });
+    }
+    const retryVideos = () => {
+      const now = performance.now();
+      for (const e of videos.values()) if (e.blocked && onShow(e, now)) startVideo(e);
+    };
+    addEventListener("pointerdown", retryVideos, true);
+    addEventListener("keydown", retryVideos, true);
+    // A video whose id left the document after a rebase, its element and URL let go.
+    function dropVideos() {
+      const kept = new Set(player.videos());
+      for (const [id, e] of videos) {
+        if (kept.has(id)) continue;
+        e.v.pause();
+        e.v.removeAttribute("src");
+        e.v.load();
+        e.v.remove();
+        URL.revokeObjectURL(e.url);
+        videos.delete(id);
+      }
+    }
+    // The frame each video on show is at, for the player's next draw; a video
+    // off show is paused, and one coming on show played.
     function bringVideos() {
-      for (const id of player.wanted_videos()) {
+      const now = performance.now(), wanted = player.wanted_videos();
+      for (const id of wanted) {
         const e = videos.get(id) || addVideo(id);
-        if (!e || e.v.readyState < 2) continue;
+        e.seen = now;
+        if (e.v.paused && !e.blocked) startVideo(e);
+      }
+      for (const e of videos.values()) if (!e.v.paused && !onShow(e, now)) e.v.pause();
+      for (const id of wanted) {
+        const e = videos.get(id);
+        if (e.v.readyState < 2) continue;
         if (e.counted ? !e.fresh : e.v.currentTime === e.at) continue;
         const w = e.v.videoWidth, h = e.v.videoHeight;
         if (!w || !h) continue;
@@ -1403,6 +1440,7 @@ const BOOT: &str = r##"(async () => {
           const r = await fetch("doc?v=" + v);
           if (!r.ok || v !== version) return;
           player.rebase(new Uint8Array(await r.arrayBuffer()));
+          dropVideos();
           toast("Updated from Mastik", 1500);
           report();
           wake();

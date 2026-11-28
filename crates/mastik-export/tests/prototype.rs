@@ -746,7 +746,9 @@ fn a_tap_commits_the_open_composition_first() {
     )
     .expect("parts")
     .html();
-    let down = &html[html.find("\"pointerdown\"").expect("pointerdown")..];
+    let down = &html[html
+        .find("canvas.addEventListener(\"pointerdown\"")
+        .expect("pointerdown")..];
     let down = &down[..down.find("});").expect("its end")];
     let commit = down.find("commitComposition();").expect("the tap commits");
     let pointer = down
@@ -765,6 +767,50 @@ fn a_tap_commits_the_open_composition_first() {
     assert!(
         html.contains("if (e.data && !committed) player.type_text(e.data);"),
         "the end does not type it again"
+    );
+}
+
+/// The page's `<video>`s play only while on show, a refused start is tried
+/// again on a press or key, and a rebase lets go of the videos it removed.
+/// Only the page's text is checked; the playing is a browser's.
+/// flip: the rebase without `dropVideos()` after it → fails at "after a rebase".
+#[test]
+fn the_page_plays_a_video_only_while_on_show() {
+    let mut f = fixture();
+    choose(&mut f.doc, vec![f.main]);
+    let html = Parts::of(
+        &f.doc,
+        Player {
+            wasm: WASM,
+            glue: GLUE,
+        },
+    )
+    .expect("parts")
+    .html();
+    let add = &html[html.find("function addVideo(").expect("addVideo")..];
+    let add = &add[..add.find("\n    }").expect("its end")];
+    assert!(!add.contains("autoplay"), "made paused: {add}");
+    let bring = &html[html.find("function bringVideos(").expect("bringVideos")..];
+    let bring = &bring[..bring.find("\n    }").expect("its end")];
+    for part in ["startVideo(e)", "e.v.pause()"] {
+        assert!(bring.contains(part), "on show only, {part}");
+    }
+    for kind in ["pointerdown", "keydown"] {
+        assert!(
+            html.contains(&format!("addEventListener(\"{kind}\", retryVideos, true)")),
+            "retried on {kind}"
+        );
+    }
+    let rebase = &html[html.find("player.rebase(").expect("the rebase")..];
+    let next = &rebase[rebase.find('\n').expect("a line") + 1..];
+    assert!(
+        next.trim_start().starts_with("dropVideos();"),
+        "after a rebase"
+    );
+    let drop = &html[html.find("function dropVideos(").expect("dropVideos")..];
+    assert!(
+        drop.contains("URL.revokeObjectURL(e.url)"),
+        "its URL revoked"
     );
 }
 

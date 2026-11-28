@@ -213,16 +213,20 @@ canvas, the drawing and the page around them.
   `start` adopts each video's still as its first frame before the first `prepare`, and
   `rebase` (a mirrored edit) adopts the still of each video the store does not hold yet; each
   `frame` prepares again while the document holds a video, so brought frames land. The script
-  makes a hidden, muted, looping, inline, autoplaying `<video>` per video (`videos()`,
-  `video_bytes(id)` as a Blob) at load, and one for a video first asked for later, appended to
-  the page, since some browsers decode nothing off it;
-  before each `player.frame` it copies the current frame of each video the store asked a frame of
+  makes a hidden, muted, looping, inline `<video>` per video (`videos()`, `video_bytes(id)` as
+  a Blob URL) at load, and one for a video first asked for later, appended to the page, since
+  some browsers decode nothing off it. A video plays only while on show: it starts when the
+  store first asks a frame of it and pauses once the store has asked none for 500 ms (the store
+  asks at its own pace, not every refresh). A `play()` the browser refuses before the visitor
+  has acted is tried again on the next `pointerdown` or `keydown`. After a `rebase`, a video
+  whose id left `videos()` has its element removed and its Blob URL revoked.
+  Before each `player.frame` the script copies the current frame of each video the store asked a frame of
   (`wanted_videos()`, the ones on show) through a 2D canvas's `getImageData` into
   `video_frame(id, w, h, rgba)`, only when the video has decoded a frame since the last copy
   (`requestVideoFrameCallback`): `currentTime` moves on every display refresh, so read alone it
   copies and redraws at the screen's rate rather than the video's. A browser without the callback
-  falls back to `currentTime`. A video thus plays on the browser's clock from the page's load,
-  not exactly the store's.
+  falls back to `currentTime`. A video thus plays on the browser's clock from when it came on
+  show, not exactly the store's.
 - **Placing** (`shell::place`): the scaling is `PlayExport::scaling`, else the screen's page's
   own. A page's device always sets the screen's size, turned when turned, and with none
   *Responsive* lays it out at the window's size, so a resize lays it out again; other scalings
