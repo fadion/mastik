@@ -5034,6 +5034,86 @@ fn a_video_on_a_path_links_its_poster_frame() {
     );
 }
 
+/// A `<video>` is framed where its poster is: on the border box under per-side
+/// borders, clipped inside them, and at its exact rectangle under a crop; Vue
+/// links its `src` and `poster` from the component's folder.
+///
+/// flip: `video_element` ignoring the borders → fails at "the border box";
+/// placing a crop at the box's corner → fails at "the crop's rectangle";
+/// `relink_images` skipping a `<video>` → fails at "relinked".
+#[test]
+fn a_video_is_framed_where_its_poster_is() {
+    use mastik_core::{
+        ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageRef, ImageSource,
+    };
+    let clip = mastik_export::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let mut d = Doc::new();
+    let id = ImageId("hero".into());
+    d.apply(vec![Operation::AddImage {
+        id: id.clone(),
+        entry: ImageEntry {
+            source: ImageSource::Embedded(clip.into()),
+            format: ImageFormat::Mp4,
+            width: 32,
+            height: 24,
+        },
+    }]);
+    let f = d.frame(None, 0.0, 0.0, 300.0, 100.0, "Board");
+    let fill = |fit, crop| {
+        vec![Brush::Image(ImageBrush {
+            image: ImageRef {
+                fit,
+                crop,
+                ..ImageRef::new(id.clone())
+            },
+            sampler: Default::default(),
+        })]
+    };
+    let whole = mastik_core::kurbo::Rect::new(0.0, 0.0, 1.0, 1.0);
+    let bordered = d.rect(f, 10.0, 10.0, 64.0, 48.0, 0.0);
+    d.fills(bordered, fill(ImageFit::Fill, whole));
+    let sides = StrokeSides::Custom {
+        top: 4.0,
+        right: 0.0,
+        bottom: 2.0,
+        left: 6.0,
+    };
+    d.stroke(bordered, 1.0, StrokeAlign::Inside, sides);
+    let cropped = d.rect(f, 100.0, 10.0, 64.0, 48.0, 0.0);
+    let half = mastik_core::kurbo::Rect::new(0.25, 0.0, 0.75, 1.0);
+    d.fills(cropped, fill(ImageFit::Crop, half));
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, &[f]);
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    let rule = |part: &str| {
+        css.split('}')
+            .find(|r| r.contains(part) && r.contains("video {"))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let border_box = rule("calc(100% + 6px)");
+    for part in [
+        "left: calc(0px - 6px)",
+        "top: calc(0px - 4px)",
+        "width: calc(100% + 6px)",
+        "height: calc(100% + 4px + 2px)",
+        "object-fit: cover",
+    ] {
+        assert!(border_box.contains(part), "the border box, {part}: {css}");
+    }
+    let crop = rule("width: 128px");
+    for part in ["left: -32px", "top: 0", "height: 48px", "object-fit: fill"] {
+        assert!(crop.contains(part), "the crop's rectangle, {part}: {css}");
+    }
+    assert_eq!(css.matches("video-box {").count(), 2, "two boxes: {css}");
+
+    let vue = mastik_export::code::vue::vue_of(&doc, &res, &[f]);
+    let app = String::from_utf8(vue.file("App.vue").unwrap().to_vec()).unwrap();
+    for part in ["src=\"./assets/hero.mp4\"", "poster=\"./assets/hero.png\""] {
+        assert!(app.contains(part), "relinked {part}: {app}");
+    }
+}
+
 /// A crop past the picture's edge, which the canvas fills with the edge pixels,
 /// has neither a CSS nor an SVG form: it is a PNG, and reported.
 ///

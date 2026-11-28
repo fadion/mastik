@@ -2460,8 +2460,9 @@ impl Walk<'_> {
     }
 
     /// The `<video>` for `v`, its file among the assets, inside a clipping box
-    /// when it is cropped. Muted, looped and inline, as the canvas plays it, and
-    /// autoplaying, which browsers allow a muted video.
+    /// when it is cropped or the layer has per-side borders. Muted, looped and
+    /// inline, as the canvas plays it, and autoplaying, which browsers allow a
+    /// muted video.
     fn video_element(
         &mut self,
         el: &Element,
@@ -2500,36 +2501,79 @@ impl Walk<'_> {
                 e.set(p, val);
             }
         };
-        match v.place {
+        // Per-side borders, which an absolute child sits inside: the poster is
+        // framed on the border box, so the video is too, clipped to the padding
+        // box so the borders still draw over it, as the canvas strokes the fill.
+        let border = |prop: &str| {
+            el.style
+                .iter()
+                .find(|(p, _)| *p == prop)
+                .and_then(|(_, v)| v.split(" solid ").next())
+                .map(str::to_string)
+        };
+        let [t, r, b, l] =
+            ["border-top", "border-right", "border-bottom", "border-left"].map(border);
+        let bordered = [&t, &r, &b, &l].iter().any(|w| w.is_some());
+        // `calc()` takes no unitless 0.
+        let less = |at: String, w: &Option<String>| match w {
+            Some(w) if at == "0" => format!("calc(0px - {w})"),
+            Some(w) => format!("calc({at} - {w})"),
+            None => at,
+        };
+        let more = |at: &str, a: &Option<String>, b: &Option<String>| {
+            let grow: Vec<&str> = [a, b].into_iter().flatten().map(String::as_str).collect();
+            match grow.is_empty() {
+                true => at.to_string(),
+                false => format!("calc({at} + {})", grow.join(" + ")),
+            }
+        };
+        let (fit, rect) = match v.place {
             image::VideoPlace::Cover | image::VideoPlace::Contain => {
-                whole(&mut video);
                 let fit = match v.place {
                     image::VideoPlace::Cover => "cover",
                     _ => "contain",
                 };
-                video.set("object-fit", fit);
-                video
-            }
-            image::VideoPlace::Exact(r) => {
-                let class = self.classes.mint(&format!("{} video box", el.class), "box");
-                let mut clip = Element::new("div", class);
-                whole(&mut clip);
-                clip.set("overflow", "hidden");
-                clip.key = video.key.clone();
-                for (p, val) in [
-                    ("position", "absolute".to_string()),
-                    ("left", px(r.x0)),
-                    ("top", px(r.y0)),
-                    ("width", px(r.width())),
-                    ("height", px(r.height())),
-                    ("object-fit", "fill".to_string()),
-                ] {
-                    video.set(p, val);
+                if !bordered {
+                    whole(&mut video);
+                    video.set("object-fit", fit);
+                    return video;
                 }
-                clip.children.push(Child::Element(Box::new(video)));
-                clip
+                let rect = [
+                    less("0".into(), &l),
+                    less("0".into(), &t),
+                    more("100%", &l, &r),
+                    more("100%", &t, &b),
+                ];
+                (fit, rect)
             }
+            image::VideoPlace::Exact(at) => {
+                let rect = [
+                    less(px(at.x0), &l),
+                    less(px(at.y0), &t),
+                    px(at.width()),
+                    px(at.height()),
+                ];
+                ("fill", rect)
+            }
+        };
+        let class = self.classes.mint(&format!("{} video box", el.class), "box");
+        let mut clip = Element::new("div", class);
+        whole(&mut clip);
+        clip.set("overflow", "hidden");
+        clip.key = video.key.clone();
+        let [left, top, width, height] = rect;
+        video.set("position", "absolute");
+        for (p, val) in [
+            ("left", left),
+            ("top", top),
+            ("width", width),
+            ("height", height),
+        ] {
+            video.set(p, val);
         }
+        video.set("object-fit", fit);
+        clip.children.push(Child::Element(Box::new(video)));
+        clip
     }
 
     /// The effect stack as `filter`: blurs first, the one drop shadow after, as
