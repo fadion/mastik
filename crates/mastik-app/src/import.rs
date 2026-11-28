@@ -123,8 +123,14 @@ impl Preparing {
 
 /// One file as the worker left it.
 enum Read {
-    /// A picture, its pixels, and what preparing it cost when it is a video.
-    Picture(LoadedImage, mastik_core::peniko::ImageData, Option<String>),
+    /// A picture, its pixels, what preparing it cost when it is a video, and
+    /// every frame of a GIF that moves, decoded here rather than on the frame.
+    Picture(
+        LoadedImage,
+        mastik_core::peniko::ImageData,
+        Option<String>,
+        Option<Arc<mastik_render::images::Motion>>,
+    ),
     Svg {
         name: String,
         out: mastik_core::svg_in::Import,
@@ -299,7 +305,19 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
         intrinsic: mastik_core::kurbo::Size::new(f64::from(w), f64::from(h)),
         name: Some(name.to_string()),
     };
-    Read::Picture(image, pixels, Some(format!("“{name}” — {cost}")))
+    Read::Picture(image, pixels, Some(format!("“{name}” — {cost}")), None)
+}
+
+/// A picture read on the worker, with every frame of it decoded there when it
+/// is a GIF that moves.
+fn picture(image: LoadedImage, pixels: mastik_core::peniko::ImageData) -> Read {
+    let format = image.entry.format;
+    let motion = (format == mastik_core::ImageFormat::Gif)
+        .then(|| image.entry.bytes())
+        .flatten()
+        .and_then(|b| mastik_render::images::decode_frames(b, format))
+        .map(Arc::new);
+    Read::Picture(image, pixels, None, motion)
 }
 
 /// One file: a PDF or SVG by its bytes becomes layers, a video is prepared, and
@@ -360,7 +378,7 @@ fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId, preparing: &Prep
     } else {
         let ext = file.path.as_deref().and_then(crate::app::file_extension);
         return match crate::app::read_picture(bytes, ext, Some(name.clone())) {
-            Ok((image, pixels)) => Read::Picture(image, pixels, None),
+            Ok((image, pixels)) => picture(image, pixels),
             Err(why) => Read::Refused(why.message(&name)),
         };
     };
@@ -431,7 +449,7 @@ impl MastikApp {
                 let ext = crate::app::file_extension(&path);
                 let read = crate::app::read_picture(bytes, ext, Some(name.clone()));
                 vec![match read {
-                    Ok((image, pixels)) => Read::Picture(image, pixels, None),
+                    Ok((image, pixels)) => picture(image, pixels),
                     Err(why) => Read::Refused(why.message(&name)),
                 }]
             },
@@ -452,7 +470,7 @@ impl MastikApp {
             let read = crate::app::rgba_to_png(&rgba, size)
                 .and_then(|png| crate::app::read_picture(png, None, None).ok());
             vec![match read {
-                Some((image, pixels)) => Read::Picture(image, pixels, None),
+                Some((image, pixels)) => Read::Picture(image, pixels, None, None),
                 // Our own fresh PNG refused is a bug, said plainly rather than in detail.
                 None => Read::Refused("The pasted picture could not be read".to_string()),
             }]
@@ -704,8 +722,11 @@ impl MastikApp {
         let mut prepared = Vec::new();
         for read in reads {
             match read {
-                Read::Picture(image, pixels, cost) => {
-                    self.canvas.images_mut().adopt(&image.id, pixels);
+                Read::Picture(image, pixels, cost, motion) => {
+                    match motion {
+                        Some(m) => self.canvas.images_mut().adopt_motion(&image.id, m),
+                        None => self.canvas.images_mut().adopt(&image.id, pixels),
+                    }
                     pictures.push(image);
                     prepared.extend(cost);
                 }
@@ -1338,6 +1359,47 @@ mod tests {
         app.start_import(&ctx, vec![drop], door);
         app.settle_imports();
         assert_eq!(app.session.status().text, "Could not read “photo.heic”");
+    }
+
+    /// A dropped GIF that moves lands with every frame decoded on the worker:
+    /// the store holds them before any `prepare` could read them on the frame.
+    ///
+    /// flip: `land_import` adopting only the first frame (`adopt`) → fails at
+    /// "frames from the worker".
+    #[test]
+    fn a_dropped_gif_lands_with_its_frames() {
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for px in [[255, 0, 0, 255], [0, 255, 0, 255]] {
+                let f = image::RgbaImage::from_pixel(2, 2, image::Rgba(px));
+                let delay = image::Delay::from_numer_denom_ms(100, 1);
+                enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let drop = Incoming {
+            name: "loop.gif".into(),
+            bytes: Some(Arc::from(gif)),
+            path: None,
+        };
+        let door = Door::Drop {
+            at: None,
+            alone: true,
+        };
+        app.start_import(&ctx, vec![drop], door);
+        app.settle_imports();
+        let id = page_nodes(&app)
+            .iter()
+            .find_map(|n| match n.paint().fills.first()?.brush.literal() {
+                Some(Brush::Image(img)) => Some(img.image.id.clone()),
+                _ => None,
+            })
+            .expect("a picture layer");
+        let frames = app.canvas.images().motion(&id).map(|m| m.frame_count());
+        assert_eq!(frames, Some(2), "frames from the worker");
     }
 
     /// A video file past the size cap is refused from its length on disk,

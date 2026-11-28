@@ -1277,6 +1277,37 @@ impl ImageStore {
         }
     }
 
+    /// Hold a moving GIF's frames, decoded by [`decode_frames`] elsewhere (an
+    /// import's worker), under `id`, so no `prepare` decodes them on the frame.
+    /// Over pixels adopted without their frames, the frames replace them.
+    pub fn adopt_motion(&mut self, id: &ImageId, motion: Arc<Motion>) {
+        self.failed.remove(id);
+        let clock = self.clock;
+        if let Some(entry) = self.entries.get_mut(id) {
+            entry.touched = clock;
+            if !entry.frames_read {
+                entry.frames_read = true;
+                entry.bytes = motion.bytes();
+                entry.data = motion.frames[0].clone();
+                entry.motion = Some(motion);
+                self.generation += 1;
+            }
+            return;
+        }
+        self.entries.insert(
+            id.clone(),
+            Entry {
+                data: motion.frames[0].clone(),
+                bytes: motion.bytes(),
+                touched: clock,
+                motion: Some(motion),
+                frames_read: true,
+                video: None,
+            },
+        );
+        self.generation += 1;
+    }
+
     /// Hold `data`, decoded by [`decode`] elsewhere, under `id` unless it is held
     /// already. Clears a failure recorded for `id`, since these pixels drew.
     pub fn adopt(&mut self, id: &ImageId, data: ImageData) {
