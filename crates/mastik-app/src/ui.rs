@@ -4926,6 +4926,16 @@ fn scrub_speed_for<'a>(ctx: &egui::Context, value: egui::DragValue<'a>) -> egui:
     }
 }
 
+/// Puts the two-way resize cursor back over a scrubbed `DragValue` that is not
+/// being typed into. egui picks a one-way cursor at either end of the range,
+/// which macOS draws as a single arrow (Windows draws both alike), so a field at
+/// its limit would point differently from its own prefix strip.
+fn scrub_cursor(resp: &egui::Response) {
+    if !resp.ctx.memory(|m| m.has_focus(resp.id)) && (resp.hovered() || resp.dragged()) {
+        resp.ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+}
+
 /// Apply a prefix strip's drag to `value`, as `DragValue` does its own: the
 /// unrounded value carries across the gesture and only what is shown is settled.
 ///
@@ -5992,6 +6002,7 @@ pub fn badge_field(
             ui.add_sized(number.size(), scrub_speed_for(ui.ctx(), dv))
         })
         .inner;
+    scrub_cursor(&resp);
     if resp.dragged() {
         wrap_scrub(ui.ctx());
     }
@@ -6234,6 +6245,7 @@ fn value_field_f64_marked(
                 boxed.shrink_clip_rect(digits);
             }
             let mut resp = boxed.add(dv);
+            scrub_cursor(&resp);
             ui.advance_cursor_after_rect(digits);
             if resp.dragged() {
                 wrap_scrub(ui.ctx());
@@ -9115,6 +9127,7 @@ pub fn bare_drag_value_parsed<'a>(
             .custom_parser(parser)
             .clamp_existing_to_range(false);
         let resp = ui.add(value);
+        scrub_cursor(&resp);
         if resp.dragged() {
             wrap_scrub(ui.ctx());
         }
@@ -13320,6 +13333,76 @@ mod selection_tests {
                 "{what}: every selected glyph was painted transparent — the digits are \
                  invisible behind the selection fill"
             );
+        }
+    }
+
+    /// Every scrub field shows the two-way resize cursor over its digits, at either
+    /// end of its range too, where egui's `DragValue` would pick a one-way one.
+    ///
+    /// flip: `scrub_cursor` doing nothing → fails at the first case, with
+    /// `ResizeEast` at the bottom of the range.
+    #[test]
+    fn a_scrub_field_at_its_limit_shows_the_two_way_cursor() {
+        for what in ["value_field", "bare_drag_value", "badge_field"] {
+            for at in [0.0_f64, 100.0, 50.0] {
+                let ctx = egui::Context::default();
+                crate::theme::install(&ctx);
+                let _ = ctx.run_ui(Default::default(), |_| {});
+
+                let mut v = at;
+                let scrub = || Scrub::whole(0.5).range(0.0..=100.0);
+                let field = |ui: &mut egui::Ui, v: &mut f64| match what {
+                    "bare_drag_value" => {
+                        let dv = egui::DragValue::new(v)
+                            .range(0.0..=100.0)
+                            .custom_formatter(number(0));
+                        field_row(ui, egui::vec2(120.0, 28.0), |ui| bare_drag_value(ui, dv))
+                    }
+                    "badge_field" => badge_field(ui, "W", 120.0, v, scrub(), |d| {
+                        d.custom_formatter(number(0))
+                    }),
+                    _ => value_field(
+                        ui,
+                        egui::vec2(120.0, 28.0),
+                        Prefix::Icon(icon::LINE_SEGMENT),
+                        v,
+                        scrub(),
+                        |d| d.custom_formatter(number(0)),
+                    ),
+                };
+                let shown = format!("{at}");
+                let out = ctx.run_ui(Default::default(), |ui| {
+                    field(ui, &mut v);
+                });
+                let digits = out
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == shown => {
+                            Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{what}: the digits {shown} were never painted"));
+                let mut icon = egui::CursorIcon::Default;
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        events: vec![egui::Event::PointerMoved(digits)],
+                        ..Default::default()
+                    };
+                    icon = ctx
+                        .run_ui(raw, |ui| {
+                            field(ui, &mut v);
+                        })
+                        .platform_output
+                        .cursor_icon;
+                }
+                assert_eq!(
+                    icon,
+                    egui::CursorIcon::ResizeHorizontal,
+                    "{what} at {at}: the two-way cursor over the digits"
+                );
+            }
         }
     }
 }
