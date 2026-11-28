@@ -206,6 +206,54 @@ pub fn mesh_board() -> Fixture {
     f
 }
 
+/// `line_ends` with the board filled by a GIF of two frames, a tenth of a
+/// second each, standing at `poster` seconds.
+pub fn gif_board(poster: f64) -> Fixture {
+    let mut f = line_ends();
+    let board = named(&f.doc, "Board");
+    let mut gif = Vec::new();
+    {
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+        for rgb in [[255, 0, 0], [0, 0, 255]] {
+            let f = image::RgbaImage::from_pixel(2, 2, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+            let delay = image::Delay::from_numer_denom_ms(100, 1);
+            enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
+                .expect("a frame");
+        }
+    }
+    let id = ImageId("g".into());
+    let picture = mastik_core::ImageRef {
+        poster,
+        ..mastik_core::ImageRef::new(id.clone())
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddImage {
+                id,
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(gif.into()),
+                    format: ImageFormat::Gif,
+                    width: 2,
+                    height: 2,
+                },
+            },
+            Operation::SetFills {
+                id: board,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Image(mastik_core::ImageBrush {
+                        image: picture,
+                        sampler: Default::default(),
+                    })
+                    .into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("the GIF");
+    f.res = Resolved::rebuild(&f.doc);
+    f
+}
+
 /// The most stops any gradient in `z`'s JSON carries.
 pub fn most_stops(z: &Unzipped) -> usize {
     fn walk(v: &Value) -> usize {

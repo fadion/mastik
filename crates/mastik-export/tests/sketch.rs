@@ -359,6 +359,22 @@ fn a_mesh_goes_out_as_its_picture() {
     assert!(named, "the fill's picture: {picture:?}");
 }
 
+/// A moving GIF goes as itself, which plays from its first frame, so a poster
+/// past it is reported and one at the start is not.
+/// flip: `paint` without its `gif_poster_lost` check → fails at "reported".
+#[test]
+fn a_gifs_poster_is_reported_as_not_carried() {
+    let report = |poster| {
+        let f = rich::gif_board(poster);
+        let out = mastik_export::sketch::export(&f.doc, &f.res, "GIF").unwrap();
+        out.approximated
+            .iter()
+            .any(|s| s == mastik_export::clip::GIF_POSTER)
+    };
+    assert!(report(0.15), "reported");
+    assert!(!report(0.0), "the first frame is carried");
+}
+
 /// An inverted mask, which Sketch draws the right way out, is reported; the
 /// plain one above is not.
 /// flip: the `mask_inverted` report removed → fails.

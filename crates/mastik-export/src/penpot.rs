@@ -760,6 +760,9 @@ impl Writer<'_> {
             }
             Brush::Image(img) => {
                 let media = self.picture(&img.image.id)?;
+                if crate::clip::gif_poster_lost(self.doc, &img.image) {
+                    self.approximate(crate::clip::GIF_POSTER);
+                }
                 let keep = match img.image.fit {
                     ImageFit::Fill => true,
                     ImageFit::Crop if img.image.crop == mastik_core::whole_crop() => false,

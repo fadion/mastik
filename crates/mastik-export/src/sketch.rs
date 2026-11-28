@@ -1167,6 +1167,9 @@ impl Writer<'_> {
                     return None;
                 }
                 let reference = self.picture(&img.image.id)?;
+                if crate::clip::gif_poster_lost(self.doc, &img.image) {
+                    self.approximate(crate::clip::GIF_POSTER);
+                }
                 v["fillType"] = json!(4);
                 v["image"] = json!({
                     "_class": "MSJSONFileReference",
