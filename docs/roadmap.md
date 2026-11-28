@@ -32,6 +32,13 @@ someone to another app or a plugin. Not in order.
   (through `scene::tops_of`), which scans every node for pattern sources (`pattern::users`). It
   is unmeasurable at ordinary sizes; the trigger is a profile of a large document where the
   scan shows. The cache is the map from `users`, kept across a gesture and dropped on commit.
+- **Open a video off the frame.** `ImageStore::ensure_video` runs `Clip::open` (the sample index
+  and the first IDR decode) inside `prepare`, so the frame a document's videos first appear in
+  pays for every one. The fix is an asynchronous open in the store, the layer drawn at its poster
+  until the codec is ready. Medium.
+- **A GIF from an imported SVG or PDF decodes on the frame.** Drop, *Place* and *Replace* decode a
+  moving GIF's frames on the import worker; a GIF inside an imported file goes through plain
+  `adopt`, so its frames decode on the next `prepare`. Small.
 
 ## Later · Player
 
