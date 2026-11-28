@@ -759,10 +759,7 @@ impl Writer<'_> {
                 }))
             }
             Brush::Image(img) => {
-                let media = self.picture(&img.image.id)?;
-                if crate::clip::gif_poster_lost(self.doc, &img.image) {
-                    self.approximate(crate::clip::GIF_POSTER);
-                }
+                let media = self.picture(&img.image)?;
                 let keep = match img.image.fit {
                     ImageFit::Fill => true,
                     ImageFit::Crop if img.image.crop == mastik_core::whole_crop() => false,
@@ -894,9 +891,45 @@ impl Writer<'_> {
         Some((gradient, g.opacity.clamp(0.0, 1.0)))
     }
 
-    /// A picture's media entry, written once. A linked picture has no bytes here
-    /// and is left out.
-    fn picture(&mut self, image: &ImageId) -> Option<Media> {
+    /// The media entry `r` draws: a moving picture's at its poster, as a PNG
+    /// written once per distinct still and reported, since Penpot plays no
+    /// video and a GIF there plays from its first frame; else [`Self::picture_file`].
+    fn picture(&mut self, r: &mastik_core::ImageRef) -> Option<Media> {
+        let Some(entry) = self.doc.image(&r.id).filter(|e| e.bytes().is_some()) else {
+            return self.picture_file(&r.id);
+        };
+        if !(entry.format.is_video() || entry.format == ImageFormat::Gif && r.poster > 0.0) {
+            return self.picture_file(&r.id);
+        }
+        let key = format!("{}@{}", r.id.0, (r.poster * 1000.0).round());
+        if let Some(known) = self.media.get(&key) {
+            return known.clone();
+        }
+        let made = match crate::png::poster(&r.id, entry, r.poster) {
+            Some(p) => {
+                self.approximate(crate::svg::STILLED);
+                match self.media.get(&p.name) {
+                    Some(known) => known.clone(),
+                    None => {
+                        let media = self.put_media(&p.name, ("image/png", "png"), p.png, p.size);
+                        self.media.insert(p.name, Some(media.clone()));
+                        Some(media)
+                    }
+                }
+            }
+            None if entry.format.is_video() => {
+                self.approximate(crate::svg::STILLED);
+                None
+            }
+            None => self.picture_file(&r.id),
+        };
+        self.media.insert(key, made.clone());
+        made
+    }
+
+    /// A picture's own file as a media entry, written once. A linked picture
+    /// has no bytes here and is left out.
+    fn picture_file(&mut self, image: &ImageId) -> Option<Media> {
         if let Some(known) = self.media.get(&image.0) {
             return known.clone();
         }
@@ -905,15 +938,6 @@ impl Writer<'_> {
             None => {
                 self.approximate("Linked or missing pictures, left out");
                 None
-            }
-            Some((entry, bytes)) if entry.format.is_video() => {
-                let still = crate::clip::poster(bytes, 0.0).ok();
-                self.approximate(crate::clip::AS_STILL);
-                still.map(|p| {
-                    let (w, h) = p.dimensions();
-                    let png = crate::png::encode_rgba8(p.as_raw(), w, h);
-                    self.put_media(&image.0, ("image/png", "png"), png, (w, h))
-                })
             }
             Some((entry, bytes)) => {
                 let (mtype, ext) = match entry.format {

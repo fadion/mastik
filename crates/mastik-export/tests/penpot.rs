@@ -382,20 +382,48 @@ fn a_mesh_goes_out_as_its_picture() {
     assert!(pngs == 1 && named, "the fill's picture: {pngs} pictures");
 }
 
-/// A moving GIF goes as itself, which plays from its first frame, so a poster
-/// past it is reported and one at the start is not.
-/// flip: `colour` without its `gif_poster_lost` check → fails at "reported".
+/// A moving picture goes as a PNG of its poster frame, reported: a GIF past its
+/// first frame (one at its first frame goes as itself, unreported) and a video.
+/// flip: `picture` shipping a GIF's own bytes whatever its poster → fails at
+/// "the GIF's poster"; `png::poster` decoding a video at 0 s → fails at "the
+/// video's poster".
 #[test]
-fn a_gifs_poster_is_reported_as_not_carried() {
-    let report = |poster| {
-        let f = rich::gif_board(poster);
-        let out = mastik_export::penpot::export(&f.doc, &f.res, "GIF").unwrap();
-        out.approximated
+fn a_moving_picture_is_written_as_its_poster_frame() {
+    let out = |f: rich::Fixture| {
+        let out = mastik_export::penpot::export(&f.doc, &f.res, "Moving").unwrap();
+        let stilled = out
+            .approximated
             .iter()
-            .any(|s| s == mastik_export::clip::GIF_POSTER)
+            .any(|s| s == mastik_export::svg::STILLED);
+        let z = unzip(&out.bytes);
+        let files: Vec<(String, Vec<u8>)> = z
+            .raw
+            .into_iter()
+            .filter(|(k, _)| k.starts_with("objects/") && !k.ends_with(".json"))
+            .collect();
+        (stilled, files)
     };
-    assert!(report(0.15), "reported");
-    assert!(!report(0.0), "the first frame is carried");
+    let (stilled, files) = out(rich::gif_board(0.15));
+    let [(name, png)] = &files[..] else {
+        panic!("one picture: {files:?}");
+    };
+    assert!(
+        name.ends_with(".png") && rich::centre_is(png, [0, 0, 255]),
+        "the GIF's poster: {name}"
+    );
+    assert!(stilled, "reported");
+    let (stilled, files) = out(rich::gif_board(0.0));
+    assert!(files.iter().all(|(k, _)| k.ends_with(".gif")), "{files:?}");
+    assert!(!stilled, "the first frame is the GIF itself");
+    let (stilled, files) = out(rich::video_board(2.0));
+    let [(_, png)] = &files[..] else {
+        panic!("one picture: {files:?}");
+    };
+    assert!(
+        rich::centre_is(png, rich::VIDEO_SECONDS[2]),
+        "the video's poster"
+    );
+    assert!(stilled, "a video reported");
 }
 
 /// An inverted mask, which Penpot draws the right way out, is reported; the

@@ -330,6 +330,43 @@ pub fn encode_rgba8(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     out
 }
 
+/// A moving picture's poster as a PNG, for a writer that carries no motion.
+pub(crate) struct Poster {
+    /// `<id>-t<ms>` for a video, `<id>-f<n>` for a GIF's frame: one name per
+    /// distinct still.
+    pub name: String,
+    pub png: Vec<u8>,
+    pub size: (u32, u32),
+}
+
+/// `entry`'s frame at `seconds` as a [`Poster`]. `None` for a still, for a GIF
+/// at its first frame, which a writer ships as itself, and for a file that does
+/// not decode.
+pub(crate) fn poster(
+    id: &mastik_core::ImageId,
+    entry: &mastik_core::ImageEntry,
+    seconds: f64,
+) -> Option<Poster> {
+    let bytes = entry.bytes()?;
+    if entry.format.is_video() {
+        let still = crate::clip::poster(bytes, seconds).ok()?;
+        let size = still.dimensions();
+        return Some(Poster {
+            name: format!("{}-t{}", id.0, (seconds * 1000.0).round()),
+            png: encode_rgba8(still.as_raw(), size.0, size.1),
+            size,
+        });
+    }
+    let motion = mastik_render::images::decode_frames(bytes, entry.format)?;
+    let n = motion.index_at(seconds);
+    let f = motion.frame(n).filter(|_| n > 0)?;
+    Some(Poster {
+        name: format!("{}-f{n}", id.0),
+        png: encode_rgba8(f.data.data(), f.width, f.height),
+        size: (f.width, f.height),
+    })
+}
+
 #[cfg(test)]
 mod size_tests {
     use super::*;

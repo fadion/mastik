@@ -1166,10 +1166,7 @@ impl Writer<'_> {
                     self.approximate("Picture borders, left out");
                     return None;
                 }
-                let reference = self.picture(&img.image.id)?;
-                if crate::clip::gif_poster_lost(self.doc, &img.image) {
-                    self.approximate(crate::clip::GIF_POSTER);
-                }
+                let reference = self.picture(&img.image)?;
                 v["fillType"] = json!(4);
                 v["image"] = json!({
                     "_class": "MSJSONFileReference",
@@ -1289,8 +1286,42 @@ impl Writer<'_> {
         }))
     }
 
-    /// A picture's entry in `images/`, written once; a linked one is left out.
-    fn picture(&mut self, image: &ImageId) -> Option<String> {
+    /// The `images/` entry `r` draws: a moving picture's at its poster, as a PNG
+    /// written once per distinct still and reported, since Sketch plays neither
+    /// a video nor a GIF; else [`Self::picture_file`].
+    fn picture(&mut self, r: &mastik_core::ImageRef) -> Option<String> {
+        let Some(entry) = self.doc.image(&r.id).filter(|e| e.bytes().is_some()) else {
+            return self.picture_file(&r.id);
+        };
+        if !(entry.format.is_video() || entry.format == ImageFormat::Gif && r.poster > 0.0) {
+            return self.picture_file(&r.id);
+        }
+        let key = format!("{}@{}", r.id.0, (r.poster * 1000.0).round());
+        if let Some(known) = self.images.get(&key) {
+            return known.clone();
+        }
+        let made = match crate::png::poster(&r.id, entry, r.poster) {
+            Some(p) => {
+                self.approximate(crate::svg::STILLED);
+                let name = format!("images/{}.png", uuid(&["image", &p.name]).to_lowercase());
+                if !self.entries.iter().any(|(n, _)| *n == name) {
+                    self.entries.push((name.clone(), p.png));
+                }
+                Some(name)
+            }
+            None if entry.format.is_video() => {
+                self.approximate(crate::svg::STILLED);
+                None
+            }
+            None => self.picture_file(&r.id),
+        };
+        self.images.insert(key, made.clone());
+        made
+    }
+
+    /// A picture's own file in `images/`, written once; a linked one is left
+    /// out.
+    fn picture_file(&mut self, image: &ImageId) -> Option<String> {
         if let Some(known) = self.images.get(&image.0) {
             return known.clone();
         }
@@ -1303,29 +1334,19 @@ impl Writer<'_> {
                 self.approximate("Linked or missing pictures, left out");
                 None
             }
+            // A video goes through `picture`, as its poster.
+            Some((entry, _)) if entry.format.is_video() => None,
             Some((entry, bytes)) => {
-                // A video goes as a PNG of its first frame, which Sketch shows.
-                let (ext, bytes) = match entry.format {
-                    ImageFormat::Png => ("png", Some(bytes.to_vec())),
-                    ImageFormat::Jpeg => ("jpg", Some(bytes.to_vec())),
-                    ImageFormat::Webp => ("webp", Some(bytes.to_vec())),
-                    ImageFormat::Gif => ("gif", Some(bytes.to_vec())),
-                    ImageFormat::Mp4 => {
-                        self.approximate(crate::clip::AS_STILL);
-                        let still = crate::clip::poster(bytes, 0.0).ok();
-                        let png = still.map(|p| {
-                            let (w, h) = p.dimensions();
-                            crate::png::encode_rgba8(p.as_raw(), w, h)
-                        });
-                        ("png", png)
-                    }
+                let ext = match entry.format {
+                    ImageFormat::Png => "png",
+                    ImageFormat::Jpeg => "jpg",
+                    ImageFormat::Webp => "webp",
+                    ImageFormat::Gif => "gif",
+                    ImageFormat::Mp4 => "mp4",
                 };
-                bytes.map(|bytes| {
-                    let name =
-                        format!("images/{}.{ext}", uuid(&["image", &image.0]).to_lowercase());
-                    self.entries.push((name.clone(), bytes));
-                    name
-                })
+                let name = format!("images/{}.{ext}", uuid(&["image", &image.0]).to_lowercase());
+                self.entries.push((name.clone(), bytes.to_vec()));
+                Some(name)
             }
         };
         self.images.insert(image.0.clone(), made.clone());

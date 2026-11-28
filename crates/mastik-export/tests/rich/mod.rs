@@ -254,6 +254,56 @@ pub fn gif_board(poster: f64) -> Fixture {
     f
 }
 
+/// The colour each second of `video_board`'s video shows.
+pub const VIDEO_SECONDS: [[u8; 3]; 4] =
+    [[200, 40, 40], [40, 200, 40], [40, 40, 200], [220, 200, 40]];
+
+/// `line_ends` with the board filled by a four-second video, a colour a second
+/// (`VIDEO_SECONDS`), standing at `poster` seconds.
+pub fn video_board(poster: f64) -> Fixture {
+    let mut f = line_ends();
+    let board = named(&f.doc, "Board");
+    let clip = mastik_export::clip::solid((32, 24), 1, &VIDEO_SECONDS).expect("a clip");
+    let id = ImageId("v".into());
+    let picture = mastik_core::ImageRef {
+        poster,
+        ..mastik_core::ImageRef::new(id.clone())
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddImage {
+                id,
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(clip.into()),
+                    format: ImageFormat::Mp4,
+                    width: 32,
+                    height: 24,
+                },
+            },
+            Operation::SetFills {
+                id: board,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Image(mastik_core::ImageBrush {
+                        image: picture,
+                        sampler: Default::default(),
+                    })
+                    .into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("the video");
+    f.res = Resolved::rebuild(&f.doc);
+    f
+}
+
+/// Whether `png`'s centre pixel is `rgb`, within a video codec's drift.
+pub fn centre_is(png: &[u8], rgb: [u8; 3]) -> bool {
+    let img = image::load_from_memory(png).expect("a PNG").into_rgba8();
+    let c = img.get_pixel(img.width() / 2, img.height() / 2).0;
+    c[..3].iter().zip(rgb).all(|(a, b)| a.abs_diff(b) <= 12)
+}
+
 /// The most stops any gradient in `z`'s JSON carries.
 pub fn most_stops(z: &Unzipped) -> usize {
     fn walk(v: &Value) -> usize {
