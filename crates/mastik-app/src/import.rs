@@ -56,8 +56,9 @@ pub(crate) struct Import {
     /// The percentage the status line last said for it.
     said: Option<u32>,
     /// The video's first frame as the placeholder shows it, once the worker
-    /// has decoded it.
-    first: Option<egui::TextureHandle>,
+    /// has decoded it, and which of the import's videos it is
+    /// (`Preparing::videos`).
+    first: Option<(egui::TextureHandle, u32)>,
 }
 
 /// A video the worker is preparing: its name while it does, how far it has
@@ -73,8 +74,11 @@ pub(crate) struct Preparing {
     /// The size the video lands at, once probed, for the placeholder.
     size: std::sync::Mutex<Option<(u32, u32)>>,
     /// The source's first frame, decoded before preparing starts, until the
-    /// frame loop makes a texture of it.
-    first: std::sync::Mutex<Option<egui::ColorImage>>,
+    /// frame loop makes a texture of it, and its count in `videos`.
+    first: std::sync::Mutex<Option<(egui::ColorImage, u32)>>,
+    /// How many videos this import has begun to prepare: a texture made for
+    /// an earlier one is dropped when this moves on.
+    videos: std::sync::atomic::AtomicU32,
     /// Set while any import of the app prepares a video: one at a time, since
     /// each takes every core the encoder can use.
     busy: Arc<std::sync::atomic::AtomicBool>,
@@ -220,6 +224,10 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
         return Read::Refused(STILL_PREPARING.to_string());
     }
     let _busy = Busy(&preparing.busy);
+    // The last video's size and frame go before this one's are known.
+    *preparing.size.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *preparing.first.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let count = preparing.videos.fetch_add(1, Ordering::AcqRel) + 1;
     let probe = mastik_export::clip::probe(&bytes).ok();
     let audio = probe.as_ref().is_some_and(|p| p.audio);
     // The placeholder's size and picture, before the long part starts.
@@ -233,7 +241,7 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
         if let Ok(f) = mastik_export::clip::poster(&bytes, 0.0) {
             let (w, h) = f.dimensions();
             let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &f);
-            *preparing.first.lock().unwrap_or_else(|e| e.into_inner()) = Some(image);
+            *preparing.first.lock().unwrap_or_else(|e| e.into_inner()) = Some((image, count));
         }
     }
     *preparing.name.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_string());
@@ -567,7 +575,7 @@ impl MastikApp {
                         as f32
                         / 1000.0,
                     pct,
-                    first: import.first.as_ref().map(|t| (t.id(), t.size_vec2())),
+                    first: import.first.as_ref().map(|(t, _)| (t.id(), t.size_vec2())),
                 });
             }
         }
@@ -594,9 +602,12 @@ impl MastikApp {
     /// while a modal is up, which may be asking about the document as it stands.
     pub(crate) fn poll_imports(&mut self) {
         for import in &mut self.imports {
-            if import.first.is_none()
-                && let Some(ctx) = import.preparing.ctx.get()
-                && let Some(image) = import
+            let now = (import.preparing.videos).load(std::sync::atomic::Ordering::Acquire);
+            if import.first.as_ref().is_some_and(|(_, of)| *of != now) {
+                import.first = None;
+            }
+            if let Some(ctx) = import.preparing.ctx.get()
+                && let Some((image, video)) = import
                     .preparing
                     .first
                     .lock()
@@ -604,7 +615,8 @@ impl MastikApp {
                     .take()
             {
                 let options = egui::TextureOptions::LINEAR;
-                import.first = Some(ctx.load_texture("preparing-video", image, options));
+                let texture = ctx.load_texture("preparing-video", image, options);
+                import.first = Some((texture, video));
             }
         }
         if self.imports.is_empty() || self.gesture_live() || self.modal_is_up() {
@@ -1404,6 +1416,54 @@ mod tests {
         );
         app.imports[0].door = Door::Place;
         assert!(app.preparing_placeholders().is_empty(), "Place arms after");
+    }
+
+    /// The placeholder of each video in one import shows that video's frame:
+    /// a second video's frame replaces the first's, and a video with no frame
+    /// yet shows none rather than the last one's.
+    ///
+    /// flip: `poll_imports` making a texture only while it has none and never
+    /// dropping one → fails at "the second video's frame".
+    #[test]
+    fn each_video_of_an_import_shows_its_own_frame() {
+        use std::sync::atomic::Ordering;
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let preparing = Arc::new(Preparing::default());
+        let _ = preparing.ctx.set(ctx.clone());
+        let (_go, wait) = std::sync::mpsc::channel::<()>();
+        let job = Job::spawn("test-import", &ctx, move || {
+            let _ = wait.recv();
+            Vec::new()
+        });
+        let tab = app.tabs.active;
+        app.imports.push(Import {
+            tab,
+            door: Door::Drop {
+                at: None,
+                alone: true,
+            },
+            job: Some(job),
+            read: None,
+            preparing: Arc::clone(&preparing),
+            said: None,
+            first: None,
+        });
+        let frame = |w: usize, h: usize| egui::ColorImage::filled([w, h], egui::Color32::RED);
+        let shown = |app: &MastikApp| app.imports[0].first.as_ref().map(|(t, _)| t.size());
+        let video = |n: u32, image: Option<egui::ColorImage>| {
+            preparing.videos.store(n, Ordering::Release);
+            *preparing.first.lock().unwrap() = image.map(|i| (i, n));
+        };
+        video(1, Some(frame(4, 2)));
+        app.poll_imports();
+        assert_eq!(shown(&app), Some([4, 2]), "the first video's frame");
+        video(2, Some(frame(2, 4)));
+        app.poll_imports();
+        assert_eq!(shown(&app), Some([2, 4]), "the second video's frame");
+        video(3, None);
+        app.poll_imports();
+        assert_eq!(shown(&app), None, "no frame yet, not the last one's");
     }
 
     /// A video brought in while another prepares is refused, saying so; the
