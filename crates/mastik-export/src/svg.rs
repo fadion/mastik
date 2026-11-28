@@ -115,6 +115,22 @@ pub fn svg_region(
     )
 }
 
+/// The pictures [`svg_linking`] writes as links, by [`link_key`], to their paths.
+pub(crate) type Links = std::collections::HashMap<(mastik_core::ImageId, i64), String>;
+
+/// What [`Links`] knows a fill's picture by: its id, and for a video the
+/// poster's millisecond, since each of a video's posters is a file of its own.
+pub(crate) fn link_key(
+    r: &mastik_core::ImageRef,
+    entry: &mastik_core::ImageEntry,
+) -> (mastik_core::ImageId, i64) {
+    let ms = match entry.format.is_video() {
+        true => (r.poster * 1000.0).round() as i64,
+        false => 0,
+    };
+    (r.id.clone(), ms)
+}
+
 /// [`svg_with`], each picture in `linked` written as a link to its path there
 /// rather than embedded: code export's pages share one file per picture. `view`
 /// frames the file on a box of its own rather than on the origins' extent.
@@ -129,7 +145,7 @@ pub(crate) fn svg_linking(
     doc: &Document,
     res: &Resolved,
     origins: &[NodeId],
-    linked: std::collections::HashMap<mastik_core::ImageId, String>,
+    linked: Links,
     text: ExportText,
     view: Option<Rect>,
     faces: bool,
@@ -145,7 +161,7 @@ pub(crate) fn svg_at_zero(
     doc: &Document,
     res: &Resolved,
     origins: &[NodeId],
-    linked: std::collections::HashMap<mastik_core::ImageId, String>,
+    linked: Links,
     text: ExportText,
 ) -> Export {
     let style = Style {
@@ -202,7 +218,7 @@ fn svg_framed(
     doc: &Document,
     res: &Resolved,
     origins: &[NodeId],
-    linked: std::collections::HashMap<mastik_core::ImageId, String>,
+    linked: Links,
     text: ExportText,
     view: Option<Rect>,
     faces: bool,
@@ -307,7 +323,7 @@ struct Defs {
     /// std's `HashSet`, as the win is not worth a hasher dependency.
     seen: std::collections::HashSet<DefKey>,
     /// Pictures written as a link to this path, not embedded ([`svg_linking`]).
-    linked: std::collections::HashMap<mastik_core::ImageId, String>,
+    linked: Links,
     /// Each GIF's frames, read once per pass; `None` for one that does not move.
     moving: std::collections::HashMap<
         mastik_core::ImageId,
@@ -1255,7 +1271,7 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                         name
                     });
                     // `Defs::add` dedupes, so the payload is a no-op after the first node.
-                    let link = defs.linked.get(&img.image.id).cloned();
+                    let link = defs.linked.get(&link_key(&img.image, entry)).cloned();
                     let video = entry.format.is_video() && link.is_none();
                     let payload = match motion.filter(|_| link.is_none()) {
                         // A video is its poster too, decoded at its moment.
@@ -1279,6 +1295,13 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                                 defs.add(payload.clone(), body);
                                 defs.stilled = true;
                             }
+                            payload
+                        }
+                        // A linked video links one file per poster.
+                        None if entry.format.is_video() => {
+                            let ms = (img.image.poster * 1000.0).round();
+                            let payload = format!("{}-t{ms}", payload_id(&img.image.id));
+                            defs.add(payload.clone(), image_payload_def(&payload, entry, link));
                             payload
                         }
                         None => {

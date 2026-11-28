@@ -3240,18 +3240,25 @@ impl Walk<'_> {
         let mut files = Vec::new();
         let mut under = vec![id];
         let mut drawn = Vec::new();
+        // A video links its poster, which stands still where the canvas plays.
+        let mut stilled = false;
         while let Some(at) = under.pop() {
             let Some(n) = self.doc.get(at) else { continue };
             drawn.push(at);
             let paint = self.doc.resolved_paint(at, n.paint());
             let brushes = paint.fills.iter().map(|f| f.brush.drawn());
             for b in brushes.chain(paint.strokes.iter().map(|s| s.brush.drawn())) {
-                if let Brush::Image(img) = b
-                    && !linked.contains_key(&img.image.id)
-                    && let Some((path, bytes)) = image::payload(self.doc, &img.image.id)
+                let Brush::Image(img) = b else { continue };
+                let Some(entry) = self.doc.image(&img.image.id) else {
+                    continue;
+                };
+                let key = crate::svg::link_key(&img.image, entry);
+                if !linked.contains_key(&key)
+                    && let Some((path, bytes)) = image::payload(self.doc, &img.image)
                 {
+                    stilled |= entry.format.is_video();
                     files.push((path.clone(), bytes));
-                    linked.insert(img.image.id.clone(), path);
+                    linked.insert(key, path);
                 }
             }
             under.extend(n.children());
@@ -3271,6 +3278,14 @@ impl Walk<'_> {
                 kind_word(node),
                 label(node)
             ));
+            if stilled {
+                self.report.approximate(format!(
+                    "{} {}: {}",
+                    kind_word(node),
+                    label(node),
+                    crate::svg::STILLED
+                ));
+            }
             for (path, bytes) in files {
                 if !self.assets.iter().any(|(p, _)| *p == path) {
                     self.assets.push((path, bytes));

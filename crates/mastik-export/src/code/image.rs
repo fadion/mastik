@@ -125,17 +125,19 @@ pub(crate) fn video(
     }))
 }
 
-/// The file an inline SVG links a picture to, upright as the SVG writer's
-/// payload is (its pattern turns it), and the bytes for it; `None` for a linked
-/// or missing picture, which the writer leaves as it is.
-pub(crate) fn payload(doc: &Document, id: &mastik_core::ImageId) -> Option<(String, Vec<u8>)> {
-    let entry = doc.image(id).filter(|e| !e.is_linked())?;
-    let upright = ImageRef::new(id.clone());
+/// The file an inline SVG links `r`'s picture to, upright as the SVG writer's
+/// payload is (its pattern turns it), and the bytes for it: a video's at `r`'s
+/// poster. `None` for a linked or missing picture, which the writer leaves as
+/// it is.
+pub(crate) fn payload(doc: &Document, r: &ImageRef) -> Option<(String, Vec<u8>)> {
+    let entry = doc.image(&r.id).filter(|e| !e.is_linked())?;
+    let mut upright = ImageRef::new(r.id.clone());
+    upright.poster = r.poster;
     Some((path_of(&upright, entry.format), file(doc, &upright)?))
 }
 
-/// Where a picture's file goes: one per image and orientation, so two fills of
-/// one picture share it.
+/// Where a picture's file goes: one per image, orientation and baked poster, so
+/// two fills of one picture share it.
 fn path_of(r: &ImageRef, format: ImageFormat) -> String {
     let mut name = slug(&r.id.0);
     if name.is_empty() {

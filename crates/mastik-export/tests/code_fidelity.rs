@@ -4946,6 +4946,94 @@ fn a_video_fill_plays_in_a_video_element() {
     );
 }
 
+/// A video on a path, drawn as inline SVG, links the frame at its poster, one
+/// file per poster, and is reported as standing at it.
+///
+/// flip: `payload` dropping the fill's poster, or `link_key` ignoring it → fails
+/// at "the 3 s poster"; the SVG writer naming one payload per linked video →
+/// fails at "linked"; `Walk::picture` not reporting `stilled` → fails at the
+/// report.
+#[test]
+fn a_video_on_a_path_links_its_poster_frame() {
+    use mastik_core::{ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
+    let colours = [
+        [200, 40, 40],
+        [40, 200, 40],
+        [40, 40, 200],
+        [220, 200, 40],
+        [40, 40, 40],
+    ];
+    let clip = mastik_export::clip::solid((32, 24), 1, &colours).expect("a clip");
+    let mut d = Doc::new();
+    let id = ImageId("hero".into());
+    d.apply(vec![Operation::AddImage {
+        id: id.clone(),
+        entry: ImageEntry {
+            source: ImageSource::Embedded(clip.into()),
+            format: ImageFormat::Mp4,
+            width: 32,
+            height: 24,
+        },
+    }]);
+    let f = d.frame(None, 0.0, 0.0, 200.0, 100.0, "Board");
+    let triangle = || {
+        let mut p = mastik_core::kurbo::BezPath::new();
+        p.move_to((0.0, 40.0));
+        p.line_to((20.0, 0.0));
+        p.line_to((40.0, 40.0));
+        p.close_path();
+        NodeKind::Path {
+            path: p,
+            corner_radii: vec![],
+            corner_smoothing: 0.0,
+            mirror: mastik_core::symmetry::PathMirror::NONE,
+        }
+    };
+    let at = |poster| {
+        Brush::Image(ImageBrush {
+            image: ImageRef {
+                poster,
+                ..ImageRef::new(id.clone())
+            },
+            sampler: Default::default(),
+        })
+    };
+    // One layer, so both fills link through one picture's links.
+    let late = d.add(Some(f), triangle(), Affine::translate((10.0, 10.0)), "Late");
+    d.fills(late, vec![at(0.0), at(3.0)]);
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, &[f]);
+    let png = export
+        .file("assets/hero-p3000.png")
+        .expect("the 3 s poster");
+    let px = image::load_from_memory(png).unwrap().into_rgba8();
+    let c = px.get_pixel(16, 12).0;
+    assert!(
+        c[..3]
+            .iter()
+            .zip([220u8, 200, 40])
+            .all(|(a, b)| a.abs_diff(b) <= 12),
+        "the 3 s frame: {c:?}"
+    );
+    assert!(export.file("assets/hero.png").is_some(), "two posters");
+    let html = export
+        .files
+        .iter()
+        .find(|f| f.path.ends_with(".html"))
+        .map(|f| String::from_utf8(f.bytes.clone()).unwrap())
+        .expect("a page");
+    for href in ["href=\"assets/hero.png\"", "href=\"assets/hero-p3000.png\""] {
+        assert!(html.contains(href), "linked {href}: {html}");
+    }
+    assert!(
+        export
+            .approximated
+            .contains(&format!("layer “Late”: {}", mastik_export::svg::STILLED)),
+        "{:?}",
+        export.approximated
+    );
+}
+
 /// A crop past the picture's edge, which the canvas fills with the edge pixels,
 /// has neither a CSS nor an SVG form: it is a PNG, and reported.
 ///
