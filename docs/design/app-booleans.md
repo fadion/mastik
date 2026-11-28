@@ -566,7 +566,7 @@ a layer drawn with a brush*.
 - **The card** sits in the inspector's popover lane as Blend's does, and holds it alone: opening
   it closes the inspector's popovers, Repeat, Blend shapes and the warp envelope, and each of
   those closes it. Rows: head *Apply brush*; *Brush*, a dropdown wearing the brush's kind glyph and
-  reading *Shape · ‹name›*, of `ui::menu_check` rows: the brush (ticked), a rule, *Pick a shape…*,
+  reading *Shape · ‹name›*, of bare rows: the brush (lit), a rule, *Pick a shape…*,
   *Swap brush and path*; a segmented *Art | Scatter*; then the mode's rows in a body as tall as
   Scatter's, so the footer stays put: Art's *Width* (%, default 100), *Stretch* segmented *Whole
   shape | Middle only*, switch *Flip across*; Scatter's *Spacing* | *Size* (120%, 80%), *Size
@@ -576,7 +576,7 @@ a layer drawn with a brush*.
   *Apply*. Its settings live on the app and outlive a close. A right-click cancels a scrub of any
   of its numbers (`InFlight::brush_scrub`).
 - **Path and brush** are taken from the selection when the card opens. Opened on one layer, it
-  has a path and no brush: the dropdown reads *None* (its ticked row too), nothing previews, and
+  has a path and no brush: the dropdown reads *None* (its lit row too), nothing previews, and
   *Apply* and *Swap brush and path* are disabled with *Pick a shape to use as the brush*; once
   *Pick a shape…* names one it is the pair's card. The card closes when the
   selection changes, when the two stop fitting (the live link's tests, which a bake's card is held

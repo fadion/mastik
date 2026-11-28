@@ -340,8 +340,9 @@ of Pen and Pencil it shows) and free to overlap the ruler (`crate::path_bar`; ev
   *Symmetry while drawing*, `MastikApp::symmetry_glyph`: `icon::FLIP_HORIZONTAL` for the mirrors,
   `RADIAL_SYMMETRY` under a centre; lit while drawing with symmetry or while its flyout is open)
   opens a `ui::flyout` in the `Foreground` order (`MastikApp::mirror_open`): one symmetry at a time,
-  *Off*, *Vertical axis*, *Horizontal axis*, *Both axes* and *Around a centre* as `ui::menu_check`
-  rows; under them, `ui::SECTION_LABEL_GAP` below and indented to `ui::MENU_LABEL_X`, a
+  *Off*, *Vertical axis*, *Horizontal axis*, *Both axes* and *Around a centre* as bare rows, the
+  current one lit (`MenuRow::selected`); under them, `ui::SECTION_LABEL_GAP` below and indented to
+  the rows' labels (`ui::MENU_ROW_INSET`), a
   `ui::labelled` *Copies* field (3–12, scrubbed or stepped with the arrows) stopping
   `ui::MENU_ROW_INSET` short of the card's right edge, disabled under any other choice so the
   flyout keeps one height; a rule; and *Reset axis*, read *Reset centre* under a centre, dimmed

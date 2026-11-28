@@ -625,7 +625,7 @@ fn locale_row(ui: &mut egui::Ui, b: &mut FillBox) {
             |ui, _| {
                 for l in fill::locales() {
                     let on = l.tag == b.opts.locale;
-                    if ui::menu_row(ui, MenuRow::new("", &l.name).checked(on), ui::MENU_ROW_H)
+                    if ui::menu_row(ui, MenuRow::new("", &l.name).selected(on), ui::MENU_ROW_H)
                         .clicked()
                     {
                         b.opts.locale = l.tag.clone();
@@ -888,7 +888,7 @@ fn list_width(ctx: &egui::Context, entries: &[Entry], min: f32) -> f32 {
         Entry::Eyebrow(name) => (name.as_str(), ""),
         Entry::Row { label, note, .. } => (label.as_str(), note.as_str()),
     });
-    ui::menu_noted_width(ctx, rows, true).clamp(min, KIND_LIST_MAX_W.max(min))
+    ui::menu_noted_width(ctx, rows, false).clamp(min, KIND_LIST_MAX_W.max(min))
 }
 
 /// [`kind_entries`] drawn as an open list `min` wide or wider, a table's pick
@@ -923,7 +923,7 @@ fn kind_list(
                 enabled,
                 pick,
             } => {
-                let mut row = MenuRow::new("", label).checked(*on).enabled(*enabled);
+                let mut row = MenuRow::new("", label).selected(*on).enabled(*enabled);
                 if !note.is_empty() {
                     row = row.note(note);
                 }

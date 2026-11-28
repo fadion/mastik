@@ -289,7 +289,7 @@ colour deficiencies barely move.
   cancels (`the_slider_sets_the_shown_condition_s_severity`).
 - **The condition menu**, from the head, 240pt (`MENU_W`): Protanopia, Deuteranopia, Tritanopia,
   Achromatopsia, a hairline, then Blurred vision, Contrast loss, Ghosting, Yellowing, each a
-  ticked row *Label · gloss* (*Blurred vision · Out of focus*). A pick switches at once and closes
+  row *Label · gloss*, the current one lit, (*Blurred vision · Out of focus*). A pick switches at once and closes
   the menu. Escape or a click away closes it, Escape before it reaches the canvas
   (`ui::keep_escape`).
 - **Preferences** (`prefs.vision`, `VisionPrefs`): the condition last chosen (`Condition::key`;

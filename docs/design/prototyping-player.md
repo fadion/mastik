@@ -159,7 +159,7 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
   the danger ink. Stopping fades back.
 - **The flow menu** leads the bar: a `ui::menu_head` naming what plays (the flow, else the page;
   cut at `FLOW_HEAD_CHARS`), tipped *Play another flow*. It lists the flows of the page playing
-  under *Flows on ‹page›*, each with its start frame as the note and the one playing ticked, then
+  under *Flows on ‹page›*, each with its start frame as the note and the one playing lit, then
   *From the selected frame* on the top-level frame selected on the canvas's page, disabled with *Select a
   frame on the canvas* when there is none. A pick restarts the copy there (`replay_from`): a new
   copy, play state dropped as *Restart* drops it, a recording under way ended unkept.

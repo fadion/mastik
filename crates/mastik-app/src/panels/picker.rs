@@ -1827,7 +1827,7 @@ impl MastikApp {
                 let preview = f.preview(current, hsv, lch);
                 let row = ui::MenuRow::new("", f.label())
                     .accel(Some(&preview))
-                    .checked(f == format);
+                    .selected(f == format);
                 if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
                     picked = Some(f);
                 }

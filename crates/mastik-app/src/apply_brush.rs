@@ -817,15 +817,14 @@ impl MastikApp {
                                 ui::menu_rows(ui);
                                 let row = ui::MENU_ROW_H;
                                 // Already chosen: a click keeps it.
-                                ui::menu_check(ui, &shown, true, row);
+                                ui::menu_row(ui, ui::MenuRow::new("", &shown).selected(true), row);
                                 ui::menu_sep(ui);
-                                if ui::menu_check(ui, "Pick a shape…", false, row) {
+                                if ui::menu_item(ui, "", "Pick a shape…", row).clicked() {
                                     act = Some(Act::Pick);
                                 }
                                 let swap = ui::menu_row(
                                     ui,
                                     ui::MenuRow::new("", "Swap brush and path")
-                                        .checked(false)
                                         .enabled(!editing && card.brush.is_some()),
                                     row,
                                 );
@@ -838,10 +837,10 @@ impl MastikApp {
                                 });
                                 if editing {
                                     ui::menu_sep(ui);
-                                    if ui::menu_check(ui, "Bake brush", false, row) {
+                                    if ui::menu_item(ui, "", "Bake brush", row).clicked() {
                                         act = Some(Act::BakeBrush);
                                     }
-                                    if ui::menu_check(ui, "Remove brush", false, row) {
+                                    if ui::menu_item(ui, "", "Remove brush", row).clicked() {
                                         act = Some(Act::RemoveBrush);
                                     }
                                 }

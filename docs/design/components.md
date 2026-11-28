@@ -889,7 +889,7 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   and are deleted with it. M instances will detach.*; a value changed meanwhile deletes nothing).
 - **Interaction state on the Variants card.** Every value chip's popup has a *State ▸* row
   (`icon::HAND_POINTING`, `ui::submenu_row`), greyed with `why_not_tie`'s reason on rest's value and
-  on a second property's. It opens a flyout (`ui::flyout`) of checkable rows *None*, then *Hover*,
+  on a second property's. It opens a flyout (`ui::flyout`) of rows, the tied one lit: *None*, then *Hover*,
   *Pressed*, *Focus*, *Disabled*, the selector in the accel column; a state another value holds shows
   that value's name there and is greyed. Undo step *Interaction state*. Once the property holds a tie,
   each value chip is `ui::label_button_noted`, its note `rest` or the tied selector, and an *Element*

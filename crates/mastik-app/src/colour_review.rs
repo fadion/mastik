@@ -1068,12 +1068,12 @@ fn foot(
                 ui.set_width(ui::menu_inner_w(MENU_W, 5.0));
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let into = format!("Merge into {target_name}");
-                let row = ui::MenuRow::new("", &into).checked(!new_var);
+                let row = ui::MenuRow::new("", &into).selected(!new_var);
                 if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
                     *act = Some(Act::Choose(false));
                 }
                 let row = ui::MenuRow::new("", "Merge into a new variable…")
-                    .checked(new_var)
+                    .selected(new_var)
                     .enabled(!bound)
                     .accel(bound.then_some("The group has a variable"));
                 if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !bound {

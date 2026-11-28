@@ -878,7 +878,7 @@ fn note(ui: &mut egui::Ui, glyph: &str, text: &str) -> egui::Response {
 const STATE_ROWS: (usize, usize) = (5, 1);
 
 /// The browser states value `vi` of property `p` can be tied to, in its chip's
-/// *State ▸* flyout: *None*, then one checkable row per state in the app's words,
+/// *State ▸* flyout: *None*, then one row per state in the app's words, the tied one lit,
 /// the selector the code writes on the right. A state another value holds names
 /// that value and is greyed, so each is tied once. Answers whether a row was
 /// picked.
@@ -893,11 +893,10 @@ fn state_rows(
     let value = &p.values[vi];
     let tie = p.state_of(value);
     let row = |ui: &mut egui::Ui, on: bool, label: &str, right: Option<&str>, ok: bool| {
-        let glyph = if on { icon::CHECK } else { " " };
         ui::menu_row(
             ui,
-            ui::MenuRow::new(glyph, label)
-                .checked(on)
+            ui::MenuRow::new("", label)
+                .selected(on)
                 .accel(right)
                 .enabled(ok),
             ui::MENU_ROW_H,

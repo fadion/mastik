@@ -1441,10 +1441,7 @@ impl MastikApp {
                             };
                             let read = table.kit_mode(kit, Some(*mode));
                             for m in &km.modes {
-                                let r = ui::MenuRow::new(
-                                    if read == Some(m.id) { icon::CHECK } else { "" },
-                                    &m.name,
-                                );
+                                let r = ui::MenuRow::new("", &m.name).selected(read == Some(m.id));
                                 if ui::menu_row(ui, r, MENU_ROW_H).clicked() {
                                     acts.push(Act::KitMap(kit.clone(), *mode, Some(m.id)));
                                     close = true;
@@ -1610,7 +1607,7 @@ impl MastikApp {
                                 _ => String::new(),
                             };
                             for word in var::flex_words(v) {
-                                let r = ui::MenuRow::new("", word).checked(held == word);
+                                let r = ui::MenuRow::new("", word).selected(held == word);
                                 if ui::menu_row(ui, r, MENU_ROW_H).clicked() {
                                     acts.push(Act::Cell(v.id, *m, word.to_string(), None));
                                     close = true;
@@ -3664,7 +3661,7 @@ fn collection_picker(
                     for c in t.collections() {
                         let summary = modes_summary(c);
                         let row = ui::MenuRow::new("", &c.name)
-                            .checked(c.id == shown)
+                            .selected(c.id == shown)
                             .accel(Some(&summary));
                         if ui::menu_row(ui, row, MENU_ROW_H).clicked() {
                             acts.push(Act::ShowCollection(c.id));
@@ -5695,13 +5692,13 @@ impl MastikApp {
                         // real choice there.
                         let inherit = ui::MenuRow::new(icon::ARROW_ELBOW_LEFT_UP, "Inherit")
                             .accel(inherits.as_deref())
-                            .checked(current.is_none() && query.is_none());
+                            .selected(current.is_none() && query.is_none());
                         if ui::menu_row(ui, inherit, MENU_ROW_H).clicked() {
                             pick = Some(Pick::Inherit);
                         }
                         let row = ui::MenuRow::new(icon::DEVICES, "By width")
                             .accel(picked.as_deref())
-                            .checked(current.is_none() && query.is_some())
+                            .selected(current.is_none() && query.is_some())
                             .enabled(refusal.is_none());
                         let resp = ui::menu_row(ui, row, MENU_ROW_H);
                         let resp = match refusal {
@@ -5725,7 +5722,7 @@ impl MastikApp {
                                     .accel(inherits.as_deref())
                             }
                         }
-                        .checked(current.is_none());
+                        .selected(current.is_none());
                         if ui::menu_row(ui, row, MENU_ROW_H).clicked() {
                             pick = Some(Pick::Inherit);
                         }
@@ -5734,7 +5731,7 @@ impl MastikApp {
                     for (m, width) in modes.iter().zip(&widths) {
                         let row = ui::MenuRow::new(icon::MODE, &m.name)
                             .accel(width.as_deref())
-                            .checked(current == Some(m.id));
+                            .selected(current == Some(m.id));
                         if ui::menu_row(ui, row, MENU_ROW_H).clicked() {
                             pick = Some(Pick::Mode(m.id));
                         }

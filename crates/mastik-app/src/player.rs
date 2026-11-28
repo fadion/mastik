@@ -741,14 +741,14 @@ fn flow_menu(ui: &mut egui::Ui, menu: &FlowMenu) -> Option<BarAct> {
                 .iter()
                 .map(|(_, n, start)| (n.as_str(), start.as_str()))
                 .chain([(FROM_SELECTED, note)]);
-            ui.set_width(ui::menu_noted_width(ui.ctx(), rows, true));
+            ui.set_width(ui::menu_noted_width(ui.ctx(), rows, false));
             ui::menu_eyebrow(ui, &format!("Flows on {}", menu.page));
             if menu.flows.is_empty() {
                 ui::menu_note(ui, "No flows on this page");
             }
             for (r, name, start) in &menu.flows {
                 let on = menu.current == Some(*r);
-                let row = ui::MenuRow::new("", name).note(start).checked(on);
+                let row = ui::MenuRow::new("", name).note(start).selected(on);
                 if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
                     act = Some(BarAct::Flow(*r));
                 }
@@ -756,7 +756,6 @@ fn flow_menu(ui: &mut egui::Ui, menu: &FlowMenu) -> Option<BarAct> {
             ui::menu_sep(ui);
             let row = ui::MenuRow::new("", FROM_SELECTED)
                 .note(note)
-                .checked(false)
                 .enabled(menu.frame.is_some());
             let row = ui::menu_row(ui, row, ui::MENU_ROW_H);
             match menu.frame {
@@ -3139,7 +3138,7 @@ mod tests {
         let _ = ctx.run_ui(Default::default(), |_| {});
         let note = "Order confirmation";
         let rows = [("Checkout", "Cart"), (FROM_SELECTED, note)];
-        let w = ui::menu_noted_width(&ctx, rows, true);
+        let w = ui::menu_noted_width(&ctx, rows, false);
         let text = |s: &str, pt: f32| {
             ctx.fonts_mut(|f| {
                 f.layout_no_wrap(
@@ -3151,9 +3150,9 @@ mod tests {
                 .x
             })
         };
-        // `menu_row`: the note up to half of what is past the glyph column, the
+        // `menu_row`: the note up to half of what is past the label's inset, the
         // label in what is left.
-        let inner = w - ui::MENU_LABEL_X - 8.0;
+        let inner = w - ui::MENU_ROW_INSET - 8.0;
         let note_w = text(note, ui::CAPTION_PT).min(inner / 2.0) + 2.0;
         assert!(
             text(FROM_SELECTED, ui::SMALL_PT) <= inner - note_w + 0.5,

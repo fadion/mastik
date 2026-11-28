@@ -1383,8 +1383,8 @@ impl MastikApp {
     }
 
     /// The path bar's mirror button's flyout, the drawing bar's or the edit
-    /// bar's, over the switch it shows ([`Self::mirror`]): the axes, ticked like
-    /// the View menu's rows, and *Reset axis*.
+    /// bar's, over the switch it shows ([`Self::mirror`]): the axes, the current
+    /// one lit as a dropdown's choice, and *Reset axis*.
     pub(crate) fn mirror_flyout(&mut self, ctx: &egui::Context, button: egui::Rect) {
         let id = egui::Id::new("mirror-flyout");
         let m = self.mirror();
@@ -1401,7 +1401,8 @@ impl MastikApp {
             .order(egui::Order::Foreground)
             .show(ctx, (rows, 1), |ui| {
                 for axes in Axes::ALL {
-                    if ui::menu_check(ui, axes.label(), axes == current, ui::MENU_ROW_H) {
+                    let row = ui::MenuRow::new("", axes.label()).selected(axes == current);
+                    if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
                         pick = Some(axes);
                     }
                 }
@@ -1410,7 +1411,7 @@ impl MastikApp {
                 // flyout keeps one height.
                 ui.add_space(ui::SECTION_LABEL_GAP);
                 ui.horizontal(|ui| {
-                    ui.add_space(ui::MENU_LABEL_X);
+                    ui.add_space(ui::MENU_ROW_INSET);
                     ui.vertical(|ui| {
                         ui::disable_unless(ui, centre, |ui| {
                             ui::labelled(ui, "Copies", |ui| {

@@ -292,7 +292,8 @@ impl MastikApp {
                             crate::ui::menu_sep(ui);
                         }
                         let label = format!("{}  ·  {}", c.label(), c.gloss());
-                        if crate::ui::menu_check(ui, &label, c == current, crate::ui::MENU_ROW_H) {
+                        let row = crate::ui::MenuRow::new("", &label).selected(c == current);
+                        if crate::ui::menu_row(ui, row, crate::ui::MENU_ROW_H).clicked() {
                             chosen = Some(c);
                         }
                     }

@@ -1544,7 +1544,7 @@ impl MastikApp {
                         // An unsaved tab's dot sits in the accelerator's place; the
                         // blank accelerator keeps the cut label clear of it.
                         let row = crate::ui::MenuRow::new("", &info.name)
-                            .checked(on)
+                            .selected(on)
                             .accel(info.dirty.then_some("\u{2003}"));
                         let resp = crate::ui::menu_row(ui, row, crate::ui::MENU_ROW_H);
                         if info.dirty {
