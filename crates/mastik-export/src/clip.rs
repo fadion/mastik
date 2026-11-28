@@ -1,0 +1,1113 @@
+//! A video clip for a picture fill: a muted, looping H.264 MP4. [`prepare`]
+//! brings an imported file within [`Preset::DESIGN`], re-encoding it only when
+//! it is outside; [`Clip`] decodes one for playback a frame at a time, holding
+//! one picture rather than the whole clip.
+//!
+//! Decoding goes through the same OpenH264 build the prototype video writer
+//! encodes with; the container is read by the `mp4` crate. Audio is ignored.
+
+use mp4::Mp4Reader;
+use openh264::decoder::{DecodeOptions, DecodedYUV, Decoder, DecoderConfig, Flush};
+use openh264::encoder::{BitRate, EncoderConfig, FrameRate, RateControlMode, UsageType};
+use openh264::formats::{RgbaSliceU8, YUVBuffer, YUVSource};
+use std::io::{Cursor, Read, Seek};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The largest source file taken, in bytes.
+pub const MAX_SOURCE_BYTES: u64 = 1 << 30;
+/// The longest clip taken, in seconds.
+pub const MAX_SECONDS: f64 = 30.0;
+
+/// What a prepared clip keeps to, and what a source must already keep to for
+/// its own bytes to be used.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preset {
+    /// The longest side in pixels; a larger source is scaled down to it.
+    pub max_side: u32,
+    /// The most frames a second; a faster source loses frames, never gains.
+    pub max_fps: u32,
+    /// The bit rate a re-encoded 1920 × 1080 clip is coded at; a smaller one
+    /// is given its share by area.
+    pub bitrate: u32,
+    /// The highest bit rate a source keeps without a re-encode.
+    pub max_bitrate: u64,
+    /// Seconds between IDR pictures in a re-encoded clip.
+    pub key_interval: f64,
+    /// The longest a source runs between sync samples and is still kept.
+    pub max_key_gap: f64,
+    /// The largest source taken, in bytes.
+    pub max_bytes: u64,
+    /// The longest source taken, in seconds.
+    pub max_seconds: f64,
+}
+
+impl Preset {
+    /// A picture fill's clip: 1080p at 30 fps around 3.5 Mbps. One IDR a
+    /// second keeps a seek or the loop's wrap to at most a second of decoding.
+    pub const DESIGN: Preset = Preset {
+        max_side: 1920,
+        max_fps: 30,
+        bitrate: 3_500_000,
+        max_bitrate: 8_000_000,
+        key_interval: 1.0,
+        max_key_gap: 2.0,
+        max_bytes: MAX_SOURCE_BYTES,
+        max_seconds: MAX_SECONDS,
+    };
+}
+
+/// Why a clip was not taken.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ClipError {
+    #[error("the file is not an H.264 MP4")]
+    NotH264Mp4,
+    #[error("the file is too large ({bytes} bytes)")]
+    TooLarge { bytes: u64 },
+    #[error("the clip is too long ({seconds:.1} s)")]
+    TooLong { seconds: f64 },
+    #[error("the video does not decode: {0}")]
+    Decode(String),
+    #[error("stopped")]
+    Cancelled,
+}
+
+/// What a source holds, read from its container without decoding it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Probe {
+    /// The video track's size as its header gives it.
+    pub width: u32,
+    pub height: u32,
+    /// Frames over duration.
+    pub fps: f64,
+    pub frames: usize,
+    pub duration_s: f64,
+    /// Whether the file has an audio track, which a clip never keeps.
+    pub audio: bool,
+    /// The video track's bits a second.
+    pub bitrate: u64,
+    /// Whether frames are stored out of display order (B-frames).
+    pub reordered: bool,
+    /// The longest run between sync samples, in seconds.
+    pub key_gap: f64,
+}
+
+/// A clip ready to be stored: an H.264 MP4 within the preset.
+#[derive(Clone, PartialEq)]
+pub struct Prepared {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub frames: usize,
+    pub duration_s: f64,
+    /// False when `bytes` are the source's own.
+    pub reencoded: bool,
+}
+
+/// The bytes by their length: a clip's run to megabytes.
+impl std::fmt::Debug for Prepared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Prepared")
+            .field("bytes", &self.bytes.len())
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("fps", &self.fps)
+            .field("frames", &self.frames)
+            .field("duration_s", &self.duration_s)
+            .field("reencoded", &self.reencoded)
+            .finish()
+    }
+}
+
+/// [`Preset::probe`] under [`Preset::DESIGN`].
+pub fn probe(bytes: &[u8]) -> Result<Probe, ClipError> {
+    Preset::DESIGN.probe(bytes)
+}
+
+/// [`Preset::prepare`] under [`Preset::DESIGN`].
+pub fn prepare(
+    bytes: &[u8],
+    progress: &dyn Fn(f32),
+    cancel: &AtomicBool,
+) -> Result<Prepared, ClipError> {
+    Preset::DESIGN.prepare(bytes, progress, cancel)
+}
+
+/// The frame `seconds` into the clip in `bytes`, wrapped at its duration.
+pub fn poster(bytes: &[u8], seconds: f64) -> Result<image::RgbaImage, ClipError> {
+    let mut clip = Clip::open(bytes)?;
+    let (w, h) = (clip.width(), clip.height());
+    let rgba = clip.frame_at(seconds)?.to_vec();
+    image::RgbaImage::from_raw(w, h, rgba).ok_or_else(|| ClipError::Decode("frame size".into()))
+}
+
+impl Preset {
+    /// What `bytes` hold, refused when they are past this preset's size or
+    /// length or are not an H.264 MP4.
+    pub fn probe(&self, bytes: &[u8]) -> Result<Probe, ClipError> {
+        self.read(bytes).map(|(_, index)| index.probe())
+    }
+
+    /// `bytes` read and indexed, refused as [`Preset::probe`] refuses them.
+    fn read<'a>(&self, bytes: &'a [u8]) -> Result<Indexed<'a>, ClipError> {
+        let len = bytes.len() as u64;
+        if len > self.max_bytes {
+            return Err(ClipError::TooLarge { bytes: len });
+        }
+        let (reader, index) = Source::read(Cursor::new(bytes), bytes)?;
+        let seconds = index.duration_s();
+        if seconds > self.max_seconds + 1e-6 {
+            return Err(ClipError::TooLong { seconds });
+        }
+        Ok((reader, index))
+    }
+
+    /// `bytes` as a clip within this preset: the source's own bytes when it
+    /// already keeps to it and decodes whole, otherwise decoded and encoded
+    /// again. `progress` hears 0 to 1 as frames decode; `cancel` is polled at
+    /// every frame.
+    pub fn prepare(
+        &self,
+        bytes: &[u8],
+        progress: &dyn Fn(f32),
+        cancel: &AtomicBool,
+    ) -> Result<Prepared, ClipError> {
+        let (mut reader, index) = self.read(bytes)?;
+        let probe = index.probe();
+        let n = index.samples.len();
+        let report = |i: usize| progress(i as f32 / n.max(1) as f32);
+        if self.keeps(&probe, &index) {
+            // Decoded whole first, so a clip that plays is all that is kept.
+            let mut size = None;
+            let mut frames = 0;
+            let mut stream = Stream::new(&index, 0)?;
+            stream.run(&mut reader, &index, &mut |yuv, _| {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(ClipError::Cancelled);
+                }
+                let dims = yuv.dimensions();
+                if *size.get_or_insert(dims) != dims {
+                    return Err(ClipError::Decode("the frame size changes".into()));
+                }
+                frames += 1;
+                report(frames);
+                Ok(true)
+            })?;
+            let (w, h) = size.ok_or_else(|| ClipError::Decode("no frames".into()))?;
+            let (w, h) = (w as u32, h as u32);
+            if frames == n && w % 2 == 0 && h % 2 == 0 && w.max(h) <= self.max_side {
+                progress(1.0);
+                return Ok(Prepared {
+                    bytes: bytes.to_vec(),
+                    width: w,
+                    height: h,
+                    fps: probe.fps,
+                    frames,
+                    duration_s: probe.duration_s,
+                    reencoded: false,
+                });
+            }
+        }
+        self.reencode(&mut reader, &index, &report, cancel)
+            .inspect(|_| progress(1.0))
+    }
+
+    /// Whether a source of `probe` keeps to this preset as it is: no audio,
+    /// frames in display order, small enough, no faster than `max_fps`, a sync
+    /// sample first and at least every `max_key_gap`, and no more bits a
+    /// second than `max_bitrate`.
+    fn keeps(&self, probe: &Probe, index: &Index) -> bool {
+        let slots = index.kept(self.max_fps);
+        !probe.audio
+            && !probe.reordered
+            && probe.width.max(probe.height) <= self.max_side
+            && slots.iter().all(|k| *k)
+            && index.samples.first().is_some_and(|s| s.1)
+            && probe.key_gap <= self.max_key_gap + 1e-6
+            && probe.bitrate <= self.max_bitrate
+    }
+
+    /// Every kept frame of the source decoded, scaled to fit `max_side` and
+    /// encoded again at the source's own times.
+    fn reencode<R: Read + Seek>(
+        &self,
+        reader: &mut Mp4Reader<R>,
+        index: &Index,
+        report: &dyn Fn(usize),
+        cancel: &AtomicBool,
+    ) -> Result<Prepared, ClipError> {
+        let keep = index.kept(self.max_fps);
+        let probe = index.probe();
+        let fps = probe.fps.min(f64::from(self.max_fps)).max(1.0);
+        let ticks_per_key = (self.key_interval * f64::from(index.timescale)).max(1.0);
+        let mut writer: Option<crate::h264::Writer> = None;
+        let mut last_key = None;
+        let mut rgba = Vec::new();
+        let mut done = 0;
+        let mut stream = Stream::new(index, 0)?;
+        stream.run(reader, index, &mut |yuv, p| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(ClipError::Cancelled);
+            }
+            done += 1;
+            report(done);
+            if !keep.get(p).copied().unwrap_or(false) {
+                return Ok(true);
+            }
+            let dims = yuv.dimensions();
+            let source = (dims.0 as u32, dims.1 as u32);
+            let out = match &mut writer {
+                Some(w) => w,
+                None => {
+                    let target = fit_side(source, self.max_side);
+                    writer.insert(
+                        crate::h264::Writer::new(target, self.encoder(target, fps))
+                            .map_err(ClipError::Decode)?,
+                    )
+                }
+            };
+            let start = index.times[p];
+            let window = (start as f64 / ticks_per_key) as u64;
+            let key = last_key != Some(window);
+            last_key = Some(window);
+            let pushed = match source == out.size() {
+                true => out.push(yuv, start, key),
+                false => {
+                    rgba.resize(dims.0 * dims.1 * 4, 0);
+                    yuv.write_rgba8(&mut rgba);
+                    let scaled = resize(&rgba, dims, out.size());
+                    let size = (out.size().0 as usize, out.size().1 as usize);
+                    out.push(
+                        &YUVBuffer::from_rgb_source(RgbaSliceU8::new(&scaled, size)),
+                        start,
+                        key,
+                    )
+                }
+            };
+            pushed.map_err(ClipError::Decode)?;
+            Ok(true)
+        })?;
+        let writer = writer.ok_or_else(|| ClipError::Decode("no frames".into()))?;
+        let (width, height) = writer.size();
+        let frames = writer.frames();
+        let bytes = writer
+            .finish(Cursor::new(Vec::new()), index.timescale, index.end)
+            .map_err(ClipError::Decode)?
+            .into_inner();
+        Ok(Prepared {
+            bytes,
+            width,
+            height,
+            fps: frames as f64 / probe.duration_s.max(f64::EPSILON),
+            frames,
+            duration_s: probe.duration_s,
+            reencoded: true,
+        })
+    }
+
+    /// The encoder for a clip of `size` at `fps`: camera content (OpenH264
+    /// refuses its non-real-time camera mode), the bit rate held, no frame
+    /// skipped.
+    fn encoder(&self, size: (u32, u32), fps: f64) -> EncoderConfig {
+        let area = f64::from(size.0) * f64::from(size.1) / (1920.0 * 1080.0);
+        let rate = (f64::from(self.bitrate) * area.min(1.0)).max(300_000.0);
+        EncoderConfig::new()
+            .usage_type(UsageType::CameraVideoRealTime)
+            .rate_control_mode(RateControlMode::Bitrate)
+            .max_frame_rate(FrameRate::from_hz(fps as f32))
+            .skip_frames(false)
+            .bitrate(BitRate::from_bps(rate as u32))
+    }
+}
+
+/// `size` scaled down so its longer side is at most `max_side`, both sides
+/// rounded to even and at least 2.
+fn fit_side(size: (u32, u32), max_side: u32) -> (u32, u32) {
+    let s = (f64::from(max_side) / f64::from(size.0.max(size.1))).min(1.0);
+    let even = |v: u32| ((((f64::from(v) * s) / 2.0).round() as u32) * 2).max(2);
+    (even(size.0), even(size.1))
+}
+
+/// `rgba` of `from` pixels resampled to `to`, a triangle filter widened as it
+/// shrinks so a large downscale averages rather than skips.
+fn resize(rgba: &[u8], from: (usize, usize), to: (u32, u32)) -> Vec<u8> {
+    let Some(img) = image::RgbaImage::from_raw(from.0 as u32, from.1 as u32, rgba.to_vec()) else {
+        return vec![0; (to.0 * to.1 * 4) as usize];
+    };
+    image::imageops::resize(&img, to.0, to.1, image::imageops::FilterType::Triangle).into_raw()
+}
+
+/// A clip being played: its container, its index, the decoder where it has
+/// got to, and the last picture it showed.
+pub struct Clip {
+    reader: Mp4Reader<Cursor<Arc<[u8]>>>,
+    index: Index,
+    stream: Option<Stream>,
+    shown: Option<usize>,
+    size: (u32, u32),
+    rgba: Vec<u8>,
+}
+
+impl Clip {
+    /// The clip in `bytes`, its first frame decoded to learn its size.
+    pub fn open(bytes: impl Into<Arc<[u8]>>) -> Result<Clip, ClipError> {
+        let bytes: Arc<[u8]> = bytes.into();
+        let (reader, index) = Source::read(Cursor::new(Arc::clone(&bytes)), &bytes)?;
+        let mut clip = Clip {
+            reader,
+            index,
+            stream: None,
+            shown: None,
+            size: (0, 0),
+            rgba: Vec::new(),
+        };
+        clip.show(0)?;
+        Ok(clip)
+    }
+
+    pub fn width(&self) -> u32 {
+        self.size.0
+    }
+
+    pub fn height(&self) -> u32 {
+        self.size.1
+    }
+
+    /// Frames over duration.
+    pub fn fps(&self) -> f64 {
+        self.index.probe().fps
+    }
+
+    pub fn frames(&self) -> usize {
+        self.index.samples.len()
+    }
+
+    pub fn duration_s(&self) -> f64 {
+        self.index.duration_s()
+    }
+
+    /// The frame showing `seconds` in, wrapped at the duration, as RGBA8 of
+    /// `width × height × 4` bytes. Playing forward decodes on from the last
+    /// frame; a step back, the wrap, or a jump past the next sync sample
+    /// starts again from the sync sample before the frame.
+    pub fn frame_at(&mut self, seconds: f64) -> Result<&[u8], ClipError> {
+        let p = self.index.at(seconds);
+        self.show(p)?;
+        Ok(&self.rgba)
+    }
+
+    /// Decode up to the frame `p`th in display order and keep its picture.
+    fn show(&mut self, p: usize) -> Result<(), ClipError> {
+        if self.shown == Some(p) {
+            return Ok(());
+        }
+        let gop = self.index.sync_before(p);
+        let restart = match &self.stream {
+            None => true,
+            Some(s) => p < s.out || gop > s.next,
+        };
+        if restart {
+            self.stream = Some(Stream::new(&self.index, gop)?);
+        }
+        let Some(stream) = self.stream.as_mut() else {
+            return Ok(());
+        };
+        let (size, rgba, shown) = (&mut self.size, &mut self.rgba, &mut self.shown);
+        stream.run(&mut self.reader, &self.index, &mut |yuv, at| {
+            if at < p {
+                return Ok(true);
+            }
+            let (w, h) = yuv.dimensions();
+            let dims = (w as u32, h as u32);
+            if rgba.is_empty() {
+                *size = dims;
+                rgba.resize(w * h * 4, 0);
+            }
+            if *size != dims {
+                return Err(ClipError::Decode("the frame size changes".into()));
+            }
+            yuv.write_rgba8(rgba);
+            *shown = Some(at);
+            Ok(false)
+        })?;
+        match self.shown == Some(p) {
+            true => Ok(()),
+            false => Err(ClipError::Decode(format!("frame {p} never decoded"))),
+        }
+    }
+}
+
+/// A source's container and its video track's index.
+type Indexed<'a> = (Mp4Reader<Cursor<&'a [u8]>>, Index);
+
+/// The container read and indexed, behind a guard: the `mp4` crate can panic
+/// on a malformed file, and an import must refuse one rather than crash.
+struct Source;
+
+impl Source {
+    fn read<R: Read + Seek>(reader: R, file: &[u8]) -> Result<(Mp4Reader<R>, Index), ClipError> {
+        let size = file.len() as u64;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut reader =
+                Mp4Reader::read_header(reader, size).map_err(|_| ClipError::NotH264Mp4)?;
+            let index = Index::read(&mut reader, file)?;
+            Ok((reader, index))
+        }))
+        .unwrap_or(Err(ClipError::NotH264Mp4))
+    }
+}
+
+/// A video track's samples: where each sits in time and which are sync
+/// samples, and what the decoder needs before the first.
+struct Index {
+    track: u32,
+    timescale: u32,
+    /// Bytes in each NAL unit's length prefix.
+    length_size: usize,
+    /// The sample entry's SPS and PPS in Annex B, or empty when they travel
+    /// in the stream (`avc3`).
+    params: Vec<u8>,
+    /// Per sample in decode order: its display time in ticks from the first
+    /// frame, and whether it is a sync sample.
+    samples: Vec<(u64, bool)>,
+    /// Each sample's place in display order.
+    rank: Vec<usize>,
+    /// The display times in display order.
+    times: Vec<u64>,
+    /// The sync samples, in decode order.
+    syncs: Vec<usize>,
+    /// The end of the last frame in ticks.
+    end: u64,
+    header_size: (u32, u32),
+    audio: bool,
+    sample_bytes: u64,
+}
+
+impl Index {
+    fn read<R: Read + Seek>(reader: &mut Mp4Reader<R>, file: &[u8]) -> Result<Index, ClipError> {
+        let entries = sample_entries(file);
+        let audio = (reader.moov.traks.iter()).any(|t| &t.mdia.hdlr.handler_type.value == b"soun");
+        let (trak, avcc) = reader
+            .moov
+            .traks
+            .iter()
+            .zip(&entries)
+            .find_map(|(t, (kind, avcc))| {
+                (&t.mdia.hdlr.handler_type.value == b"vide" && matches!(kind, b"avc1" | b"avc3"))
+                    .then_some((t, *avcc))
+            })
+            .ok_or(ClipError::NotH264Mp4)?;
+        let (track, timescale) = (trak.tkhd.track_id, trak.mdia.mdhd.timescale);
+        let header_size = (
+            u32::from(trak.tkhd.width.value()),
+            u32::from(trak.tkhd.height.value()),
+        );
+        if timescale == 0 {
+            return Err(ClipError::NotH264Mp4);
+        }
+        let (length_size, params) = match avcc {
+            Some(c) => avc_config(c).ok_or(ClipError::NotH264Mp4)?,
+            None => (4, Vec::new()),
+        };
+        let count = reader
+            .sample_count(track)
+            .map_err(|_| ClipError::NotH264Mp4)?;
+        if count == 0 {
+            return Err(ClipError::Decode("no frames".into()));
+        }
+        let mut raw = Vec::with_capacity(count as usize);
+        let mut sample_bytes = 0;
+        for id in 1..=count {
+            let s = reader
+                .read_sample(track, id)
+                .map_err(|e| ClipError::Decode(e.to_string()))?
+                .ok_or_else(|| ClipError::Decode(format!("sample {id} missing")))?;
+            sample_bytes += s.bytes.len() as u64;
+            let pts = s.start_time as i64 + i64::from(s.rendering_offset);
+            raw.push((pts, u64::from(s.duration), s.is_sync));
+        }
+        let first = raw.iter().map(|s| s.0).min().unwrap_or(0);
+        let end = raw
+            .iter()
+            .map(|s| (s.0 - first) as u64 + s.1)
+            .max()
+            .unwrap_or(0);
+        let samples: Vec<(u64, bool)> = raw.iter().map(|s| ((s.0 - first) as u64, s.2)).collect();
+        let mut order: Vec<usize> = (0..samples.len()).collect();
+        order.sort_by_key(|&i| (samples[i].0, i));
+        let mut rank = vec![0; samples.len()];
+        for (r, &i) in order.iter().enumerate() {
+            rank[i] = r;
+        }
+        let times = order.iter().map(|&i| samples[i].0).collect();
+        let syncs = (0..samples.len()).filter(|&i| samples[i].1).collect();
+        Ok(Index {
+            track,
+            timescale,
+            length_size,
+            params,
+            samples,
+            rank,
+            times,
+            syncs,
+            end: end.max(1),
+            header_size,
+            audio,
+            sample_bytes,
+        })
+    }
+
+    fn duration_s(&self) -> f64 {
+        self.end as f64 / f64::from(self.timescale)
+    }
+
+    fn probe(&self) -> Probe {
+        let duration_s = self.duration_s();
+        let frames = self.samples.len();
+        let mut key_gap = 0.0f64;
+        let mut at = 0;
+        for &s in &self.syncs {
+            let t = self.samples[s].0;
+            key_gap = key_gap.max(t.saturating_sub(at) as f64);
+            at = t;
+        }
+        key_gap = key_gap.max(self.end.saturating_sub(at) as f64) / f64::from(self.timescale);
+        Probe {
+            width: self.header_size.0,
+            height: self.header_size.1,
+            fps: frames as f64 / duration_s,
+            frames,
+            duration_s,
+            audio: self.audio,
+            bitrate: (self.sample_bytes as f64 * 8.0 / duration_s) as u64,
+            reordered: self.rank.iter().enumerate().any(|(i, r)| i != *r),
+            key_gap,
+        }
+    }
+
+    /// Which frames, in display order, a clip at `fps` keeps: the first in
+    /// each `1 / fps` slot of time, so a faster source loses the rest.
+    fn kept(&self, fps: u32) -> Vec<bool> {
+        let mut last = None;
+        self.times
+            .iter()
+            .map(|&t| {
+                let slot = u128::from(t) * u128::from(fps) / u128::from(self.timescale);
+                let keep = last.is_none_or(|l| slot > l);
+                if keep {
+                    last = Some(slot);
+                }
+                keep
+            })
+            .collect()
+    }
+
+    /// The frame, in display order, showing `seconds` in, wrapped at the
+    /// duration.
+    fn at(&self, seconds: f64) -> usize {
+        let d = self.duration_s();
+        let t = match seconds.is_finite() {
+            true => seconds.rem_euclid(d),
+            false => 0.0,
+        };
+        let tick = (t * f64::from(self.timescale)) as u64;
+        self.times.partition_point(|&x| x <= tick).saturating_sub(1)
+    }
+
+    /// The last sync sample, in decode order, at or before the frame `p`th in
+    /// display order; the first sample when none is.
+    fn sync_before(&self, p: usize) -> usize {
+        let i = self.syncs.partition_point(|&s| self.rank[s] <= p);
+        match i {
+            0 => 0,
+            i => self.syncs[i - 1],
+        }
+    }
+
+    /// Sample `i` (decode order) in Annex B, the parameter sets before a sync
+    /// sample so decoding can start there.
+    fn annex_b<R: Read + Seek>(
+        &self,
+        reader: &mut Mp4Reader<R>,
+        i: usize,
+        out: &mut Vec<u8>,
+    ) -> Result<(), ClipError> {
+        let bad = |m: &str| ClipError::Decode(format!("sample {}: {m}", i + 1));
+        let s = reader
+            .read_sample(self.track, i as u32 + 1)
+            .map_err(|e| bad(&e.to_string()))?
+            .ok_or_else(|| bad("missing"))?;
+        out.clear();
+        if self.samples[i].1 {
+            out.extend_from_slice(&self.params);
+        }
+        let mut rest = &s.bytes[..];
+        while !rest.is_empty() {
+            let (len, body) = rest
+                .split_at_checked(self.length_size)
+                .ok_or_else(|| bad("a cut length"))?;
+            let n = len.iter().fold(0usize, |n, b| n << 8 | usize::from(*b));
+            let (nal, next) = body.split_at_checked(n).ok_or_else(|| bad("a cut unit"))?;
+            out.extend_from_slice(&[0, 0, 0, 1]);
+            out.extend_from_slice(nal);
+            rest = next;
+        }
+        Ok(())
+    }
+}
+
+/// A decoder fed from one sync sample on: the next sample to feed, and the
+/// display-order place of the next picture it gives out.
+struct Stream {
+    decoder: Decoder,
+    next: usize,
+    out: usize,
+    /// Samples fed since the start, which a test reads to see a seek skip.
+    fed: usize,
+}
+
+impl Stream {
+    /// A fresh decoder to start at sample `from` (decode order), a sync
+    /// sample.
+    fn new(index: &Index, from: usize) -> Result<Stream, ClipError> {
+        // Without a flush after each packet, a stream with B-frames gives its
+        // pictures out in display order.
+        let config = DecoderConfig::new().flush_after_decode(Flush::NoFlush);
+        let decoder = Decoder::with_api_config(openh264::OpenH264API::from_source(), config)
+            .map_err(|e| ClipError::Decode(e.to_string()))?;
+        Ok(Stream {
+            decoder,
+            next: from,
+            out: index.rank.get(from).copied().unwrap_or(0),
+            fed: 0,
+        })
+    }
+
+    /// Feed samples on, handing each picture and its place in display order
+    /// to `each` until it answers `false`, then the last pictures held once
+    /// the samples run out.
+    fn run<R: Read + Seek>(
+        &mut self,
+        reader: &mut Mp4Reader<R>,
+        index: &Index,
+        each: &mut dyn FnMut(&DecodedYUV<'_>, usize) -> Result<bool, ClipError>,
+    ) -> Result<(), ClipError> {
+        let decode = |e: openh264::Error| ClipError::Decode(e.to_string());
+        let mut packet = Vec::new();
+        while self.next < index.samples.len() {
+            index.annex_b(reader, self.next, &mut packet)?;
+            self.next += 1;
+            self.fed += 1;
+            if let Some(yuv) = self.decoder.decode(&packet).map_err(decode)? {
+                let at = self.out;
+                self.out += 1;
+                if !each(&yuv, at)? {
+                    return Ok(());
+                }
+            }
+        }
+        // An empty packet ends the stream; each one then gives out a picture
+        // still held for reordering, until none is left.
+        let flush = DecodeOptions::new().flush_after_decode(Flush::Flush);
+        while self.out < index.samples.len() {
+            let Ok(Some(yuv)) = self.decoder.decode_with_options(&[], flush.clone()) else {
+                break;
+            };
+            let at = self.out;
+            self.out += 1;
+            if !each(&yuv, at)? {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Each `trak`'s first sample entry in file order: its type and, for an AVC
+/// entry, the body of its `avcC`. The `mp4` crate reads only `avc1`'s, so the
+/// boxes are walked here for `avc3` too.
+fn sample_entries(file: &[u8]) -> Vec<([u8; 4], Option<&[u8]>)> {
+    fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+        boxes(data).find(|b| &b.0 == kind).map(|b| b.1)
+    }
+    let mut out = Vec::new();
+    let Some(moov) = child(file, b"moov") else {
+        return out;
+    };
+    for (kind, trak) in boxes(moov) {
+        if &kind != b"trak" {
+            continue;
+        }
+        let entry = child(trak, b"mdia")
+            .and_then(|b| child(b, b"minf"))
+            .and_then(|b| child(b, b"stbl"))
+            .and_then(|b| child(b, b"stsd"))
+            .and_then(|b| b.get(8..))
+            .and_then(|b| boxes(b).next());
+        out.push(match entry {
+            // A visual sample entry's own fields take 78 bytes before its
+            // child boxes.
+            Some((kind, body)) => (kind, body.get(78..).and_then(|b| child(b, b"avcC"))),
+            None => ([0; 4], None),
+        });
+    }
+    out
+}
+
+/// The boxes laid end to end in `data`: each one's type and body.
+fn boxes(mut data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+    std::iter::from_fn(move || {
+        let size = u32::from_be_bytes(data.get(0..4)?.try_into().ok()?) as u64;
+        let kind: [u8; 4] = data.get(4..8)?.try_into().ok()?;
+        let (head, size) = match size {
+            0 => (8, data.len() as u64),
+            1 => (16, u64::from_be_bytes(data.get(8..16)?.try_into().ok()?)),
+            s => (8, s),
+        };
+        let size = usize::try_from(size).ok()?;
+        let body = data.get(head..size)?;
+        data = &data[size..];
+        Some((kind, body))
+    })
+}
+
+/// An `avcC` body's NAL length size and its SPS and PPS in Annex B.
+fn avc_config(c: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let length_size = usize::from(c.get(4)? & 3) + 1;
+    let mut params = Vec::new();
+    let mut at = 5;
+    for mask in [0x1f, 0xff] {
+        let count = c.get(at)? & mask;
+        at += 1;
+        for _ in 0..count {
+            let n = usize::from(u16::from_be_bytes(c.get(at..at + 2)?.try_into().ok()?));
+            params.extend_from_slice(&[0, 0, 0, 1]);
+            params.extend_from_slice(c.get(at + 2..at + 2 + n)?);
+            at += 2 + n;
+        }
+    }
+    Some((length_size, params))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Frame `i`'s colour: 36 colours 40 apart, far past the codec's error.
+    fn colour(i: usize) -> [u8; 3] {
+        let i = i % 36;
+        [20 + 40 * (i % 6) as u8, 20 + 40 * (i / 6) as u8, 128]
+    }
+
+    /// Which of the 36 colours the centre of `rgba` (`size` pixels) is.
+    fn which(rgba: &[u8], size: (u32, u32)) -> usize {
+        let c = ((size.1 / 2 * size.0 + size.0 / 2) * 4) as usize;
+        let px = &rgba[c..c + 3];
+        (0..36)
+            .min_by_key(|&i| {
+                let k = colour(i);
+                (0..3)
+                    .map(|j| (i32::from(px[j]) - i32::from(k[j])).pow(2))
+                    .sum::<i32>()
+            })
+            .unwrap_or(0)
+    }
+
+    /// An MP4 of `frames` solid frames of `size` at `fps`, frame `i` in
+    /// `colour(i)`, an IDR every `key_every` frames.
+    fn fixture(size: (u32, u32), fps: u32, frames: usize, key_every: usize) -> Vec<u8> {
+        let config = EncoderConfig::new()
+            .usage_type(UsageType::CameraVideoRealTime)
+            .rate_control_mode(RateControlMode::Bitrate)
+            .max_frame_rate(FrameRate::from_hz(fps as f32))
+            .skip_frames(false)
+            .bitrate(BitRate::from_bps(1_000_000));
+        let mut w = crate::h264::Writer::new(size, config).unwrap();
+        let (sw, sh) = w.size();
+        for i in 0..frames {
+            let [r, g, b] = colour(i);
+            let rgba = [r, g, b, 255].repeat((sw * sh) as usize);
+            let rgba = RgbaSliceU8::new(&rgba, (sw as usize, sh as usize));
+            w.push(
+                &YUVBuffer::from_rgb_source(rgba),
+                i as u64,
+                i % key_every == 0,
+            )
+            .unwrap();
+        }
+        w.finish(Cursor::new(Vec::new()), fps, frames as u64)
+            .unwrap()
+            .into_inner()
+    }
+
+    /// `video` muxed again with an AAC track of silence beside it.
+    fn with_audio(video: &[u8]) -> Vec<u8> {
+        let mut r = Mp4Reader::read_header(Cursor::new(video), video.len() as u64).unwrap();
+        let t = r.tracks().values().next().unwrap();
+        let (id, count, scale) = (t.track_id(), t.sample_count(), t.timescale());
+        let avc = mp4::AvcConfig {
+            width: t.width(),
+            height: t.height(),
+            seq_param_set: t.sequence_parameter_set().unwrap().to_vec(),
+            pic_param_set: t.picture_parameter_set().unwrap().to_vec(),
+        };
+        let config = mp4::Mp4Config {
+            major_brand: str::parse("isom").unwrap(),
+            minor_version: 512,
+            compatible_brands: vec![str::parse("isom").unwrap()],
+            timescale: scale,
+        };
+        let mut w = mp4::Mp4Writer::write_start(Cursor::new(Vec::new()), &config).unwrap();
+        for media_conf in [
+            mp4::MediaConfig::AvcConfig(avc),
+            mp4::MediaConfig::AacConfig(mp4::AacConfig::default()),
+        ] {
+            let track_type = match media_conf {
+                mp4::MediaConfig::AvcConfig(_) => mp4::TrackType::Video,
+                _ => mp4::TrackType::Audio,
+            };
+            w.add_track(&mp4::TrackConfig {
+                track_type,
+                timescale: scale,
+                language: "und".into(),
+                media_conf,
+            })
+            .unwrap();
+        }
+        for i in 1..=count {
+            let s = r.read_sample(id, i).unwrap().unwrap();
+            w.write_sample(1, &s).unwrap();
+            let silence = mp4::Mp4Sample {
+                bytes: bytes::Bytes::from(vec![0u8; 8]),
+                ..s
+            };
+            w.write_sample(2, &silence).unwrap();
+        }
+        w.write_end().unwrap();
+        w.into_writer().into_inner()
+    }
+
+    /// A preset as small as the fixtures, otherwise the design's.
+    fn tiny() -> Preset {
+        Preset {
+            max_side: 32,
+            ..Preset::DESIGN
+        }
+    }
+
+    fn prepared(preset: &Preset, bytes: &[u8]) -> Prepared {
+        preset
+            .prepare(bytes, &|_| {}, &AtomicBool::new(false))
+            .unwrap()
+    }
+
+    /// The clip's frames show at their own times, played forward and every
+    /// frame visited.
+    #[test]
+    fn a_clip_shows_each_frame_at_its_time() {
+        let mut clip = Clip::open(fixture((64, 48), 30, 30, 10)).unwrap();
+        assert_eq!((clip.width(), clip.height(), clip.frames()), (64, 48, 30));
+        assert!((clip.duration_s() - 1.0).abs() < 1e-9);
+        let size = (clip.width(), clip.height());
+        for i in 0..30 {
+            let t = (i as f64 + 0.5) / 30.0;
+            assert_eq!(which(clip.frame_at(t).unwrap(), size), i, "frame {i}");
+        }
+        assert_eq!(clip.frame_at(0.0).unwrap().len(), 64 * 48 * 4);
+    }
+
+    /// Time wraps at the duration, both ways.
+    ///
+    /// flip: `Index::at` without the wrap → fails at "past the end".
+    #[test]
+    fn time_wraps_at_the_duration() {
+        let mut clip = Clip::open(fixture((64, 48), 30, 30, 10)).unwrap();
+        let size = (64, 48);
+        assert_eq!(which(clip.frame_at(0.95).unwrap(), size), 28);
+        assert_eq!(
+            which(clip.frame_at(1.0 + 0.21).unwrap(), size),
+            6,
+            "past the end"
+        );
+        assert_eq!(
+            which(clip.frame_at(-0.05).unwrap(), size),
+            28,
+            "before the start"
+        );
+    }
+
+    /// A step back decodes again from the sync sample before the frame.
+    ///
+    /// flip: `Clip::show` restarting only on a jump ahead → fails at the
+    /// `unwrap` of the step back, the frame having passed.
+    #[test]
+    fn a_step_back_restarts_at_the_sync_sample_before() {
+        let mut clip = Clip::open(fixture((64, 48), 30, 30, 10)).unwrap();
+        let size = (64, 48);
+        assert_eq!(which(clip.frame_at(25.5 / 30.0).unwrap(), size), 25);
+        assert_eq!(which(clip.frame_at(12.5 / 30.0).unwrap(), size), 12);
+        let fed = clip.stream.as_ref().map(|s| s.fed);
+        assert_eq!(fed, Some(3), "from frame 10, not 0");
+    }
+
+    /// A jump past the next sync sample starts there rather than decoding
+    /// every frame between.
+    ///
+    /// flip: `Clip::show` restarting only on a step back → fails at "from
+    /// frame 20".
+    #[test]
+    fn a_jump_ahead_skips_to_the_sync_sample_before() {
+        let mut clip = Clip::open(fixture((64, 48), 30, 30, 10)).unwrap();
+        let size = (64, 48);
+        assert_eq!(which(clip.frame_at(27.5 / 30.0).unwrap(), size), 27);
+        let fed = clip.stream.as_ref().map(|s| s.fed);
+        assert_eq!(fed, Some(8), "from frame 20");
+    }
+
+    /// A 60 fps source keeps every other frame at its own time, an IDR a
+    /// second, and progress climbs to 1.
+    ///
+    /// flip: `Index::kept` keeping every frame → fails at "re-encoded", the
+    /// source then kept as it is.
+    #[test]
+    fn a_fast_source_loses_frames_by_time() {
+        let source = fixture((64, 48), 60, 120, 60);
+        let heard = RefCell::new(Vec::new());
+        let p = Preset::DESIGN
+            .prepare(
+                &source,
+                &|f| heard.borrow_mut().push(f),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        assert!(p.reencoded, "re-encoded");
+        assert_eq!(p.frames, 60, "30 a second");
+        assert!((p.fps - 30.0).abs() < 1e-9 && (p.duration_s - 2.0).abs() < 1e-9);
+        let heard = heard.into_inner();
+        assert!(heard.windows(2).all(|w| w[0] <= w[1]) && heard.last() == Some(&1.0));
+        assert!(heard.len() >= 60, "often enough for a pill");
+        let (_, index) = Source::read(Cursor::new(&p.bytes[..]), &p.bytes).unwrap();
+        // The encoder may add one at a cut in the picture, as here.
+        let keys: Vec<u64> = index.syncs.iter().map(|&s| index.samples[s].0).collect();
+        assert!(
+            keys.contains(&0) && keys.contains(&60),
+            "one IDR a second: {keys:?}"
+        );
+        let mut clip = Clip::open(p.bytes).unwrap();
+        for k in [0usize, 1, 17, 59] {
+            let t = (k as f64 + 0.5) / 30.0;
+            assert_eq!(
+                which(clip.frame_at(t).unwrap(), (64, 48)),
+                (2 * k) % 36,
+                "{k}"
+            );
+        }
+    }
+
+    /// A source past the longest side is scaled to it, even on both sides,
+    /// keeping its picture.
+    ///
+    /// flip: `fit_side` ignoring `max_side` → fails at the size.
+    #[test]
+    fn a_large_source_is_scaled_down() {
+        let p = prepared(&tiny(), &fixture((64, 48), 30, 12, 30));
+        assert!(p.reencoded);
+        assert_eq!((p.width, p.height), (32, 24));
+        let mut clip = Clip::open(p.bytes).unwrap();
+        assert_eq!((clip.width(), clip.height()), (32, 24));
+        assert_eq!(which(clip.frame_at(7.5 / 30.0).unwrap(), (32, 24)), 7);
+        assert_eq!(fit_side((4000, 1001), 1920), (1920, 480));
+    }
+
+    /// A source inside the preset comes back as its own bytes, and so does a
+    /// clip the preset itself wrote.
+    ///
+    /// flip: `Preset::keeps` answering false → fails at "the source's own".
+    #[test]
+    fn a_source_within_the_preset_is_kept_as_it_is() {
+        let source = fixture((64, 48), 30, 30, 30);
+        let p = prepared(&Preset::DESIGN, &source);
+        assert!(!p.reencoded && p.bytes == source, "the source's own");
+        assert_eq!((p.width, p.height, p.frames), (64, 48, 30));
+        let again = prepared(&tiny(), &fixture((64, 48), 60, 60, 60));
+        let twice = prepared(&tiny(), &again.bytes);
+        assert!(!twice.reencoded && twice.bytes == again.bytes, "idempotent");
+    }
+
+    /// A source with an audio track is re-encoded without it.
+    ///
+    /// flip: `Preset::keeps` ignoring audio → fails at `p.reencoded`.
+    #[test]
+    fn audio_is_dropped() {
+        let source = with_audio(&fixture((64, 48), 30, 30, 30));
+        assert!(probe(&source).unwrap().audio);
+        let p = prepared(&Preset::DESIGN, &source);
+        assert!(p.reencoded);
+        assert!(!probe(&p.bytes).unwrap().audio);
+        assert_eq!(p.frames, 30);
+    }
+
+    /// Bytes that are no MP4, or a cut one, are refused without a panic.
+    #[test]
+    fn what_is_not_an_mp4_is_refused() {
+        for bytes in [
+            &b""[..],
+            b"not a video at all",
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR",
+        ] {
+            assert_eq!(probe(bytes), Err(ClipError::NotH264Mp4));
+            assert!(Clip::open(bytes).is_err());
+        }
+        let source = fixture((64, 48), 30, 30, 30);
+        assert!(probe(&source[..source.len() / 2]).is_err());
+        assert!(Clip::open(&source[..source.len() / 2]).is_err());
+    }
+
+    /// The caps on length and size refuse a source past them.
+    #[test]
+    fn caps_refuse_a_long_or_large_source() {
+        let source = fixture((64, 48), 30, 30, 30);
+        let short = Preset {
+            max_seconds: 0.5,
+            ..Preset::DESIGN
+        };
+        assert!(matches!(
+            short.probe(&source),
+            Err(ClipError::TooLong { seconds }) if (seconds - 1.0).abs() < 1e-9
+        ));
+        let small = Preset {
+            max_bytes: 100,
+            ..Preset::DESIGN
+        };
+        let bytes = source.len() as u64;
+        assert_eq!(small.probe(&source), Err(ClipError::TooLarge { bytes }));
+    }
+
+    /// Cancelling stops a prepare at the next frame.
+    ///
+    /// flip: the re-encode never polling `cancel` → fails at the `assert_eq`.
+    #[test]
+    fn cancelling_stops_a_prepare() {
+        let source = fixture((64, 48), 60, 30, 30);
+        let cancel = AtomicBool::new(true);
+        let got = Preset::DESIGN.prepare(&source, &|_| {}, &cancel);
+        assert_eq!(got, Err(ClipError::Cancelled));
+    }
+
+    /// A poster is the frame at its time, as an image of the clip's size.
+    #[test]
+    fn a_poster_is_the_frame_at_its_time() {
+        let img = poster(&fixture((64, 48), 30, 30, 10), 0.5).unwrap();
+        assert_eq!(img.dimensions(), (64, 48));
+        assert_eq!(which(img.as_raw(), (64, 48)), 15);
+    }
+
+    /// A clip can move to a worker thread.
+    #[test]
+    fn a_clip_is_send() {
+        fn send<T: Send>() {}
+        send::<Clip>();
+    }
+}

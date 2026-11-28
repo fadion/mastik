@@ -418,7 +418,7 @@ fn fit(rgba: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
 /// every frame is coded, and the encoder.
 enum Sink<W: Write> {
     Gif(Option<W>, Option<Gif<W>>),
-    Mp4(W, Option<Box<Mp4>>),
+    Mp4(W, Option<Box<crate::h264::Writer>>),
 }
 
 /// A GIF being written: the encoder, and the frame not written yet with its
@@ -440,16 +440,6 @@ impl<W: Write> Gif<W> {
         }
         Ok(())
     }
-}
-
-/// An MP4 being written: the encoder, the parameter sets from its first frame,
-/// and each frame's NAL units, length-prefixed.
-struct Mp4 {
-    encoder: openh264::encoder::Encoder,
-    size: (u32, u32),
-    sps: Vec<u8>,
-    pps: Vec<u8>,
-    samples: Vec<(Vec<u8>, bool)>,
 }
 
 impl<W: Write + Seek> Sink<W> {
@@ -499,46 +489,20 @@ impl<W: Write + Seek> Sink<W> {
                         .usage_type(openh264::encoder::UsageType::ScreenContentRealTime)
                         .skip_frames(false)
                         .bitrate(openh264::encoder::BitRate::from_bps(bitrate(size, fps)));
-                    let encoder = openh264::encoder::Encoder::with_api_config(
-                        openh264::OpenH264API::from_source(),
-                        config,
-                    )
-                    .map_err(|e| encode(&e))?;
-                    *mp4 = Some(Box::new(Mp4 {
-                        encoder,
-                        // H.264 codes 4:2:0 in even sizes.
-                        size: (size.0 & !1, size.1 & !1),
-                        sps: Vec::new(),
-                        pps: Vec::new(),
-                        samples: Vec::new(),
-                    }));
+                    *mp4 = Some(Box::new(
+                        crate::h264::Writer::new(size, config).map_err(VideoError::Encode)?,
+                    ));
                 }
                 let Some(m) = mp4.as_mut() else {
                     return Ok(());
                 };
-                let even = fit(&frame, size, m.size);
+                let even = fit(&frame, size, m.size());
                 let rgba = openh264::formats::RgbaSliceU8::new(
                     &even,
-                    (m.size.0 as usize, m.size.1 as usize),
+                    (m.size().0 as usize, m.size().1 as usize),
                 );
                 let yuv = openh264::formats::YUVBuffer::from_rgb_source(rgba);
-                let stream = m.encoder.encode(&yuv).map_err(|e| encode(&e))?.to_vec();
-                let (mut sample, mut sync) = (Vec::new(), false);
-                for nal in openh264::nal_units(&stream) {
-                    let body = strip_start_code(nal);
-                    match body.first().map(|b| b & 0x1f) {
-                        Some(7) => m.sps = body.to_vec(),
-                        Some(8) => m.pps = body.to_vec(),
-                        Some(kind) => {
-                            sync |= kind == 5;
-                            sample.extend_from_slice(&(body.len() as u32).to_be_bytes());
-                            sample.extend_from_slice(body);
-                        }
-                        None => {}
-                    }
-                }
-                m.samples.push((sample, sync));
-                Ok(())
+                m.push(&yuv, i as u64, false).map_err(VideoError::Encode)
             }
         }
     }
@@ -553,48 +517,9 @@ impl<W: Write + Seek> Sink<W> {
             }
             Sink::Mp4(out, m) => {
                 let m = m.ok_or(VideoError::Empty)?;
-                // The muxer indexes into both and panics on an empty one.
-                if m.sps.len() < 4 || m.pps.is_empty() {
-                    return Err(VideoError::Encode("no parameter sets".into()));
-                }
-                let config = mp4::Mp4Config {
-                    major_brand: str::parse("isom").map_err(|e| encode(&e))?,
-                    minor_version: 512,
-                    compatible_brands: ["isom", "iso2", "avc1", "mp41"]
-                        .iter()
-                        .map(|b| str::parse(b))
-                        .collect::<Result<_, _>>()
-                        .map_err(|e| encode(&e))?,
-                    timescale: fps,
-                };
-                let mut w = mp4::Mp4Writer::write_start(out, &config).map_err(|e| encode(&e))?;
-                w.add_track(&mp4::TrackConfig {
-                    track_type: mp4::TrackType::Video,
-                    timescale: fps,
-                    language: "und".into(),
-                    media_conf: mp4::MediaConfig::AvcConfig(mp4::AvcConfig {
-                        width: m.size.0 as u16,
-                        height: m.size.1 as u16,
-                        seq_param_set: m.sps,
-                        pic_param_set: m.pps,
-                    }),
-                })
-                .map_err(|e| encode(&e))?;
-                for (i, (bytes, is_sync)) in m.samples.into_iter().enumerate() {
-                    w.write_sample(
-                        1,
-                        &mp4::Mp4Sample {
-                            start_time: i as u64,
-                            duration: 1,
-                            rendering_offset: 0,
-                            is_sync,
-                            bytes: bytes::Bytes::from(bytes),
-                        },
-                    )
-                    .map_err(|e| encode(&e))?;
-                }
-                w.write_end().map_err(|e| encode(&e))?;
-                Ok(w.into_writer())
+                // Each frame one tick of a timescale of `fps`.
+                let end = m.frames() as u64;
+                m.finish(out, fps, end).map_err(VideoError::Encode)
             }
         }
     }
@@ -613,15 +538,6 @@ fn gif_delay(i: usize, fps: u32) -> u16 {
 fn bitrate(size: (u32, u32), fps: u32) -> u32 {
     let pixels = u64::from(size.0) * u64::from(size.1) * u64::from(fps);
     (pixels / 10).clamp(500_000, 40_000_000) as u32
-}
-
-/// A NAL unit without the Annex B start code `openh264::nal_units` leaves on it.
-fn strip_start_code(nal: &[u8]) -> &[u8] {
-    let zeros = nal.iter().take_while(|b| **b == 0).count();
-    match nal.get(zeros) {
-        Some(1) if zeros >= 2 => &nal[zeros + 1..],
-        _ => nal,
-    }
 }
 
 #[cfg(test)]

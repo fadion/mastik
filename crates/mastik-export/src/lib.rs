@@ -38,12 +38,14 @@
 #![deny(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
 #![allow(rustdoc::private_intra_doc_links)]
 
+pub mod clip;
 pub mod code;
 pub mod context;
 pub mod contrast;
 pub mod dtcg;
 pub mod dtcg_in;
 pub mod flow_map;
+mod h264;
 pub mod icon;
 pub mod jpeg;
 pub mod mesh;
