@@ -8086,10 +8086,13 @@ impl MastikApp {
         let full = ui.available_width();
         let gap = ui::CARD_COL_GAP;
         let side = ui::CONTROL_H;
-        let field = egui::vec2((full - INSET_DIAGRAM_W - gap * 2.0) / 2.0, side);
+        // Three equal columns, so the diagram and the fields stand over the three
+        // buttons below; the diagram is a little wider than tall.
+        let column = (full - gap * 2.0) / 3.0;
+        let field = egui::vec2(column, side);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            let diagram = egui::vec2(INSET_DIAGRAM_W, 2.0 * side + ui::CARD_ROW_GAP);
+            let diagram = egui::vec2(column, 2.0 * side + ui::CARD_ROW_GAP);
             if let Some(edge) = inset_diagram(ui, diagram, insets, held)
                 && place.is_some()
             {
@@ -8112,7 +8115,7 @@ impl MastikApp {
                 }
             });
         });
-        let button = egui::vec2((full - gap * 2.0) / 3.0, side);
+        let button = egui::vec2(column, side);
         let [across, down, scaled] = self.inset_buttons_lit(subjects);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
@@ -13686,10 +13689,6 @@ fn inset_label(edge: mastik_core::container::Edge) -> &'static str {
         Pin::Left => "L",
     }
 }
-
-/// The width of the Position card's pin diagram ([`inset_diagram`]); its height is
-/// two field rows and the gap between them.
-const INSET_DIAGRAM_W: f32 = 74.0;
 
 /// The Position card's pin diagram: a layer in a field-coloured well and a strut
 /// from each of its edges out towards the well's. A pinned strut is solid accent,
@@ -27212,7 +27211,8 @@ mod inset_card_tests {
         );
     }
 
-    /// The card layout: the diagram 74 wide spanning the two field rows, four fields beside it,
+    /// The card layout: the diagram spanning the two field rows, four fields beside it, all
+    /// three columns one width so they stand over the buttons,
     /// `auto` on unpinned fields, the top held at its distance, no Absolute badge in a plain frame.
     ///
     /// flip: the `auto` formatter off, or the top never held → fails at "left and bottom, unpinned"; the badge's `laid` dropped → fails at "no badge in a plain frame".
@@ -27250,7 +27250,7 @@ mod inset_card_tests {
             .collect();
         let well = *grounds
             .iter()
-            .find(|r| r.width() == INSET_DIAGRAM_W)
+            .find(|r| r.height() == 2.0 * ui::CONTROL_H + ui::CARD_ROW_GAP)
             .expect("the diagram's well");
         let fields: Vec<egui::Rect> = grounds
             .iter()
@@ -27272,6 +27272,26 @@ mod inset_card_tests {
             (top, bottom),
             "spanning both rows"
         );
+        let mut columns: Vec<(f32, f32)> = std::iter::once(&well)
+            .chain(fields.iter().filter(|r| r.top() == top))
+            .map(|r| (r.left(), r.right()))
+            .collect();
+        columns.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut below: Vec<(f32, f32)> = grounds
+            .iter()
+            .filter(|r| r.height() == ui::CONTROL_H && r.top() > well.bottom())
+            .map(|r| (r.left(), r.right()))
+            .collect();
+        below.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(!below.is_empty(), "a button ground below the diagram");
+        for b in &below {
+            assert!(
+                columns
+                    .iter()
+                    .any(|c| (c.0 - b.0).abs() < 0.01 && (c.1 - b.1).abs() < 0.01),
+                "each button under a column: {b:?} in {columns:?}"
+            );
+        }
         let word = |w: &str| texts.iter().filter(|(t, _)| t == w).count();
         assert_eq!(word("auto"), 2, "left and bottom, unpinned");
         assert_eq!(
