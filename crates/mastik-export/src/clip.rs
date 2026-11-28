@@ -10,6 +10,7 @@ use mp4::Mp4Reader;
 use openh264::decoder::{DecodeOptions, DecodedYUV, Decoder, DecoderConfig, Flush};
 use openh264::encoder::{BitRate, EncoderConfig, FrameRate, RateControlMode, UsageType};
 use openh264::formats::{RgbaSliceU8, YUVBuffer, YUVSource};
+use std::borrow::Cow;
 use std::io::{Cursor, Read, Seek};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -143,7 +144,7 @@ pub enum ClipError {
 /// What a source holds, read from its container without decoding it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Probe {
-    /// The video track's size as its header gives it.
+    /// The video track's size as it shows, its header's turn applied.
     pub width: u32,
     pub height: u32,
     /// Frames over duration.
@@ -282,12 +283,13 @@ impl Preset {
     }
 
     /// Whether a source of `probe` keeps to this preset as it is: no audio,
-    /// frames in display order, small enough, no faster than `max_fps`, a sync
-    /// sample first and at least every `max_key_gap`, and no more bits a
-    /// second than `max_bitrate`.
+    /// no turn, frames in display order, small enough, no faster than
+    /// `max_fps`, a sync sample first and at least every `max_key_gap`, and no
+    /// more bits a second than `max_bitrate`.
     fn keeps(&self, probe: &Probe, index: &Index) -> bool {
         let slots = index.kept(self.max_fps);
         !probe.audio
+            && index.turns == 0
             && !probe.reordered
             && probe.width.max(probe.height) <= self.max_side
             && slots.iter().all(|k| *k)
@@ -296,8 +298,8 @@ impl Preset {
             && probe.bitrate <= self.max_bitrate
     }
 
-    /// Every kept frame of the source decoded, scaled to fit `max_side` and
-    /// encoded again at the source's own times.
+    /// Every kept frame of the source decoded, turned upright, scaled to fit
+    /// `max_side` and encoded again at the source's own times.
     fn reencode<R: Read + Seek>(
         &self,
         reader: &mut Mp4Reader<R>,
@@ -324,7 +326,7 @@ impl Preset {
                 return Ok(true);
             }
             let dims = yuv.dimensions();
-            let source = (dims.0 as u32, dims.1 as u32);
+            let source = turned((dims.0 as u32, dims.1 as u32), index.turns);
             let out = match &mut writer {
                 Some(w) => w,
                 None => {
@@ -339,12 +341,17 @@ impl Preset {
             let window = (start as f64 / ticks_per_key) as u64;
             let key = last_key != Some(window);
             last_key = Some(window);
-            let pushed = match source == out.size() {
+            let pushed = match source == out.size() && index.turns == 0 {
                 true => out.push(yuv, start, key),
                 false => {
                     rgba.resize(dims.0 * dims.1 * 4, 0);
                     yuv.write_rgba8(&mut rgba);
-                    let scaled = resize(&rgba, dims, out.size());
+                    let upright = turn(&rgba, dims, index.turns);
+                    let from = (source.0 as usize, source.1 as usize);
+                    let scaled = match source == out.size() {
+                        true => upright,
+                        false => Cow::Owned(resize(&upright, from, out.size())),
+                    };
                     let size = (out.size().0 as usize, out.size().1 as usize);
                     out.push(
                         &YUVBuffer::from_rgb_source(RgbaSliceU8::new(&scaled, size)),
@@ -395,6 +402,38 @@ fn fit_side(size: (u32, u32), max_side: u32) -> (u32, u32) {
     let s = (f64::from(max_side) / f64::from(size.0.max(size.1))).min(1.0);
     let even = |v: u32| ((((f64::from(v) * s) / 2.0).round() as u32) * 2).max(2);
     (even(size.0), even(size.1))
+}
+
+/// `size` after `turns` clockwise quarter turns.
+fn turned(size: (u32, u32), turns: u8) -> (u32, u32) {
+    match turns % 2 {
+        0 => size,
+        _ => (size.1, size.0),
+    }
+}
+
+/// `rgba` of `dims` pixels turned `turns` clockwise quarter turns.
+fn turn(rgba: &[u8], dims: (usize, usize), turns: u8) -> Cow<'_, [u8]> {
+    let image = || image::RgbaImage::from_raw(dims.0 as u32, dims.1 as u32, rgba.to_vec());
+    let turned = match turns % 4 {
+        1 => image().map(|i| image::imageops::rotate90(&i)),
+        2 => image().map(|i| image::imageops::rotate180(&i)),
+        3 => image().map(|i| image::imageops::rotate270(&i)),
+        _ => None,
+    };
+    turned.map_or(Cow::Borrowed(rgba), |i| Cow::Owned(i.into_raw()))
+}
+
+/// The clockwise quarter turns a track header's matrix shows its frames at,
+/// read from the signs of its rotation terms `a b c d`; a matrix that is no
+/// quarter turn (a mirror, a shear) is played as stored.
+fn quarter_turns((a, b, c, d): (i32, i32, i32, i32)) -> u8 {
+    match (a.signum(), b.signum(), c.signum(), d.signum()) {
+        (0, 1, -1, 0) => 1,
+        (-1, 0, 0, -1) => 2,
+        (0, -1, 1, 0) => 3,
+        _ => 0,
+    }
 }
 
 /// `rgba` of `from` pixels resampled to `to`, a triangle filter widened as it
@@ -482,20 +521,26 @@ impl Clip {
             return Ok(());
         };
         let (size, rgba, shown) = (&mut self.size, &mut self.rgba, &mut self.shown);
+        let turns = self.index.turns;
         stream.run(&mut self.reader, &self.index, &mut |yuv, at| {
             if at < p {
                 return Ok(true);
             }
             let (w, h) = yuv.dimensions();
-            let dims = (w as u32, h as u32);
+            // Shown turned as the track header says, so a source not yet
+            // prepared (its placeholder) stands as it will land.
+            let dims = turned((w as u32, h as u32), turns);
             if rgba.is_empty() {
                 *size = dims;
-                rgba.resize(w * h * 4, 0);
             }
             if *size != dims {
                 return Err(ClipError::Decode("the frame size changes".into()));
             }
+            rgba.resize(w * h * 4, 0);
             yuv.write_rgba8(rgba);
+            if let Cow::Owned(upright) = turn(rgba, (w, h), turns) {
+                *rgba = upright;
+            }
             *shown = Some(at);
             Ok(false)
         })?;
@@ -547,7 +592,11 @@ struct Index {
     syncs: Vec<usize>,
     /// The end of the last frame in ticks.
     end: u64,
+    /// The size the track header gives, before `turns`.
     header_size: (u32, u32),
+    /// Clockwise quarter turns the track header's matrix shows the frames at:
+    /// a phone's portrait clip is stored landscape and turned once.
+    turns: u8,
     audio: bool,
     sample_bytes: u64,
 }
@@ -571,6 +620,8 @@ impl Index {
             u32::from(trak.tkhd.width.value()),
             u32::from(trak.tkhd.height.value()),
         );
+        let m = &trak.tkhd.matrix;
+        let turns = quarter_turns((m.a, m.b, m.c, m.d));
         if timescale == 0 {
             return Err(ClipError::NotH264Mp4);
         }
@@ -621,6 +672,7 @@ impl Index {
             syncs,
             end: end.max(1),
             header_size,
+            turns,
             audio,
             sample_bytes,
         })
@@ -641,9 +693,10 @@ impl Index {
             at = t;
         }
         key_gap = key_gap.max(self.end.saturating_sub(at) as f64) / f64::from(self.timescale);
+        let (width, height) = turned(self.header_size, self.turns);
         Probe {
-            width: self.header_size.0,
-            height: self.header_size.1,
+            width,
+            height,
             fps: frames as f64 / duration_s,
             frames,
             duration_s,
@@ -1188,6 +1241,7 @@ pub(crate) mod tests {
             samples,
             end: frames as u64 * step,
             header_size: (2, 2),
+            turns: 0,
             audio: false,
             sample_bytes: 0,
         }
@@ -1207,6 +1261,90 @@ pub(crate) mod tests {
                 assert_eq!(index.at(t), i % 150, "frame {i} at {}", index.timescale);
             }
         }
+    }
+
+    /// An MP4 of `frames` frames of `size`, the left half `colour(0)` and the
+    /// right `colour(20)`, its track header's rotation terms set to `abcd`.
+    fn turned_fixture(size: (u32, u32), frames: usize, abcd: [i32; 4]) -> Vec<u8> {
+        let config = EncoderConfig::new()
+            .usage_type(UsageType::CameraVideoRealTime)
+            .skip_frames(false)
+            .bitrate(BitRate::from_bps(1_000_000));
+        let mut w = crate::h264::Writer::new(size, config).unwrap();
+        let (sw, sh) = w.size();
+        let mut rgba = Vec::new();
+        for _ in 0..sh {
+            for x in 0..sw {
+                let [r, g, b] = colour(if x < sw / 2 { 0 } else { 20 });
+                rgba.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        for i in 0..frames {
+            let src = RgbaSliceU8::new(&rgba, (sw as usize, sh as usize));
+            w.push(&YUVBuffer::from_rgb_source(src), i as u64, i == 0)
+                .unwrap();
+        }
+        let mut file = w
+            .finish(Cursor::new(Vec::new()), 30, frames as u64)
+            .unwrap()
+            .into_inner();
+        let moov = boxes(&file).find(|b| &b.0 == b"moov").unwrap().1;
+        let trak = boxes(moov).find(|b| &b.0 == b"trak").unwrap().1;
+        let tkhd = boxes(trak).find(|b| &b.0 == b"tkhd").unwrap().1;
+        let at = tkhd.as_ptr() as usize - file.as_ptr() as usize;
+        // The matrix follows the times, ids and reserved words: 40 bytes into
+        // a version 0 header, 52 into a version 1.
+        let m = at + if tkhd[0] == 1 { 52 } else { 40 };
+        for (k, v) in [0, 1, 3, 4].into_iter().zip(abcd) {
+            file[m + 4 * k..m + 4 * k + 4].copy_from_slice(&v.to_be_bytes());
+        }
+        file
+    }
+
+    /// Which of the colours `rgba` (`size` pixels) is at `x`, `y`.
+    fn which_at(rgba: &[u8], size: (u32, u32), x: u32, y: u32) -> usize {
+        let c = ((y * size.0 + x) * 4) as usize;
+        which(&rgba[c..], (1, 1))
+    }
+
+    /// A source whose track header turns it a quarter clockwise, as a phone
+    /// stores a portrait clip, probes, plays and prepares upright: its left
+    /// half on top. Other quarter turns read from the matrix's signs; a
+    /// mirror plays as stored.
+    ///
+    /// flip: `Index::read` ignoring the matrix (`turns` 0) → fails at
+    /// "probed upright"; `reencode` not turning the frame → fails at
+    /// "prepared, right half below".
+    #[test]
+    fn a_turned_source_lands_upright() {
+        const ONE: i32 = 1 << 16;
+        let source = turned_fixture((64, 48), 6, [0, ONE, -ONE, 0]);
+        let p = probe(&source).unwrap();
+        assert_eq!((p.width, p.height), (48, 64), "probed upright");
+        let mut clip = Clip::open(&source[..]).unwrap();
+        assert_eq!((clip.width(), clip.height()), (48, 64));
+        let f = clip.frame_at(0.0).unwrap();
+        assert_eq!(which_at(f, (48, 64), 24, 8), 0, "played, left half on top");
+        assert_eq!(which_at(f, (48, 64), 24, 56), 20);
+        let prepared = prepared(&Preset::DESIGN, &source);
+        assert!(prepared.reencoded, "a turn is never kept");
+        assert_eq!((prepared.width, prepared.height), (48, 64));
+        let mut clip = Clip::open(prepared.bytes).unwrap();
+        let f = clip.frame_at(0.0).unwrap();
+        assert_eq!(
+            which_at(f, (48, 64), 24, 8),
+            0,
+            "prepared, left half on top"
+        );
+        assert_eq!(
+            which_at(f, (48, 64), 24, 56),
+            20,
+            "prepared, right half below"
+        );
+        assert_eq!(quarter_turns((-ONE, 0, 0, -ONE)), 2);
+        assert_eq!(quarter_turns((0, -ONE, ONE, 0)), 3);
+        assert_eq!(quarter_turns((ONE, 0, 0, ONE)), 0);
+        assert_eq!(quarter_turns((-ONE, 0, 0, ONE)), 0, "a mirror");
     }
 
     /// A clip can move to a worker thread.
