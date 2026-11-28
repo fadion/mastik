@@ -4853,11 +4853,13 @@ fn a_gif_ships_whole_and_mixed_sampling_is_svg() {
 
 /// A video fill is a `<video>` playing its file under the layer's children,
 /// muted, looped, inline and autoplaying, its poster both the `poster` and the
-/// `background` shown until it plays; React spells its attributes its own way
-/// and imports both files; a tiled video stays its poster, reported.
+/// `background` shown until it plays; React spells its attributes its own way,
+/// mutes and plays the element from a ref, and imports both files; a tiled
+/// video stays its poster, reported.
 ///
 /// flip: `video_fill` never making the element → fails at "a video element";
 /// `open` writing a boolean attribute with its empty value → fails at "bare";
+/// `open` without `MUTED_REF` → fails at "muted where server markup drops it";
 /// `is_asset_attr` naming only an `<img>`'s `src` → fails at "imported".
 #[test]
 fn a_video_fill_plays_in_a_video_element() {
@@ -4939,6 +4941,10 @@ fn a_video_fill_plays_in_a_video_element() {
         .map(|f| String::from_utf8(f.bytes.clone()).unwrap())
         .expect("a component with the video");
     assert!(jsx.contains(" autoPlay muted loop playsInline"), "{jsx}");
+    assert!(
+        jsx.contains("ref={(v) => { if (v) { v.muted = true; v.play()"),
+        "muted where server markup drops it: {jsx}"
+    );
     assert!(
         jsx.contains("import hero_mp4 from \"./assets/hero.mp4\";")
             && jsx.contains("src={hero_mp4} poster={hero_png}"),

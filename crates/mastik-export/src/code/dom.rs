@@ -367,6 +367,10 @@ pub(crate) enum Child {
 /// The attributes written bare when their value is empty: a `<video>`'s.
 const BOOLEAN_ATTRS: [&str; 4] = ["autoplay", "muted", "loop", "playsinline"];
 
+/// A JSX `<video>`'s ref after `muted`: mutes the element and plays it, which
+/// a muted video may without the visitor acting.
+const MUTED_REF: &str = " ref={(v) => { if (v) { v.muted = true; v.play().catch(() => {}); } }}";
+
 /// Whether `attr` of a `tag` element names a file in `assets/`: an `<img>`'s
 /// `src`, a `<video>`'s `src` and `poster`. JSX imports them, and Vue links
 /// them from the component's folder.
@@ -661,6 +665,15 @@ impl Element {
             } else {
                 let _ = write!(out, " {k}=\"{}\"", escape(v));
             }
+        }
+        // React sets `muted` as a property, so server-rendered markup lacks it
+        // and iOS refuses to autoplay: the element is muted and played once it
+        // mounts.
+        if syntax == Syntax::Jsx
+            && self.tag == "video"
+            && self.attrs.iter().any(|(k, _)| *k == "muted")
+        {
+            out.push_str(MUTED_REF);
         }
         if let Some(live) = &self.live {
             live.attrs(out, syntax);
