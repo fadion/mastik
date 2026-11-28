@@ -128,14 +128,14 @@ Part of §9.4.
   - a strip of up to `POSTER_CELLS` (8) evenly spaced frames, first and last included, each a
     thumbnail on `ui::tile_ground`, the poster's tile lit. A click makes that frame the poster
     (tooltip *Frame N — make it the poster*);
-  - a half-width `ui::value_field_suffixed` *Frame N of M* (*The frame shown wherever nothing
-    moves*), written through `valve_slot`. While it is scrubbed or focused the canvas holds the
+  - a half-width `ui::value_field_suffixed`, the image glyph before a whole frame number and
+    *of M* after it (*The frame shown wherever nothing moves*), written through `valve_slot`. While it is scrubbed or focused the canvas holds the
     picture at its poster (`ImageStore::hold`), so the frame picked is the one shown;
   - *First frame*, a `ui::label_button`, dimmed with *The poster is already the first frame*.
 
   A video's Poster rows (`inspector::video_poster_rows`) have no strip, its frames being too
-  many: a half-width seconds field rounded to the video's frames and scrubbed a frame at a time
-  (the clip's own, 1/30 s at the preset's rate), suffixed *s of 12 s*, held on
+  many: a half-width field of whole seconds (a poster picked to the tenth is not a choice anyone
+  makes), the image glyph before it and *s of 12 s* after, held on
   the canvas while scrubbed or focused as the GIF's is (`MastikApp::poster_hold`), beside *First
   frame*. Every write is one undo step, *Poster frame*.
 - **Asset** eyebrow, last, over the **weight readout**, two fixed lines whatever they say

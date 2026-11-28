@@ -9621,7 +9621,7 @@ impl MastikApp {
                 let (resp, _) = ui::value_field_suffixed(
                     ui,
                     half,
-                    ui::Prefix::Text("Frame"),
+                    ui::Prefix::Icon(icon::IMAGE),
                     Some(ui::Suffix {
                         text: &of,
                         clickable: false,
@@ -9629,7 +9629,7 @@ impl MastikApp {
                     }),
                     &mut number,
                     ui::Scrub::whole(0.2).range(1.0..=n as f64),
-                    |d| d,
+                    |d| d.custom_formatter(ui::number(0)),
                 );
                 if resp.dragged() || resp.has_focus() {
                     let pass = ui.ctx().cumulative_pass_nr();
@@ -9657,8 +9657,8 @@ impl MastikApp {
         }
     }
 
-    /// The image card's Poster rows for a video: a time field, in seconds
-    /// rounded to the video's frames (its frames are too many for a strip),
+    /// The image card's Poster rows for a video: a time field in whole seconds
+    /// (its frames are too many for a strip),
     /// and *First frame*. Scrubbing holds the video on the moment shown.
     #[allow(clippy::too_many_arguments)]
     fn video_poster_rows(
@@ -9697,9 +9697,10 @@ impl MastikApp {
                         tooltip: "",
                     }),
                     &mut seconds,
-                    // Scrubbed a frame at a time, the clip's own: `at` snaps to it.
-                    ui::Scrub::fine(1.0 / fps, 2).range(0.0..=last),
-                    |d| d.custom_formatter(ui::number(2)),
+                    // Whole seconds: a poster picked to the tenth is not a choice
+                    // anyone makes, and `at` snaps the second to a frame.
+                    ui::Scrub::whole(0.2).range(0.0..=last.floor()),
+                    |d| d.custom_formatter(ui::number(0)),
                 );
                 if resp.dragged() || resp.has_focus() {
                     let pass = ui.ctx().cumulative_pass_nr();
@@ -9707,7 +9708,7 @@ impl MastikApp {
                 }
                 self.session.name_step("Poster frame", icon::IMAGE);
                 let resp = resp.on_hover_text("The moment shown wherever nothing moves");
-                self.valve_slot(&resp, id, slot, at(seconds));
+                self.valve_slot(&resp, id, slot, at(seconds.round()));
                 let at_first = img.poster == 0.0;
                 let button = ui::label_button(
                     ui,
