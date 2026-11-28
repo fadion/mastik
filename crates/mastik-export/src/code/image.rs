@@ -70,6 +70,61 @@ pub(crate) fn layer(doc: &Document, brush: &ImageBrush, size: Size) -> Result<La
     })
 }
 
+/// A video fill as a `<video>` plays it: its file, its poster's, and where it
+/// sits in a `size` box.
+pub(crate) struct Video {
+    pub src: String,
+    pub poster: String,
+    pub place: VideoPlace,
+}
+
+/// How a `<video>` is framed: `object-fit` across the whole box, or an exact
+/// rectangle in it (left, top, width, height), clipped to the box.
+pub(crate) enum VideoPlace {
+    Cover,
+    Contain,
+    Exact(Rect),
+}
+
+/// `brush`, a video fill, as a [`Video`], or why it stays its poster: a
+/// `<video>` cannot tile or turn. Answers `None` for anything but a video.
+pub(crate) fn video(
+    doc: &Document,
+    brush: &ImageBrush,
+    size: Size,
+) -> Option<Result<Video, String>> {
+    let r = &brush.image;
+    let entry = doc.image(&r.id).filter(|e| e.format.is_video())?;
+    let poster = match layer(doc, brush, size) {
+        Ok(l) => l.path,
+        Err(why) => return Some(Err(why)),
+    };
+    if r.orient != ImageOrient::IDENTITY {
+        return Some(Err("a turned video".into()));
+    }
+    let place = match r.fit {
+        ImageFit::Fill => VideoPlace::Cover,
+        ImageFit::Fit => VideoPlace::Contain,
+        ImageFit::Tile => return Some(Err("a tiled video".into())),
+        ImageFit::Crop => {
+            let frame = Rect::from_origin_size((0.0, 0.0), size);
+            let framing = r.framing(frame, entry.width, entry.height);
+            let [a, _, _, d, e, f] = framing.transform.as_coeffs();
+            let (w, h) = (f64::from(entry.width) * a, f64::from(entry.height) * d);
+            VideoPlace::Exact(Rect::from_origin_size((e, f), (w, h)))
+        }
+    };
+    let mut name = slug(&r.id.0);
+    if name.is_empty() {
+        name = "video".into();
+    }
+    Some(Ok(Video {
+        src: format!("assets/{name}.{}", entry.format.extension()),
+        poster,
+        place,
+    }))
+}
+
 /// The file an inline SVG links a picture to, upright as the SVG writer's
 /// payload is (its pattern turns it), and the bytes for it; `None` for a linked
 /// or missing picture, which the writer leaves as it is.

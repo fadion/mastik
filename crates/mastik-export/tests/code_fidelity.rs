@@ -4851,6 +4851,101 @@ fn a_gif_ships_whole_and_mixed_sampling_is_svg() {
     );
 }
 
+/// A video fill is a `<video>` playing its file under the layer's children,
+/// muted, looped, inline and autoplaying, its poster both the `poster` and the
+/// `background` shown until it plays; React spells its attributes its own way
+/// and imports both files; a tiled video stays its poster, reported.
+///
+/// flip: `video_fill` never making the element → fails at "a video element";
+/// `open` writing a boolean attribute with its empty value → fails at "bare";
+/// `is_asset_attr` naming only an `<img>`'s `src` → fails at "imported".
+#[test]
+fn a_video_fill_plays_in_a_video_element() {
+    use mastik_core::{
+        ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageRef, ImageSource,
+    };
+    let clip = mastik_export::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let mut d = Doc::new();
+    let id = ImageId("hero".into());
+    d.apply(vec![Operation::AddImage {
+        id: id.clone(),
+        entry: ImageEntry {
+            source: ImageSource::Embedded(clip.clone().into()),
+            format: ImageFormat::Mp4,
+            width: 32,
+            height: 24,
+        },
+    }]);
+    let f = d.frame(None, 0.0, 0.0, 200.0, 100.0, "Board");
+    let fill = |fit| {
+        vec![Brush::Image(ImageBrush {
+            image: ImageRef {
+                fit,
+                ..ImageRef::new(id.clone())
+            },
+            sampler: Default::default(),
+        })]
+    };
+    let playing = d.rect(f, 10.0, 10.0, 64.0, 48.0, 8.0);
+    d.fills(playing, fill(ImageFit::Fill));
+    let tiled = d.rect(f, 100.0, 10.0, 64.0, 48.0, 0.0);
+    d.fills(tiled, fill(ImageFit::Tile));
+    d.apply(vec![Operation::SetName {
+        id: tiled,
+        name: "Tiled".into(),
+    }]);
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, &[f]);
+    assert_eq!(
+        export.file("assets/hero.mp4"),
+        Some(&clip[..]),
+        "the video ships"
+    );
+    assert!(export.file("assets/hero.png").is_some(), "and its poster");
+    let html = export
+        .files
+        .iter()
+        .find(|f| f.path.ends_with(".html"))
+        .map(|f| String::from_utf8(f.bytes.clone()).unwrap())
+        .expect("a page");
+    let tag = html
+        .lines()
+        .find(|l| l.contains("<video"))
+        .expect("a video element");
+    assert_eq!(
+        html.matches("<video").count(),
+        1,
+        "the tiled one is not: {html}"
+    );
+    for part in [
+        "src=\"assets/hero.mp4\"",
+        "poster=\"assets/hero.png\"",
+        " autoplay muted loop playsinline",
+    ] {
+        assert!(tag.contains(part), "bare {part}: {tag}");
+    }
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    assert!(css.contains("object-fit: cover"), "{css}");
+    assert_eq!(
+        export.approximated,
+        vec!["layer “Tiled”: a tiled video, written as its poster"]
+    );
+
+    let react = mastik_export::code::react::react_of(&doc, &res, &[f]);
+    let jsx = react
+        .files
+        .iter()
+        .find(|f| f.path.ends_with(".tsx") && String::from_utf8_lossy(&f.bytes).contains("<video"))
+        .map(|f| String::from_utf8(f.bytes.clone()).unwrap())
+        .expect("a component with the video");
+    assert!(jsx.contains(" autoPlay muted loop playsInline"), "{jsx}");
+    assert!(
+        jsx.contains("import hero_mp4 from \"./assets/hero.mp4\";")
+            && jsx.contains("src={hero_mp4} poster={hero_png}"),
+        "imported: {jsx}"
+    );
+}
+
 /// A crop past the picture's edge, which the canvas fills with the edge pixels,
 /// has neither a CSS nor an SVG form: it is a PNG, and reported.
 ///

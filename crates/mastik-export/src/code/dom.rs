@@ -364,6 +364,16 @@ pub(crate) enum Child {
     Prop(String),
 }
 
+/// The attributes written bare when their value is empty: a `<video>`'s.
+const BOOLEAN_ATTRS: [&str; 4] = ["autoplay", "muted", "loop", "playsinline"];
+
+/// Whether `attr` of a `tag` element names a file in `assets/`: an `<img>`'s
+/// `src`, a `<video>`'s `src` and `poster`. JSX imports them, and Vue links
+/// them from the component's folder.
+pub(crate) fn is_asset_attr(tag: &str, attr: &str) -> bool {
+    matches!((tag, attr), ("img", "src") | ("video", "src" | "poster"))
+}
+
 /// The markup an element tree is printed as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Syntax {
@@ -635,8 +645,16 @@ impl Element {
         }
         self.class_attr(out, syntax);
         for (k, v) in self.attrs.iter().filter(|(k, _)| !default_first(k)) {
-            if syntax == Syntax::Jsx && *k == "src" {
-                let _ = write!(out, " src={{{}}}", super::jsx::asset_binding(v));
+            if is_asset_attr(self.tag, k) && syntax == Syntax::Jsx {
+                let _ = write!(out, " {k}={{{}}}", super::jsx::asset_binding(v));
+            } else if BOOLEAN_ATTRS.contains(k) && v.is_empty() {
+                // Present means true; React spells two of them in camel case.
+                let name = match (syntax, *k) {
+                    (Syntax::Jsx, "autoplay") => "autoPlay",
+                    (Syntax::Jsx, "playsinline") => "playsInline",
+                    (_, k) => k,
+                };
+                let _ = write!(out, " {name}");
             } else if syntax == Syntax::Jsx && *k == "tabindex" {
                 // React's name, a number: TypeScript refuses `tabindex`.
                 let _ = write!(out, " tabIndex={{{}}}", escape(v));

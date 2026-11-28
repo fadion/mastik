@@ -433,11 +433,10 @@ pub(crate) fn references<'a>(
                     }
                 }
             }
-            if e.tag == "img"
-                && let Some((_, src)) = e.attrs.iter().find(|(k, _)| *k == "src")
-                && !images.contains(src)
-            {
-                images.push(src.clone());
+            for (_, src) in e.attrs.iter().filter(|(k, _)| dom::is_asset_attr(e.tag, k)) {
+                if !images.contains(src) {
+                    images.push(src.clone());
+                }
             }
             // An inline SVG's linked pictures.
             for link in e.markup.iter().flat_map(|m| m.split("href=\"").skip(1)) {

@@ -1727,6 +1727,7 @@ impl Walk<'_> {
         self.effects(&mut el, node);
 
         let mut over_children = None;
+        let mut under_children = None;
         match &kind {
             NodeKind::Rect {
                 corner_radii,
@@ -1735,10 +1736,12 @@ impl Walk<'_> {
             } => {
                 self.border_radius(&mut el, node, *size, *corner_radii, *corner_smoothing);
                 self.paint(&mut el, node, *size);
+                under_children = self.video_fill(&el, node, *size);
             }
             NodeKind::Ellipse { size, .. } => {
                 el.set("border-radius", "50%");
                 self.paint(&mut el, node, *size);
+                under_children = self.video_fill(&el, node, *size);
             }
             NodeKind::Artboard {
                 size,
@@ -1755,6 +1758,7 @@ impl Walk<'_> {
                 }
                 self.border_radius(&mut el, node, *size, *corner_radii, *corner_smoothing);
                 over_children = self.paint(&mut el, node, *size);
+                under_children = self.video_fill(&el, node, *size);
             }
             NodeKind::Text { .. } => {
                 self.text(&mut el, node, matches!(place, Place::Share { .. }));
@@ -1812,6 +1816,13 @@ impl Walk<'_> {
         let lays_out = node.display().is_some() && container::is_container(&kind);
         let grid = matches!(node.display(), Some(Display::Grid(_)));
         let boxed = matches!(kind, NodeKind::Artboard { .. }) || lays_out;
+        if let Some(e) = under_children {
+            // The `<video>` is placed against its layer's box.
+            if !el.style.iter().any(|(p, _)| *p == "position") {
+                el.set("position", "relative");
+            }
+            el.children.push(Child::Element(Box::new(e)));
+        }
         for child in node.children() {
             let Some(c) = doc.get(*child) else { continue };
             let in_flow = lays_out && !c.insets().is_authored();
@@ -2408,6 +2419,116 @@ impl Walk<'_> {
                 }
             }
             None
+        }
+    }
+
+    /// A `<video>` playing `node`'s top fill when that is a video, laid under
+    /// its children: the `background` [`Self::paint`] wrote keeps the poster,
+    /// shown until the video plays. A video under another fill, tiled or turned
+    /// stays its poster, reported.
+    fn video_fill(&mut self, el: &Element, node: &Node, size: Size) -> Option<Element> {
+        let paint = mastik_core::paint_box::node_paint(self.doc, self.res, node.id())
+            .unwrap_or_else(|| self.doc.resolved_paint(node.id(), node.paint()));
+        let stored = node.paint();
+        let shown: Vec<_> = paint
+            .fills
+            .iter()
+            .zip(&stored.fills)
+            .filter(|(f, _)| f.visible)
+            .map(|(_, s)| s)
+            .collect();
+        let mut out = None;
+        for (i, s) in shown.iter().enumerate() {
+            let BrushSource::Literal(Brush::Image(img)) = &s.brush else {
+                continue;
+            };
+            let made = match image::video(self.doc, img, size) {
+                None => continue,
+                Some(_) if i + 1 < shown.len() => Err("a video under another fill".to_string()),
+                Some(made) => made,
+            };
+            match made {
+                Ok(v) => out = Some(self.video_element(el, img, v)),
+                Err(why) => self.report.approximate(format!(
+                    "{} {}: {why}, written as its poster",
+                    kind_word(node),
+                    label(node)
+                )),
+            }
+        }
+        out
+    }
+
+    /// The `<video>` for `v`, its file among the assets, inside a clipping box
+    /// when it is cropped. Muted, looped and inline, as the canvas plays it, and
+    /// autoplaying, which browsers allow a muted video.
+    fn video_element(
+        &mut self,
+        el: &Element,
+        img: &mastik_core::ImageBrush,
+        v: image::Video,
+    ) -> Element {
+        if !self.assets.iter().any(|(p, _)| *p == v.src)
+            && let Some(bytes) = self.doc.image(&img.image.id).and_then(|e| e.bytes())
+        {
+            self.assets.push((v.src.clone(), bytes.to_vec()));
+        }
+        let class = self.classes.mint(&format!("{} video", el.class), "video");
+        let mut video = Element::new("video", class);
+        video.attrs = vec![
+            ("src", v.src),
+            ("poster", v.poster),
+            ("autoplay", String::new()),
+            ("muted", String::new()),
+            ("loop", String::new()),
+            ("playsinline", String::new()),
+            ("aria-hidden", "true".into()),
+        ];
+        // No layer's name path: a merged set matches it as its own, apart from
+        // the stroke drawn over the children.
+        video.key = Some((String::new(), usize::MAX - 1));
+        let whole = |e: &mut Element| {
+            for (p, val) in [
+                ("position", "absolute"),
+                ("left", "0"),
+                ("top", "0"),
+                ("width", "100%"),
+                ("height", "100%"),
+                ("pointer-events", "none"),
+                ("border-radius", "inherit"),
+            ] {
+                e.set(p, val);
+            }
+        };
+        match v.place {
+            image::VideoPlace::Cover | image::VideoPlace::Contain => {
+                whole(&mut video);
+                let fit = match v.place {
+                    image::VideoPlace::Cover => "cover",
+                    _ => "contain",
+                };
+                video.set("object-fit", fit);
+                video
+            }
+            image::VideoPlace::Exact(r) => {
+                let class = self.classes.mint(&format!("{} video box", el.class), "box");
+                let mut clip = Element::new("div", class);
+                whole(&mut clip);
+                clip.set("overflow", "hidden");
+                clip.key = video.key.clone();
+                for (p, val) in [
+                    ("position", "absolute".to_string()),
+                    ("left", px(r.x0)),
+                    ("top", px(r.y0)),
+                    ("width", px(r.width())),
+                    ("height", px(r.height())),
+                    ("object-fit", "fill".to_string()),
+                ] {
+                    video.set(p, val);
+                }
+                clip.children.push(Child::Element(Box::new(video)));
+                clip
+            }
         }
     }
 
@@ -3566,7 +3687,10 @@ fn reset_first(el: &mut Element, reset: &[(&'static str, &str)]) {
 fn phrasing(el: &mut Element) {
     for c in &mut el.children {
         let Child::Element(e) = c else { continue };
-        if e.markup.is_none() && e.instance.is_none() && !matches!(e.tag, "span" | "img" | "a") {
+        if e.markup.is_none()
+            && e.instance.is_none()
+            && !matches!(e.tag, "span" | "img" | "video" | "a")
+        {
             e.tag = "span";
             let styles =
                 std::iter::once(&mut e.style).chain(e.alts.iter_mut().map(|a| &mut a.style));
