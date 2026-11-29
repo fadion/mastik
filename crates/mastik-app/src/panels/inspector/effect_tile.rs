@@ -934,8 +934,9 @@ pub(super) fn thumb(ctx: &egui::Context, id: egui::Id, kind: &EffectKind) -> ui:
 /// one popover to the next.
 #[derive(Clone)]
 struct TileState {
-    /// Which of [`Ground::choices`] is lit.
-    ground: usize,
+    /// Which of [`Ground::choices`] is lit, one per set (`[plain, reads_behind]`),
+    /// so a ground picked for a shadow never moves a blur's off Behind.
+    ground: [usize; 2],
     /// *All* rather than *This one*.
     all: bool,
     zoomed: bool,
@@ -947,12 +948,15 @@ struct TileState {
     /// Where the tile was drawn last, for a test to aim at.
     #[cfg(test)]
     tile: egui::Rect,
+    /// The ground the tile was drawn on last, for a test to read.
+    #[cfg(test)]
+    drawn: Option<Ground>,
 }
 
 impl Default for TileState {
     fn default() -> Self {
         Self {
-            ground: 2,
+            ground: [2, 2],
             all: false,
             zoomed: false,
             split: 0.5,
@@ -960,6 +964,8 @@ impl Default for TileState {
             held: None,
             #[cfg(test)]
             tile: egui::Rect::NOTHING,
+            #[cfg(test)]
+            drawn: None,
         }
     }
 }
@@ -1057,7 +1063,8 @@ impl MastikApp {
             .data(|d| d.get_temp::<TileState>(state_id()))
             .unwrap_or_default();
         let choices = Ground::choices(&effect.kind);
-        let ground = choices[st.ground.min(2)];
+        let set = usize::from(reads_behind(&effect.kind));
+        let ground = choices[st.ground[set].min(2)];
         let zoomed = st.zoomed && tools.zoom;
         let layer = xf.transform_rect_bbox(local);
         let base = base_scale(size, layer.size());
@@ -1153,6 +1160,7 @@ impl MastikApp {
         #[cfg(test)]
         {
             st.tile = tile;
+            st.drawn = Some(ground);
         }
         let painter = ui.painter_at(tile);
         let split_x = tile.left() + tile.width() * st.split;
@@ -1265,12 +1273,12 @@ impl MastikApp {
             gw,
             cell_h,
             3,
-            st.ground.min(2),
+            st.ground[set].min(2),
             |_| true,
             |i| choices[i].tip(),
             |p, i, r, on| ui::segment_label(p, r, choices[i].word(), on),
         ) {
-            st.ground = i;
+            st.ground[set] = i;
         }
         // This one / All, bottom left.
         let aw = 104.0;
@@ -1676,12 +1684,16 @@ mod tests {
         }
 
         fn committed(&self) -> EffectKind {
+            self.committed_at(0)
+        }
+
+        fn committed_at(&self, i: usize) -> EffectKind {
             self.app
                 .session
                 .doc
                 .get(self.id)
                 .expect("the card")
-                .effects()[0]
+                .effects()[i]
                 .kind
                 .clone()
         }
@@ -2242,6 +2254,40 @@ mod tests {
         assert!(
             !runs(&out).iter().any(|t| t == "400%"),
             "a shadow has no zoom"
+        );
+    }
+
+    /// A ground picked for a shadow leaves a background blur on Behind: each set of
+    /// grounds keeps its own pick.
+    /// flip: one remembered index for both sets → fails at "still on Behind".
+    #[test]
+    fn a_shadow_s_ground_leaves_a_blur_on_behind() {
+        let blur = EffectKind::BackgroundBlur {
+            radius: 8.0,
+            ramp: None,
+        };
+        let mut pop = Pop::new(vec![shadow(0.0, 4.0, 4.0), blur]);
+        let out = pop.settle();
+        click(&mut pop, word(&out, "Light"));
+        let out = pop.settle();
+        assert!(
+            !runs(&out).iter().any(|t| t == "Picture"),
+            "the fixture shows a shadow's grounds"
+        );
+        pop.app.effect_menu = Some((pop.id, 1));
+        let out = pop.settle();
+        assert!(
+            runs(&out).iter().any(|t| t == "Picture"),
+            "the blur's popover is open: {:?}",
+            runs(&out)
+        );
+        assert_eq!(pop.state().drawn, Some(Ground::Behind), "still on Behind");
+        pop.app.effect_menu = Some((pop.id, 0));
+        pop.settle();
+        assert_eq!(
+            pop.state().drawn,
+            Some(Ground::Light),
+            "the shadow keeps Light"
         );
     }
 
