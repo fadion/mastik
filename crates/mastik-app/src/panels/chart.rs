@@ -2119,7 +2119,17 @@ impl MastikApp {
             ChartTab::Axes => second,
             t => t.label(),
         };
-        ui::tile_corner_label(ui.painter(), tile.rect, egui::Align2::LEFT_TOP, name);
+        // The name sits on the theme cells' middle, in from the tile's edge by
+        // their track's pad, so it reads as one row with them.
+        let pad = (ui::TOOLBAR_H - ui::TOOLBAR_CELL_H) / 2.0;
+        let strip = egui::Rect::from_min_size(
+            tile.rect.min + egui::vec2(pad, 0.0),
+            egui::vec2(
+                tile.rect.width() - pad,
+                ui::TOOLBAR_H + 2.0 * ui::TILE_INSET,
+            ),
+        );
+        ui::tile_corner_label(ui.painter(), strip, egui::Align2::LEFT_CENTER, name);
         let inner = tile.rect.shrink(ui::TILE_INSET);
         let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - ui::TOOLBAR_CELL_H);
         let corner = egui::Rect::from_min_size(
@@ -2518,7 +2528,7 @@ impl MastikApp {
                 id,
                 chart,
                 third,
-                "Padding",
+                "Pad",
                 "Chart padding",
                 Scrub::whole(0.25).range(0.0..=400.0),
                 0,
@@ -2543,7 +2553,7 @@ impl MastikApp {
                 id,
                 chart,
                 third,
-                "Radius",
+                "Rad",
                 "Plot radius",
                 Scrub::whole(0.25).range(0.0..=100.0),
                 0,
@@ -2748,7 +2758,8 @@ impl MastikApp {
             .filter(|c| c.id == id && !locked && bound.is_none())
             .map(|c| c.colours);
         ui::disable_unless(ui, !locked, |ui| {
-            ui::labelled(ui, "Palette", |ui| {
+            // The Series eyebrow above names the block; the face needs no label.
+            ui.scope(|ui| {
                 ui::combo_height(ui);
                 let face = egui::ComboBox::from_id_salt(("chart-palette", id))
                     .icon(ui::combo_chevron)
@@ -3023,7 +3034,8 @@ impl MastikApp {
         };
         // `Ok` a category, `Err` a series; `None` clears.
         let mut pick: Option<Option<Result<String, String>>> = None;
-        ui::labelled(ui, "Highlight", |ui| {
+        // The block's Highlight eyebrow names the dropdown.
+        ui.scope(|ui| {
             ui::combo_height(ui);
             egui::ComboBox::from_id_salt(("chart-highlight", id))
                 .icon(ui::combo_chevron)
@@ -3372,12 +3384,11 @@ impl MastikApp {
             }
             _ => {}
         }
-        // The eyebrow counts the references held.
-        let head = match chart.references.len() {
-            0 => "Lines and bands".to_string(),
-            n => format!("Lines and bands · {n}"),
-        };
-        ui.label(ui::eyebrow(&head));
+        // The eyebrow counts the references held, and waits for the first.
+        if !chart.references.is_empty() {
+            let head = format!("Lines and bands · {}", chart.references.len());
+            ui.label(ui::eyebrow(&head));
+        }
         for r in chart.references.clone() {
             self.chart_reference_row(ui, id, chart, &r);
         }
@@ -6981,7 +6992,7 @@ mod tests {
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
-        assert!(drawn(&out, "Padding"), "padding");
+        assert!(drawn(&out, "Pad"), "padding");
         for row in [
             "Gap",
             "BAR ORDER",

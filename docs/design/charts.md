@@ -846,7 +846,7 @@ on the card, disabled with its reason.
   rows (`ChartColour::Step`, *From the theme* while unset), *Totals at* (a labelled dropdown of
   the categories, each pick turning one on or off; step *Waterfall totals*), *Final total* with
   its name field while on, *Connectors* and, while on, *Dashed connectors*, each its own step.
-  - *Series*: the palette dropdown, its face showing the chart's first four colours short of the
+  - *Series*: the palette dropdown, unlabelled under the block's eyebrow, its face showing the chart's first four colours short of the
   chevron (not while bound, when the face names the group), then one row per column but the
   category: its colour row (swatch and name; on columns, bars, lines, areas and radars also a
   40 × 14 sparkline of what the series reads, in the order the chart draws, sampled to 48
@@ -873,7 +873,7 @@ on the card, disabled with its reason.
   Picking a palette puts every series and node back on it (`chart::with_palette`). Columns and
   bars add *Colour by category*, disabled with *Colour by category needs one series* unless one
   series is shown.
-  - *Highlight*: a labelled dropdown reading *None*, the one or two names lit, or
+  - *Highlight*: a dropdown, named by the block's eyebrow alone, reading *None*, the one or two names lit, or
     *‹n› categories* / *‹n› series*. It lists *None*, then, each after a `ui::menu_sep`, a
     *Categories* `ui::menu_eyebrow` over the categories and a *Series* one over the series (a
     grouped scatter's groups); lines,
@@ -930,9 +930,10 @@ on the card, disabled with its reason.
     It writes only the shown chart, even with several selected: it edits that frame's own fill,
     as the Fill card does. Then *Plot background*, reading *None* until a click sets `F2F3F5`
     and opens the picker; its restore button clears it (*No plot background* / *No plot
-    background to remove*; undo step *Plot background*). Then *Padding*, *Gap* and *Radius*
-    three to a line (steps *Chart padding*, *Chart gap*, *Plot radius*; the canvas offers no
-    spacing handles for them, since padding is one value), *Radius* disabled with *No plot
+    background to remove*; undo step *Plot background*). Then *Pad*, *Gap* and *Rad*
+    three to a line, prefixes cut short to leave a third-width field room for its value (steps
+    *Chart padding*, *Chart gap*, *Plot radius*; the canvas offers no spacing handles for them,
+    since padding is one value), *Rad* disabled with *No plot
     background to round* while unset. The plot rows are disabled off a rectangular plot (pies,
     Sankeys, radars): *Only a chart with a rectangular plot has a plot background*.
 - **Axes** — a *Value* / *Category* strip (a scatter's *Y* / *X*; each cell a drawn glyph and
@@ -993,7 +994,7 @@ on the card, disabled with its reason.
     swatch faint while it takes the chart's ink, a reset button while set, tooltip *Use the
     chart's colour*) and a weight dropdown of the family's faces with *Chart's* first. Undo
     steps *‹Role› colour* and *‹Role› weight* (`ROLE_STEPS`).
-- **References** — an eyebrow, *Lines and bands*, with *· n* after it while it holds any. Each row:
+- **References** — an eyebrow, *Lines and bands · n*, shown only once the chart holds one. Each row:
   the reference's swatch, its label, where it stands right-aligned in the muted ink (a band's
   *from–to*), then an eye (*Show reference*) and a × (*Remove reference*). After the rows, *Add
   reference* (`ui::action_button`, `PLUS`, one card column wide) adds a line at the rounded

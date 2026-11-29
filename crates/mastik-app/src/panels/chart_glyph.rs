@@ -483,13 +483,13 @@ fn marks(glyph: Glyph) -> Vec<Mark> {
             m
         }
         G::AngleFlat => [6.0, 12.0, 18.0]
-            .map(|x| line(&[(x, 9.0), (x + 4.0, 9.0)], 1.6))
+            .map(|x| line(&[(x, 8.0), (x + 4.0, 8.0)], 1.6))
             .into(),
         G::AngleSlanted => [6.0, 12.0, 18.0]
-            .map(|x| line(&[(x, 12.0), (x + 4.0, 7.0)], 1.6))
+            .map(|x| line(&[(x, 10.5), (x + 4.0, 5.5)], 1.6))
             .into(),
         G::AngleUpright => [8.0, 13.0, 18.0]
-            .map(|x| line(&[(x, 13.0), (x, 5.0)], 1.6))
+            .map(|x| line(&[(x, 12.0), (x, 4.0)], 1.6))
             .into(),
         G::SideLeft => vec![
             line(&[(6.0, 2.0), (6.0, 14.0)], 1.6),
@@ -515,10 +515,10 @@ fn marks(glyph: Glyph) -> Vec<Mark> {
             line(&[(13.0, 4.0), (13.0, 7.0)], 1.6),
             line(&[(19.0, 4.0), (19.0, 7.0)], 1.6),
         ],
-        G::ValuesOff => vec![t(9.0, 4.0, 8.0, 10.0)],
-        G::ValuesInside => vec![t(9.0, 4.0, 8.0, 10.0), r(10.5, 8.2, 5.0, 1.8)],
-        G::ValuesOutside => vec![t(9.0, 7.0, 8.0, 7.0), r(10.5, 3.2, 5.0, 1.8)],
-        G::ValuesEnd => vec![t(9.0, 4.0, 8.0, 10.0), r(10.5, 5.4, 5.0, 1.8)],
+        G::ValuesOff => vec![t(9.0, 3.0, 8.0, 10.0)],
+        G::ValuesInside => vec![t(9.0, 3.0, 8.0, 10.0), r(10.5, 7.2, 5.0, 1.8)],
+        G::ValuesOutside => vec![t(9.0, 6.0, 8.0, 7.0), r(10.5, 2.2, 5.0, 1.8)],
+        G::ValuesEnd => vec![t(9.0, 3.0, 8.0, 10.0), r(10.5, 4.4, 5.0, 1.8)],
         G::LegendOff => vec![frame(), Mark::Fill(6.0, 5.0, 14.0, 6.0, 0.35)],
         G::LegendTop => vec![
             frame(),
@@ -576,29 +576,29 @@ fn marks(glyph: Glyph) -> Vec<Mark> {
         G::SwatchCircle => vec![Mark::Dot(13.0, 8.0, 3.2, true)],
         G::SwatchLine => vec![r(8.0, 7.1, 10.0, 1.8)],
         G::Muted => vec![
-            r(4.0, 6.0, 4.0, 8.0),
-            t(11.0, 4.0, 4.0, 10.0),
-            t(18.0, 8.0, 4.0, 6.0),
+            r(4.0, 5.0, 4.0, 8.0),
+            t(11.0, 3.0, 4.0, 10.0),
+            t(18.0, 7.0, 4.0, 6.0),
         ],
         G::Faded => vec![
-            r(4.0, 6.0, 4.0, 8.0),
+            r(4.0, 5.0, 4.0, 8.0),
             line(
                 &[
-                    (11.6, 4.6),
-                    (14.4, 4.6),
-                    (14.4, 13.4),
-                    (11.6, 13.4),
-                    (11.6, 4.6),
+                    (11.6, 3.6),
+                    (14.4, 3.6),
+                    (14.4, 12.4),
+                    (11.6, 12.4),
+                    (11.6, 3.6),
                 ],
                 1.2,
             ),
             line(
                 &[
-                    (18.6, 8.6),
-                    (21.4, 8.6),
-                    (21.4, 13.4),
-                    (18.6, 13.4),
-                    (18.6, 8.6),
+                    (18.6, 7.6),
+                    (21.4, 7.6),
+                    (21.4, 12.4),
+                    (18.6, 12.4),
+                    (18.6, 7.6),
                 ],
                 1.2,
             ),
@@ -613,13 +613,13 @@ fn marks(glyph: Glyph) -> Vec<Mark> {
             t(18.0, 9.0, 3.0, 5.0),
         ],
         G::CategoryAxis => vec![
-            line(&[(3.0, 13.0), (23.0, 13.0)], 1.3),
-            line(&[(7.0, 13.0), (7.0, 15.0)], 1.3),
-            line(&[(13.0, 13.0), (13.0, 15.0)], 1.3),
-            line(&[(19.0, 13.0), (19.0, 15.0)], 1.3),
-            t(5.5, 7.0, 3.0, 5.0),
-            t(11.5, 4.0, 3.0, 8.0),
-            t(17.5, 8.0, 3.0, 4.0),
+            line(&[(3.0, 11.5), (23.0, 11.5)], 1.3),
+            line(&[(7.0, 11.5), (7.0, 13.5)], 1.3),
+            line(&[(13.0, 11.5), (13.0, 13.5)], 1.3),
+            line(&[(19.0, 11.5), (19.0, 13.5)], 1.3),
+            t(5.5, 5.5, 3.0, 5.0),
+            t(11.5, 2.5, 3.0, 8.0),
+            t(17.5, 6.5, 3.0, 4.0),
         ],
         // The toggles are drawn on the 16-point square centred in the grid.
         G::AxisLine(true) => vec![line(&[(10.0, 2.0), (10.0, 14.0)], 1.4)],
@@ -865,6 +865,54 @@ mod tests {
                     assert!(inside(x, y), "{g:?}'s mark at {x}, {y} is inside the grid");
                 }
             }
+        }
+    }
+
+    /// The glyphs drawn in a segmented cell's row of words and pictures sit
+    /// with their ink centred on the grid, so they line up with the words and
+    /// the cell's middle.
+    /// flip: the Muted glyph's bars a point lower → fails at "centred".
+    #[test]
+    fn strip_glyphs_sit_centred() {
+        let strip = [
+            Glyph::Muted,
+            Glyph::Faded,
+            Glyph::ValueAxis,
+            Glyph::CategoryAxis,
+            Glyph::AngleFlat,
+            Glyph::AngleSlanted,
+            Glyph::AngleUpright,
+            Glyph::ValuesOff,
+            Glyph::ValuesInside,
+            Glyph::ValuesEnd,
+        ];
+        for g in strip {
+            let (mut top, mut foot) = (f32::MAX, f32::MIN);
+            for m in marks(g) {
+                let (y0, y1) = match m {
+                    Mark::Fill(_, y, _, h, _) | Mark::Fade(_, y, _, h) => (y, y + h),
+                    Mark::Line(p, w, ..) => {
+                        let ys = p.iter().map(|q| q.1);
+                        let lo = ys.clone().fold(f32::MAX, f32::min);
+                        (lo - w / 2.0, ys.fold(f32::MIN, f32::max) + w / 2.0)
+                    }
+                    Mark::Poly(p, _) => {
+                        let ys = p.iter().map(|q| q.1);
+                        (
+                            ys.clone().fold(f32::MAX, f32::min),
+                            ys.fold(f32::MIN, f32::max),
+                        )
+                    }
+                    Mark::Dot(_, y, r, _) => (y - r, y + r),
+                };
+                top = top.min(y0);
+                foot = foot.max(y1);
+            }
+            let mid = (top + foot) / 2.0;
+            assert!(
+                (mid - GRID.y / 2.0).abs() <= 0.5,
+                "{g:?}'s ink is centred: its middle is at {mid}"
+            );
         }
     }
 }
