@@ -1370,6 +1370,43 @@ pub(super) fn menu_reset_row(ui: &mut egui::Ui, mark: &OverrideMark) -> bool {
     hit || push
 }
 
+/// [`ui::labelled`] whose fields an instance overrides: the mark sits on the
+/// eyebrow (full brightness with a dot, ↺ under the pointer), and a click on it
+/// is the reset, which the second return value reports. Unmarked, exactly
+/// [`ui::labelled`].
+pub(super) fn labelled_marked<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    mark: Option<&OverrideMark>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, bool) {
+    if mark.is_none() {
+        return (ui::labelled(ui, label, add), false);
+    }
+    let mut hit = false;
+    let r = ui
+        .scope(|ui| {
+            // `ui::labelled`'s two gaps, with the eyebrow drawn by `label_mark`.
+            ui.spacing_mut().item_spacing.y = 0.0;
+            hit = label_mark(
+                ui,
+                None,
+                &label.to_uppercase(),
+                ui::EYEBROW_PT,
+                theme::text::faint(),
+                mark,
+            );
+            ui.add_space(ui::SECTION_LABEL_GAP);
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
+                add(ui)
+            })
+            .inner
+        })
+        .inner;
+    (r, hit)
+}
+
 /// A row's label carrying an override mark: at full brightness with the dot after
 /// it, and with the pointer on the label ↺ in the dot's place, the mark's
 /// tooltip, and a click that is the reset. Unmarked, the label in `ink`. `size`

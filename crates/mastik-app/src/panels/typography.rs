@@ -4379,43 +4379,16 @@ fn section<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) ->
     ui::labelled(ui, label, add)
 }
 
-/// A [`section`] whose fields an instance overrides: the mark sits on the section's
-/// label (full brightness with a dot, ↺ under the pointer), and a click on it is the
-/// reset, which the second return value reports. Unmarked, exactly [`section`].
-///
-/// One mark per section; the two prefixed spacing fields and the *Margins* switch
-/// row carry their own.
+/// A [`section`] whose fields an instance overrides
+/// (`component::labelled_marked`). One mark per section; the two prefixed
+/// spacing fields and the *Margins* switch row carry their own.
 fn section_marked<R>(
     ui: &mut egui::Ui,
     label: &str,
     mark: Option<&OverrideMark>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, bool) {
-    if mark.is_none() {
-        return (section(ui, label, add), false);
-    }
-    let mut hit = false;
-    let r = ui
-        .scope(|ui| {
-            // `ui::labelled`'s two gaps, with the eyebrow drawn by `label_mark`.
-            ui.spacing_mut().item_spacing.y = 0.0;
-            hit = super::component::label_mark(
-                ui,
-                None,
-                &label.to_uppercase(),
-                ui::EYEBROW_PT,
-                theme::text::faint(),
-                mark,
-            );
-            ui.add_space(ui::SECTION_LABEL_GAP);
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
-                add(ui)
-            })
-            .inner
-        })
-        .inner;
-    (r, hit)
+    super::component::labelled_marked(ui, label, mark, add)
 }
 
 /// The square button at the end of a row that puts a value back to the font's
