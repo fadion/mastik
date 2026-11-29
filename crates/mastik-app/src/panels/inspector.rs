@@ -7430,9 +7430,8 @@ impl MastikApp {
                     self.stroke_specimen(ui, inner, scope, index, s, closed, joins);
 
                     // --- the numbers this kind of pattern needs ----------------
-                    // Solid shows Dashed's rows disabled, so every tab is one height:
-                    // the popover is placed against the window's edge by last frame's
-                    // size, and a taller tab would draw clipped for a frame, then jump.
+                    // Solid shows Dashed's rows disabled, so every tab is one height
+                    // and the rows below the tabs hold still as they switch.
                     let solid = style == DashStyle::Solid;
                     let pattern = ui::disable_unless(ui, !solid, |ui| {
                         match style {
@@ -7636,6 +7635,7 @@ impl MastikApp {
                 });
             })
             .response;
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         // `on_picker` matters: a stroke row's swatch opens the detached picker, an
         // `egui::Window` at `Order::Middle` — below this `Area`, so the overlay term
         // says no, and a separate layer, so `on_menu` says no too.
@@ -12264,6 +12264,7 @@ impl MastikApp {
                 });
             })
             .response;
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         // `on_picker`: the shadow swatch's detached picker is a separate layer at
         // `Order::Middle`, so neither the overlay nor the menu term covers it. A
         // progressive blur's ramp on the canvas counts too, as the picker's own
@@ -22124,8 +22125,7 @@ mod rhythm_tests {
         out
     }
 
-    /// The stroke popover is one height on every dash tab, Solid included, so it
-    /// never grows under the window edge it was placed against. flip:
+    /// The stroke popover is one height on every dash tab, Solid included. flip:
     /// `stroke_menu_popup` drawing no rows under Solid → fails at the height assertion.
     #[test]
     fn the_stroke_popover_keeps_one_height_across_dash_tabs() {

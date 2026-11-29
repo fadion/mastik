@@ -19113,6 +19113,43 @@ mod context_menu_rule_tests {
         );
     }
 
+    /// The type popover is drawn in its new place on the very frame its height
+    /// changes, not one frame later.
+    ///
+    /// flip: `type_menu_popup` without its `ui::settle_size` → fails at "the first frame already has it"
+    #[test]
+    fn the_type_popover_takes_its_new_height_on_the_frame_its_rows_change() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut app = probe_text_app(&ctx);
+        let area = egui::Id::new("type-menu");
+        let rect = |ctx: &egui::Context| {
+            ctx.memory(|m| m.area_rect(area))
+                .unwrap_or(egui::Rect::NOTHING)
+        };
+        app.type_menu = Some(crate::app::TypeTab::Character);
+        for _ in 0..4 {
+            whole_frame(&ctx, &mut app, Vec::new());
+        }
+        let before = rect(&ctx);
+        app.type_menu = Some(crate::app::TypeTab::Block);
+        whole_frame(&ctx, &mut app, Vec::new());
+        let first = rect(&ctx);
+        for _ in 0..3 {
+            whole_frame(&ctx, &mut app, Vec::new());
+        }
+        let settled = rect(&ctx);
+        assert!(
+            (before.height() - settled.height()).abs() > 4.0,
+            "the fixture reached the state: the tabs differ in height ({before:?} vs {settled:?})"
+        );
+        assert!(
+            (first.min - settled.min).length() < 0.5
+                && (first.height() - settled.height()).abs() < 0.5,
+            "the first frame already has it: {first:?} vs {settled:?}"
+        );
+    }
+
     /// With an inspector dropdown open, one `Escape` closes the dropdown and keeps
     /// the selection; the next press deselects as usual.
     ///

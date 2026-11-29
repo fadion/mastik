@@ -2196,6 +2196,7 @@ impl MastikApp {
                 });
             })
             .response;
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         let on_head = ctx.pointer_interact_pos().is_some_and(|p| head.contains(p));
         // The picker is an `egui::Window` at `Order::Middle`, neither the popup's rect
         // nor an overlay; asked by layer identity because `picker_ui` runs later.

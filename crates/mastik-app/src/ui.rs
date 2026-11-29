@@ -5179,6 +5179,19 @@ pub fn fit_scroll<R>(
     out.inner
 }
 
+/// Lay this pass out again before it is shown when `size`, a popup's measured
+/// size under `id`, differs from last pass's. An `Area` kept on screen is placed
+/// by last pass's size, so a popup whose rows come and go would show one frame
+/// in the wrong place, then jump. The discarded pass already stored the new
+/// size, so the redo is placed right. Lets a popup change height freely.
+pub fn settle_size(ctx: &egui::Context, id: egui::Id, size: egui::Vec2) {
+    let last = ctx.data(|d| d.get_temp::<egui::Vec2>(id));
+    ctx.data_mut(|d| d.insert_temp(id, size));
+    if last.is_some_and(|l| (l - size).abs().max_elem() > 0.5) {
+        ctx.request_discard("popup size changed");
+    }
+}
+
 /// The tallest a [`fit_scroll`] list may stand in a popover hung at `top`: `cap`,
 /// or the window's room under `top` less the popover's own `chrome` (title,
 /// footer, padding), never under [`POPOVER_LIST_MIN_H`].
