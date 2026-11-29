@@ -38,9 +38,31 @@ not.
 **The body scrolls when it has to.** A variable font, with decoration and Manual `opsz` showing, can
 push the Character tab past 700pt.
 
-- The body is a `ScrollArea` capped at window height less margins.
-- The tab strip stays outside it.
+- The body is a `ScrollArea` capped at window height less margins, the tab strip and the specimen.
+- The tab strip and the specimen stay outside it.
 - The `ScrollArea` gets an explicit `max_rect`. Using the `Area`'s room instead makes the height ratchet down and never recover (§15 D106).
+
+### The specimen (`panels/typography/specimen.rs`)
+
+**A pinned picture under the tabs** shows what the section being worked on does: a 248 × 128 `ui::preview_tile` and a three-line `ui::readout_line` (`specimen::READOUT_LINES_H`). Both are outside the scrolling body, and the body's cap drops by their height (`specimen::ADDED_H`) on every tab, so nothing jumps between tabs. The several-layer Type card has no popup, so the specimen always draws one layer.
+
+**Which section it draws** (`specimen::Memory`, `choose`):
+
+1. the section under the pointer, the innermost where sections nest (an OpenType row inside *OpenType*);
+2. else the section last edited on this tab, found by which section's fingerprint moved;
+3. else the tab's first section that differs from what new text is given (`FontService::default_text_parts()`), else its first.
+
+Reopening the popup or moving to another layer forgets the last edit. The section drawn lights its eyebrow (`ui::labelled_lit`, `component::labelled_marked_lit`).
+
+**What it draws with.**
+
+- Most Character sections set the layer's own words (its first line, cut at a word) in its style; *Spacing* sets a fixed sample in the layer's face, whose `2` the baseline shift moves.
+- Box sections set fixed samples in the layer's face, each holding what its setting acts on: a long German compound and a Japanese run for wrapping, *Hxg* for box trim, an opening quote for margins. Accent outlines and dashes mark the box, the baseline or the box's edge, with a corner label saying which.
+- Each is a scratch `Document` that never reaches the user's, laid out by the real text engine and drawn synchronously by `VelloCpuRenderer` into a `ui::tile_image`, so it redraws once per changed value. The scratch document's text gets no fallback faces of its own (subsets load for what the open document uses), so a CJK run the layer's face lacks may draw as boxes; the breaking is still right.
+- The Paragraph tab draws its two paragraphs as bars, what the section sets shaded; *Direction* under *Auto* draws one paragraph left to right and one right to left.
+- An OpenType row draws its feature large, as *Off* and *On* halves.
+
+**Choices that are shapes are drawn** (`ui::segment_ink`, the name in each cell's tooltip): decoration, the line style, skip-ink, the indent kind, the list markers, last line, direction, sizing, box trim, overflow and wrap. *Word break* and *Long words* keep their words.
 
 ### Dismissal
 
@@ -69,12 +91,14 @@ longer list.
 - Each row shows a friendly name (the registry's, or the font's own for the two font-defined ranges). On hover it says what the feature does and shows the tag.
 - What the list can offer is bounded by the font file. A web font is a subset and offers fewer features.
 - **Multi-value `cvXX`.** A `cvXX` with more than one named value gets a full-width dropdown under its name, with *Off* first, instead of a switch. `FeatureSetting::value` answers both on/off and which value.
+- **Samples.** A switch row (`ui::switch_row_sampled`) carries a before → after in the layer's face, from `specimen::SAMPLES` (every `ssXX` shares one entry, every `cvXX` another). A tag with no sample shows the tag in faint mono instead, unless the row's name already is the tag. A multi-value row has no sample.
 
-**Decoration.** One three-cell track: none, underline, strikethrough. The model holds both lines
+**Decoration.** One three-cell drawn track: none, underline, strikethrough. The model holds both lines
 independently, but picking one here clears the other.
 
 - **Carried tuning.** Thickness, offset, style and colour carry across a switch.
-- **Skip-ink** is drawn only for an underline. On a strikethrough it is absent, and the dropdown takes the freed width. The state still rides in `Decoration`, so switching back resumes it. It shows lit in its default state.
+- **Line style** is a drawn track of `LineStyle::ALL`.
+- **Skip-ink** is a two-cell drawn track (*Crosses the letters*, *Skip-ink*) beside it, drawn only for an underline. On a strikethrough it is absent, and the line style takes the freed width. The state still rides in `Decoration`, so switching back resumes it. It shows lit in its default state.
 - **Colour slot.** The colour is `PaintSlot::TextDecoration(DecorationSide)`, a node-less slot (§9.2), so it gets the shared swatch, hex and picker. The row has a chip, editable hex, opacity and reset.
 - **Unset colour.** Absence means "the text's own". The chip draws the resolved paint: `TypeSubject::text_paint`, the node's first visible fill whole, so a gradient fill shows its ramp (`text_ramp`). `text_color` is the one-colour collapse, the first stop, used by the hex field and the picker.
 - **Adoption.** Opening the picker first adopts that colour into `Decoration::color`, so the click changes what is editable, not what is drawn.
@@ -125,10 +149,12 @@ is `FieldButton`-dimmed when there is nothing to restore, so the row never ends 
 **Spacing & indent** has five controls in three rows:
 
 - spacing and first-line indent;
-- the 26×26 hanging pair;
+- the indent kind, a full-width two-cell drawn track: the first line indented, or hanging;
 - block indents `indent_start`/`indent_end`, prefixed with `icon::ARROW_LINE_LEFT`/`ARROW_LINE_RIGHT`. The side the bar sits on is the margin the number is measured from.
 
-The hanging pair shows mixed as neither square lit. A press makes the selection uniform.
+The indent kind shows mixed as neither cell lit. A press makes the selection uniform.
+
+**List** is one drawn track of nine cells, *None* and the eight markers as each draws, with *Level* under it where there is a list.
 
 ### Mixed spelling
 
@@ -200,7 +226,7 @@ menu's three checkable rows (`context-menus.md` §5.6).
 
 - *Word break* and *Long words* dim under `NoWrap`, which reaches parley as `TextWrapMode(NoWrap)`. They are dimmed, not reset, so stored values survive a round trip.
 - The Wrap strip itself, hard breaks, paragraph spacing and indents all stay live.
-- *Margins* (one switch, *Optical margins*) is outside the gate: single-line labels are where it helps most. There is no preview text, because the effect is 1–10% of the font size. The tooltip says what to look for on the canvas.
+- *Margins* (one switch, *Optical margins*) is outside the gate: single-line labels are where it helps most. The effect is 1–10% of the font size, so the specimen shows it on a sample that opens on a quote, against the box's dashed edge.
 
 ### Controls
 
