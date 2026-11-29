@@ -1380,14 +1380,21 @@ fn sweep_on(theme: Theme) {
         let found = opened(&ctx, &mut app, move |_, a| a.open_export(output));
         check(name, app, found);
     }
-    // Every section open, so each kind of row the card has is measured.
-    let mut app = with_a_chart(&ctx);
-    app.close_chart_data();
-    for key in crate::panels::CHART_FOLDED {
-        app.collapsed_panels.remove(key);
+    // Each tab, so every kind of row the card has is measured.
+    let tabs = [
+        "chart card, Data",
+        "chart card, Marks",
+        "chart card, Axes",
+        "chart card, Labels",
+        "chart card, References",
+    ];
+    for (tab, name) in crate::app::ChartTab::ALL.into_iter().zip(tabs) {
+        let mut app = with_a_chart(&ctx);
+        app.close_chart_data();
+        app.chart_tab = tab;
+        let found = inspector(&ctx, &mut app);
+        check(name, app, found);
     }
-    let found = inspector(&ctx, &mut app);
-    check("chart card", app, found);
     let mut app = with_a_chart(&ctx);
     app.close_chart_data();
     let found = opened(&ctx, &mut app, |_, a| {

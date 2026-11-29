@@ -3383,7 +3383,7 @@ impl MastikApp {
             if let Some(k) = key
                 && matches!(k.role, R::Reference | R::ReferenceLabel | R::Band)
             {
-                self.collapsed_panels.remove("Chart references");
+                self.chart_tab = crate::app::ChartTab::References;
                 self.open_reference = Some((leaf, k.index));
                 return;
             }

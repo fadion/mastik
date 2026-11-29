@@ -34,9 +34,9 @@ mod typography;
 pub(crate) mod variables;
 pub(crate) mod variants;
 
+mod chart_glyph;
 pub(crate) use chart::{
-    ChartCardCache, FOLDED as CHART_FOLDED, mark_names as chart_mark_names,
-    series_colour as chart_colour,
+    ChartCardCache, mark_names as chart_mark_names, series_colour as chart_colour,
 };
 /// The Component card's property readings, cached per revision.
 pub(crate) use component::PropCache;

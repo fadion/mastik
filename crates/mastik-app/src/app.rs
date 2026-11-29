@@ -54,6 +54,39 @@ impl TypeTab {
     }
 }
 
+/// The Chart card's tabs, each one question about the chart: what it reads,
+/// what it draws, what it is measured against, what it says, what is added on top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChartTab {
+    /// The tab a card opens on, and where one whose tab the kind lacks falls back.
+    #[default]
+    Data,
+    Marks,
+    Axes,
+    Labels,
+    References,
+}
+
+impl ChartTab {
+    pub const ALL: [ChartTab; 5] = [
+        ChartTab::Data,
+        ChartTab::Marks,
+        ChartTab::Axes,
+        ChartTab::Labels,
+        ChartTab::References,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ChartTab::Data => "Data",
+            ChartTab::Marks => "Marks",
+            ChartTab::Axes => "Axes",
+            ChartTab::Labels => "Labels",
+            ChartTab::References => "References",
+        }
+    }
+}
+
 /// What a layer copy holds: the nodes plus everything they reference on the source
 /// document, taken at copy time (the last moment it is certainly open), so a paste into
 /// another document is complete. The clipboard survives opening a document on purpose.
@@ -876,10 +909,14 @@ pub struct MastikApp {
     /// in world units, so a cancel can put the view back. A running total rather than a
     /// camera snapshot, so a deliberate zoom or pan mid-drag survives.
     pub(crate) autopan_total: Vec2,
-    /// Inspector panels the user has collapsed, keyed by title, and the Chart
-    /// card's folded sections.
+    /// Inspector panels the user has collapsed, keyed by title.
     pub(crate) collapsed_panels: HashSet<&'static str>,
-    /// The Chart card's Style pictures and left-out values for the chart it last
+    /// The Chart card's open tab, app-wide: every chart opens on it, and one
+    /// whose kind lacks it shows Data.
+    pub(crate) chart_tab: ChartTab,
+    /// Which axis the Chart card's Axes tab shows: the value axis when true.
+    pub(crate) chart_value_axis: bool,
+    /// The Chart card's pictures and left-out values for the chart it last
     /// showed, kept while that description is unchanged.
     pub(crate) chart_card: Option<crate::panels::ChartCardCache>,
     /// The chart reference whose popover is open in the popover lane, by chart
@@ -2046,9 +2083,10 @@ impl MastikApp {
                 crate::panels::GRID_CSS_FOLD,
             ]
             .into_iter()
-            .chain(crate::panels::CHART_FOLDED)
             .chain(crate::panels::IMAGE_FOLDED)
             .collect(),
+            chart_tab: ChartTab::Data,
+            chart_value_axis: true,
             chart_card: None,
             open_reference: None,
             chart_others: Vec::new(),
@@ -10700,10 +10738,11 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 34] = [
+        let panels: [(&str, &str); 35] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
+            ("chart_glyph.rs", include_str!("panels/chart_glyph.rs")),
             ("chart_picture.rs", include_str!("panels/chart_picture.rs")),
             ("component.rs", include_str!("panels/component.rs")),
             ("credit.rs", include_str!("panels/credit.rs")),

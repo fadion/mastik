@@ -1,10 +1,11 @@
 //! The Chart card (`charts.md`, *The Chart card*): a chart frame's description,
-//! edited section by section. Every edit is one `SetChart` of the whole
-//! description; a scrubbed field previews through `EditorSession::set_preview`,
-//! which draws the parts the edit would generate.
+//! edited tab by tab under a picture of the chart. Every edit is one `SetChart`
+//! of the whole description; a scrubbed field previews through
+//! `EditorSession::set_preview`, which draws the parts the edit would generate.
 
+use super::chart_glyph::{self, Glyph};
 use super::paint::{ChartColour, PaintSlot};
-use crate::app::MastikApp;
+use crate::app::{ChartTab, MastikApp};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, Prefix, Scrub};
 use eframe::egui;
@@ -18,14 +19,49 @@ use mastik_core::style::StyleSlot;
 use mastik_core::{Brush, NodeId, Operation, Transaction};
 use std::hash::{Hash, Hasher};
 
-/// The sections a card opens folded: the options a new chart rarely needs first.
-pub(crate) const FOLDED: [&str; 5] = [
-    "Chart marks",
-    "Chart axes",
-    "Chart values",
-    "Chart legend",
-    "Chart text",
-];
+/// Which of a tab's rows to draw: a styled chart draws its look's inside the
+/// style's capsule and its own after it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rows {
+    All,
+    Look,
+    Own,
+}
+
+/// Gridline cell `i` (*None*, *Solid*, *Dashed*) picked over gridlines that
+/// `show` and are `dashed`: whether they show, whether dashed, and whether the
+/// show changed (the step is then *‹Axis› gridlines*, else the dashed one's).
+/// *None* keeps the dash, so turning the gridlines back on restores it.
+fn gridlines_at(show: bool, dashed: bool, i: usize) -> (bool, bool, bool) {
+    let (on, dash) = match i {
+        0 => (false, dashed),
+        1 => (true, false),
+        _ => (true, true),
+    };
+    (on, dash, on != show)
+}
+
+/// Why a chart of `kind` has no tab `tab`; `None` when it has.
+fn tab_lacks(kind: ChartKind, tab: ChartTab) -> Option<&'static str> {
+    match (tab, kind) {
+        (ChartTab::Axes, ChartKind::Pie) => Some("A pie has no axes"),
+        (ChartTab::Axes, ChartKind::Sankey) => Some("A Sankey has no axes"),
+        (ChartTab::References, ChartKind::Radar) => Some("A radar takes no references"),
+        (ChartTab::References, k) if !k.has_axes() => {
+            Some("Only a chart with axes takes references")
+        }
+        _ => None,
+    }
+}
+
+/// The tab a chart of `kind` opens on with `kept` remembered: Data where it
+/// lacks that one.
+fn shown_tab(kind: ChartKind, kept: ChartTab) -> ChartTab {
+    match tab_lacks(kind, kept) {
+        Some(_) => ChartTab::Data,
+        None => kept,
+    }
+}
 
 /// A Style cell's height: the picture and its name under it.
 /// Past two control heights, so it reads (and audits) as a tile, not a control.
@@ -46,6 +82,10 @@ const FORMAT_SAMPLE: f64 = 12_345.6;
 const FORMAT_POPUP_W: f32 = 220.0;
 /// The series style menu's width, past its longest row.
 const SERIES_MENU_W: f32 = 140.0;
+/// A number field sharing a line with the choice it sizes (a gridline's or the
+/// stroke's *Width*): room for its label and three digits, the choice taking
+/// the rest of the line.
+const CHART_SIDE_FIELD_W: f32 = 92.0;
 
 /// The category and the series of chart `id`'s mark at world point `world`,
 /// as a highlight names them: a bar's or lollipop's both (a one-series chart's
@@ -307,11 +347,34 @@ pub(super) const ROLE_STEPS: [(&str, &str, &str); 4] = [
     ("Axis titles", "Axis titles colour", "Axis titles weight"),
 ];
 
+/// The shapes a lollipop's head or a scatter's point takes.
+const POINT_SHAPES: &[(PointShape, Glyph, &str)] = &[
+    (PointShape::Circle, Glyph::HeadCircle, "Circle"),
+    (PointShape::Square, Glyph::HeadSquare, "Square"),
+    (PointShape::Diamond, Glyph::HeadDiamond, "Diamond"),
+    (PointShape::Triangle, Glyph::HeadTriangle, "Triangle"),
+];
+
+/// A line's points: none, hollow or filled.
+const POINT_STYLES: &[(PointStyle, Glyph, &str)] = &[
+    (PointStyle::None, Glyph::PointsNone, "No points"),
+    (PointStyle::Hollow, Glyph::PointsHollow, "Hollow points"),
+    (PointStyle::Filled, Glyph::PointsFilled, "Filled points"),
+];
+
 /// The orders a column, bar or pie chart draws its categories in.
-const ORDERS: &[(chart::Order, &str)] = &[
-    (chart::Order::Table, "Table order"),
-    (chart::Order::Descending, "Largest first"),
-    (chart::Order::Ascending, "Smallest first"),
+const ORDERS: &[(chart::Order, Glyph, &str)] = &[
+    (chart::Order::Table, Glyph::OrderTable, "Table order"),
+    (
+        chart::Order::Descending,
+        Glyph::OrderDescending,
+        "Largest first",
+    ),
+    (
+        chart::Order::Ascending,
+        Glyph::OrderAscending,
+        "Smallest first",
+    ),
 ];
 /// What the card measured of its chart, kept while the description stays the same:
 /// the Style cells' pictures and the generator's left-out values.
@@ -376,6 +439,24 @@ fn variant_table(kind: ChartKind) -> &'static [Variant] {
             ("Lines", |o| o.radar.filled = false),
             ("Filled", |o| o.radar.filled = true),
         ],
+        ChartKind::Scatter | ChartKind::Sankey => &[],
+    }
+}
+
+/// The pictures of a kind's variants, in [`variant_table`]'s order.
+fn variant_glyphs(kind: ChartKind) -> &'static [Glyph] {
+    match kind {
+        ChartKind::Column => &[Glyph::Grouped, Glyph::Stacked, Glyph::Percent],
+        ChartKind::Bar => &[
+            Glyph::GroupedAcross,
+            Glyph::StackedAcross,
+            Glyph::PercentAcross,
+        ],
+        ChartKind::Line => &[Glyph::Straight, Glyph::Smooth, Glyph::Step],
+        ChartKind::Area => &[Glyph::AreaOverlap, Glyph::AreaStacked, Glyph::AreaPercent],
+        ChartKind::Pie => &[Glyph::Pie, Glyph::Donut],
+        ChartKind::Waterfall => &[Glyph::WaterfallUp, Glyph::WaterfallAcross],
+        ChartKind::Radar => &[Glyph::RadarLines, Glyph::RadarFilled],
         ChartKind::Scatter | ChartKind::Sankey => &[],
     }
 }
@@ -814,8 +895,9 @@ impl MastikApp {
     }
 
     /// The Chart card over `ids`, the first the one it shows: every edit writes
-    /// each ([`Self::chart_tx`]). Several charts leave out the Data and Series
-    /// sections, which belong to one chart's table.
+    /// each ([`Self::chart_tx`]). The head (type, picture, presets, tabs) leads,
+    /// then the open tab's rows. Several charts drop Data's table and Series,
+    /// which belong to one chart.
     pub(super) fn inspector_charts(&mut self, ui: &mut egui::Ui, ids: &[NodeId]) {
         let Some(&id) = ids.first() else {
             return;
@@ -826,9 +908,10 @@ impl MastikApp {
         self.chart_others = ids[1..].to_vec();
         self.refresh_chart_cache(ui.ctx(), id, &chart);
         let several = ids.len() > 1;
-        // A chart style's slot: the look's sections fold into its capsule, and
-        // what the style never holds (the type, the data, the series' own
-        // colours, the references and *This chart*'s rows) stays live round it.
+        let tab = shown_tab(chart.kind, self.chart_tab);
+        // A chart style's slot: a look tab's rows go into its capsule, and what
+        // the style never holds (the data, the series' own colours, the
+        // references and the chart's own rows of a look tab) stays live after it.
         let styled = super::styles::shown(&self.session.doc, ids, StyleSlot::Chart).any();
         self.style_card_parts(
             ui,
@@ -840,27 +923,231 @@ impl MastikApp {
             |app, ui| {
                 ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                 app.chart_type_rows(ui, id, &chart);
+                app.chart_head(ui, id, &chart, tab);
+                app.chart_tab_strip(ui, &chart, tab);
+            },
+            |app, ui| {
+                let rows = if styled { Rows::Look } else { Rows::All };
+                app.chart_tab_rows(ui, id, &chart, tab, several, rows);
             },
             |app, ui| {
                 if styled {
-                    app.chart_look_sections(ui, id, &chart, true);
-                } else {
-                    app.chart_style_section(ui, id, &chart, false);
-                    app.chart_data_sections(ui, id, &chart, several, false);
-                    app.chart_look_sections(ui, id, &chart, false);
-                    app.chart_references_section(ui, id, &chart, several);
-                    app.chart_text_section(ui, id, &chart);
-                }
-            },
-            |app, ui| {
-                if styled {
-                    app.chart_data_sections(ui, id, &chart, several, true);
-                    app.chart_references_section(ui, id, &chart, several);
+                    app.chart_tab_rows(ui, id, &chart, tab, several, Rows::Own);
                 }
                 app.flatten_button(ui, ids);
             },
         );
         self.chart_others.clear();
+    }
+
+    /// The tab strip under the presets: one cell a tab, sized to its word, a
+    /// tab the kind lacks greyed with why. A pick closes every popover a row
+    /// of the old tab opened.
+    fn chart_tab_strip(&mut self, ui: &mut egui::Ui, chart: &Chart, tab: ChartTab) {
+        let w = ui.available_width();
+        let mut words: Vec<&str> = ChartTab::ALL.iter().map(|t| t.label()).collect();
+        if ui::segment_words_w(ui, &words) > w {
+            words[4] = "Refs";
+        }
+        let at = ChartTab::ALL.iter().position(|t| *t == tab).unwrap_or(0);
+        let kind = chart.kind;
+        let pick = ui::segmented_words(
+            ui,
+            w,
+            ui::SEGMENT_CELL_H,
+            &words,
+            at,
+            |i| tab_lacks(kind, ChartTab::ALL[i]).is_none(),
+            |i| tab_lacks(kind, ChartTab::ALL[i]).unwrap_or(""),
+        );
+        if let Some(i) = pick
+            && ChartTab::ALL[i] != tab
+        {
+            self.open_chart_tab(ChartTab::ALL[i]);
+        }
+    }
+
+    /// Open tab `tab`, closing the popovers anchored to the rows the old one drew:
+    /// the reference popover and a colour picker serving the chart.
+    pub(crate) fn open_chart_tab(&mut self, tab: ChartTab) {
+        self.chart_tab = tab;
+        self.open_reference = None;
+        if self
+            .picker
+            .as_ref()
+            .is_some_and(|p| matches!(p.slot, PaintSlot::Chart(_)))
+        {
+            self.picker = None;
+        }
+    }
+
+    /// Tab `tab`'s rows of chart `id`: all of them, only the look's (a styled
+    /// chart's capsule) or only the chart's own (live after it).
+    fn chart_tab_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        chart: &Chart,
+        tab: ChartTab,
+        several: bool,
+        rows: Rows,
+    ) {
+        let look = rows != Rows::Own;
+        let own = rows != Rows::Look;
+        match tab {
+            ChartTab::Data if own => self.chart_data_tab(ui, id, chart, several),
+            ChartTab::Marks if look => self.chart_marks_tab(ui, id, chart, own),
+            ChartTab::Axes if look => {
+                self.chart_axes_strip(ui, chart);
+                self.chart_axis_rows(ui, id, chart, self.chart_value_axis, own);
+            }
+            ChartTab::Labels if look => self.chart_labels_tab(ui, id, chart),
+            ChartTab::References if own => self.chart_references_tab(ui, id, chart, several),
+            // A styled chart's own rows of a look tab, which the style never holds.
+            ChartTab::Marks => {
+                ui.label(ui::eyebrow("This chart"));
+                self.chart_background_row(ui, id, chart);
+                match chart.kind {
+                    ChartKind::Column | ChartKind::Bar => {
+                        let w = ui.available_width();
+                        self.chart_bar_shape_row(ui, id, chart, w);
+                        self.chart_bar_order_rows(ui, id, chart);
+                    }
+                    ChartKind::Pie => self.chart_slice_own_rows(ui, id, chart),
+                    _ => {}
+                }
+            }
+            ChartTab::Axes => {
+                let value = self.chart_value_axis;
+                ui.label(ui::eyebrow("This chart"));
+                if value || chart.kind == ChartKind::Scatter {
+                    self.chart_axis_range(ui, id, chart, value);
+                }
+                let label = if value { "Value axis" } else { "Category axis" };
+                self.chart_axis_title(ui, id, chart, value, label);
+            }
+            ChartTab::Data | ChartTab::Labels | ChartTab::References => {}
+        }
+    }
+
+    /// The *Value* / *Category* strip heading Axes: which axis its rows edit,
+    /// kept app-wide; a scatter's reads *Y* / *X*.
+    fn chart_axes_strip(&mut self, ui: &mut egui::Ui, chart: &Chart) {
+        let (first, second) = axis_titles(chart.kind);
+        let words: [&str; 2] = match chart.kind {
+            ChartKind::Scatter => ["Y", "X"],
+            _ => ["Value", "Category"],
+        };
+        let at = usize::from(!self.chart_value_axis);
+        let glyphs = [Glyph::ValueAxis, Glyph::CategoryAxis];
+        let pick = ui::segmented_tipped(
+            ui,
+            ui.available_width(),
+            ui::SEGMENT_CELL_H,
+            2,
+            at,
+            |_| true,
+            |i| if i == 0 { first } else { second },
+            |p, i, r, on| {
+                chart_glyph::paint_with_word(p, r, glyphs[i], words[i], ui::segment_ink(on))
+            },
+        );
+        if let Some(i) = pick {
+            self.chart_value_axis = i == 0;
+            self.open_reference = None;
+        }
+    }
+
+    /// *Data*: the table, the mapping, then *Series* (or a waterfall's *Steps*)
+    /// and *Highlight*; several charts, only the note, as their tables differ.
+    fn chart_data_tab(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, several: bool) {
+        if several {
+            ui::selection_note(ui, "Edit data one chart at a time");
+            return;
+        }
+        self.chart_data_rows(ui, id, chart);
+        if chart.kind == ChartKind::Waterfall {
+            // A waterfall's colours belong to the step, not the series.
+            self.chart_block(ui, "Steps", |app, ui| app.chart_step_rows(ui, id, chart));
+        } else {
+            // A chart coloured by name lists its named marks here.
+            let noun = named_mark_noun(chart).map_or("Series", |(plural, _)| plural);
+            self.chart_block(ui, noun, |app, ui| app.chart_series_rows(ui, id, chart));
+        }
+        if chart.kind != ChartKind::Sankey {
+            self.chart_block(ui, "Highlight", |app, ui| {
+                app.chart_highlight_rows(ui, id, chart);
+            });
+        }
+    }
+
+    /// An eyebrow `label` over the rows `add` draws, in a scope of their own so
+    /// it lights while the pointer is over them.
+    fn chart_block(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        add: impl FnOnce(&mut Self, &mut egui::Ui),
+    ) {
+        ui.scope(|ui| {
+            ui::block_eyebrow(ui, label);
+            add(self, ui);
+        });
+    }
+
+    /// *Marks*: what the chart draws, its stroke, then *Ground*: the
+    /// background, the plot and the frame's spacing. `own` keeps the rows a
+    /// chart style never holds; a styled chart draws them after the capsule.
+    fn chart_marks_tab(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, own: bool) {
+        self.chart_mark_rows(ui, id, chart, own);
+        self.chart_block(ui, "Ground", |app, ui| {
+            if own {
+                app.chart_background_row(ui, id, chart);
+            }
+            app.chart_plot_rows(ui, id, chart);
+        });
+    }
+
+    /// *Labels*: everything the chart writes — its values, its legend, its text.
+    fn chart_labels_tab(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        match chart.kind {
+            ChartKind::Sankey => self.chart_block(ui, "Nodes", |app, ui| {
+                app.chart_segments_of(
+                    ui,
+                    id,
+                    chart,
+                    "Node labels",
+                    &[
+                        (NodeLabels::Name, "Name"),
+                        (NodeLabels::NameAndValue, "Both"),
+                        (NodeLabels::Off, "Off"),
+                    ],
+                    chart.options.flows.labels,
+                    |c, v| c.options.flows.labels = v,
+                );
+            }),
+            kind => {
+                self.chart_block(ui, "Values", |app, ui| {
+                    // A scatter or radar draws no value labels: the rows stay,
+                    // dimmed, under the reason.
+                    let none = match kind {
+                        ChartKind::Scatter => Some("A scatter draws no value labels"),
+                        ChartKind::Radar => Some("A radar draws no value labels"),
+                        _ => None,
+                    };
+                    if let Some(why) = none {
+                        ui::selection_note(ui, why);
+                    }
+                    ui::disable_unless(ui, none.is_none(), |ui| {
+                        app.chart_value_rows(ui, id, chart);
+                    });
+                });
+                self.chart_block(ui, "Legend", |app, ui| {
+                    app.chart_legend_rows(ui, id, chart);
+                });
+            }
+        }
+        self.chart_block(ui, "Text", |app, ui| app.chart_text_rows(ui, id, chart));
     }
 
     /// Whether the card's charts take their look from a chart style it is not
@@ -877,175 +1164,49 @@ impl MastikApp {
         }
     }
 
-    /// The *Style* section: the presets, the theme, the plot and the spacing,
-    /// and the chart's background unless `styled`, where it moves to *This
-    /// chart* (a background is the frame's fill, never the chart style's).
-    fn chart_style_section(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, styled: bool) {
-        self.chart_section(ui, "Chart style", "Style", |app, ui| {
-            app.chart_style_rows(ui, id, chart, !styled);
-        });
-    }
-
-    /// The sections a chart style holds whole, after *Style*: Marks, Axes,
-    /// Values and Legend — and, styled, *Style* and *Text* with them, all of
-    /// them under the capsule.
-    fn chart_look_sections(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, styled: bool) {
-        if styled {
-            self.chart_style_section(ui, id, chart, true);
-        }
-        self.chart_section(ui, "Chart marks", "Marks", |app, ui| {
-            app.chart_mark_rows(ui, id, chart);
-        });
-        if chart.kind.has_axes() {
-            self.chart_section(ui, "Chart axes", "Axes", |app, ui| {
-                app.chart_axis_rows(ui, id, chart, !styled);
-            });
-        }
-        if chart.kind != ChartKind::Sankey {
-            self.chart_section(ui, "Chart values", "Values", |app, ui| {
-                // A scatter draws no value labels: its rows stay, dimmed, under
-                // the reason.
-                let none = match chart.kind {
-                    ChartKind::Scatter => Some("A scatter draws no value labels"),
-                    ChartKind::Radar => Some("A radar draws no value labels"),
-                    _ => None,
-                };
-                if let Some(why) = none {
-                    ui::selection_note(ui, why);
-                }
-                ui::disable_unless(ui, none.is_none(), |ui| app.chart_value_rows(ui, id, chart));
-            });
-            self.chart_section(ui, "Chart legend", "Legend", |app, ui| {
-                app.chart_legend_rows(ui, id, chart);
-            });
-        }
-        if styled {
-            self.chart_text_section(ui, id, chart);
-        }
-    }
-
-    fn chart_text_section(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        self.chart_section(ui, "Chart text", "Text", |app, ui| {
-            app.chart_text_rows(ui, id, chart);
-        });
-    }
-
-    /// *Data*, and *Series* (or a waterfall's *Steps*) for one chart. `styled`
-    /// adds *This chart* to Data: the rows a chart style never holds that
-    /// otherwise sit among the look's (`Self::chart_own_rows`).
-    fn chart_data_sections(
-        &mut self,
-        ui: &mut egui::Ui,
-        id: NodeId,
-        chart: &Chart,
-        several: bool,
-        styled: bool,
-    ) {
-        self.chart_section(ui, "Chart data", "Data", |app, ui| {
-            if several {
-                ui::selection_note(ui, "Edit data one chart at a time");
-            } else {
-                app.chart_data_rows(ui, id, chart);
-            }
-            if styled {
-                app.chart_own_rows(ui, id, chart);
-            }
-        });
-        if !several {
-            // A chart coloured by name lists its named marks here.
-            let series = named_mark_noun(chart).map_or("Series", |(plural, _)| plural);
-            if chart.kind == ChartKind::Waterfall {
-                // A waterfall's colours belong to the step, not the series.
-                self.chart_section(ui, "Chart steps", "Steps", |app, ui| {
-                    app.chart_step_rows(ui, id, chart);
-                });
-            } else {
-                self.chart_section(ui, "Chart series", series, |app, ui| {
-                    app.chart_series_rows(ui, id, chart);
-                });
-            }
-        }
-    }
-
-    /// *This chart*: a styled chart's background, bar shape and order, slice
-    /// order and grouping, axis titles and typed ranges, live under Data since
-    /// the style holds none of them.
-    fn chart_own_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        ui.label(ui::eyebrow("This chart"));
-        self.chart_background_row(ui, id, chart);
-        match chart.kind {
-            ChartKind::Column | ChartKind::Bar => {
-                self.chart_bar_shape_row(ui, id, chart);
-                self.chart_bar_order_rows(ui, id, chart);
-            }
-            ChartKind::Pie => self.chart_slice_own_rows(ui, id, chart),
-            _ => {}
-        }
-        if !chart.kind.has_axes() {
-            return;
-        }
-        let (first, second) = axis_titles(chart.kind);
-        for (value, title) in [(true, first), (false, second)] {
-            let label = if value { "Value axis" } else { "Category axis" };
-            ui.scope(|ui| {
-                ui::block_eyebrow(ui, title);
-                if value || chart.kind == ChartKind::Scatter {
-                    self.chart_axis_range(ui, id, chart, value);
-                }
-                self.chart_axis_title(ui, id, chart, value, label);
-            });
-        }
-    }
-
-    /// *Bars* or *Lollipops*, lollipops disabled on a stacked chart.
-    fn chart_bar_shape_row(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        let b = &chart.options.bars;
-        let lollipops = b.shape == chart::BarShape::Lollipops;
+    /// *Bars* or *Lollipops*, drawn, `width` wide; lollipops disabled on a
+    /// stacked chart.
+    fn chart_bar_shape_row(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, width: f32) {
         // One reason on both controls: lollipops don't stack.
-        let stacked = b.stacking != chart::Stacking::Apart;
-        let pick = ui::segmented_tipped(
-            ui,
-            ui.available_width(),
-            ui::SEGMENT_CELL_H,
-            2,
-            usize::from(lollipops),
-            |i| i == 0 || !stacked,
-            |i| {
-                if i == 1 && stacked {
-                    "Lollipops don't stack"
-                } else {
-                    "Bar shape"
-                }
-            },
-            |p, i, r, on| match i {
-                0 => ui::segment_label(p, r, "Bars", on),
-                _ if stacked => ui::segment_label_disabled(p, r, "Lollipops"),
-                _ => ui::segment_label(p, r, "Lollipops", on),
-            },
-        );
-        if let Some(i) = pick {
-            self.chart_each(id, chart, "Bar shape", |c| {
-                c.options.bars.shape = if i == 1 {
-                    chart::BarShape::Lollipops
-                } else {
-                    chart::BarShape::Bars
-                };
-            });
-        }
-    }
-
-    /// *Bar order*, and what a sorted chart sorts by.
-    fn chart_bar_order_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        self.chart_menu_of(
+        let stacked = chart.options.bars.stacking != chart::Stacking::Apart;
+        self.chart_drawn_of(
             ui,
             id,
             chart,
-            "chart-bar-order",
-            "Bar order",
-            ORDERS,
-            chart.options.bars.order,
-            |c, v| c.options.bars.order = v,
+            width,
+            "Bar shape",
+            &[
+                (chart::BarShape::Bars, Glyph::Bars, "Bars"),
+                (chart::BarShape::Lollipops, Glyph::Lollipops, "Lollipops"),
+            ],
+            chart.options.bars.shape,
+            |i| (i == 1 && stacked).then_some("Lollipops don't stack"),
+            |c, v| c.options.bars.shape = v,
         );
+    }
+
+    /// *Bar order*, drawn, and what a sorted chart sorts by.
+    fn chart_bar_order_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        ui.scope(|ui| {
+            ui::block_eyebrow(ui, "Bar order");
+            let w = ui.available_width();
+            self.chart_drawn_of(
+                ui,
+                id,
+                chart,
+                w,
+                "Bar order",
+                ORDERS,
+                chart.options.bars.order,
+                |_| None,
+                |c, v| c.options.bars.order = v,
+            );
+            self.chart_order_note(ui, chart);
+        });
+    }
+
+    /// What a sorted column or bar chart sorts by, under its order.
+    fn chart_order_note(&mut self, ui: &mut egui::Ui, chart: &Chart) {
         if chart.options.bars.order == chart::Order::Table {
             return;
         }
@@ -1065,18 +1226,23 @@ impl MastikApp {
         ui::selection_note(ui, &by);
     }
 
-    /// *Slice order* and *Group small slices* with its threshold.
+    /// *Slice order*, drawn, and *Group small slices* with its threshold.
     fn chart_slice_own_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        self.chart_menu_of(
-            ui,
-            id,
-            chart,
-            "chart-slice-order",
-            "Slice order",
-            ORDERS,
-            chart.options.slices.order,
-            |c, v| c.options.slices.order = v,
-        );
+        ui.scope(|ui| {
+            ui::block_eyebrow(ui, "Slice order");
+            let w = ui.available_width();
+            self.chart_drawn_of(
+                ui,
+                id,
+                chart,
+                w,
+                "Slice order",
+                ORDERS,
+                chart.options.slices.order,
+                |_| None,
+                |c, v| c.options.slices.order = v,
+            );
+        });
         let group = chart.options.slices.group_below.is_some();
         self.chart_switch(ui, id, chart, "Group small slices", group, |c, on| {
             c.options.slices.group_below = on.then_some(3.0);
@@ -1190,28 +1356,6 @@ impl MastikApp {
             refusal,
             track,
         });
-    }
-
-    /// One of the card's sections: a fold head ruled off from the rows above and,
-    /// open, its rows. `key` is the fold's memory in `collapsed_panels`.
-    fn chart_section(
-        &mut self,
-        ui: &mut egui::Ui,
-        key: &'static str,
-        label: &str,
-        body: impl FnOnce(&mut Self, &mut egui::Ui),
-    ) {
-        let open = !self.collapsed_panels.contains(key);
-        if ui::fold_rule(ui, label, open, 0).clicked() {
-            if open {
-                self.collapsed_panels.insert(key);
-            } else {
-                self.collapsed_panels.remove(key);
-            }
-        }
-        if open {
-            body(self, ui);
-        }
     }
 
     /// Write `next` over chart `id`'s description as one undo step named `label`,
@@ -1430,6 +1574,48 @@ impl MastikApp {
         });
     }
 
+    /// A choice of shapes, each cell a picture ([`Glyph`]) named in its
+    /// tooltip, `width` wide; picking one commits `set` as `label`. `off(i)` is
+    /// why cell `i` cannot be picked, greying it. A value missing from
+    /// `options` lights none.
+    #[allow(clippy::too_many_arguments)]
+    fn chart_drawn_of<T: Copy + PartialEq>(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        chart: &Chart,
+        width: f32,
+        label: &'static str,
+        options: &[(T, Glyph, &'static str)],
+        now: T,
+        off: impl Fn(usize) -> Option<&'static str>,
+        set: impl Fn(&mut Chart, T),
+    ) {
+        let at = options
+            .iter()
+            .position(|(v, ..)| *v == now)
+            .unwrap_or(usize::MAX);
+        let pick = ui::segmented_tipped(
+            ui,
+            width,
+            ui::SEGMENT_CELL_H,
+            options.len(),
+            at,
+            |i| off(i).is_none(),
+            |i| off(i).unwrap_or(options[i].2),
+            |p, i, r, on| {
+                let ink = match off(i).is_some() && !on {
+                    true => theme::text::disabled(),
+                    false => ui::segment_ink(on),
+                };
+                chart_glyph::paint(p, r, options[i].1, ink);
+            },
+        );
+        if let Some(i) = pick {
+            self.chart_pick(id, chart, label, i, |c, i| set(c, options[i].0));
+        }
+    }
+
     /// [`Self::chart_menu`] over `options`, as [`Self::chart_segments_of`].
     #[allow(clippy::too_many_arguments)]
     fn chart_menu_of<T: Copy + PartialEq>(
@@ -1538,13 +1724,29 @@ impl MastikApp {
         self.chart_each(id, chart, label, |c| set(c, i));
     }
 
+    /// The kind dropdown and, beside it, the kind's variants as drawn square
+    /// cells, each named in its tooltip.
     fn chart_type_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        let full = ui.available_width();
+        let cells = variants(chart).map_or(0, |(names, _)| names.len());
+        let cells_w = match cells {
+            0 => 0.0,
+            n => ui::segmented_square_w(n) + ui::CARD_COL_GAP,
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            self.chart_kind_dropdown(ui, id, chart, full - cells_w);
+            self.chart_variant_cells(ui, id, chart);
+        });
+    }
+
+    fn chart_kind_dropdown(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, width: f32) {
         let mut pick = None;
         ui.scope(|ui| {
             ui::combo_height(ui);
             egui::ComboBox::from_id_salt("chart-kind")
                 .icon(ui::combo_chevron)
-                .width(ui.available_width())
+                .width(width)
                 .selected_text(ui::glyph_and_text(
                     crate::rail::chart_glyph(chart.kind),
                     chart.kind.label(),
@@ -1557,11 +1759,17 @@ impl MastikApp {
                             pick = Some(kind);
                         }
                     }
-                });
+                })
+                .response
+                .on_hover_text("Chart type");
         });
         if let Some(kind) = pick.filter(|k| *k != chart.kind) {
             self.chart_commit(id, "Chart type", chart.with_kind(kind));
         }
+    }
+
+    /// The kind's variants, drawn, as square cells.
+    fn chart_variant_cells(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
         let lollipops = matches!(chart.kind, ChartKind::Column | ChartKind::Bar)
             && chart.options.bars.shape == chart::BarShape::Lollipops;
         if let Some((names, at)) = variants(chart) {
@@ -1572,10 +1780,11 @@ impl MastikApp {
             let styled =
                 |i: usize| locked && with_variant(chart, i).options.look() != chart.options.look();
             let off = |i: usize| (lollipops && i > 0) || styled(i);
+            let glyphs = variant_glyphs(chart.kind);
             // Lollipops don't stack: only Grouped is offered while they show.
             let pick = ui::segmented_tipped(
                 ui,
-                ui.available_width(),
+                ui::segmented_square_w(names.len()),
                 ui::SEGMENT_CELL_H,
                 names.len(),
                 at,
@@ -1586,14 +1795,16 @@ impl MastikApp {
                     } else if lollipops && i > 0 {
                         "Lollipops don't stack"
                     } else {
-                        "Chart type"
+                        names[i]
                     }
                 },
                 |p, i, r, on| {
-                    if off(i) && !on {
-                        ui::segment_label_disabled(p, r, names[i]);
-                    } else {
-                        ui::segment_label(p, r, names[i], on);
+                    let ink = match off(i) && !on {
+                        true => theme::text::disabled(),
+                        false => ui::segment_ink(on),
+                    };
+                    if let Some(g) = glyphs.get(i) {
+                        chart_glyph::paint(p, r, *g, ink);
                     }
                 },
             );
@@ -1603,9 +1814,24 @@ impl MastikApp {
         }
     }
 
-    /// The *Style* section's rows; `background` leaves out the background row
-    /// when false, as on a styled chart, which shows it under *This chart*.
-    fn chart_style_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, background: bool) {
+    /// The card's head under the type rows: the chart's picture with its theme,
+    /// its readout, and the preset cells. The theme and the presets are the
+    /// look's, held while a chart style it is not editing styles the chart.
+    fn chart_head(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, _tab: ChartTab) {
+        let locked = self.chart_look_locked(id);
+        let held = ui::disable_unless(ui, !locked, |ui| {
+            self.chart_theme_row(ui, id, chart);
+            self.chart_presets(ui, id, chart);
+        });
+        if locked {
+            held.response
+                .on_disabled_hover_text("From the style · Detach to change");
+        }
+    }
+
+    /// The preset cells, each a drawing of its preset for the chart's kind; the
+    /// one the options are exactly at lights.
+    fn chart_presets(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
         let lit = Preset::of(chart.kind, &chart.options);
         let n = Preset::ALL.len() as f32;
         let cell = (ui.available_width() - STYLE_GAP * (n - 1.0)) / n;
@@ -1643,38 +1869,6 @@ impl MastikApp {
                 c.options = p.apply(c.kind, &c.options);
             });
         }
-        self.chart_theme_row(ui, id, chart);
-        if background {
-            self.chart_background_row(ui, id, chart);
-        }
-        self.chart_plot_rows(ui, id, chart);
-        // Padding round the chart and the gap between its legend and body.
-        self.chart_pair(ui, |app, ui, w| {
-            app.chart_number(
-                ui,
-                id,
-                chart,
-                w,
-                "Padding",
-                "Chart padding",
-                Scrub::whole(0.25).range(0.0..=400.0),
-                0,
-                |c| c.options.padding,
-                |c, v| c.options.padding = v.max(0.0),
-            );
-            app.chart_number(
-                ui,
-                id,
-                chart,
-                w,
-                "Gap",
-                "Chart gap",
-                Scrub::whole(0.25).range(0.0..=400.0),
-                0,
-                |c| c.options.gap,
-                |c, v| c.options.gap = v.max(0.0),
-            );
-        });
     }
 
     /// *Theme*: the theme the unset colours are derived for; a colour of the
@@ -1929,19 +2123,49 @@ impl MastikApp {
         } else {
             Ok(())
         };
-        self.chart_number_if(
-            ui,
-            radius_live,
-            id,
-            chart,
-            ui.available_width(),
-            "Plot radius",
-            "Plot radius",
-            Scrub::whole(0.25).range(0.0..=100.0),
-            0,
-            |c| c.options.plot.radius,
-            |c, v| c.options.plot.radius = v.max(0.0),
-        );
+        // Padding round the chart, the gap between its legend and body, and the
+        // plot's corners, three to a line.
+        let third = (ui.available_width() - 2.0 * ui::CARD_COL_GAP) / 3.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            self.chart_number(
+                ui,
+                id,
+                chart,
+                third,
+                "Padding",
+                "Chart padding",
+                Scrub::whole(0.25).range(0.0..=400.0),
+                0,
+                |c| c.options.padding,
+                |c, v| c.options.padding = v.max(0.0),
+            );
+            self.chart_number(
+                ui,
+                id,
+                chart,
+                third,
+                "Gap",
+                "Chart gap",
+                Scrub::whole(0.25).range(0.0..=400.0),
+                0,
+                |c| c.options.gap,
+                |c, v| c.options.gap = v.max(0.0),
+            );
+            self.chart_number_if(
+                ui,
+                radius_live,
+                id,
+                chart,
+                third,
+                "Radius",
+                "Plot radius",
+                Scrub::whole(0.25).range(0.0..=100.0),
+                0,
+                |c| c.options.plot.radius,
+                |c, v| c.options.plot.radius = v.max(0.0),
+            );
+        });
     }
 
     /// The table the chart reads: its own, or one of the document's data sets
@@ -2276,7 +2500,6 @@ impl MastikApp {
                 c.options.by_category = on;
             });
         }
-        self.chart_highlight_rows(ui, id, chart);
     }
 
     /// *Highlight*: the categories or series drawn as they are, picked by name
@@ -2400,18 +2623,31 @@ impl MastikApp {
         if h.target == Highlighted::None {
             return;
         }
-        self.chart_segments_of(
+        let others = [
+            (chart::Others::Muted, Glyph::Muted, "Muted"),
+            (chart::Others::Faded, Glyph::Faded, "Faded"),
+        ];
+        let pick = ui::segmented_tipped(
             ui,
-            id,
-            chart,
-            "Highlight others",
-            &[
-                (chart::Others::Muted, "Muted"),
-                (chart::Others::Faded, "Faded"),
-            ],
-            h.others,
-            |c, v| c.highlight.others = v,
+            ui.available_width(),
+            ui::SEGMENT_CELL_H,
+            2,
+            others
+                .iter()
+                .position(|(v, ..)| *v == h.others)
+                .unwrap_or(usize::MAX),
+            |_| true,
+            |_| "Highlight others",
+            |p, i, r, on| {
+                chart_glyph::paint_with_word(p, r, others[i].1, others[i].2, ui::segment_ink(on));
+            },
         );
+        if let Some(i) = pick {
+            let v = others[i].0;
+            self.chart_pick(id, chart, "Highlight others", i, |c, _| {
+                c.highlight.others = v
+            });
+        }
         if h.others == chart::Others::Muted {
             self.chart_slot_row(ui, id, chart, ChartColour::Muted, "Muted colour");
         }
@@ -2422,21 +2658,26 @@ impl MastikApp {
         });
     }
 
-    /// *Flat* or *Fade*, and *Fade to*: areas and bars from their colour at the
-    /// value end to a share of it at the baseline. A bound series draws flat,
-    /// said on the card's left-out line.
-    fn chart_fade_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        let on = chart.options.fade.on;
-        self.chart_segments_of(
+    /// *Flat* or *Fade*, drawn, `width` wide: areas and bars from their colour at
+    /// the value end to a share of it at the baseline. A bound series draws
+    /// flat, said on the card's left-out line.
+    fn chart_fade_choice(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, width: f32) {
+        self.chart_drawn_of(
             ui,
             id,
             chart,
+            width,
             "Fade",
-            &[(false, "Flat"), (true, "Fade")],
-            on,
+            &[(false, Glyph::Flat, "Flat"), (true, Glyph::Fade, "Fade")],
+            chart.options.fade.on,
+            |_| None,
             |c, v| c.options.fade.on = v,
         );
-        if on {
+    }
+
+    /// *Fade to*, while the marks fade.
+    fn chart_fade_to(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        if chart.options.fade.on {
             let w = ui.available_width();
             self.chart_number(
                 ui,
@@ -2482,32 +2723,36 @@ impl MastikApp {
                 |c, v| c.options.bars.head = v.max(0.0),
             );
         });
-        self.chart_segments_of(
-            ui,
-            id,
-            chart,
-            "Head shape",
-            &[
-                (PointShape::Circle, "Circle"),
-                (PointShape::Square, "Square"),
-                (PointShape::Diamond, "Diamond"),
-                (PointShape::Triangle, "Triangle"),
-            ],
-            chart.options.bars.head_shape,
-            |c, v| c.options.bars.head_shape = v,
-        );
-        self.chart_segments_of(
-            ui,
-            id,
-            chart,
-            "Head fill",
-            &[
-                (chart::PointStyle::Filled, "Filled"),
-                (chart::PointStyle::Hollow, "Hollow"),
-            ],
-            chart.options.bars.head_style,
-            |c, v| c.options.bars.head_style = v,
-        );
+        // The head's shape and fill share a line, the shape the wider.
+        let room = ui.available_width() - ui::CARD_COL_GAP;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            self.chart_drawn_of(
+                ui,
+                id,
+                chart,
+                room * 0.63,
+                "Head shape",
+                POINT_SHAPES,
+                chart.options.bars.head_shape,
+                |_| None,
+                |c, v| c.options.bars.head_shape = v,
+            );
+            self.chart_drawn_of(
+                ui,
+                id,
+                chart,
+                room * 0.37,
+                "Head fill",
+                &[
+                    (chart::PointStyle::Filled, Glyph::HeadFilled, "Filled"),
+                    (chart::PointStyle::Hollow, Glyph::HeadHollow, "Hollow"),
+                ],
+                chart.options.bars.head_style,
+                |_| None,
+                |c, v| c.options.bars.head_style = v,
+            );
+        });
         let many = chart
             .mapping
             .series
@@ -2643,20 +2888,17 @@ impl MastikApp {
                 c.options.waterfall.dashed = on;
             });
         }
-        self.chart_highlight_rows(ui, id, chart);
     }
 
     /// *References*: lines and bands on an axis, each row opening its popover,
     /// then *Add reference*, which adds a line at the value axis's middle.
-    fn chart_references_section(
+    fn chart_references_tab(
         &mut self,
         ui: &mut egui::Ui,
         id: NodeId,
         chart: &Chart,
         several: bool,
     ) {
-        const KEY: &str = "Chart references";
-        let open = !self.collapsed_panels.contains(KEY);
         let add = if chart.kind == ChartKind::Radar {
             Err("A radar takes no references")
         } else if !chart.kind.has_axes() {
@@ -2669,32 +2911,27 @@ impl MastikApp {
         } else {
             Ok(())
         };
-        let head = ui::fold_rule(ui, "References", open, chart.references.len());
-        if head.clicked() {
-            if open {
-                self.collapsed_panels.insert(KEY);
-            } else {
-                self.collapsed_panels.remove(KEY);
-            }
-        }
         // A popover whose row is not drawn this frame goes with it.
-        let shown = open && (chart.kind.rect_plot() && !several);
+        let shown = chart.kind.rect_plot() && !several;
         if self
             .open_reference
             .is_some_and(|(n, r)| !shown || n != id || !chart.references.iter().any(|x| x.id == r))
         {
             self.open_reference = None;
         }
-        if !open {
-            return;
-        }
         match add {
-            Err(why) if !chart.kind.rect_plot() || several => {
+            Err(why) if !shown => {
                 ui::selection_note(ui, why);
                 return;
             }
             _ => {}
         }
+        // The eyebrow counts the references held.
+        let head = match chart.references.len() {
+            0 => "Lines and bands".to_string(),
+            n => format!("Lines and bands · {n}"),
+        };
+        ui.label(ui::eyebrow(&head));
         for r in chart.references.clone() {
             self.chart_reference_row(ui, id, chart, &r);
         }
@@ -3424,7 +3661,10 @@ impl MastikApp {
         }
     }
 
-    fn chart_mark_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+    /// Marks' rows for the kind, then *Colour below zero* and the stroke;
+    /// `own` keeps the bar shape and order and a pie's slice order and grouping,
+    /// which a chart style never holds.
+    fn chart_mark_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, own: bool) {
         match chart.kind {
             ChartKind::Radar => {
                 self.chart_segments_of(
@@ -3469,17 +3709,16 @@ impl MastikApp {
                         |c, v| c.options.lines.width = v.max(0.0),
                     );
                 });
-                self.chart_segments_of(
+                let w = ui.available_width();
+                self.chart_drawn_of(
                     ui,
                     id,
                     chart,
+                    w,
                     "Points",
-                    &[
-                        (chart::PointStyle::None, "None"),
-                        (chart::PointStyle::Hollow, "Hollow"),
-                        (chart::PointStyle::Filled, "Filled"),
-                    ],
+                    POINT_STYLES,
                     chart.options.lines.points,
+                    |_| None,
                     |c, v| c.options.lines.points = v,
                 );
                 let filled = chart.options.radar.filled;
@@ -3505,9 +3744,20 @@ impl MastikApp {
                 let b = &chart.options.bars;
                 let waterfall = chart.kind == ChartKind::Waterfall;
                 let lollipops = !waterfall && b.shape == chart::BarShape::Lollipops;
-                if !waterfall {
-                    self.chart_bar_shape_row(ui, id, chart);
-                }
+                // The shape and the fade share a line; a lollipop has no fade.
+                let shape = !waterfall && own;
+                let full = ui.available_width();
+                let half = (full - ui::CARD_COL_GAP) / 2.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                    let w = if shape && !lollipops { half } else { full };
+                    if shape {
+                        self.chart_bar_shape_row(ui, id, chart, w);
+                    }
+                    if !lollipops {
+                        self.chart_fade_choice(ui, id, chart, w);
+                    }
+                });
                 // The slots a bar or a lollipop takes, either way.
                 let bar_gap = if waterfall {
                     Err("A waterfall draws one bar a step")
@@ -3546,52 +3796,83 @@ impl MastikApp {
                 if lollipops {
                     self.chart_lollipop_rows(ui, id, chart);
                 } else {
-                    self.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        ui.available_width(),
-                        "Radius",
-                        "Bar radius",
-                        Scrub::whole(0.25).range(0.0..=100.0),
-                        0,
-                        |c| c.options.bars.radius,
-                        |c, v| c.options.bars.radius = v,
-                    );
-                    // A floating step rounds every corner already.
-                    if !waterfall {
+                    // *Round every corner* is a drawn toggle beside the radius; a
+                    // floating step rounds every corner already.
+                    let toggle = !waterfall;
+                    let field = match toggle {
+                        true => full - ui::CONTROL_H - ui::CARD_COL_GAP,
+                        false => full,
+                    };
+                    let mut flip = false;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                        self.chart_number(
+                            ui,
+                            id,
+                            chart,
+                            field,
+                            "Radius",
+                            "Bar radius",
+                            Scrub::whole(0.25).range(0.0..=100.0),
+                            0,
+                            |c| c.options.bars.radius,
+                            |c, v| c.options.bars.radius = v,
+                        );
+                        if toggle {
+                            let all = chart.options.bars.radius_all;
+                            let glyph = if all {
+                                Glyph::RoundAll
+                            } else {
+                                Glyph::RoundTop
+                            };
+                            let (resp, _) = ui::field_button_drawn(
+                                ui,
+                                egui::Vec2::splat(ui::CONTROL_H),
+                                ui::FieldButton::on_if(all),
+                                None,
+                                |p, r, ink| chart_glyph::paint(p, r, glyph, ink),
+                            );
+                            flip = resp.on_hover_text("Round every corner").clicked();
+                        }
+                    });
+                    if flip {
                         let all = chart.options.bars.radius_all;
-                        self.chart_switch(ui, id, chart, "Round every corner", all, |c, on| {
-                            c.options.bars.radius_all = on;
+                        self.chart_each(id, chart, "Round every corner", |c| {
+                            c.options.bars.radius_all = !all;
                         });
                     }
-                    self.chart_fade_rows(ui, id, chart);
+                    self.chart_fade_to(ui, id, chart);
                 }
                 // A waterfall runs in table order: its walk is the order.
-                if !waterfall {
+                if !waterfall && own {
                     self.chart_bar_order_rows(ui, id, chart);
                 }
             }
             ChartKind::Line | ChartKind::Area => {
-                if chart.kind == ChartKind::Area {
-                    self.chart_fade_rows(ui, id, chart);
-                }
                 // A line picks its curve as its Type variant; an area here, every
-                // curve the generator draws for it.
+                // curve the generator draws for it, beside its fade.
                 if chart.kind == ChartKind::Area {
-                    self.chart_segments_of(
-                        ui,
-                        id,
-                        chart,
-                        "Curve",
-                        &[
-                            (Curve::Straight, "Straight"),
-                            (Curve::Smooth, "Smooth"),
-                            (Curve::Step, "Step"),
-                        ],
-                        chart.options.lines.curve,
-                        |c, v| c.options.lines.curve = v,
-                    );
+                    let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                        self.chart_drawn_of(
+                            ui,
+                            id,
+                            chart,
+                            half,
+                            "Curve",
+                            &[
+                                (Curve::Straight, Glyph::Straight, "Straight"),
+                                (Curve::Smooth, Glyph::Smooth, "Smooth"),
+                                (Curve::Step, Glyph::Step, "Step"),
+                            ],
+                            chart.options.lines.curve,
+                            |_| None,
+                            |c, v| c.options.lines.curve = v,
+                        );
+                        self.chart_fade_choice(ui, id, chart, half);
+                    });
+                    self.chart_fade_to(ui, id, chart);
                 }
                 self.chart_pair(ui, |app, ui, w| {
                     app.chart_number(
@@ -3619,17 +3900,16 @@ impl MastikApp {
                         |c, v| c.options.lines.point_size = v,
                     );
                 });
-                self.chart_segments_of(
+                let w = ui.available_width();
+                self.chart_drawn_of(
                     ui,
                     id,
                     chart,
+                    w,
                     "Points",
-                    &[
-                        (PointStyle::None, "None"),
-                        (PointStyle::Hollow, "Hollow"),
-                        (PointStyle::Filled, "Filled"),
-                    ],
+                    POINT_STYLES,
                     chart.options.lines.points,
+                    |_| None,
                     |c, v| c.options.lines.points = v,
                 );
                 if chart.kind == ChartKind::Area {
@@ -3709,7 +3989,9 @@ impl MastikApp {
                         |c, v| c.options.slices.start_angle = v,
                     );
                 });
-                self.chart_slice_own_rows(ui, id, chart);
+                if own {
+                    self.chart_slice_own_rows(ui, id, chart);
+                }
                 if self
                     .chart_card
                     .as_ref()
@@ -3762,18 +4044,16 @@ impl MastikApp {
                     |c| c.options.points.opacity * 100.0,
                     |c, v| c.options.points.opacity = v / 100.0,
                 );
-                self.chart_segments_of(
+                let w = ui.available_width();
+                self.chart_drawn_of(
                     ui,
                     id,
                     chart,
+                    w,
                     "Point shape",
-                    &[
-                        (PointShape::Circle, "Circle"),
-                        (PointShape::Square, "Square"),
-                        (PointShape::Diamond, "Diamond"),
-                        (PointShape::Triangle, "Triangle"),
-                    ],
+                    POINT_SHAPES,
                     chart.options.points.shape,
+                    |_| None,
                     |c, v| c.options.points.shape = v,
                 );
             }
@@ -3872,19 +4152,6 @@ impl MastikApp {
                 if chart.options.flows.colour == FlowColour::Neutral {
                     self.chart_slot_row(ui, id, chart, ChartColour::Neutral, "Neutral colour");
                 }
-                self.chart_segments_of(
-                    ui,
-                    id,
-                    chart,
-                    "Node labels",
-                    &[
-                        (NodeLabels::Name, "Name"),
-                        (NodeLabels::NameAndValue, "Both"),
-                        (NodeLabels::Off, "Off"),
-                    ],
-                    chart.options.flows.labels,
-                    |c, v| c.options.flows.labels = v,
-                );
             }
         }
         // One colour for values under the baseline; a 100% chart's are shares.
@@ -3930,30 +4197,36 @@ impl MastikApp {
         let stroke = &chart.options.stroke;
         ui.scope(|ui| {
             ui::block_eyebrow(ui, "Stroke");
-            self.chart_segments_of(
-                ui,
-                id,
-                chart,
-                "Mark stroke",
-                &[
-                    (chart::StrokeStyle::Solid, "Solid"),
-                    (chart::StrokeStyle::Outline, "Outline"),
-                ],
-                stroke.style,
-                |c, v| c.options.stroke.style = v,
-            );
-            self.chart_number(
-                ui,
-                id,
-                chart,
-                ui.available_width(),
-                "Width",
-                "Mark stroke width",
-                Scrub::fine(0.1, 1).range(0.0..=20.0),
-                1,
-                |c| c.options.stroke.width,
-                |c, v| c.options.stroke.width = v.max(0.0),
-            );
+            let full = ui.available_width();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                self.chart_drawn_of(
+                    ui,
+                    id,
+                    chart,
+                    full - CHART_SIDE_FIELD_W - ui::CARD_COL_GAP,
+                    "Mark stroke",
+                    &[
+                        (chart::StrokeStyle::Solid, Glyph::StrokeSolid, "Solid"),
+                        (chart::StrokeStyle::Outline, Glyph::StrokeOutline, "Outline"),
+                    ],
+                    stroke.style,
+                    |_| None,
+                    |c, v| c.options.stroke.style = v,
+                );
+                self.chart_number(
+                    ui,
+                    id,
+                    chart,
+                    CHART_SIDE_FIELD_W,
+                    "Width",
+                    "Mark stroke width",
+                    Scrub::fine(0.1, 1).range(0.0..=20.0),
+                    1,
+                    |c| c.options.stroke.width,
+                    |c, v| c.options.stroke.width = v.max(0.0),
+                );
+            });
             let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Stroke)
                 .map_or(ui::Swatch::Mixed, |c| {
                     ui::Swatch::Solid(ui::color_to_egui(c))
@@ -4017,290 +4290,371 @@ impl MastikApp {
         .inner
     }
 
-    /// The *Axes* section's rows; `own` leaves out each axis's typed range and
-    /// title when false, as on a styled chart, which shows them under *This
-    /// chart*.
-    fn chart_axis_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, own: bool) {
-        let (first, second) = axis_titles(chart.kind);
-        for (value, title) in [(true, first), (false, second)] {
+    /// Axes' rows for the value axis (`value`) or the category axis: its line
+    /// and ticks, its gridlines, its range and its labels. `own` keeps its typed
+    /// range and title, which a chart style never holds.
+    fn chart_axis_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        chart: &Chart,
+        value: bool,
+        own: bool,
+    ) {
+        let pick = move |c: &Chart| {
+            if value {
+                c.options.value_axis.clone()
+            } else {
+                c.options.category_axis.clone()
+            }
+        };
+        let put = move |c: &mut Chart, a: chart::Axis| {
+            if value {
+                c.options.value_axis = a
+            } else {
+                c.options.category_axis = a
+            }
+        };
+        let axis = pick(chart);
+        let label = if value { "Value axis" } else { "Category axis" };
+        self.chart_switch(
+            ui,
+            id,
+            chart,
+            if value {
+                "Show value axis"
+            } else {
+                "Show category axis"
+            },
+            axis.show,
+            move |c, on| {
+                let mut a = pick(c);
+                a.show = on;
+                put(c, a);
+            },
+        );
+        if !axis.show {
+            return;
+        }
+        // The axis runs up the side unless it is a bar chart's value axis
+        // or any other chart's category axis.
+        let upright = value != (chart.kind == ChartKind::Bar);
+        self.chart_block(ui, "Line and ticks", |app, ui| {
+            let drawn = axis.line || axis.ticks;
+            let (line_label, tick_label) = match value {
+                true => ("Value axis line", "Value tick marks"),
+                false => ("Category axis line", "Category tick marks"),
+            };
+            let mut flip: Option<(&'static str, bool)> = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let square = egui::Vec2::splat(ui::CONTROL_H);
+                for (is_line, on, label, glyph) in [
+                    (true, axis.line, line_label, Glyph::AxisLine(upright)),
+                    (false, axis.ticks, tick_label, Glyph::AxisTicks(upright)),
+                ] {
+                    let (resp, _) = ui::field_button_drawn(
+                        ui,
+                        square,
+                        ui::FieldButton::on_if(on),
+                        None,
+                        |p, r, ink| chart_glyph::paint(p, r, glyph, ink),
+                    );
+                    if resp.on_hover_text(label).clicked() {
+                        flip = Some((label, is_line));
+                    }
+                }
+                // Not snapped to halves: a slow scrub's tenth would round
+                // back to where it started every frame and never move.
+                app.chart_number_if(
+                    ui,
+                    if drawn {
+                        Ok(())
+                    } else {
+                        Err("No axis line or ticks to size")
+                    },
+                    id,
+                    chart,
+                    ui.available_width(),
+                    "Width",
+                    "Axis line width",
+                    Scrub::fine(0.05, 1).range(0.5..=8.0),
+                    1,
+                    move |c| pick(c).line_width,
+                    move |c, v| {
+                        let mut a = pick(c);
+                        a.line_width = v.clamp(0.5, 8.0);
+                        put(c, a);
+                    },
+                );
+            });
+            if let Some((label, is_line)) = flip {
+                app.chart_each(id, chart, label, |c| {
+                    let mut a = pick(c);
+                    match is_line {
+                        true => a.line = !axis.line,
+                        false => a.ticks = !axis.ticks,
+                    }
+                    put(c, a);
+                });
+            }
+            let name = if value {
+                "Value axis colour"
+            } else {
+                "Category axis colour"
+            };
+            let held = ui::disable_unless(ui, drawn, |ui| {
+                app.chart_slot_row(ui, id, chart, ChartColour::Axis(value), name);
+            });
+            if !drawn {
+                held.response
+                    .on_disabled_hover_text("No axis line or ticks to colour");
+            }
+        });
+        // A band axis (columns, bars, lines, areas) draws no gridlines of its
+        // own: only a scatter's X axis is a scale with ticks to rule.
+        // A radar's category gridlines are its spokes.
+        let grid = match value || matches!(chart.kind, ChartKind::Scatter | ChartKind::Radar) {
+            true => Ok(()),
+            false => Err("Only a scatter's X axis and a radar's spokes draw category gridlines"),
+        };
+        // A radar's spokes are switched in Marks; here they are only styled.
+        let spokes = !value && chart.kind == ChartKind::Radar;
+        self.chart_block(ui, "Gridlines", |app, ui| {
+            let shown = (axis.grid.show || spokes) && grid.is_ok();
+            let at = match (shown, axis.grid.dashed) {
+                (false, _) => 0,
+                (true, false) => 1,
+                (true, true) => 2,
+            };
+            let (show_step, dash_step) = match value {
+                true => ("Value gridlines", "Dashed value gridlines"),
+                false => ("Category gridlines", "Dashed category gridlines"),
+            };
+            let off = |i: usize| match grid {
+                Err(why) => Some(why),
+                Ok(()) if spokes && i == 0 => Some("The spokes are turned off in Marks"),
+                Ok(()) => None,
+            };
+            let full = ui.available_width();
+            let mut pick_at = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let cells = [
+                    (Glyph::GridNone, "No gridlines"),
+                    (Glyph::GridSolid, "Solid gridlines"),
+                    (Glyph::GridDashed, "Dashed gridlines"),
+                ];
+                pick_at = ui::segmented_tipped(
+                    ui,
+                    full - CHART_SIDE_FIELD_W - ui::CARD_COL_GAP,
+                    ui::SEGMENT_CELL_H,
+                    3,
+                    at,
+                    |i| off(i).is_none(),
+                    |i| off(i).unwrap_or(cells[i].1),
+                    |p, i, r, on| {
+                        let ink = match off(i).is_some() && !on {
+                            true => theme::text::disabled(),
+                            false => ui::segment_ink(on),
+                        };
+                        chart_glyph::paint(p, r, cells[i].0, ink);
+                    },
+                );
+                app.chart_number_if(
+                    ui,
+                    if shown {
+                        Ok(())
+                    } else {
+                        Err("No gridlines to size")
+                    },
+                    id,
+                    chart,
+                    CHART_SIDE_FIELD_W,
+                    "Width",
+                    "Gridline width",
+                    Scrub::fine(0.05, 1).range(0.5..=8.0),
+                    1,
+                    move |c| pick(c).grid.width,
+                    move |c, v| {
+                        let mut a = pick(c);
+                        a.grid.width = v.clamp(0.5, 8.0);
+                        put(c, a);
+                    },
+                );
+            });
+            if let Some(i) = pick_at {
+                let (show, dashed, shows) =
+                    gridlines_at(axis.grid.show || spokes, axis.grid.dashed, i);
+                let step = if shows { show_step } else { dash_step };
+                app.chart_each(id, chart, step, |c| {
+                    let mut a = pick(c);
+                    if !spokes {
+                        a.grid.show = show;
+                    }
+                    a.grid.dashed = dashed;
+                    put(c, a);
+                });
+            }
+            if let Err(why) = grid {
+                ui::selection_note(ui, why);
+            }
+            if shown {
+                let name = if value {
+                    "Value gridline colour"
+                } else {
+                    "Category gridline colour"
+                };
+                app.chart_slot_row(ui, id, chart, ChartColour::Grid(value), name);
+            }
+        });
+        if value || chart.kind == ChartKind::Scatter {
             ui.scope(|ui| {
-                ui::block_eyebrow(ui, title);
-                let pick = move |c: &Chart| {
-                    if value {
-                        c.options.value_axis.clone()
-                    } else {
-                        c.options.category_axis.clone()
-                    }
-                };
-                let put = move |c: &mut Chart, a: chart::Axis| {
-                    if value {
-                        c.options.value_axis = a
-                    } else {
-                        c.options.category_axis = a
-                    }
-                };
-                let axis = pick(chart);
-                let label = if value { "Value axis" } else { "Category axis" };
-                self.chart_switch(
-                    ui,
-                    id,
-                    chart,
-                    if value {
-                        "Show value axis"
-                    } else {
-                        "Show category axis"
-                    },
-                    axis.show,
-                    move |c, on| {
-                        let mut a = pick(c);
-                        a.show = on;
-                        put(c, a);
-                    },
-                );
-                if !axis.show {
-                    return;
-                }
-                self.chart_switch(
-                    ui,
-                    id,
-                    chart,
-                    if value {
-                        "Value axis line"
-                    } else {
-                        "Category axis line"
-                    },
-                    axis.line,
-                    move |c, on| {
-                        let mut a = pick(c);
-                        a.line = on;
-                        put(c, a);
-                    },
-                );
-                self.chart_switch(
-                    ui,
-                    id,
-                    chart,
-                    if value {
-                        "Value tick marks"
-                    } else {
-                        "Category tick marks"
-                    },
-                    axis.ticks,
-                    move |c, on| {
-                        let mut a = pick(c);
-                        a.ticks = on;
-                        put(c, a);
-                    },
-                );
-                if axis.line || axis.ticks {
-                    let name = if value {
-                        "Value axis colour"
-                    } else {
-                        "Category axis colour"
-                    };
-                    self.chart_slot_row(ui, id, chart, ChartColour::Axis(value), name);
-                    // Not snapped to halves: a slow scrub's tenth would round back
-                    // to where it started every frame and never move.
-                    self.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        ui.available_width(),
-                        "Width",
-                        "Axis line width",
-                        Scrub::fine(0.05, 1).range(0.5..=8.0),
-                        1,
-                        move |c| pick(c).line_width,
-                        move |c, v| {
-                            let mut a = pick(c);
-                            a.line_width = v.clamp(0.5, 8.0);
-                            put(c, a);
-                        },
-                    );
-                }
-                // A band axis (columns, bars, lines, areas) draws no gridlines of its
-                // own: only a scatter's X axis is a scale with ticks to rule.
-                // A radar's category gridlines are its spokes.
-                let grid =
-                    match value || matches!(chart.kind, ChartKind::Scatter | ChartKind::Radar) {
-                        true => Ok(()),
-                        false => Err(
-                            "Only a scatter's X axis and a radar's spokes draw category gridlines",
-                        ),
-                    };
-                // A radar's spokes are switched in Marks; here they are only styled.
-                let spokes = !value && chart.kind == ChartKind::Radar;
-                if !spokes {
-                    self.chart_switch_if(
-                        ui,
-                        grid,
-                        id,
-                        chart,
-                        if value {
-                            "Value gridlines"
-                        } else {
-                            "Category gridlines"
-                        },
-                        axis.grid.show,
-                        move |c, on| {
-                            let mut a = pick(c);
-                            a.grid.show = on;
-                            put(c, a);
-                        },
-                    );
-                }
-                if (axis.grid.show || spokes) && grid.is_ok() {
+                ui::block_eyebrow(ui, "Range");
+                let zero_held = !matches!(chart.kind, ChartKind::Line | ChartKind::Scatter);
+                if !zero_held {
                     self.chart_switch(
                         ui,
                         id,
                         chart,
                         if value {
-                            "Dashed value gridlines"
+                            "Start at zero"
                         } else {
-                            "Dashed category gridlines"
+                            "Start X at zero"
                         },
-                        axis.grid.dashed,
+                        axis.start_at_zero,
                         move |c, on| {
                             let mut a = pick(c);
-                            a.grid.dashed = on;
+                            a.start_at_zero = on;
                             put(c, a);
                         },
                     );
-                    let name = if value {
-                        "Value gridline colour"
-                    } else {
-                        "Category gridline colour"
-                    };
-                    self.chart_slot_row(ui, id, chart, ChartColour::Grid(value), name);
+                }
+                if own {
+                    self.chart_axis_range(ui, id, chart, value);
+                }
+                if value {
+                    self.chart_format(ui, id, chart, "chart-value-format", |c| {
+                        &mut c.options.value_axis.format
+                    });
+                } else {
+                    self.chart_format(ui, id, chart, "chart-x-format", |c| {
+                        &mut c.options.category_axis.format
+                    });
+                }
+                let auto = axis.tick_count.is_none();
+                self.chart_switch(
+                    ui,
+                    id,
+                    chart,
+                    if value { "Auto ticks" } else { "Auto X ticks" },
+                    auto,
+                    move |c, on| {
+                        let mut a = pick(c);
+                        a.tick_count = (!on).then_some(5);
+                        put(c, a);
+                    },
+                );
+                if !auto {
                     self.chart_number(
                         ui,
                         id,
                         chart,
                         ui.available_width(),
-                        "Width",
-                        "Gridline width",
-                        Scrub::fine(0.05, 1).range(0.5..=8.0),
-                        1,
-                        move |c| pick(c).grid.width,
+                        "Ticks",
+                        if value { "Tick count" } else { "X tick count" },
+                        Scrub::whole(0.1).range(1.0..=100.0),
+                        0,
+                        move |c| f64::from(pick(c).tick_count.unwrap_or(5)),
                         move |c, v| {
                             let mut a = pick(c);
-                            a.grid.width = v.clamp(0.5, 8.0);
+                            a.tick_count = Some(v.round().clamp(1.0, 100.0) as u32);
                             put(c, a);
                         },
                     );
                 }
-                self.chart_segments_of(
+            });
+        }
+        // The axis's labels: their angle and side, drawn, then its title.
+        self.chart_block(ui, "Labels", |app, ui| {
+            let full = ui.available_width();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let side_w = ui::segmented_square_w(2);
+                let angles = [
+                    (LabelAngle::Auto, "Auto"),
+                    (LabelAngle::Flat, "0°"),
+                    (LabelAngle::Slanted, "45°"),
+                    (LabelAngle::Upright, "90°"),
+                ];
+                let glyphs = [
+                    None,
+                    Some(Glyph::AngleFlat),
+                    Some(Glyph::AngleSlanted),
+                    Some(Glyph::AngleUpright),
+                ];
+                let at = lit(&angles, axis.angle);
+                let label = if value {
+                    "Value label angle"
+                } else {
+                    "Category label angle"
+                };
+                let pick_at = ui::segmented_tipped(
                     ui,
-                    id,
-                    chart,
-                    if value {
-                        "Value label angle"
-                    } else {
-                        "Category label angle"
+                    full - side_w - ui::CARD_COL_GAP,
+                    ui::SEGMENT_CELL_H,
+                    4,
+                    at,
+                    |_| true,
+                    |i| angles[i].1,
+                    |p, i, r, on| match glyphs[i] {
+                        Some(g) => chart_glyph::paint(p, r, g, ui::segment_ink(on)),
+                        None => ui::segment_label(p, r, angles[i].1, on),
                     },
-                    &[
-                        (LabelAngle::Auto, "Auto"),
-                        (LabelAngle::Flat, "0°"),
-                        (LabelAngle::Slanted, "45°"),
-                        (LabelAngle::Upright, "90°"),
-                    ],
-                    axis.angle,
-                    move |c, v| {
+                );
+                if let Some(i) = pick_at {
+                    let v = angles[i].0;
+                    app.chart_pick(id, chart, label, i, |c, _| {
                         let mut a = pick(c);
                         a.angle = v;
                         put(c, a);
-                    },
-                );
-                let sides: &[(AxisSide, &str)] = match (chart.kind == ChartKind::Bar) == value {
-                    true => &[(AxisSide::Start, "Bottom"), (AxisSide::End, "Top")],
-                    false => &[(AxisSide::Start, "Left"), (AxisSide::End, "Right")],
+                    });
+                }
+                // The sides the axis can stand on, by the way it runs.
+                let sides = match upright {
+                    true => [
+                        (AxisSide::Start, Glyph::SideLeft, "Left"),
+                        (AxisSide::End, Glyph::SideRight, "Right"),
+                    ],
+                    false => [
+                        (AxisSide::Start, Glyph::SideBottom, "Bottom"),
+                        (AxisSide::End, Glyph::SideTop, "Top"),
+                    ],
                 };
-                self.chart_segments_of(
+                app.chart_drawn_of(
                     ui,
                     id,
                     chart,
+                    side_w,
                     if value {
                         "Value axis side"
                     } else {
                         "Category axis side"
                     },
-                    sides,
+                    &sides,
                     axis.side,
+                    |_| None,
                     move |c, v| {
                         let mut a = pick(c);
                         a.side = v;
                         put(c, a);
                     },
                 );
-                if value || chart.kind == ChartKind::Scatter {
-                    let zero_held = !matches!(chart.kind, ChartKind::Line | ChartKind::Scatter);
-                    if !zero_held {
-                        self.chart_switch(
-                            ui,
-                            id,
-                            chart,
-                            if value {
-                                "Start at zero"
-                            } else {
-                                "Start X at zero"
-                            },
-                            axis.start_at_zero,
-                            move |c, on| {
-                                let mut a = pick(c);
-                                a.start_at_zero = on;
-                                put(c, a);
-                            },
-                        );
-                    }
-                    if own {
-                        self.chart_axis_range(ui, id, chart, value);
-                    }
-                    if value {
-                        self.chart_format(ui, id, chart, "chart-value-format", |c| {
-                            &mut c.options.value_axis.format
-                        });
-                    } else {
-                        self.chart_format(ui, id, chart, "chart-x-format", |c| {
-                            &mut c.options.category_axis.format
-                        });
-                    }
-                    let auto = axis.tick_count.is_none();
-                    self.chart_switch(
-                        ui,
-                        id,
-                        chart,
-                        if value { "Auto ticks" } else { "Auto X ticks" },
-                        auto,
-                        move |c, on| {
-                            let mut a = pick(c);
-                            a.tick_count = (!on).then_some(5);
-                            put(c, a);
-                        },
-                    );
-                    if !auto {
-                        self.chart_number(
-                            ui,
-                            id,
-                            chart,
-                            ui.available_width(),
-                            "Ticks",
-                            if value { "Tick count" } else { "X tick count" },
-                            Scrub::whole(0.1).range(1.0..=100.0),
-                            0,
-                            move |c| f64::from(pick(c).tick_count.unwrap_or(5)),
-                            move |c, v| {
-                                let mut a = pick(c);
-                                a.tick_count = Some(v.round().clamp(1.0, 100.0) as u32);
-                                put(c, a);
-                            },
-                        );
-                    }
-                }
-                if own {
-                    self.chart_axis_title(ui, id, chart, value, label);
-                }
             });
-        }
+            if own {
+                app.chart_axis_title(ui, id, chart, value, label);
+            }
+        });
     }
 
     /// An axis's *Auto range* switch and, off, its Min and Max: the value axis's
@@ -4596,18 +4950,21 @@ impl MastikApp {
                 );
             }
         } else {
-            self.chart_segments_of(
+            let w = ui.available_width();
+            self.chart_drawn_of(
                 ui,
                 id,
                 chart,
+                w,
                 "Value labels",
                 &[
-                    (ValuePosition::Off, "Off"),
-                    (ValuePosition::Inside, "Inside"),
-                    (ValuePosition::Outside, "Outside"),
-                    (ValuePosition::End, "End"),
+                    (ValuePosition::Off, Glyph::ValuesOff, "No values"),
+                    (ValuePosition::Inside, Glyph::ValuesInside, "Inside"),
+                    (ValuePosition::Outside, Glyph::ValuesOutside, "Outside"),
+                    (ValuePosition::End, Glyph::ValuesEnd, "End"),
                 ],
                 chart.options.values.position,
+                |_| None,
                 |c, v| c.options.values.position = v,
             );
         }
@@ -4656,33 +5013,49 @@ impl MastikApp {
     }
 
     fn chart_legend_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        self.chart_segments_of(
+        let w = ui.available_width();
+        self.chart_drawn_of(
             ui,
             id,
             chart,
+            w,
             "Legend position",
             &[
-                (LegendPosition::Off, "Off"),
-                (LegendPosition::Top, "Top"),
-                (LegendPosition::Bottom, "Bottom"),
-                (LegendPosition::Left, "Left"),
-                (LegendPosition::Right, "Right"),
+                (LegendPosition::Off, Glyph::LegendOff, "No legend"),
+                (LegendPosition::Top, Glyph::LegendTop, "Top"),
+                (LegendPosition::Bottom, Glyph::LegendBottom, "Bottom"),
+                (LegendPosition::Left, Glyph::LegendLeft, "Left"),
+                (LegendPosition::Right, Glyph::LegendRight, "Right"),
             ],
             chart.options.legend.position,
+            |_| None,
             |c, v| c.options.legend.position = v,
         );
-        if chart.options.legend.position != LegendPosition::Off {
-            self.chart_segments_of(
+        let position = chart.options.legend.position;
+        if position != LegendPosition::Off {
+            // A legend at the side aligns down it, so its cells turn upright.
+            let side = matches!(position, LegendPosition::Left | LegendPosition::Right);
+            let cells: &[(Align, Glyph, &str)] = match side {
+                true => &[
+                    (Align::Start, Glyph::AlignTop, "Start"),
+                    (Align::Centre, Glyph::AlignMiddle, "Centre"),
+                    (Align::End, Glyph::AlignFoot, "End"),
+                ],
+                false => &[
+                    (Align::Start, Glyph::AlignStart, "Start"),
+                    (Align::Centre, Glyph::AlignCentre, "Centre"),
+                    (Align::End, Glyph::AlignEnd, "End"),
+                ],
+            };
+            self.chart_drawn_of(
                 ui,
                 id,
                 chart,
+                w,
                 "Legend alignment",
-                &[
-                    (Align::Start, "Start"),
-                    (Align::Centre, "Centre"),
-                    (Align::End, "End"),
-                ],
+                cells,
                 chart.options.legend.align,
+                |_| None,
                 |c, v| c.options.legend.align = v,
             );
         }
@@ -4730,25 +5103,28 @@ impl MastikApp {
         if chart.options.legend.position != LegendPosition::Off {
             ui.scope(|ui| {
                 ui::block_eyebrow(ui, "With a legend box");
-                let shapes: &[(chart::Swatch, &str)] = if lined {
+                let shapes: &[(chart::Swatch, Glyph, &str)] = if lined {
                     &[
-                        (chart::Swatch::Square, "Square"),
-                        (chart::Swatch::Circle, "Circle"),
-                        (chart::Swatch::Line, "Line"),
+                        (chart::Swatch::Square, Glyph::SwatchSquare, "Square"),
+                        (chart::Swatch::Circle, Glyph::SwatchCircle, "Circle"),
+                        (chart::Swatch::Line, Glyph::SwatchLine, "Line"),
                     ]
                 } else {
                     &[
-                        (chart::Swatch::Square, "Square"),
-                        (chart::Swatch::Circle, "Circle"),
+                        (chart::Swatch::Square, Glyph::SwatchSquare, "Square"),
+                        (chart::Swatch::Circle, Glyph::SwatchCircle, "Circle"),
                     ]
                 };
-                self.chart_segments_of(
+                let w = ui.available_width();
+                self.chart_drawn_of(
                     ui,
                     id,
                     chart,
+                    w,
                     "Legend swatch",
                     shapes,
                     chart.options.legend.swatch,
+                    |_| None,
                     |c, v| c.options.legend.swatch = v,
                 );
             });
@@ -5583,48 +5959,45 @@ mod tests {
         );
     }
 
-    /// The Axes section offers an axis's colour while it draws a line or ticks
-    /// and its gridlines' colour while they show; a Sankey on Neutral flows
-    /// offers its neutral colour, and a progress ring its track's.
-    /// flip: `chart_axis_rows` dropping the gridline colour row → fails at "Value gridline colour".
+    /// The Axes tab offers the open axis's colour and its gridlines' colour while
+    /// they show, one axis at a time; a Sankey on Neutral flows offers its
+    /// neutral colour, and a progress ring its track's.
+    /// flip: `chart_tab_rows` drawing both axes → fails at "one axis at a time".
     #[test]
     fn the_card_offers_axis_gridline_neutral_and_track_colours() {
         let ctx = egui::Context::default();
-        let (mut app, id) = charted(&ctx, ChartKind::Column);
-        app.collapsed_panels.remove("Chart axes");
-        app.collapsed_panels.remove("Chart marks");
+        let (mut app, _) = charted(&ctx, ChartKind::Column);
+        app.chart_tab = ChartTab::Axes;
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
-        for row in ["Value gridline colour", "Category axis colour"] {
+        // The value axis's rows, its colour shown disabled while it draws no
+        // line or ticks; the other axis's rows wait behind the strip.
+        for row in ["Value gridline colour", "Value axis colour"] {
             assert!(drawn(&out, row), "{row}");
         }
-        // A new chart's value axis has no line or ticks, its category axis no gridlines.
-        for row in [
-            "Value axis colour",
-            "Category gridline colour",
-            "Track colour",
-            "Neutral colour",
-        ] {
-            assert!(!drawn(&out, row), "no {row}");
-        }
-        let mut chart = app
-            .session
-            .doc
-            .get(id)
-            .and_then(|n| n.chart())
-            .cloned()
-            .unwrap();
-        chart.options.value_axis.ticks = true;
-        app.chart_commit(id, "Value tick marks", chart);
+        assert!(!drawn(&out, "Category axis colour"), "one axis at a time");
+        app.chart_value_axis = false;
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
-        assert!(drawn(&out, "Value axis colour"), "the ticks' colour");
+        // A band axis draws no gridlines of its own.
+        assert!(drawn(&out, "Category axis colour"), "the category axis");
+        assert!(
+            !drawn(&out, "Category gridline colour"),
+            "no category gridlines"
+        );
+        app.chart_tab = ChartTab::Marks;
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        for row in ["Track colour", "Neutral colour"] {
+            assert!(!drawn(&out, row), "no {row}");
+        }
 
         let (mut app, id) = charted(&ctx, ChartKind::Sankey);
-        app.collapsed_panels.remove("Chart marks");
+        app.chart_tab = ChartTab::Marks;
         let mut chart = app
             .session
             .doc
@@ -5640,7 +6013,7 @@ mod tests {
         assert!(drawn(&out, "Neutral colour"), "Neutral colour");
 
         let (mut app, id) = charted(&ctx, ChartKind::Pie);
-        app.collapsed_panels.remove("Chart marks");
+        app.chart_tab = ChartTab::Marks;
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
@@ -5911,36 +6284,38 @@ mod tests {
     }
 
     /// Controls a chart does not draw stay on the card, dimmed under their
-    /// reason: a scatter's value labels; a band axis's gridlines show no rows
-    /// under their switch; an area offers every curve it draws.
-    /// flip: `inspector_charts` leaving out the scatter's note → fails at its text.
+    /// reason: a scatter's value labels; a band axis's gridlines say why and
+    /// show no colour row, even when the model holds them on.
+    /// flip: `chart_labels_tab` leaving out the scatter's note → fails at its text.
     #[test]
     fn options_a_chart_does_not_draw_say_so() {
         let ctx = egui::Context::default();
         let (mut app, _) = charted(&ctx, ChartKind::Scatter);
-        app.collapsed_panels.remove("Chart values");
+        app.chart_tab = ChartTab::Labels;
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
         assert!(drawn(&out, "A scatter draws no value labels"));
-        assert!(drawn(&out, "Outside"), "the rows stay");
+        assert!(drawn(&out, "FORMAT"), "the rows stay");
 
         let (mut app, id) = charted(&ctx, ChartKind::Area);
-        app.collapsed_panels.remove("Chart axes");
-        app.collapsed_panels.remove("Chart marks");
+        app.chart_tab = ChartTab::Axes;
+        app.chart_value_axis = false;
         let mut chart = chart_at(&app, id);
         chart.options.category_axis.grid.show = true;
         app.chart_commit(id, "Category gridlines", chart);
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
-        assert!(drawn(&out, "Category gridlines"), "the switch stays");
         assert!(
-            !drawn(&out, "Dashed category gridlines"),
-            "no rows under it"
+            drawn(
+                &out,
+                "Only a scatter's X axis and a radar's spokes draw category gridlines"
+            ),
+            "the reason"
         );
-        assert!(drawn(&out, "Step"), "an area's step curve");
+        assert!(!drawn(&out, "Category gridline colour"), "no rows under it");
     }
 
     /// A right-click on a bar names its category and series for *Highlight
@@ -6060,6 +6435,7 @@ mod tests {
             ..chart::Reference::default()
         });
         app.chart_commit(id, "Add reference", chart);
+        app.chart_tab = ChartTab::References;
         app.open_reference = Some((id, 1));
         let mut out = Vec::new();
         for _ in 0..3 {
@@ -6123,23 +6499,15 @@ mod tests {
         assert!(series.is_some(), "a radar's line names its series");
     }
 
-    /// The card offers the chart's own spacing, order, totals, mark stroke and
-    /// role rows, and a column chart keeps *Label line ends* shown, disabled.
-    /// flip: `chart_style_rows` leaving out the padding pair → fails at
-    /// "padding".
+    /// Marks offers the chart's spacing, order, stroke and ground, and Labels
+    /// its totals and role rows, a column chart keeping *Label line ends*
+    /// shown, disabled.
+    /// flip: `chart_plot_rows` leaving out the spacing line → fails at "padding".
     #[test]
     fn the_card_offers_the_rows_the_model_has() {
         let ctx = egui::Context::default();
         let (mut app, _) = charted(&ctx, ChartKind::Column);
-        for key in [
-            "Chart style",
-            "Chart marks",
-            "Chart values",
-            "Chart legend",
-            "Chart text",
-        ] {
-            app.collapsed_panels.remove(key);
-        }
+        app.chart_tab = ChartTab::Marks;
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
@@ -6147,15 +6515,19 @@ mod tests {
         assert!(drawn(&out, "Padding"), "padding");
         for row in [
             "Gap",
-            "Table order",
-            "Stack totals",
-            "Solid",
-            "Label line ends",
-            "BY ROLE",
-            "Axis titles",
+            "BAR ORDER",
+            "STROKE",
+            "GROUND",
             "Background",
             "Plot background",
         ] {
+            assert!(drawn(&out, row), "{row}");
+        }
+        app.chart_tab = ChartTab::Labels;
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        for row in ["Stack totals", "Label line ends", "BY ROLE", "Axis titles"] {
             assert!(drawn(&out, row), "{row}");
         }
     }
@@ -6165,9 +6537,8 @@ mod tests {
         own_solid(&app.session.doc, id).map(|(_, c)| c)
     }
 
-    /// Clicks the Style section's theme segment reading `name`.
+    /// Clicks the card head's theme segment reading `name`.
     fn pick_theme(ctx: &egui::Context, app: &mut MastikApp, name: &str) {
-        app.collapsed_panels.remove("Chart style");
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(ctx, app);
@@ -6233,14 +6604,13 @@ mod tests {
     fn a_pie_lists_and_colours_its_slices() {
         let ctx = egui::Context::default();
         let (mut app, id) = charted(&ctx, ChartKind::Pie);
-        app.collapsed_panels.remove("Chart series");
         let marks = chart::named_marks(&chart_at(&app, id)).expect("named");
         let first = marks[0].0.clone();
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
-        assert!(drawn(&out, "Slices"), "the section's name");
+        assert!(drawn(&out, "SLICES"), "the block's name");
         assert!(drawn(&out, &first), "the slice's row");
         let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
         let tx = app.slot_transaction(
@@ -6261,17 +6631,16 @@ mod tests {
     }
 
     /// **A styled chart's look folds into the capsule and the rest stays live**:
-    /// bound to a chart style, the card draws the capsule's summary, no *Marks*
-    /// section, *This chart* under Data and the palette held *From the style*;
-    /// detached, Marks is back and *This chart* gone.
-    /// flip: `inspector_charts` reading every chart as unstyled, so the whole
-    /// card goes under the capsule → fails at "Data stays"; `chart_own_rows`
-    /// without the bar rows → fails at "the bar shape is the chart's own".
+    /// bound to a chart style, Data draws live under the capsule's summary with
+    /// the palette held *From the style*, and Marks holds its look rows in the
+    /// closed capsule and its own (the bar order) live under *This chart*;
+    /// detached, Marks' look rows are back and *This chart* gone.
+    /// flip: `chart_tab_rows`' styled Marks arm without the bar order → fails at
+    /// "its order is its own".
     #[test]
     fn a_styled_chart_folds_its_look_into_the_capsule() {
         let ctx = egui::Context::default();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
-        app.collapsed_panels.remove("Chart series");
         let s = app.session.ids.mint_style();
         let ops = mastik_core::style::create_ops(
             &app.session.doc,
@@ -6294,21 +6663,105 @@ mod tests {
         }
         assert!(drawn(&out, "Dashboard"), "the capsule's name");
         assert!(drawn(&out, "Clean"), "its summary, the nearest preset");
-        assert!(!drawn(&out, "Marks"), "no Marks under the capsule");
-        assert!(drawn(&out, "Data"), "Data stays");
-        assert!(drawn(&out, "THIS CHART"), "the chart's own rows");
-        assert!(drawn(&out, "Lollipops"), "the bar shape is the chart's own");
-        assert!(drawn(&out, "BAR ORDER"), "and so is its order");
+        assert!(drawn(&out, "Revenue"), "Data stays live");
         assert!(
             drawn(&out, "From the style · Detach to change"),
             "the palette is the style's"
         );
+        app.chart_tab = ChartTab::Marks;
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(
+            !drawn(&out, "Group gap"),
+            "the look's rows are in the capsule"
+        );
+        assert!(drawn(&out, "THIS CHART"), "the chart's own rows");
+        assert!(drawn(&out, "BAR ORDER"), "its order is its own");
         let detach = mastik_core::style::bind_op(id, StyleSlot::Chart, None);
         assert!(app.commit_edit(Transaction(vec![detach])));
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
-        assert!(drawn(&out, "Marks"), "Marks is back");
+        assert!(drawn(&out, "Group gap"), "Marks' rows are back");
         assert!(!drawn(&out, "THIS CHART"), "and This chart gone");
+    }
+
+    /// The open tab is kept app-wide, and a kind that lacks it opens on Data
+    /// with the tab greyed, its reason its tooltip; the kept tab comes back on
+    /// a kind that has it.
+    /// flip: `shown_tab` returning `kept` whatever the kind → fails at "a pie opens on Data".
+    #[test]
+    fn a_kind_without_the_kept_tab_opens_on_data() {
+        assert_eq!(
+            shown_tab(ChartKind::Pie, ChartTab::Axes),
+            ChartTab::Data,
+            "a pie opens on Data"
+        );
+        assert_eq!(
+            shown_tab(ChartKind::Sankey, ChartTab::References),
+            ChartTab::Data
+        );
+        assert_eq!(
+            shown_tab(ChartKind::Radar, ChartTab::References),
+            ChartTab::Data
+        );
+        assert_eq!(shown_tab(ChartKind::Radar, ChartTab::Axes), ChartTab::Axes);
+        assert_eq!(
+            shown_tab(ChartKind::Column, ChartTab::Labels),
+            ChartTab::Labels
+        );
+        assert_eq!(
+            tab_lacks(ChartKind::Pie, ChartTab::Axes),
+            Some("A pie has no axes")
+        );
+        let ctx = egui::Context::default();
+        let (mut app, _) = charted(&ctx, ChartKind::Pie);
+        app.chart_tab = ChartTab::Axes;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(drawn(&out, "SLICES"), "Data's rows");
+        assert_eq!(
+            app.chart_tab,
+            ChartTab::Axes,
+            "the kept tab is not forgotten"
+        );
+    }
+
+    /// *Gridlines* is one three-way choice over the two settings: *None* turns
+    /// them off and keeps the dash, so *Solid* or *Dashed* after it writes the
+    /// show with the step *Value gridlines*, and a dash change alone is
+    /// *Dashed value gridlines*.
+    /// flip: `gridlines_at` writing no dash on *None* → fails at "the dash is kept".
+    #[test]
+    fn gridlines_are_one_choice_over_two_settings() {
+        // Dashed gridlines turned off keep their dash, and the show changed.
+        assert_eq!(
+            gridlines_at(true, true, 0),
+            (false, true, true),
+            "the dash is kept"
+        );
+        // Back on as Solid: the show changes again.
+        assert_eq!(gridlines_at(false, true, 1), (true, false, true));
+        // Solid to Dashed changes the dash alone.
+        assert_eq!(gridlines_at(true, false, 2), (true, true, false));
+        // The lit cell again changes nothing.
+        assert_eq!(gridlines_at(true, false, 1), (true, false, false));
+    }
+
+    /// A tab switch closes the reference popover and a colour picker serving the
+    /// chart, both anchored to rows the old tab drew.
+    /// flip: `open_chart_tab` keeping `open_reference` → fails at "the popover closes".
+    #[test]
+    fn a_tab_switch_closes_the_old_tabs_popovers() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        app.chart_tab = ChartTab::References;
+        app.open_reference = Some((id, 1));
+        app.open_chart_tab(ChartTab::Marks);
+        assert_eq!(app.chart_tab, ChartTab::Marks);
+        assert_eq!(app.open_reference, None, "the popover closes");
     }
 }
