@@ -1,9 +1,9 @@
-//! The stroke popover's specimen: a fixed path drawn with the stroke by the
-//! renderer, the readout under it, the words the miter field and the card's
-//! sliders button add, and the sideways drag that slides the dash offset.
+//! The stroke popover's specimen: one fixed open path drawn with the stroke by
+//! the renderer, the readout under it, the words the miter field adds, and the
+//! sideways drag that slides the dash offset.
 //!
 //! A specimen rather than the layer, since joins, caps, markers and dash fitting
-//! need corners and open ends, which the layer may lack.
+//! need a corner and open ends, which the layer may lack.
 
 use super::{PaintScope, cap_label, dash_list_text};
 use crate::app::MastikApp;
@@ -22,72 +22,41 @@ pub(super) const STRIP_H: f32 = 104.0;
 const ZOOM: f64 = 2.0;
 
 /// The widest the stroke is drawn in the strip, in points: past it the zoom
-/// shrinks to fit and the corner label says so, or the stroke buries its path.
+/// shrinks to fit, or the stroke buries its path.
 const MAX_INK: f64 = 16.0;
 
-/// The open specimen in strip points: a sharp corner, a blunt one, a curve and
-/// two ends.
-fn open_specimen() -> BezPath {
+/// The specimen's one sharp corner in strip points, between its two neighbours
+/// along the path (the curves' handles that meet there).
+const CORNER: [(f64, f64); 3] = [(82.0, 54.0), (100.0, 26.0), (112.0, 57.0)];
+
+/// The specimen in strip points, the same for every layer: a soft open wave that
+/// turns one sharp corner, so caps, ends, joins and patterns all have something
+/// to act on.
+fn specimen() -> BezPath {
+    let [a, v, b] = CORNER;
     let mut p = BezPath::new();
-    p.move_to((20.0, 86.0));
-    p.line_to((56.0, 30.0));
-    p.line_to((84.0, 86.0));
-    p.curve_to((126.0, 104.0), (166.0, 24.0), (226.0, 42.0));
+    p.move_to((24.0, 81.0));
+    p.curve_to((56.0, 81.0), a, v);
+    p.curve_to(b, (136.0, 78.0), (166.0, 75.0));
+    p.curve_to((194.0, 71.5), (210.0, 50.0), (222.0, 36.0));
     p
 }
 
-/// The closed specimen, for a layer with no open end.
-fn closed_specimen() -> BezPath {
-    let mut p = BezPath::new();
-    p.move_to((36.0, 84.0));
-    p.line_to((76.0, 22.0));
-    p.line_to((214.0, 40.0));
-    p.line_to((182.0, 88.0));
-    p.close_path();
-    p
+/// The specimen's sharp corner, the one a miter limit cuts: where it is in strip
+/// points and its angle in degrees.
+pub(super) fn sharp_corner() -> (Point, f64) {
+    let [a, v, b] = CORNER.map(|(x, y)| Point::new(x, y));
+    let (u, w) = (a - v, b - v);
+    let cos = u.dot(w) / (u.hypot() * w.hypot());
+    (v, cos.clamp(-1.0, 1.0).acos().to_degrees())
 }
 
-/// The specimen's sharpest corner, the one a miter limit cuts first: where it is
-/// in strip points and its angle in degrees.
-pub(super) fn sharp_corner(closed: bool) -> (Point, f64) {
-    // Each corner and its neighbours along the path; the blunt corner's far
-    // neighbour is the curve's first handle.
-    let points: &[(f64, f64)] = match closed {
-        true => &[
-            (182.0, 88.0),
-            (36.0, 84.0),
-            (76.0, 22.0),
-            (214.0, 40.0),
-            (182.0, 88.0),
-            (36.0, 84.0),
-        ],
-        false => &[(20.0, 86.0), (56.0, 30.0), (84.0, 86.0), (126.0, 104.0)],
-    };
-    let at = |i: usize| Point::new(points[i].0, points[i].1);
-    (1..points.len() - 1)
-        .map(|i| {
-            let (u, w) = (at(i - 1) - at(i), at(i + 1) - at(i));
-            let cos = u.dot(w) / (u.hypot() * w.hypot());
-            (at(i), cos.clamp(-1.0, 1.0).acos().to_degrees())
-        })
-        .min_by(|x, y| x.1.total_cmp(&y.1))
-        .unwrap_or((Point::ZERO, 180.0))
-}
-
-/// The zoom a stroke `width` wide is drawn at, and whether it was fitted.
-pub(super) fn zoom_for(width: f64) -> (f64, bool) {
+/// The zoom a stroke `width` wide is drawn at: [`ZOOM`], or less where that would
+/// ink past [`MAX_INK`].
+pub(super) fn zoom_for(width: f64) -> f64 {
     match width * ZOOM > MAX_INK {
-        true => (MAX_INK / width, true),
-        false => (ZOOM, false),
-    }
-}
-
-/// The strip's corner label: the stroke's width and the zoom it is drawn at.
-pub(super) fn zoom_label(width: f64) -> String {
-    let n = |v: f64| ui::number(2)(v, 0..=2);
-    match zoom_for(width) {
-        (z, true) => format!("{} px · fitted, ×{}", n(width), n(z)),
-        (z, false) => format!("{} px · ×{}", n(width), n(z)),
+        true => MAX_INK / width,
+        false => ZOOM,
     }
 }
 
@@ -100,8 +69,8 @@ pub(super) fn keeps_point(degrees: f64, limit: f64) -> bool {
 
 /// What the miter field adds after its angle: whether the specimen's sharp
 /// corner keeps its point.
-pub(super) fn miter_note(s: &Stroke, closed: bool) -> String {
-    let (_, angle) = sharp_corner(closed);
+pub(super) fn miter_note(s: &Stroke) -> String {
+    let (_, angle) = sharp_corner();
     match keeps_point(angle, s.miter_limit) {
         true => format!("{:.0}° keeps its point", angle),
         false => format!("{:.0}° is bevelled", angle),
@@ -146,15 +115,12 @@ fn profile_phrase(s: &Stroke) -> Option<&'static str> {
     })
 }
 
-/// What the two ends wear, without articles: *arrow at the end*, *circles at
-/// both ends*. `None` while both are bare.
-fn ends_phrase(s: &Stroke, articles: bool) -> Option<String> {
+/// What the two ends wear: *an arrow at the end*, *circles at both ends*. `None`
+/// while both are bare.
+fn ends_phrase(s: &Stroke) -> Option<String> {
     let name = |m: Marker| {
         let (a, w) = marker_word(m);
-        match articles {
-            true => format!("{a} {w}"),
-            false => w,
-        }
+        format!("{a} {w}")
     };
     let ends = match (s.start, s.end) {
         (Marker::None, Marker::None) => return None,
@@ -229,7 +195,7 @@ pub(super) fn readout(s: &Stroke, width: f64, closed: bool, joins: bool, even: b
             Join::Round => add("round corners"),
             Join::Bevel => add("bevelled corners"),
             Join::Miter => {
-                let (_, angle) = sharp_corner(closed);
+                let (_, angle) = sharp_corner();
                 match keeps_point(angle, s.miter_limit) {
                     true => add("mitred corners"),
                     false => add(&format!("mitred, but the {angle:.0}° corner is bevelled")),
@@ -238,58 +204,12 @@ pub(super) fn readout(s: &Stroke, width: f64, closed: bool, joins: bool, even: b
         }
     }
     out.push('.');
-    if !closed && let Some(ends) = ends_phrase(s, true) {
+    if !closed && let Some(ends) = ends_phrase(s) {
         out.push(' ');
         out.push_str(&capitalised(&ends));
         out.push('.');
     }
     out
-}
-
-/// The card's sliders button in words — *Dashed 8 · 6, arrow at the end* — or
-/// `None` for a plain stroke, which keeps the sliders glyph.
-pub(super) fn summary(s: &Stroke) -> Option<String> {
-    let patterned = !s.dashes.is_empty();
-    let mut parts: Vec<String> = Vec::new();
-    match s.dash_style() {
-        DashStyle::Solid => {}
-        DashStyle::Dashed => {
-            let (l, g) = s.dash_length_spacing();
-            parts.push(format!("Dashed {} · {}", num(l), num(g)));
-        }
-        DashStyle::Dotted => parts.push(format!("Dotted every {}", num(s.dot_spacing()))),
-        DashStyle::Custom => {
-            let list: Vec<String> = s.dashes.iter().map(|d| num(*d)).collect();
-            parts.push(format!("Pattern {}", list.join(" · ")));
-        }
-    }
-    if patterned && s.dash_fit {
-        parts.push("fitted to the corners".into());
-    }
-    if patterned && s.dash_offset != 0.0 {
-        parts.push(format!("slid {}", num(s.dash_offset)));
-    }
-    if let Some(p) = profile_phrase(s) {
-        parts.push(p.into());
-    }
-    match s.caps() {
-        (Cap::Butt, Cap::Butt) => {}
-        (a, b) if a == b => parts.push(format!("{} caps", cap_word(a))),
-        (a, b) => parts.push(format!("{} and {} caps", cap_word(a), cap_word(b))),
-    }
-    match s.join {
-        Join::Round => parts.push("round corners".into()),
-        Join::Bevel => parts.push("bevelled corners".into()),
-        Join::Miter if s.miter_limit != Stroke::default().miter_limit => {
-            let degrees = mastik_core::miter_degrees_of_ratio(s.miter_limit);
-            parts.push(format!("mitred to {}°", num(degrees)));
-        }
-        Join::Miter => {}
-    }
-    if let Some(ends) = ends_phrase(s, false) {
-        parts.push(ends);
-    }
-    (!parts.is_empty()).then(|| capitalised(&parts.join(", ")))
 }
 
 /// The stroke as the strip draws it: even where it is laid side by side, at the
@@ -315,7 +235,6 @@ fn peniko_of(c: egui::Color32) -> mastik_core::peniko::Color {
 /// dotted in `faint`, `size` points at `ppp`, straight-alpha RGBA8.
 fn draw(
     stroke: &Stroke,
-    closed: bool,
     zoom: f64,
     size: egui::Vec2,
     ppp: f32,
@@ -327,10 +246,7 @@ fn draw(
         ((size.x * ppp).round() as u32).max(1),
         ((size.y * ppp).round() as u32).max(1),
     );
-    let mut path = match closed {
-        true => closed_specimen(),
-        false => open_specimen(),
-    };
+    let mut path = specimen();
     path.apply_affine(mastik_core::kurbo::Affine::scale(1.0 / zoom));
     let mut ids = IdSource::new(1);
     let root = ids.mint();
@@ -395,11 +311,10 @@ fn draw(
 }
 
 /// The key the strip's picture is cached under: everything [`draw`] reads.
-fn key_of(stroke: &Stroke, closed: bool, size: egui::Vec2, ppp: f32) -> u64 {
+fn key_of(stroke: &Stroke, size: egui::Vec2, ppp: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     format!("{stroke:?}").hash(&mut h);
-    closed.hash(&mut h);
     (size.x.to_bits(), size.y.to_bits(), ppp.to_bits()).hash(&mut h);
     (color::text(), theme::text::faint()).hash(&mut h);
     h.finish()
@@ -409,7 +324,8 @@ impl MastikApp {
     /// The specimen strip and its readout, `inner` wide, for stroke `index` as
     /// `s`. A sideways drag in the strip slides a patterned stroke's offset
     /// through the edit valve, so the field follows live and the drag is one undo
-    /// step. `closed` picks the closed specimen; `joins` says the layer has corners.
+    /// step. `closed` says the layer has no ends, which the readout then leaves
+    /// out; `joins` says it has corners.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn stroke_specimen(
         &mut self,
@@ -425,21 +341,13 @@ impl MastikApp {
         let even =
             !s.sides.is_all() && self.stroke_rule(scope, mastik_core::geometry::stroke_sides_apply);
         let shown = specimen_stroke(s, width, even);
-        let (zoom, _) = zoom_for(width.max(0.0));
+        let zoom = zoom_for(width.max(0.0));
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
         let size = egui::vec2(inner, STRIP_H);
-        let key = key_of(&shown, closed, size, ppp);
+        let key = key_of(&shown, size, ppp);
         let image = ui::tile_image(&ctx, egui::Id::new(("stroke-specimen", index)), key, || {
-            draw(
-                &shown,
-                closed,
-                zoom,
-                size,
-                ppp,
-                color::text(),
-                theme::text::faint(),
-            )
+            draw(&shown, zoom, size, ppp, color::text(), theme::text::faint())
         });
         let patterned = !s.dashes.is_empty();
         let sense = match patterned {
@@ -449,15 +357,9 @@ impl MastikApp {
         let resp = ui::preview_tile(ui, size, Some(&image), sense);
         let tile = resp.rect;
         let painter = ui.painter_at(tile);
-        ui::tile_corner_label(
-            &painter,
-            tile,
-            egui::Align2::RIGHT_BOTTOM,
-            &zoom_label(width),
-        );
         // The corner the miter field's note speaks of.
         if joins && s.join == Join::Miter {
-            let (at, _) = sharp_corner(closed);
+            let (at, _) = sharp_corner();
             painter.circle_stroke(
                 tile.min + egui::vec2(at.x as f32, at.y as f32),
                 3.0,
@@ -554,7 +456,7 @@ mod tests {
     /// flip: `keeps_point` comparing the other way → fails at both notes.
     #[test]
     fn the_miter_note_says_whether_the_sharp_corner_keeps_its_point() {
-        let (_, angle) = sharp_corner(false);
+        let (_, angle) = sharp_corner();
         assert!(
             (50.0..70.0).contains(&angle),
             "the sharp corner is {angle}°"
@@ -563,41 +465,10 @@ mod tests {
             miter_limit: mastik_core::miter_ratio_of_degrees(degrees),
             ..Stroke::default()
         };
-        assert_eq!(miter_note(&at(29.0), false), "59° keeps its point");
-        assert_eq!(miter_note(&at(90.0), false), "59° is bevelled");
+        assert_eq!(miter_note(&at(29.0)), "54° keeps its point");
+        assert_eq!(miter_note(&at(90.0)), "54° is bevelled");
         assert!(
-            readout(&at(90.0), 1.0, false, true, false).contains("but the 59° corner is bevelled")
-        );
-    }
-
-    /// A plain stroke keeps the sliders glyph; one set otherwise is said in words.
-    /// flip: `summary` answering for an empty part list → fails at the default.
-    #[test]
-    fn a_plain_stroke_has_no_summary() {
-        assert_eq!(summary(&Stroke::default()), None);
-        assert_eq!(
-            summary(&Stroke {
-                cap: Cap::Butt,
-                ..dashed()
-            })
-            .as_deref(),
-            Some("Dashed 8 · 6, arrow at the end")
-        );
-        assert_eq!(
-            summary(&Stroke {
-                join: Join::Round,
-                ..Stroke::default()
-            })
-            .as_deref(),
-            Some("Round corners")
-        );
-        // An offset on a solid stroke draws nothing, so it is still plain.
-        assert_eq!(
-            summary(&Stroke {
-                dash_offset: 4.0,
-                ..Stroke::default()
-            }),
-            None
+            readout(&at(90.0), 1.0, false, true, false).contains("but the 54° corner is bevelled")
         );
     }
 
@@ -609,13 +480,11 @@ mod tests {
         assert_eq!(slid_offset(0.0, 0.3, 2.0), 0.0, "half steps, as the field");
     }
 
-    /// A stroke too wide for the strip is drawn fitted, and the label says so.
+    /// A stroke too wide for the strip is drawn fitted.
     #[test]
-    fn a_wide_stroke_is_fitted_and_labelled() {
-        assert_eq!(zoom_for(4.0), (2.0, false));
-        assert_eq!(zoom_label(4.0), "4 px · ×2");
-        assert_eq!(zoom_for(32.0), (0.5, true));
-        assert_eq!(zoom_label(32.0), "32 px · fitted, ×0.5");
+    fn a_wide_stroke_is_fitted() {
+        assert_eq!(zoom_for(4.0), 2.0);
+        assert_eq!(zoom_for(32.0), 0.5);
     }
 
     /// The renderer draws the stroke into the strip, and a dash pattern draws less
@@ -626,7 +495,6 @@ mod tests {
         let ink = |s: &Stroke| {
             let (rgba, w, h) = draw(
                 s,
-                false,
                 2.0,
                 egui::vec2(248.0, STRIP_H),
                 1.0,
@@ -1022,31 +890,22 @@ mod popover_tests {
         );
     }
 
-    /// The sliders button keeps its glyph on a plain stroke and wears the stroke once a
-    /// setting is off its default.
-    /// flip: `stroke_options_button` drawing the pattern for a plain stroke → fails at "plain".
+    /// The options button is the sliders glyph, open or not.
     #[test]
-    fn the_sliders_button_wears_the_stroke_only_when_it_is_not_plain() {
+    fn the_options_button_is_the_sliders() {
         let ctx = egui::Context::default();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
-        let drawn = |s: &Stroke| {
+        for open in [false, true] {
             let out = ctx.run_ui(Default::default(), |ui| {
-                MastikApp::stroke_options_button(ui, false, s);
+                MastikApp::stroke_options_button(ui, open);
             });
-            texts(&out)
-                .iter()
-                .any(|t| t == crate::theme::icon::SLIDERS_HORIZONTAL)
-        };
-        assert!(drawn(&Stroke::default()), "plain: the sliders glyph");
-        let dashed = Stroke {
-            dashes: vec![8.0, 6.0],
-            end: Marker::Arrow,
-            ..Stroke::default()
-        };
-        assert!(
-            !drawn(&dashed),
-            "a dashed stroke with an arrow wears its pattern"
-        );
+            assert!(
+                texts(&out)
+                    .iter()
+                    .any(|t| t == crate::theme::icon::SLIDERS_HORIZONTAL),
+                "the sliders glyph, open: {open}"
+            );
+        }
     }
 }

@@ -6745,7 +6745,7 @@ impl MastikApp {
                     self.stroke_valve(&rw, scope, index, |s| set_stroke_weight(s, width));
                 }
                 let open = self.stroke_menu == Some(index);
-                let more = Self::stroke_options_button(ui, open, stroke);
+                let more = Self::stroke_options_button(ui, open);
                 if more.clicked() {
                     self.stroke_menu = if open { None } else { Some(index) };
                 }
@@ -6780,34 +6780,15 @@ impl MastikApp {
         });
         out
     }
-    /// The button that opens one stroke's popover, lit while it is `open`. A plain
-    /// stroke shows the sliders; one with any setting off its default wears its
-    /// pattern and ends instead, and its tooltip says them.
-    fn stroke_options_button(ui: &mut egui::Ui, open: bool, stroke: &Stroke) -> egui::Response {
-        let state = ui::FieldButton::on_if(open);
-        match stroke_specimen::summary(stroke) {
-            None => ui::field_button(ui, icon::SLIDERS_HORIZONTAL, 28.0, state)
-                .on_hover_text("Dash, cap, join and ends"),
-            Some(words) => {
-                let glyph = ui::StrokeGlyph::Line {
-                    dashes: &stroke.dashes,
-                    start: stroke.start,
-                    end: stroke.end,
-                };
-                let (resp, _) = ui::field_button_drawn(
-                    ui,
-                    egui::vec2(28.0, 28.0),
-                    state,
-                    None,
-                    |p, rect, fg| {
-                        let at =
-                            egui::Rect::from_center_size(rect.center(), ui::STROKE_BUTTON_GLYPH);
-                        ui::stroke_glyph(p, at, glyph, fg);
-                    },
-                );
-                resp.on_hover_text(words)
-            }
-        }
+    /// The sliders button that opens one stroke's popover, lit while it is `open`.
+    fn stroke_options_button(ui: &mut egui::Ui, open: bool) -> egui::Response {
+        ui::field_button(
+            ui,
+            icon::SLIDERS_HORIZONTAL,
+            28.0,
+            ui::FieldButton::on_if(open),
+        )
+        .on_hover_text("Dash, cap, join and ends")
     }
     /// The sides selector under one stroke's properties row, and — on `Custom` —
     /// the four per-side widths. Rows in the card, not a popup, so the values read
@@ -7588,7 +7569,7 @@ impl MastikApp {
                             let shown = mastik_core::miter_degrees_of_ratio(s.miter_limit);
                             let mut degrees = shown;
                             // Whether the specimen's sharp corner keeps its point.
-                            let note = stroke_specimen::miter_note(s, closed);
+                            let note = stroke_specimen::miter_note(s);
                             let note = ui::Suffix {
                                 text: &note,
                                 clickable: false,

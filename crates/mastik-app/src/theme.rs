@@ -795,8 +795,8 @@ pub mod icon {
     pub const SIDE_RIGHT: &str = "\u{f00e}";
     pub const SIDE_BOTTOM: &str = "\u{f00f}";
     pub const SIDE_LEFT: &str = "\u{f010}";
-    /// Anything set per side (a stroke's sides, a container's padding): four
-    /// sides that do not meet, [`CORNERS_SEPARATE`]'s twin.
+    /// Anything set per side (a stroke's sides, a container's padding): a square's
+    /// sides apart, the top one heavy, as one side set differently.
     pub const SIDES_SEPARATE: &str = "\u{f011}";
     /// Left and right padding as one value: the [`SIDE_LEFT`] box with both
     /// upright sides solid. [`SIDES_TOP_BOTTOM`] is it turned.

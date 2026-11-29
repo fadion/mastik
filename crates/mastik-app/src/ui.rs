@@ -9587,8 +9587,8 @@ pub fn segment_label(painter: &egui::Painter, rect: egui::Rect, text: &str, on: 
 }
 
 /// A picture of one stroke setting, drawn by [`stroke_glyph`] in place of its
-/// word: the stroke popover's cells and ends dropdowns, and the card's sliders
-/// button once the stroke is not plain.
+/// word: the stroke popover's cells and ends dropdowns, and the card's position
+/// cells.
 #[derive(Clone, Copy, Debug)]
 pub enum StrokeGlyph<'a> {
     /// A run across the box in `dashes` (on, off… in any unit: rescaled to the
@@ -9608,8 +9608,8 @@ pub enum StrokeGlyph<'a> {
     Join(mastik_core::kurbo::Join),
     /// A straight run's silhouette under a width profile; `None` is even.
     Profile(Option<&'a mastik_core::profile::WidthProfile>),
-    /// The outline's edge dotted, the stroke's band inside, across or outside it,
-    /// and the shape faint beyond.
+    /// A square outline dotted with a heavy ring inside or around it, or a ring
+    /// split where the outline runs through it.
     Align(mastik_core::StrokeAlign),
 }
 
@@ -9626,12 +9626,9 @@ impl StrokeGlyph<'_> {
     }
 }
 
-/// The box a [`StrokeGlyph::Line`] wears on an 18-point field button.
-pub const STROKE_BUTTON_GLYPH: egui::Vec2 = egui::vec2(18.0, 8.0);
-
-/// Paint `glyph` into `rect` in `ink`, scaled to the box. Every part is one fill
-/// that never overlaps another, so a translucent ink (the dim and disabled
-/// tiers) stays one tone.
+/// Paint `glyph` into `rect` in `ink`, scaled to the box. No part overlaps
+/// another, so a translucent ink (the dim and disabled tiers) keeps its tones:
+/// one, or two where a cap adds its part in half ink.
 pub fn stroke_glyph(
     p: &egui::Painter,
     rect: egui::Rect,
@@ -9644,8 +9641,10 @@ pub fn stroke_glyph(
         StrokeGlyph::Join(join) => {
             let (sx, sy) = (rect.width() / 24.0, rect.height() / 16.0);
             let at = |x: f32, y: f32| rect.min + egui::vec2(x * sx, y * sy);
+            // Heavy and narrow, so a round, a bevelled and a mitred corner differ
+            // by more than a pixel at cell size.
             let outline =
-                corner_outline(at(4.0, 14.0), at(12.0, 4.0), at(20.0, 14.0), 2.0 * sy, join);
+                corner_outline(at(6.5, 13.5), at(12.0, 5.5), at(17.5, 13.5), 3.0 * sy, join);
             fan_fill(p, outline, ink);
         }
         StrokeGlyph::Profile(profile) => {
@@ -9675,34 +9674,32 @@ pub fn stroke_glyph(
         StrokeGlyph::Align(align) => {
             use mastik_core::StrokeAlign;
             let u = rect.width() / 16.0;
-            let at = |x: f32, y: f32| rect.min + egui::vec2(x * u, y * u);
-            const EDGE: f32 = 7.0;
-            let (band_l, band_r) = match align {
-                StrokeAlign::Inside => (EDGE, EDGE + 4.0),
-                StrokeAlign::Center => (EDGE - 2.0, EDGE + 2.0),
-                StrokeAlign::Outside => (EDGE - 4.0, EDGE),
+            // The square outline from `EDGE` to `16 - EDGE`, and a band `BAND`
+            // thick inside, across or around it.
+            const EDGE: f32 = 3.5;
+            const BAND: f32 = 3.0;
+            let square = |inset: f32| {
+                egui::Rect::from_min_max(
+                    rect.min + egui::vec2(inset, inset) * u,
+                    rect.min + egui::vec2(16.0 - inset, 16.0 - inset) * u,
+                )
             };
-            let shape = egui::Rect::from_min_max(at(band_r.max(EDGE), 3.0), at(14.0, 13.0));
-            p.rect_filled(shape, 0.0, ink.gamma_multiply(0.3));
-            p.rect_filled(
-                egui::Rect::from_min_max(at(band_l, 3.0), at(band_r, 13.0)),
-                0.0,
-                ink,
-            );
-            // The edge beside the band rather than through it: under it, a
-            // translucent ink would darken.
-            let x = match align {
-                StrokeAlign::Inside => EDGE - 0.5,
-                StrokeAlign::Center => EDGE,
-                StrokeAlign::Outside => EDGE + 0.5,
-            };
-            let through = align != StrokeAlign::Center;
-            let spans: &[(f32, f32)] = match through {
-                true => &[(1.0, 15.0)],
-                false => &[(1.0, 3.0), (13.0, 15.0)],
-            };
-            for (y0, y1) in spans {
-                dotted_v(p, at(x, *y0).x, at(x, *y0).y, at(x, *y1).y, u, ink);
+            match align {
+                StrokeAlign::Inside => {
+                    ring(p, square(EDGE), BAND * u, ink);
+                    dotted_square(p, square(EDGE - 0.5), u, ink);
+                }
+                StrokeAlign::Outside => {
+                    ring(p, square(EDGE - BAND), BAND * u, ink);
+                    dotted_square(p, square(EDGE + 0.5), u, ink);
+                }
+                // Split where the outline runs, so the gap draws it: a line laid
+                // over the band would darken a translucent ink.
+                StrokeAlign::Center => {
+                    let half = (BAND - 1.0) / 2.0;
+                    ring(p, square(EDGE - BAND / 2.0), half * u, ink);
+                    ring(p, square(EDGE + 0.5), half * u, ink);
+                }
             }
         }
     }
@@ -9851,7 +9848,9 @@ fn glyph_marker(
 }
 
 /// A [`StrokeGlyph::Cap`]: a stub half the box tall meeting the path's end a
-/// third of the way in from the side it points to.
+/// third of the way in from the side it points to, and what the cap adds past
+/// that end in half ink. Square is drawn half again longer than it is, so it
+/// clearly outruns Round.
 fn glyph_cap(
     p: &egui::Painter,
     rect: egui::Rect,
@@ -9866,26 +9865,76 @@ fn glyph_cap(
         true => (rect.left() + rect.width() * 2.0 / 3.0, rect.left(), 1.0),
         false => (rect.left() + rect.width() / 3.0, rect.right(), -1.0),
     };
-    let mut pts = vec![egui::pos2(far, cy - h)];
+    p.rect_filled(
+        egui::Rect::from_two_pos(egui::pos2(far, cy - h), egui::pos2(edge, cy + h)),
+        0.0,
+        ink,
+    );
+    // A second fill beside the stub, never over it, so a translucent ink stays
+    // two tones.
+    let added = ink.gamma_multiply(0.5);
     match cap {
-        Cap::Butt => pts.extend([egui::pos2(edge, cy - h), egui::pos2(edge, cy + h)]),
-        Cap::Square => pts.extend([
-            egui::pos2(edge + dir * h, cy - h),
-            egui::pos2(edge + dir * h, cy + h),
-        ]),
+        Cap::Butt => {}
+        Cap::Square => {
+            p.rect_filled(
+                egui::Rect::from_two_pos(
+                    egui::pos2(edge, cy - h),
+                    egui::pos2(edge + dir * h * 1.5, cy + h),
+                ),
+                0.0,
+                added,
+            );
+        }
         Cap::Round => {
             const STEPS: usize = 12;
-            pts.extend((0..=STEPS).map(|i| {
+            let arc = (0..=STEPS).map(|i| {
                 let a = std::f32::consts::PI * (i as f32 / STEPS as f32 - 0.5);
                 egui::pos2(edge + dir * h * a.cos(), cy + h * a.sin())
-            }));
+            });
+            fan_fill(p, arc.collect(), added);
         }
     }
-    pts.push(egui::pos2(far, cy + h));
-    fan_fill(p, pts, ink);
     let u = rect.height() / 14.0;
     dotted_v(p, edge, rect.top() + u, cy - h - u, u, ink);
     dotted_v(p, edge, cy + h + u, rect.bottom() - u, u, ink);
+}
+
+/// A square ring `t` thick just inside `outer`, as four fills that never overlap.
+fn ring(p: &egui::Painter, outer: egui::Rect, t: f32, ink: egui::Color32) {
+    let (l, r, top, b) = (outer.left(), outer.right(), outer.top(), outer.bottom());
+    let fill = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        p.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)),
+            0.0,
+            ink,
+        );
+    };
+    fill(l, top, r, top + t);
+    fill(l, b - t, r, b);
+    fill(l, top + t, l + t, b - t);
+    fill(r - t, top + t, r, b - t);
+}
+
+/// `rect`'s outline dotted, dashes `1.5 u` on and off. Each side stops short of
+/// the corner it runs into, which the next side's first dash owns, so no two
+/// dashes overlap.
+fn dotted_square(p: &egui::Painter, rect: egui::Rect, u: f32, ink: egui::Color32) {
+    let stroke = egui::Stroke::new(u.max(0.75), ink);
+    for (a, b) in [
+        (rect.left_top(), rect.right_top()),
+        (rect.right_top(), rect.right_bottom()),
+        (rect.right_bottom(), rect.left_bottom()),
+        (rect.left_bottom(), rect.left_top()),
+    ] {
+        let dir = (b - a).normalized();
+        // Short of the corner by the next side's half-width.
+        let end = (b - a).length() - stroke.width / 2.0;
+        let mut t = 0.0;
+        while t < end {
+            p.line_segment([a + dir * t, a + dir * (t + 1.5 * u).min(end)], stroke);
+            t += 3.0 * u;
+        }
+    }
 }
 
 /// A dotted hairline down `x` from `y0` to `y1`, dashes `1.5 u` on and off.
@@ -17100,6 +17149,82 @@ mod double_click_tests {
             pass(&ctx, Vec::new());
         }
         assert!(!click(&ctx, a).0, "half a second apart is two clicks");
+    }
+}
+
+#[cfg(test)]
+mod stroke_glyph_tests {
+    use super::*;
+    use mastik_core::kurbo::{Cap, Join};
+
+    /// The ink `g` lays down drawn in its own box at the origin, as rects.
+    fn ink(g: StrokeGlyph<'_>) -> (egui::Rect, Vec<egui::Rect>) {
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, g.size());
+        let out = ctx.run_ui(Default::default(), |ui| {
+            stroke_glyph(ui.painter(), rect, g, egui::Color32::WHITE);
+        });
+        let parts = out
+            .shapes
+            .iter()
+            .map(|c| c.shape.visual_bounding_rect())
+            .filter(|r| r.is_positive())
+            .collect();
+        (rect, parts)
+    }
+
+    fn reach(parts: &[egui::Rect]) -> egui::Rect {
+        parts.iter().fold(egui::Rect::NOTHING, |a, r| a.union(*r))
+    }
+
+    /// Every cap, join and position glyph stays in its box; a square cap reaches
+    /// past a round one; a bevelled corner stops below a round one, which stops
+    /// below a mitre's point.
+    ///
+    /// flip: `glyph_cap` extending a square cap by `h` → fails at "square outruns round"
+    #[test]
+    fn the_glyphs_stay_in_their_box_and_tell_their_kinds_apart() {
+        for at_end in [false, true] {
+            let tip = |cap| {
+                let (rect, parts) = ink(StrokeGlyph::Cap { cap, at_end });
+                let r = reach(&parts);
+                assert!(rect.expand(0.5).contains_rect(r), "{cap:?} in its box");
+                match at_end {
+                    true => r.right(),
+                    false => -r.left(),
+                }
+            };
+            assert!(
+                tip(Cap::Square) > tip(Cap::Round) + 1.0,
+                "square outruns round"
+            );
+            assert!(tip(Cap::Round) > tip(Cap::Butt) + 1.0, "round outruns butt");
+        }
+        let top = |join| {
+            let (rect, parts) = ink(StrokeGlyph::Join(join));
+            let r = reach(&parts);
+            assert!(rect.expand(0.5).contains_rect(r), "{join:?} in its box");
+            r.top()
+        };
+        assert!(
+            top(Join::Miter) + 1.0 < top(Join::Round),
+            "the mitre's point rises above the round"
+        );
+        assert!(
+            top(Join::Round) + 0.5 < top(Join::Bevel),
+            "the round rises above the bevel's cut"
+        );
+        for align in [
+            mastik_core::StrokeAlign::Inside,
+            mastik_core::StrokeAlign::Center,
+            mastik_core::StrokeAlign::Outside,
+        ] {
+            let (rect, parts) = ink(StrokeGlyph::Align(align));
+            assert!(
+                rect.expand(0.5).contains_rect(reach(&parts)),
+                "{align:?} in its box"
+            );
+        }
     }
 }
 
