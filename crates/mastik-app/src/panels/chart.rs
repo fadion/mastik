@@ -442,6 +442,72 @@ fn fills_with(
     Operation::SetFills { id, fills }
 }
 
+/// The most points a series row's sparkline draws; a longer series is sampled
+/// evenly, its last value kept.
+const SPARK_POINTS: usize = 48;
+/// A palette colour's chip on the palette dropdown's face: under the
+/// swatch chip, so four sit beside the name without crowding it.
+const PALETTE_CHIP: f32 = 9.0;
+/// A sparkline's size in a colour row.
+const SPARK: egui::Vec2 = egui::vec2(40.0, 14.0);
+
+/// `values` as a sparkline in `ink`, laid out in a colour row's right side:
+/// the lowest at its foot and the highest at its top, a flat series level.
+fn sparkline(ui: &mut egui::Ui, values: &[f64], ink: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(SPARK, egui::Sense::hover());
+    if values.len() < 2 {
+        return;
+    }
+    let (lo, hi) = values
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    let span = (hi - lo).max(f64::EPSILON);
+    let last = (values.len() - 1) as f32;
+    let at = |i: usize, v: f64| {
+        let y = if hi > lo {
+            ((v - lo) / span) as f32
+        } else {
+            0.5
+        };
+        egui::pos2(
+            rect.left() + 1.0 + (rect.width() - 2.0) * i as f32 / last,
+            rect.bottom() - 1.0 - (rect.height() - 2.0) * y,
+        )
+    };
+    let points: Vec<egui::Pos2> = values.iter().enumerate().map(|(i, v)| at(i, *v)).collect();
+    ui.painter()
+        .add(egui::Shape::line(points, egui::Stroke::new(1.4, ink)));
+}
+
+/// What series column `col` reads, in the order the chart draws its
+/// categories, sampled to [`SPARK_POINTS`]; empty cells left out.
+fn series_values(chart: &Chart, col: chart::ColumnId) -> Vec<f64> {
+    let t = &chart.table;
+    let (Some(c), Some(cat)) = (
+        t.index_of(col),
+        chart.mapping.category.and_then(|c| t.index_of(c)),
+    ) else {
+        return Vec::new();
+    };
+    let rows: Vec<&Vec<String>> = t
+        .rows
+        .iter()
+        .filter(|r| !r[cat].trim().is_empty())
+        .collect();
+    let order = chart::category_order(chart).unwrap_or_else(|| (0..rows.len()).collect());
+    let all: Vec<f64> = order
+        .iter()
+        .filter_map(|i| rows.get(*i).and_then(|r| chart::parse_number(&r[c])))
+        .collect();
+    if all.len() <= SPARK_POINTS {
+        return all;
+    }
+    let step = (all.len() - 1) as f64 / (SPARK_POINTS - 1) as f64;
+    (0..SPARK_POINTS)
+        .map(|i| all[((i as f64 * step).round() as usize).min(all.len() - 1)])
+        .collect()
+}
+
 /// A colour row's muted right-hand text.
 fn detail_text(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.label(
@@ -2672,10 +2738,16 @@ impl MastikApp {
             Group(usize),
         }
         let mut pick = None;
+        let swatches = self
+            .chart_card
+            .as_ref()
+            // A bound face names its group, too long to share the face.
+            .filter(|c| c.id == id && !locked && bound.is_none())
+            .map(|c| c.colours);
         ui::disable_unless(ui, !locked, |ui| {
             ui::labelled(ui, "Palette", |ui| {
                 ui::combo_height(ui);
-                egui::ComboBox::from_id_salt(("chart-palette", id))
+                let face = egui::ComboBox::from_id_salt(("chart-palette", id))
                     .icon(ui::combo_chevron)
                     .width(ui.available_width())
                     .selected_text(ui::combo_text(&shown))
@@ -2698,6 +2770,29 @@ impl MastikApp {
                             }
                         }
                     });
+                // The face shows the colours as well as the name, short of the
+                // chevron.
+                if let Some(cs) = swatches {
+                    let s = ui.spacing();
+                    let end = face.response.rect.right()
+                        - s.icon_width
+                        - s.icon_spacing
+                        - s.button_padding.x;
+                    let side = PALETTE_CHIP;
+                    let mid = face.response.rect.center().y;
+                    for (i, c) in cs.iter().rev().enumerate() {
+                        let x = end - (i as f32 + 1.0) * (side + 2.0);
+                        let chip = egui::Rect::from_min_size(
+                            egui::pos2(x, mid - side / 2.0),
+                            egui::Vec2::splat(side),
+                        );
+                        ui.painter().rect_filled(
+                            chip,
+                            egui::CornerRadius::same(2),
+                            ui::color_to_egui(*c),
+                        );
+                    }
+                }
             });
         });
         match pick {
@@ -2767,7 +2862,40 @@ impl MastikApp {
                     (Some(c), Some(false)) => ui::Swatch::Solid(c.gamma_multiply(0.4)),
                     (Some(c), _) => ui::Swatch::Solid(c),
                 };
-                self.chart_colour_row(
+                // A series over categories carries what it reads: a sparkline
+                // and its last value, in its colour, so the rows tell apart
+                // before the table opens.
+                let values = match (slot, chart.kind) {
+                    (
+                        ChartColour::Series(col),
+                        ChartKind::Column
+                        | ChartKind::Bar
+                        | ChartKind::Line
+                        | ChartKind::Area
+                        | ChartKind::Radar,
+                    ) => series_values(chart, col),
+                    _ => Vec::new(),
+                };
+                let last = values.last().map(|v| {
+                    chart::scale::format(
+                        *v,
+                        &chart.options.values.format,
+                        chart::scale::decimals_of(*v).min(3),
+                    )
+                });
+                let detail = match (&total, &last) {
+                    (Some(t), _) => Some((
+                        t.as_str(),
+                        "The node's total: the larger of what flows in and out",
+                    )),
+                    (None, Some(l)) => Some((l.as_str(), "The last value it reads")),
+                    _ => None,
+                };
+                let ink = match swatch {
+                    ui::Swatch::Solid(c) => c,
+                    _ => theme::text::muted(),
+                };
+                self.chart_colour_row_traced(
                     ui,
                     id,
                     slot,
@@ -2775,9 +2903,8 @@ impl MastikApp {
                     swatch,
                     &name,
                     shown != Some(false),
-                    total
-                        .as_deref()
-                        .map(|t| (t, "The node's total: the larger of what flows in and out")),
+                    detail,
+                    (!values.is_empty()).then_some((values.as_slice(), ink)),
                 );
                 if let (true, ChartColour::Series(col)) = (style_button, slot) {
                     self.chart_series_style(ui, id, chart, col);
@@ -3848,6 +3975,25 @@ impl MastikApp {
         live: bool,
         detail: Option<(&str, &str)>,
     ) {
+        self.chart_colour_row_traced(ui, id, slot, width, swatch, name, live, detail, None);
+    }
+
+    /// [`Self::chart_colour_row`] with a series' `trace` drawn before its
+    /// detail: what it reads, as a sparkline in its colour, which a bound row
+    /// gives up to its variable's capsule.
+    #[allow(clippy::too_many_arguments)]
+    fn chart_colour_row_traced(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        slot: ChartColour,
+        width: f32,
+        swatch: ui::Swatch,
+        name: &str,
+        live: bool,
+        detail: Option<(&str, &str)>,
+        trace: Option<(&[f64], egui::Color32)>,
+    ) {
         let open = self
             .picker
             .as_ref()
@@ -3864,6 +4010,9 @@ impl MastikApp {
             colour_row_face(ui, ground, swatch, name, ink, |ui| {
                 if let Some((text, tip)) = detail {
                     detail_text(ui, text).on_hover_text(tip);
+                }
+                if let Some((values, ink)) = trace.filter(|_| binding.is_none()) {
+                    sparkline(ui, values, ink);
                 }
                 if let Some(var) = binding {
                     let var_name = doc.variables().get(var).map_or("", |v| v.name.as_str());
@@ -7134,6 +7283,46 @@ mod tests {
             part_tab(anatomy::Part::References),
             (ChartTab::References, None)
         );
+    }
+
+    /// A series row carries what it reads in the order the chart draws it, its
+    /// last value written on the row; a long series is sampled to the
+    /// sparkline's points, its ends kept.
+    /// flip: `series_values` ignoring `category_order` → fails at "sorted, the largest first".
+    #[test]
+    fn a_series_row_carries_what_it_reads() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        let chart = chart_at(&app, id);
+        let revenue = chart.mapping.series[0];
+        let values = series_values(&chart, revenue);
+        let last = chart::scale::format(*values.last().unwrap(), &chart.options.values.format, 0);
+        assert!(drawn(&out, &last), "the last value {last} is on the row");
+        let mut sorted = chart.clone();
+        sorted.options.bars.order = chart::Order::Descending;
+        let v = series_values(&sorted, revenue);
+        assert!(
+            v.windows(2).all(|w| w[0] >= w[1]),
+            "sorted, the largest first"
+        );
+        let mut long = chart.clone();
+        let row = long.table.rows[0].clone();
+        long.table.rows = (0..500)
+            .map(|i| {
+                let mut r = row.clone();
+                r[0] = format!("R{i}");
+                r[1] = i.to_string();
+                r
+            })
+            .collect();
+        let col = long.table.columns[1].id;
+        let v = series_values(&long, col);
+        assert_eq!(v.len(), SPARK_POINTS, "sampled");
+        assert_eq!((v[0], *v.last().unwrap()), (0.0, 499.0), "its ends kept");
     }
 
     /// The readout says what the chart is and reads, then its preset and dress.
