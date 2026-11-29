@@ -1374,7 +1374,13 @@ pub(super) fn paint_trim_cell(p: &egui::Painter, rect: egui::Rect, trim: BoxTrim
 /// A box with three lines of text: past its bottom, cut at it, or ending in dots.
 pub(super) fn paint_overflow_cell(p: &egui::Painter, rect: egui::Rect, o: TextOverflow, on: bool) {
     let ink = ui::segment_ink(on);
-    let at = cell_box(rect, 22.0, 18.0);
+    // Visible centres its box with the lines spilling under it; the other two
+    // centre the box alone.
+    let tall = match o {
+        TextOverflow::Visible => 18.0,
+        TextOverflow::Clip | TextOverflow::Ellipsis => 11.0,
+    };
+    let at = cell_box(rect, 22.0, tall);
     let b = egui::Rect::from_min_size(at, egui::vec2(22.0, 11.0));
     p.rect_stroke(
         b,
