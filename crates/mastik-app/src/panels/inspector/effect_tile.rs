@@ -2,15 +2,15 @@
 //!
 //! The tile draws the edited layer through the CPU renderer with its effects as
 //! they stand, under the kind combo, and says in a sentence what it shows. Each
-//! kind picks from three tools: handles for values with a place, a before | after
-//! split, and a zoom chip. A row's thumbnail is the effect on a fixed chip.
+//! kind picks from its tools: handles for values with a place, a before | after
+//! split, and a reseed. A row's thumbnail is the effect on a fixed chip.
 
 use crate::app::MastikApp;
 use crate::gradient;
 use crate::theme::{color, icon};
 use crate::ui;
 use eframe::egui;
-use mastik_core::kurbo::{Affine, Point, Rect, RoundedRectRadii, Shape, Size, Vec2};
+use mastik_core::kurbo::{Affine, Point, Rect, RoundedRectRadii, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::{
     BlendMode, Brush, Document, Effect, EffectKind, Fill, IdSource, ItemId, Keyed, NodeId,
@@ -24,10 +24,8 @@ pub(super) const TILE_H: f32 = 136.0;
 /// A thumbnail's side on an Effects row: wider than the glyph it replaces, so a
 /// shadow has room to show beside its chip.
 pub(super) const THUMB: f32 = 20.0;
-/// How strongly the layer's other effects are drawn while *This one* is lit.
+/// How strongly the layer's other effects are drawn while *All* is off.
 const OTHERS_INK: f32 = 0.4;
-/// The zoom chip's close look, for detail smaller than the tile.
-const ZOOM: f64 = 4.0;
 /// The most a small layer is enlarged to fit.
 const MAX_UP: f64 = 2.0;
 /// The air kept round the layer when it is fitted to the tile.
@@ -58,16 +56,6 @@ impl Ground {
         match reads_behind(kind) {
             true => [Ground::Picture, Ground::Stripes, Ground::Behind],
             false => [Ground::Light, Ground::Dark, Ground::Behind],
-        }
-    }
-
-    fn word(self) -> &'static str {
-        match self {
-            Ground::Light => "Light",
-            Ground::Dark => "Dark",
-            Ground::Picture => "Picture",
-            Ground::Stripes => "Stripes",
-            Ground::Behind => "Behind",
         }
     }
 
@@ -108,7 +96,6 @@ pub(super) enum Handles {
 pub(super) struct Tools {
     pub handles: Handles,
     pub split: bool,
-    pub zoom: bool,
     pub seed: bool,
 }
 
@@ -116,7 +103,6 @@ pub(super) fn tools(kind: &EffectKind) -> Tools {
     let none = Tools {
         handles: Handles::None,
         split: false,
-        zoom: false,
         seed: false,
     };
     match kind {
@@ -137,14 +123,9 @@ pub(super) fn tools(kind: &EffectKind) -> Tools {
         },
         EffectKind::Sharpen { .. } => Tools {
             split: true,
-            zoom: true,
             ..none
         },
-        EffectKind::Noise(_) | EffectKind::Texture(_) => Tools {
-            zoom: true,
-            seed: true,
-            ..none
-        },
+        EffectKind::Noise(_) | EffectKind::Texture(_) => Tools { seed: true, ..none },
         EffectKind::Filters(_) => Tools {
             split: true,
             ..none
@@ -320,8 +301,6 @@ fn light_from(deg: f64) -> &'static str {
 /// What a readout needs beyond the effect.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Said {
-    /// The tile is at the zoom chip's 400%.
-    pub zoomed: bool,
     /// What lies behind the layer is one flat colour.
     pub flat_behind: bool,
     /// The layer is turned on the canvas, its effect with it.
@@ -443,12 +422,8 @@ pub(super) fn readout(kind: &EffectKind, said: Said) -> String {
             if *amount <= 0.0 {
                 return NOTHING.to_owned();
             }
-            let shown = match said.zoomed {
-                true => ". Shown at 400%",
-                false => "",
-            };
             format!(
-                "Sharpened {}% over a radius of {}{shown}",
+                "Sharpened {}% over a radius of {}",
                 pct(*amount),
                 num(*radius)
             )
@@ -704,34 +679,108 @@ fn rect_ops(
     ]
 }
 
+/// The stripes ground's two colours, which its cell's swatch wears too.
+const STRIPE_LIGHT: [u8; 3] = [0xe8, 0xe8, 0xea];
+const STRIPE_DARK: [u8; 3] = [0x2a, 0x2c, 0x31];
+
+/// A ground cell's mark, in a 12-point square at the cell's centre: Light, Dark
+/// and Stripes paint the ground itself, Picture is the photo glyph, and Behind a
+/// solid square with a dashed one standing in front of it.
+fn paint_ground_cell(p: &egui::Painter, cell: egui::Rect, ground: Ground, on: bool) {
+    let ink = ui::segment_ink(on);
+    let swatch = egui::Rect::from_center_size(cell.center(), egui::vec2(12.0, 12.0));
+    let edge = egui::Stroke::new(1.0, ink.gamma_multiply(0.5));
+    let rgb = |[r, g, b]: [u8; 3]| egui::Color32::from_rgb(r, g, b);
+    let round = egui::CornerRadius::same(2);
+    match ground {
+        Ground::Light | Ground::Dark => {
+            let fill = match ground {
+                Ground::Light => color::light_ground(),
+                _ => color::dark_ground(),
+            };
+            p.rect(swatch, round, fill, edge, egui::StrokeKind::Inside);
+        }
+        Ground::Stripes => {
+            p.rect_filled(swatch, round, rgb(STRIPE_LIGHT));
+            let clip = p.with_clip_rect(swatch.intersect(p.clip_rect()));
+            let dark = egui::Stroke::new(1.5, rgb(STRIPE_DARK));
+            let mut x = swatch.left() - swatch.height();
+            while x < swatch.right() {
+                clip.line_segment(
+                    [
+                        egui::pos2(x, swatch.bottom()),
+                        egui::pos2(x + swatch.height(), swatch.top()),
+                    ],
+                    dark,
+                );
+                x += 4.0;
+            }
+            p.rect_stroke(swatch, round, edge, egui::StrokeKind::Inside);
+        }
+        Ground::Picture => {
+            p.text(
+                cell.center(),
+                egui::Align2::CENTER_CENTER,
+                icon::IMAGE,
+                crate::theme::icon_font(ui::CONTROL_GLYPH_PT),
+                ink,
+            );
+        }
+        Ground::Behind => {
+            let back = egui::Rect::from_min_size(swatch.min, egui::vec2(7.5, 7.5));
+            p.rect_filled(back, egui::CornerRadius::same(1), ink.gamma_multiply(0.45));
+            let front = back.translate(egui::vec2(4.5, 4.5));
+            let line = egui::Stroke::new(1.0, ink);
+            let corners = [
+                front.left_top(),
+                front.right_top(),
+                front.right_bottom(),
+                front.left_bottom(),
+                front.left_top(),
+            ];
+            p.extend(egui::Shape::dashed_line(&corners, line, 1.5, 1.2));
+        }
+    }
+}
+
+/// The All toggle's mark, in `fg`: one solid sheet over two open ones, the
+/// edited effect over the layer's others.
+fn paint_all_mark(p: &egui::Painter, rect: egui::Rect, fg: egui::Color32) {
+    let o = rect.center() - egui::vec2(7.0, 7.0);
+    let at = |x: f32, y: f32| o + egui::vec2(x, y);
+    p.add(egui::Shape::convex_polygon(
+        vec![at(7.0, 1.5), at(12.5, 4.25), at(7.0, 7.0), at(1.5, 4.25)],
+        fg,
+        egui::Stroke::NONE,
+    ));
+    let line = egui::Stroke::new(1.2, fg);
+    for y in [7.0, 9.75] {
+        p.add(egui::Shape::line(
+            vec![at(2.5, y), at(7.0, y + 2.25), at(11.5, y)],
+            line,
+        ));
+    }
+}
+
 /// A test pattern over `view`, made of rects under `parent`: the busy picture's
 /// grid of colours or the stripes, sized in tile points so they read at any
 /// scale.
 fn pattern_ops(ground: Ground, parent: NodeId, view: Rect, scale: f64) -> Vec<Operation> {
     let mut ids = IdSource::new(GHOST_ACTOR);
     let mut ops = Vec::new();
+    let rgb = |[r, g, b]: [u8; 3]| Color::from_rgb8(r, g, b);
     match ground {
         Ground::Stripes => {
             let w = 2.0 / scale;
-            ops.extend(rect_ops(
-                &mut ids,
-                parent,
-                view,
-                0.0,
-                Color::from_rgb8(0xe8, 0xe8, 0xea),
-            ));
             let mut x = view.x0;
             while x < view.x1 {
                 let r = Rect::new(x, view.y0, x + w, view.y1);
-                ops.extend(rect_ops(
-                    &mut ids,
-                    parent,
-                    r,
-                    0.0,
-                    Color::from_rgb8(0x2a, 0x2c, 0x31),
-                ));
+                ops.extend(rect_ops(&mut ids, parent, r, 0.0, rgb(STRIPE_DARK)));
                 x += 2.0 * w;
             }
+            // Last: each rect goes in at index 0, under the ones before, so the
+            // light ground made first would cover every stripe.
+            ops.extend(rect_ops(&mut ids, parent, view, 0.0, rgb(STRIPE_LIGHT)));
         }
         _ => {
             let cell = 22.0 / scale;
@@ -937,13 +986,10 @@ struct TileState {
     /// Which of [`Ground::choices`] is lit, one per set (`[plain, reads_behind]`),
     /// so a ground picked for a shadow never moves a blur's off Behind.
     ground: [usize; 2],
-    /// *All* rather than *This one*.
+    /// *All*: the layer's other effects at full strength.
     all: bool,
-    zoomed: bool,
     /// The split's divider, a share of the tile from the left.
     split: f32,
-    /// How far the zoomed view is moved off the layer's centre, in world units.
-    pan: Vec2,
     held: Option<Held>,
     /// Where the tile was drawn last, for a test to aim at.
     #[cfg(test)]
@@ -958,9 +1004,7 @@ impl Default for TileState {
         Self {
             ground: [2, 2],
             all: false,
-            zoomed: false,
             split: 0.5,
-            pan: Vec2::ZERO,
             held: None,
             #[cfg(test)]
             tile: egui::Rect::NOTHING,
@@ -983,10 +1027,6 @@ enum Held {
     },
     Rim,
     Split,
-    /// The zoomed view, from where it was at the press.
-    Pan {
-        from: Vec2,
-    },
 }
 
 impl Held {
@@ -998,26 +1038,6 @@ impl Held {
 
 fn state_id() -> egui::Id {
     egui::Id::new("effect-tile")
-}
-
-/// Points `path` (in the layer's space) takes in the tile, flattened and closed.
-fn tile_points(
-    path: &mastik_core::kurbo::BezPath,
-    xf: Affine,
-    fr: Framing,
-    tile: egui::Rect,
-) -> Vec<egui::Pos2> {
-    let mut pts = Vec::new();
-    mastik_core::kurbo::flatten(path, 0.25, |el| match el {
-        mastik_core::kurbo::PathEl::MoveTo(p) | mastik_core::kurbo::PathEl::LineTo(p) => {
-            pts.push(fr.to_tile(tile, xf * p));
-        }
-        _ => {}
-    });
-    if let Some(first) = pts.first().copied() {
-        pts.push(first);
-    }
-    pts
 }
 
 impl MastikApp {
@@ -1065,13 +1085,9 @@ impl MastikApp {
         let choices = Ground::choices(&effect.kind);
         let set = usize::from(reads_behind(&effect.kind));
         let ground = choices[st.ground[set].min(2)];
-        let zoomed = st.zoomed && tools.zoom;
         let layer = xf.transform_rect_bbox(local);
         let base = base_scale(size, layer.size());
-        let framing = match zoomed {
-            true => Framing::new(size, layer.center() + st.pan, ZOOM),
-            false => Framing::new(size, layer.center(), base),
-        };
+        let framing = Framing::new(size, layer.center(), base);
         let page = self.session.doc.page_of(subject);
         let ground_rgb = match ground {
             Ground::Light => rgb_of(color::light_ground()),
@@ -1183,11 +1199,6 @@ impl MastikApp {
             painter.add(shape(under));
             painter.add(shape(line));
         };
-        let dashed = |pts: &[egui::Pos2]| {
-            for s in [under, line] {
-                painter.extend(egui::Shape::dashed_line(pts, s, 4.0, 3.0));
-            }
-        };
         // Where the ramp's ends are drawn, for the press to find.
         let mut ramp_ends: Option<[egui::Pos2; 2]> = None;
         match (&shown_kind, tools.handles) {
@@ -1226,11 +1237,6 @@ impl MastikApp {
                 ramp_ends = Some([a, z]);
             }
             (EffectKind::Glass(g), Handles::Rim) => {
-                // The depth, where the bend stops: the box inset, dashed.
-                let inset = local.inset(-g.depth.min(local.width().min(local.height()) / 2.0));
-                if g.bend > 0.0 && inset.width() > 0.0 && inset.height() > 0.0 {
-                    dashed(&tile_points(&inset.to_path(0.1), xf, framing, tile));
-                }
                 let corner = framing.to_tile(tile, xf * Point::new(local.x1, local.y1));
                 let ring = (corner.distance(centre) + RING_AIR).min(TILE_H / 2.0 - ui::TILE_INSET);
                 both(&|st| egui::Shape::circle_stroke(centre, ring, st));
@@ -1240,14 +1246,6 @@ impl MastikApp {
                 let at = centre + d * ring;
                 gradient::paint_handle_halo(&painter, at);
                 gradient::paint_round_handle(&painter, at, egui::Color32::WHITE);
-            }
-            (EffectKind::Texture(_), _) => {
-                // The outline untouched, under the torn one.
-                if let Some(node) = self.session.doc.get(subject)
-                    && let Some(path) = mastik_core::geometry::local_path(node.kind())
-                {
-                    dashed(&tile_points(&path, xf, framing, tile));
-                }
             }
             _ => {}
         }
@@ -1259,8 +1257,8 @@ impl MastikApp {
         let corner = |ui: &mut egui::Ui, rect: egui::Rect| {
             ui.new_child(egui::UiBuilder::new().max_rect(rect))
         };
-        // The grounds, top right.
-        let gw = 132.0;
+        // The grounds, top right: square cells, each wearing its ground.
+        let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - cell_h);
         let mut ground_ui = corner(
             ui,
             egui::Rect::from_min_size(
@@ -1276,12 +1274,11 @@ impl MastikApp {
             st.ground[set].min(2),
             |_| true,
             |i| choices[i].tip(),
-            |p, i, r, on| ui::segment_label(p, r, choices[i].word(), on),
+            |p, i, r, on| paint_ground_cell(p, r, choices[i], on),
         ) {
             st.ground[set] = i;
         }
-        // This one / All, bottom left.
-        let aw = 104.0;
+        // All, bottom left: the layer's other effects at full strength.
         let others = effects
             .iter()
             .enumerate()
@@ -1290,60 +1287,27 @@ impl MastikApp {
             ui,
             egui::Rect::from_min_size(
                 egui::pos2(inner.left(), inner.bottom() - track_h),
-                egui::vec2(aw, track_h),
+                egui::vec2(track_h, track_h),
             ),
         );
-        if let Some(i) = ui::segmented_tipped(
+        let all_state = match others {
+            true => ui::FieldButton::on_if(st.all),
+            false => ui::FieldButton::Disabled,
+        };
+        let (all, _) = ui::field_button_drawn(
             &mut all_ui,
-            aw,
-            cell_h,
-            2,
-            usize::from(st.all),
-            |_| others,
-            |i| match (others, i) {
-                (false, _) => "This layer has no other effects",
-                (true, 0) => "This effect, the layer's others faded",
-                (true, _) => "Every effect of the layer at full strength",
-            },
-            |p, i, r, on| match others {
-                true => ui::segment_label(p, r, ["This one", "All"][i], on),
-                false => ui::segment_label_disabled(p, r, ["This one", "All"][i]),
-            },
-        ) {
-            st.all = i == 1;
-        }
-        // The zoom chip top left; elsewhere the scale, bottom right.
-        if tools.zoom {
-            let zw = 84.0;
-            let mut zoom_ui = corner(
-                ui,
-                egui::Rect::from_min_size(inner.min, egui::vec2(zw, track_h)),
-            );
-            let fit = format!("{:.0}%", base * 100.0);
-            let words = [fit.as_str(), "400%"];
-            if let Some(i) = ui::segmented_tipped(
-                &mut zoom_ui,
-                zw,
-                cell_h,
-                2,
-                usize::from(zoomed),
-                |_| true,
-                |i| match i {
-                    0 => "The layer at its own size, or fitted",
-                    _ => "Close up, where the detail shows; drag to look elsewhere",
-                },
-                |p, i, r, on| ui::segment_label(p, r, words[i], on),
-            ) {
-                st.zoomed = i == 1;
-                st.pan = Vec2::ZERO;
-            }
-        } else {
-            ui::tile_corner_label(
-                &painter,
-                tile,
-                egui::Align2::RIGHT_BOTTOM,
-                &format!("{:.0}%", base * 100.0),
-            );
+            egui::vec2(track_h, track_h),
+            all_state,
+            None,
+            paint_all_mark,
+        );
+        let all = all.on_hover_text(match (others, st.all) {
+            (false, _) => "This layer has no other effects",
+            (true, false) => "Show the layer's other effects at full strength",
+            (true, true) => "Fade the layer's other effects",
+        });
+        if others && all.clicked() {
+            st.all = !st.all;
         }
         let mut reseed = false;
         if tools.seed {
@@ -1376,7 +1340,6 @@ impl MastikApp {
                     (da.min(dz) <= reach).then_some(Held::Ramp { end: dz < da })
                 }),
                 (_, Handles::Rim) => Some(Held::Rim),
-                _ if zoomed => Some(Held::Pan { from: st.pan }),
                 _ => None,
             };
             st.held = held;
@@ -1406,16 +1369,6 @@ impl MastikApp {
                 }
                 (Held::Split, _) => {
                     st.split = ((p.x - tile.left()) / tile.width()).clamp(0.0, 1.0);
-                }
-                (Held::Pan { from }, _) => {
-                    let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
-                    let d = p - origin;
-                    let moved = from - Vec2::new(f64::from(d.x), f64::from(d.y)) / ZOOM;
-                    let half = layer.size() / 2.0;
-                    st.pan = Vec2::new(
-                        moved.x.clamp(-half.width, half.width),
-                        moved.y.clamp(-half.height, half.height),
-                    );
                 }
                 _ => {}
             }
@@ -1468,10 +1421,8 @@ impl MastikApp {
         let hover = resp.hover_pos();
         let cursor = match (st.held, hover) {
             (Some(Held::Split), _) => Some(egui::CursorIcon::ResizeHorizontal),
-            (Some(Held::Pan { .. }), _) => Some(egui::CursorIcon::Grabbing),
             (Some(_), _) => Some(egui::CursorIcon::Grabbing),
             (None, Some(p)) if near_split(p) => Some(egui::CursorIcon::ResizeHorizontal),
-            (None, Some(_)) if zoomed => Some(egui::CursorIcon::Grab),
             (None, Some(_)) if tools.handles == Handles::Offset && bound.is_none() => {
                 Some(egui::CursorIcon::Crosshair)
             }
@@ -1501,7 +1452,6 @@ impl MastikApp {
             c[1].abs() > 1e-9 || c[2].abs() > 1e-9
         };
         let said = Said {
-            zoomed,
             flat_behind: flat,
             turned: turned && tools.handles == Handles::Offset,
         };
@@ -1829,14 +1779,7 @@ mod tests {
             amount: 0.8,
             radius: 2.0,
         };
-        let zoomed = Said {
-            zoomed: true,
-            ..said
-        };
-        assert_eq!(
-            readout(&sharpen, zoomed),
-            "Sharpened 80% over a radius of 2. Shown at 400%."
-        );
+        assert_eq!(readout(&sharpen, said), "Sharpened 80% over a radius of 2.");
         let noise = EffectKind::Noise(mastik_core::Noise {
             size: [1.0, 1.0],
             density: 0.6,
@@ -1971,6 +1914,42 @@ mod tests {
         let all = at(&after, x2, y2);
         let faded = at(&draw(&scene, false, true), x2, y2);
         assert!(all < faded && faded < 255, "faded {faded}, whole {all}");
+    }
+
+    /// A texture tears the card's edge in the tile: the picture with it differs from
+    /// the one without along the outline.
+    /// flip: `draw` hiding the edited effect → fails at "torn".
+    #[test]
+    fn the_tile_draws_a_texture_s_torn_edge() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let torn = EffectKind::Texture(mastik_core::Texture {
+            amount: 8.0,
+            ..Default::default()
+        });
+        let id = card(&mut app, vec![torn]);
+        let effects = app.session.doc.get(id).expect("card").effects().to_vec();
+        let scene = Scene {
+            doc: &app.session.doc,
+            res: &app.session.resolved,
+            images: app.canvas.images(),
+            subject: id,
+            effects: &effects,
+            index: 0,
+            // Dark: the card is white, so on a light ground a tear would not show.
+            ground: Ground::Dark,
+            ground_rgb: [0x2a, 0x2c, 0x31],
+            framing: Framing::new(egui::vec2(248.0, TILE_H), Point::new(100.0, 70.0), 1.0),
+            px: (248, 136),
+        };
+        let after = draw(&scene, false, true);
+        let before = draw(&scene, false, false);
+        let moved = after
+            .chunks(4)
+            .zip(before.chunks(4))
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 40)
+            .count();
+        assert!(moved > 150, "torn: {moved} pixels changed");
     }
 
     /// Over the busy picture a background blur changes what shows through the card.
@@ -2196,19 +2175,6 @@ mod tests {
         pop.drag(at, &[], false);
     }
 
-    /// Where the one run reading `text` was painted.
-    fn word(out: &egui::FullOutput, text: &str) -> egui::Pos2 {
-        out.shapes
-            .iter()
-            .find_map(|cs| match &cs.shape {
-                egui::epaint::Shape::Text(t) if t.galley.text() == text => {
-                    Some(t.galley.rect.translate(t.pos.to_vec2()).center())
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no {text:?} in {:?}", runs(out)))
-    }
-
     /// *Another seed* in a noise's tile draws a new seed in one named step.
     /// flip: the tile dropping `reseed` → fails at "a new seed".
     #[test]
@@ -2227,34 +2193,64 @@ mod tests {
         assert_eq!(pop.app.session.history.undo_depth(), depth + 1, "one step");
     }
 
-    /// The zoom chip takes a sharpen's tile to 400% and its sentence says so; the
-    /// split's divider is drawn on it.
+    /// The centre of ground cell `i` of three, top right in the tile.
+    fn ground_cell(pop: &Pop, i: usize) -> egui::Pos2 {
+        let inner = pop.state().tile.shrink(ui::TILE_INSET);
+        let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - ui::TOOLBAR_CELL_H);
+        egui::pos2(
+            inner.right() - gw + gw * (2 * i + 1) as f32 / 6.0,
+            inner.top() + ui::TOOLBAR_H / 2.0,
+        )
+    }
+
+    /// The tile's corners carry no words: no zoom chip, no scale, no ground or
+    /// This one / All names. The All toggle, bottom left, flips the others to full
+    /// strength and back.
+    /// flip: the toggle not flipping `all` on its click → fails at "All on".
     #[test]
-    fn the_zoom_chip_looks_close() {
+    fn the_corners_carry_marks_not_words() {
         let sharpen = EffectKind::Sharpen {
             amount: 0.8,
             radius: 2.0,
         };
-        let mut pop = Pop::new(vec![sharpen]);
+        let mut pop = Pop::new(vec![shadow(0.0, 4.0, 4.0), sharpen]);
+        pop.app.effect_menu = Some((pop.id, 1));
         let out = pop.settle();
-        assert!(!pop.state().zoomed);
-        click(&mut pop, word(&out, "400%"));
-        assert!(pop.state().zoomed, "the chip zooms");
-        let out = pop.settle();
-        assert!(
-            runs(&out)
-                .iter()
-                .any(|t| t == "Sharpened 80% over a radius of 2. Shown at 400%."),
-            "{:?}",
-            runs(&out)
-        );
-        // Only the zoom kinds wear the chip.
-        let mut pop = Pop::new(vec![shadow(0.0, 4.0, 4.0)]);
-        let out = pop.settle();
-        assert!(
-            !runs(&out).iter().any(|t| t == "400%"),
-            "a shadow has no zoom"
-        );
+        let words = runs(&out);
+        for gone in ["400%", "100%", "Light", "Dark", "Behind", "This one", "All"] {
+            assert!(!words.iter().any(|t| t == gone), "no {gone:?}: {words:?}");
+        }
+        assert!(!pop.state().all);
+        let tile = pop.state().tile;
+        let inset = ui::TILE_INSET + ui::TOOLBAR_H / 2.0;
+        let toggle = egui::pos2(tile.left() + inset, tile.bottom() - inset);
+        click(&mut pop, toggle);
+        assert!(pop.state().all, "All on");
+        click(&mut pop, toggle);
+        assert!(!pop.state().all, "and off again");
+    }
+
+    /// The stripes ground draws its stripes: the light ground goes in under them.
+    /// flip: `pattern_ops` making the light rect first → fails at "dark stripes".
+    #[test]
+    fn the_stripes_ground_shows_its_stripes() {
+        let mut ids = IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let view = Rect::new(0.0, 0.0, 40.0, 20.0);
+        let tx = Transaction(pattern_ops(Ground::Stripes, root, view, 1.0));
+        assert!(doc.apply(&tx).is_ok(), "the pattern applies");
+        let res = Resolved::rebuild(&doc);
+        let vp = Viewport {
+            view,
+            pixel_size: (40, 20),
+        };
+        let (rgba, _, _) =
+            VelloCpuRenderer::new().render_to_rgba(&doc, &res, &vp, &ImageStore::new(), root);
+        let dark = rgba.chunks(4).filter(|p| p[3] > 200 && p[0] < 0x80).count();
+        let light = rgba.chunks(4).filter(|p| p[3] > 200 && p[0] > 0xc0).count();
+        assert!(dark > 200, "dark stripes: {dark}");
+        assert!(light > 200, "between light ones: {light}");
     }
 
     /// A ground picked for a shadow leaves a background blur on Behind: each set of
@@ -2267,18 +2263,20 @@ mod tests {
             ramp: None,
         };
         let mut pop = Pop::new(vec![shadow(0.0, 4.0, 4.0), blur]);
-        let out = pop.settle();
-        click(&mut pop, word(&out, "Light"));
-        let out = pop.settle();
-        assert!(
-            !runs(&out).iter().any(|t| t == "Picture"),
-            "the fixture shows a shadow's grounds"
+        pop.settle();
+        let light = ground_cell(&pop, 0);
+        click(&mut pop, light);
+        pop.settle();
+        assert_eq!(
+            pop.state().drawn,
+            Some(Ground::Light),
+            "the fixture put the shadow on Light"
         );
         pop.app.effect_menu = Some((pop.id, 1));
         let out = pop.settle();
         assert!(
-            runs(&out).iter().any(|t| t == "Picture"),
-            "the blur's popover is open: {:?}",
+            runs(&out).iter().any(|t| t == icon::IMAGE),
+            "the blur's popover is open, its Picture cell drawn: {:?}",
             runs(&out)
         );
         assert_eq!(pop.state().drawn, Some(Ground::Behind), "still on Behind");
