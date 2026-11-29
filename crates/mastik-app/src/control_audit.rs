@@ -1551,11 +1551,16 @@ fn sweep_on(theme: Theme) {
         a.effect_menu = Some((id, 0));
     });
     check("effect popover", app, found);
-    let mut app = with_a_text(&ctx);
-    let found = opened(&ctx, &mut app, |_, a| {
-        a.type_menu = Some(crate::app::TypeTab::Character)
-    });
-    check("type popover", app, found);
+    // Every tab: each draws its own segment pictures under the pinned specimen.
+    for (name, tab) in [
+        ("type popover", crate::app::TypeTab::Character),
+        ("type popover, paragraph", crate::app::TypeTab::Paragraph),
+        ("type popover, box", crate::app::TypeTab::Block),
+    ] {
+        let mut app = with_a_text(&ctx);
+        let found = opened(&ctx, &mut app, |_, a| a.type_menu = Some(tab));
+        check(name, app, found);
+    }
     // Image editing's card on the tabs that are its own grounds: every adjustment
     // fold open, and the Curves graph with its fields.
     for (name, tab) in [
