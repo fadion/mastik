@@ -633,16 +633,18 @@ fn effects_step_glyph(before: &[Keyed<Effect>], after: &[Keyed<Effect>]) -> &'st
         .or(after.first())
         .map_or(icon::DROP_HALF_BOTTOM, |e| effect_glyph(&e.kind))
 }
-/// The number at the right-hand end of an effect row.
+/// The faint numbers after an effect row's name.
 ///
-/// A shadow's alpha, a blur's radius (a progressive one's two, `24 → 0`), a
-/// glass's radius, a sharpen's amount and radius (`60% · 1.5`), a noise's
-/// density, a texture's amount, or how many filter channels are off neutral
+/// A shadow's drop and blur (`8 · 16`), so a stack of shadows can be told apart, a
+/// blur's radius (a progressive one's two, `24 → 0`), a glass's radius,
+/// a sharpen's amount and radius (`60% · 1.5`), a noise's density, a texture's
+/// amount, or how many filter channels are off neutral
 /// ([`mastik_core::Filters::changed`]).
 fn effect_summary(kind: &EffectKind) -> String {
     match kind {
         EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
-            format!("{:.0}%", f64::from(s.color.components[3]) * 100.0)
+            let n = |x: f64| ui::number(2)(x, 0..=2);
+            format!("{} · {}", n(s.offset.y), n(s.blur))
         }
         // A progressive blur's two radii, start first.
         EffectKind::LayerBlur { radius, ramp } | EffectKind::BackgroundBlur { radius, ramp } => {
@@ -668,10 +670,12 @@ fn effect_summary(kind: &EffectKind) -> String {
 fn effect_hint(kind: &EffectKind) -> &'static str {
     match kind {
         EffectKind::DropShadow(_) => {
-            "Cast behind the layer — offset, blur, spread and colour. The number is its opacity"
+            "Cast behind the layer — offset, blur, spread and colour. The numbers are how \
+             far down it falls and its blur"
         }
         EffectKind::InnerShadow(_) => {
-            "Cast inside the layer — offset, blur, spread and colour. The number is its opacity"
+            "Cast inside the layer — offset, blur, spread and colour. The numbers are how \
+             far down it falls and its blur"
         }
         EffectKind::LayerBlur { ramp: Some(_), .. } => {
             "Blurs the layer's own drawing, more at one end than the other. The numbers are \
@@ -11332,7 +11336,8 @@ impl MastikApp {
         }
         Some(resp)
     }
-    /// One effect row: the kind's glyph and name, one headline number, a `×`, and an eye.
+    /// One effect row: a thumbnail of the effect, its name, its short numbers while
+    /// they fit, a `×`, and an eye.
     ///
     /// Returns what was pressed ([`EffectRowOut`]) and the field's response, the
     /// popover's anchor and [`super::dismissed_by_click`]'s head. No `self`; `item`
@@ -11375,16 +11380,54 @@ impl MastikApp {
                             let grip = ui::grip(ui, reorderable, size.y);
                             out.grabbed = grip.drag_started();
                             grip_right = grip.rect.right();
-                            ui.label(theme::icon_text(
-                                effect_glyph(&effect.kind),
-                                ui::CONTROL_GLYPH_PT,
-                                theme::text::muted(),
-                            ));
+                            // The effect drawn, the way a fill row shows its colour.
+                            let thumb = effect_tile::thumb(
+                                ui.ctx(),
+                                ui.id().with(("effect-thumb", index)),
+                                &effect.kind,
+                            );
+                            let (chip, _) = ui.allocate_exact_size(
+                                egui::Vec2::splat(effect_tile::THUMB),
+                                egui::Sense::hover(),
+                            );
+                            let ground = match hot {
+                                true => color::field().blend(color::hover()),
+                                false => color::field(),
+                            };
+                            ui::paint_swatch(
+                                ui.painter(),
+                                chip,
+                                ground,
+                                Swatch::Picture {
+                                    id: thumb.texture.id(),
+                                    alpha: 1.0,
+                                },
+                            );
                             ui.label(
                                 egui::RichText::new(effect.kind.label())
                                     .size(ui::CONTROL_PT)
                                     .color(theme::text::strong()),
                             );
+                            // The short numbers after the name, left out where the
+                            // row has no room for them before the `×`; the tooltip
+                            // has them all. The cursor already stands a gap past
+                            // the name.
+                            let mut tail = CLOSE_W + ui::LIST_ROW_GAP;
+                            if item.is_some() {
+                                tail += super::component::ITEM_SLOT_W + ui::LIST_ROW_GAP;
+                            }
+                            let summary = egui::RichText::new(effect_summary(&effect.kind))
+                                .size(ui::SMALL_PT)
+                                .color(theme::text::faint());
+                            let galley = egui::WidgetText::from(summary.clone()).into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Extend),
+                                f32::INFINITY,
+                                egui::TextStyle::Body,
+                            );
+                            if galley.size().x <= ui.available_width() - tail {
+                                ui.label(summary);
+                            }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -11404,11 +11447,6 @@ impl MastikApp {
                                     {
                                         out.remove = true;
                                     }
-                                    ui.label(
-                                        egui::RichText::new(effect_summary(&effect.kind))
-                                            .size(ui::SMALL_PT)
-                                            .color(theme::text::dim()),
-                                    );
                                 },
                             );
                         });
@@ -11428,7 +11466,11 @@ impl MastikApp {
                             ui.id().with(("effect-row", index)),
                             egui::Sense::click(),
                         )
-                        .on_hover_text(effect_hint(&effect.kind));
+                        .on_hover_text(format!(
+                            "{}\n{}",
+                            effect_hint(&effect.kind),
+                            effect_tile::row_numbers(&effect.kind)
+                        ));
                     if resp.clicked() {
                         out.open = true;
                     }
@@ -20773,21 +20815,18 @@ mod effects_panel_tests {
         assert_eq!(card.app.effect_menu, None);
     }
 
-    /// A row's headline number stops short of its `×`; the number is the one that grows (`100%`
-    /// against a blur's `6`). Ink is read as `text_runs` describes.
+    /// A row's short numbers stop short of its `×`, and are left out where they would
+    /// not fit. Ink is read as `text_runs` describes.
+    /// flip: `effect_row` drawing the summary without measuring it → fails at "left out".
     #[test]
-    fn a_rows_number_stops_short_of_its_close_button() {
-        let mut card = Card::new(vec![EffectKind::DropShadow(mastik_core::Shadow {
-            // The widest a shadow's summary gets: opaque rather than the default's 40%.
-            color: mastik_core::peniko::Color::from_rgba8(0, 0, 0, 255),
-            ..Default::default()
-        })]);
+    fn a_rows_numbers_stop_short_of_its_close_button() {
+        let mut card = Card::new(vec![EffectKind::DropShadow(Default::default())]);
         let out = card.settle();
         let runs = text_runs(&out);
         let number = runs
             .iter()
-            .find(|(t, ..)| t == "100%")
-            .expect("the row states its opacity");
+            .find(|(t, ..)| t == "4 · 12")
+            .unwrap_or_else(|| panic!("the row states its drop and blur: {runs:?}"));
         let cross = runs
             .iter()
             .find(|(t, ..)| t == icon::X)
@@ -20799,6 +20838,16 @@ mod effects_panel_tests {
             number.2,
             cross.1,
             cross.2
+        );
+        let mut card = Card::new(vec![EffectKind::DropShadow(mastik_core::Shadow {
+            offset: mastik_core::kurbo::Vec2::new(-1234.5, 5678.25),
+            blur: 987.75,
+            ..Default::default()
+        })]);
+        let out = card.settle();
+        assert!(
+            !text_runs(&out).iter().any(|(t, ..)| t.contains("5678")),
+            "numbers too long for the row are left out"
         );
     }
 

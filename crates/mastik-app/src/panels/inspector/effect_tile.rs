@@ -1,9 +1,9 @@
-//! The effect popover's live tile.
+//! The effect popover's live tile and the Effects rows' thumbnails.
 //!
 //! The tile draws the edited layer through the CPU renderer with its effects as
 //! they stand, under the kind combo, and says in a sentence what it shows. Each
 //! kind picks from three tools: handles for values with a place, a before | after
-//! split, and a zoom chip.
+//! split, and a zoom chip. A row's thumbnail is the effect on a fixed chip.
 
 use crate::app::MastikApp;
 use crate::gradient;
@@ -13,14 +13,17 @@ use eframe::egui;
 use mastik_core::kurbo::{Affine, Point, Rect, RoundedRectRadii, Shape, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::{
-    BlendMode, Brush, Document, Effect, EffectKind, Fill, IdSource, Keyed, NodeId, NodeKind,
-    Operation, Resolved, Transaction,
+    BlendMode, Brush, Document, Effect, EffectKind, Fill, IdSource, ItemId, Keyed, NodeId,
+    NodeKind, Operation, Resolved, Transaction,
 };
 use mastik_render::{ImageStore, RenderOverrides, VelloCpuRenderer, Viewport};
 use std::hash::{Hash, Hasher};
 
 /// The tile's height; its width is the popover's inside.
 pub(super) const TILE_H: f32 = 136.0;
+/// A thumbnail's side on an Effects row: wider than the glyph it replaces, so a
+/// shadow has room to show beside its chip.
+pub(super) const THUMB: f32 = 20.0;
 /// How strongly the layer's other effects are drawn while *This one* is lit.
 const OTHERS_INK: f32 = 0.4;
 /// The zoom chip's close look, for detail smaller than the tile.
@@ -31,7 +34,7 @@ const MAX_UP: f64 = 2.0;
 const FIT_AIR: f32 = 2.0 * ui::TILE_INSET;
 /// The ring the glass's light rides on, beyond the layer's box.
 const RING_AIR: f32 = 10.0;
-/// The actor the tile's test patterns are minted under,
+/// The actor the tile's test patterns and the thumbnails' chips are minted under,
 /// far from any session's, so a ghost never shares an id with a layer.
 const GHOST_ACTOR: u64 = 0xEFFE_C7FF_FFFF_FFF0;
 
@@ -521,6 +524,69 @@ fn lower_first(s: &str) -> String {
     }
 }
 
+// --- the row's words -----------------------------------------------------------
+
+/// Every number of `kind`, for the row's tooltip under its hint.
+pub(super) fn row_numbers(kind: &EffectKind) -> String {
+    match kind {
+        EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => format!(
+            "X {}, Y {}, blur {}, spread {}, {} at {}%",
+            num(s.offset.x),
+            num(s.offset.y),
+            num(s.blur),
+            num(s.spread),
+            ui::hex_of(s.color),
+            pct(f64::from(s.color.components[3]))
+        ),
+        EffectKind::LayerBlur { radius, ramp } | EffectKind::BackgroundBlur { radius, ramp } => {
+            match ramp {
+                Some(r) => format!(
+                    "Radius {} to {}, at {}°",
+                    num(*radius),
+                    num(r.end),
+                    num(r.angle().round())
+                ),
+                None => format!("Radius {}", num(*radius)),
+            }
+        }
+        EffectKind::Glass(g) => format!(
+            "Blur {}, frost {}%, bend {}%, depth {}, dispersion {}%, rim at {}°, {} wide",
+            num(g.blur),
+            pct(g.frost),
+            pct(g.bend),
+            num(g.depth),
+            pct(g.dispersion),
+            num(g.rim.angle.round()),
+            num(g.rim.width)
+        ),
+        EffectKind::Sharpen { amount, radius } => {
+            format!("Amount {}%, radius {}", pct(*amount), num(*radius))
+        }
+        EffectKind::Noise(n) => format!(
+            "{} × {}, density {}%, seed {}",
+            num(n.size[0]),
+            num(n.size[1]),
+            pct(n.density),
+            n.seed
+        ),
+        EffectKind::Texture(t) => format!(
+            "{} × {}, amount {}, seed {}, detail {}",
+            num(t.size[0]),
+            num(t.size[1]),
+            num(t.amount),
+            t.seed,
+            t.detail
+        ),
+        EffectKind::Filters(f) => format!(
+            "Brightness {}%, contrast {}%, saturation {}%, hue {}°",
+            pct(f.brightness),
+            pct(f.contrast),
+            pct(f.saturation),
+            num(f.hue)
+        ),
+    }
+}
+
 // --- drawing ---------------------------------------------------------------------
 
 /// A straight-alpha colour as the bytes a picture is laid on.
@@ -793,6 +859,73 @@ pub(super) fn picture_key(parts: impl Hash) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     parts.hash(&mut h);
     h.finish()
+}
+
+/// A row thumbnail of `kind`, `px` device pixels square: the effect on a fixed
+/// white chip on `ground`, at a fixed scale, a chip translucent over the busy
+/// picture for a kind that reads what is behind it.
+pub(super) fn thumb_rgba(kind: &EffectKind, px: u32, ground: [u8; 3]) -> Vec<u8> {
+    /// The world the thumbnail frames, and the chip in it.
+    const VIEW: f64 = 64.0;
+    let mut ids = IdSource::new(GHOST_ACTOR ^ 1);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let view = Rect::new(0.0, 0.0, VIEW, VIEW);
+    let mut ops = Vec::new();
+    let behind = reads_behind(kind);
+    if behind {
+        ops.extend(pattern_ops(
+            Ground::Picture,
+            root,
+            view,
+            f64::from(px) / VIEW,
+        ));
+    }
+    let chip = Rect::new(14.0, 16.0, 50.0, 42.0);
+    let white = match behind {
+        true => Color::from_rgba8(255, 255, 255, 90),
+        false => Color::WHITE,
+    };
+    // Above the pattern: each rect is created at index 0, under the ones before.
+    let mut chip_ops = rect_ops(&mut ids, root, chip, 6.0, white);
+    if let Operation::CreateNode { index, .. } = &mut chip_ops[0] {
+        *index = ops.len() / 2;
+    }
+    let chip_id = match &chip_ops[0] {
+        Operation::CreateNode { id, .. } => *id,
+        _ => root,
+    };
+    ops.extend(chip_ops);
+    ops.push(Operation::SetEffects {
+        id: chip_id,
+        effects: vec![Keyed::new(ItemId::positional(0), Effect::new(kind.clone()))],
+    });
+    if doc.apply(&Transaction(ops)).is_err() {
+        return vec![0; (px * px * 4) as usize];
+    }
+    let res = Resolved::rebuild(&doc);
+    let vp = Viewport {
+        view,
+        pixel_size: (px, px),
+    };
+    let (mut rgba, _, _) = VelloCpuRenderer::new().render_subtrees_to_rgba(
+        &doc,
+        &res,
+        &vp,
+        &ImageStore::default(),
+        &[root],
+    );
+    over(&mut rgba, ground);
+    rgba
+}
+
+/// The row thumbnail's texture for `kind`, cached under `id` by value.
+pub(super) fn thumb(ctx: &egui::Context, id: egui::Id, kind: &EffectKind) -> ui::TileImage {
+    let ppp = ctx.pixels_per_point();
+    let px = (THUMB * ppp).round().max(1.0) as u32;
+    let ground = rgb_of(color::light_ground());
+    let key = picture_key((format!("{kind:?}"), px, ground));
+    ui::tile_image(ctx, id, key, || (thumb_rgba(kind, px, ground), px, px))
 }
 
 // --- the tile ----------------------------------------------------------------------
@@ -1737,12 +1870,56 @@ mod tests {
         );
     }
 
+    /// The row's tooltip carries every number the short summary leaves out.
+    #[test]
+    fn a_shadow_row_tells_its_numbers() {
+        assert_eq!(
+            super::super::effect_summary(&shadow(4.0, 8.0, 16.0)),
+            "8 · 16"
+        );
+        let full = row_numbers(&shadow(4.0, 8.0, 16.0));
+        assert!(full.starts_with("X 4, Y 8, blur 16, spread 0"), "{full}");
+    }
+
     /// *Another seed* always draws a different seed.
     #[test]
     fn another_seed_is_another() {
         for seed in [0, 1, -7, i32::MAX, i32::MIN] {
             assert_ne!(another_seed(seed), seed);
         }
+    }
+
+    /// A thumbnail is drawn from the effect's value: another shadow, another
+    /// picture; a background blur over the busy picture is not flat.
+    /// flip: `thumb_rgba` drawing the chip without `SetEffects` → fails at "the
+    /// shadow shows".
+    #[test]
+    fn a_thumbnail_is_drawn_from_its_effect() {
+        let g = [233, 233, 236];
+        let plain = thumb_rgba(&shadow(0.0, 0.0, 0.0), 40, g);
+        let cast = thumb_rgba(&shadow(0.0, 8.0, 8.0), 40, g);
+        assert_eq!(plain.len(), 40 * 40 * 4);
+        assert_ne!(plain, cast, "the shadow shows");
+        let behind = thumb_rgba(
+            &EffectKind::BackgroundBlur {
+                radius: 4.0,
+                ramp: None,
+            },
+            40,
+            g,
+        );
+        let first = &behind[..4];
+        assert!(
+            behind.chunks(4).any(|p| p != first),
+            "the busy picture is under the chip"
+        );
+        let ctx = egui::Context::default();
+        let id = egui::Id::new("thumb-test");
+        let a = thumb(&ctx, id, &shadow(0.0, 8.0, 8.0)).key;
+        let again = thumb(&ctx, id, &shadow(0.0, 8.0, 8.0)).key;
+        let b = thumb(&ctx, id, &shadow(0.0, 9.0, 8.0)).key;
+        assert_eq!(a, again, "cached by value");
+        assert_ne!(a, b, "a changed value is a new picture");
     }
 
     /// The edited effect at full strength and the split's *before* without it; *This
@@ -2128,5 +2305,10 @@ mod tests {
             }
             println!("{ground:?}: {:?} per draw", t.elapsed() / 10);
         }
+        let t = std::time::Instant::now();
+        for _ in 0..10 {
+            let _ = thumb_rgba(&shadow(0.0, 8.0, 16.0), 40, [233; 3]);
+        }
+        println!("thumb: {:?}", t.elapsed() / 10);
     }
 }
