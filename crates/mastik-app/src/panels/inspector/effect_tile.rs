@@ -1259,13 +1259,24 @@ impl MastikApp {
         };
         // The grounds, top right: square cells, each wearing its ground.
         let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - cell_h);
-        let mut ground_ui = corner(
-            ui,
-            egui::Rect::from_min_size(
-                egui::pos2(inner.right() - gw, inner.top()),
-                egui::vec2(gw, track_h),
-            ),
+        let ground_rect = egui::Rect::from_min_size(
+            egui::pos2(inner.right() - gw, inner.top()),
+            egui::vec2(gw, track_h),
         );
+        let all_rect = egui::Rect::from_min_size(
+            egui::pos2(inner.left(), inner.bottom() - track_h),
+            egui::vec2(track_h, track_h),
+        );
+        let seed_rect = egui::Rect::from_min_size(
+            egui::pos2(inner.right() - track_h, inner.bottom() - track_h),
+            egui::vec2(track_h, track_h),
+        );
+        // The tile senses drags and the corners only clicks, so egui reports the
+        // tile hovered under them too: its cursor, tip and drags stop at them.
+        let on_corner = |p: egui::Pos2| {
+            ground_rect.contains(p) || all_rect.contains(p) || (tools.seed && seed_rect.contains(p))
+        };
+        let mut ground_ui = corner(ui, ground_rect);
         if let Some(i) = ui::segmented_tipped(
             &mut ground_ui,
             gw,
@@ -1283,13 +1294,7 @@ impl MastikApp {
             .iter()
             .enumerate()
             .any(|(i, e)| i != index && e.visible);
-        let mut all_ui = corner(
-            ui,
-            egui::Rect::from_min_size(
-                egui::pos2(inner.left(), inner.bottom() - track_h),
-                egui::vec2(track_h, track_h),
-            ),
-        );
+        let mut all_ui = corner(ui, all_rect);
         let all_state = match others {
             true => ui::FieldButton::on_if(st.all),
             false => ui::FieldButton::Disabled,
@@ -1311,13 +1316,7 @@ impl MastikApp {
         }
         let mut reseed = false;
         if tools.seed {
-            let mut seed_ui = corner(
-                ui,
-                egui::Rect::from_min_size(
-                    egui::pos2(inner.right() - track_h, inner.bottom() - track_h),
-                    egui::vec2(track_h, track_h),
-                ),
-            );
+            let mut seed_ui = corner(ui, seed_rect);
             reseed = ui::field_button(&mut seed_ui, icon::DICE, track_h, ui::FieldButton::Off)
                 .on_hover_text("Another seed · Scatter the grain anew")
                 .clicked();
@@ -1328,6 +1327,7 @@ impl MastikApp {
         let near_split = |p: egui::Pos2| tools.split && (p.x - split_x).abs() <= ui::SPLIT_REACH;
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(p) = ui.input(|i| i.pointer.press_origin())
+            && !on_corner(p)
         {
             let held = match (&shown_kind, tools.handles) {
                 _ if near_split(p) => Some(Held::Split),
@@ -1418,7 +1418,7 @@ impl MastikApp {
                 _ => {}
             });
         }
-        let hover = resp.hover_pos();
+        let hover = resp.hover_pos().filter(|p| !on_corner(*p));
         let cursor = match (st.held, hover) {
             (Some(Held::Split), _) => Some(egui::CursorIcon::ResizeHorizontal),
             (Some(_), _) => Some(egui::CursorIcon::Grabbing),
@@ -1441,7 +1441,7 @@ impl MastikApp {
             (None, Handles::Rim) => "Drag round the ring to move the light".to_owned(),
             (None, Handles::None) => String::new(),
         };
-        if !tip.is_empty() && st.held.is_none() {
+        if !tip.is_empty() && st.held.is_none() && hover.is_some() {
             let _ = resp.on_hover_text(tip);
         }
         ctx.data_mut(|d| d.insert_temp(state_id(), st));
@@ -2191,6 +2191,34 @@ mod tests {
         click(&mut pop, tile.right_bottom() - egui::vec2(inset, inset));
         assert_eq!(seed(&pop), another_seed(before), "a new seed");
         assert_eq!(pop.app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
+    /// A shadow's tile shows the crosshair over the picture, and not over the
+    /// buttons in its corners.
+    /// flip: the tile's cursor without `on_corner` → fails at "not over a ground cell".
+    #[test]
+    fn the_crosshair_stops_at_the_tile_s_buttons() {
+        let mut pop = Pop::new(vec![shadow(4.0, 4.0, 6.0)]);
+        let cursor_at = |pop: &mut Pop, at: egui::Pos2| {
+            let mut out = pop.frame(vec![egui::Event::PointerMoved(at)], false);
+            for _ in 0..3 {
+                out = pop.frame(Vec::new(), false);
+            }
+            out.platform_output.cursor_icon
+        };
+        let tile = pop.state().tile;
+        let middle = egui::pos2(tile.center().x - 40.0, tile.center().y);
+        assert_eq!(
+            cursor_at(&mut pop, middle),
+            egui::CursorIcon::Crosshair,
+            "fixture: the crosshair over the picture"
+        );
+        let cell = ground_cell(&pop, 1);
+        assert_ne!(
+            cursor_at(&mut pop, cell),
+            egui::CursorIcon::Crosshair,
+            "not over a ground cell"
+        );
     }
 
     /// The centre of ground cell `i` of three, top right in the tile.
