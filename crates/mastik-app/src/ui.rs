@@ -8551,6 +8551,118 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     }
 }
 
+/// One child in a [`parent_well`], in the well's space.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WellKid {
+    pub rect: egui::Rect,
+    /// In the accent; else a sibling, in grey.
+    pub lit: bool,
+    /// The part of `rect` the child grew into past its base size, hatched.
+    pub grown: Option<egui::Rect>,
+    /// Shrunk below its base size: drawn in the warning ink.
+    pub squeezed: bool,
+}
+
+/// The fill, hairline and label ink of a child drawn in a picture of its parent
+/// ([`track_map`], [`parent_well`]): the selection in the accent, a sibling grey.
+fn kid_inks(lit: bool, fade: f32) -> (egui::Color32, egui::Color32, egui::Color32) {
+    match lit {
+        true => (
+            color::accent().gamma_multiply(0.22 * fade),
+            color::accent().gamma_multiply(0.75 * fade),
+            color::text().gamma_multiply(fade),
+        ),
+        false => (
+            theme::color::text_a(23).gamma_multiply(fade),
+            theme::color::text_a(64).gamma_multiply(fade),
+            theme::text::faint().gamma_multiply(fade),
+        ),
+    }
+}
+
+/// Diagonal hatching across `r`, 4 points apart, clipped to it.
+fn hatch(ui: &egui::Ui, r: egui::Rect, ink: egui::Color32) {
+    let p = ui.painter_at(r);
+    let stroke = egui::Stroke::new(1.0, ink);
+    let mut x = r.left() - r.height();
+    while x < r.right() {
+        p.line_segment(
+            [
+                egui::pos2(x, r.bottom()),
+                egui::pos2(x + r.height(), r.top()),
+            ],
+            stroke,
+        );
+        x += 4.0;
+    }
+}
+
+/// The Item card's read-only picture of a flex item's parent: [`flow_well`]'s
+/// ground and hairline, the parent's in-flow children where the layout put them,
+/// the selection lit. A child's growth past its base size is hatched, and a
+/// child shrunk below it is drawn in the warning ink.
+///
+/// Senses hover only, for `tip`; the children sense nothing.
+pub fn parent_well(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    kids: &[WellKid],
+    faded: bool,
+    tip: &str,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    painter.rect_filled(rect, r5, color::field());
+    painter.rect_stroke(
+        rect,
+        r5,
+        egui::Stroke::new(1.0, color::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    let fade = if faded { 0.35 } else { 1.0 };
+    for kid in kids {
+        let r = kid.rect.translate(rect.min.to_vec2());
+        // A squeezed child keeps the warning fill, and a lit one keeps the
+        // accent hairline over it, so a squeezed selection still reads as selected.
+        let (fill, edge, _) = kid_inks(kid.lit, fade);
+        let (fill, edge) = match (kid.squeezed, kid.lit) {
+            (false, _) => (fill, edge),
+            (true, true) => (color::warn().gamma_multiply(0.22 * fade), edge),
+            (true, false) => (
+                color::warn().gamma_multiply(0.22 * fade),
+                color::warn().gamma_multiply(0.85 * fade),
+            ),
+        };
+        painter.rect_filled(r, 3.0, fill);
+        if let Some(g) = kid.grown {
+            let g = g.translate(rect.min.to_vec2()).intersect(r);
+            if g.is_positive() {
+                hatch(ui, g, edge.gamma_multiply(0.55));
+                // The line between base and growth: the grown part's one edge
+                // inside the child, whichever end of the flow it grew at.
+                let line = if g.left() > r.left() + 0.5 {
+                    [g.left_top(), g.left_bottom()]
+                } else if g.right() < r.right() - 0.5 {
+                    [g.right_top(), g.right_bottom()]
+                } else if g.top() > r.top() + 0.5 {
+                    [g.left_top(), g.right_top()]
+                } else {
+                    [g.left_bottom(), g.right_bottom()]
+                };
+                painter.line_segment(line, egui::Stroke::new(1.0, edge));
+            }
+        }
+        painter.rect_stroke(
+            r,
+            3.0,
+            egui::Stroke::new(1.0, edge),
+            egui::StrokeKind::Inside,
+        );
+    }
+    resp.on_hover_text(tip)
+}
+
 // --- the track map -----------------------------------------------------------
 
 /// The ink of a grid cell's dashed outline, in a [`flow_well`] or a [`track_map`].
@@ -8727,18 +8839,7 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
     if !m.painting {
         for kid in m.kids {
             let r = kid.rect.translate(grid.min.to_vec2());
-            let (fill, edge, ink) = match kid.lit {
-                true => (
-                    color::accent().gamma_multiply(0.22 * fade),
-                    color::accent().gamma_multiply(0.75 * fade),
-                    color::text().gamma_multiply(fade),
-                ),
-                false => (
-                    theme::color::text_a(23).gamma_multiply(fade),
-                    theme::color::text_a(64).gamma_multiply(fade),
-                    theme::text::faint().gamma_multiply(fade),
-                ),
-            };
+            let (fill, edge, ink) = kid_inks(kid.lit, fade);
             painter.rect_filled(r, 3.0, fill);
             match kid.auto_placed {
                 true => dashed_rect(&painter, r, egui::Stroke::new(1.0, edge)),

@@ -17,6 +17,11 @@
 //!
 //! **The card never changes height**: the well and the readout are fixed, and
 //! *Lines* is always there, disabled with its reason until the children wrap.
+//!
+//! **On the Item card** the parent is drawn as it is, read-only
+//! (`ui::parent_well`): its real in-flow children where the layout put them,
+//! the selection lit, each child's growth past its base size hatched and one
+//! squeezed below it amber, with a sentence saying the item's share of the flow.
 
 use super::*;
 use crate::ui::{WellBand, WellDot};
@@ -609,22 +614,7 @@ impl MastikApp {
         } else {
             readout(&first)
         };
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(full, READOUT_H), egui::Sense::hover());
-        let mut job = egui::text::LayoutJob::simple(
-            sentence.clone(),
-            egui::FontId::proportional(ui::SMALL_PT),
-            theme::text::dim(),
-            full,
-        );
-        job.wrap.max_rows = 2;
-        let galley = ui.painter().layout_job(job);
-        let cut = galley.elided;
-        ui.painter()
-            .galley(rect.left_top(), galley, theme::text::dim());
-        if cut {
-            resp.on_hover_text(sentence);
-        }
+        readout_line(ui, full, READOUT_H, &sentence);
 
         // --- spread, stretch, baseline ------------------------------------------
         let gap = ui::CARD_COL_GAP;
@@ -1005,6 +995,292 @@ fn cell_ink(on: bool) -> egui::Color32 {
     }
 }
 
+// --- the Item card's picture of the parent -------------------------------------
+
+/// The Item card's picture of a flex parent: as tall as grid's *In its cell*.
+const ITEM_WELL_H: f32 = 64.0;
+
+/// Between the well's edge and the parent's box drawn in it.
+const ITEM_WELL_INSET: f32 = 6.0;
+
+/// One in-flow child of a flex parent as the layout left it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LaidKid {
+    pub(super) id: NodeId,
+    /// Its box in the parent's box, from the parent's top left.
+    pub(super) rect: mastik_core::kurbo::Rect,
+    /// Its flex base size along the flow, before growing or shrinking.
+    pub(super) base: f64,
+    pub(super) grow: f64,
+}
+
+impl LaidKid {
+    /// Its laid length along the flow.
+    fn now(&self, row: bool) -> f64 {
+        if row {
+            self.rect.width()
+        } else {
+            self.rect.height()
+        }
+    }
+
+    /// Growing, and laid longer than its base.
+    fn grown(&self, row: bool) -> bool {
+        self.grow > 0.0 && self.now(row) - self.base > 0.5
+    }
+
+    /// Laid shorter than its base.
+    pub(super) fn squeezed(&self, row: bool) -> bool {
+        self.base - self.now(row) > 0.5
+    }
+}
+
+/// A flex item's base size along the flow (`row`): its basis, or under `auto` its
+/// width or height, held to its px limits. `inner` is the parent's content length,
+/// for a percentage. `now`, its laid length, stands in for a size only the layout
+/// knows (a text's, a hugging frame's), so such an item never reads as grown.
+fn base_size(kind: &NodeKind, item: &LayoutItem, row: bool, inner: Option<f64>, now: f64) -> f64 {
+    let dim = match item.basis {
+        Dimension::Auto if row => item.width,
+        Dimension::Auto => item.height,
+        d => d,
+    };
+    let mut base = specified_along(kind, dim, row, inner, Some(now)).unwrap_or(now);
+    let (min, max) = match row {
+        true => (item.min_width, item.max_width),
+        false => (item.min_height, item.max_height),
+    };
+    // CSS's order: the max first, so a min past it wins.
+    if let Dimension::Px(m) = max {
+        base = base.min(m);
+    }
+    if let Dimension::Px(m) = min {
+        base = base.max(m);
+    }
+    base
+}
+
+/// `kids` as the Item card's well draws them: the parent's box (`parent`) scaled
+/// to fill the well on each axis, as the grid map lays its tracks; `lit` ones in
+/// the accent; a grown child's growth past its base marked at the end of the flow
+/// it grew toward.
+fn item_kids(
+    kids: &[LaidKid],
+    parent: Size,
+    flex: &Flex,
+    lit: &[NodeId],
+    well: egui::Vec2,
+) -> Vec<ui::WellKid> {
+    let row = flex.direction.is_row();
+    let rev = reversed(flex.direction);
+    let inner = well - egui::Vec2::splat(2.0 * ITEM_WELL_INSET);
+    let sx = inner.x / parent.width.max(1.0) as f32;
+    let sy = inner.y / parent.height.max(1.0) as f32;
+    kids.iter()
+        .map(|k| {
+            let min = egui::pos2(k.rect.x0 as f32 * sx, k.rect.y0 as f32 * sy);
+            let max = egui::pos2(k.rect.x1 as f32 * sx, k.rect.y1 as f32 * sy);
+            // At least 2 points each way, so a hairline child still shows.
+            let r = egui::Rect::from_min_size(
+                min + egui::Vec2::splat(ITEM_WELL_INSET),
+                (max - min).max(egui::Vec2::splat(2.0)),
+            );
+            let grown = k.grown(row).then(|| {
+                let base = k.base as f32 * if row { sx } else { sy };
+                match (row, rev) {
+                    (true, false) => {
+                        egui::Rect::from_min_max(egui::pos2(r.left() + base, r.top()), r.max)
+                    }
+                    (true, true) => {
+                        egui::Rect::from_min_max(r.min, egui::pos2(r.right() - base, r.bottom()))
+                    }
+                    (false, false) => {
+                        egui::Rect::from_min_max(egui::pos2(r.left(), r.top() + base), r.max)
+                    }
+                    (false, true) => {
+                        egui::Rect::from_min_max(r.min, egui::pos2(r.right(), r.bottom() - base))
+                    }
+                }
+            });
+            ui::WellKid {
+                rect: r,
+                lit: lit.contains(&k.id),
+                grown,
+                squeezed: k.squeezed(row),
+            }
+        })
+        .collect()
+}
+
+/// A share of the free space in words, ready for *gets … the free width*: *half*,
+/// *a third of*, … or a percentage.
+fn share_words(f: f64) -> String {
+    const WORDS: [(f64, &str); 5] = [
+        (1.0 / 2.0, "half"),
+        (1.0 / 3.0, "a third of"),
+        (2.0 / 3.0, "two thirds of"),
+        (1.0 / 4.0, "a quarter of"),
+        (3.0 / 4.0, "three quarters of"),
+    ];
+    match WORDS.iter().find(|(v, _)| (f - v).abs() < 0.01) {
+        Some((_, w)) => (*w).to_owned(),
+        None => format!("{}% of", (f * 100.0).round()),
+    }
+}
+
+/// What the Item card's readout says of `me` among its parent's `kids`: its share
+/// of the flow from the laid sizes, then where it sits across, *from the
+/// container* while its `align-self` is `auto`. `name` gives a layer's name.
+fn item_readout(
+    me: &LaidKid,
+    kids: &[LaidKid],
+    item: &LayoutItem,
+    flex: &Flex,
+    name: &dyn Fn(NodeId) -> String,
+) -> String {
+    let row = flex.direction.is_row();
+    let px = |v: f64| super::super::component::mark_num(v.round());
+    let factor = |v: f64| ui::number(2)(v, 0..=2);
+    let (free, line, short) = match row {
+        true => ("width", "row", "narrow"),
+        false => ("height", "column", "short"),
+    };
+    let along = if me.grown(row) {
+        let others: Vec<&LaidKid> = kids
+            .iter()
+            .filter(|k| k.id != me.id && k.grown(row))
+            .collect();
+        let all = me.grow + others.iter().map(|k| k.grow).sum::<f64>();
+        let against = match others.as_slice() {
+            [] => None,
+            [o] => Some(format!("{}'s {}", name(o.id), factor(o.grow))),
+            many => Some(format!(
+                "the {} others' {}",
+                many.len(),
+                factor(all - me.grow)
+            )),
+        };
+        match against {
+            None => format!("{} to start, then takes all the free {free}", px(me.base)),
+            Some(a) => format!(
+                "grows {} against {a}, so it gets {} the free {free}",
+                factor(me.grow),
+                share_words(me.grow / all)
+            ),
+        }
+    } else if me.squeezed(row) {
+        format!(
+            "{} wanted, squeezed to {} because it may shrink and the {line} is too {short}",
+            px(me.base),
+            px(me.now(row))
+        )
+    } else if item.grow > 0.0 {
+        format!(
+            "{}, and may grow, but the {line} has no free {free}",
+            px(me.now(row))
+        )
+    } else {
+        let side = if row { "wide" } else { "tall" };
+        format!("{} {side}, its own size", px(me.now(row)))
+    };
+    let across = match item.align_self.unwrap_or(flex.align_items) {
+        AlignItems::Stretch => "Stretched across".to_owned(),
+        AlignItems::Center => "Centred across".to_owned(),
+        AlignItems::Baseline => "On the text baseline".to_owned(),
+        a => format!(
+            "At the {}",
+            across_names(flex)[across_at(a).unwrap_or_default()]
+        ),
+    };
+    let from = match item.align_self {
+        None => ", from the container",
+        Some(_) => "",
+    };
+    format!("{}: {along}. {across}{from}.", name(me.id))
+}
+
+impl MastikApp {
+    /// The Item card's picture of a flex item's parent, read-only, and its readout:
+    /// the parent's in-flow children where the layout put them, the subjects lit.
+    /// Spanning several parents, it draws the first subject's, faded, and says so.
+    pub(super) fn item_well_rows(
+        &self,
+        ui: &mut egui::Ui,
+        subjects: &[NodeId],
+        items: &[LayoutItem],
+        flex: &Flex,
+        full: f32,
+    ) {
+        let doc = &self.session.doc;
+        let Some(parent) = doc.get(subjects[0]).and_then(|n| n.parent()) else {
+            return;
+        };
+        let mut parents: Vec<NodeId> = Vec::new();
+        for p in subjects.iter().filter_map(|id| doc.get(*id)?.parent()) {
+            if !parents.contains(&p) {
+                parents.push(p);
+            }
+        }
+        let Some((frame, laid)) = self.laid_kids(parent, flex.direction.is_row()) else {
+            return;
+        };
+        let size = egui::vec2(full, ITEM_WELL_H);
+        let kids = item_kids(&laid, frame, flex, subjects, size);
+        let parent_name = crate::private::layer(doc, parent);
+        let tip = format!(
+            "{parent_name}, its parent. Solid is each child's base size; hatched, \
+             the free space it grows into; amber, a child squeezed below its base"
+        );
+        ui::parent_well(ui, size, &kids, parents.len() > 1, &tip);
+
+        let name = |id: NodeId| crate::private::layer(doc, id).into_owned();
+        let sentence = if parents.len() > 1 {
+            format!(
+                "{} items in {} frames. Drawn: {parent_name}, the first's.",
+                subjects.len(),
+                parents.len()
+            )
+        } else if subjects.len() > 1 {
+            format!("{} items. Drawn lit where each sits.", subjects.len())
+        } else {
+            match laid.iter().find(|k| k.id == subjects[0]) {
+                Some(me) => item_readout(me, &laid, &items[0], flex, &name),
+                None => format!("{}: not laid out yet.", name(subjects[0])),
+            }
+        };
+        readout_line(ui, full, READOUT_H, &sentence);
+    }
+
+    /// The flex `parent`'s size and its in-flow children as the preview lays
+    /// them, each with its base size along the flow (`row`).
+    pub(super) fn laid_kids(&self, parent: NodeId, row: bool) -> Option<(Size, Vec<LaidKid>)> {
+        let doc = &self.session.doc;
+        let inner = self.content_extent(parent, row);
+        let frame = self.session.preview_local_box(parent)?;
+        let laid = doc
+            .get(parent)?
+            .children()
+            .iter()
+            .filter(|id| self.out_of_flow(**id).is_none())
+            .filter_map(|id| {
+                let node = doc.get(*id)?;
+                let item = self.session.display_node(*id)?.item();
+                let local = self.session.preview_local_box(*id)?;
+                let t = self.session.preview_local_transform(*id)?;
+                let rect = t.transform_rect_bbox(local) - frame.origin().to_vec2();
+                let now = if row { rect.width() } else { rect.height() };
+                Some(LaidKid {
+                    id: *id,
+                    rect,
+                    base: base_size(node.kind(), &item, row, inner, now),
+                    grow: item.grow,
+                })
+            })
+            .collect();
+        Some((frame.size(), laid))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Plain backticks throughout: `cargo doc` builds without the `test` cfg.
@@ -1184,5 +1460,122 @@ mod tests {
             "Bottom to top, packed at the bottom, at the right, wrapping, \
              lines spread to both ends."
         );
+    }
+
+    fn id(seq: u64) -> NodeId {
+        NodeId { actor: 1, seq }
+    }
+
+    fn kid(seq: u64, x0: f64, x1: f64, base: f64, grow: f64) -> LaidKid {
+        LaidKid {
+            id: id(seq),
+            rect: mastik_core::kurbo::Rect::new(x0, 0.0, x1, 40.0),
+            base,
+            grow,
+        }
+    }
+
+    /// A grown child's growth is marked past its base at the end it grew toward
+    /// (the left in a reversed row), a child under its base is squeezed, and only
+    /// the subject is lit.
+    ///
+    /// flip: `item_kids` ignoring `rev` → fails at *"row-reverse: grown at the left"*.
+    #[test]
+    fn the_item_picture_marks_growth_and_a_squeeze() {
+        let well = egui::vec2(300.0 + 2.0 * ITEM_WELL_INSET, 40.0 + 2.0 * ITEM_WELL_INSET);
+        let parent = Size::new(300.0, 40.0);
+        let kids = [
+            kid(1, 0.0, 200.0, 60.0, 1.0),
+            kid(2, 200.0, 276.0, 160.0, 0.0),
+        ];
+        let drawn = item_kids(&kids, parent, &Flex::default(), &[id(1)], well);
+        let grown = drawn[0].grown.expect("the first grew");
+        assert!(
+            (grown.left() - (ITEM_WELL_INSET + 60.0)).abs() < 0.01
+                && (grown.right() - drawn[0].rect.right()).abs() < 0.01,
+            "row: grown past its 60 to its end: {grown:?}"
+        );
+        assert!(drawn[0].lit && !drawn[1].lit, "the subject lit");
+        assert!(
+            drawn[1].squeezed && drawn[1].grown.is_none(),
+            "160 laid at 76"
+        );
+
+        let rev = Flex {
+            direction: FlexDirection::RowReverse,
+            ..Flex::default()
+        };
+        let drawn = item_kids(&kids, parent, &rev, &[], well);
+        let grown = drawn[0].grown.expect("the first grew");
+        assert!(
+            (grown.left() - drawn[0].rect.left()).abs() < 0.01
+                && (grown.right() - (drawn[0].rect.right() - 60.0)).abs() < 0.01,
+            "row-reverse: grown at the left: {grown:?}"
+        );
+    }
+
+    /// The readout names a lone grower's start and its taking the rest, two
+    /// growers' shares, a squeeze, and an inherited cross alignment.
+    #[test]
+    fn the_item_readout_says_its_share_of_the_row() {
+        let name = |id: NodeId| ["", "Search", "Main", "Label"][id.seq as usize].to_owned();
+        let centred = Flex {
+            align_items: AlignItems::Center,
+            ..Flex::default()
+        };
+        let grows = LayoutItem {
+            grow: 1.0,
+            ..LayoutItem::default()
+        };
+        let lone = [
+            kid(1, 0.0, 200.0, 60.0, 1.0),
+            kid(3, 200.0, 240.0, 40.0, 0.0),
+        ];
+        assert_eq!(
+            item_readout(&lone[0], &lone, &grows, &centred, &name),
+            "Search: 60 to start, then takes all the free width. \
+             Centred across, from the container."
+        );
+        let two = [kid(1, 0.0, 100.0, 0.0, 1.0), kid(2, 100.0, 300.0, 0.0, 2.0)];
+        let own = LayoutItem {
+            align_self: Some(AlignItems::End),
+            ..grows
+        };
+        assert_eq!(
+            item_readout(&two[0], &two, &own, &centred, &name),
+            "Search: grows 1 against Main's 2, so it gets a third of the free width. \
+             At the bottom."
+        );
+        let squeezed = [kid(3, 0.0, 76.0, 160.0, 0.0)];
+        assert_eq!(
+            item_readout(
+                &squeezed[0],
+                &squeezed,
+                &LayoutItem::default(),
+                &centred,
+                &name
+            ),
+            "Label: 160 wanted, squeezed to 76 because it may shrink and the row is too \
+             narrow. Centred across, from the container."
+        );
+    }
+
+    /// A base size is the basis, else the stored side, held to a px max.
+    #[test]
+    fn a_base_size_is_the_basis_or_the_stored_side() {
+        let rect = NodeKind::Rect {
+            size: Size::new(80.0, 30.0),
+            corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        };
+        let auto = LayoutItem::default();
+        assert_eq!(base_size(&rect, &auto, true, Some(400.0), 200.0), 80.0);
+        assert_eq!(base_size(&rect, &auto, false, Some(400.0), 200.0), 30.0);
+        let basis = LayoutItem {
+            basis: Dimension::Percent(25.0),
+            max_width: Dimension::Px(90.0),
+            ..auto
+        };
+        assert_eq!(base_size(&rect, &basis, true, Some(400.0), 200.0), 90.0);
     }
 }

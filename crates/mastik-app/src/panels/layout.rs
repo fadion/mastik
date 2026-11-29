@@ -487,6 +487,26 @@ fn shared<T: Copy + PartialEq, S>(all: &[S], f: impl Fn(&S) -> T) -> Option<T> {
     all.iter().all(|s| f(s) == first).then_some(first)
 }
 
+/// A picture's readout: `sentence` at [`ui::SMALL_PT`] in `full` × `h`, as many
+/// 17-point lines as `h` holds, cut with an ellipsis and whole in the tooltip.
+fn readout_line(ui: &mut egui::Ui, full: f32, h: f32, sentence: &str) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(full, h), egui::Sense::hover());
+    let mut job = egui::text::LayoutJob::simple(
+        sentence.to_owned(),
+        egui::FontId::proportional(ui::SMALL_PT),
+        theme::text::dim(),
+        full,
+    );
+    job.wrap.max_rows = (h / 17.0).floor().max(1.0) as usize;
+    let galley = ui.painter().layout_job(job);
+    let cut = galley.elided;
+    ui.painter()
+        .galley(rect.left_top(), galley, theme::text::dim());
+    if cut {
+        resp.on_hover_text(sentence);
+    }
+}
+
 /// A number field's digits replaced with **"Mixed"** while the selection
 /// disagrees — showing one of the values would read as a claim that it is *the*
 /// value.
@@ -2249,8 +2269,9 @@ impl MastikApp {
         }
     }
 
-    /// A flex item's rows: grow and shrink, basis and `align-self`, each accented
-    /// while the last resize's receipt names it — `flipped` is grow, shrink, align.
+    /// A flex item's rows: the parent's picture, then grow and shrink, basis and
+    /// `align-self`, each accented while the last resize's receipt names it —
+    /// `flipped` is grow, shrink, align.
     #[allow(clippy::too_many_arguments)]
     fn flex_item_rows(
         &mut self,
@@ -2277,6 +2298,8 @@ impl MastikApp {
                 );
             }
         };
+
+        self.item_well_rows(ui, subjects, items, parent_flex, full);
 
         // --- grow and shrink ----------------------------------------------------
         let half = egui::vec2((full - gap) / 2.0, ui::CONTROL_H);
@@ -2920,6 +2943,41 @@ mod tests {
         f(&mut item);
         app.session
             .commit(Transaction(vec![Operation::SetLayoutItem { id, item }]));
+    }
+
+    /// The Item card's picture reads each child where the layout put it in the
+    /// parent's box, a grown one's base its stored width.
+    ///
+    /// flip: `laid_kids` reading a child's box without its local transform → fails
+    /// at *"inside the padding"*. An artboard's box starts at 0, so dropping the
+    /// parent's origin is not caught here.
+    #[test]
+    fn the_item_picture_reads_the_laid_children() {
+        let Scene {
+            mut app,
+            frame,
+            a,
+            b,
+            ..
+        } = scene();
+        set_item(&mut app, a, |i| i.grow = 1.0);
+        let (size, kids) = app.laid_kids(frame, true).expect("a flex parent");
+        assert_eq!(size, Size::new(400.0, 200.0));
+        let me = kids.iter().find(|k| k.id == a).expect("a in the flow");
+        assert!(
+            (me.rect.x0 - 20.0).abs() < 0.01,
+            "inside the padding: {:?}",
+            me.rect
+        );
+        // 400 less 40 of padding, the 10 gap and b's 60.
+        assert!(
+            (me.rect.width() - 290.0).abs() < 0.01,
+            "grown: {:?}",
+            me.rect
+        );
+        assert_eq!(me.base, 40.0, "its stored width");
+        let other = kids.iter().find(|k| k.id == b).expect("b in the flow");
+        assert!(!other.squeezed(true) && other.grow == 0.0);
     }
 
     /// A size reset (`MastikApp::commit_reset`) is not a resize: a growing instance

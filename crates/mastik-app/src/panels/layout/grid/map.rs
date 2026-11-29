@@ -527,26 +527,6 @@ fn dead_words(x: bool, y: bool) -> Option<&'static str> {
     }
 }
 
-/// Two lines of `sentence` at the readout's size in `full` × [`READOUT_H`], cut
-/// with an ellipsis and whole in the tooltip.
-fn readout_line(ui: &mut egui::Ui, full: f32, h: f32, sentence: &str) {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(full, h), egui::Sense::hover());
-    let mut job = egui::text::LayoutJob::simple(
-        sentence.to_owned(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        theme::text::dim(),
-        full,
-    );
-    job.wrap.max_rows = (h / 17.0).floor().max(1.0) as usize;
-    let galley = ui.painter().layout_job(job);
-    let cut = galley.elided;
-    ui.painter()
-        .galley(rect.left_top(), galley, theme::text::dim());
-    if cut {
-        resp.on_hover_text(sentence);
-    }
-}
-
 /// A toggle whose face is a word, for the *Cell* row: `ui::field_button_drawn`
 /// with the word painted at the segment labels' size.
 fn word_toggle(
