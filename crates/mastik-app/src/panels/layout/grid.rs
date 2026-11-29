@@ -1,13 +1,14 @@
 //! Grid's rows of the **Container** and **Item** cards (§15 D920).
 //!
-//! **Container**, under `display: grid`: `grid-auto-flow`, the two track lists —
-//! each track a row leading with its kind, a function's arguments as fields of
-//! their own, a grip to reorder and a cross to remove, and under the list the
-//! whole template as editable CSS for pasting — then the named areas as a map
-//! and as CSS, then `justify-content`, `justify-items`, `align-items`,
-//! `align-content`, the gaps and the padding. **Item**, in a grid: `grid-area`
-//! where the grid has areas, `grid-column` and `grid-row` as CSS writes them,
-//! start and end, then `justify-self` and `align-self`.
+//! **Container**, under `display: grid`: `grid-auto-flow`, then the track map
+//! (`map`) — the tracks drawn, each size a chip on its edge, the picked track's
+//! kind and fields under it, the areas painted on the same cells — then the two
+//! alignment pictures with their toggles, the gaps and the padding, and the
+//! template as editable CSS under the closed fold *As CSS*. **Item**, in a grid:
+//! the parent's map with the item lit, a drag on it placing the item;
+//! `grid-area` where the grid has areas, `grid-column` and `grid-row` as CSS
+//! writes them, start and end; then *In its cell* and `justify-self` and
+//! `align-self`.
 //!
 //! Four things differ from flex's rows on purpose:
 //!
@@ -30,14 +31,17 @@
 //!   is a number *or* a span, and one field that reads both is shorter than two
 //!   that each read half.
 
+mod map;
+
 use super::*;
-use crate::panels::inspector::carried_unit;
 use crate::panels::paint;
+pub(crate) use map::CSS_FOLD;
+use map::Cells;
 use mastik_core::container::{
-    AreaName, AutoRepeat, GridArea, GridAutoFlow, GridLines, LaidGrid, LaidTracks, RepeatCount,
-    Track, TrackBreadth, TrackSize, area_lines, areas_are_valid, areas_css, areas_without_tracks,
-    auto_repeat_refusal, parse_areas, parse_placement, parse_tracks, placement_css, repeats_to_fit,
-    track_count, track_size_css, tracks_css,
+    AreaName, AutoRepeat, GridArea, GridAutoFlow, GridLines, GridPlacement, LaidTracks,
+    RepeatCount, Track, TrackBreadth, TrackSize, area_lines, areas_are_valid, areas_css,
+    areas_without_tracks, auto_repeat_refusal, parse_areas, parse_placement, parse_tracks,
+    placement_css, repeats_to_fit, track_count, track_size_css, tracks_css,
 };
 
 /// A grid item's `justify-self`, in the card — `baseline` left out, the inline
@@ -49,31 +53,10 @@ const SELF: [Option<AlignItems>; 4] = [
     Some(AlignItems::Center),
 ];
 
-/// A grid container's `justify-items`: `normal` first, the default (§15 D915),
-/// then [`SELF`]'s four; `align-items` is [`ALIGN_ITEMS`].
-const ITEMS: [Option<AlignItems>; 5] = [
-    None,
-    Some(AlignItems::Stretch),
-    Some(AlignItems::Start),
-    Some(AlignItems::End),
-    Some(AlignItems::Center),
-];
-
-/// [`ITEMS`] for `align-items` — **with `baseline`, which a grid draws on its
-/// block axis** (§15 D939): taffy shims a row's items to their first baselines
-/// before it aligns them, and since a text leaf reports its baseline that lines
-/// up letters. Only its inline axis treats `baseline` as `start`, so the justify
-/// rows go on leaving it out.
-const ALIGN_ITEMS: [Option<AlignItems>; 6] = [
-    None,
-    Some(AlignItems::Stretch),
-    Some(AlignItems::Start),
-    Some(AlignItems::End),
-    Some(AlignItems::Center),
-    Some(AlignItems::Baseline),
-];
-
-/// [`SELF`] for `align-self`, with `baseline` — [`ALIGN_ITEMS`]' reason.
+/// [`SELF`] for `align-self` — **with `baseline`, which a grid draws on its
+/// block axis**: taffy shims a row's items to their first baselines before it
+/// aligns them, and a text leaf reports its baseline. Only the inline axis treats
+/// `baseline` as `start`, so the justify rows leave it out.
 const ALIGN_SELF: [Option<AlignItems>; 5] = [
     Some(AlignItems::Stretch),
     Some(AlignItems::Start),
@@ -500,46 +483,6 @@ fn css_field(
     out
 }
 
-/// A track list's or the areas' head: the property's name carrying its override
-/// mark, how many it makes in the faint caption ink, and a header `+` when `add`
-/// gives it (live, tooltip); then the label gap, so the head sits with what it
-/// names. As tall as the `+`, not a control. Answers the mark's reset and the `+`.
-fn grid_head(
-    ui: &mut egui::Ui,
-    label: &str,
-    mark: Option<&OverrideMark>,
-    count: &str,
-    add: Option<(bool, &str)>,
-) -> (bool, bool) {
-    let w = ui.available_width();
-    let out = ui
-        .allocate_ui_with_layout(
-            egui::vec2(w, ui::HEAD_ACTION_W),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                let ink = theme::text::dim();
-                let hit =
-                    super::super::component::label_mark(ui, None, label, ui::SMALL_PT, ink, mark);
-                let mut added = false;
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some((live, tip)) = add {
-                        let (box_w, pt) = (ui::HEAD_ACTION_W, ui::HEAD_ACTION_GLYPH_PT);
-                        let b = ui::icon_button(ui, icon::PLUS, box_w, pt, false, live);
-                        added = b.on_hover_text(tip).clicked() && live;
-                    }
-                    let words = egui::RichText::new(count)
-                        .size(ui::CAPTION_PT)
-                        .color(theme::text::faint());
-                    ui.label(words);
-                });
-                (hit, added)
-            },
-        )
-        .inner;
-    ui.add_space(ui::SECTION_LABEL_GAP - ui.spacing().item_spacing.y);
-    out
-}
-
 /// Why the last text typed into a [`css_field`] was not applied, and what the
 /// field read when it was refused — `(shown, why)`.
 type Refused = (Option<String>, String);
@@ -571,6 +514,12 @@ fn refusal(ui: &egui::Ui, key: egui::Id, shown: Option<&str>) -> Option<String> 
     (about.as_deref() == shown).then_some(why)
 }
 
+/// The key of the areas' CSS line, under which a refusal of the areas is shown
+/// whether it was typed or painted.
+fn areas_key(subjects: &[NodeId]) -> egui::Id {
+    egui::Id::new(("grid-areas-css", subjects.first().copied()))
+}
+
 /// A grid track list with `list` in place of the one `rows` names.
 fn with_list(g: &mut Grid, rows: bool, list: &[Track]) {
     if rows {
@@ -591,12 +540,11 @@ struct Renaming {
     fold: Option<(usize, u64)>,
 }
 
-/// The columns and rows the area map draws: the template's tracks, or as many as
-/// the areas reach past them — CSS sizes the explicit grid by the larger. With
-/// `laid`, an axis that repeats to fit counts the tracks laid at the current
-/// size; without, its repeat counts once (`track_count`), which is what the CSS
-/// line pads to, so its text does not change as the frame is resized.
-fn map_tracks(g: &Grid, laid: Option<&LaidGrid>) -> (usize, usize) {
+/// The columns and rows the areas' CSS line pads to: the template's tracks, or
+/// as many as the areas reach past them — CSS sizes the explicit grid by the
+/// larger. A repeat counts once (`track_count`), so the text does not change as
+/// the frame is resized.
+fn map_tracks(g: &Grid) -> (usize, usize) {
     let reach = |f: fn(&GridArea) -> u16| {
         g.areas
             .iter()
@@ -605,23 +553,23 @@ fn map_tracks(g: &Grid, laid: Option<&LaidGrid>) -> (usize, usize) {
             .max()
             .unwrap_or(0)
     };
-    let template = |list: &[Track], axis: Option<&LaidTracks>| match axis {
-        Some(l) if repeats_to_fit(list) => usize::from(l.explicit),
-        _ => track_count(list),
-    };
     (
-        template(&g.columns, laid.map(|l| &l.columns)).max(reach(|a| a.columns[1])),
-        template(&g.rows, laid.map(|l| &l.rows)).max(reach(|a| a.rows[1])),
+        track_count(&g.columns).max(reach(|a| a.columns[1])),
+        track_count(&g.rows).max(reach(|a| a.rows[1])),
     )
+}
+
+/// A grid's track list, the rows' when `rows`.
+fn with_rows(g: &Grid, rows: bool) -> &[Track] {
+    if rows { &g.rows } else { &g.columns }
 }
 
 /// The undo step of every edit to a grid's areas.
 const AREAS_STEP: &str = "Grid areas";
 
-/// The most tracks on an axis the area map draws a cell for; past it the cells
-/// are too narrow to drag across, and the CSS line edits the areas.
-const MAP_TRACKS: usize = 24;
-
+/// Past this many entries in a list, the *As CSS* fold opens by itself: the
+/// chips narrow to their words, and every size stays readable somewhere.
+const CSS_OPENS_PAST: usize = 12;
 impl MastikApp {
     /// Every subject's grid with `f` applied — [`Self::display_tx`] for a grid.
     fn grid_tx(&self, subjects: &[NodeId], f: impl Fn(&mut Grid)) -> Transaction {
@@ -632,9 +580,9 @@ impl MastikApp {
         })
     }
 
-    /// The rows under `display: grid` — in this order, with `justify-items`
-    /// after `justify-content` (§15 D914): the flow, the two track lists, the four
-    /// alignments, the gaps, the padding. Not `grid_rows`, which is the layout
+    /// The rows under `display: grid`, in this order: the flow, the track map,
+    /// the alignment pictures and their rows, the gaps, the padding, and *As CSS*.
+    /// Not `grid_rows`, which is the layout
     /// grids' (§5.3b's chrome) in `panels::inspector` — the name "grid" is two
     /// things in this project, and this is the CSS one.
     pub(super) fn grid_container_rows(
@@ -683,151 +631,62 @@ impl MastikApp {
             self.commit_edit(tx);
         }
 
-        // Three folds, as the List card's: the template, the alignments, the
-        // spacing. Flex's rows are few enough to need none.
-        if self.card_fold(ui, "Grid tracks", "Tracks") {
-            self.track_list(ui, subjects, grids, false, full);
-            self.track_list(ui, subjects, grids, true, full);
-            self.area_map(ui, subjects, grids, full);
+        self.track_map_rows(ui, subjects, grids, full);
+        // Opens by itself where the map cannot say it all: a selection that
+        // disagrees, or more tracks than it draws.
+        let forced = !grids.iter().all(|g| {
+            g.columns == grids[0].columns && g.rows == grids[0].rows && g.areas == grids[0].areas
+        }) || grids[0].columns.len().max(grids[0].rows.len()) > CSS_OPENS_PAST;
+        ui::labelled(ui, "Alignment", |ui| {
+            self.grid_align_rows(ui, subjects, grids, full)
+        });
+        ui::labelled(ui, "Gap", |ui| {
+            self.gap_row(ui, subjects, laid, true, true, full);
+        });
+        ui::labelled(ui, "Padding", |ui| {
+            self.padding_rows(ui, subjects, laid, full)
+        });
+        let open = forced || !self.collapsed_panels.contains(CSS_FOLD);
+        if ui::fold_rule(ui, "As CSS", open, 0).clicked() && !forced {
+            if open {
+                self.collapsed_panels.insert(CSS_FOLD);
+            } else {
+                self.collapsed_panels.remove(CSS_FOLD);
+            }
         }
-        if self.card_fold(ui, "Grid alignment", "Alignment") {
-            self.grid_alignments(ui, subjects, grids, full);
-        }
-        if self.card_fold(ui, "Grid spacing", "Spacing") {
-            ui::labelled(ui, "Gap", |ui| {
-                self.gap_row(ui, subjects, laid, true, true, full);
+        if open {
+            for rows in [false, true] {
+                ui::labelled(ui, if rows { "Rows" } else { "Columns" }, |ui| {
+                    self.track_css_line(ui, subjects, grids, rows, full)
+                });
+            }
+            ui::labelled(ui, "Areas", |ui| {
+                self.areas_css_line(ui, subjects, grids, full)
             });
-            ui::labelled(ui, "Padding", |ui| {
-                self.padding_rows(ui, subjects, laid, full)
-            });
+        } else {
+            // A refusal from a chip's fields is said here while its line is folded.
+            for rows in [false, true] {
+                let shown = grids
+                    .iter()
+                    .all(|g| with_rows(g, rows) == with_rows(&grids[0], rows))
+                    .then(|| tracks_css(with_rows(&grids[0], rows)));
+                if let Some(why) = refusal(ui, css_key(rows, subjects), shown.as_deref()) {
+                    ui::note_line(ui, icon::WARNING, color::danger(), &why, None);
+                }
+            }
+            // And one from painting or naming an area.
+            let (c, r) = map_tracks(&grids[0]);
+            let shown = areas_css(&grids[0].areas, c, r);
+            if let Some(why) = refusal(ui, areas_key(subjects), Some(&shown)) {
+                ui::note_line(ui, icon::WARNING, color::danger(), &why, None);
+            }
         }
     }
 
-    /// The Grid fold *Alignment*: `justify-content`, `justify-items`,
-    /// `align-items` and `align-content`, in that order.
-    fn grid_alignments(
-        &mut self,
-        ui: &mut egui::Ui,
-        subjects: &[NodeId],
-        grids: &[Grid],
-        full: f32,
-    ) {
-        let content = |c: AlignContent| Glyph::Content(c);
-        let mark = self.grid_mark(
-            subjects,
-            |g| g.justify_content,
-            |g, v| g.justify_content = v,
-            |v| grid_content_name(*v).to_owned(),
-        );
-        let (pick, reset) = glyph_combo(
-            ui,
-            "grid-justify-content",
-            "Justify content",
-            full,
-            shared(grids, |g| Some(g.justify_content)),
-            &CONTENT,
-            grid_content_name,
-            content,
-            |_| ACROSS,
-            None,
-            true,
-            None,
-            mark.as_ref(),
-        );
-        self.reset_marked(reset, &mark);
-        if let Some(Some(c)) = pick {
-            let tx = self.grid_tx(subjects, |g| g.justify_content = c);
-            self.session.name_step("Justify content", icon::ALIGN_LEFT);
-            self.commit_edit(tx);
-        }
-        let mark = self.grid_mark(
-            subjects,
-            |g| g.justify_items,
-            |g, v| g.justify_items = v,
-            |v| items_name(*v).to_owned(),
-        );
-        let (pick, reset) = glyph_combo(
-            ui,
-            "grid-justify-items",
-            "Justify items",
-            full,
-            shared(grids, |g| Some(g.justify_items)),
-            &ITEMS,
-            items_name,
-            items_glyph,
-            |_| ACROSS,
-            None,
-            true,
-            None,
-            mark.as_ref(),
-        );
-        self.reset_marked(reset, &mark);
-        if let Some(Some(a)) = pick {
-            let tx = self.grid_tx(subjects, |g| g.justify_items = a);
-            self.session.name_step("Justify items", icon::ALIGN_LEFT);
-            self.commit_edit(tx);
-        }
-        let mark = self.grid_mark(
-            subjects,
-            |g| g.align_items,
-            |g, v| g.align_items = v,
-            |v| align_items_name(*v).to_owned(),
-        );
-        let (pick, reset) = glyph_combo(
-            ui,
-            "grid-align-items",
-            "Align items",
-            full,
-            shared(grids, |g| Some(g.align_items)),
-            &ALIGN_ITEMS,
-            align_items_name,
-            align_items_glyph,
-            |_| Orient::default(),
-            None,
-            true,
-            None,
-            mark.as_ref(),
-        );
-        self.reset_marked(reset, &mark);
-        if let Some(Some(a)) = pick {
-            let tx = self.grid_tx(subjects, |g| g.align_items = a);
-            self.session.name_step("Align items", icon::ALIGN_TOP);
-            self.commit_edit(tx);
-        }
-        let mark = self.grid_mark(
-            subjects,
-            |g| g.align_content,
-            |g, v| g.align_content = v,
-            |v| grid_content_name(*v).to_owned(),
-        );
-        let (pick, reset) = glyph_combo(
-            ui,
-            "grid-align-content",
-            "Align content",
-            full,
-            shared(grids, |g| Some(g.align_content)),
-            &CONTENT,
-            grid_content_name,
-            content,
-            |_| Orient::default(),
-            None,
-            true,
-            None,
-            mark.as_ref(),
-        );
-        self.reset_marked(reset, &mark);
-        if let Some(Some(c)) = pick {
-            let tx = self.grid_tx(subjects, |g| g.align_content = c);
-            self.session.name_step("Align content", icon::ALIGN_TOP);
-            self.commit_edit(tx);
-        }
-    }
-
-    /// One track list — `grid-template-columns`, or `-rows` when `rows`: a head with the property's name, how many tracks it makes
-    /// and a `+`; a row per entry while the selection agrees on the list; and the
-    /// whole list as CSS under it, which is also how a selection that disagrees is
-    /// edited (it reads *Mixed* and takes a typed or pasted list for all of them).
-    fn track_list(
+    /// One track list's CSS line — `grid-template-columns`, or `-rows` when
+    /// `rows` — which is also how a selection that disagrees is edited (it reads
+    /// *Mixed* and takes a typed or pasted list for all of them).
+    fn track_css_line(
         &mut self,
         ui: &mut egui::Ui,
         subjects: &[NodeId],
@@ -835,130 +694,10 @@ impl MastikApp {
         rows: bool,
         full: f32,
     ) {
-        let get = |g: &Grid| -> Vec<Track> {
-            if rows {
-                g.rows.clone()
-            } else {
-                g.columns.clone()
-            }
-        };
+        let get = |g: &Grid| -> Vec<Track> { with_rows(g, rows).to_vec() };
         let list = get(&grids[0]);
         let agreed = grids.iter().all(|g| get(g) == list);
         let side = ui::CONTROL_H;
-        // An instance's overridden track list (§15 D981), whole — the tracks carry
-        // no ids to be compared one by one — on the head's label.
-        let mark = self.grid_mark(
-            subjects,
-            get,
-            |g, l| with_list(g, rows, &l),
-            |l| tracks_css(l),
-        );
-
-        // --- the head ----------------------------------------------------------
-        // The new track is `1fr`, which CSS refuses beside an automatic repeat.
-        let fits = grids.iter().any(|g| repeats_to_fit(&get(g)));
-        let tip = match (fits, rows) {
-            (true, _) => "This list repeats to fit — type any other tracks into its CSS line",
-            (false, true) => "Add a row track",
-            (false, false) => "Add a column track",
-        };
-        let count = match (agreed, track_count(&list)) {
-            (false, _) => ui::MIXED_WORD.to_owned(),
-            // The count depends on the container's size.
-            (true, _) if repeats_to_fit(&list) => "repeats to fit".to_owned(),
-            (true, 0) => "None".to_owned(),
-            (true, 1) => "1 track".to_owned(),
-            (true, n) => format!("{n} tracks"),
-        };
-        let label = match rows {
-            true => "Grid template rows",
-            false => "Grid template columns",
-        };
-        let (hit, add) = grid_head(ui, label, mark.as_ref(), &count, Some((!fits, tip)));
-        self.reset_marked(hit, &mark);
-        if add {
-            let one = Track::Size(TrackSize::Breadth(TrackBreadth::Fr(1.0)));
-            let tx = self.grid_tx(subjects, |g| {
-                let mut l = get(g);
-                l.push(one.clone());
-                with_list(g, rows, &l);
-            });
-            self.session.name_step(
-                if rows {
-                    "Add row track"
-                } else {
-                    "Add column track"
-                },
-                icon::PLUS,
-            );
-            self.commit_edit(tx);
-        }
-
-        // --- a row per entry --------------------------------------------------------
-        if agreed {
-            // The Effects card's carry: the picked-up row follows the pointer while
-            // the others make room, measured against last frame's slots.
-            // In `InFlight`, so a right-click cancels it (`cancel_gesture`) and a
-            // release this list never sees ends it (`end_released_gestures`).
-            let n = list.len();
-            let anchor = subjects.first().copied();
-            let ours =
-                |d: &&mut paint::TrackDrag| d.anchor == anchor && d.rows == rows && d.from < n;
-            let y = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| p.y);
-            if let Some(d) = self.in_flight.track_drag.as_mut().filter(ours)
-                && let Some(y) = y
-                && !d.slots.is_empty()
-            {
-                d.to = paint::forward_landing(n, d.to.min(n - 1), d.slots.gap(y));
-            }
-            let moved = self
-                .in_flight
-                .track_drag
-                .as_mut()
-                .filter(ours)
-                .map(|d| (d.from, d.to));
-            // Salted by list as well as entry: the two lists share a parent, and
-            // one id for both made the rows' widgets answer for the columns'.
-            let salt = if rows {
-                "grid-row-track"
-            } else {
-                "grid-column-track"
-            };
-            let mut slots = paint::Slots::default();
-            for i in paint::forward_order(n, moved) {
-                let carrying = moved.is_some_and(|(from, _)| from == i);
-                let (grip, rect) = carried_unit(ui, carrying, (salt, i), |ui| {
-                    self.track_row(ui, subjects, rows, &list, i).1
-                });
-                slots.push(rect.top(), rect.bottom());
-                if grip.drag_started() {
-                    self.in_flight.track_drag = Some(paint::TrackDrag {
-                        anchor,
-                        rows,
-                        from: i,
-                        to: i,
-                        slots: paint::Slots::default(),
-                    });
-                }
-            }
-            if let Some(d) = self.in_flight.track_drag.as_mut().filter(ours) {
-                d.slots = slots;
-                // A carried row's responses are empty, so the release is read from
-                // the pointer.
-                if ui.input(|i| i.pointer.primary_down()) {
-                    ui.ctx().request_repaint();
-                } else if let Some(d) = self.in_flight.track_drag.take()
-                    && d.to != d.from
-                {
-                    let moved = paint::reordered(&list, d.from, d.to);
-                    let tx = self.grid_tx(subjects, |g| with_list(g, rows, &moved));
-                    self.name_tracks_step(rows);
-                    self.commit_edit(tx);
-                }
-            }
-        }
-
-        // --- the CSS line --------------------------------------------------------
         let key = css_key(rows, subjects);
         let shown = agreed.then(|| tracks_css(&list));
         if let Some(text) = css_field(
@@ -1024,66 +763,22 @@ impl MastikApp {
         self.grid_tx(subjects, |g| with_list(g, rows, now))
     }
 
-    /// `grid-template-areas`: a head with the property's name and how many areas,
-    /// a map of the explicit grid's cells while the selection agrees on its
-    /// tracks and areas, and the areas as CSS under it — which is also how a
-    /// selection that disagrees is edited.
-    fn area_map(&mut self, ui: &mut egui::Ui, subjects: &[NodeId], grids: &[Grid], full: f32) {
+    /// `grid-template-areas` as CSS — which is also how a selection that
+    /// disagrees is edited.
+    fn areas_css_line(
+        &mut self,
+        ui: &mut egui::Ui,
+        subjects: &[NodeId],
+        grids: &[Grid],
+        full: f32,
+    ) {
         let g = grids[0].clone();
         let agreed = grids
             .iter()
             .all(|o| o.areas == g.areas && o.columns == g.columns && o.rows == g.rows);
-        let (cols, rows) = map_tracks(&g, None);
-        let mark = self.grid_mark(
-            subjects,
-            |g| g.areas.clone(),
-            |g, v| g.areas = v,
-            |v| areas_css(v, 0, 0),
-        );
-
-        // --- the head ----------------------------------------------------------
-        let count = match (agreed, g.areas.len()) {
-            (false, _) => ui::MIXED_WORD.to_owned(),
-            (true, 0) => "None".to_owned(),
-            (true, 1) => "1 area".to_owned(),
-            (true, n) => format!("{n} areas"),
-        };
-        let (hit, _) = grid_head(ui, "Grid template areas", mark.as_ref(), &count, None);
-        self.reset_marked(hit, &mark);
-
-        // --- the map --------------------------------------------------------------
-        let key = egui::Id::new(("grid-areas-css", subjects.first().copied()));
+        let (cols, rows) = map_tracks(&g);
+        let key = areas_key(subjects);
         let shown = agreed.then(|| areas_css(&g.areas, cols, rows));
-        if agreed {
-            let laid = mastik_core::build::laid_grid(&self.session.doc, subjects[0]);
-            let (map_cols, map_rows) = map_tracks(&g, laid.as_ref());
-            let why = if map_cols == 0 || map_rows == 0 {
-                Some("Areas are drawn on the tracks — add a column and a row")
-            } else if map_cols > MAP_TRACKS || map_rows > MAP_TRACKS {
-                Some("Too many tracks to draw — edit the areas as CSS")
-            } else {
-                None
-            };
-            match why {
-                Some(why) => {
-                    ui::selection_note(ui, why);
-                }
-                None => {
-                    self.area_cells(ui, subjects, &g, laid.as_ref(), key, shown.as_deref(), full);
-                    // The cells of a repeat to fit are this size's; say so, since
-                    // the same areas sit on other cells at another size.
-                    if repeats_to_fit(&g.columns) || repeats_to_fit(&g.rows) {
-                        ui::selection_note(
-                            ui,
-                            "Drawn at the frame's current size — the repeat lays more or \
-                             fewer tracks at another",
-                        );
-                    }
-                }
-            }
-        }
-
-        // --- the CSS line -----------------------------------------------------------
         if let Some(text) = css_field(
             ui,
             key,
@@ -1111,113 +806,36 @@ impl MastikApp {
         }
     }
 
-    /// The map itself: one cell per explicit track crossing, columns at the
-    /// widths the first subject lays them (`laid`), each area one tinted rectangle
-    /// with its name. A drag across empty cells makes an area and opens its name; a
-    /// double-click opens an area's name, and clearing it removes the area.
-    /// `key` and `shown` are the CSS line's, where a refusal is said.
+    /// Areas painted on the track map's explicit `cells` (`resp` is the map's
+    /// grid): a drag across empty cells makes an area and opens its name; a
+    /// double-click opens an area's name, and clearing it removes the area. `key`
+    /// and `shown` are the areas' CSS line's, where a refusal is said.
     #[allow(clippy::too_many_arguments)]
-    fn area_cells(
+    fn paint_areas(
         &mut self,
         ui: &mut egui::Ui,
         subjects: &[NodeId],
         g: &Grid,
-        laid: Option<&LaidGrid>,
+        cells: &Cells,
+        resp: &egui::Response,
         key: egui::Id,
-        shown: Option<&str>,
-        full: f32,
+        shown: &str,
     ) {
-        const GAP: f32 = 3.0;
-        let (cols, rows) = map_tracks(g, laid);
+        let shown = Some(shown);
+        let (cols, rows) = cells.count();
+        if cols == 0 || rows == 0 {
+            return;
+        }
         let h = ui::CONTROL_H;
-        let (rect, resp) = ui.allocate_exact_size(
-            egui::vec2(full, rows as f32 * (h + GAP) + GAP),
-            egui::Sense::click_and_drag(),
-        );
-        // Column widths at the laid tracks' proportions, each at least a sliver;
-        // a column with no laid track (an area past the template, nothing in it)
-        // at the laid ones' mean, and all equal where the grid lays none.
-        let laid: Vec<Option<f32>> = (0..cols)
-            .map(|c| {
-                // CSS's column 1 is laid track `before`.
-                laid.and_then(|l| l.columns.spans.get(usize::from(l.columns.before) + c))
-                    .map(|(a, b)| (b - a).max(0.0) as f32)
-            })
-            .collect();
-        let known: Vec<f32> = laid.iter().flatten().copied().collect();
-        let mean = match known.len() {
-            0 => 1.0,
-            n => known.iter().sum::<f32>() / n as f32,
-        };
-        let mut widths: Vec<f32> = laid.iter().map(|w| w.unwrap_or(mean)).collect();
-        let total: f32 = widths.iter().sum();
-        let room = rect.width() - GAP * (cols as f32 + 1.0);
-        for w in &mut widths {
-            *w = if total > 0.0 {
-                (*w / total * room).max(12.0)
-            } else {
-                room / cols as f32
-            };
-        }
-        let scale = room / widths.iter().sum::<f32>();
-        let mut xs = vec![rect.left() + GAP];
-        for w in &widths {
-            let x = *xs.last().unwrap_or(&rect.left());
-            xs.push(x + w * scale + GAP);
-        }
-        // The screen rectangle over 1-based lines `[c0, c1)` × `[r0, r1)`.
-        let span = |c: [u16; 2], r: [u16; 2]| {
-            let c = c.map(|l| usize::from(l).clamp(1, cols + 1) - 1);
-            let r = r.map(|l| usize::from(l).clamp(1, rows + 1) - 1);
-            egui::Rect::from_min_max(
-                egui::pos2(xs[c[0]], rect.top() + GAP + r[0] as f32 * (h + GAP)),
-                egui::pos2(
-                    xs[c[1]] - GAP,
-                    rect.top() + GAP + r[1] as f32 * (h + GAP) - GAP,
-                ),
-            )
-        };
-        let cell_at = |p: egui::Pos2| -> (u16, u16) {
-            let c = xs.iter().take(cols).rposition(|x| p.x >= *x).unwrap_or(0);
-            let r = (((p.y - rect.top() - GAP) / (h + GAP)).floor() as isize)
-                .clamp(0, rows as isize - 1) as usize;
-            (c as u16 + 1, r as u16 + 1)
-        };
-        let painter = ui.painter_at(rect);
-        painter.rect(
-            rect,
-            egui::CornerRadius::same(ui::BUTTON_R),
-            color::field(),
-            egui::Stroke::new(1.0, color::field_border()),
-            egui::StrokeKind::Inside,
-        );
+        let span = |c: [u16; 2], r: [u16; 2]| cells.span(c, r);
+        let cell_at = |p: egui::Pos2| cells.cell_at(p);
+        let painter = ui.painter_at(cells.grid);
         let radius = egui::CornerRadius::same(3);
-        for r in 1..=rows as u16 {
-            for c in 1..=cols as u16 {
-                if !g.areas.iter().any(|a| a.holds(c, r)) {
-                    painter.rect_filled(span([c, c + 1], [r, r + 1]), radius, color::hover());
-                }
-            }
-        }
         let renaming_key = key.with("rename");
         let renaming = ui
             .ctx()
             .data(|d| d.get_temp::<Renaming>(renaming_key))
             .filter(|n| g.area(n.name).is_some());
-        for a in &g.areas {
-            let r = span(a.columns, a.rows);
-            painter.rect_filled(r, radius, color::accent_a(56));
-            if renaming.as_ref().is_some_and(|n| n.name == a.name) {
-                continue;
-            }
-            painter.text(
-                r.left_center() + egui::vec2(6.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                a.name.as_str(),
-                egui::FontId::proportional(ui::CAPTION_PT),
-                color::text(),
-            );
-        }
 
         // --- a left drag across empty cells makes an area -------------------------
         // Left only: egui starts a drag for any button. A right-click mid-drag
@@ -1283,13 +901,8 @@ impl MastikApp {
         } else if anchor.is_some() && !ui.input(|i| i.pointer.any_down()) {
             ui.ctx().data_mut(|d| d.remove::<(u16, u16)>(anchor_key));
         }
-        let resp = resp.on_hover_text(
-            "Drag across cells to make an area · double-click one to rename it, or clear its \
-             name to remove it",
-        );
-
         // --- a double-click opens an area's name ----------------------------------
-        if ui::double_clicked(ui, &resp)
+        if ui::double_clicked(ui, resp)
             && let Some(p) = resp.interact_pointer_pos()
         {
             let (c, r) = cell_at(p);
@@ -1407,9 +1020,8 @@ impl MastikApp {
         usize::from(axis.explicit) <= track_count(list)
     }
 
-    /// Entry `i` of a track list: the grip, the kind menu, the kind's fields and
-    /// the cross. Hands back the row's rect and the grip's response, for the
-    /// list's reorder.
+    /// Entry `i` of a track list, the chip picked on the map (lit there): the kind
+    /// menu, the kind's fields and the cross.
     fn track_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -1417,7 +1029,7 @@ impl MastikApp {
         rows: bool,
         list: &[Track],
         i: usize,
-    ) -> (egui::Rect, egui::Response) {
+    ) {
         let gap = ui::CARD_COL_GAP;
         let side = ui::CONTROL_H;
         let track = list[i].clone();
@@ -1427,9 +1039,8 @@ impl MastikApp {
             l[i] = t;
             l
         };
-        let row = ui.horizontal(|ui| {
+        ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            let grip = ui::grip(ui, list.len() > 1, side);
             // The kind menu, the row's leading chip.
             let mut picked = None;
             ui.scope(|ui| {
@@ -1463,8 +1074,12 @@ impl MastikApp {
             // The fields, in what is left before the cross.
             let room = (ui.available_width() - side - gap).max(40.0);
             self.track_fields(ui, subjects, rows, list, i, &track, room);
-            let remove = ui::field_button(ui, icon::X, side, ui::FieldButton::Off)
-                .on_hover_text("Remove this track");
+            let remove =
+                ui::field_button(ui, icon::X, side, ui::FieldButton::Off).on_hover_text(format!(
+                    "Remove this track — {} {}",
+                    if rows { "row" } else { "column" },
+                    i + 1
+                ));
             if remove.clicked() {
                 let mut l = list.to_vec();
                 l.remove(i);
@@ -1486,9 +1101,7 @@ impl MastikApp {
                 );
                 self.commit_edit(tx);
             }
-            grip
         });
-        (row.response.rect, row.inner)
     }
 
     /// The fields of entry `i`, `track`, in `room` points: a number for a length,
@@ -1689,19 +1302,19 @@ impl MastikApp {
         }
     }
 
-    /// The Item card's rows for an item of a grid (§15 D920): its lines, then
-    /// `justify-self` and `align-self`, each `auto` reading what the container's
-    /// items row resolves to. Where flex has grow, shrink and basis.
+    /// The Item card's rows for an item of a grid: the parent's map, its lines,
+    /// then *In its cell* and `justify-self` and `align-self`, each `auto` reading
+    /// what the container's items resolve to. Where flex has grow, shrink and basis.
     ///
     /// `flipped` is justify, align: the two self-alignments the last resize's
-    /// receipt names, each accented while it does, as flex's are (§15 D880) —
-    /// the receipt said *"justify self"* over a row nothing marked until §15
-    /// D922.
+    /// receipt names, each outlined while it does, as flex's are.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn grid_item_rows(
         &mut self,
         ui: &mut egui::Ui,
         subjects: &[NodeId],
         items: &[LayoutItem],
+        parent_id: NodeId,
         parent: &Grid,
         full: f32,
         flipped: [bool; 2],
@@ -1709,6 +1322,8 @@ impl MastikApp {
         let gap = ui::CARD_COL_GAP;
         let side = ui::CONTROL_H;
         const LABEL_W: f32 = 74.0;
+
+        self.item_map_rows(ui, subjects, items, parent_id, parent, full);
 
         // --- grid-area: offered where the grid has areas or an item names one ------
         // `parent` is the first subject's; its areas are offered only to a
@@ -1888,6 +1503,7 @@ impl MastikApp {
         }
 
         // --- the self-alignments ----------------------------------------------------
+        self.item_cell_rows(ui, subjects, items, parent, full);
         for (salt, label, across, flipped) in [
             ("grid-justify-self", "Justify self", true, flipped[0]),
             ("grid-align-self", "Align self", false, flipped[1]),

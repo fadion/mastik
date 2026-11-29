@@ -7600,6 +7600,56 @@ pub fn labelled<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::U
     .inner
 }
 
+/// [`labelled`] with a [`word_link`] act at the eyebrow's right end, for a mode
+/// of what the eyebrow heads (the grid map's *Paint areas*). Not `live`, the
+/// word is drawn in the disabled ink and only tipped with why. Answers the act's
+/// response and what `add` answered.
+pub fn labelled_act<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    act: &str,
+    live: bool,
+    tip: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (egui::Response, R) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let w = ui.available_width();
+        let resp = ui
+            .allocate_ui_with_layout(
+                egui::vec2(w, 0.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.label(eyebrow(label));
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| match live {
+                            true => word_link(ui, act, false).on_hover_text(tip),
+                            false => {
+                                let word = egui::RichText::new(act)
+                                    .size(SMALL_PT)
+                                    .color(theme::text::disabled());
+                                ui.add(egui::Label::new(word).sense(egui::Sense::hover()))
+                                    .on_hover_text(tip)
+                            }
+                        },
+                    )
+                    .inner
+                },
+            )
+            .inner;
+        ui.add_space(SECTION_LABEL_GAP);
+        let inner = ui
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
+                add(ui)
+            })
+            .inner;
+        (resp, inner)
+    })
+    .inner
+}
+
 /// A name on the left and its control on the right, one [`CONTROL_H`] row (the
 /// player's state card): the name at [`SWITCH_ROW_LABEL_PT`] in `ink`, cut with
 /// an ellipsis short of the controls and whole under the pointer; `controls`
@@ -8328,6 +8378,9 @@ pub struct FlowWell<'a> {
     /// The children's boxes, in the well's space — a picture of the model, not
     /// the container's own children.
     pub kids: &'a [egui::Rect],
+    /// Outlines drawn dashed under the boxes, in the well's space: a grid cell the
+    /// box sits in.
+    pub ghosts: &'a [egui::Rect],
     /// The selection disagrees: what is drawn is its first container, faded.
     pub faded: bool,
     /// Screen order, left to right and top to bottom.
@@ -8423,6 +8476,13 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         });
     }
 
+    for ghost in w.ghosts {
+        dashed_rect(
+            &painter,
+            at(*ghost),
+            egui::Stroke::new(1.0, map_ghost_ink().gamma_multiply(fade)),
+        );
+    }
     // The boxes are a picture: they sense nothing.
     for kid in w.kids {
         let r = at(*kid);
@@ -8487,6 +8547,285 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         resp,
         picked,
         bands,
+        reset,
+    }
+}
+
+// --- the track map -----------------------------------------------------------
+
+/// The ink of a grid cell's dashed outline, in a [`flow_well`] or a [`track_map`].
+fn map_ghost_ink() -> egui::Color32 {
+    theme::color::text_a(41)
+}
+
+/// One track of a [`track_map`], along its axis in the grid's space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapTrack {
+    pub start: f32,
+    pub end: f32,
+    /// Made for children past the template, or one a drag may make: fainter.
+    pub implicit: bool,
+}
+
+/// A size on a [`track_map`]'s edge, over the tracks it makes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapChip {
+    /// The tracks it sits over, on its axis.
+    pub tracks: std::ops::Range<usize>,
+    pub word: String,
+    pub tip: String,
+    /// An `fr` share, tinted: it takes part of what is left.
+    pub share: bool,
+    /// Not in the template (an implicit track, or none at all): faint.
+    pub faint: bool,
+    /// The track whose fields are open under the map.
+    pub lit: bool,
+    /// Clicked and dragged; else only tipped.
+    pub live: bool,
+}
+
+/// A named area on a [`track_map`], in the grid's space.
+pub struct MapArea {
+    pub rect: egui::Rect,
+    pub name: String,
+}
+
+/// A child on a [`track_map`], in the grid's space.
+pub struct MapKid {
+    pub rect: egui::Rect,
+    pub label: String,
+    /// In the accent; else a sibling, in grey.
+    pub lit: bool,
+    /// Placed by the grid rather than by its lines: a dashed outline.
+    pub auto_placed: bool,
+}
+
+/// A grid drawn from its tracks, every track's size a chip on its edge (the
+/// Container card's map, and the Item card's picture of the parent): the
+/// [`flow_well`]'s ground and hairline around the chips and the grid alike, so
+/// everything in it reads as one picture.
+pub struct TrackMap<'a> {
+    pub size: egui::Vec2,
+    /// The row chips' strip across and the column chips' strip down.
+    pub edge: egui::Vec2,
+    pub columns: &'a [MapTrack],
+    pub rows: &'a [MapTrack],
+    pub column_chips: &'a [MapChip],
+    pub row_chips: &'a [MapChip],
+    pub areas: &'a [MapArea],
+    /// The areas washed in the accent, being painted; else outlined.
+    pub painting: bool,
+    pub kids: &'a [MapKid],
+    /// The selection disagrees: what is drawn is its first grid, faded.
+    pub faded: bool,
+    /// The grid senses drags: painting an area, placing an item.
+    pub drags: bool,
+    pub tip: &'a str,
+    /// The override mark of what the map shows: its dot at the map's top right,
+    /// its reset on the grid's right-click menu.
+    pub mark: Option<FieldMark<'a>>,
+}
+
+/// What a [`track_map`] was asked this frame.
+pub struct TrackMapOut {
+    /// The grid's own response.
+    pub resp: egui::Response,
+    /// The grid on screen; the tracks are laid from its top-left.
+    pub grid: egui::Rect,
+    pub column_chips: Vec<egui::Response>,
+    pub row_chips: Vec<egui::Response>,
+    /// The mark's reset was asked for.
+    pub reset: bool,
+}
+
+/// The inset of a [`track_map`]'s chips and grid from its edge and from each
+/// other.
+pub const MAP_INSET: f32 = 3.0;
+
+/// Paint and sense a [`TrackMap`]. The chips are click and drag targets and the
+/// grid a drag target while [`TrackMap::drags`]; the cells, areas and children
+/// are a picture.
+pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
+    let (rect, _) = ui.allocate_exact_size(m.size, egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    painter.rect_filled(rect, r5, color::field());
+    painter.rect_stroke(
+        rect,
+        r5,
+        egui::Stroke::new(1.0, color::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    let fade = if m.faded { 0.35 } else { 1.0 };
+    let grid = egui::Rect::from_min_max(rect.min + m.edge, rect.max - egui::Vec2::splat(MAP_INSET));
+    let along = |t: &[MapTrack], r: &std::ops::Range<usize>| -> Option<(f32, f32)> {
+        let first = t.get(r.start)?;
+        let last = t.get(r.end.checked_sub(1)?)?;
+        Some((first.start, last.end))
+    };
+    let resp = ui.interact(
+        grid,
+        ui.id()
+            .with(("track-map", rect.min.x as i32, rect.min.y as i32)),
+        if m.drags {
+            egui::Sense::click_and_drag()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+
+    // --- the cells, then the areas and the children over them ------------------
+    for r in m.rows {
+        for c in m.columns {
+            let cell = egui::Rect::from_min_max(
+                grid.min + egui::vec2(c.start, r.start),
+                grid.min + egui::vec2(c.end, r.end),
+            );
+            let ink = match c.implicit || r.implicit {
+                true => map_ghost_ink().gamma_multiply(0.5 * fade),
+                false => map_ghost_ink().gamma_multiply(fade),
+            };
+            dashed_rect(&painter, cell, egui::Stroke::new(1.0, ink));
+        }
+    }
+    let small = egui::FontId::proportional(CAPTION_PT);
+    for a in m.areas {
+        let r = a.rect.translate(grid.min.to_vec2());
+        match m.painting {
+            true => {
+                painter.rect_filled(r, 3.0, color::accent_a(56).gamma_multiply(fade));
+                painter.text(
+                    r.left_center() + egui::vec2(6.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    &a.name,
+                    small.clone(),
+                    color::text().gamma_multiply(fade),
+                );
+            }
+            false => {
+                painter.rect_stroke(
+                    r,
+                    3.0,
+                    egui::Stroke::new(1.0, theme::color::text_a(87).gamma_multiply(fade)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+    if !m.painting {
+        for kid in m.kids {
+            let r = kid.rect.translate(grid.min.to_vec2());
+            let (fill, edge, ink) = match kid.lit {
+                true => (
+                    color::accent().gamma_multiply(0.22 * fade),
+                    color::accent().gamma_multiply(0.75 * fade),
+                    color::text().gamma_multiply(fade),
+                ),
+                false => (
+                    theme::color::text_a(23).gamma_multiply(fade),
+                    theme::color::text_a(64).gamma_multiply(fade),
+                    theme::text::faint().gamma_multiply(fade),
+                ),
+            };
+            painter.rect_filled(r, 3.0, fill);
+            match kid.auto_placed {
+                true => dashed_rect(&painter, r, egui::Stroke::new(1.0, edge)),
+                false => {
+                    painter.rect_stroke(
+                        r,
+                        3.0,
+                        egui::Stroke::new(1.0, edge),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+            if r.width() >= 12.0 && r.height() >= 11.0 {
+                ui.painter_at(r).text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &kid.label,
+                    small.clone(),
+                    ink,
+                );
+            }
+        }
+    }
+
+    // --- the chips -------------------------------------------------------------
+    let chips = |list: &[MapChip], columns: bool, salt: &str| -> Vec<egui::Response> {
+        let tracks = if columns { m.columns } else { m.rows };
+        list.iter()
+            .enumerate()
+            .map(|(i, chip)| {
+                let (a, b) = along(tracks, &chip.tracks).unwrap_or((0.0, 0.0));
+                let r = match columns {
+                    true => egui::Rect::from_min_max(
+                        egui::pos2(grid.left() + a, rect.top() + MAP_INSET),
+                        egui::pos2(grid.left() + b, grid.top() - MAP_INSET),
+                    ),
+                    false => egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + MAP_INSET, grid.top() + a),
+                        egui::pos2(grid.left() - MAP_INSET, grid.top() + b),
+                    ),
+                };
+                let id = resp.id.with((salt, i));
+                let sense = match chip.live && !m.faded {
+                    true => egui::Sense::click_and_drag(),
+                    false => egui::Sense::hover(),
+                };
+                let c = ui.interact(r, id, sense);
+                let hot = chip.live && !m.faded && (c.hovered() || c.dragged());
+                let fill = match (hot, chip.share) {
+                    (true, _) => color::accent_a(64),
+                    (false, true) => color::accent_a(40),
+                    (false, false) => theme::color::text_a(23),
+                };
+                painter.rect_filled(r, 3.0, fill.gamma_multiply(fade));
+                if chip.lit {
+                    painter.rect_stroke(
+                        r,
+                        3.0,
+                        egui::Stroke::new(1.0, color::accent_300()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                let ink = if hot {
+                    color::text()
+                } else if chip.faint {
+                    theme::text::faint()
+                } else if chip.share {
+                    color::accent_300()
+                } else {
+                    theme::text::dim()
+                };
+                ui.painter_at(r.shrink(1.0)).text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &chip.word,
+                    small.clone(),
+                    ink.gamma_multiply(fade),
+                );
+                c.on_hover_text(&chip.tip)
+            })
+            .collect()
+    };
+    let column_chips = chips(m.column_chips, true, "column-chip");
+    let row_chips = chips(m.row_chips, false, "row-chip");
+    let mut reset = false;
+    let resp = match &m.mark {
+        Some(mark) => {
+            override_dot(&painter, rect.right_top() + egui::vec2(-5.0, 5.0));
+            let resp = resp.on_hover_text(format!("{}\n{}", m.tip, mark.tip));
+            reset = mark_menu(&resp);
+            resp
+        }
+        None => resp.on_hover_text(m.tip),
+    };
+    TrackMapOut {
+        resp,
+        grid,
+        column_chips,
+        row_chips,
         reset,
     }
 }

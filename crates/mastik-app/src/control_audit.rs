@@ -2220,7 +2220,7 @@ fn sweep_on(theme: Theme) {
         a.session.clash = crate::session::Clash::Ask;
     });
     check("disk clash card", app, found);
-    // A grid's Container card: its tracks, the filling repeat and the area rows.
+    // A grid's Container card: its track map, the filling repeat and the areas.
     let mut app = with_a_grid(&ctx);
     let found = inspector(&ctx, &mut app);
     check("grid container", app, found);

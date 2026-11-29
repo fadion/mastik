@@ -570,6 +570,7 @@ impl MastikApp {
             ui::FlowWell {
                 size,
                 kids: &pic.kids,
+                ghosts: &[],
                 faded: disagree,
                 dots: dot_states(&first, justify, align),
                 dot_tips: &dot_tips,

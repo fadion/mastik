@@ -29,6 +29,7 @@ use mastik_core::{NodeId, Operation, Transaction};
 
 /// One overridden field's mark: its tooltip, *Reset to main · 168*, and the
 /// transaction that writes the main's value back into that field alone.
+#[derive(Clone)]
 pub(super) struct OverrideMark {
     pub(super) tip: String,
     pub(super) tx: Transaction,

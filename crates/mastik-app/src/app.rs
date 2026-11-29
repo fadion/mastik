@@ -2039,11 +2039,16 @@ impl MastikApp {
             pending_edit: None,
             autopan_total: Vec2::ZERO,
             // Preview starts closed because opening it renders and encodes the artwork.
-            collapsed_panels: ["Effects", "Preview", "Frame templates"]
-                .into_iter()
-                .chain(crate::panels::CHART_FOLDED)
-                .chain(crate::panels::IMAGE_FOLDED)
-                .collect(),
+            collapsed_panels: [
+                "Effects",
+                "Preview",
+                "Frame templates",
+                crate::panels::GRID_CSS_FOLD,
+            ]
+            .into_iter()
+            .chain(crate::panels::CHART_FOLDED)
+            .chain(crate::panels::IMAGE_FOLDED)
+            .collect(),
             chart_card: None,
             open_reference: None,
             chart_others: Vec::new(),
@@ -10695,7 +10700,7 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 30] = [
+        let panels: [(&str, &str); 31] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
@@ -10716,6 +10721,10 @@ mod tests {
             ("list.rs", include_str!("panels/list.rs")),
             ("layout/flow.rs", include_str!("panels/layout/flow.rs")),
             ("layout/grid.rs", include_str!("panels/layout/grid.rs")),
+            (
+                "layout/grid/map.rs",
+                include_str!("panels/layout/grid/map.rs"),
+            ),
             ("paint.rs", include_str!("panels/paint.rs")),
             ("picker.rs", include_str!("panels/picker.rs")),
             ("picker_mesh.rs", include_str!("panels/picker_mesh.rs")),
