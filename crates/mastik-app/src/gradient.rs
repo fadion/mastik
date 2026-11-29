@@ -138,7 +138,7 @@ fn perp(v: Vec2) -> Vec2 {
 }
 
 /// `d` held to the nearest eighth of a turn, its length along that direction kept.
-fn eighths(d: Vec2) -> Vec2 {
+pub(crate) fn eighths(d: Vec2) -> Vec2 {
     let step = std::f64::consts::FRAC_PI_4;
     let u = Vec2::from_angle((d.y.atan2(d.x) / step).round() * step);
     u * d.dot(u).max(0.0)
@@ -822,8 +822,7 @@ impl MastikApp {
         let Some(m) = self.gradient_marks(rect, ppp) else {
             return;
         };
-        let under = egui::Stroke::new(3.0, egui::Color32::from_black_alpha(115));
-        let line = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        let (under, line) = guide_strokes();
         let both = |shape: &dyn Fn(egui::Stroke) -> egui::Shape| {
             painter.add(shape(under));
             painter.add(shape(line));
@@ -899,11 +898,7 @@ impl MastikApp {
             if stopped == Some(*g) {
                 painter.circle_stroke(*at, HANDLE_R + 5.0, ring);
             }
-            painter.circle_stroke(
-                *at,
-                HANDLE_R + 1.5,
-                egui::Stroke::new(1.0, egui::Color32::from_black_alpha(90)),
-            );
+            paint_handle_halo(painter, *at);
             let ink = fill.map_or(egui::Color32::WHITE, color_to_egui);
             match g {
                 // The radii and a pattern's scale are squares, so they do not
@@ -918,14 +913,7 @@ impl MastikApp {
                         egui::StrokeKind::Middle,
                     );
                 }
-                _ => {
-                    painter.circle_filled(*at, HANDLE_R, ink);
-                    painter.circle_stroke(
-                        *at,
-                        HANDLE_R,
-                        egui::Stroke::new(2.0, egui::Color32::WHITE),
-                    );
-                }
+                _ => paint_round_handle(painter, *at, ink),
             }
         }
         // A gradient's readout, or the dragged ramp end's radius.
@@ -979,10 +967,35 @@ impl MastikApp {
     }
 }
 
+/// A guide's two strokes, the dark underlay and the white line over it, so a
+/// guide reads on any picture: the canvas's and the effect tile's.
+pub(crate) fn guide_strokes() -> (egui::Stroke, egui::Stroke) {
+    (
+        egui::Stroke::new(3.0, egui::Color32::from_black_alpha(115)),
+        egui::Stroke::new(1.0, egui::Color32::WHITE),
+    )
+}
+
+/// The faint dark ring every handle wears outside its own, so a white handle
+/// reads on a white picture.
+pub(crate) fn paint_handle_halo(painter: &egui::Painter, at: egui::Pos2) {
+    painter.circle_stroke(
+        at,
+        HANDLE_R + 1.5,
+        egui::Stroke::new(1.0, egui::Color32::from_black_alpha(90)),
+    );
+}
+
+/// A round handle: `ink` inside a white ring, [`HANDLE_R`] across.
+pub(crate) fn paint_round_handle(painter: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
+    painter.circle_filled(at, HANDLE_R, ink);
+    painter.circle_stroke(at, HANDLE_R, egui::Stroke::new(2.0, egui::Color32::WHITE));
+}
+
 /// The grey a ramp end's handle is filled with: white for no blur, darkening
 /// towards the stronger of the two radii, `most`. Data, like a gradient handle's
 /// stop colour, so not a theme colour: it reads the same in both themes.
-fn ramp_grey(radius: f64, most: f64) -> Color {
+pub(crate) fn ramp_grey(radius: f64, most: f64) -> Color {
     let k = match most > 0.0 {
         true => (radius / most).clamp(0.0, 1.0),
         false => 0.0,

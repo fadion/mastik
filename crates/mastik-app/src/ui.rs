@@ -8403,7 +8403,7 @@ pub fn tile_image(
 /// `size`, `image` centred in it at its own size (clipped to the tile), sensing
 /// `sense`. What the tile shows is drawn by the renderer into a [`TileImage`];
 /// handles and corner overlays are painted over it by the caller, which senses
-/// them before the tile so they win the pointer.
+/// them after the tile: egui gives the pointer to the widget added last.
 pub fn preview_tile(
     ui: &mut egui::Ui,
     size: egui::Vec2,

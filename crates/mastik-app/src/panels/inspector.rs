@@ -942,6 +942,8 @@ pub(super) fn popup_rule(ui: &mut egui::Ui) {
     ui.add_space(BELOW - spacing);
 }
 
+mod effect_tile;
+
 /// An effect's blend mode combo, `width` wide and [`ui::CONTROL_H`] tall: a
 /// shadow's and a noise's. Pass through is left out, since an effect is no
 /// container. Answers the mode picked, when it differs from `current`.
@@ -11544,6 +11546,9 @@ impl MastikApp {
                         }
                     });
 
+                    // --- the live picture and its sentence ---------------------
+                    self.effect_tile(ui, subjects, index, inner);
+
                     // --- the numbers that kind has -----------------------------
                     match &effect.kind {
                         EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
@@ -11727,7 +11732,7 @@ impl MastikApp {
                                         ui,
                                         icon::INFO,
                                         theme::text::dim(),
-                                        "Drag the ends on the canvas to move the ramp.",
+                                        "Drag the ends above or on the canvas to move the ramp.",
                                         None,
                                     );
                                 }
