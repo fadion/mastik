@@ -1458,8 +1458,8 @@ fn glass_backdrop(
         for x in 0..w {
             let v = glass_bend_pixel(&src, &field, w, h, x, y, &params);
             let p = (y * w + x) * 4;
-            for c in 0..4 {
-                s.px[p + c] = (v[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            for (out, v) in s.px[p..p + 4].iter_mut().zip(v) {
+                *out = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             }
         }
     }
@@ -1592,8 +1592,8 @@ fn glass_rim(
             let p = (y * w + x) * 4;
             let shape = f32::from(outline[p + 3]) / 255.0;
             let v = rim_pixel(shape, edge_at(&field, w, h, x, y), light, colour);
-            for c in 0..4 {
-                s.px[p + c] = (v[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            for (out, v) in s.px[p..p + 4].iter_mut().zip(v) {
+                *out = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             }
         }
     }

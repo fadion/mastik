@@ -1233,7 +1233,7 @@ fn binary_op(op: &str, a: Value, b: Value, at: &Range<usize>) -> Result<Value, E
             _ => Err(wrong(format!("{op} needs true or false on both sides"))),
         };
     }
-    bin_kind(op, kind_of_value(&a), kind_of_value(&b)).map_err(&wrong)?;
+    bin_kind(op, kind_of_value(&a), kind_of_value(&b)).map_err(wrong)?;
     Ok(match (op, a, b) {
         ("+", a @ Value::String(_), b) | ("+", a, b @ Value::String(_)) => {
             Value::String(format_value(&a) + &format_value(&b))
