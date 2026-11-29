@@ -43,8 +43,7 @@ const DRAWN_GAP: f32 = 3.0;
 /// told apart and its chip clicked.
 const MIN_TRACK: f32 = 10.0;
 
-/// The readout's height: two lines at `ui::SMALL_PT`, as the flow well's.
-const READOUT_H: f32 = 34.0;
+use crate::ui::READOUT_H;
 
 /// The two alignment pictures' height.
 const PAD_H: f32 = 70.0;

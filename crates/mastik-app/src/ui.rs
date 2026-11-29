@@ -8329,6 +8329,128 @@ pub fn segment_mixed(painter: &egui::Painter, rect: egui::Rect) {
     );
 }
 
+// --- the readout and the preview tile -----------------------------------------
+
+/// A readout's height: two lines at [`SMALL_PT`] and their leading. Fixed, so a
+/// card or popover does not move as the sentence changes.
+pub const READOUT_H: f32 = 34.0;
+
+/// A picture's readout: `sentence` at [`SMALL_PT`] in `full` × `h`, as many
+/// 17-point lines as `h` holds, cut with an ellipsis and whole in the tooltip.
+/// Every drawn picture says what it shows in this line under it.
+pub fn readout_line(ui: &mut egui::Ui, full: f32, h: f32, sentence: &str) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(full, h), egui::Sense::hover());
+    let mut job = egui::text::LayoutJob::simple(
+        sentence.to_owned(),
+        egui::FontId::proportional(SMALL_PT),
+        theme::text::dim(),
+        full,
+    );
+    job.wrap.max_rows = (h / 17.0).floor().max(1.0) as usize;
+    let galley = ui.painter().layout_job(job);
+    let cut = galley.elided;
+    ui.painter()
+        .galley(rect.left_top(), galley, theme::text::dim());
+    if cut {
+        resp.on_hover_text(sentence);
+    }
+}
+
+/// A rendered picture uploaded for a [`preview_tile`], with the key it was drawn
+/// for and its size in points.
+#[derive(Clone)]
+#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
+pub struct TileImage {
+    pub key: u64,
+    pub texture: egui::TextureHandle,
+    pub size: egui::Vec2,
+}
+
+/// The texture cached under `id` when it was drawn for `key`, else `draw`'s
+/// straight-alpha RGBA8 `(rgba, w, h)` uploaded and cached at `w`×`h` device
+/// pixels. `draw` runs only when `key` changes, so a popover redraws its picture
+/// once per changed value, never per frame.
+#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
+pub fn tile_image(
+    ctx: &egui::Context,
+    id: egui::Id,
+    key: u64,
+    draw: impl FnOnce() -> (Vec<u8>, u32, u32),
+) -> TileImage {
+    let held = ctx.data(|d| d.get_temp::<TileImage>(id));
+    if let Some(t) = held.filter(|t| t.key == key) {
+        return t;
+    }
+    let (rgba, w, h) = draw();
+    let ppp = ctx.pixels_per_point();
+    let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+    let texture = ctx.load_texture("preview-tile", image, egui::TextureOptions::LINEAR);
+    let t = TileImage {
+        key,
+        texture,
+        size: egui::vec2(w as f32, h as f32) / ppp,
+    };
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
+}
+
+/// A popover's live picture: the [`flow_well`]'s ground and hairline at a fixed
+/// `size`, `image` centred in it at its own size (clipped to the tile), sensing
+/// `sense`. What the tile shows is drawn by the renderer into a [`TileImage`];
+/// handles and corner overlays are painted over it by the caller, which senses
+/// them before the tile so they win the pointer.
+#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
+pub fn preview_tile(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    image: Option<&TileImage>,
+    sense: egui::Sense,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let painter = ui.painter_at(rect);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    painter.rect_filled(rect, r5, color::field());
+    if let Some(t) = image {
+        let at = egui::Rect::from_center_size(rect.center(), t.size);
+        painter.image(
+            t.texture.id(),
+            at,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+    }
+    painter.rect_stroke(
+        rect,
+        r5,
+        egui::Stroke::new(1.0, color::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    resp
+}
+
+/// A small faint label in a [`preview_tile`]'s corner (a scale, *Drawn: Card,
+/// 1 of 3*), `TILE_INSET` in from the corner `align` names.
+#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
+pub fn tile_corner_label(
+    painter: &egui::Painter,
+    tile: egui::Rect,
+    align: egui::Align2,
+    text: &str,
+) {
+    let inner = tile.shrink(TILE_INSET);
+    painter.text(
+        align.pos_in_rect(&inner),
+        align,
+        text,
+        egui::FontId::proportional(SMALL_PT),
+        theme::text::faint(),
+    );
+}
+
+/// How far a [`preview_tile`]'s corner overlays sit in from its edge.
+#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
+pub const TILE_INSET: f32 = 6.0;
+
 // --- the flow well -----------------------------------------------------------
 
 /// How one of a [`flow_well`]'s nine dots is drawn.

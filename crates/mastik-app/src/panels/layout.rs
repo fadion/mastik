@@ -38,6 +38,7 @@ use super::binding::FieldKey;
 use super::component::OverrideMark;
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
+use crate::ui::readout_line;
 use crate::ui::{self, Prefix, Scrub, Suffix};
 use eframe::egui;
 use mastik_core::build::baked_ops;
@@ -485,26 +486,6 @@ const WRAPS: [FlexWrap; 3] = [FlexWrap::NoWrap, FlexWrap::Wrap, FlexWrap::WrapRe
 fn shared<T: Copy + PartialEq, S>(all: &[S], f: impl Fn(&S) -> T) -> Option<T> {
     let first = f(all.first()?);
     all.iter().all(|s| f(s) == first).then_some(first)
-}
-
-/// A picture's readout: `sentence` at [`ui::SMALL_PT`] in `full` × `h`, as many
-/// 17-point lines as `h` holds, cut with an ellipsis and whole in the tooltip.
-fn readout_line(ui: &mut egui::Ui, full: f32, h: f32, sentence: &str) {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(full, h), egui::Sense::hover());
-    let mut job = egui::text::LayoutJob::simple(
-        sentence.to_owned(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        theme::text::dim(),
-        full,
-    );
-    job.wrap.max_rows = (h / 17.0).floor().max(1.0) as usize;
-    let galley = ui.painter().layout_job(job);
-    let cut = galley.elided;
-    ui.painter()
-        .galley(rect.left_top(), galley, theme::text::dim());
-    if cut {
-        resp.on_hover_text(sentence);
-    }
 }
 
 /// A number field's digits replaced with **"Mixed"** while the selection

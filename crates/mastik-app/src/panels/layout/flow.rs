@@ -30,9 +30,7 @@ use crate::ui::{WellBand, WellDot};
 /// the card does not move as values change.
 const WELL_H: f32 = 112.0;
 
-/// The readout's height: two lines at [`ui::SMALL_PT`] and their leading. Fixed,
-/// the sentence cut with an ellipsis and whole in its tooltip.
-const READOUT_H: f32 = 34.0;
+use crate::ui::READOUT_H;
 
 /// The boxes the well lays out, each (along the flow, across it) in points: three
 /// of unlike sizes on one line, so every alignment moves something visibly; seven
