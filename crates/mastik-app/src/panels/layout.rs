@@ -5002,12 +5002,12 @@ mod tests {
     }
 
     /// Each grid Container mark's ↺ resets its own field: clicks on the lit *Column*
-    /// cell (`ui::segmented_marked`), the *Columns* and *Rows* counts' labels, and
+    /// cell (`ui::segmented_marked`), the *Cols* and *Rows* counts' prefixes, and
     /// *In each cell*'s right-click *Reset to main*, on a copy that differs from its
     /// main in each. The gaps and padding are flex's, driven by
     /// `each_container_marks_reset_writes_its_own_field`.
     ///
-    /// flip: `count_stepper`'s put made `with_list(g, !rows, &l)` → fails at *"the
+    /// flip: `count_field`'s mark put made `with_list(g, !rows, &l)` → fails at *"the
     /// columns' ↺: columns back"*; *justify-items*' put made `g.align_items = v` →
     /// fails at *"no Reset to main"*, because `sub_mark` then finds the reset would
     /// write nothing and draws no mark.
@@ -5065,7 +5065,7 @@ mod tests {
             "the flow's ↺: the flow back, and nothing else"
         );
 
-        let at = p.run("Columns");
+        let at = p.run("Cols");
         p.click(at);
         let g = grid_of(&p.app, inst);
         assert_eq!(
@@ -5148,7 +5148,7 @@ mod tests {
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![ai]);
 
-        let at = p.run("Grid column");
+        let at = p.run("GRID COLUMN");
         p.click(at);
         assert_eq!(
             item(&p.app).grid_column,
@@ -5164,7 +5164,7 @@ mod tests {
             "and nothing else"
         );
 
-        let at = p.run("Grid row");
+        let at = p.run("GRID ROW");
         p.click(at);
         assert_eq!(item(&p.app).grid_row, main.grid_row, "grid-row's ↺");
         assert_eq!(
@@ -5733,31 +5733,46 @@ mod tests {
         assert_eq!(tracks_css_of(&g.rows), "auto", "a row for the two children");
     }
 
-    /// The columns' + adds a copy of the last track and − takes the last off; the
-    /// picked track's cross removes it, and the count reads the track total.
+    /// *Cols* typed higher adds copies of the last track and lower takes tracks
+    /// off the end; a scrub adds copies as one step; the picked track's *Remove*
+    /// drops it.
     ///
-    /// flip: `count_stepper`'s + pushing `1fr` whatever the last is → fails at
-    /// *"a copy of the last"*.
+    /// flip: `resized` pushing `1fr` whatever the last is → fails at *"a copy of
+    /// the last"*.
     #[test]
-    fn a_track_is_added_and_removed_by_the_counts_and_the_cross() {
+    fn a_track_is_added_and_removed_by_the_counts_and_remove() {
         let s = grid_with_columns("100px 48px");
         let frame_id = s.frame;
         let mut p = Panel::new(s.app, MastikApp::inspector_container);
         p.app.session.selection.set(vec![frame_id]);
         let css =
             |app: &MastikApp| mastik_core::container::tracks_css(&grid_of(app, frame_id).columns);
-        // The first + and − are the columns'.
-        let at = p.run(icon::PLUS);
-        p.click(at);
-        assert_eq!(css(&p.app), "100px 48px 48px", "a copy of the last");
-        p.run("3");
-        let at = p.run(icon::MINUS);
-        p.click(at);
+        let at = on_row(&mut p, "Cols", "2");
+        type_number(&mut p, at, "4");
+        assert_eq!(css(&p.app), "100px 48px 48px 48px", "a copy of the last");
+        let at = on_row(&mut p, "Cols", "4");
+        type_number(&mut p, at, "2");
         assert_eq!(css(&p.app), "100px 48px", "the last taken off");
-        // The picked track is the first column; its cross removes it.
-        let at = p.run(icon::X);
+
+        let depth = p.app.session.history.undo_depth();
+        let at = on_row(&mut p, "Cols", "2");
+        p.scrub(at);
+        let after = css(&p.app);
+        let n = grid_of(&p.app, frame_id).columns.len();
+        assert!(n > 2, "the fixture: the scrub added tracks: {after}");
+        let want = std::iter::once("100px")
+            .chain(std::iter::repeat_n("48px", n - 1))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(after, want, "a scrub's copies");
+        assert_eq!(p.app.session.history.undo_depth(), depth + 1, "in one step");
+        p.app.session.undo();
+        assert_eq!(css(&p.app), "100px 48px");
+
+        // The picked track is the first column; *Remove* drops it.
+        let at = p.run("Remove");
         p.click(at);
-        assert_eq!(css(&p.app), "48px", "the picked entry's cross");
+        assert_eq!(css(&p.app), "48px", "the picked entry's Remove");
     }
 
     /// A click on a track's chip picks it: its fields show under the map, and
@@ -5832,12 +5847,10 @@ mod tests {
 
     /// An automatic repeat beside an `fr` track is refused under the CSS line with
     /// the track it needs fixed named; on its own it applies, its chip says how
-    /// many it lays now, the count reads *fit*, and the columns' `+` is disabled.
+    /// many it lays now, and *Cols* reads *fit* and takes nothing.
     ///
     /// flip: the CSS line's refusal falling back to the plain *CSS does not accept
-    /// that list* → fails at the named refusal; the `+` enabled whatever the list
-    /// holds → fails at *"the columns' + disabled"* (the click alone cannot tell,
-    /// since the operation refuses the copy too).
+    /// that list* → fails at the named refusal.
     #[test]
     fn an_automatic_repeat_is_refused_with_its_reason_and_counts_to_fit() {
         let s = grid_scene();
@@ -5861,34 +5874,15 @@ mod tests {
         );
         p.retype("100px 1fr", "repeat(auto-fill, 100px)", egui::Key::Enter);
         assert_eq!(css(&p.app), "repeat(auto-fill, 100px)");
-        p.run("fit");
         p.run("auto-fill · 100 · 3 now");
-        // The `+`s, columns' first: a copy could not stand beside the repeat, so
-        // it is drawn disabled; the rows' stays live.
-        let pluses: Vec<egui::Color32> = p
-            .shapes()
-            .iter()
-            .filter_map(|cs| match &cs.shape {
-                egui::epaint::Shape::Text(t) if t.galley.text() == icon::PLUS => {
-                    Some(t.fallback_color)
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(pluses.len(), 2, "two counts");
-        assert_eq!(
-            pluses[0],
-            theme::text::disabled(),
-            "the columns' + disabled"
-        );
-        assert_ne!(pluses[1], theme::text::disabled(), "the rows' + live");
+        // A copy could not stand beside the repeat: *Cols* reads *fit* and is off.
         let depth = p.app.session.history.undo_depth();
-        let at = p.runs(icon::PLUS)[0];
-        p.click(at);
+        let at = on_row(&mut p, "Cols", "fit");
+        type_number(&mut p, at, "5");
         assert_eq!(
             css(&p.app),
             "repeat(auto-fill, 100px)",
-            "the + adds nothing"
+            "Cols takes nothing"
         );
         assert_eq!(p.app.session.history.undo_depth(), depth, "and no step");
     }
@@ -6372,7 +6366,7 @@ mod tests {
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a]);
-        p.run("Grid area");
+        p.run("GRID AREA");
         p.run("head");
         let name = crate::private::layer(&p.app.session.doc, a);
         p.run(&format!("{name}: in the area \u{201c}head\u{201d}."));
@@ -6395,7 +6389,7 @@ mod tests {
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a]);
-        p.run("Grid column");
+        p.run("GRID COLUMN");
         // A glyph combo's label and face are one galley; `auto` reads what the
         // container's items row resolves to, `normal`.
         p.run("Justify selfAuto · Normal");
@@ -6563,12 +6557,12 @@ mod tests {
         assert_eq!(p.app.session.history.undo_depth(), depth, "and no step");
     }
 
-    /// The picked column's cross removes it and leaves the rows alone.
+    /// The picked column's *Remove* drops it and leaves the rows alone.
     ///
-    /// flip: `track_row`'s cross writing the list `!rows` names → fails at *"a
+    /// flip: `track_row`'s *Remove* writing the list `!rows` names → fails at *"a
     /// column gone"*.
     #[test]
-    fn the_columns_cross_removes_a_column_with_rows_below() {
+    fn the_columns_remove_drops_a_column_with_rows_below() {
         let mut s = grid_scene();
         let mut g = grid_of(&s.app, s.frame);
         g.rows = mastik_core::container::parse_tracks("50px 60px").unwrap();
@@ -6584,7 +6578,7 @@ mod tests {
         let mut p = Panel::new(s.app, MastikApp::inspector_container);
         p.app.session.selection.set(vec![frame_id]);
         // The picked track is the first column.
-        let at = p.runs(icon::X)[0];
+        let at = p.run("Remove");
         p.click(at);
         let g = grid_of(&p.app, frame_id);
         let css = mastik_core::container::tracks_css;
@@ -6596,7 +6590,7 @@ mod tests {
     /// and until the field is engaged again.
     ///
     /// flip: `refusal` answering whatever was stored (the `about == shown` test
-    /// dropped) → fails at *"a `+` makes it about a list that is gone"*;
+    /// dropped) → fails at *"a new count makes it about a list that is gone"*;
     /// `css_field`'s removal on `gained_focus` dropped → fails at *"gone once the
     /// field is engaged again"*.
     #[test]
@@ -6609,12 +6603,12 @@ mod tests {
         open_css(&mut p);
         p.retype("100px 1fr", "100", egui::Key::Enter);
         assert_eq!(p.runs(WHY).len(), 1, "the fixture: refused, and why");
-        let at = p.run(icon::PLUS);
-        p.click(at);
+        let at = on_row(&mut p, "Cols", "2");
+        type_number(&mut p, at, "3");
         assert_eq!(columns_css(&p.app, frame_id), "100px 1fr 1fr");
         assert!(
             p.runs(WHY).is_empty(),
-            "a `+` makes it about a list that is gone"
+            "a new count makes it about a list that is gone"
         );
         p.retype("100px 1fr 1fr", "100", egui::Key::Enter);
         assert_eq!(p.runs(WHY).len(), 1, "refused again");
@@ -7033,12 +7027,12 @@ mod tests {
             assert_eq!(grid_of(&p.app, frame_id), want, "{}", word.to_lowercase());
         }
 
-        // The *Rows* spread, the last `Rows` (the first is the count's): its
-        // second cell, *Space between*.
-        let label = *p.runs("Rows").last().unwrap();
+        // The *Rows* spread, under its eyebrow: its second cell, *Space between*.
+        let label = p.run("ROWS");
         let left = map_grid(&mut p).left() - 34.0;
-        let cell = (284.0 - 52.0 - ui::CARD_COL_GAP) / 5.0;
-        let at = egui::pos2(left + 52.0 + ui::CARD_COL_GAP + cell * 1.5, label.y);
+        let cell = 284.0 / 5.0;
+        let y = label.y + ui::SECTION_LABEL_GAP + ui::SEGMENT_CELL_H / 2.0 + 6.0;
+        let at = egui::pos2(left + cell * 1.5, y);
         p.click(at);
         want.align_content = AlignContent::SpaceBetween;
         assert_eq!(grid_of(&p.app, frame_id), want, "rows: space between");
@@ -7251,5 +7245,166 @@ mod tests {
             repeat: false,
             modifiers: Default::default(),
         }
+    }
+
+    /// The widest any widget of the card laid out last frame reaches, right of
+    /// the harness's column.
+    fn card_reach(p: &mut Panel) -> f32 {
+        for _ in 0..3 {
+            p.frame(Vec::new());
+        }
+        let column = p
+            .shapes()
+            .iter()
+            .map(|cs| cs.shape.visual_bounding_rect().left())
+            .filter(|x| x.is_finite())
+            .fold(f32::INFINITY, f32::min)
+            .max(0.0);
+        let right = p.ctx.viewport(|v| {
+            v.prev_pass
+                .widgets
+                .layer_ids()
+                .flat_map(|l| v.prev_pass.widgets.get_layer(l).map(|w| w.rect.right()))
+                .filter(|x| x.is_finite())
+                .fold(0.0, f32::max)
+        });
+        right - column
+    }
+
+    /// Every grid card fits the inspector's column — the Container card with an
+    /// `fr` column's warning, painting with an area's name open, and the Item
+    /// card with its limits open. A wider row grows the inspector's floating
+    /// area past the screen, and egui then slides it over the canvas.
+    ///
+    /// flip: the *In each cell* readout `full` wide rather than `half` → fails at
+    /// *"the Container card fits"*.
+    #[test]
+    fn the_grid_cards_fit_the_column() {
+        let s = areas_scene();
+        let (frame_id, a) = (s.frame, s.a);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        assert_eq!(
+            p.runs("Left to right does nothing: an fr column takes the free width")
+                .len(),
+            1,
+            "the fixture: an fr column's warning"
+        );
+        let reach = card_reach(&mut p);
+        assert!(reach <= 284.5, "the Container card fits: {reach}");
+        paint_areas(&mut p);
+        let reach = card_reach(&mut p);
+        assert!(reach <= 284.5, "and while painting: {reach}");
+
+        let mut p = Panel::new(p.app, MastikApp::inspector_item);
+        p.ctx
+            .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+        p.app.session.selection.set(vec![a]);
+        let reach = card_reach(&mut p);
+        assert!(reach <= 284.5, "the Item card fits: {reach}");
+    }
+
+    /// A naming area's field sits over the map without moving the card's
+    /// rows: the counts stay under the map.
+    ///
+    /// flip: the field placed with `Ui::put` → fails at *"Cols under the map"*.
+    #[test]
+    fn naming_an_area_leaves_the_rows_under_the_map() {
+        let mut s = areas_scene();
+        let frame_id = s.frame;
+        let mut g = grid_of(&s.app, frame_id);
+        // Three rows, the area made in the middle one: one in the last would end
+        // at the map's bottom, where a moved cursor goes unseen.
+        g.rows = mastik_core::container::parse_tracks("50px 50px 50px").unwrap();
+        assert!(
+            s.app
+                .session
+                .commit(Transaction(vec![Operation::SetDisplay {
+                    id: frame_id,
+                    display: Some(Display::Grid(g)),
+                }]))
+        );
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        paint_areas(&mut p);
+        let head = p.run("head");
+        let grid = map_grid(&mut p);
+        let row2 = egui::pos2(head.x, grid.top() + grid.height() * 0.5);
+        p.drag(row2, row2 + egui::vec2(8.0, 0.0), true);
+        for _ in 0..3 {
+            p.frame(Vec::new());
+        }
+        assert_eq!(
+            grid_of(&p.app, frame_id).areas.len(),
+            2,
+            "the fixture: an area made"
+        );
+        assert!(
+            p.ctx.memory(|m| m.focused()).is_some(),
+            "the fixture: its name open"
+        );
+        let cols = p.run("Cols");
+        assert!(
+            cols.y > grid.bottom(),
+            "Cols under the map: {cols:?} {grid:?}"
+        );
+    }
+
+    /// A grid frame selected, a click on the canvas over one of its children
+    /// selects the child: the whole app, inspector and all, so a card wider
+    /// than its column (which slides the inspector over the canvas) is caught.
+    ///
+    /// flip: the *In each cell* readout `full` wide rather than `half` → fails at
+    /// *"the canvas, not the inspector, under the child"*.
+    #[test]
+    fn a_grid_frame_selected_leaves_the_canvas_clickable() {
+        let s = grid_scene();
+        let (frame_id, b_id) = (s.frame, s.b);
+        let mut app = s.app;
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        app.session.selection.set(vec![frame_id]);
+        let mut t = 0.0;
+        let mut whole = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let mut frame = eframe::Frame::_new_kittest();
+            t += 0.5;
+            let input = egui::RawInput {
+                time: Some(t),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                eframe::App::ui(app, ui, &mut frame);
+            });
+        };
+        for _ in 0..8 {
+            whole(&mut app, Vec::new());
+        }
+        let at = {
+            let c = drawn(&app, b_id).center();
+            app.to_screen(c, app.canvas_rect, 1.0)
+        };
+        assert_eq!(
+            ctx.layer_id_at(at).map(|l| l.order),
+            Some(egui::Order::Background),
+            "the canvas, not the inspector, under the child"
+        );
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        whole(&mut app, vec![egui::Event::PointerMoved(at)]);
+        whole(&mut app, vec![button(true)]);
+        whole(&mut app, vec![button(false)]);
+        for _ in 0..3 {
+            whole(&mut app, Vec::new());
+        }
+        assert_eq!(app.session.selection.ids(), [b_id], "the child selected");
     }
 }

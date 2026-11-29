@@ -618,7 +618,7 @@ Inspector:
 - **Every reset of one thing offers its push beside it** on a right-click (`ui::reset_push_menu`): a
   card header with overrides (*Reset fill* / *Push fill to main*), a field's mark (*Reset to main* /
   *Push to main*), a marked label (`component::label_mark`: *Push ‹label› to main*, on a property
-  row, in the Type popup and on a grid's track counts and item placement rows), an overridden dropdown's list (*Push
+  row, in the Type popup and on a grid item's placement rows), an overridden dropdown's list (*Push
   to main* under its reset row), a ghost row (*Restore* / *Push removal to main*). The header's hover
   chip stays the reset alone: a push reaches every instance, so it is never one stray click away. A
   menu's push reaches the reset door as that reset with `ui::request_push` set; `commit_reset` and the

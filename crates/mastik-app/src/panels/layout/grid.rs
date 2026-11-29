@@ -34,6 +34,7 @@
 mod map;
 
 use super::*;
+use crate::panels::component::labelled_marked;
 use crate::panels::paint;
 pub(crate) use map::CSS_FOLD;
 use map::Cells;
@@ -637,9 +638,7 @@ impl MastikApp {
         let forced = !grids.iter().all(|g| {
             g.columns == grids[0].columns && g.rows == grids[0].rows && g.areas == grids[0].areas
         }) || grids[0].columns.len().max(grids[0].rows.len()) > CSS_OPENS_PAST;
-        ui::labelled(ui, "Alignment", |ui| {
-            self.grid_align_rows(ui, subjects, grids, full)
-        });
+        self.grid_align_rows(ui, subjects, grids, full);
         ui::labelled(ui, "Gap", |ui| {
             self.gap_row(ui, subjects, laid, true, true, full);
         });
@@ -930,11 +929,14 @@ impl MastikApp {
         };
         let at = span(area.columns, area.rows);
         let at = egui::Rect::from_min_size(at.min, egui::vec2(at.width(), h.min(at.height())));
-        let field = ui.put(at, |ui: &mut egui::Ui| {
-            let resp = ui::text_field(ui, at.size(), &mut n.text, "");
-            ui::select_all_on_focus(ui, &resp, &n.text);
+        // Over the map in a child that allocates nothing: `Ui::put` would move the
+        // card's cursor up to the area, and lay every row after it over the map.
+        let field = {
+            let mut over = ui.new_child(egui::UiBuilder::new().max_rect(at));
+            let resp = ui::text_field(&mut over, at.size(), &mut n.text, "");
+            ui::select_all_on_focus(&over, &resp, &n.text);
             resp
-        });
+        };
         if n.fresh {
             field.request_focus();
             ui::select_all(ui, &field, &n.text);
@@ -1020,8 +1022,10 @@ impl MastikApp {
         usize::from(axis.explicit) <= track_count(list)
     }
 
-    /// Entry `i` of a track list, the chip picked on the map (lit there): the kind
-    /// menu, the kind's fields and the cross.
+    /// Entry `i` of a track list, the chip picked on the map (lit there), under
+    /// its name with *Remove* beside it: the kind menu, and the kind's fields —
+    /// a number beside the menu, a function's two fields on a row of their own,
+    /// nothing for a keyword.
     fn track_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -1031,6 +1035,78 @@ impl MastikApp {
         i: usize,
     ) {
         let gap = ui::CARD_COL_GAP;
+        let full = ui.available_width();
+        let half = (full - gap) / 2.0;
+        let track = list[i].clone();
+        let (number, keyword) = match &track {
+            Track::Size(TrackSize::Breadth(b)) => {
+                (number_of(*b).is_some(), number_of(*b).is_none())
+            }
+            _ => (false, false),
+        };
+        let name = if rows { "row" } else { "column" };
+        let (remove, ()) = ui::labelled_act(
+            ui,
+            &format!("{} {}", if rows { "Row" } else { "Column" }, i + 1),
+            "Remove",
+            true,
+            &format!("Remove this track — {name} {}", i + 1),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    self.track_kind(
+                        ui,
+                        subjects,
+                        rows,
+                        list,
+                        i,
+                        if number { half } else { full },
+                    );
+                    if number {
+                        self.track_fields(ui, subjects, rows, list, i, &track, half);
+                    }
+                });
+                if !number && !keyword {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        self.track_fields(ui, subjects, rows, list, i, &track, full);
+                    });
+                }
+            },
+        );
+        if remove.clicked() {
+            let mut l = list.to_vec();
+            l.remove(i);
+            // The tracks entry `i` made: every area crossing them shrinks, and
+            // `keep_area_names` sends an emptied one's items back to their lines.
+            let from = track_count(&list[..i]);
+            let to = track_count(&list[..=i]);
+            let tx = self.grid_tx(subjects, |g| {
+                with_list(g, rows, &l);
+                g.areas = areas_without_tracks(&g.areas, rows, from, to);
+            });
+            self.session.name_step(
+                if rows {
+                    "Remove row track"
+                } else {
+                    "Remove column track"
+                },
+                icon::X,
+            );
+            self.commit_edit(tx);
+        }
+    }
+
+    /// Entry `i`'s kind menu, `w` wide: a pick converts the track ([`converted`]).
+    fn track_kind(
+        &mut self,
+        ui: &mut egui::Ui,
+        subjects: &[NodeId],
+        rows: bool,
+        list: &[Track],
+        i: usize,
+        w: f32,
+    ) {
         let side = ui::CONTROL_H;
         let track = list[i].clone();
         let kind = Kind::of(&track);
@@ -1039,16 +1115,14 @@ impl MastikApp {
             l[i] = t;
             l
         };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            // The kind menu, the row's leading chip.
-            let mut picked = None;
+        let mut picked = None;
+        {
             ui.scope(|ui| {
                 ui.spacing_mut().interact_size.y = side;
                 ui.spacing_mut().button_padding.y = 0.0;
                 egui::ComboBox::from_id_salt(("grid-track-kind", rows, i))
                     .icon(ui::combo_chevron)
-                    .width(74.0)
+                    .width(w)
                     .selected_text(ui::combo_text(kind.word()))
                     .show_ui(ui, |ui| {
                         ui::menu_rows(ui);
@@ -1071,37 +1145,7 @@ impl MastikApp {
                     self.commit_edit(tx);
                 }
             }
-            // The fields, in what is left before the cross.
-            let room = (ui.available_width() - side - gap).max(40.0);
-            self.track_fields(ui, subjects, rows, list, i, &track, room);
-            let remove =
-                ui::field_button(ui, icon::X, side, ui::FieldButton::Off).on_hover_text(format!(
-                    "Remove this track — {} {}",
-                    if rows { "row" } else { "column" },
-                    i + 1
-                ));
-            if remove.clicked() {
-                let mut l = list.to_vec();
-                l.remove(i);
-                // The tracks entry `i` made: every area crossing them shrinks, and
-                // `keep_area_names` sends an emptied one's items back to their lines.
-                let from = track_count(&list[..i]);
-                let to = track_count(&list[..=i]);
-                let tx = self.grid_tx(subjects, |g| {
-                    with_list(g, rows, &l);
-                    g.areas = areas_without_tracks(&g.areas, rows, from, to);
-                });
-                self.session.name_step(
-                    if rows {
-                        "Remove row track"
-                    } else {
-                        "Remove column track"
-                    },
-                    icon::X,
-                );
-                self.commit_edit(tx);
-            }
-        });
+        }
     }
 
     /// The fields of entry `i`, `track`, in `room` points: a number for a length,
@@ -1169,7 +1213,8 @@ impl MastikApp {
                 let half = egui::vec2((room - gap) / 2.0, side);
                 for is_min in [true, false] {
                     let b = if is_min { *min } else { *max };
-                    let edit = breadth_field(ui, half, Prefix::Text(""), b, !is_min);
+                    let prefix = Prefix::Label(if is_min { "Min" } else { "Max" });
+                    let edit = breadth_field(ui, half, prefix, b, !is_min);
                     let to = |nb: TrackBreadth| {
                         Track::Size(if is_min {
                             TrackSize::MinMax { min: nb, max: *max }
@@ -1207,7 +1252,7 @@ impl MastikApp {
                 repeat: RepeatCount::Count(repeat),
                 tracks,
             } => {
-                let count_w = 64.0;
+                let count_w = (room - gap) / 2.0;
                 let mut v = f64::from(*repeat);
                 let (resp, _) = ui::value_field_suffixed(
                     ui,
@@ -1321,7 +1366,6 @@ impl MastikApp {
     ) {
         let gap = ui::CARD_COL_GAP;
         let side = ui::CONTROL_H;
-        const LABEL_W: f32 = 74.0;
 
         self.item_map_rows(ui, subjects, items, parent_id, parent, full);
 
@@ -1343,17 +1387,7 @@ impl MastikApp {
                 |v| v.map_or_else(|| "None".to_owned(), |n| n.to_string()),
             );
             let mut picked = None;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                let hit = super::super::component::label_mark(
-                    ui,
-                    Some(egui::vec2(LABEL_W, side)),
-                    "Grid area",
-                    ui::CAPTION_PT,
-                    theme::text::faint(),
-                    mark.as_ref(),
-                );
-                self.reset_marked(hit, &mark);
+            let ((), hit) = labelled_marked(ui, "Grid area", mark.as_ref(), |ui| {
                 ui.spacing_mut().interact_size.y = side;
                 ui.spacing_mut().button_padding.y = 0.0;
                 let face = match area {
@@ -1363,7 +1397,7 @@ impl MastikApp {
                 };
                 egui::ComboBox::from_id_salt(("grid-area", subjects.first().copied()))
                     .icon(ui::combo_chevron)
-                    .width(full - LABEL_W - gap)
+                    .width(full)
                     .selected_text(ui::combo_text(&face))
                     .show_ui(ui, |ui| {
                         ui::menu_rows(ui);
@@ -1384,6 +1418,7 @@ impl MastikApp {
                         }
                     });
             });
+            self.reset_marked(hit, &mark);
             if let Some(to) = picked.filter(|to| area != Some(*to)) {
                 let tx = self.item_tx(subjects, |i| i.grid_area = to);
                 self.session.name_step("Grid area", icon::GRID_LAYOUT);
@@ -1418,71 +1453,67 @@ impl MastikApp {
                 |v| format!("{} / {}", placement_css(v.start), placement_css(v.end)),
             );
             let mut refused = None;
+            let mut hit = false;
             let row = ui::disable_unless(ui, !in_area, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    let hit = super::super::component::label_mark(
-                        ui,
-                        Some(egui::vec2(LABEL_W, side)),
-                        label,
-                        ui::CAPTION_PT,
-                        theme::text::faint(),
-                        mark.as_ref(),
-                    );
-                    self.reset_marked(hit, &mark);
-                    let half = egui::vec2((full - LABEL_W - gap * 2.0) / 2.0, side);
-                    for is_start in [true, false] {
-                        let end = |l: GridLines| if is_start { l.start } else { l.end };
-                        let shown = shared(items, |i| end(lines(i))).map(placement_css);
-                        let key = egui::Id::new((
-                            "grid-item-line",
-                            rows,
-                            is_start,
-                            subjects.first().copied(),
-                        ));
-                        let tip = if is_start {
-                            "Where it starts — auto, a line (2, or -1 from the end), or span n"
-                        } else {
-                            "Where it ends — auto, a line (2, or -1 from the end), or span n"
-                        };
-                        if let Some(text) = css_field(ui, key, half, shown.as_deref(), tip) {
-                            match parse_placement(&text) {
-                                Some(p) => {
-                                    let tx = self.item_tx(subjects, |i| {
-                                        let l = if rows {
-                                            &mut i.grid_row
-                                        } else {
-                                            &mut i.grid_column
-                                        };
-                                        if is_start {
-                                            l.start = p;
-                                        } else {
-                                            l.end = p;
-                                        }
-                                    });
-                                    self.session.name_step(label, tracks_glyph(rows));
-                                    self.commit_edit(tx);
-                                }
-                                // Said, not dropped: an unreadable line is never thrown
-                                // away in silence.
-                                None => refuse(
-                                    ui.ctx(),
-                                    key,
-                                    shown.as_deref(),
-                                    format!(
-                                        "\"{}\" is not a line — auto, 2, -1 or span 2",
-                                        text.trim()
+                hit = labelled_marked(ui, label, mark.as_ref(), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        let half = egui::vec2((full - gap) / 2.0, side);
+                        for is_start in [true, false] {
+                            let end = |l: GridLines| if is_start { l.start } else { l.end };
+                            let shown = shared(items, |i| end(lines(i))).map(placement_css);
+                            let key = egui::Id::new((
+                                "grid-item-line",
+                                rows,
+                                is_start,
+                                subjects.first().copied(),
+                            ));
+                            let tip = if is_start {
+                                "Where it starts — auto, a line (2, or -1 from the end), or span n"
+                            } else {
+                                "Where it ends — auto, a line (2, or -1 from the end), or span n"
+                            };
+                            if let Some(text) = css_field(ui, key, half, shown.as_deref(), tip) {
+                                match parse_placement(&text) {
+                                    Some(p) => {
+                                        let tx = self.item_tx(subjects, |i| {
+                                            let l = if rows {
+                                                &mut i.grid_row
+                                            } else {
+                                                &mut i.grid_column
+                                            };
+                                            if is_start {
+                                                l.start = p;
+                                            } else {
+                                                l.end = p;
+                                            }
+                                        });
+                                        self.session.name_step(label, tracks_glyph(rows));
+                                        self.commit_edit(tx);
+                                    }
+                                    // Said, not dropped: an unreadable line is never thrown
+                                    // away in silence.
+                                    None => refuse(
+                                        ui.ctx(),
+                                        key,
+                                        shown.as_deref(),
+                                        format!(
+                                            "\"{}\" is not a line — auto, 2, -1 or span 2",
+                                            text.trim()
+                                        ),
                                     ),
-                                ),
+                                }
+                            }
+                            if refused.is_none() {
+                                refused = refusal(ui, key, shown.as_deref());
                             }
                         }
-                        if refused.is_none() {
-                            refused = refusal(ui, key, shown.as_deref());
-                        }
-                    }
+                    });
                 })
+                .1;
             })
             .response;
+            self.reset_marked(hit, &mark);
             match by_area {
                 Some(name) => {
                     row.on_disabled_hover_text(format!(

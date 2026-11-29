@@ -4,7 +4,7 @@
 //! template (`ui::track_map`), each track's size a chip on its edge. A click on a
 //! chip opens that track's fields under the map, a drag along the edge reorders
 //! it, a drag on the line between two px chips trades their sizes, and the
-//! counts step with − and +. The areas are a mode of the same map
+//! counts are two scrubbable fields. The areas are a mode of the same map
 //! (*Paint areas*), painted on its cells. Alignment is two pictures named by what they
 //! move — *In each cell* (`justify-items`, `align-items`) and *Tracks in the
 //! frame* (`justify-content`, `align-content`) — and the second says when an
@@ -30,9 +30,10 @@ const MAP_H: f32 = 174.0;
 /// The strips the chips sit in: the row chips' across, the column chips' down.
 const MAP_EDGE: egui::Vec2 = egui::vec2(34.0, 24.0);
 
-/// The Item card's picture of the parent: smaller, its chips the track numbers.
-const ITEM_MAP_H: f32 = 84.0;
-const ITEM_MAP_EDGE: egui::Vec2 = egui::vec2(20.0, 18.0);
+/// The Item card's picture of the parent: shorter than the Container card's,
+/// its chips the track numbers, and tall enough that three rows stay cells.
+const ITEM_MAP_H: f32 = 132.0;
+const ITEM_MAP_EDGE: egui::Vec2 = egui::vec2(22.0, 20.0);
 
 /// The room between two tracks as the map draws them, whatever the gap is: the
 /// gap fields hold the number, and a picture of a 40px gap would leave no cells.
@@ -47,9 +48,6 @@ const READOUT_H: f32 = 34.0;
 
 /// The two alignment pictures' height.
 const PAD_H: f32 = 70.0;
-
-/// The leading label of the *Columns* and *Rows* rows.
-const ROW_LABEL_W: f32 = 52.0;
 
 /// The dots' places along an axis: start, center, end of every alignment.
 const PLACE_A: [AlignItems; 3] = [AlignItems::Start, AlignItems::Center, AlignItems::End];
@@ -282,6 +280,40 @@ fn px_pair(list: &[Track], i: usize) -> Option<(f64, f64)> {
     Some((px(list.get(i)?)?, px(list.get(i + 1)?)?))
 }
 
+/// The most tracks the *Cols* and *Rows* fields go to.
+const COUNT_MAX: usize = 100;
+
+/// `list` grown or cut to `n` tracks: a count repeat at the end gives up one
+/// repeat at a time, any other entry goes whole, and the tracks added copy the
+/// last size (`1fr` for an empty list).
+fn resized(list: &[Track], n: usize) -> Vec<Track> {
+    let mut l = list.to_vec();
+    while track_count(&l) > n {
+        let count = track_count(&l);
+        match l.last_mut() {
+            Some(Track::Repeat {
+                repeat: RepeatCount::Count(k),
+                tracks,
+            }) if *k > 1 && count - tracks.len() >= n => *k -= 1,
+            _ => {
+                l.pop();
+            }
+        }
+    }
+    while track_count(&l) < n {
+        let size = match l.last() {
+            Some(Track::Size(s)) => *s,
+            Some(Track::Repeat { tracks, .. }) => tracks
+                .last()
+                .copied()
+                .unwrap_or(TrackSize::Breadth(TrackBreadth::Fr(1.0))),
+            None => TrackSize::Breadth(TrackBreadth::Fr(1.0)),
+        };
+        l.push(Track::Size(size));
+    }
+    l
+}
+
 /// The pair `(a, b)` with their edge moved by `by` px, in whole px, their sum
 /// kept and neither below zero.
 fn moved_edge((a, b): (f64, f64), by: f64) -> (f64, f64) {
@@ -446,6 +478,40 @@ fn items_words(g: &Grid) -> String {
         Some(AlignItems::Baseline) => "on a shared text baseline",
     };
     format!("Items {across} and {down} of their cells")
+}
+
+/// Where the tracks sit in the frame, in words, beside *Tracks in the frame*: an
+/// axis an `fr` track fills says so rather than naming an alignment it ignores.
+fn content_words(x: AlignContent, y: AlignContent, dead_x: bool, dead_y: bool) -> String {
+    let word = |c: AlignContent, ends: [&'static str; 2], dead: bool, fills: &'static str| {
+        if dead {
+            return fills;
+        }
+        match c {
+            AlignContent::Start => ends[0],
+            AlignContent::Center => "centred",
+            AlignContent::End => ends[1],
+            AlignContent::SpaceBetween => "spread to the edges",
+            AlignContent::SpaceAround => "spread around",
+            AlignContent::SpaceEvenly => "spread evenly",
+            AlignContent::Stretch => "stretched",
+        }
+    };
+    format!(
+        "Columns {}; rows {}.",
+        word(
+            x,
+            ["at the left", "at the right"],
+            dead_x,
+            "fill the width (fr)"
+        ),
+        word(
+            y,
+            ["at the top", "at the bottom"],
+            dead_y,
+            "fill the height (fr)"
+        )
+    )
 }
 
 /// Why content alignment can do nothing on an axis, or on both.
@@ -900,11 +966,11 @@ impl MastikApp {
             // --- the counts --------------------------------------------------------------
             let gap = ui::CARD_COL_GAP;
             let side = ui::CONTROL_H;
-            let stepper_w = (full - gap) / 2.0;
+            let half = (full - gap) / 2.0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for on_rows in [false, true] {
-                    self.count_stepper(ui, subjects, grids, on_rows, stepper_w, tracks_agree);
+                    self.count_field(ui, subjects, grids, on_rows, half, tracks_agree);
                 }
             });
 
@@ -916,7 +982,7 @@ impl MastikApp {
                 }
                 (true, None) => {
                     ui.allocate_ui(egui::vec2(full, side), |ui| {
-                        ui::selection_note(ui, "No tracks yet — add a column or a row with +");
+                        ui::selection_note(ui, "No tracks yet — scrub or type Cols or Rows");
                     });
                 }
                 (false, _) => {
@@ -1002,10 +1068,11 @@ impl MastikApp {
         self.named_valve(tracks_label(rows), tracks_glyph(rows), edge, tx);
     }
 
-    /// One list's count with − and +: − takes the last entry off (the areas over
-    /// its tracks shrinking), + adds a copy of the last (or `1fr` to an empty list).
-    /// The list's override mark is on its label.
-    fn count_stepper(
+    /// One list's track count as a scrubbable field, *Cols* or *Rows*: more copies
+    /// the last size, fewer drops tracks from the end (the areas over them
+    /// shrinking). Off for a list that repeats to fit or a selection that
+    /// disagrees. The list's override mark is on the field.
+    fn count_field(
         &mut self,
         ui: &mut egui::Ui,
         subjects: &[NodeId],
@@ -1014,15 +1081,8 @@ impl MastikApp {
         w: f32,
         agree: bool,
     ) {
-        let get = |g: &Grid| -> Vec<Track> {
-            if rows {
-                g.rows.clone()
-            } else {
-                g.columns.clone()
-            }
-        };
+        let get = |g: &Grid| -> Vec<Track> { with_rows(g, rows).to_vec() };
         let list = get(&grids[0]);
-        let side = ui::CONTROL_H;
         let mark = self.grid_mark(
             subjects,
             get,
@@ -1030,93 +1090,58 @@ impl MastikApp {
             |l| tracks_css(l),
         );
         let fits = grids.iter().any(|g| repeats_to_fit(&get(g)));
-        let label = if rows { "Rows" } else { "Columns" };
-        ui.allocate_ui_with_layout(
-            egui::vec2(w, side),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let label_w = w - side * 2.0 - 26.0 - 6.0;
-                let hit = super::super::super::component::label_mark(
-                    ui,
-                    Some(egui::vec2(label_w, side)),
-                    label,
-                    ui::CAPTION_PT,
-                    theme::text::faint(),
-                    mark.as_ref(),
-                );
-                self.reset_marked(hit, &mark);
-                let minus_live = agree && !list.is_empty();
-                let minus = ui::field_button(
-                    ui,
-                    icon::MINUS,
-                    side,
-                    ui::FieldButton::enabled_if(minus_live),
-                )
-                .on_hover_text(if rows {
-                    "Remove the last row track"
-                } else {
-                    "Remove the last column track"
-                });
-                let count = match (agree, fits) {
-                    (false, _) => "–".to_owned(),
-                    (true, true) => "fit".to_owned(),
-                    (true, false) => track_count(&list).to_string(),
-                };
-                let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, side), egui::Sense::hover());
-                ui.painter().text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    count,
-                    egui::FontId::proportional(ui::CONTROL_PT),
-                    color::text(),
-                );
-                let plus_live = agree && !fits;
-                let plus =
-                    ui::field_button(ui, icon::PLUS, side, ui::FieldButton::enabled_if(plus_live));
-                let plus = match fits {
-                    true => plus.on_hover_text(
-                        "This list repeats to fit — type any other tracks under As CSS",
-                    ),
-                    false => plus.on_hover_text(if rows {
-                        "Add a row track — a copy of the last"
-                    } else {
-                        "Add a column track — a copy of the last"
-                    }),
-                };
-                if minus.clicked() && minus_live {
-                    let i = list.len() - 1;
-                    let from = track_count(&list[..i]);
-                    let to = track_count(&list);
-                    let mut l = list.clone();
-                    l.pop();
-                    let tx = self.grid_tx(subjects, |g| {
-                        with_list(g, rows, &l);
-                        g.areas = areas_without_tracks(&g.areas, rows, from, to);
-                    });
-                    self.session.name_step(
-                        if rows {
-                            "Remove row track"
-                        } else {
-                            "Remove column track"
-                        },
-                        icon::X,
-                    );
-                    self.commit_edit(tx);
+        let live = agree && !fits;
+        let n = track_count(&list);
+        let mut v = n as f64;
+        let word = match (agree, fits) {
+            (false, _) => Some(ui::MIXED_WORD),
+            (true, true) => Some("fit"),
+            (true, false) => None,
+        };
+        let (resp, reset) = ui::disable_unless(ui, live, |ui| {
+            ui::value_field_marked(
+                ui,
+                egui::vec2(w, ui::CONTROL_H),
+                Prefix::Label(if rows { "Rows" } else { "Cols" }),
+                mark.as_ref().map(OverrideMark::field),
+                &mut v,
+                Scrub::whole(0.1).range(0.0..=COUNT_MAX as f64),
+                |d| match word {
+                    Some(w) => d.custom_formatter(move |_, _| w.into()),
+                    None => d.custom_formatter(ui::number(0)),
+                },
+            )
+        })
+        .inner;
+        let resp = match (agree, fits) {
+            (false, _) => resp.on_disabled_hover_text(
+                "These grids have different tracks — edit them under As CSS",
+            ),
+            (true, true) => resp.on_disabled_hover_text(
+                "This list repeats to fit — type any other tracks under As CSS",
+            ),
+            (true, false) => resp.on_hover_text(if rows {
+                "Row tracks — more copies the last, fewer drops them from the end"
+            } else {
+                "Column tracks — more copies the last, fewer drops them from the end"
+            }),
+        };
+        self.reset_marked(reset, &mark);
+        let to = v.round().clamp(0.0, COUNT_MAX as f64) as usize;
+        // From each grid's committed list and areas, not the card's preview: a
+        // scrub down and back up gives back the areas the way down cut.
+        let tx = match live && edited(&resp, to != n) {
+            true => self.grid_tx(subjects, |g| {
+                let was = with_rows(g, rows).to_vec();
+                let old = track_count(&was);
+                with_list(g, rows, &resized(&was, to));
+                if to < old {
+                    g.areas = areas_without_tracks(&g.areas, rows, to, old);
                 }
-                if plus.clicked() && plus_live {
-                    let next = list
-                        .last()
-                        .cloned()
-                        .unwrap_or(Track::Size(TrackSize::Breadth(TrackBreadth::Fr(1.0))));
-                    let mut l = list.clone();
-                    l.push(next);
-                    let tx = self.list_tx(ui.ctx(), subjects, rows, &list, &l);
-                    self.name_add_step(rows);
-                    self.commit_edit(tx);
-                }
-            },
-        );
+            }),
+            false => Transaction(Vec::new()),
+        };
+        self.named_valve(tracks_label(rows), tracks_glyph(rows), &resp, tx);
     }
 
     /// Name the next step after a track added to the list `rows` names.
@@ -1131,8 +1156,9 @@ impl MastikApp {
         );
     }
 
-    /// The two alignment pictures, the *Cell* toggles, the *Columns* and *Rows*
-    /// spreads, and why content alignment does nothing where an `fr` track takes
+    /// *In each cell* with its toggles, then *Tracks in the frame* with the
+    /// *Columns* and *Rows* spreads: each picture under its eyebrow with its words
+    /// beside it, and why content alignment does nothing where an `fr` track takes
     /// the space.
     pub(super) fn grid_align_rows(
         &mut self,
@@ -1143,7 +1169,6 @@ impl MastikApp {
     ) {
         let g = grids[0].clone();
         let gap = ui::CARD_COL_GAP;
-        let side = ui::CONTROL_H;
         let half = (full - gap) / 2.0;
         let ji = agreed(grids, |g| g.justify_items);
         let ai = agreed(grids, |g| g.align_items);
@@ -1214,11 +1239,12 @@ impl MastikApp {
         let mut picked_items = None;
         let mut picked_content = None;
         let mut resets = (false, false);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            // --- in each cell ---
-            ui.allocate_ui(egui::vec2(half, PAD_H + 24.0), |ui| {
-                ui::labelled(ui, "In each cell", |ui| {
+        // Each picture under its eyebrow, its words beside it: the Item card's
+        // *In its cell*.
+        ui::labelled(ui, "In each cell", |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                {
                     let cell = well.shrink(9.0);
                     let kid = kid_in(cell, g.justify_items, g.align_items);
                     let out = ui::flow_well(
@@ -1244,60 +1270,17 @@ impl MastikApp {
                     picked_items = out.picked.or_else(|| {
                         arrowed(ui, &out.resp, &dots(ji.map(item_place), ai.map(item_place)))
                     });
-                });
-            });
-            // --- tracks in the frame ---
-            ui.allocate_ui(egui::vec2(half, PAD_H + 24.0), |ui| {
-                ui::labelled(ui, "Tracks in the frame", |ui| {
-                    let area = well.shrink(6.0);
-                    let xs =
-                        content_axis(g.justify_content, dead(&g, false), area.width(), 18.0, 3.0);
-                    let ys =
-                        content_axis(g.align_content, dead(&g, true), area.height(), 14.0, 3.0);
-                    let kids: Vec<egui::Rect> = ys
-                        .iter()
-                        .flat_map(|(y, h)| {
-                            xs.iter().map(move |(x, w)| {
-                                egui::Rect::from_min_size(
-                                    area.min + egui::vec2(*x, *y),
-                                    egui::vec2(*w, *h),
-                                )
-                            })
-                        })
-                        .collect();
-                    let x = jc.map(|c| content_place(c).filter(|_| !dead_x));
-                    let y = ac.map(|c| content_place(c).filter(|_| !dead_y));
-                    let out = ui::flow_well(
-                        ui,
-                        ui::FlowWell {
-                            size: pad,
-                            kids: &kids,
-                            ghosts: &[],
-                            faded: jc.is_none() || ac.is_none() || dead_x && dead_y,
-                            dots: dots(x, y),
-                            dot_tips: &content_tips,
-                            dot_inset: 3.0,
-                            bands: &[],
-                            mark: content_mark.as_ref().map(OverrideMark::field),
-                            tip: &format!(
-                                "justify-content: {}; align-content: {}",
-                                css_content(g.justify_content, dead(&g, false)),
-                                css_content(g.align_content, dead(&g, true))
-                            ),
-                        },
-                    );
-                    resets.1 = out.reset;
-                    picked_content = out.picked.or_else(|| arrowed(ui, &out.resp, &dots(x, y)));
-                });
+                }
+                let words = match (ji, ai) {
+                    (Some(_), Some(_)) => format!("{}.", items_words(&g)),
+                    _ => "These grids place their items differently.".to_owned(),
+                };
+                readout_line(ui, half, PAD_H, &words);
             });
         });
         self.reset_marked(resets.0, &items_mark);
-        self.reset_marked(resets.1, &content_mark);
         if let Some(i) = picked_items {
             self.place_items(subjects, grids, i % 3, i / 3);
-        }
-        if let Some(i) = picked_content {
-            self.place_tracks(subjects, i % 3, i / 3);
         }
 
         // --- the cell: normal, fill width, fill height, baseline ----------------------
@@ -1395,6 +1378,63 @@ impl MastikApp {
             }
         });
 
+        // --- tracks in the frame --------------------------------------------------------
+        ui::labelled(ui, "Tracks in the frame", |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                {
+                    let area = well.shrink(6.0);
+                    let xs =
+                        content_axis(g.justify_content, dead(&g, false), area.width(), 18.0, 3.0);
+                    let ys =
+                        content_axis(g.align_content, dead(&g, true), area.height(), 14.0, 3.0);
+                    let kids: Vec<egui::Rect> = ys
+                        .iter()
+                        .flat_map(|(y, h)| {
+                            xs.iter().map(move |(x, w)| {
+                                egui::Rect::from_min_size(
+                                    area.min + egui::vec2(*x, *y),
+                                    egui::vec2(*w, *h),
+                                )
+                            })
+                        })
+                        .collect();
+                    let x = jc.map(|c| content_place(c).filter(|_| !dead_x));
+                    let y = ac.map(|c| content_place(c).filter(|_| !dead_y));
+                    let out = ui::flow_well(
+                        ui,
+                        ui::FlowWell {
+                            size: pad,
+                            kids: &kids,
+                            ghosts: &[],
+                            faded: jc.is_none() || ac.is_none() || dead_x && dead_y,
+                            dots: dots(x, y),
+                            dot_tips: &content_tips,
+                            dot_inset: 3.0,
+                            bands: &[],
+                            mark: content_mark.as_ref().map(OverrideMark::field),
+                            tip: &format!(
+                                "justify-content: {}; align-content: {}",
+                                css_content(g.justify_content, dead(&g, false)),
+                                css_content(g.align_content, dead(&g, true))
+                            ),
+                        },
+                    );
+                    resets.1 = out.reset;
+                    picked_content = out.picked.or_else(|| arrowed(ui, &out.resp, &dots(x, y)));
+                }
+                let words = match (jc, ac) {
+                    (Some(x), Some(y)) => content_words(x, y, dead_x, dead_y),
+                    _ => "These grids place their tracks differently.".to_owned(),
+                };
+                readout_line(ui, half, PAD_H, &words);
+            });
+        });
+        self.reset_marked(resets.1, &content_mark);
+        if let Some(i) = picked_content {
+            self.place_tracks(subjects, i % 3, i / 3);
+        }
+
         // --- columns and rows: the tracks' spreads -------------------------------------
         for (rows_axis, label, value, dead_axis, m) in [
             (false, "Columns", jc, dead_x, jc_mark),
@@ -1414,45 +1454,33 @@ impl MastikApp {
                     ACROSS
                 }
             };
-            let (pick, reset) = ui
-                .horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    let (r, _) =
-                        ui.allocate_exact_size(egui::vec2(ROW_LABEL_W, side), egui::Sense::hover());
-                    ui.painter().text(
-                        r.left_center(),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        egui::FontId::proportional(ui::CAPTION_PT),
-                        theme::text::faint(),
-                    );
-                    ui::segmented_marked(
-                        ui,
-                        full - ROW_LABEL_W - gap,
-                        ui::SEGMENT_CELL_H,
-                        SPREADS.len(),
-                        match (live, spread) {
-                            (true, Some(s)) => s,
-                            _ => SPREADS.len(),
-                        },
-                        |_| live,
-                        |i| if dead_axis { why } else { SPREAD_TIPS[i] },
-                        m.as_ref().map(OverrideMark::field),
-                        |p, i, r, on| match spread {
-                            None if live && i == 0 => ui::segment_mixed(p, r),
-                            _ => {
-                                let gl = Glyph::Content(SPREADS[i]);
-                                let ink = match (live, on) {
-                                    (false, _) => theme::text::disabled(),
-                                    (true, true) => color::text(),
-                                    (true, false) => theme::text::dim(),
-                                };
-                                paint_glyph(p, r.center(), GLYPH_PT, gl, orient(gl), ink);
-                            }
-                        },
-                    )
-                })
-                .inner;
+            let (pick, reset) = ui::labelled(ui, label, |ui| {
+                ui::segmented_marked(
+                    ui,
+                    full,
+                    ui::SEGMENT_CELL_H,
+                    SPREADS.len(),
+                    match (live, spread) {
+                        (true, Some(s)) => s,
+                        _ => SPREADS.len(),
+                    },
+                    |_| live,
+                    |i| if dead_axis { why } else { SPREAD_TIPS[i] },
+                    m.as_ref().map(OverrideMark::field),
+                    |p, i, r, on| match spread {
+                        None if live && i == 0 => ui::segment_mixed(p, r),
+                        _ => {
+                            let gl = Glyph::Content(SPREADS[i]);
+                            let ink = match (live, on) {
+                                (false, _) => theme::text::disabled(),
+                                (true, true) => color::text(),
+                                (true, false) => theme::text::dim(),
+                            };
+                            paint_glyph(p, r.center(), GLYPH_PT, gl, orient(gl), ink);
+                        }
+                    },
+                )
+            });
             self.reset_marked(reset, &m);
             if let Some(i) = pick.filter(|_| !dead_axis) {
                 // Packed keeps a packed alignment where a grid has one.
