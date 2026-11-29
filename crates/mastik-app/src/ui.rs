@@ -8984,6 +8984,106 @@ pub fn slider(
     resp
 }
 
+// --- the limit rail ----------------------------------------------------------
+
+/// The row a [`limit_rail`] allocates: the [`slider`]'s rail and knob, and a
+/// caption line of numbers under it.
+pub const LIMIT_RAIL_H: f32 = SLIDER_H + 15.0;
+
+/// A layer's size against its limits on one axis, in px: the allowed band, a
+/// tick at each limit set, and the [`slider`]'s knob where the layer is now. A
+/// limit the layer is held at ticks in the warning ink, so a layer that will not
+/// grow says why. A picture: it only tips.
+pub fn limit_rail(
+    ui: &mut egui::Ui,
+    width: f32,
+    min: Option<f64>,
+    max: Option<f64>,
+    now: Option<f64>,
+    tip: &str,
+) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(width, LIMIT_RAIL_H), egui::Sense::hover());
+    use crate::panels::variables::number_text;
+    let half = SLIDER_H / 2.0;
+    let travel = (rect.width() - SLIDER_H).max(1.0);
+    // 0 to a quarter past the largest number, so the band never runs to the end.
+    let top = [min, max, now].into_iter().flatten().fold(1.0, f64::max) * 1.25;
+    let x = |v: f64| rect.left() + half + travel * (v / top).clamp(0.0, 1.0) as f32;
+    let cy = rect.top() + half;
+    let p = ui.painter_at(rect.expand(1.0));
+    let r = egui::CornerRadius::same(SLIDER_RAIL_H as u8);
+    p.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left(), cy - SLIDER_RAIL_H / 2.0),
+            egui::pos2(rect.right(), cy + SLIDER_RAIL_H / 2.0),
+        ),
+        r,
+        theme::color::text_a(33),
+    );
+    let (lo, hi) = (x(min.unwrap_or(0.0)), max.map_or(rect.right() - half, x));
+    if hi > lo {
+        let band = egui::Rect::from_min_max(egui::pos2(lo, cy - 3.5), egui::pos2(hi, cy + 3.5));
+        p.rect_filled(band, 3.0, color::accent_a(56));
+        p.rect_stroke(
+            band,
+            3.0,
+            egui::Stroke::new(1.0, color::accent_a(140)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let held = |limit: f64| now.is_some_and(|n| (n - limit).abs() < 0.5);
+    let small = egui::FontId::proportional(CAPTION_PT);
+    let label_y = rect.bottom() - CAPTION_PT / 2.0 - 1.0;
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    let mut label = |at: f32, text: String, ink: egui::Color32| {
+        let g = p.layout_no_wrap(text, small.clone(), ink);
+        let w = g.size().x;
+        let left = (at - w / 2.0).clamp(rect.left(), rect.right() - w);
+        let r = egui::Rect::from_min_size(egui::pos2(left, label_y - g.size().y / 2.0), g.size());
+        if taken
+            .iter()
+            .any(|t| t.expand2(egui::vec2(3.0, 0.0)).intersects(r))
+        {
+            return;
+        }
+        taken.push(r);
+        p.galley(r.min, g, ink);
+    };
+    let ink = |limit: f64| match held(limit) {
+        true => color::warn(),
+        false => color::accent_300(),
+    };
+    let limits = [min, max].into_iter().flatten();
+    for limit in limits.clone() {
+        p.rect_filled(
+            egui::Rect::from_center_size(egui::pos2(x(limit), cy), egui::vec2(2.0, SLIDER_H + 4.0)),
+            1.0,
+            ink(limit),
+        );
+    }
+    // Where the labels meet, the first laid wins: now's, then the limits'.
+    if let Some(n) = now {
+        let at = egui::pos2(x(n), cy);
+        p.circle_filled(
+            at + egui::vec2(0.0, 1.0),
+            half,
+            egui::Color32::from_black_alpha(60),
+        );
+        p.circle_filled(at, half, color::on_accent());
+        let held_ink = limits.clone().find(|l| held(*l)).map(ink);
+        label(
+            at.x,
+            format!("{} now", number_text(n)),
+            held_ink.unwrap_or_else(theme::text::faint),
+        );
+    }
+    for limit in limits {
+        label(x(limit), number_text(limit), ink(limit));
+    }
+    resp.on_hover_text(tip)
+}
+
 // --- the switch ------------------------------------------------------------
 
 /// The track a [`paint_switch`] paints, and so the space one claims in a row.

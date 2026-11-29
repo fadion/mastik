@@ -2446,6 +2446,10 @@ impl MastikApp {
             ];
             for (slot, (label, horizontal, get, put)) in limits.into_iter().enumerate() {
                 let along = drawn.map(|b| if horizontal { b.width() } else { b.height() });
+                if slot % 2 == 0 {
+                    let (min, max) = (limits[slot].2, limits[slot + 1].2);
+                    self.limit_rail(ui, subjects, items, horizontal, min, max, along, full);
+                }
                 // One layer's limit binds; a selection's row is its shared value.
                 let key = match subjects {
                     [id] => Some(super::binding::FieldKey::Limit { id: *id, slot }),
@@ -2466,6 +2470,72 @@ impl MastikApp {
                 );
             }
         }
+    }
+
+    /// One axis's limits as a rail over its two rows: the band they allow and where
+    /// the first subject is now. Drawn only where the subjects share a limit on the
+    /// axis; with none set the rows alone say *auto*.
+    #[allow(clippy::too_many_arguments)]
+    fn limit_rail(
+        &self,
+        ui: &mut egui::Ui,
+        subjects: &[NodeId],
+        items: &[LayoutItem],
+        horizontal: bool,
+        min: fn(&LayoutItem) -> Dimension,
+        max: fn(&LayoutItem) -> Dimension,
+        now: Option<f64>,
+        full: f32,
+    ) {
+        let extent = self
+            .session
+            .doc
+            .get(subjects[0])
+            .and_then(|n| n.parent())
+            .and_then(|p| self.content_extent(p, horizontal));
+        let px = |get: fn(&LayoutItem) -> Dimension| match shared(items, get)? {
+            Dimension::Px(v) => Some(v),
+            Dimension::Percent(p) => extent.map(|e| p * e / 100.0),
+            Dimension::Auto | Dimension::FitContent => None,
+        };
+        let (lo, hi) = (px(min), px(max));
+        // The rail takes one auto id; an axis without one skips it, or the fields
+        // under it would change ids (and swap their typing) as the first limit lands.
+        if lo.is_none() && hi.is_none() {
+            ui.skip_ahead_auto_ids(1);
+            return;
+        }
+        let axis = if horizontal { "Width" } else { "Height" };
+        let word = super::variables::number_text;
+        let near = |l: Option<f64>| l.zip(now).is_some_and(|(l, n)| (n - l).abs() < 0.5);
+        let tip = match (now, lo, hi) {
+            (Some(n), Some(_), _) if near(lo) => {
+                format!(
+                    "{axis} {} — held at its min {}",
+                    word(n),
+                    axis.to_lowercase()
+                )
+            }
+            (Some(n), _, Some(_)) if near(hi) => {
+                format!(
+                    "{axis} {} — held at its max {}",
+                    word(n),
+                    axis.to_lowercase()
+                )
+            }
+            (n, lo, hi) => {
+                let now = n
+                    .map(|n| format!("{axis} {}", word(n)))
+                    .unwrap_or(axis.into());
+                match (lo, hi) {
+                    (Some(a), Some(b)) => format!("{now} — between {} and {}", word(a), word(b)),
+                    (Some(a), None) => format!("{now} — at least {}", word(a)),
+                    (None, Some(b)) => format!("{now} — at most {}", word(b)),
+                    (None, None) => now,
+                }
+            }
+        };
+        ui::limit_rail(ui, full, lo, hi, now, &tip);
     }
 
     /// The content box of container `id` along one axis — its drawn size less its
@@ -4619,7 +4689,8 @@ mod tests {
     /// Each size limit's field (`limit_rows`) writes its own limit and no other.
     ///
     /// flip: the `Max width` row's setter writing `min_width` → fails at *"each limit
-    /// its own number"*.
+    /// its own number"*; `limit_rail`'s `skip_ahead_auto_ids` dropped, the same (the
+    /// first limit's rail shifts the fields' ids).
     #[test]
     fn each_limit_field_writes_its_own_limit() {
         let s = scene();
@@ -6671,6 +6742,50 @@ mod tests {
             1,
             "the same limit at different values: 1 set, the values the fields' business"
         );
+    }
+
+    /// The limits draw a rail for an axis with one set and none for the other, and
+    /// a layer held at its min says so in the warning ink.
+    ///
+    /// flip: `limit_rail`'s early return on no limits dropped → fails at *"no
+    /// rail for the height"*; `held` never true → fails at *"held, in the
+    /// warning ink"*.
+    #[test]
+    fn a_limit_set_draws_its_axis_as_a_rail() {
+        let mut s = scene();
+        // `a` is 40 wide: a min of 70 holds it there.
+        set_item(&mut s.app, s.a, |i| {
+            i.min_width = Dimension::Px(70.0);
+            i.max_width = Dimension::Px(300.0);
+        });
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        p.ctx
+            .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+        p.app.session.selection.set(vec![a]);
+        let shapes = p.shapes();
+        let nows: Vec<String> = shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Text(t) if t.galley.text().ends_with(" now") => {
+                    Some(t.galley.text().to_owned())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            nows,
+            ["70 now"],
+            "one rail, the width's; no rail for the height"
+        );
+        let held = shapes.iter().any(|cs| match &cs.shape {
+            egui::epaint::Shape::Text(t) => {
+                t.galley.text() == "70 now" && t.fallback_color == color::warn()
+            }
+            _ => false,
+        });
+        assert!(held, "held, in the warning ink");
+        assert_eq!(p.runs("300").len(), 2, "the max's label and its field");
     }
 
     /// A receipt over two items held at opposite ends (`start` and `end`) names both
