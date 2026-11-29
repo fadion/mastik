@@ -8993,7 +8993,8 @@ pub const LIMIT_RAIL_H: f32 = SLIDER_H + 15.0;
 /// A layer's size against its limits on one axis, in px: the allowed band, a
 /// tick at each limit set, and the [`slider`]'s knob where the layer is now. A
 /// limit the layer is held at ticks in the warning ink, so a layer that will not
-/// grow says why. A picture: it only tips.
+/// grow says why. With no limit set it is drawn disabled, the rail and the
+/// knob alone. A picture: it only tips.
 pub fn limit_rail(
     ui: &mut egui::Ui,
     width: f32,
@@ -9013,14 +9014,31 @@ pub fn limit_rail(
     let cy = rect.top() + half;
     let p = ui.painter_at(rect.expand(1.0));
     let r = egui::CornerRadius::same(SLIDER_RAIL_H as u8);
+    let off = min.is_none() && max.is_none();
     p.rect_filled(
         egui::Rect::from_min_max(
             egui::pos2(rect.left(), cy - SLIDER_RAIL_H / 2.0),
             egui::pos2(rect.right(), cy + SLIDER_RAIL_H / 2.0),
         ),
         r,
-        theme::color::text_a(33),
+        theme::color::text_a(if off { 16 } else { 33 }),
     );
+    if off {
+        if let Some(n) = now {
+            let at = egui::pos2(x(n), cy);
+            p.circle_filled(at, half, theme::text::disabled());
+            let label = p.layout_no_wrap(
+                format!("{} now", number_text(n)),
+                egui::FontId::proportional(CAPTION_PT),
+                theme::text::disabled(),
+            );
+            let w = label.size().x;
+            let left = (at.x - w / 2.0).clamp(rect.left(), rect.right() - w);
+            let y = rect.bottom() - CAPTION_PT / 2.0 - 1.0 - label.size().y / 2.0;
+            p.galley(egui::pos2(left, y), label, theme::text::disabled());
+        }
+        return resp.on_hover_text(tip);
+    }
     let (lo, hi) = (x(min.unwrap_or(0.0)), max.map_or(rect.right() - half, x));
     if hi > lo {
         let band = egui::Rect::from_min_max(egui::pos2(lo, cy - 3.5), egui::pos2(hi, cy + 3.5));

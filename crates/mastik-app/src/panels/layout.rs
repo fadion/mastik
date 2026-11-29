@@ -2399,32 +2399,12 @@ impl MastikApp {
         let set = shared(items, pattern).map(|p| p.iter().filter(|s| **s).count());
         let key = egui::Id::new("flex-item-limits");
         let open = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
-        // The whole row toggles; registered before the fold head, which wins its own
-        // caret and word and brightens them.
-        let hit = ui.interact(
-            egui::Rect::from_min_size(
-                ui.cursor().min,
-                egui::vec2(ui.available_width(), ui::FOLD_HEAD_H),
-            ),
-            egui::Id::new("flex-item-limits-row"),
-            egui::Sense::click(),
-        );
-        let mut head_clicked = false;
-        ui.horizontal(|ui| {
-            head_clicked = ui::fold_head(ui, "Min / max", open).0.clicked();
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(match set {
-                        None => "Mixed".to_owned(),
-                        Some(0) => "All auto".to_owned(),
-                        Some(n) => format!("{n} set"),
-                    })
-                    .size(ui::CAPTION_PT)
-                    .color(theme::text::faint()),
-                );
-            });
-        });
-        if hit.clicked() || head_clicked {
+        let summary = match set {
+            None => "Mixed".to_owned(),
+            Some(0) => "All auto".to_owned(),
+            Some(n) => format!("{n} set"),
+        };
+        if ui::fold_rule_noted(ui, "Min / max", open, 0, Some(&summary)).clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(key, !open));
         }
         if open {
@@ -2447,6 +2427,10 @@ impl MastikApp {
             for (slot, (label, horizontal, get, put)) in limits.into_iter().enumerate() {
                 let along = drawn.map(|b| if horizontal { b.width() } else { b.height() });
                 if slot % 2 == 0 {
+                    // The height's rail parted from the width's fields above it.
+                    if slot > 0 {
+                        ui.add_space(ui::CARD_ROW_GAP);
+                    }
                     let (min, max) = (limits[slot].2, limits[slot + 1].2);
                     self.limit_rail(ui, subjects, items, horizontal, min, max, along, full);
                 }
@@ -2473,8 +2457,8 @@ impl MastikApp {
     }
 
     /// One axis's limits as a rail over its two rows: the band they allow and where
-    /// the first subject is now. Drawn only where the subjects share a limit on the
-    /// axis; with none set the rows alone say *auto*.
+    /// the first subject is now. Drawn disabled where the subjects share no limit
+    /// on the axis, so the first limit set does not push the rows down.
     #[allow(clippy::too_many_arguments)]
     fn limit_rail(
         &self,
@@ -2499,12 +2483,6 @@ impl MastikApp {
             Dimension::Auto | Dimension::FitContent => None,
         };
         let (lo, hi) = (px(min), px(max));
-        // The rail takes one auto id; an axis without one skips it, or the fields
-        // under it would change ids (and swap their typing) as the first limit lands.
-        if lo.is_none() && hi.is_none() {
-            ui.skip_ahead_auto_ids(1);
-            return;
-        }
         let axis = if horizontal { "Width" } else { "Height" };
         let word = super::variables::number_text;
         let near = |l: Option<f64>| l.zip(now).is_some_and(|(l, n)| (n - l).abs() < 0.5);
@@ -2531,7 +2509,7 @@ impl MastikApp {
                     (Some(a), Some(b)) => format!("{now} — between {} and {}", word(a), word(b)),
                     (Some(a), None) => format!("{now} — at least {}", word(a)),
                     (None, Some(b)) => format!("{now} — at most {}", word(b)),
-                    (None, None) => now,
+                    (None, None) => format!("{now} — no limit set"),
                 }
             }
         };
@@ -4689,15 +4667,14 @@ mod tests {
     /// Each size limit's field (`limit_rows`) writes its own limit and no other.
     ///
     /// flip: the `Max width` row's setter writing `min_width` → fails at *"each limit
-    /// its own number"*; `limit_rail`'s `skip_ahead_auto_ids` dropped, the same (the
-    /// first limit's rail shifts the fields' ids).
+    /// its own number"*.
     #[test]
     fn each_limit_field_writes_its_own_limit() {
         let s = scene();
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a]);
-        let at = p.run("MIN / MAX");
+        let at = p.run("Min / max");
         p.click(at);
         for (label, typed) in [
             ("Min width", "30"),
@@ -6744,12 +6721,12 @@ mod tests {
         );
     }
 
-    /// The limits draw a rail for an axis with one set and none for the other, and
-    /// a layer held at its min says so in the warning ink.
+    /// The limits draw a live rail for an axis with one set and a disabled one for
+    /// the other, and a layer held at its min says so in the warning ink.
     ///
-    /// flip: `limit_rail`'s early return on no limits dropped → fails at *"no
-    /// rail for the height"*; `held` never true → fails at *"held, in the
-    /// warning ink"*.
+    /// flip: `ui::limit_rail`'s disabled arm dropped → fails at *"the width's rail
+    /// live, the height's drawn disabled"*; `held` never true → fails at *"held,
+    /// in the warning ink"*.
     #[test]
     fn a_limit_set_draws_its_axis_as_a_rail() {
         let mut s = scene();
@@ -6764,19 +6741,20 @@ mod tests {
             .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
-        let nows: Vec<String> = shapes
+        let nows: Vec<(String, bool)> = shapes
             .iter()
             .filter_map(|cs| match &cs.shape {
-                egui::epaint::Shape::Text(t) if t.galley.text().ends_with(" now") => {
-                    Some(t.galley.text().to_owned())
-                }
+                egui::epaint::Shape::Text(t) if t.galley.text().ends_with(" now") => Some((
+                    t.galley.text().to_owned(),
+                    t.fallback_color == theme::text::disabled(),
+                )),
                 _ => None,
             })
             .collect();
         assert_eq!(
             nows,
-            ["70 now"],
-            "one rail, the width's; no rail for the height"
+            [("70 now".to_owned(), false), ("160 now".to_owned(), true)],
+            "the width's rail live, the height's drawn disabled"
         );
         let held = shapes.iter().any(|cs| match &cs.shape {
             egui::epaint::Shape::Text(t) => {
