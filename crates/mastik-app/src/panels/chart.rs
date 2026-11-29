@@ -1160,6 +1160,11 @@ impl MastikApp {
                 app.chart_type_rows(ui, id, &chart);
                 app.chart_head(ui, id, &chart, tab);
                 app.chart_tab_strip(ui, &chart, tab);
+                // Which axis Axes edits is the card's, not the look's, so the
+                // strip stays live over a styled chart's capsule.
+                if tab == ChartTab::Axes {
+                    app.chart_axes_strip(ui, &chart);
+                }
             },
             |app, ui| {
                 let rows = if styled { Rows::Look } else { Rows::All };
@@ -1233,7 +1238,6 @@ impl MastikApp {
             ChartTab::Data if own => self.chart_data_tab(ui, id, chart, several),
             ChartTab::Marks if look => self.chart_marks_tab(ui, id, chart, own),
             ChartTab::Axes if look => {
-                self.chart_axes_strip(ui, chart);
                 self.chart_axis_rows(ui, id, chart, self.chart_value_axis, own);
             }
             ChartTab::Labels if look => self.chart_labels_tab(ui, id, chart),
@@ -2088,7 +2092,6 @@ impl MastikApp {
                     ui.id().with(("chart-part", id, i)),
                     egui::Sense::click(),
                 )
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(part_tip(chart.kind, *part));
             if resp.hovered() {
                 ui.painter().rect_stroke(
@@ -5939,10 +5942,11 @@ fn auto_extent(chart: &Chart, value: bool) -> (f64, f64) {
     (ticks.min, ticks.max)
 }
 
-/// The value axis's and the category axis's eyebrows, as `kind` draws them.
+/// The value axis's and the category axis's names, as `kind` calls them: the
+/// Axes strip's tips and the picture's corner. Never a side, which the axis
+/// may be moved off.
 fn axis_titles(kind: ChartKind) -> (&'static str, &'static str) {
     match kind {
-        ChartKind::Bar => ("Value axis (bottom)", "Category axis (left)"),
         ChartKind::Scatter => ("Y axis", "X axis"),
         _ => ("Value axis", "Category axis"),
     }
