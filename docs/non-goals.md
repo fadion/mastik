@@ -58,6 +58,7 @@ it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its conside
 - **Wide-gamut colour (Display P3)** — the document stores sRGB. A P3 document would need a tag or a conversion in every export, every colour calculation (contrast, vision simulation, colour review) and every copy between documents, and a display path per OS that wgpu does not expose; most viewers of the output would see sRGB anyway. OKLCH is a way to pick sRGB colours, its picks past the gamut mapped into it (`app-dataflow.md`, *Colour picker*).
 - **Diamond gradients** — Figma-only; peniko has no such kind, so the model would need its own gradient type for it. The Figma import reads one as radial and says so.
 - **A CSS display format in the picker** — CSS colours are typed or pasted into any colour field; the value row shows Hex, RGB, HSL, HSB or OKLCH.
+- **An angle and distance for a shadow, or preset rows, in the effect popover** — CSS, the save format and every export speak X and Y, so a dial would be a second way to say the same thing; a document's own shadow presets are its effect styles (`inspector.md`, *Effects*).
 - **Setting one channel across layers that disagree** — over a *Mixed* row the value row is the text field, which sets the whole colour.
 
 ## Text

@@ -162,6 +162,13 @@ After the slices:
   Rendering only the part of the screen the stage shows, at full density, bounds both the texture
   and the per-frame cost. Needs a GPU-attended change and a check on a device.
 
+## Later · Effects
+
+- **A shadow's offset handle on the canvas** while its effect popover is open, as a progressive
+  blur's ramp ends are (`tools.md`, `edited_ramp`). The popover's tile throws the shadow today
+  (`effect_tile`). Trigger: a shadow is asked to be set against the page it sits on, where the
+  tile's grounds are not enough; at low zoom the handle would cover the offset it sets.
+
 ## Later · Platform and dependencies
 
 - **egui 0.36** is blocked by vello requiring wgpu 29 (check — last asked 2026-09-03). Re-derive
