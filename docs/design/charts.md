@@ -832,12 +832,12 @@ on the card, disabled with its reason.
   worker (`chart_data_dialog`, `Then::ChartData`) into a new data set named for the file, linked,
   and moves the chart onto it in one step; *Save as table* is the data window's (*The data
   window*). Then the summary (*3 series · 12 rows*, a Sankey's
-  *8 flows*), *Edit data…* (an `ui::action_button`, tooltip *Open the chart's table over the
+  *8 flows*; a `ui::selection_note`), *Edit data…* (an `ui::action_button`, tooltip *Open the chart's table over the
   canvas*), the source line while linked (`chart_source_line`; a chart reading a set shows the
   set's, the List card's `data_set_link_rows`; both painted by `chart_import::link_rows`), the
   left-out line (*2
   values left out*, the reasons in its tooltip) or the refusal (*Too many marks: …*, *Flows loop
-  back: …*) in the warning ink, and the mapping: *Category* (*X axis* for a scatter) or a Sankey's
+  back: …*) as a warning `ui::note_line`, as the List card's, and the mapping: *Category* (*X axis* for a scatter) or a Sankey's
   *From*, *To* and *Value* as dropdowns of columns. Then a block of the chart's colours, *Series*
   (or *Slices*, *Nodes*, *Groups*, *Categories*, `named_mark_noun`; a waterfall's *Steps*), then
   a *Highlight* block (not a Sankey). Several charts show only *Edit data one chart at a time*,
@@ -996,7 +996,7 @@ on the card, disabled with its reason.
     steps *‹Role› colour* and *‹Role› weight* (`ROLE_STEPS`).
 - **References** — an eyebrow, *Lines and bands · n*, shown only once the chart holds one. Each row:
   the reference's swatch, its label, where it stands right-aligned in the muted ink (a band's
-  *from–to*), then an eye (*Show reference*) and a × (*Remove reference*). After the rows, *Add
+  *from–to*), then an eye (steps *Hide reference* / *Show reference*) and a × (*Remove reference*). After the rows, *Add
   reference* (`ui::action_button`, `PLUS`, one card column wide) adds a line at the rounded
   middle of the drawn value extent (step *Add reference*), disabled with its reason: *A radar
   takes no references*, *Only a chart with axes takes references*, *Edit references one chart at
@@ -1050,7 +1050,7 @@ row (the frame's fill, never the style's), a column or bar chart's bar shape and
 and a pie's *Slice order* and *Group small slices*; on Axes the open axis's typed range and
 title. Data and References are wholly live after the capsule, then *Flatten chart*. While a
 chart style the card is not editing holds the look, what the look holds outside the capsule is
-shown disabled with *From the style · Detach to change*: the theme cells, the presets, the
+shown disabled with *From the style · Detach to edit*: the theme cells, the presets, the
 palette dropdown, and a type variant that would change the look (a line's curve, a donut, a
 filled radar), while stacking and a waterfall's direction stay live. The series' own swatches
 stay live. Under the browser's

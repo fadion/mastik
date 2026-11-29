@@ -91,11 +91,11 @@ fn part_tip(kind: ChartKind, part: anatomy::Part) -> &'static str {
 
 /// A theme cell's face: the ground it picks as a swatch, *Auto* split
 /// corner to corner between the light and the dark one.
-fn paint_theme_cell(p: &egui::Painter, cell: egui::Rect, theme: chart::Theme, on: bool) {
-    let swatch = egui::Rect::from_center_size(cell.center(), egui::vec2(12.0, 12.0));
-    let edge = egui::Stroke::new(1.0, ui::segment_ink(on).gamma_multiply(0.5));
+fn paint_theme_cell(p: &egui::Painter, cell: egui::Rect, theme: chart::Theme) {
+    let swatch = egui::Rect::from_center_size(cell.center(), egui::Vec2::splat(THEME_SWATCH));
+    let edge = egui::Stroke::new(1.0, ui::swatch_hairline());
     let ground = |dark: bool| ui::color_to_egui(chart::chrome(dark).ground);
-    let round = egui::CornerRadius::same(2);
+    let round = egui::CornerRadius::same(ui::colour_chip_radius(swatch) as u8);
     match theme {
         chart::Theme::Light | chart::Theme::Dark => {
             p.rect(
@@ -448,6 +448,9 @@ const SPARK_POINTS: usize = 48;
 /// A palette colour's chip on the palette dropdown's face: under the
 /// swatch chip, so four sit beside the name without crowding it.
 const PALETTE_CHIP: f32 = 9.0;
+/// A theme cell's swatch: under [`ui::COLOUR_CHIP`], which would leave a
+/// toolbar-height cell's lit ground no margin round it.
+const THEME_SWATCH: f32 = 12.0;
 /// A sparkline's size in a colour row.
 const SPARK: egui::Vec2 = egui::vec2(40.0, 14.0);
 
@@ -1243,8 +1246,7 @@ impl MastikApp {
             ChartTab::Labels if look => self.chart_labels_tab(ui, id, chart),
             ChartTab::References if own => self.chart_references_tab(ui, id, chart, several),
             // A styled chart's own rows of a look tab, which the style never holds.
-            ChartTab::Marks => {
-                ui.label(ui::eyebrow("This chart"));
+            ChartTab::Marks => ui::labelled(ui, "This chart", |ui| {
                 self.chart_background_row(ui, id, chart);
                 match chart.kind {
                     ChartKind::Column | ChartKind::Bar => {
@@ -1255,16 +1257,15 @@ impl MastikApp {
                     ChartKind::Pie => self.chart_slice_own_rows(ui, id, chart),
                     _ => {}
                 }
-            }
-            ChartTab::Axes => {
+            }),
+            ChartTab::Axes => ui::labelled(ui, "This chart", |ui| {
                 let value = self.chart_value_axis;
-                ui.label(ui::eyebrow("This chart"));
                 if value || chart.kind == ChartKind::Scatter {
                     self.chart_axis_range(ui, id, chart, value);
                 }
                 let label = if value { "Value axis" } else { "Category axis" };
                 self.chart_axis_title(ui, id, chart, value, label);
-            }
+            }),
             ChartTab::Data | ChartTab::Labels | ChartTab::References => {}
         }
     }
@@ -1320,18 +1321,15 @@ impl MastikApp {
         }
     }
 
-    /// An eyebrow `label` over the rows `add` draws, in a scope of their own so
-    /// it lights while the pointer is over them.
+    /// An eyebrow `label` over the rows `add` draws, [`ui::labelled`] so it sits
+    /// the label gap above them and lights while the pointer is over them.
     fn chart_block(
         &mut self,
         ui: &mut egui::Ui,
         label: &str,
         add: impl FnOnce(&mut Self, &mut egui::Ui),
     ) {
-        ui.scope(|ui| {
-            ui::block_eyebrow(ui, label);
-            add(self, ui);
-        });
+        ui::labelled(ui, label, |ui| add(self, ui));
     }
 
     /// *Marks*: what the chart draws, its stroke, then *Ground*: the
@@ -1426,8 +1424,7 @@ impl MastikApp {
 
     /// *Bar order*, drawn, and what a sorted chart sorts by.
     fn chart_bar_order_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        ui.scope(|ui| {
-            ui::block_eyebrow(ui, "Bar order");
+        ui::labelled(ui, "Bar order", |ui| {
             let w = ui.available_width();
             self.chart_drawn_of(
                 ui,
@@ -1467,8 +1464,7 @@ impl MastikApp {
 
     /// *Slice order*, drawn, and *Group small slices* with its threshold.
     fn chart_slice_own_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        ui.scope(|ui| {
-            ui::block_eyebrow(ui, "Slice order");
+        ui::labelled(ui, "Slice order", |ui| {
             let w = ui.available_width();
             self.chart_drawn_of(
                 ui,
@@ -2032,7 +2028,7 @@ impl MastikApp {
                 |i| !off(i),
                 |i| {
                     if styled(i) {
-                        "From the style · Detach to change"
+                        "From the style · Detach to edit"
                     } else if lollipops && i > 0 {
                         "Lollipops don't stack"
                     } else {
@@ -2142,13 +2138,13 @@ impl MastikApp {
         });
         if locked {
             held.response
-                .on_disabled_hover_text("From the style · Detach to change");
+                .on_disabled_hover_text("From the style · Detach to edit");
         }
         ui::readout_line(ui, full, ui::READOUT_H, &readout(chart));
         let held = ui::disable_unless(ui, !locked, |ui| self.chart_presets(ui, id, chart));
         if locked {
             held.response
-                .on_disabled_hover_text("From the style · Detach to change");
+                .on_disabled_hover_text("From the style · Detach to edit");
         }
     }
 
@@ -2276,7 +2272,7 @@ impl MastikApp {
             lit(&options, chart.options.theme),
             |_| true,
             |i| options[i].1,
-            |p, i, r, on| paint_theme_cell(p, r, options[i].0, on),
+            |p, i, r, _| paint_theme_cell(p, r, options[i].0),
         );
         if let Some(i) = pick {
             self.chart_set_theme(id, chart, options[i].0);
@@ -2607,11 +2603,7 @@ impl MastikApp {
                 ui::count_as(rows, "row", "rows")
             ),
         };
-        ui.label(
-            egui::RichText::new(summary)
-                .size(ui::SMALL_PT)
-                .color(theme::text::muted()),
-        );
+        ui::selection_note(ui, &summary);
         let size = egui::vec2(ui.available_width(), ui::CONTROL_H);
         if ui::action_button(ui, icon::TABLE, "Edit data…", ui::FieldButton::Off, size)
             .on_hover_text("Open the chart's table over the canvas")
@@ -2628,19 +2620,17 @@ impl MastikApp {
         }
         if let Some(cache) = self.chart_card.as_ref().filter(|c| c.id == id) {
             if let Some(why) = &cache.refusal {
-                ui.label(
-                    egui::RichText::new(why)
-                        .size(ui::SMALL_PT)
-                        .color(color::warn()),
-                );
+                ui::note_line(ui, icon::WARNING, color::warn(), why, None);
             } else if !cache.left_out.is_empty() {
                 let n = cache.left_out.len();
-                ui.label(
-                    egui::RichText::new(format!("{} left out", ui::count_as(n, "value", "values")))
-                        .size(ui::SMALL_PT)
-                        .color(color::warn()),
-                )
-                .on_hover_text(cache.left_out.join("\n"));
+                let said = format!("{} left out", ui::count_as(n, "value", "values"));
+                ui::note_line_tip(
+                    ui,
+                    icon::WARNING,
+                    color::warn(),
+                    &said,
+                    &cache.left_out.join("\n"),
+                );
             }
         }
         let names: Vec<&str> = chart
@@ -2743,7 +2733,7 @@ impl MastikApp {
         // from, while the series' own swatches below stay live.
         let locked = self.chart_look_locked(id);
         let shown = match locked {
-            true => "From the style · Detach to change".to_string(),
+            true => "From the style · Detach to edit".to_string(),
             false => shown,
         };
         enum Pick {
@@ -2800,11 +2790,7 @@ impl MastikApp {
                             egui::pos2(x, mid - side / 2.0),
                             egui::Vec2::splat(side),
                         );
-                        ui.painter().rect_filled(
-                            chip,
-                            egui::CornerRadius::same(2),
-                            ui::color_to_egui(*c),
-                        );
+                        ui::paint_colour_chip(ui.painter(), chip, ui::color_to_egui(*c));
                     }
                 }
             });
@@ -2935,7 +2921,8 @@ impl MastikApp {
                     {
                         let mut next = chart.clone();
                         show_series(&mut next, col, !on);
-                        self.chart_commit(id, "Show series", next);
+                        let step = if on { "Hide series" } else { "Show series" };
+                        self.chart_commit(id, step, next);
                     }
                 }
             });
@@ -3495,7 +3482,12 @@ impl MastikApp {
             self.chart_reference_card(ui, &row, id, chart, rid);
         }
         if eye {
-            self.chart_each(id, chart, "Show reference", |c| {
+            let step = if r.visible {
+                "Hide reference"
+            } else {
+                "Show reference"
+            };
+            self.chart_each(id, chart, step, |c| {
                 if let Some(r) = c.references.iter_mut().find(|r| r.id == rid) {
                     r.visible = !r.visible;
                 }
@@ -4674,8 +4666,7 @@ impl MastikApp {
         // The marks' stroke: on a solid mark (a separator, in the background
         // unless set) or over a tint of it (an outline, in the mark's colour).
         let stroke = &chart.options.stroke;
-        ui.scope(|ui| {
-            ui::block_eyebrow(ui, "Stroke");
+        ui::labelled(ui, "Stroke", |ui| {
             let full = ui.available_width();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -4988,8 +4979,7 @@ impl MastikApp {
             }
         });
         if value || chart.kind == ChartKind::Scatter {
-            ui.scope(|ui| {
-                ui::block_eyebrow(ui, "Range");
+            ui::labelled(ui, "Range", |ui| {
                 let zero_held = !matches!(chart.kind, ChartKind::Line | ChartKind::Scatter);
                 if !zero_held {
                     self.chart_switch(
@@ -5357,8 +5347,7 @@ impl MastikApp {
                             move |c| Some(&mut slot(c).suffix),
                         );
                     });
-                    ui.scope(|ui| {
-                        ui::block_eyebrow(ui, "Decimals");
+                    ui::labelled(ui, "Decimals", |ui| {
                         self.chart_segments_of(
                             ui,
                             id,
@@ -5580,8 +5569,7 @@ impl MastikApp {
             );
         }
         if chart.options.legend.position != LegendPosition::Off {
-            ui.scope(|ui| {
-                ui::block_eyebrow(ui, "With a legend box");
+            ui::labelled(ui, "With a legend box", |ui| {
                 let shapes: &[(chart::Swatch, Glyph, &str)] = if lined {
                     &[
                         (chart::Swatch::Square, Glyph::SwatchSquare, "Square"),
@@ -5745,8 +5733,7 @@ impl MastikApp {
             );
         }
         // Each kind of label's own ink and weight, the chart's while unset.
-        ui.scope(|ui| {
-            ui::block_eyebrow(ui, "By role");
+        ui::labelled(ui, "By role", |ui| {
             for (r, (name, ..)) in ROLE_STEPS.into_iter().enumerate() {
                 let r = r as u8;
                 let slot = ChartColour::Role(r);
@@ -7143,7 +7130,7 @@ mod tests {
         assert!(drawn(&out, "Clean"), "its summary, the nearest preset");
         assert!(drawn(&out, "Revenue"), "Data stays live");
         assert!(
-            drawn(&out, "From the style · Detach to change"),
+            drawn(&out, "From the style · Detach to edit"),
             "the palette is the style's"
         );
         app.chart_tab = ChartTab::Marks;
