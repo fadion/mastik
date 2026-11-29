@@ -1,15 +1,15 @@
 //! The type popover's pinned specimen: which section it draws, what it draws that
-//! section with, the sentence under it, and the pictures its segmented cells wear.
+//! section with, and the pictures its segmented cells wear.
 //!
 //! The specimen draws the section under the pointer; with the pointer off the body,
 //! the section last edited; and on opening, the tab's first section off its
 //! default. Character sections set the layer's own words in its font; layout
-//! sections set a fixed sample holding what the setting acts on (a long word, a
-//! CJK run, an opening quote). Both are laid out by the real text engine, on a
+//! sections set a fixed sample holding what the setting acts on (a long word, an
+//! opening quote). Both are laid out by the real text engine, on a
 //! scratch document that never reaches the user's, and rendered into a texture
 //! once per changed value. The Paragraph tab draws its paragraphs as bars.
 
-use super::{TypeSubject, feature_label, feature_rank, registered};
+use super::{TypeSubject, feature_rank};
 use crate::app::TypeTab;
 use crate::theme::{self, color};
 use crate::ui;
@@ -19,9 +19,9 @@ use mastik_core::peniko::Color;
 use mastik_core::text::{self, TextParts};
 use mastik_core::{
     AXES_DRIVEN_ELSEWHERE, BoxTrim, CharAttr, CharAttrKind, Document, FeatureSetting, IdSource,
-    JustifyLast, Length, LineStyle, ListMarker, NodeKind, OPSZ, Operation, OverflowWrap, Resolved,
-    Tag, TextAlign, TextCase, TextDirection, TextOverflow, TextSizing, TextStyle, Transaction,
-    WordBreak, WrapMode, character_variant, stylistic_set,
+    JustifyLast, Length, LineStyle, ListMarker, NodeKind, OPSZ, Operation, Resolved, Tag,
+    TextAlign, TextCase, TextDirection, TextOverflow, TextSizing, TextStyle, Transaction, WrapMode,
+    character_variant, stylistic_set,
 };
 use std::hash::{Hash, Hasher};
 
@@ -29,20 +29,19 @@ use std::hash::{Hash, Hasher};
 /// glyph with its box drawn round it.
 pub(super) const SIZE: egui::Vec2 = egui::vec2(super::MENU_INNER, 128.0);
 
-/// The readout under the specimen: three lines, where a card's readout has two.
-pub(super) const READOUT_LINES_H: f32 = ui::READOUT_H * 1.5;
-
-/// What the specimen and its readout add to the popover's height, the gaps above
-/// each included.
-pub(super) const ADDED_H: f32 = SIZE.y + READOUT_LINES_H + 2.0 * super::SECTION_GAP;
+/// What the specimen adds to the popover's height, the gap above it included.
+pub(super) const ADDED_H: f32 = SIZE.y + super::SECTION_GAP;
 
 /// The words a character section sets when the layer has none.
 const FALLBACK_WORDS: &str = "Quarterly results for the board";
 
 /// The layout samples, each holding what its setting acts on.
 const SIZING_SAMPLE: &str = "Quarterly results for the board";
+/// Auto width's sample, short enough for its one line to fit the specimen.
+const AUTO_WIDTH_SAMPLE: &str = "Quarterly results";
 const OVERFLOW_SAMPLE: &str = "Results came in ahead of plan, led by the new subscriptions. Churn held flat for the third quarter running.";
-const WRAP_SAMPLE: &str = "Unternehmenskommunikation is long. 日本語の文章を折り返す例です";
+/// Latin only: the specimen's faces have no CJK glyphs, which would draw as boxes.
+const WRAP_SAMPLE: &str = "Unternehmenskommunikation is a long word, and the rest wraps.";
 const MARGIN_SAMPLE: &str =
     "\u{201c}Every line starts on the edge,\u{201d} the note said, \u{201c}or seems to.\u{201d}";
 const SPACING_SAMPLE: &str = "Water is H2O, mostly";
@@ -354,7 +353,8 @@ impl Memory {
     }
 
     /// Close a frame: the innermost section under the pointer inside `body` is
-    /// hovered; between two sections the last one stays; off the body, none.
+    /// hovered; between two sections the last one stays, and so does a feature
+    /// row in the gap between rows of its own list; off the body, none.
     pub(super) fn finish(ctx: &egui::Context, body: egui::Rect) {
         let mut m = Self::load(ctx);
         let pointer = ctx.pointer_hover_pos().filter(|p| body.contains(*p));
@@ -367,6 +367,10 @@ impl Memory {
                 .filter(|(_, r)| r.contains(p))
                 .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
                 .map(|(s, _)| *s)
+                .map(|hit| match before {
+                    Some(b) if b != hit && b.section() == hit => b,
+                    _ => hit,
+                })
                 .or(m.hovered),
         };
         let changed = before != m.hovered;
@@ -438,323 +442,6 @@ pub(super) fn layer_words(content: &str, max: usize) -> String {
         true => FALLBACK_WORDS.to_owned(),
         false => out,
     }
-}
-
-/// A length as the readout says it: *12%* of the size, or *4 px*.
-fn len_words(l: Length) -> String {
-    match l {
-        Length::Em(m) => format!("{}%", super::mark_num(m * 100.0)),
-        Length::Px(v) => format!("{} px", super::mark_num(v)),
-    }
-}
-
-// --- the sentence -------------------------------------------------------------
-
-/// What the readout under the specimen says of `spec` on this subject.
-pub(super) fn readout(spec: Spec, s: &TypeSubject) -> String {
-    let style = char_style(s);
-    let p = s.shown_paragraph();
-    let size = super::mark_num(style.font_size);
-    match spec {
-        Spec::Colour => match style.color {
-            Some(c) => format!(
-                "Its own colour, {}: the text keeps it whatever the layer's fill.",
-                ui::hex_of(c)
-            ),
-            None => "No colour of its own: the text is drawn in the layer's fill.".to_owned(),
-        },
-        Spec::Case => match style.case {
-            TextCase::Original => "As typed: the letters are drawn as they were typed.".to_owned(),
-            TextCase::Title => {
-                "Each word starts with a capital; the typed text is unchanged.".to_owned()
-            }
-            TextCase::Upper => {
-                "All capitals, drawn over the typed text, which is unchanged.".to_owned()
-            }
-            TextCase::Lower => {
-                "All lower case, drawn over the typed text, which is unchanged.".to_owned()
-            }
-        },
-        Spec::Decoration => {
-            let (line, d) = match (style.underline, style.strikethrough) {
-                (Some(d), _) => ("Underline", d),
-                (None, Some(d)) => ("Strikethrough", d),
-                (None, None) => {
-                    return "No line. Thickness, offset, style and skip-ink apply once a line is chosen."
-                        .to_owned();
-                }
-            };
-            let thick = d.thickness.map_or_else(
-                || "the font's own thickness".to_owned(),
-                |t| format!("{} thick", len_words(t)),
-            );
-            let offset = match d.offset {
-                None => "at the font's own offset".to_owned(),
-                Some(o) if o.resolve(style.font_size) < 0.0 => {
-                    format!("{} below the font's place", len_words(negated(o)))
-                }
-                Some(o) => format!("{} above the font's place", len_words(o)),
-            };
-            let tail = match (line, d.skip_ink) {
-                ("Underline", true) => "; it breaks around the descenders.",
-                ("Underline", false) => "; it crosses the descenders.",
-                _ => ".",
-            };
-            format!(
-                "{line}, {}, {thick}, {offset}{tail}",
-                d.style.label().to_lowercase()
-            )
-        }
-        Spec::Spacing => {
-            let word = match style.word_spacing.is_zero() {
-                true => "Word spacing as the font sets it".to_owned(),
-                false => format!("Word spacing {} wider", len_words(style.word_spacing)),
-            };
-            let shift = style.baseline_shift.resolve(style.font_size);
-            let shift = match shift {
-                v if v > 0.0 => format!(
-                    "raised {} off the baseline",
-                    len_words(style.baseline_shift)
-                ),
-                v if v < 0.0 => format!(
-                    "lowered {} under the baseline",
-                    len_words(negated(style.baseline_shift))
-                ),
-                _ => "on the baseline".to_owned(),
-            };
-            format!("{word}; the selection sits {shift}. Shown on the 2.")
-        }
-        Spec::OpticalSize => match style.variations.iter().find(|a| a.tag == OPSZ) {
-            None => format!(
-                "Auto: drawn with the font's cut for its own size, {size} px. Shown large and \
-                 small above, each in its own cut."
-            ),
-            Some(a) => format!(
-                "Manual: the cut made for {} px text, used at {size} px. {}",
-                super::mark_num(a.value),
-                match a.value > 40.0 {
-                    true => "Display cuts have fine hairlines that thin out at small sizes.",
-                    false => "Text cuts are sturdier and looser.",
-                }
-            ),
-        },
-        Spec::Language => match style.locale.as_deref() {
-            None => "No language: shaped by each script's own rules. A language picks the \
-                     font's localised letters and the hyphenation rules."
-                .to_owned(),
-            Some(tag) => {
-                let name = super::LANGUAGES
-                    .iter()
-                    .find(|(t, _)| *t == tag)
-                    .map_or(tag, |(_, n)| *n);
-                format!(
-                    "{name}: the font's letters localised for it, where it has them, and its \
-                     hyphenation. Rarely visible at a glance."
-                )
-            }
-        },
-        Spec::Axes => {
-            let family = attr_family(s);
-            let listed: Vec<String> = text::family_axes(&family)
-                .iter()
-                .filter(|a| own_axis(a.tag) && !a.hidden)
-                .map(|a| {
-                    let v = style
-                        .variations
-                        .iter()
-                        .find(|c| c.tag == a.tag)
-                        .map_or(a.default, |c| c.value);
-                    format!("{} {}", a.name.to_lowercase(), super::mark_num(v))
-                })
-                .collect();
-            match listed.is_empty() {
-                true => "This font has no axes of its own.".to_owned(),
-                false => format!("Drawn at {}.", listed.join(", ")),
-            }
-        }
-        Spec::OpenType => {
-            let set = style.features.iter().filter(|f| f.value > 0).count();
-            match set {
-                0 => "No feature switched on. Move over one to see it drawn.".to_owned(),
-                1 => "One feature switched on. Move over one to see it drawn.".to_owned(),
-                n => format!("{n} features switched on. Move over one to see it drawn."),
-            }
-        }
-        Spec::Feature(tag) => {
-            let on = style.features.iter().any(|f| f.tag == tag && f.value > 0);
-            let state = match on {
-                true => "On for this layer.",
-                false => "Off for this layer.",
-            };
-            let what = registered(tag).map(|r| r.what).filter(|w| !w.is_empty());
-            let name = feature_name(&attr_family(s), tag);
-            match (what, sample(tag)) {
-                (Some(w), _) => format!("{name}: {}. {state}", w.trim_end_matches('.')),
-                (None, Some(_)) => format!("{name}. {state}"),
-                (None, None) => {
-                    format!("{name}: the font's own tag, with no sample to draw. {state}")
-                }
-            }
-        }
-        Spec::SpacingIndent => {
-            let indent = match (p.indent.is_zero(), p.hanging) {
-                (true, _) => "no indent".to_owned(),
-                (false, true) => {
-                    format!("lines after the first hang in by {}", len_words(p.indent))
-                }
-                (false, false) => format!("the first line in by {}", len_words(p.indent)),
-            };
-            let mut out = format!(
-                "{} before each paragraph but the first; {indent}",
-                len_words(p.spacing)
-            );
-            if !p.indent_start.is_zero() {
-                out.push_str(&format!(
-                    "; every line {} from the start",
-                    len_words(p.indent_start)
-                ));
-            }
-            if !p.indent_end.is_zero() {
-                out.push_str(&format!(" and {} from the end", len_words(p.indent_end)));
-            }
-            out.push('.');
-            out
-        }
-        Spec::List => match p.marker {
-            None => "Not a list. Pick a marker to make each paragraph an item.".to_owned(),
-            Some(m) => format!(
-                "Each paragraph an item marked {}, at level {}: each level steps in by one more \
-                 start indent.",
-                m.label(),
-                p.level
-            ),
-        },
-        Spec::LastLine => format!(
-            "Justified: every line runs edge to edge but the last, which sits at the {}.",
-            s.paragraph.justify_last.label().to_lowercase()
-        ),
-        Spec::Direction => match s.paragraph.direction {
-            TextDirection::Auto => "Auto: each paragraph runs the way its first strong letter \
-                                    does. Drawn: an English paragraph, then a Hebrew one."
-                .to_owned(),
-            TextDirection::Ltr => {
-                "Left to right for every paragraph, whatever its script.".to_owned()
-            }
-            TextDirection::Rtl => {
-                "Right to left for every paragraph: lines start at the right edge.".to_owned()
-            }
-        },
-        Spec::Sizing => match s.sizing {
-            TextSizing::Auto => {
-                "Auto width: one line per paragraph; the box grows sideways with the text."
-                    .to_owned()
-            }
-            TextSizing::AutoHeight(_) => {
-                "Auto height: the width is fixed and the text wraps; the box grows down.".to_owned()
-            }
-            TextSizing::Fixed(_) => "Fixed: the box keeps its size; text that does not fit \
-                                     overflows, as Overflow says."
-                .to_owned(),
-        },
-        Spec::Trim => match s.block.trim {
-            BoxTrim::None => "None: the box is the whole line box, half the leading above the \
-                              first line and below the last."
-                .to_owned(),
-            BoxTrim::CapToBaseline => "Cap: the box runs from the cap height to the baseline, \
-                                       so it lines up with the letters' visible top and bottom."
-                .to_owned(),
-            BoxTrim::AscentToDescent => {
-                "Ascent: the box runs from the font's ascent to its descent; the leading is \
-                 trimmed."
-                    .to_owned()
-            }
-        },
-        Spec::Overflow => {
-            let what = match s.block.overflow {
-                TextOverflow::Visible => "Visible: lines past the box are drawn outside it.",
-                TextOverflow::Clip => "Clip: cut at the box's edge, through a line if need be.",
-                TextOverflow::Ellipsis => {
-                    "Ellipsis: the last line that fits ends in \u{201c}\u{2026}\u{201d}."
-                }
-            };
-            match s.block.max_lines {
-                0 => what.to_owned(),
-                1 => format!("{what} At most 1 line is laid out."),
-                n => format!("{what} At most {n} lines are laid out."),
-            }
-        }
-        Spec::MaxLines => match s.block.max_lines {
-            0 => "No limit: every line is laid out.".to_owned(),
-            1 => "At most 1 line is laid out; the rest are dropped.".to_owned(),
-            n => format!("At most {n} lines are laid out; the rest are dropped."),
-        },
-        Spec::Wrap => match s.paragraph.wrap {
-            WrapMode::NoWrap => "No wrap: one line per paragraph, running past the box.".to_owned(),
-            WrapMode::Wrap => "Wraps at the box; Word break and Long words say where.".to_owned(),
-        },
-        Spec::WordBreak => {
-            let what = match s.paragraph.word_break {
-                WordBreak::Normal => {
-                    "By script: between words, and between the characters of \
-                                      scripts written without spaces."
-                }
-                WordBreak::BreakAll => {
-                    "Break all: a line may break between any two letters, in \
-                                        every script."
-                }
-                WordBreak::KeepAll => {
-                    "Keep all: Chinese, Japanese and Korean break only at \
-                                       spaces and punctuation, as words do."
-                }
-            };
-            gated(what, s)
-        }
-        Spec::LongWords => {
-            let what = match s.paragraph.overflow_wrap {
-                OverflowWrap::Normal => "Never: a word wider than the box runs past it.",
-                OverflowWrap::BreakWord => {
-                    "Break word: a word wider than the box is cut, only \
-                                            where it has no other break."
-                }
-                OverflowWrap::Anywhere => {
-                    "Anywhere: a word wider than the box is cut at any \
-                                           letter, and the box is sized as if it might be."
-                }
-            };
-            gated(what, s)
-        }
-        Spec::Margins => match s.paragraph.optical_margins {
-            true => "Optical margins: the opening quote hangs past the edge, so the letters \
-                     line up with the line below."
-                .to_owned(),
-            false => "Off: the quote sits inside the edge, so the first line looks indented by \
-                      its width."
-                .to_owned(),
-        },
-    }
-}
-
-/// `what`, with the reason it does nothing under *No wrap*.
-fn gated(what: &str, s: &TypeSubject) -> String {
-    match s.paragraph.wrap {
-        WrapMode::NoWrap => format!("{what} Nothing breaks now: the lines do not wrap."),
-        WrapMode::Wrap => what.to_owned(),
-    }
-}
-
-fn negated(l: Length) -> Length {
-    match l {
-        Length::Em(m) => Length::Em(-m),
-        Length::Px(v) => Length::Px(-v),
-    }
-}
-
-/// A feature's row name, as the OpenType list names it.
-fn feature_name(family: &str, tag: Tag) -> String {
-    text::family_features(family)
-        .iter()
-        .find(|f| f.tag == tag)
-        .map_or_else(|| tag.to_string(), |f| feature_label(f).name)
 }
 
 // --- the OpenType samples -------------------------------------------------------
@@ -957,11 +644,6 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             st.baseline_shift = Length::ZERO;
             let mut p = piece(st, &layer_words(words, 12), tile().shrink(16.0));
             p.mark_baseline = true;
-            labels.push((
-                egui::Align2::RIGHT_BOTTOM,
-                tile(),
-                "Dashed: the baseline".to_owned(),
-            ));
             vec![p]
         }
         Spec::Spacing => {
@@ -974,11 +656,6 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
                 &st,
             );
             p.mark_baseline = true;
-            labels.push((
-                egui::Align2::RIGHT_BOTTOM,
-                tile(),
-                "Dashed: the baseline".to_owned(),
-            ));
             vec![p]
         }
         Spec::OpticalSize => {
@@ -1066,7 +743,11 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
         Spec::Sizing => {
             let mut st = face_only(&style, 18.0);
             st.line_height = Some(Length::Em(1.25));
-            let mut p = piece(st, SIZING_SAMPLE, tile().shrink2(egui::vec2(12.0, 10.0)));
+            let words = match s.sizing {
+                TextSizing::Auto => AUTO_WIDTH_SAMPLE,
+                _ => SIZING_SAMPLE,
+            };
+            let mut p = piece(st, words, tile().shrink2(egui::vec2(12.0, 10.0)));
             p.fit = false;
             p.parts.sizing = match s.sizing {
                 TextSizing::Auto => TextSizing::Auto,
@@ -1074,11 +755,6 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
                 TextSizing::Fixed(_) => TextSizing::Fixed(Size::new(150.0, 40.0)),
             };
             p.mark_box = true;
-            labels.push((
-                egui::Align2::RIGHT_BOTTOM,
-                tile(),
-                "Outlined: the box".to_owned(),
-            ));
             vec![p]
         }
         Spec::Trim => {
@@ -1092,11 +768,6 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             p.fit = false;
             p.mark_box = true;
             p.mark_baseline = true;
-            labels.push((
-                egui::Align2::RIGHT_BOTTOM,
-                tile(),
-                "Outlined: the box".to_owned(),
-            ));
             vec![p]
         }
         Spec::Overflow | Spec::MaxLines => {
@@ -1136,11 +807,6 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             p.parts.sizing = TextSizing::AutoHeight(196.0);
             p.parts.paragraph.optical_margins = s.paragraph.optical_margins;
             edge = Some(at.left());
-            labels.push((
-                egui::Align2::RIGHT_BOTTOM,
-                tile(),
-                "Dashed: the box's edge".to_owned(),
-            ));
             vec![p]
         }
     };
@@ -1505,14 +1171,6 @@ pub(super) fn paint_bars(p: &egui::Painter, tile_rect: egui::Rect, spec: Spec, s
         ];
         p.extend(egui::Shape::dashed_line(&line, edge, 3.0, 2.0));
     }
-    let tag = match spec {
-        Spec::SpacingIndent => "Shaded: the space and indents",
-        Spec::List => "Each item marked",
-        Spec::LastLine => "Justified",
-        Spec::Direction => "Dashed: the box's edges",
-        _ => "",
-    };
-    ui::tile_corner_label(p, tile_rect, egui::Align2::RIGHT_BOTTOM, tag);
 }
 
 // --- the drawn segment cells ----------------------------------------------------
@@ -2051,29 +1709,6 @@ mod tests {
         assert_eq!(opening(TypeTab::Paragraph, &s), Spec::List);
     }
 
-    /// The readout says in words what the value does.
-    /// flip: the `Ellipsis` arm's sentence moved under `Clip` → fails at "the ellipsis".
-    #[test]
-    fn the_readout_says_what_the_value_does() {
-        let block = BlockStyle {
-            overflow: TextOverflow::Ellipsis,
-            max_lines: 2,
-            ..trimmed()
-        };
-        let (_ctx, app, ids) = app_of(&[("hello", block, ParagraphStyle::default())]);
-        let s = subject(&app, ids[0]);
-        assert!(readout(Spec::Trim, &s).starts_with("Cap: the box runs from the cap height"));
-        let over = readout(Spec::Overflow, &s);
-        assert!(over.starts_with("Ellipsis:"), "the ellipsis: {over}");
-        assert!(over.ends_with("At most 2 lines are laid out."), "{over}");
-        assert!(readout(Spec::Decoration, &s).starts_with("No line."));
-        assert!(readout(Spec::Language, &s).starts_with("No language"));
-        assert!(
-            readout(Spec::Feature(tag("zzzz")), &s).contains("the font's own tag"),
-            "an unregistered tag is named as itself"
-        );
-    }
-
     /// A registered feature carries a before → after sample, stylistic sets share
     /// one, and an unregistered tag has none, so its row shows the tag only.
     /// flip: `sample` skipping the `ss` fold → fails at "a stylistic set".
@@ -2289,6 +1924,45 @@ mod tests {
             eyebrow.1,
             color::accent_300(),
             "the section's eyebrow lights for its row"
+        );
+    }
+
+    /// The pointer in the gap between two OpenType rows keeps the row it left
+    /// drawn, rather than falling back to the section's default.
+    /// flip: `Memory::finish` without the keep-the-row arm → fails at "the gap keeps it".
+    #[test]
+    fn the_gap_between_opentype_rows_keeps_the_row_drawn() {
+        let (ctx, mut app, _) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
+        app.type_menu = Some(TypeTab::Character);
+        settle(&ctx, &mut app, Vec::new());
+        let rows: Vec<(Spec, egui::Rect)> = Memory::load(&ctx)
+            .drawn
+            .into_iter()
+            .filter(|(s, _)| matches!(s, Spec::Feature(_)))
+            .collect();
+        let [(Spec::Feature(t), row), (_, next), ..] = rows[..] else {
+            panic!("fixture: Inter lists two features");
+        };
+        let gap = egui::pos2(row.center().x, (row.bottom() + next.top()) / 2.0);
+        assert!(
+            !row.contains(gap) && !next.contains(gap),
+            "the fixture reached the state: the point is between the rows"
+        );
+        settle(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(row.center())],
+        );
+        assert_eq!(
+            Memory::load(&ctx).shown,
+            Some(Spec::Feature(t)),
+            "on the row"
+        );
+        settle(&ctx, &mut app, vec![egui::Event::PointerMoved(gap)]);
+        assert_eq!(
+            Memory::load(&ctx).shown,
+            Some(Spec::Feature(t)),
+            "the gap keeps it"
         );
     }
 

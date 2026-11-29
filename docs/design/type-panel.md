@@ -44,11 +44,11 @@ push the Character tab past 700pt.
 
 ### The specimen (`panels/typography/specimen.rs`)
 
-**A pinned picture under the tabs** shows what the section being worked on does: a 248 × 128 `ui::preview_tile` and a three-line `ui::readout_line` (`specimen::READOUT_LINES_H`). Both are outside the scrolling body, and the body's cap drops by their height (`specimen::ADDED_H`) on every tab, so nothing jumps between tabs. The several-layer Type card has no popup, so the specimen always draws one layer.
+**A pinned picture under the tabs** shows what the section being worked on does: a 248 × 128 `ui::preview_tile`, with no sentence under it. It is outside the scrolling body, and the body's cap drops by its height and one section gap (`specimen::ADDED_H`) on every tab, so nothing jumps between tabs. The popover's own height still changes as rows come and go (Decoration to *None*, Optical size to *Auto*); `ui::settle_size` places it right on that frame. The several-layer Type card has no popup, so the specimen always draws one layer.
 
 **Which section it draws** (`specimen::Memory`, `choose`):
 
-1. the section under the pointer, the innermost where sections nest (an OpenType row inside *OpenType*);
+1. the section under the pointer, the innermost where sections nest (an OpenType row inside *OpenType*, a multi-value row's dropdown included). Between two sections the last one hovered stays, and in the gap between two OpenType rows the row last hovered stays rather than falling back to *OpenType* (`Memory::finish`);
 2. else the section last edited on this tab, found by which section's fingerprint moved;
 3. else the tab's first section that differs from what new text is given (`FontService::default_text_parts()`), else its first.
 
@@ -57,10 +57,10 @@ Reopening the popup or moving to another layer forgets the last edit. The sectio
 **What it draws with.**
 
 - Most Character sections set the layer's own words (its first line, cut at a word) in its style; *Spacing* sets a fixed sample in the layer's face, whose `2` the baseline shift moves.
-- Box sections set fixed samples in the layer's face, each holding what its setting acts on: a long German compound and a Japanese run for wrapping, *Hxg* for box trim, an opening quote for margins. Accent outlines and dashes mark the box, the baseline or the box's edge, with a corner label saying which.
-- Each is a scratch `Document` that never reaches the user's, laid out by the real text engine and drawn synchronously by `VelloCpuRenderer` into a `ui::tile_image`, so it redraws once per changed value. The scratch document's text gets no fallback faces of its own (subsets load for what the open document uses), so a CJK run the layer's face lacks may draw as boxes; the breaking is still right.
-- The Paragraph tab draws its two paragraphs as bars, what the section sets shaded; *Direction* under *Auto* draws one paragraph left to right and one right to left.
-- An OpenType row draws its feature large, as *Off* and *On* halves.
+- Box sections set fixed samples in the layer's face, each holding what its setting acts on: a long German compound for wrapping, *Hxg* for box trim, an opening quote for margins, and for *Auto* width a short line (*Quarterly results*) that fits the tile. Accent outlines and dashes mark the box, the baseline or the box's edge, with no caption.
+- Each is a scratch `Document` that never reaches the user's, laid out by the real text engine and drawn synchronously by `VelloCpuRenderer` into a `ui::tile_image`, so it redraws once per changed value. The scratch document's text gets no fallback faces of its own (subsets load for what the open document uses), so the samples are Latin only: a CJK run would draw as boxes.
+- The Paragraph tab draws its two paragraphs as bars, what the section sets shaded, with no caption; *Direction* under *Auto* draws one paragraph left to right and one right to left.
+- An OpenType row draws its feature large, as *Off* and *On* halves, so labelled; *Optical size* labels its corner with the `opsz` in use (*opsz auto*, *opsz 14*). These are the specimen's only corner labels.
 
 **Choices that are shapes are drawn** (`ui::segment_ink`, the name in each cell's tooltip): decoration, the line style, skip-ink, the indent kind, the list markers, last line, direction, sizing, box trim, overflow and wrap. *Word break* and *Long words* keep their words.
 

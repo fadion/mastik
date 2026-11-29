@@ -2266,12 +2266,6 @@ impl MastikApp {
             }
             None => specimen::paint_bars(&painter, tile.rect, spec, subject),
         }
-        ui::readout_line(
-            ui,
-            MENU_INNER,
-            specimen::READOUT_LINES_H,
-            &specimen::readout(spec, subject),
-        );
     }
 
     // --- tab 1: Character -------------------------------------------------
@@ -5675,7 +5669,7 @@ fn feature_choice_row(
     value: u16,
 ) -> Option<u16> {
     let mut pick = None;
-    ui.scope(|ui| {
+    let drawn = ui.scope(|ui| {
         // Every gap is allocated and `item_spacing` is zero: egui pays a widget's
         // spacing on both sides, so it cannot be tighter inside than outside.
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -5706,6 +5700,12 @@ fn feature_choice_row(
             });
         ui.allocate_space(egui::vec2(0.0, CHOICE_ROW_TAIL));
     });
+    specimen::Memory::drew(
+        ui.ctx(),
+        Spec::Feature(tag),
+        drawn.response.rect,
+        ui.clip_rect(),
+    );
     pick.filter(|p| *p != value)
 }
 
