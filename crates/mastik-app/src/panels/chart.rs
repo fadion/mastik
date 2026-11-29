@@ -4,6 +4,7 @@
 //! `EditorSession::set_preview`, which draws the parts the edit would generate.
 
 use super::chart_glyph::{self, Glyph};
+use super::chart_picture::anatomy;
 use super::paint::{ChartColour, PaintSlot};
 use crate::app::{ChartTab, MastikApp};
 use crate::theme::{self, color, icon};
@@ -63,6 +64,165 @@ fn shown_tab(kind: ChartKind, kept: ChartTab) -> ChartTab {
     }
 }
 
+/// The tab a click on `part` of the head picture opens, and for an axis which
+/// one the Axes strip turns to.
+fn part_tab(part: anatomy::Part) -> (ChartTab, Option<bool>) {
+    match part {
+        anatomy::Part::Marks => (ChartTab::Marks, None),
+        anatomy::Part::ValueAxis => (ChartTab::Axes, Some(true)),
+        anatomy::Part::CategoryAxis => (ChartTab::Axes, Some(false)),
+        anatomy::Part::Legend => (ChartTab::Labels, None),
+        anatomy::Part::References => (ChartTab::References, None),
+    }
+}
+
+/// What a click on `part` of the head picture opens, as its tooltip says.
+fn part_tip(kind: ChartKind, part: anatomy::Part) -> &'static str {
+    match (part, kind) {
+        (anatomy::Part::Marks, _) => "Marks · opens Marks",
+        (anatomy::Part::ValueAxis, ChartKind::Scatter) => "Y axis · opens Axes",
+        (anatomy::Part::ValueAxis, _) => "Value axis · opens Axes",
+        (anatomy::Part::CategoryAxis, ChartKind::Scatter) => "X axis · opens Axes",
+        (anatomy::Part::CategoryAxis, _) => "Category axis · opens Axes",
+        (anatomy::Part::Legend, _) => "Legend · opens Labels",
+        (anatomy::Part::References, _) => "Reference · opens References",
+    }
+}
+
+/// A theme cell's face: the ground it picks as a swatch, *Auto* split
+/// corner to corner between the light and the dark one.
+fn paint_theme_cell(p: &egui::Painter, cell: egui::Rect, theme: chart::Theme, on: bool) {
+    let swatch = egui::Rect::from_center_size(cell.center(), egui::vec2(12.0, 12.0));
+    let edge = egui::Stroke::new(1.0, ui::segment_ink(on).gamma_multiply(0.5));
+    let ground = |dark: bool| ui::color_to_egui(chart::chrome(dark).ground);
+    let round = egui::CornerRadius::same(2);
+    match theme {
+        chart::Theme::Light | chart::Theme::Dark => {
+            p.rect(
+                swatch,
+                round,
+                ground(theme == chart::Theme::Dark),
+                edge,
+                egui::StrokeKind::Inside,
+            );
+        }
+        chart::Theme::Auto => {
+            p.rect_filled(swatch, round, ground(false));
+            let dark = vec![
+                swatch.right_top(),
+                swatch.right_bottom(),
+                swatch.left_bottom(),
+            ];
+            p.add(egui::Shape::convex_polygon(
+                dark,
+                ground(true),
+                egui::Stroke::NONE,
+            ));
+            p.rect_stroke(swatch, round, edge, egui::StrokeKind::Inside);
+        }
+    }
+}
+
+/// The head picture's readout: what the chart is and what it reads, then its
+/// preset (or *Custom*) and how it is dressed.
+fn readout(chart: &Chart) -> String {
+    use chart::Stacking as S;
+    let o = &chart.options;
+    let lollipops = o.bars.shape == chart::BarShape::Lollipops;
+    let stacked = |s: S| match s {
+        S::Apart => "Grouped",
+        S::Stacked => "Stacked",
+        S::Percent => "100%",
+    };
+    let what = match chart.kind {
+        ChartKind::Column | ChartKind::Bar => format!(
+            "{} {}",
+            stacked(o.bars.stacking),
+            match (lollipops, chart.kind) {
+                (true, _) => "lollipops",
+                (false, ChartKind::Bar) => "bars",
+                _ => "columns",
+            }
+        ),
+        ChartKind::Line => match o.lines.curve {
+            Curve::Straight => "Straight lines",
+            Curve::Smooth => "Smooth lines",
+            Curve::Step => "Stepped lines",
+        }
+        .to_string(),
+        ChartKind::Area => match o.lines.area_stacking {
+            S::Apart => "Overlapping areas",
+            S::Stacked => "Stacked areas",
+            S::Percent => "100% areas",
+        }
+        .to_string(),
+        ChartKind::Pie if o.slices.donut => "Donut".to_string(),
+        ChartKind::Pie => "Pie".to_string(),
+        ChartKind::Waterfall if o.waterfall.horizontal => "Bar waterfall".to_string(),
+        ChartKind::Waterfall => "Column waterfall".to_string(),
+        ChartKind::Radar if o.radar.filled => "Filled radar".to_string(),
+        ChartKind::Radar => "Radar lines".to_string(),
+        ChartKind::Scatter if chart.mapping.size.is_some() => "Bubbles".to_string(),
+        ChartKind::Scatter => "Scatter".to_string(),
+        ChartKind::Sankey => "Sankey".to_string(),
+    };
+    let rows = chart.table.rows.len();
+    let n = chart.mapping.series.len();
+    let shown = chart
+        .mapping
+        .series
+        .iter()
+        .filter(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible))
+        .count();
+    let reads = match chart.kind {
+        ChartKind::Pie => ui::count_as(
+            chart::named_marks(chart).map_or(rows, |m| m.len()),
+            "slice",
+            "slices",
+        ),
+        ChartKind::Sankey => ui::count_as(rows, "flow", "flows"),
+        ChartKind::Scatter => ui::count_as(rows, "point", "points"),
+        _ => format!(
+            "{shown} of {} over {}",
+            ui::count_as(n, "series", "series"),
+            ui::count_as(rows, "row", "rows")
+        ),
+    };
+    let mut dress = vec![match chart.kind {
+        ChartKind::Sankey => None,
+        _ => Some(match o.legend.position {
+            LegendPosition::Off => "no legend",
+            LegendPosition::Top => "legend on top",
+            LegendPosition::Bottom => "legend below",
+            LegendPosition::Left => "legend at the left",
+            LegendPosition::Right => "legend at the right",
+        }),
+    }];
+    dress.push(match (chart.kind, o.values.position) {
+        (ChartKind::Scatter | ChartKind::Radar | ChartKind::Sankey, _) => None,
+        (ChartKind::Pie, ValuePosition::Off) => Some("no slice labels"),
+        (ChartKind::Pie, _) => Some("slice labels"),
+        (_, ValuePosition::Off) => Some("no values"),
+        (_, ValuePosition::Inside) => Some("values inside"),
+        (_, ValuePosition::Outside) => Some("values outside"),
+        (_, ValuePosition::End) => Some("values at the end"),
+    });
+    if chart.kind.has_axes() {
+        let g = &o.value_axis.grid;
+        dress.push(Some(match (g.show, g.dashed) {
+            (false, _) => "no grid",
+            (true, true) => "dashed grid",
+            (true, false) => "solid grid",
+        }));
+    }
+    if chart.drawn_dark() {
+        dress.push(Some("drawn dark"));
+    }
+    let look = Preset::of(chart.kind, o).map_or("Custom", |p| p.label());
+    let dress: Vec<&str> = dress.into_iter().flatten().collect();
+    format!("{what} · {reads}\n{look}: {}", dress.join(", "))
+}
+
 /// A Style cell's height: the picture and its name under it.
 /// Past two control heights, so it reads (and audits) as a tile, not a control.
 const STYLE_CELL_H: f32 = 61.0;
@@ -86,6 +246,9 @@ const SERIES_MENU_W: f32 = 140.0;
 /// stroke's *Width*): room for its label and three digits, the choice taking
 /// the rest of the line.
 const CHART_SIDE_FIELD_W: f32 = 92.0;
+/// The head picture's tile height: the corner row over a chart tall enough
+/// to show its axes, legend and marks at once at a card's width.
+const CHART_TILE_H: f32 = 142.0;
 
 /// The category and the series of chart `id`'s mark at world point `world`,
 /// as a highlight names them: a bar's or lollipop's both (a one-series chart's
@@ -389,9 +552,15 @@ pub(crate) struct ChartCardCache {
     colours: [mastik_core::peniko::Color; super::chart_picture::COLOURS],
     left_out: Vec<String>,
     refusal: Option<String>,
-    /// Whether the chart draws a progress ring's track, which the Marks section
+    /// Whether the chart draws a progress ring's track, which the Marks tab
     /// then offers a colour for.
     track: bool,
+    /// The description as drawn, its bindings resolved: what the head
+    /// picture draws.
+    drawn: Chart,
+    /// The head picture's clickable parts, in its own points, and the key
+    /// they were measured under.
+    regions: Option<(u64, Vec<(anatomy::Part, egui::Rect)>)>,
 }
 
 /// Where `now` stands in `options`; past the end, lighting none, when it is
@@ -1355,6 +1524,8 @@ impl MastikApp {
             left_out,
             refusal,
             track,
+            drawn: chart.clone(),
+            regions: None,
         });
     }
 
@@ -1817,16 +1988,154 @@ impl MastikApp {
     /// The card's head under the type rows: the chart's picture with its theme,
     /// its readout, and the preset cells. The theme and the presets are the
     /// look's, held while a chart style it is not editing styles the chart.
-    fn chart_head(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, _tab: ChartTab) {
+    fn chart_head(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, tab: ChartTab) {
         let locked = self.chart_look_locked(id);
-        let held = ui::disable_unless(ui, !locked, |ui| {
-            self.chart_theme_row(ui, id, chart);
-            self.chart_presets(ui, id, chart);
+        let full = ui.available_width();
+        let lit = match tab {
+            ChartTab::Data => anatomy::Lit::Data,
+            ChartTab::Marks => anatomy::Lit::Marks,
+            ChartTab::Axes => anatomy::Lit::Axis(self.chart_value_axis),
+            ChartTab::Labels => anatomy::Lit::Labels,
+            ChartTab::References => anatomy::Lit::References,
+        };
+        let tile = ui::preview_tile(
+            ui,
+            egui::vec2(full, CHART_TILE_H),
+            None,
+            egui::Sense::hover(),
+        );
+        let plate = egui::Rect::from_min_max(
+            tile.rect.min + egui::vec2(ui::TILE_INSET, 2.0 * ui::TILE_INSET + ui::TOOLBAR_H),
+            tile.rect.max - egui::Vec2::splat(ui::TILE_INSET),
+        );
+        let regions = self.chart_picture(ui, id, plate, lit);
+        // The parts sensed after the picture, so they take the pointer from it.
+        let mut open = None;
+        for (i, (part, r)) in regions.iter().enumerate() {
+            let rect = r.translate(plate.min.to_vec2()).intersect(plate);
+            if !rect.is_positive() {
+                continue;
+            }
+            let resp = ui
+                .interact(
+                    rect,
+                    ui.id().with(("chart-part", id, i)),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(part_tip(chart.kind, *part));
+            if resp.hovered() {
+                ui.painter().rect_stroke(
+                    rect,
+                    egui::CornerRadius::same(2),
+                    egui::Stroke::new(1.0, color::accent_400()),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if resp.clicked() {
+                open = Some(*part);
+            }
+        }
+        if let Some(part) = open {
+            let (tab, value) = part_tab(part);
+            if let Some(v) = value {
+                self.chart_value_axis = v;
+            }
+            self.open_chart_tab(tab);
+        }
+        // The corners, last, so they win the pointer.
+        let (first, second) = axis_titles(chart.kind);
+        let name = match tab {
+            ChartTab::Axes if self.chart_value_axis => first,
+            ChartTab::Axes => second,
+            t => t.label(),
+        };
+        ui::tile_corner_label(ui.painter(), tile.rect, egui::Align2::LEFT_TOP, name);
+        let inner = tile.rect.shrink(ui::TILE_INSET);
+        let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - ui::TOOLBAR_CELL_H);
+        let corner = egui::Rect::from_min_size(
+            egui::pos2(inner.right() - gw, inner.top()),
+            egui::vec2(gw, ui::TOOLBAR_H),
+        );
+        let mut corner_ui = ui.new_child(egui::UiBuilder::new().max_rect(corner));
+        let held = ui::disable_unless(&mut corner_ui, !locked, |ui| {
+            self.chart_theme_cells(ui, id, chart, gw);
         });
         if locked {
             held.response
                 .on_disabled_hover_text("From the style · Detach to change");
         }
+        ui::readout_line(ui, full, ui::READOUT_H, &readout(chart));
+        let held = ui::disable_unless(ui, !locked, |ui| self.chart_presets(ui, id, chart));
+        if locked {
+            held.response
+                .on_disabled_hover_text("From the style · Detach to change");
+        }
+    }
+
+    /// The head picture of chart `id` in `plate`, `lit` lit, drawn once per
+    /// changed description and at one pixel a point while a scrub previews;
+    /// answers its clickable parts in its own points.
+    fn chart_picture(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        plate: egui::Rect,
+        lit: anatomy::Lit,
+    ) -> Vec<(anatomy::Part, egui::Rect)> {
+        let Some(cache) = self.chart_card.as_ref().filter(|c| c.id == id) else {
+            return Vec::new();
+        };
+        let previewing =
+            self.session.doc.get(id).and_then(|n| n.chart()) != self.session.chart_drawn(id);
+        let ctx = ui.ctx().clone();
+        let ppp = if previewing {
+            1.0
+        } else {
+            ctx.pixels_per_point()
+        };
+        let ground = own_solid(&self.session.doc, id).map_or_else(
+            || chart::chrome(cache.drawn.drawn_dark()).ground,
+            |(_, c)| c,
+        );
+        let mut h = std::hash::DefaultHasher::new();
+        cache.key.hash(&mut h);
+        lit.hash(&mut h);
+        ppp.to_bits().hash(&mut h);
+        format!("{ground:?}").hash(&mut h);
+        plate.size().x.to_bits().hash(&mut h);
+        plate.size().y.to_bits().hash(&mut h);
+        let key = h.finish();
+        let mut measured = None;
+        let drawn = &cache.drawn;
+        let image = ui::tile_image(&ctx, egui::Id::new(("chart-picture", id)), key, || {
+            let d = anatomy::draw(drawn, ground, plate.size(), ppp, lit);
+            measured = Some(d.regions);
+            (d.rgba, d.px[0], d.px[1])
+        });
+        let regions = match measured {
+            Some(r) => {
+                if let Some(c) = self.chart_card.as_mut() {
+                    c.regions = Some((key, r.clone()));
+                }
+                r
+            }
+            None => cache
+                .regions
+                .as_ref()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, r)| r.clone())
+                .unwrap_or_default(),
+        };
+        ui.painter().add(
+            egui::epaint::RectShape::filled(
+                plate,
+                egui::CornerRadius::same(3),
+                egui::Color32::WHITE,
+            )
+            .with_texture(image.texture.id(), crate::thumbs::FULL_UV),
+        );
+        regions
     }
 
     /// The preset cells, each a drawing of its preset for the chart's kind; the
@@ -1871,29 +2180,36 @@ impl MastikApp {
         }
     }
 
-    /// *Theme*: the theme the unset colours are derived for; a colour of the
-    /// person's own stays whatever it is. A background still at either theme's
-    /// default ([`theme_default`]) turns with a pick of *Light* or *Dark*, in the
-    /// same step; one the person set stays.
-    fn chart_theme_row(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+    /// The theme's three cells in the picture's corner, `width` wide at the
+    /// toolbar's height, each wearing the ground it picks (*Auto* both halves),
+    /// as the effect popover's grounds do.
+    fn chart_theme_cells(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, width: f32) {
         let options = [
-            (chart::Theme::Auto, "Auto"),
-            (chart::Theme::Light, "Light"),
-            (chart::Theme::Dark, "Dark"),
+            (chart::Theme::Auto, "Auto theme"),
+            (chart::Theme::Light, "Light theme"),
+            (chart::Theme::Dark, "Dark theme"),
         ];
-        let names: Vec<&str> = options.iter().map(|(_, n)| *n).collect();
         let pick = ui::segmented_tipped(
             ui,
-            ui.available_width(),
-            ui::SEGMENT_CELL_H,
-            names.len(),
+            width,
+            ui::TOOLBAR_CELL_H,
+            options.len(),
             lit(&options, chart.options.theme),
             |_| true,
-            |_| "Chart theme",
-            |p, i, r, on| ui::segment_label(p, r, names[i], on),
+            |i| options[i].1,
+            |p, i, r, on| paint_theme_cell(p, r, options[i].0, on),
         );
-        let Some(i) = pick else { return };
-        let theme = options[i].0;
+        if let Some(i) = pick {
+            self.chart_set_theme(id, chart, options[i].0);
+        }
+    }
+
+    /// The theme set to `theme` on every chart the card writes, one step: the
+    /// theme the unset colours are derived for, a colour of the person's own
+    /// staying whatever it is. A background still at either theme's default
+    /// ([`theme_default`]) turns with a pick of *Light* or *Dark* in the same
+    /// step; one the person set stays.
+    fn chart_set_theme(&mut self, id: NodeId, chart: &Chart, theme: chart::Theme) {
         let mut tx = self.chart_each_tx(id, chart, |c| c.options.theme = theme);
         if theme != chart::Theme::Auto {
             let to = chart::chrome(theme == chart::Theme::Dark).ground;
@@ -6537,27 +6853,25 @@ mod tests {
         own_solid(&app.session.doc, id).map(|(_, c)| c)
     }
 
-    /// Clicks the card head's theme segment reading `name`.
-    fn pick_theme(ctx: &egui::Context, app: &mut MastikApp, name: &str) {
-        let mut out = Vec::new();
-        for _ in 0..3 {
-            out = shapes(ctx, app);
-        }
-        let at = text_at(&out, name).expect("the theme segment");
-        click(ctx, app, at);
+    /// Picks theme `theme` as the picture's corner cell does.
+    fn pick_theme(ctx: &egui::Context, app: &mut MastikApp, theme: chart::Theme) {
+        pass(ctx, app);
+        let id = app.session.selection.ids()[0];
+        let chart = chart_at(app, id);
+        app.chart_set_theme(id, &chart, theme);
     }
 
-    /// The Style section's *Dark* turns the chart dark as one *Chart theme*
-    /// step: its ink, unset, follows to the dark colour, and its background,
-    /// still the light theme's, to the dark theme's.
-    /// flip: the row's setter leaving the theme as it is → fails at "dark";
-    /// `chart_theme_row` without its fills pass → fails at "the background turns".
+    /// The theme's *Dark* turns the chart dark as one *Chart theme* step: its
+    /// ink, unset, follows to the dark colour, and its background, still the
+    /// light theme's, to the dark theme's.
+    /// flip: `chart_set_theme` leaving the theme as it is → fails at "dark";
+    /// `chart_set_theme` without its fills pass → fails at "the background turns".
     #[test]
-    fn the_theme_row_turns_the_chart_dark() {
+    fn the_theme_turns_the_chart_dark() {
         let ctx = egui::Context::default();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         assert_eq!(background(&app, id), Some(chart::chrome(false).ground));
-        pick_theme(&ctx, &mut app, "Dark");
+        pick_theme(&ctx, &mut app, chart::Theme::Dark);
         let chart = chart_at(&app, id);
         assert_eq!(chart.options.theme, chart::Theme::Dark, "dark");
         let night = chart::chrome(true);
@@ -6578,7 +6892,7 @@ mod tests {
     }
 
     /// A background the person picked stays when the theme changes.
-    /// flip: `chart_theme_row` turning every background (no `theme_default`)
+    /// flip: `chart_set_theme` turning every background (no `theme_default`)
     /// → fails at "the person's colour stays".
     #[test]
     fn a_chosen_background_stays_through_a_theme_pick() {
@@ -6587,7 +6901,7 @@ mod tests {
         let own = mastik_core::peniko::Color::from_rgb8(0x33, 0x66, 0x99);
         let tx = Transaction(vec![fills_with(&app.session.doc, id, 0, own)]);
         assert!(app.session.commit(tx));
-        pick_theme(&ctx, &mut app, "Dark");
+        pick_theme(&ctx, &mut app, chart::Theme::Dark);
         assert_eq!(
             chart_at(&app, id).options.theme,
             chart::Theme::Dark,
@@ -6763,5 +7077,75 @@ mod tests {
         app.open_chart_tab(ChartTab::Marks);
         assert_eq!(app.chart_tab, ChartTab::Marks);
         assert_eq!(app.open_reference, None, "the popover closes");
+    }
+
+    /// The head picture lights what the open tab edits: Marks draws the bars
+    /// in their colours, References fades them; and it answers the parts a
+    /// click opens.
+    /// flip: `anatomy::lights` lighting every group → fails at "the marks fade".
+    #[test]
+    fn the_picture_lights_the_open_tabs_parts() {
+        let chart = Chart::sample(ChartKind::Column);
+        let size = egui::vec2(256.0, 100.0);
+        let ground = chart::chrome(false).ground;
+        let marks = anatomy::draw(&chart, ground, size, 1.0, anatomy::Lit::Marks);
+        let refs = anatomy::draw(&chart, ground, size, 1.0, anatomy::Lit::References);
+        let parts: Vec<anatomy::Part> = marks.regions.iter().map(|(p, _)| *p).collect();
+        for p in [
+            anatomy::Part::Marks,
+            anatomy::Part::ValueAxis,
+            anatomy::Part::CategoryAxis,
+            anatomy::Part::Legend,
+        ] {
+            assert!(parts.contains(&p), "{p:?} answers a click");
+        }
+        let plot = marks.regions[0].1;
+        // How much colour the plot holds: the bars' chroma over a white ground.
+        let chroma = |d: &anatomy::Drawn| -> u64 {
+            let w = d.px[0] as usize;
+            let mut sum = 0;
+            for y in plot.top() as usize..plot.bottom() as usize {
+                for x in plot.left() as usize..plot.right() as usize {
+                    let p = &d.rgba[(y * w + x) * 4..][..3];
+                    sum += u64::from(p.iter().max().unwrap() - p.iter().min().unwrap());
+                }
+            }
+            sum
+        };
+        assert!(chroma(&marks) > 3 * chroma(&refs), "the marks fade");
+    }
+
+    /// A click on a part of the picture opens the tab that edits it, an axis
+    /// with its strip turned to that axis.
+    /// flip: `part_tab` sending the legend to Data → fails at "the legend opens Labels".
+    #[test]
+    fn a_part_of_the_picture_opens_its_tab() {
+        assert_eq!(
+            part_tab(anatomy::Part::Legend),
+            (ChartTab::Labels, None),
+            "the legend opens Labels"
+        );
+        assert_eq!(part_tab(anatomy::Part::Marks), (ChartTab::Marks, None));
+        assert_eq!(
+            part_tab(anatomy::Part::CategoryAxis),
+            (ChartTab::Axes, Some(false))
+        );
+        assert_eq!(
+            part_tab(anatomy::Part::References),
+            (ChartTab::References, None)
+        );
+    }
+
+    /// The readout says what the chart is and reads, then its preset and dress.
+    #[test]
+    fn the_readout_says_what_the_chart_is() {
+        let chart = Chart::sample(ChartKind::Column);
+        let words = readout(&chart);
+        let (first, second) = words.split_once('\n').expect("two lines");
+        assert!(
+            first.starts_with("Grouped columns · 3 of 3 series"),
+            "{first}"
+        );
+        assert!(second.contains("legend on top"), "{second}");
     }
 }

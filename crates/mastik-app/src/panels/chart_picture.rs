@@ -5,6 +5,8 @@
 //! Drawn on a 44 × 32 grid, origin at the frame's top left: marks on whole
 //! pixels, hairlines on half pixels, outline strokes inset half a pixel.
 
+pub(super) mod anatomy;
+
 use eframe::egui;
 use mastik_core::chart::{self, Chart, ChartKind, Preset};
 use mastik_core::kurbo::{self, Arc, BezPath, Circle, Point, Rect, Shape, Vec2};
