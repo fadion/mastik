@@ -536,7 +536,7 @@ impl MastikApp {
         let mut scrubbing = false;
         let mut marking = [false; 2];
         let mut act = None;
-        area.show(ctx, |ui| {
+        let shown = area.show(ctx, |ui| {
             ui::hold_tab(ui);
             ui::menu_frame(ui::POPOVER_PAD).show(ui, |ui| {
                 let w = ui::menu_inner_w(W, ui::POPOVER_PAD);
@@ -564,13 +564,10 @@ impl MastikApp {
                 ) {
                     act = Some(Act::Way(WAYS[i].0));
                 }
-                // Every way's rows take the tallest's height, so the footer stays
-                // put as the strip changes and the popup, which cannot grow back,
-                // keeps its size.
-                let body_h = body_height(ui);
+                // Each way's rows take their own height; `settle_size` below
+                // places the popover on the frame it changes.
                 ui.vertical(|ui| {
                     ui.set_width(w);
-                    ui.set_min_height(body_h);
                     let fw = (w - ui::CARD_COL_GAP) / 2.0;
                     let way = card.way;
                     match way {
@@ -765,8 +762,7 @@ impl MastikApp {
                         (None, false) => "Each copy is its own layer.".to_string(),
                     };
                     // Two rows whatever it says, a long name cut with an ellipsis: the
-                    // popup keeps its height as the switch and the selection change
-                    // the words, since an egui popup never grows back.
+                    // footer holds still as the switch and the selection change the words.
                     let font = egui::FontId::proportional(ui::CAPTION_PT);
                     let ink = theme::text::faint();
                     let w = ui.available_width();
@@ -793,6 +789,11 @@ impl MastikApp {
                 }
             });
         });
+        ui::settle_size(
+            ctx,
+            shown.response.id.with("size"),
+            shown.response.rect.size(),
+        );
         if self.repeat.gaps != Some(gaps) {
             self.repeat.gaps = Some(gaps);
         }
@@ -822,24 +823,6 @@ impl MastikApp {
         }
         ctx.request_repaint();
     }
-}
-
-/// The height every way's rows take: *Around*'s, the tallest — its strip, the
-/// labelled pair and its switch — or the grid's two labelled pairs if taller.
-fn body_height(ui: &egui::Ui) -> f32 {
-    // A laid-out word, not the font's row height: a label takes its galley's
-    // height, which egui rounds to the pixel.
-    let font = egui::FontId::proportional(ui::EYEBROW_PT);
-    let eyebrow = ui
-        .painter()
-        .layout_no_wrap("COUNT".into(), font, theme::text::faint())
-        .size()
-        .y;
-    let labelled = eyebrow + ui::SECTION_LABEL_GAP + ui::CONTROL_H;
-    let gap = ui::POPOVER_SECTION_GAP;
-    // A segmented track is a control's height.
-    let around = ui::CONTROL_H + gap + labelled + gap + crate::settings::SWITCH_H;
-    around.max(labelled + gap + labelled)
 }
 
 /// Two labelled fields side by side at the card's column gap: `add` draws the
@@ -1341,12 +1324,12 @@ pub(crate) mod tests {
         assert_eq!(app.session.status().text, "Made 2 copies in a line");
     }
 
-    /// The card is one height on every way, opened on the grid first, so the
-    /// footer never moves and the popup never needs to grow.
+    /// Each way takes its own height, and the card grows back to the grid's after
+    /// a shorter way.
     ///
-    /// flip: the body without `set_min_height(body_h)` → fails at "one height".
+    /// flip: the body held to the tallest way's height → fails at "Around is taller".
     #[test]
-    fn every_way_keeps_one_height() {
+    fn each_way_takes_its_own_height() {
         let ctx = egui::Context::default();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_repeat_on(Way::Grid);
@@ -1362,9 +1345,16 @@ pub(crate) mod tests {
                 .height();
             heights.push(h);
         }
+        let [grid, line, around, grid_again] = heights[..] else {
+            panic!("four ways drawn: {heights:?}");
+        };
         assert!(
-            heights.iter().all(|h| (h - heights[0]).abs() < 0.5),
-            "one height: {heights:?}"
+            around > line + 0.5,
+            "Around is taller than Line: {heights:?}"
+        );
+        assert!(
+            (grid - grid_again).abs() < 0.5,
+            "the grid's height comes back: {heights:?}"
         );
     }
 

@@ -848,10 +848,11 @@ mod popover_tests {
         );
     }
 
-    /// The popover is one height on every pattern tab with the strip and readout in it.
-    /// flip: the readout one line tall on a solid stroke → fails at "one height".
+    /// The popover is one height on every patterned tab with the strip and readout
+    /// in it, whatever the readout says.
+    /// flip: the readout sized to its sentence → fails at "one height".
     #[test]
-    fn the_strip_keeps_the_popover_one_height_across_tabs() {
+    fn the_strip_keeps_the_popover_one_height_across_patterned_tabs() {
         let ctx = egui::Context::default();
         let (mut app, id) = app_with(
             &ctx,
@@ -863,12 +864,7 @@ mod popover_tests {
         );
         let area = egui::Id::new(("stroke-menu", 0usize));
         let mut heights = Vec::new();
-        for dashes in [
-            vec![],
-            vec![0.0, 4.0],
-            vec![4.0, 2.0],
-            vec![4.0, 2.0, 1.0, 2.0],
-        ] {
+        for dashes in [vec![0.0, 4.0], vec![4.0, 2.0], vec![4.0, 2.0, 1.0, 2.0]] {
             let mut strokes = app.session.doc.get(id).unwrap().paint().strokes.to_vec();
             strokes[0].dashes = dashes;
             assert!(

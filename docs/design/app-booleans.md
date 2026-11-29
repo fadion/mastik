@@ -567,8 +567,8 @@ a layer drawn with a brush*.
   it closes the inspector's popovers, Repeat, Blend shapes and the warp envelope, and each of
   those closes it. Rows: head *Apply brush*; *Brush*, a dropdown wearing the brush's kind glyph and
   reading *Shape · ‹name›*, of bare rows: the brush (lit), a rule, *Pick a shape…*,
-  *Swap brush and path*; a segmented *Art | Scatter*; then the mode's rows in a body as tall as
-  Scatter's, so the footer stays put: Art's *Width* (%, default 100), *Stretch* segmented *Whole
+  *Swap brush and path*; a segmented *Art | Scatter*; then the mode's rows, each mode its own
+  height, the card placed by `ui::settle_size` as it changes: Art's *Width* (%, default 100), *Stretch* segmented *Whole
   shape | Middle only*, switch *Flip across*; Scatter's *Spacing* | *Size* (120%, 80%), *Size
   varies* | *Scatter* (30%, 20%) as pairs (`repeat::pair`), *Turn* segmented *Along the path |
   Fixed*, *Seed* (1); the switch *Bake into paths* (off), and under it *Keep the path*, dimmed

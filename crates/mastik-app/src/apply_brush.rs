@@ -791,7 +791,7 @@ impl MastikApp {
         let mixed = card.mixed;
         let mut scrubbing = false;
         let mut act = None;
-        area.show(ctx, |ui| {
+        let shown = area.show(ctx, |ui| {
             ui::hold_tab(ui);
             ui::menu_frame(ui::POPOVER_PAD).show(ui, |ui| {
                 let w = ui::menu_inner_w(W, ui::POPOVER_PAD);
@@ -872,12 +872,10 @@ impl MastikApp {
                 if let Some(on) = segment(ui, ["Art", "Scatter"], card.scatter, mixed.kind) {
                     act = Some(Act::Scatter(on));
                 }
-                // Both modes' rows take Scatter's height, so the footer stays put
-                // and the card keeps its size as the mode changes.
-                let body_h = body_height(ui);
+                // Each mode's rows take their own height; `settle_size` below
+                // places the card on the frame it changes.
                 ui.vertical(|ui| {
                     ui.set_width(w);
-                    ui.set_min_height(body_h);
                     let fw = (w - ui::CARD_COL_GAP) / 2.0;
                     let n = &mut card.numbers;
                     let mut field = |ui: &mut egui::Ui,
@@ -1043,6 +1041,11 @@ impl MastikApp {
                 }
             });
         });
+        ui::settle_size(
+            ctx,
+            shown.response.id.with("size"),
+            shown.response.rect.size(),
+        );
         // Armed after a right-click's cancel is answered, so the frame it lands on
         // cannot re-arm it.
         if scrubbing && !self.gesture_cancelled && self.in_flight.brush_scrub.is_none() {
@@ -1086,20 +1089,6 @@ impl MastikApp {
         }
         ctx.request_repaint();
     }
-}
-
-/// The height both modes' rows take: Scatter's, the taller — four labelled rows.
-fn body_height(ui: &egui::Ui) -> f32 {
-    // A laid-out word, not the font's row height: a label takes its galley's
-    // height, which egui rounds to the pixel.
-    let font = egui::FontId::proportional(ui::EYEBROW_PT);
-    let eyebrow = ui
-        .painter()
-        .layout_no_wrap("SEED".into(), font, crate::theme::text::faint())
-        .size()
-        .y;
-    let labelled = eyebrow + ui::SECTION_LABEL_GAP + ui::CONTROL_H;
-    4.0 * labelled + 3.0 * ui::POPOVER_SECTION_GAP
 }
 
 #[cfg(test)]
@@ -1362,10 +1351,11 @@ mod tests {
         assert_eq!((app.brush.path, app.brush.brush), (Some(leaf), Some(path)));
     }
 
-    /// The card is as tall in Art as in Scatter, so the footer stays put.
-    /// flip: `brush_ui` without the body's `set_min_height` → fails at the height.
+    /// Scatter's extra rows make the card taller than in Art, and it grows on the
+    /// frame the mode changes.
+    /// flip: `brush_ui` holding the body to Scatter's height → fails at "taller".
     #[test]
-    fn the_card_keeps_its_height_in_either_mode() {
+    fn the_card_takes_each_modes_height() {
         let ctx = egui::Context::default();
         let (mut app, _, _) = path_and_leaf(&ctx);
         let id = egui::Id::new("apply-brush");
@@ -1380,7 +1370,7 @@ mod tests {
         let art = height(&mut app);
         app.brush.scatter = true;
         let scatter = height(&mut app);
-        assert_eq!(art, scatter);
+        assert!(scatter > art + 0.5, "Scatter is taller: {art} vs {scatter}");
     }
 
     /// A right-click mid-scrub of *Width* puts it back, and the card opens level

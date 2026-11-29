@@ -2848,6 +2848,7 @@ impl MastikApp {
             });
         let closed = menu.inner;
         let menu = menu.response;
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         let on_picker = ctx
             .pointer_interact_pos()
             .and_then(|p| ctx.layer_id_at(p))
@@ -2984,22 +2985,9 @@ impl MastikApp {
             },
         );
         self.chart_reference_at(ui, id, chart, &r, false);
-        // A line keeps the band's far end, disabled: the popover holds the same
-        // rows whatever is picked, as a popup never grows back.
-        let band = r.kind == chart::RefKind::Band;
-        let far = ui::disable_unless(ui, band, |ui| {
-            ui.scope(|ui| self.chart_reference_at(ui, id, chart, &r, true))
-                .response
-                .rect
-        })
-        .inner;
-        if !band {
-            ui.interact(
-                far,
-                ui.id().with(("chart-ref-far", rid)),
-                egui::Sense::hover(),
-            )
-            .on_hover_text("A line stands at one place; a band has a far end");
+        // Only a band has a far end; the popover settles its height as the kind changes.
+        if r.kind == chart::RefKind::Band {
+            self.chart_reference_at(ui, id, chart, &r, true);
         }
         let w = ui.available_width();
         self.chart_text(

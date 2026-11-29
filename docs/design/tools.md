@@ -747,9 +747,8 @@ Find and Colour review are left open. If the pivot handle is down and anything i
 committing puts it back down only if the card raised it (`RepeatCard::raised_pivot`).
 
 - **Rows.** Head `ui::popover_head` *Repeat*; the strip *Around · Line · Grid* (`ui::segmented_tipped`,
-  a way the selection refuses dimmed with its reason). Then the way's rows, which always take the
-  tallest way's height, *Around*'s (`body_height`), so the footer stays put and the popup never has to
-  grow:
+  a way the selection refuses dimmed with its reason). Then the way's rows, each way its own height,
+  the popover placed by `ui::settle_size` as it changes:
   - *Around*: *Full turn · Fixed angle*; *Count* (`icon::COPY_SIMPLE`) beside *Step*
     (`icon::ROTATION`), the step disabled showing 360/count under *Full turn* and editable under
     *Fixed angle*, which starts from the full turn's step; the switch *Turn the copies with the step*.

@@ -16,15 +16,15 @@ pub(crate) fn retouch_area(id: NodeId) -> egui::Id {
 }
 
 impl MastikApp {
-    /// The card in the retouch mode, where the image card stands. Its height
-    /// holds across brushes: Aligned shows disabled under Spot heal.
+    /// The card in the retouch mode, where the image card stands. *Aligned*
+    /// shows under Clone only, and `settle_size` places the card as it changes.
     pub(super) fn retouch_card(&mut self, ui: &egui::Ui, row: egui::Rect, id: NodeId) {
         const MENU_W: f32 = crate::app::POPOVER_W;
         let ctx = ui.ctx().clone();
         let anchor = Self::popover_anchor(&ctx, row, MENU_W);
         let (mut close, mut discard, mut apply, mut scrubbing) = (false, false, false, false);
         let before = self.retouch.as_ref().map(|r| (r.size, r.hardness));
-        egui::Area::new(retouch_area(id))
+        let menu = egui::Area::new(retouch_area(id))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
@@ -76,15 +76,11 @@ impl MastikApp {
                         scrubbing |= resp.dragged();
                         r.hardness = (hard / 100.0) as f32;
                     });
-                    let cloning = r.brush == Brush::Clone;
-                    let aligned = ui
-                        .add_enabled_ui(cloning, |ui| {
-                            ui::switch_row(ui, "Aligned", r.aligned, crate::settings::SWITCH_H)
-                        })
-                        .inner
-                        .on_hover_text("Keep the source the same distance from the brush from one dab to the next")
-                        .on_disabled_hover_text("Only Clone copies from a source");
-                    if cloning && aligned.clicked() {
+                    if r.brush == Brush::Clone
+                        && ui::switch_row(ui, "Aligned", r.aligned, crate::settings::SWITCH_H)
+                            .on_hover_text("Keep the source the same distance from the brush from one dab to the next")
+                            .clicked()
+                    {
                         r.aligned = !r.aligned;
                     }
                     ui.scope(|ui| {
@@ -119,7 +115,9 @@ impl MastikApp {
                         });
                     });
                 });
-            });
+            })
+            .response;
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         // Armed after a cancel is answered, so the frame it lands on cannot re-arm it.
         if scrubbing
             && !self.gesture_cancelled

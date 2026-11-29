@@ -945,11 +945,11 @@ References starts open):
   `context-menus.md`). In it: *Line* / *Band*, *Value* / *Category* axis, the *At* dropdown (a band's
   *From*) listing *Value*, *Average*, *Median*, *Minimum*, *Maximum* on the value axis, the
   categories on the category axis (a scatter's X takes *Value*), and *Start* / *End* for a
-  band's ends; the *To* dropdown, disabled on a line; a *Value* field, live under a typed value
+  band's ends; the *To* dropdown, shown for a band only; a *Value* field, live under a typed value
   and scrubbed in whole numbers, or an *Of* dropdown (*Every series shown*, then each series)
   under a statistic; *Label* (`{value}` writes where it stands); *Colour* and *Width*; the
   dash; the label place; and *Take into the range*, disabled for a computed or category
-  reference. The popover holds the same rows whatever is picked, as a popup never grows back.
+  reference. The popover's height follows the kind, placed by `ui::settle_size`.
   A switch of axis puts a band at the axis's start to end; a switch of axis or kind that would
   leave a line at an axis end moves it to a place with a number to type: on the value axis the
   rounded middle of the drawn extent, on the category axis the first category (a scatter's X,

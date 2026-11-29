@@ -7411,11 +7411,11 @@ impl MastikApp {
                     self.stroke_specimen(ui, inner, scope, index, s, closed, joins);
 
                     // --- the numbers this kind of pattern needs ----------------
-                    // Solid shows Dashed's rows disabled, so every tab is one height
-                    // and the rows below the tabs hold still as they switch.
-                    let solid = style == DashStyle::Solid;
-                    let pattern = ui::disable_unless(ui, !solid, |ui| {
+                    // None under Solid; `settle_size` below places the popover on
+                    // the frame its height changes.
+                    if style != DashStyle::Solid {
                         match style {
+                            DashStyle::Solid => {}
                             DashStyle::Dotted => {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -7438,7 +7438,7 @@ impl MastikApp {
                                     }
                                 });
                             }
-                            DashStyle::Solid | DashStyle::Dashed => {
+                            DashStyle::Dashed => {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                                     let (mut length, mut spacing) = s.dash_length_spacing();
@@ -7497,15 +7497,6 @@ impl MastikApp {
                                 st.dash_offset = offset;
                             });
                         }
-                    });
-                    // Through a claimant of its own, as the Ends group's reason is.
-                    if solid {
-                        ui.interact(
-                            pattern.response.rect,
-                            ui.id().with("dimmed-pattern"),
-                            egui::Sense::empty(),
-                        )
-                        .on_hover_text("A solid stroke has no pattern");
                     }
 
                     // --- the width along the path ------------------------------
@@ -22106,10 +22097,11 @@ mod rhythm_tests {
         out
     }
 
-    /// The stroke popover is one height on every dash tab, Solid included. flip:
-    /// `stroke_menu_popup` drawing no rows under Solid → fails at the height assertion.
+    /// Solid draws no pattern rows, so its stroke popover is shorter than every
+    /// patterned tab's. flip: `stroke_menu_popup` drawing the pattern rows under
+    /// Solid → fails at "shorter".
     #[test]
-    fn the_stroke_popover_keeps_one_height_across_dash_tabs() {
+    fn the_stroke_popover_drops_the_pattern_rows_under_solid() {
         let ctx = egui::Context::default();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -22130,9 +22122,14 @@ mod rhythm_tests {
             let size = egui::AreaState::load(&ctx, area).and_then(|s| s.size);
             heights.push((style.label(), size.expect("the popover is drawn").y));
         }
-        let first = heights[0].1;
-        for (label, h) in &heights {
-            assert_eq!(*h, first, "{label} is as tall as the others: {heights:?}");
+        assert_eq!(
+            heights[0].0,
+            DashStyle::Solid.label(),
+            "fixture: Solid first"
+        );
+        let solid = heights[0].1;
+        for (label, h) in &heights[1..] {
+            assert!(solid < *h, "Solid is shorter than {label}: {heights:?}");
         }
     }
 

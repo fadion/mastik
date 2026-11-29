@@ -327,8 +327,8 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   is its own (`image_retouch::retouch_area`), not the image card's: an egui `Area` that shrank never
   grows back, so a shared id would clip the image card's tabs after leaving. Then a *Spot heal ·
   Clone* `ui::segmented`; half-width *Size* (source pixels across, 2–500) and *Hardness* (%) fields;
-  an *Aligned* switch, always shown and disabled under Spot heal (*Only Clone copies from a source*)
-  so the card keeps its height across brushes; a muted count, *N dabs* or *No dabs yet*, and, only
+  an *Aligned* switch under Clone only, the card settling its height as the brush changes
+  (`ui::settle_size`); a muted count, *N dabs* or *No dabs yet*, and, only
   when more than one layer shows the picture, *On N layers, all retouched together* in
   `color::warn()`, as Reduce's note. The foot has *Apply dabs* (`icon::BANDAIDS`, *Write the dabs
   into the picture — undo brings it back*) over *Discard dabs*, both dimmed with *Nothing painted
