@@ -98,8 +98,8 @@ everywhere. Then say so and change it everywhere.
   Name a thing the way the rest of the UI already names it.
 - **Check it as a whole.** Compare the new surface with the closest existing one: heights,
   insets, gaps, alignment of text across neighbouring controls, and how it looks at both
-  themes. A popup must not change size as its content changes: egui popups can shrink but
-  never grow back. If the surface has interactive grounds, it joins `control_audit`'s list.
+  themes. A popup whose height changes with its content calls `ui::settle_size` after its
+  `Area`. If the surface has interactive grounds, it joins `control_audit`'s list.
 - **Record a new rule where the others live.** A new shared primitive or convention gets a
   line in `app-chrome.md` *Shared rules*, so the next feature finds it.
 
