@@ -37,7 +37,7 @@ it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its conside
 - **Unique layer names** — names only need to be displayable (§15 D127). Batch rename makes no name unique, and its preview does not flag duplicates.
 - **Batch renaming pages, styles or variables** — the box renames layers only.
 - **Letter-case switches in batch rename** (*Title Case*, *UPPER*, …) — *Keep case* carries a match's case, and nothing else changes it.
-- **A grid's `baseline` alignment in the cards** (§15 D919).
+- **`baseline` on a grid's justify axis in the cards** — taffy reads it as `start` across, so only `align-items` and `align-self` offer *Baseline* (`design/layout.md`, *Engine*).
 - **A polygonal (click-by-click) lasso, a contain-only lasso rule, or shape-testing for the box marquee** — the lasso touches shapes, the box keeps its bounds rule.
 - **On the size preview: an act on a tile's click, a ground colour of one's own, or a separate drawing per size** — the card shows the layer as it is, at fixed sizes on fixed grounds (`app-canvas-chrome.md`, *The size preview*).
 - **On a loose selection's spacing handles: bands over uneven gaps, a negative gap, a value typed on a band, or a Gap field in the Align card** — Distribute or Tidy up evens uneven gaps, after which the bands appear.
