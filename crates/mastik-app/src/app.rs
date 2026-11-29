@@ -10700,7 +10700,7 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 31] = [
+        let panels: [(&str, &str); 32] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
@@ -10716,6 +10716,10 @@ mod tests {
             ("image_retouch.rs", include_str!("panels/image_retouch.rs")),
             ("import_files.rs", include_str!("panels/import_files.rs")),
             ("inspector.rs", include_str!("panels/inspector.rs")),
+            (
+                "inspector/stroke_specimen.rs",
+                include_str!("panels/inspector/stroke_specimen.rs"),
+            ),
             ("layers.rs", include_str!("panels/layers.rs")),
             ("layout.rs", include_str!("panels/layout.rs")),
             ("list.rs", include_str!("panels/list.rs")),
@@ -19164,6 +19168,62 @@ mod context_menu_rule_tests {
         })
     }
 
+    /// The middle of the first control drawn under the eyebrow `label`: the stroke
+    /// popover's start dropdown under *ENDS*, whose face is a drawing, not words.
+    fn first_under(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+        let below = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.job.text == label => Some(t.pos.y),
+            _ => None,
+        })?;
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.top() > below && r.rect.height() >= 24.0 => {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .min_by(|a, b| {
+                a.top()
+                    .total_cmp(&b.top())
+                    .then(a.left().total_cmp(&b.left()))
+            })
+            .map(|r| r.center())
+    }
+
+    /// `probe_app`'s layer as an open line, so the stroke popover has ends.
+    fn probe_line_app(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        use mastik_core::{NodeKind, Operation, Stroke, Transaction};
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Line {
+                    end: mastik_core::kurbo::Point::new(100.0, 0.0),
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetStrokes {
+                id,
+                strokes: mastik_core::keyed_by_position([Stroke {
+                    width: 2.0,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .expect("a stroked line");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        (app, id)
+    }
+
     /// Escape over the stroke and the type popover closes the popover and keeps the
     /// selection; the next press deselects.
     /// flip: the popovers' end not closing on `ui::popover_escaped` → fails at "Escape
@@ -19229,14 +19289,13 @@ mod context_menu_rule_tests {
                     ctx: &egui::Context,
                     open: &dyn Fn(&mut MastikApp),
                     up: &dyn Fn(&MastikApp) -> bool,
-                    (glyph, word): (&str, &str)| {
+                    find: &dyn Fn(&egui::FullOutput) -> Option<egui::Pos2>| {
             whole_frame(ctx, &mut app, Vec::new());
             open(&mut app);
             whole_frame(ctx, &mut app, Vec::new());
             whole_frame(ctx, &mut app, Vec::new());
             let out = drawn_frame(ctx, &mut app, Vec::new());
-            let at = face_at(&out, glyph, word)
-                .unwrap_or_else(|| panic!("{name}: fixture: the dropdown {word} is drawn"));
+            let at = find(&out).unwrap_or_else(|| panic!("{name}: fixture: the dropdown is drawn"));
             let press = |pressed| egui::Event::PointerButton {
                 pos: at,
                 button: egui::PointerButton::Primary,
@@ -19278,11 +19337,11 @@ mod context_menu_rule_tests {
         crate::theme::install(&ctx);
         case(
             "stroke",
-            probe_app(&ctx),
+            probe_line_app(&ctx),
             &ctx,
             &|a| a.stroke_menu = Some(0),
             &|a| a.stroke_menu.is_some(),
-            (icon::STROKE_CAP, "Straight"),
+            &|out| first_under(out, "ENDS"),
         );
         let text = probe_text_app(&ctx);
         let id = text.session.selection.ids()[0];
@@ -19292,7 +19351,7 @@ mod context_menu_rule_tests {
             &ctx,
             &|a| a.type_menu = Some(crate::app::TypeTab::Character),
             &|a| a.type_menu.is_some(),
-            (icon::TRANSLATE, "None"),
+            &|out| face_at(out, icon::TRANSLATE, "None"),
         );
     }
 

@@ -6590,64 +6590,38 @@ impl MastikApp {
             self.commit_edit(tx);
         }
     }
-    /// The stroke-position dropdown, for both stroke rows.
+    /// The stroke-position cells, for both stroke rows: three square cells each
+    /// drawing where the band sits on the outline ([`ui::StrokeGlyph::Align`]).
     ///
-    /// `shown` is `None` when the strokes disagree: the combo reads *Mixed*, which
-    /// is not an option, and nothing is lit. Returns what was picked this frame.
-    ///
-    /// The height goes in through `interact_size.y` at the full 28: a combo strokes
-    /// its border inside its rect, where a `Frame` counts it outside
-    /// ([`ui::FIELD_BORDER_H`]). With `aligns` false (an open shape) the combo is
-    /// disabled with its reason. It never opens onto other content: egui keeps a
-    /// popup's first size, so a one-line list there clipped the three rows later.
-    fn align_combo(
+    /// `shown` is `None` when the strokes disagree, and nothing is lit. With
+    /// `aligns` false (an open shape) Inside and Outside are dim with their reason
+    /// and Centre stays. Returns what was picked this frame.
+    fn align_cells(
         ui: &mut egui::Ui,
-        salt: impl std::hash::Hash + std::fmt::Debug,
         aligns: bool,
-        combo_w: f32,
         shown: Option<StrokeAlign>,
     ) -> Option<StrokeAlign> {
-        let mut picked = None;
-        ui.scope(|ui| {
-            ui::combo_height(ui);
-            let label = match shown {
-                Some(a) => align_label(a),
-                None => "Mixed",
-            };
-            ui::disable_unless(ui, aligns, |ui| {
-                egui::ComboBox::from_id_salt(salt)
-                    .icon(ui::combo_chevron)
-                    .width(combo_w)
-                    .selected_text(ui::glyph_and_text(icon::SQUARE_HALF, label))
-                    .show_ui(ui, |ui| {
-                        ui::menu_rows(ui);
-                        for a in [
-                            StrokeAlign::Center,
-                            StrokeAlign::Inside,
-                            StrokeAlign::Outside,
-                        ] {
-                            if ui
-                                .selectable_label(shown == Some(a), align_label(a))
-                                .clicked()
-                            {
-                                picked = Some(a);
-                            }
-                        }
-                    })
-                    .response
-                    .on_disabled_hover_text(
-                        "Open shapes stroke centred: only closed shapes have an inside",
-                    );
-            });
-        });
-        picked
-    }
-    /// The width the position dropdown takes in either stroke row.
-    ///
-    /// The dropdown's 1.2 of a 1.2 : 1 split of what the two 28pt buttons leave.
-    fn align_combo_width(ui: &egui::Ui) -> f32 {
-        let free = ui.available_width() - 28.0 * 2.0 - ui::CARD_COL_GAP * 3.0;
-        free * 1.2 / 2.2
+        let lit = shown
+            .and_then(|a| ALIGN_CELLS.iter().position(|(c, _)| *c == a))
+            .unwrap_or(ALIGN_CELLS.len());
+        let live = |i: usize| aligns || ALIGN_CELLS[i].0 == StrokeAlign::Center;
+        ui::segmented_tipped(
+            ui,
+            ui::segmented_square_w(ALIGN_CELLS.len()),
+            ui::SEGMENT_CELL_H,
+            ALIGN_CELLS.len(),
+            lit,
+            live,
+            |i| match live(i) {
+                true => ALIGN_CELLS[i].1,
+                false => OPEN_ALIGN_REASON,
+            },
+            |p, i, rect, on| {
+                let g = ui::StrokeGlyph::Align(ALIGN_CELLS[i].0);
+                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, live(i)));
+            },
+        )
+        .map(|i| ALIGN_CELLS[i].0)
     }
     /// The mixed unit's second row: the position and the weight every stroke in
     /// scope shares, or "Mixed" for whichever they do not — laid out exactly as the
@@ -6663,8 +6637,7 @@ impl MastikApp {
         let mut picked: Option<StrokeAlign> = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            let combo_w = Self::align_combo_width(ui);
-            picked = Self::align_combo(ui, "stroke-align-mixed", aligns, combo_w, shared_align);
+            picked = Self::align_cells(ui, aligns, shared_align);
             // Dragged from `Spread::base`, not zero, so a scrub over a `bare` target accumulates.
             let mut width = shared_width.or_else(|| widths.base()).unwrap_or(0.0);
             let rw = value_field(
@@ -6728,14 +6701,7 @@ impl MastikApp {
             ui.multiply_opacity(dim);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let combo_w = Self::align_combo_width(ui);
-                let picked = Self::align_combo(
-                    ui,
-                    ("stroke-align", index),
-                    aligns,
-                    combo_w,
-                    Some(stroke.align),
-                );
+                let picked = Self::align_cells(ui, aligns, Some(stroke.align));
                 if let Some(align) = picked.filter(|a| *a != stroke.align) {
                     out = Some(Stroke {
                         align,
@@ -6773,13 +6739,7 @@ impl MastikApp {
                     self.stroke_valve(&rw, scope, index, |s| set_stroke_weight(s, width));
                 }
                 let open = self.stroke_menu == Some(index);
-                let more = ui::field_button(
-                    ui,
-                    icon::SLIDERS_HORIZONTAL,
-                    28.0,
-                    ui::FieldButton::on_if(open),
-                )
-                .on_hover_text("Dash, cap, join and ends");
+                let more = Self::stroke_options_button(ui, open, stroke);
                 if more.clicked() {
                     self.stroke_menu = if open { None } else { Some(index) };
                 }
@@ -6813,6 +6773,35 @@ impl MastikApp {
             }
         });
         out
+    }
+    /// The button that opens one stroke's popover, lit while it is `open`. A plain
+    /// stroke shows the sliders; one with any setting off its default wears its
+    /// pattern and ends instead, and its tooltip says them.
+    fn stroke_options_button(ui: &mut egui::Ui, open: bool, stroke: &Stroke) -> egui::Response {
+        let state = ui::FieldButton::on_if(open);
+        match stroke_specimen::summary(stroke) {
+            None => ui::field_button(ui, icon::SLIDERS_HORIZONTAL, 28.0, state)
+                .on_hover_text("Dash, cap, join and ends"),
+            Some(words) => {
+                let glyph = ui::StrokeGlyph::Line {
+                    dashes: &stroke.dashes,
+                    start: stroke.start,
+                    end: stroke.end,
+                };
+                let (resp, _) = ui::field_button_drawn(
+                    ui,
+                    egui::vec2(28.0, 28.0),
+                    state,
+                    None,
+                    |p, rect, fg| {
+                        let at =
+                            egui::Rect::from_center_size(rect.center(), ui::STROKE_BUTTON_GLYPH);
+                        ui::stroke_glyph(p, at, glyph, fg);
+                    },
+                );
+                resp.on_hover_text(words)
+            }
+        }
     }
     /// The sides selector under one stroke's properties row, and — on `Custom` —
     /// the four per-side widths. Rows in the card, not a popup, so the values read
@@ -7047,51 +7036,55 @@ impl MastikApp {
         let tx = self.strokes_tx(scope, next);
         self.named_valve("Stroke", icon::STROKE, resp, tx);
     }
-    /// A cap dropdown `width` wide keyed by `salt`, its face the cap glyph and
-    /// `current`'s name, with `tip` on hover. Answers the cap picked.
-    fn cap_combo(
+    /// The three caps as drawn cells `width` wide, pointing the way `at_end` says,
+    /// `tips` naming each. Answers the cap picked, if it is not `current`.
+    fn cap_cells(
         ui: &mut egui::Ui,
-        salt: impl std::hash::Hash + std::fmt::Debug,
         width: f32,
         current: Cap,
-        tip: Option<&str>,
+        at_end: bool,
+        tips: &'static [&'static str; 3],
     ) -> Option<Cap> {
-        let mut cap = current;
-        let h = ui.spacing().interact_size.y;
-        let resp = ui
-            .allocate_ui(egui::vec2(width, h), |ui| {
-                egui::ComboBox::from_id_salt(salt)
-                    .icon(ui::combo_chevron)
-                    .width(width)
-                    .truncate()
-                    .selected_text(ui::glyph_and_text(icon::STROKE_CAP, cap_label(cap)))
-                    .show_ui(ui, |ui| {
-                        ui::menu_rows(ui);
-                        for c in [Cap::Butt, Cap::Round, Cap::Square] {
-                            ui.selectable_value(&mut cap, c, cap_label(c));
-                        }
-                    })
-                    .response
-            })
-            .inner;
-        if let Some(tip) = tip {
-            resp.on_hover_text(tip);
-        }
-        (cap != current).then_some(cap)
+        let lit = CAPS.iter().position(|c| *c == current).unwrap_or(0);
+        ui::segmented_tipped(
+            ui,
+            width,
+            ui::SEGMENT_CELL_H,
+            CAPS.len(),
+            lit,
+            |_| true,
+            |i| tips[i],
+            |p, i, rect, on| {
+                let g = ui::StrokeGlyph::Cap {
+                    cap: CAPS[i],
+                    at_end,
+                };
+                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+            },
+        )
+        .map(|i| CAPS[i])
+        .filter(|c| *c != current)
     }
-    /// One end's dropdown: its face `face`, `width` wide, its list every marker as
-    /// its glyph pointing the way that end does and its name. `at_end` picks the
-    /// end, which also keys the dropdown with `salt`. Answers the marker picked.
-    /// A long name is cut on the face, or the face grows past `width` and widens
-    /// the popover with it.
+    /// One end's dropdown, `width` wide: its face the marker `current` drawn
+    /// pointing the way that end does, named in the tooltip; its list every
+    /// marker drawn and named. `at_end` picks the end, which also keys the
+    /// dropdown with `salt`. Answers the marker picked.
     fn end_combo(
         ui: &mut egui::Ui,
         salt: impl std::hash::Hash + std::fmt::Debug,
         at_end: bool,
         width: f32,
-        face: egui::WidgetText,
         current: Marker,
     ) -> (egui::Response, Option<Marker>) {
+        /// The room a row's drawn marker takes before its name.
+        const GAP: f32 = 6.0;
+        let marker = |m: Marker| ui::StrokeGlyph::Line {
+            dashes: &[],
+            start: if at_end { Marker::None } else { m },
+            end: if at_end { m } else { Marker::None },
+        };
+        let glyph_w = marker(current).size().x;
+        let pad = ui.spacing().button_padding.x;
         let mut chosen = current;
         let h = ui.spacing().interact_size.y;
         let resp = ui
@@ -7100,17 +7093,44 @@ impl MastikApp {
                     .icon(ui::combo_chevron)
                     .width(width)
                     .truncate()
-                    .selected_text(face)
+                    .selected_text("")
                     .show_ui(ui, |ui| {
                         ui::menu_rows(ui);
                         for m in Marker::ALL {
-                            let row = ui::glyph_and_text(end_glyph(m, at_end), m.label());
-                            ui.selectable_value(&mut chosen, m, row);
+                            let mut text = egui::text::LayoutJob::default();
+                            text.append(
+                                m.label(),
+                                glyph_w + GAP,
+                                egui::TextFormat::simple(
+                                    egui::FontId::proportional(ui::CONTROL_PT),
+                                    color::text(),
+                                ),
+                            );
+                            let r = ui.selectable_label(chosen == m, text);
+                            let at = egui::Align2::LEFT_CENTER.align_size_within_rect(
+                                marker(m).size(),
+                                r.rect.shrink2(egui::vec2(pad, 0.0)),
+                            );
+                            ui::stroke_glyph(ui.painter(), at, marker(m), theme::text::dim());
+                            if r.clicked() {
+                                chosen = m;
+                            }
                         }
                     })
                     .response
             })
             .inner;
+        // In the text's ink; a disabled group fades its painter by itself.
+        let face = egui::Align2::LEFT_CENTER.align_size_within_rect(
+            marker(current).size(),
+            resp.rect.shrink2(egui::vec2(pad, 0.0)),
+        );
+        ui::stroke_glyph(ui.painter(), face, marker(current), color::text());
+        let end = if at_end { "end" } else { "start" };
+        let resp = match current {
+            Marker::None => resp.on_hover_text(format!("No marker at the {end}")),
+            m => resp.on_hover_text(format!("{} at the {end}", m.label())),
+        };
         (resp, (chosen != current).then_some(chosen))
     }
 
@@ -7141,9 +7161,8 @@ impl MastikApp {
                 ui::combo_height(ui);
                 let w = (inner - CELL - ui::CARD_COL_GAP * 2.0) / 2.0;
                 let end = |ui: &mut egui::Ui, at_end: bool, current: Marker| {
-                    let face = ui::glyph_and_text(end_glyph(current, at_end), current.label());
                     let (_, picked) =
-                        Self::end_combo(ui, ("stroke-end-menu", index), at_end, w, face, current);
+                        Self::end_combo(ui, ("stroke-end-menu", index), at_end, w, current);
                     picked.map(|m| set_end(s, at_end, m))
                 };
                 if let Some(st) = end(ui, false, s.start) {
@@ -7178,12 +7197,19 @@ impl MastikApp {
                 ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    ui::combo_height(ui);
                     let w = (inner - CELL - ui::CARD_COL_GAP * 2.0) / 2.0;
                     let (start_cap, end_cap) = s.caps();
-                    let salt = |at_end: bool| ("stroke-end-cap", index, at_end);
-                    let tip = Some("Cap at the start");
-                    if let Some(cap) = Self::cap_combo(ui, salt(false), w, start_cap, tip) {
+                    const START: [&str; 3] = [
+                        "Straight cap at the start",
+                        "Rounded cap at the start",
+                        "Extended cap at the start",
+                    ];
+                    const END: [&str; 3] = [
+                        "Straight cap at the end",
+                        "Rounded cap at the end",
+                        "Extended cap at the end",
+                    ];
+                    if let Some(cap) = Self::cap_cells(ui, w, start_cap, false, &START) {
                         out = Some(Stroke {
                             cap,
                             end_cap: (cap != end_cap).then_some(end_cap),
@@ -7191,8 +7217,7 @@ impl MastikApp {
                         });
                     }
                     ui.allocate_exact_size(egui::vec2(CELL, CELL), egui::Sense::hover());
-                    let tip = Some("Cap at the end");
-                    if let Some(cap) = Self::cap_combo(ui, salt(true), w, end_cap, tip) {
+                    if let Some(cap) = Self::cap_cells(ui, w, end_cap, true, &END) {
                         out = Some(Stroke {
                             end_cap: (cap != start_cap).then_some(cap),
                             ..s.clone()
@@ -7231,21 +7256,25 @@ impl MastikApp {
         out
     }
 
-    /// The stroke popover's Width group: *Even* or *Profile*, and under Profile
-    /// the profile's preset (or *Custom*, once a handle on the canvas has moved
-    /// it) and how to edit it there (`crate::width_handles`). Dimmed, with its
-    /// reason, on a stroke laid side by side, which draws even.
+    /// The stroke popover's Width group: one row of five silhouettes, *Even* and
+    /// the four presets, and under a profile how to edit it on the canvas
+    /// (`crate::width_handles`). A profile a handle has moved off every preset is
+    /// *Custom*: no cell is lit and the note says so. Dimmed, with its reason, on a
+    /// stroke laid side by side, which draws even.
     fn stroke_popover_width(
         &mut self,
         ui: &mut egui::Ui,
         inner: f32,
         scope: PaintScope,
-        index: usize,
         s: &Stroke,
     ) -> Option<Stroke> {
         use mastik_core::profile::Preset;
+        const TIPS: [&str; 5] = ["Even", "Taper both", "Taper start", "Taper end", "Bulge"];
         let per_side =
             !s.sides.is_all() && self.stroke_rule(scope, mastik_core::geometry::stroke_sides_apply);
+        let presets: Vec<Option<mastik_core::profile::WidthProfile>> = std::iter::once(None)
+            .chain(Preset::ALL.map(|p| Some(p.profile())))
+            .collect();
         let mut out = None;
         let group = ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
@@ -7253,62 +7282,43 @@ impl MastikApp {
                 ui.disable();
             }
             ui.label(ui::eyebrow("Width"));
-            let current = usize::from(s.profile.is_some());
-            if let Some(i) = segmented(
+            let custom = s.profile.as_ref().is_some_and(|p| p.preset().is_none());
+            let lit = presets
+                .iter()
+                .position(|p| *p == s.profile)
+                .unwrap_or(presets.len());
+            // A preset is a starting point, not a link: picking one replaces the
+            // points, a custom profile's too.
+            if let Some(i) = ui::segmented_tipped(
                 ui,
                 inner,
                 ui::SEGMENT_CELL_H,
-                2,
-                current,
-                |p, i, rect, on| segment_label(p, rect, ["Even", "Profile"][i], on),
-            ) && i != current
+                presets.len(),
+                lit,
+                |_| true,
+                |i| TIPS[i],
+                |p, i, rect, on| {
+                    let g = ui::StrokeGlyph::Profile(presets[i].as_ref());
+                    paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                },
+            ) && i != lit
             {
-                // A new profile starts as *Taper both*.
                 out = Some(Stroke {
-                    profile: (i == 1).then(|| Preset::TaperBoth.profile()),
+                    profile: presets[i].clone(),
                     ..s.clone()
                 });
             }
-            let Some(profile) = &s.profile else {
+            if s.profile.is_none() {
                 return;
-            };
+            }
             ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
-            ui.scope(|ui| {
-                ui::combo_height(ui);
-                let shown = profile.preset();
-                let mut chosen = shown;
-                egui::ComboBox::from_id_salt(("stroke-profile", index))
-                    .icon(ui::combo_chevron)
-                    .width(inner)
-                    .selected_text(ui::glyph_and_text(
-                        icon::STROKE,
-                        shown.map_or("Custom", Preset::label),
-                    ))
-                    .show_ui(ui, |ui| {
-                        ui::menu_rows(ui);
-                        for p in Preset::ALL {
-                            ui.selectable_value(&mut chosen, Some(p), p.label());
-                        }
-                    });
-                // A preset is a starting point, not a link: picking one replaces
-                // the points.
-                if chosen != shown
-                    && let Some(p) = chosen
-                {
-                    out = Some(Stroke {
-                        profile: Some(p.profile()),
-                        ..s.clone()
-                    });
+            let note = match custom {
+                true => {
+                    "Custom, from the handles on the path. Drag them, or click the path to add one."
                 }
-            });
-            ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
-            ui::note_line(
-                ui,
-                icon::CURSOR,
-                theme::text::dim(),
-                "Drag the width handles on the path. Click the path to add one.",
-                None,
-            );
+                false => "Drag the width handles on the path. Click the path to add one.",
+            };
+            ui::note_line(ui, icon::CURSOR, theme::text::dim(), note, None);
         });
         // Through a claimant of its own, as the Ends group's reason is.
         if per_side {
@@ -7344,7 +7354,7 @@ impl MastikApp {
         let mut out = None;
         let mut close = false;
         let ctx = ui.ctx().clone();
-        // So a click in the cap combo's own list does not read as a click outside;
+        // So a click in an ends dropdown's own list does not read as a click outside;
         // asked by layer order, since the combo has already closed itself.
         let over_overlay = ctx
             .pointer_interact_pos()
@@ -7374,13 +7384,25 @@ impl MastikApp {
                         ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                         let tabs = inner - ui::CLOSE_BUTTON_W - ui::CARD_COL_GAP;
                         let current = DashStyle::ALL.iter().position(|d| *d == style).unwrap_or(0);
-                        if let Some(i) = segmented(
+                        // Each tab draws a pattern of its kind; the readout names the stroke's own.
+                        const TAB_DASHES: [&[f64]; 4] =
+                            [&[], &[0.0, 1.0], &[2.0, 1.0], &[7.0, 2.0, 2.0, 2.0]];
+                        if let Some(i) = ui::segmented_tipped(
                             ui,
                             tabs,
                             ui::SEGMENT_CELL_H,
                             4,
                             current,
-                            |p, i, rect, on| segment_label(p, rect, DashStyle::ALL[i].label(), on),
+                            |_| true,
+                            |i| DashStyle::ALL[i].label(),
+                            |p, i, rect, on| {
+                                let g = ui::StrokeGlyph::Line {
+                                    dashes: TAB_DASHES[i],
+                                    start: Marker::None,
+                                    end: Marker::None,
+                                };
+                                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                            },
                         ) {
                             let sized = Stroke {
                                 width: drawn_width,
@@ -7396,6 +7418,10 @@ impl MastikApp {
                             close = true;
                         }
                     });
+
+                    // --- the specimen and its readout --------------------------
+                    let closed = !self.stroke_rule(scope, mastik_core::marker::applies);
+                    self.stroke_specimen(ui, inner, scope, index, s, closed, joins);
 
                     // --- the numbers this kind of pattern needs ----------------
                     // Solid shows Dashed's rows disabled, so every tab is one height:
@@ -7497,19 +7523,19 @@ impl MastikApp {
                     }
 
                     // --- the width along the path ------------------------------
-                    if let Some(st) = self.stroke_popover_width(ui, inner, scope, index, s) {
+                    if let Some(st) = self.stroke_popover_width(ui, inner, scope, s) {
                         out = Some(st);
                     }
 
                     // --- the caps and the corners, common to all four ----------
                     // An open shape's caps sit under Ends, one per end; a closed
                     // one keeps one cap here, for its dashes, and writes both.
-                    if !self.stroke_rule(scope, mastik_core::marker::applies) {
+                    if closed {
                         ui.scope(|ui| {
-                            ui::combo_height(ui);
-                            let picked =
-                                Self::cap_combo(ui, ("stroke-cap", index), inner, s.cap, None);
-                            if let Some(cap) = picked {
+                            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
+                            ui.label(ui::eyebrow("Cap"));
+                            const TIPS: [&str; 3] = ["Straight cap", "Rounded cap", "Extended cap"];
+                            if let Some(cap) = Self::cap_cells(ui, inner, s.cap, true, &TIPS) {
                                 out = Some(Stroke {
                                     cap,
                                     end_cap: None,
@@ -7527,19 +7553,23 @@ impl MastikApp {
                         if !joins {
                             ui.disable();
                         }
-                        let joins_all = [Join::Miter, Join::Round, Join::Bevel];
-                        let current = joins_all.iter().position(|j| *j == s.join).unwrap_or(0);
+                        let current = JOINS.iter().position(|j| *j == s.join).unwrap_or(0);
                         ui.label(ui::eyebrow("Join"));
-                        if let Some(i) = segmented(
+                        if let Some(i) = ui::segmented_tipped(
                             ui,
                             inner,
                             ui::SEGMENT_CELL_H,
-                            3,
+                            JOINS.len(),
                             current,
-                            |p, i, rect, on| segment_label(p, rect, join_label(joins_all[i]), on),
+                            |_| true,
+                            |i| join_label(JOINS[i]),
+                            |p, i, rect, on| {
+                                let g = ui::StrokeGlyph::Join(JOINS[i]);
+                                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                            },
                         ) {
                             out = Some(Stroke {
-                                join: joins_all[i],
+                                join: JOINS[i],
                                 ..s.clone()
                             });
                         }
@@ -7548,20 +7578,29 @@ impl MastikApp {
                         // show a dimmed field that looks usable.
                         if joins && s.join == Join::Miter {
                             // The scope carries the label's gap; this tops up to the
-                            // Transform card's row pitch (§15 D386).
+                            // Transform card's row pitch.
                             ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
                             let shown = mastik_core::miter_degrees_of_ratio(s.miter_limit);
                             let mut degrees = shown;
-                            let resp = value_field(
+                            // Whether the specimen's sharp corner keeps its point.
+                            let note = stroke_specimen::miter_note(s, closed);
+                            let note = ui::Suffix {
+                                text: &note,
+                                clickable: false,
+                                tooltip: "",
+                            };
+                            let (resp, _) = ui::value_field_suffixed(
                                 ui,
                                 egui::vec2(inner, CELL),
                                 Prefix::Icon(icon::ANGLE),
+                                Some(note),
                                 &mut degrees,
                                 Scrub::whole(0.25).range(mastik_core::MIN_MITER_DEGREES..=180.0),
                                 |d| d.suffix("°").custom_formatter(ui::number(2)),
-                            )
-                            // A smaller angle permits a longer spike; 180° bevels everything.
-                            .on_hover_text("Corners sharper than this are bevelled");
+                            );
+                            let resp = resp
+                                // A smaller angle permits a longer spike; 180° bevels everything.
+                                .on_hover_text("Corners sharper than this are bevelled");
                             // Stored as the ratio kurbo and SVG take. Written only when
                             // the angle moved: the `asin`/`sin` round trip is not
                             // bit-exact, so converting unconditionally would write a
@@ -14345,13 +14384,29 @@ impl CropAspect {
         }
     }
 }
-fn align_label(a: StrokeAlign) -> &'static str {
-    match a {
-        StrokeAlign::Center => "Centre",
-        StrokeAlign::Inside => "Inside",
-        StrokeAlign::Outside => "Outside",
-    }
-}
+mod stroke_specimen;
+/// The card row's position cells, left to right, with their tooltips: the band
+/// inside the outline, across it, outside it.
+const ALIGN_CELLS: [(StrokeAlign, &str); 3] = [
+    (
+        StrokeAlign::Inside,
+        "Inside: the stroke lies within the shape",
+    ),
+    (
+        StrokeAlign::Center,
+        "Centre: the stroke straddles the outline",
+    ),
+    (
+        StrokeAlign::Outside,
+        "Outside: the stroke lies around the shape",
+    ),
+];
+/// Why an open shape's Inside and Outside cells are dim.
+const OPEN_ALIGN_REASON: &str = "Open shapes stroke centred: only closed shapes have an inside";
+/// The caps a stroke can wear, in the order their cells sit.
+const CAPS: [Cap; 3] = [Cap::Butt, Cap::Round, Cap::Square];
+/// The joins, in the order their cells sit.
+const JOINS: [Join; 3] = [Join::Miter, Join::Round, Join::Bevel];
 /// Designer wording rather than kurbo's `Butt`/`Round`/`Square`.
 fn cap_label(c: Cap) -> &'static str {
     match c {
@@ -14360,22 +14415,27 @@ fn cap_label(c: Cap) -> &'static str {
         Cap::Square => "Extended",
     }
 }
-/// The glyph of `m` at the line's end (`at_end`, pointing right) or its start
-/// (mirrored, pointing left); a bare end is one drawing for both.
-fn end_glyph(m: Marker, at_end: bool) -> &'static str {
-    match (m, at_end) {
-        (Marker::None, _) => icon::END_NONE,
-        (Marker::Arrow, true) => icon::END_ARROW,
-        (Marker::OpenArrow, true) => icon::END_OPEN_ARROW,
-        (Marker::Circle, true) => icon::END_CIRCLE,
-        (Marker::Square, true) => icon::END_SQUARE,
-        (Marker::Bar, true) => icon::END_BAR,
-        (Marker::Arrow, false) => icon::START_ARROW,
-        (Marker::OpenArrow, false) => icon::START_OPEN_ARROW,
-        (Marker::Circle, false) => icon::START_CIRCLE,
-        (Marker::Square, false) => icon::START_SQUARE,
-        (Marker::Bar, false) => icon::START_BAR,
+/// A drawn cell's ink: the lit tier, the resting one, or the disabled one.
+fn stroke_cell_ink(on: bool, live: bool) -> egui::Color32 {
+    match (live, on) {
+        (false, _) => theme::text::disabled(),
+        (true, true) => color::text(),
+        (true, false) => theme::text::dim(),
     }
+}
+/// Paint `g` in its own box centred on `rect`.
+fn paint_stroke_cell(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    g: ui::StrokeGlyph<'_>,
+    ink: egui::Color32,
+) {
+    ui::stroke_glyph(
+        p,
+        egui::Rect::from_center_size(rect.center(), g.size()),
+        g,
+        ink,
+    );
 }
 /// `s` with the end `at_end` names (else its start) wearing `m`.
 fn set_end(s: &Stroke, at_end: bool, m: Marker) -> Stroke {
@@ -15525,93 +15585,52 @@ mod stroke_row_tests {
         );
     }
 
-    /// An Ends dropdown keeps its width under a name longer than it: *Open arrow* is cut.
-    /// flip: `end_combo` without `.truncate()` → fails at "the face kept its width".
+    /// An Ends dropdown's face is its marker drawn, no name, and keeps its width; the
+    /// name is in its tooltip.
+    /// flip: `end_combo`'s face given the marker's label → fails at "no word on the face".
     #[test]
-    fn an_ends_dropdown_cuts_a_long_name_and_keeps_its_width() {
+    fn an_ends_dropdown_draws_its_marker_and_keeps_its_width() {
         const W: f32 = 60.0;
         let ctx = context();
         let mut faces = Vec::new();
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        let out = ctx.run_ui(Default::default(), |ui| {
             ui.set_max_width(268.0);
             ui.horizontal(|ui| {
                 for at_end in [false, true] {
-                    let m = Marker::OpenArrow;
-                    let face = ui::glyph_and_text(end_glyph(m, at_end), m.label());
-                    let (resp, _) = MastikApp::end_combo(ui, "probe-ends", at_end, W, face, m);
+                    let (resp, _) =
+                        MastikApp::end_combo(ui, "probe-ends", at_end, W, Marker::OpenArrow);
                     faces.push(resp.rect);
                 }
             });
         });
         assert_eq!(faces.len(), 2, "both ends drew");
-        for r in faces {
+        for r in &faces {
             assert!(
                 r.width() <= W + 0.5,
                 "the face kept its width: {} against {W}",
                 r.width()
             );
         }
-    }
-
-    /// On an open shape a click on the position dropdown opens nothing; on a closed
-    /// one (the control) it opens the three rows.
-    /// flip: `align_combo`'s `disable_unless` gate always true → fails at "stays shut".
-    #[test]
-    fn an_open_shapes_position_dropdown_is_disabled() {
-        let rows_after_click = |aligns: bool| {
-            let ctx = context();
-            let at = egui::pos2(30.0, 14.0);
-            let press = |pressed| egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: Default::default(),
-            };
-            let mut texts = Vec::new();
-            for events in [
-                vec![],
-                vec![egui::Event::PointerMoved(at), press(true)],
-                vec![press(false)],
-                vec![],
-            ] {
-                let out = ctx.run_ui(
-                    egui::RawInput {
-                        events,
-                        ..Default::default()
-                    },
-                    |ui| {
-                        MastikApp::align_combo(
-                            ui,
-                            "probe-open-align",
-                            aligns,
-                            120.0,
-                            Some(StrokeAlign::Center),
-                        );
-                    },
-                );
-                texts = out
-                    .shapes
-                    .iter()
-                    .filter_map(|cs| match &cs.shape {
-                        egui::Shape::Text(t) => Some(t.galley.text().to_string()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>();
+        let mut words = Vec::new();
+        let mut fills = 0;
+        fn walk(s: &egui::Shape, words: &mut Vec<String>, fills: &mut usize) {
+            match s {
+                egui::Shape::Text(t) => words.push(t.galley.text().to_string()),
+                egui::Shape::Path(p) if p.fill != egui::Color32::TRANSPARENT => *fills += 1,
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, words, fills)),
+                _ => {}
             }
-            texts
-                .iter()
-                .filter(|t| *t == "Inside" || *t == "Outside")
-                .count()
-        };
-        assert_eq!(
-            rows_after_click(true),
-            2,
-            "control: a closed shape's list opens"
+        }
+        out.shapes
+            .iter()
+            .for_each(|c| walk(&c.shape, &mut words, &mut fills));
+        assert!(
+            !words.iter().any(|w| w.contains("arrow")),
+            "no word on the face: {words:?}"
         );
-        assert_eq!(
-            rows_after_click(false),
-            0,
-            "an open shape's dropdown stays shut"
+        assert!(
+            fills >= 4,
+            "each face drew its run and chevron: {fills} fills"
         );
     }
 
@@ -25051,12 +25070,12 @@ mod paint_write_tests {
         (app, a, b)
     }
 
-    /// The mixed alignment dropdown lands its pick on every selected stroke, and offers exactly three rows (no `Mixed`).
-    /// In a 320-wide row the combo opens at (60, 14) and its popup rows draw at y = 38.5, 66.5, 94.5 (x = 15).
+    /// The mixed alignment cells land a pick on every selected stroke as one undo step; the
+    /// Outside cell is the third of three 22-point cells from the row's left, at (62, 14).
     ///
     /// flip: neutering the `if let Some(a) = picked` commit → fails at the first alignment assertion.
     #[test]
-    fn the_mixed_alignment_dropdown_lands_its_pick_on_every_stroke() {
+    fn the_mixed_alignment_cells_land_a_pick_on_every_stroke() {
         let ctx = egui::Context::default();
         let (mut app, a, b) = two_stroked(&ctx, (StrokeAlign::Center, StrokeAlign::Inside));
         let align = |app: &MastikApp, id: NodeId| {
@@ -25100,30 +25119,9 @@ mod paint_write_tests {
             modifiers: Default::default(),
         };
 
-        let shut = pass(&mut app, Vec::new());
-        assert!(
-            shut.iter().any(|t| t.ends_with("Mixed")),
-            "the combo reports the disagreement, in {shut:?}"
-        );
-
-        let combo = egui::pos2(60.0, 14.0);
-        pass(
-            &mut app,
-            vec![egui::Event::PointerMoved(combo), key(combo, true)],
-        );
-        pass(&mut app, vec![key(combo, false)]);
-        let open = pass(&mut app, Vec::new());
-        let rows: Vec<&String> = open
-            .iter()
-            .filter(|t| ["Centre", "Inside", "Outside", "Mixed"].contains(&t.as_str()))
-            .collect();
-        assert_eq!(
-            rows,
-            vec!["Centre", "Inside", "Outside"],
-            "three real answers and no Mixed, in {open:?}"
-        );
-
-        let outside = egui::pos2(60.0, 100.0);
+        // Warm-up: egui hit-tests a press against the previous frame's rects.
+        pass(&mut app, Vec::new());
+        let outside = egui::pos2(62.0, 14.0);
         let depth = app.session.history.undo_depth();
         pass(
             &mut app,
@@ -25157,25 +25155,27 @@ mod paint_write_tests {
                 |ui| app.mixed_stroke_properties(ui, PaintScope::Selection),
             );
         };
+        let below = egui::pos2(62.0, 100.0);
         pass(&mut app, Vec::new());
         pass(
             &mut app,
-            vec![egui::Event::PointerMoved(outside), key(outside, true)],
+            vec![egui::Event::PointerMoved(below), key(below, true)],
         );
-        pass(&mut app, vec![key(outside, false)]);
+        pass(&mut app, vec![key(below, false)]);
         pass(&mut app, Vec::new());
         assert_eq!(
             (align(&app, a), align(&app, b)),
             (StrokeAlign::Center, StrokeAlign::Inside),
-            "control: the row's own y = 100 is outside the card and writes nothing"
+            "control: y = 100 is below the row and writes nothing"
         );
     }
 
-    /// The per-stroke alignment dropdown reports its pick back to the caller, at the mixed row's coordinates.
+    /// The per-stroke alignment cells report a pick back to the caller, at the mixed row's
+    /// coordinates; on an open shape the Inside and Outside cells take no click.
     ///
-    /// flip: `MastikApp::align_combo` returning `None` → fails at the picked assertion.
+    /// flip: `align_cells`' `live` answering true on an open shape → fails at "dim cell".
     #[test]
-    fn the_per_stroke_alignment_dropdown_lands_its_pick() {
+    fn the_per_stroke_alignment_cells_land_a_pick() {
         let ctx = egui::Context::default();
         let (mut app, a, _) = two_stroked(&ctx, (StrokeAlign::Center, StrokeAlign::Center));
         app.session.selection.set_one(a);
@@ -25205,53 +25205,9 @@ mod paint_write_tests {
             modifiers: Default::default(),
         };
 
-        let popup_rows = |app: &mut MastikApp| {
-            let out = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::pos2(0.0, 0.0),
-                        egui::vec2(320.0, 600.0),
-                    )),
-                    ..Default::default()
-                },
-                |ui| {
-                    app.stroke_properties(ui, PaintScope::Node(a), 0, &stroke);
-                },
-            );
-            fn walk(s: &egui::Shape, v: &mut Vec<(String, egui::Pos2)>) {
-                match s {
-                    egui::Shape::Text(t) => v.push((t.galley.text().to_string(), t.pos)),
-                    egui::Shape::Vec(x) => x.iter().for_each(|s| walk(s, v)),
-                    _ => {}
-                }
-            }
-            let mut v = Vec::new();
-            for cs in &out.shapes {
-                walk(&cs.shape, &mut v);
-            }
-            v.retain(|(t, _)| ["Centre", "Inside", "Outside", "Mixed"].contains(&t.as_str()));
-            v
-        };
-
         // Warm-up: egui hit-tests a press against the previous frame's rects.
         pass(&mut app, Vec::new());
-        let combo = egui::pos2(60.0, 14.0);
-        pass(
-            &mut app,
-            vec![egui::Event::PointerMoved(combo), key(combo, true)],
-        );
-        pass(&mut app, vec![key(combo, false)]);
-        assert_eq!(
-            popup_rows(&mut app),
-            vec![
-                ("Centre".to_string(), egui::pos2(14.0, 40.5)),
-                ("Inside".to_string(), egui::pos2(14.0, 70.5)),
-                ("Outside".to_string(), egui::pos2(14.0, 100.5)),
-            ],
-            "three real answers, no Mixed, at the mixed row's own coordinates"
-        );
-
-        let outside = egui::pos2(60.0, 100.0);
+        let outside = egui::pos2(62.0, 14.0);
         pass(
             &mut app,
             vec![egui::Event::PointerMoved(outside), key(outside, true)],
@@ -25283,15 +25239,51 @@ mod paint_write_tests {
             );
             out
         };
+        let below = egui::pos2(62.0, 100.0);
+        pass(&mut app, Vec::new());
         pass(
             &mut app,
-            vec![egui::Event::PointerMoved(outside), key(outside, true)],
+            vec![egui::Event::PointerMoved(below), key(below, true)],
         );
-        let nothing = pass(&mut app, vec![key(outside, false)]);
+        let nothing = pass(&mut app, vec![key(below, false)]);
         assert!(
             nothing.is_none(),
-            "with the popup shut that click is on nothing: {nothing:?}"
+            "a click below the row is on nothing: {nothing:?}"
         );
+
+        // An open shape: the Inside cell, first from the left, stays dim.
+        let click = |aligns: bool| {
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            let inside = egui::pos2(14.0, 14.0);
+            let mut picked = None;
+            for events in [
+                vec![],
+                vec![egui::Event::PointerMoved(inside), key(inside, true)],
+                vec![key(inside, false)],
+            ] {
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        if let Some(a) =
+                            MastikApp::align_cells(ui, aligns, Some(StrokeAlign::Center))
+                        {
+                            picked = Some(a);
+                        }
+                    },
+                );
+            }
+            picked
+        };
+        assert_eq!(
+            click(true),
+            Some(StrokeAlign::Inside),
+            "control: a closed shape's Inside cell takes the click"
+        );
+        assert_eq!(click(false), None, "an open shape's Inside is a dim cell");
     }
 
     /// The picker leaves the mixed row only once it has gone: still mixed keeps the slot, agreed

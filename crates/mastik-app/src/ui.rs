@@ -8359,7 +8359,6 @@ pub fn readout_line(ui: &mut egui::Ui, full: f32, h: f32, sentence: &str) {
 /// A rendered picture uploaded for a [`preview_tile`], with the key it was drawn
 /// for and its size in points.
 #[derive(Clone)]
-#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
 pub struct TileImage {
     pub key: u64,
     pub texture: egui::TextureHandle,
@@ -8370,7 +8369,6 @@ pub struct TileImage {
 /// straight-alpha RGBA8 `(rgba, w, h)` uploaded and cached at `w`×`h` device
 /// pixels. `draw` runs only when `key` changes, so a popover redraws its picture
 /// once per changed value, never per frame.
-#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
 pub fn tile_image(
     ctx: &egui::Context,
     id: egui::Id,
@@ -8399,7 +8397,6 @@ pub fn tile_image(
 /// `sense`. What the tile shows is drawn by the renderer into a [`TileImage`];
 /// handles and corner overlays are painted over it by the caller, which senses
 /// them before the tile so they win the pointer.
-#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
 pub fn preview_tile(
     ui: &mut egui::Ui,
     size: egui::Vec2,
@@ -8430,7 +8427,6 @@ pub fn preview_tile(
 
 /// A small faint label in a [`preview_tile`]'s corner (a scale, *Drawn: Card,
 /// 1 of 3*), `TILE_INSET` in from the corner `align` names.
-#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
 pub fn tile_corner_label(
     painter: &egui::Painter,
     tile: egui::Rect,
@@ -8448,7 +8444,6 @@ pub fn tile_corner_label(
 }
 
 /// How far a [`preview_tile`]'s corner overlays sit in from its edge.
-#[expect(dead_code, reason = "the effect, stroke and type previews use it")]
 pub const TILE_INSET: f32 = 6.0;
 
 // --- the flow well -----------------------------------------------------------

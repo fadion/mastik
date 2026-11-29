@@ -944,21 +944,34 @@ pub mod icon {
     pub const DASH_OFFSET: &str = "\u{f03e}";
     /// A stroke's cap: a stroke's end, rounded, against a dotted line where the
     /// path stops.
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const STROKE_CAP: &str = "\u{f03c}";
     /// What a line's end wears (`mastik_core::Marker`), drawn pointing right: the
     /// stem on the 7.5 axis, a filled head's own ink filled. The `START_*` set is
     /// the same drawings mirrored, pointing left; a bare end is the one drawing for
-    /// both.
+    /// both. The stroke popover now draws markers with `ui::stroke_glyph`; these go
+    /// when `glyphs.json` drops them and the font is rebuilt.
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const END_NONE: &str = "\u{f07d}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const END_ARROW: &str = "\u{f07e}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const END_OPEN_ARROW: &str = "\u{f07f}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const END_CIRCLE: &str = "\u{f080}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const END_SQUARE: &str = "\u{f081}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const END_BAR: &str = "\u{f082}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const START_ARROW: &str = "\u{f083}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const START_OPEN_ARROW: &str = "\u{f084}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const START_CIRCLE: &str = "\u{f085}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const START_SQUARE: &str = "\u{f086}";
+    #[cfg_attr(not(test), expect(dead_code, reason = "goes at the next font rebuild"))]
     pub const START_BAR: &str = "\u{f087}";
     // A step one way along a row: *Move left* / *Move right*, *Move earlier* /
     // *Move later*, a flex direction, batch rename's order.
