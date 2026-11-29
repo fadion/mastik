@@ -8442,12 +8442,23 @@ pub fn preview_tile(
     painter.rect_filled(rect, r5, color::field());
     if let Some(t) = image {
         let at = egui::Rect::from_center_size(rect.center(), t.size);
-        painter.image(
-            t.texture.id(),
-            at,
-            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
+        // The part inside the tile; one filling it is rounded as the tile is,
+        // since the clip alone is square and would run past the rounded hairline.
+        let shown = at.intersect(rect);
+        let round = match (shown.min - rect.min).length() + (rect.max - shown.max).length() < 0.5 {
+            true => r5,
+            false => egui::CornerRadius::ZERO,
+        };
+        if shown.is_positive() {
+            let uv = egui::Rect::from_min_max(
+                ((shown.min - at.min) / at.size()).to_pos2(),
+                ((shown.max - at.min) / at.size()).to_pos2(),
+            );
+            painter.add(
+                egui::epaint::RectShape::filled(shown, round, egui::Color32::WHITE)
+                    .with_texture(t.texture.id(), uv),
+            );
+        }
     }
     painter.rect_stroke(
         rect,
@@ -17438,6 +17449,43 @@ mod split_button_tests {
             one_ink < laid_line(&ctx),
             "one line sits at the top of three rows: {one_ink} below the edit's top"
         );
+    }
+}
+
+#[cfg(test)]
+mod preview_tile_tests {
+    use super::*;
+
+    /// A picture filling a `preview_tile` is drawn with the tile's rounded
+    /// corners, so it stays inside the rounded hairline.
+    /// flip: the picture drawn with `CornerRadius::ZERO` → fails at "rounded".
+    #[test]
+    fn a_filling_picture_takes_the_tile_s_corners() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let size = egui::vec2(120.0, 80.0);
+        let texture = ctx.load_texture(
+            "tile-test",
+            egui::ColorImage::filled([120, 80], egui::Color32::WHITE),
+            Default::default(),
+        );
+        let image = TileImage {
+            key: 0,
+            texture,
+            size,
+        };
+        let out = ctx.run_ui(Default::default(), |ui| {
+            preview_tile(ui, size, Some(&image), egui::Sense::hover());
+        });
+        let picture = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.brush.is_some() => Some(r.corner_radius),
+                _ => None,
+            })
+            .expect("fixture: the picture is drawn");
+        assert_eq!(picture, egui::CornerRadius::same(BUTTON_R), "rounded");
     }
 }
 
