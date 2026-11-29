@@ -160,7 +160,7 @@ Part of §9.4.
 
 ### Adjustments tab
 
-- **Four folds**, one per `AdjustSection`, each headed by `ui::fold_rule` as the Chart card's are:
+- **Four folds**, one per `AdjustSection`, each headed by `ui::fold_rule` as the List card's are:
   **Light** (Exposure, Contrast, Highlights, Shadows, White point, Midpoint, Black point), **Colour**
   (Saturation, Temperature, Tint, Hue), **Balance** (below) and **Looks** (Fade, Dim, Greyscale,
   Invert, Duotone with its two ends). The heads have no tooltip. Each head carries a count

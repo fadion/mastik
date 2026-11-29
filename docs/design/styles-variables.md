@@ -196,7 +196,7 @@ Deletion: a bare `RemoveStyle` of a style in use is refused; `style::remove_ops`
 
 **Container card as a style card.** Capsule preview is the glyph the layout's own step wears (`styles::layout_glyph`: *flex-layout* in either direction, *grid-layout* for a grid); summary the direction and main-axis gap (*Column · 6*, *Row · bound gap*, grid *Grid · c × r*).
 
-**Chart card as a style card** (`charts.md`, *The Chart card*). Drawn through `style_card_parts`, `style_card_live` with a `head` drawn live above the capsule, so the type rows lead the card styled or not. Capsule preview is three small columns in the style's first three colours (its *From variables* group as drawn in the default mode, else its palette); summary the nearest preset (`chart::Preset::nearest`, read as for a column chart) and up to two of *Fade*, *Variables*, *Dark*, *Light*, *Own font*.
+**Chart card as a style card** (`charts.md`, *The Chart card*). Drawn through `style_card_parts`, `style_card_live` with a `head` drawn live above the capsule, so the head (the type rows, the picture with its readout, the presets and the tab strip) leads the card styled or not; the open tab's look rows go into the capsule and its own rows follow it under *This chart*. Capsule preview is three small columns in the style's first three colours (its *From variables* group as drawn in the default mode, else its palette); summary the nearest preset (`chart::Preset::nearest`, read as for a column chart) and up to two of *Fade*, *Variables*, *Dark*, *Light*, *Own font*.
 
 ### Kits' variables and styles
 

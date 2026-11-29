@@ -451,7 +451,7 @@ order unless a column, bar or pie chart sets its *Order* (a waterfall's walk is 
 - **Loops are refused**: a table where flows lead back to a node already passed draws nothing,
   and the card says *Flows loop back: Signup → Search → Signup*. Drawing a loop needs ribbons that
   turn backwards, a different picture (`non-goals.md`).
-- **Colours belong to nodes.** The Series section is *Nodes* for a Sankey: one row per node name
+- **Colours belong to nodes.** The Data tab's Series block is *Nodes* for a Sankey: one row per node name
   with its swatch, bindable like a series'. A flow is coloured by its *Source* node (the default),
   its *Target*, a *Gradient* between the two (a linear-gradient fill across the ribbon), or one
   *Neutral* colour (the value axis's colour), at the flow opacity. A *Gradient* runs across the
@@ -524,7 +524,8 @@ it applies to; switching kind keeps the others' values.
     place lifted for a dark ground, so a series keeps its hue. Dark *Mono* runs brightest first,
     so the first series still leads. An unset series or mark draws `palette(p, drawn_dark)`.
   - The frame's background stays the frame's fill. Only the card's *Light* and *Dark* pick turn
-    it, and only while it is still a theme's ground (*The Chart card*, *Style*); the generator
+    it, and only while it is still a theme's ground (*The Chart card*, the picture's theme
+    cells); the generator
     never paints it.
 - **Plot background** (`Options::plot`: a fill, unset by default, and a radius) — a
   `PartRole::Ground` `Rect` named *Ground*, the Plot's first child, under the grid. Only kinds
@@ -715,7 +716,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
   mark the same way. A category mark counts the categories, which leave out the rows with an
   empty category, so its row is found by skipping those; a scatter's point carries its row.
   Anything else selects the first cell. A reference line, band or label opens that reference's
-  popover on the Chart card instead (`MastikApp::open_reference`), unfolding *References*.
+  popover on the Chart card instead (`MastikApp::open_reference`), on the References tab.
 - **Resize** is the frame's: the chart lays itself out again into the new size, its type staying
   the size it is.
 - **The layers tree** shows a chart as one row with the chart glyph and no disclosure; its parts
@@ -735,18 +736,56 @@ chart's own (`RenderOverrides::replace_chart`: the children hidden by the child-
 new parts as ghosts) and remembers the description (`EditorSession::chart_drawn`) for the card
 and the picker. Its rows follow the card rules: dropdowns `CONTROL_H` tall (`ui::combo_height`),
 switch rows `settings::SWITCH_H` as Settings', and each colour row one `ui::field_row_pressable`
-whose whole width opens the picker, lit while the picker serves it. The Type rows come first with
-no head; every other section is headed by a `ui::fold_rule`, in the order below, their folds kept
-in `collapsed_panels` (Marks, Axes, Values, Legend and Text start folded, `chart::FOLDED`;
-References starts open):
+whose whole width opens the picker, lit while the picker serves it.
 
-- **Type** — always shown: a full-width `ComboBox` with the kind's glyph and name
-  (`ui::combo_chevron`, `ui::menu_rows`, each row its glyph, `rail::chart_glyph`), then the
-  variants on `ui::segmented`. A switch to or from a Sankey re-reads the mapping off the
-  table's columns (`Chart::with_kind`, which the verb uses too). Undo step *Chart type*. While
-  a column or bar chart draws lollipops, *Stacked* and *100%* are disabled with *Lollipops don't
-  stack*.
-- **Style** — the preset cells in a row, each a drawing of its preset for the chart's kind
+Nothing on the card folds. A head stays put — the type, a picture of the chart, its readout, the
+preset cells and a tab strip — and the open tab's rows follow it, then **Flatten chart**
+(`ui::action_button`, `Ctrl+E` in its tooltip) at the foot.
+
+- **Type** — a `ComboBox` with the kind's glyph and name (`ui::combo_chevron`, `ui::menu_rows`,
+  each row its glyph, `rail::chart_glyph`; tooltip *Chart type*) and beside it the kind's
+  variants as drawn square cells (`ui::segmented_square_w`), each named in its tooltip. A
+  switch to or from a Sankey re-reads the mapping off the table's columns (`Chart::with_kind`,
+  which the verb uses too). Undo step *Chart type*. While a column or bar chart draws
+  lollipops, the stacking cells are disabled with *Lollipops don't stack*.
+- **The picture** (`chart_head`, `chart_picture::anatomy::draw`) — the chart's own description,
+  its bindings resolved (`ChartCardCache::drawn`), its table cut to a few rows (8; a scatter's
+  80, a Sankey's 40) so the marks read at this size and a long table costs nothing. It is
+  generated on a scratch document at 1.75 world units a point, so a 10-point tick label comes
+  out near 6, and rendered on the CPU renderer on the frame's own solid background, else the
+  drawn theme's ground, inside a `ui::preview_tile` `CHART_TILE_H` (142) tall, the plate inset
+  under a corner row. The parts the open tab edits stay lit and the rest fade to 20% of their
+  opacity through `RenderOverrides`, since the document refuses ops on a chart's parts:
+
+  | Tab | Lit |
+  | --- | --- |
+  | Data | marks, legend |
+  | Marks | marks, the plot's ground |
+  | Axes | the open axis, gridlines |
+  | Labels | values, legend, tick and category labels, axis titles |
+  | References | references |
+
+  It is cached through `ui::tile_image`, keyed by the card cache's key, what is lit, the ground,
+  the plate's size and the display scale; while a scrub previews it draws at one pixel a point.
+  - *Parts that open a tab*: the plot (else the body) opens Marks, an axis opens Axes turned to
+    it, the legend opens Labels, and each reference line or band (given at least 8 pt each
+    way) opens References (`part_tab`). They are sensed after the tile, so they take the
+    pointer from it; a hovered one draws a 1 px `accent_400()` hairline, and its tooltip says
+    what a click opens (*Legend · opens Labels*, a scatter's *X axis · opens Axes*).
+  - *Corners*: top left, `ui::tile_corner_label` names what is lit (the tab, or on Axes the
+    axis, `axis_titles`). Top right, the theme as three `TOOLBAR_CELL_H` cells
+    (`chart_theme_cells`), each wearing the ground it picks, *Auto* split light and dark corner
+    to corner; tooltips *Auto theme*, *Light theme*, *Dark theme*, undo step *Chart theme*,
+    setting every chart the card writes. Picking *Light* or *Dark* (`chart_set_theme`)
+    also turns, in the same step, each such chart's background that is a lone visible literal
+    solid (no fill style, no variable) still at either theme's ground (`theme_default`:
+    `chart::chrome(false).ground` white, `chrome(true).ground` `#18181B`) to the picked theme's
+    ground, since such a background is no choice of the person's; one they chose stays. *Auto*
+    leaves the background alone.
+- **The readout** (`ui::readout_line`), two lines: what the chart is and what it reads
+  (*Grouped columns · 3 of 3 series over 6 rows*, *Donut · 5 slices*), then its preset or
+  *Custom* and how it is dressed (*Custom: no legend, values outside, dashed grid, drawn dark*).
+- **Presets** — the preset cells in a row, each a drawing of its preset for the chart's kind
   (`panels/chart_picture.rs`) on a 44 × 32 grid, not the chart shrunk: few, thick marks that
   change only what the preset changes. A narrow cell draws it smaller, keeping 5 px each side
   as above it so it clears the lit ring; the cells sit 2 px apart so the width goes to the
@@ -763,32 +802,23 @@ References starts open):
   description, its bound colours resolved, the ground stamp, the drawn size, the display scale
   and the app theme are unchanged (`ChartCardCache`), so a bound variable's new value, a mode
   switch or a theme switch redraws them (`style_pictures_follow_a_bound_variables_value`). The
-  preset the options are exactly at lights. Undo step *Chart style*. Under the cells, in order:
-  - The theme, `ui::segmented_tipped` *Auto* / *Light* / *Dark* (`chart_theme_row`, tooltip and
-    undo step *Chart theme*), setting every chart the card writes; it sits here rather than
-    beside the palette dropdown because Series serves one chart only. Picking *Light* or *Dark*
-    also turns, in the same step, each such chart's background that is a lone visible literal
-    solid (no fill style, no variable) still at either theme's ground (`theme_default`:
-    `chart::chrome(false).ground` white, `chrome(true).ground` `#18181B`) to the picked theme's ground,
-    since such a background is no choice of the person's; one they chose stays. *Auto* leaves
-    the background alone.
-  - *Background*, a colour row on the chart frame's own fill, opening the picker on the frame's
-    Fill slot (`chart_background_row`), so its steps are the Fill slot's and it offers
-    gradients as Fill does; a gradient shows its ramp in the swatch and reads *Gradient*.
-    Disabled, naming why, over a fill style, several fills or an image (*The background is an
-    image: edit it in Fill*). With no fill it reads *None*, and a click gives the frame the
-    drawn theme's ground (undo step *Chart background*) and opens the picker. Beside it the
-    restore button (*Restorable colours*, below) is live while the lone fill is anything but
-    the drawn theme's ground and writes that ground (step *Chart background*; *Use the theme's
-    background* / *Already the theme's background*). It writes only the shown chart, even with
-    several selected: it edits that frame's own fill, as the Fill card does.
-  - *Plot background*, reading *None* until a click sets `F2F3F5` and opens the picker; its
-    restore button clears it (*No plot background* / *No plot background to remove*). Undo step
-    *Plot background*. Then *Plot radius* (undo step *Plot radius*), disabled with *No plot
-    background to round* while unset. Both are disabled off a rectangular plot (pies, Sankeys,
-    radars): *Only a chart with a rectangular plot has a plot background*.
-  - *Padding* and *Gap* as a pair (undo steps *Chart padding*, *Chart gap*). The canvas offers
-    no spacing handles for them, since padding is one value.
+  preset the options are exactly at lights. Undo step *Chart style*.
+- **Tabs** — `ui::segmented_words` over *Data*, *Marks*, *Axes*, *Labels*, *References* (*Refs*
+  when the words do not fit). The open tab is app-wide (`MastikApp::chart_tab`), so every chart
+  opens on it. A tab the kind lacks is greyed with its reason as its tooltip (*A pie has no
+  axes*, *A Sankey has no axes*, *A radar takes no references*, *Only a chart with axes takes
+  references*), and the card shows Data, keeping the remembered tab for the next chart
+  (`shown_tab`). A tab switch (`open_chart_tab`) closes the reference popover and a picker
+  serving a chart slot, since the rows they hang from are no longer drawn.
+
+Inside a tab, each block is a `ui::block_eyebrow` scope (`chart_block`). A choice that is a shape
+is **drawn** (`panels/chart_glyph.rs`): painted on a 26 × 16 grid in the segment's ink, centred
+and shrunk to fit a narrower cell, named by its cell's tooltip, a disabled cell in the disabled
+ink. Each field's undo step is its label (*Bar radius*, *Legend position*). Each segmented, drawn
+or dropdown option is one table of value and name (`chart_segments_of`, `chart_drawn_of`,
+`chart_menu_of`), and a value outside it lights no cell. An option the chart does not draw stays
+on the card, disabled with its reason.
+
 - **Data** — led by the table the chart reads (`chart_table_dropdown`), the List card's Data
   dropdown, `list_data::table_combo` (`lists.md`, *The List card*), with a first row *Own table*
   (`TableRows { own }`, tooltip *A table of the chart's own, which nothing else reads*), a
@@ -808,14 +838,20 @@ References starts open):
   left-out line (*2
   values left out*, the reasons in its tooltip) or the refusal (*Too many marks: …*, *Flows loop
   back: …*) in the warning ink, and the mapping: *Category* (*X axis* for a scatter) or a Sankey's
-  *From*, *To* and *Value* as dropdowns of columns.
-- **Steps** (a waterfall, in place of Series): the *Increase*, *Decrease* and *Total* colour
+  *From*, *To* and *Value* as dropdowns of columns. Then a block of the chart's colours, *Series*
+  (or *Slices*, *Nodes*, *Groups*, *Categories*, `named_mark_noun`; a waterfall's *Steps*), then
+  a *Highlight* block (not a Sankey). Several charts show only *Edit data one chart at a time*,
+  as their tables differ.
+  - *Steps* (a waterfall, in place of Series): the *Increase*, *Decrease* and *Total* colour
   rows (`ChartColour::Step`, *From the theme* while unset), *Totals at* (a labelled dropdown of
   the categories, each pick turning one on or off; step *Waterfall totals*), *Final total* with
-  its name field while on, *Connectors* and, while on, *Dashed connectors*, each its own step;
-  then the *Highlight* rows, as in Series.
-- **Series** — the palette dropdown, then one row per column but the category: its colour row
-  (swatch and name), which opens the picker on `PaintSlot::Chart` (solid colours, and the *Variables* tab: a
+  its name field while on, *Connectors* and, while on, *Dashed connectors*, each its own step.
+  - *Series*: the palette dropdown, its face showing the chart's first four colours short of the
+  chevron (not while bound, when the face names the group), then one row per column but the
+  category: its colour row (swatch and name; on columns, bars, lines, areas and radars also a
+  40 × 14 sparkline of what the series reads, in the order the chart draws, sampled to 48
+  points with its ends kept, and its last value in the values' format, both in its colour; a
+  bound row gives the sparkline up to its capsule), which opens the picker on `PaintSlot::Chart` (solid colours, and the *Variables* tab: a
   binding written into the description, `chart_bind_tx`, *Solid* detaching it to the colour
   drawn), and the eye, which
   shows the column as a series or hides it (a hidden series keeps its place and colour; its row
@@ -834,107 +870,136 @@ References starts open):
   its total (`chart::sankey_totals`: the larger of what flows in and out) in the values' number
   format, a bound node's capsule before it. A chart coloured by category lists *Categories*
   (`named_mark_noun`).
-  Picking a palette puts every series and node back on it (`chart::with_palette`).
-  - *Colour by category* (columns and bars), disabled with *Colour by category needs one
-    series* unless one series is shown.
-  - *Highlight* (not Sankey): a labelled dropdown reading *None*, the one or two names lit, or
+  Picking a palette puts every series and node back on it (`chart::with_palette`). Columns and
+  bars add *Colour by category*, disabled with *Colour by category needs one series* unless one
+  series is shown.
+  - *Highlight*: a labelled dropdown reading *None*, the one or two names lit, or
     *‹n› categories* / *‹n› series*. It lists *None*, then, each after a `ui::menu_sep`, a
     *Categories* `ui::menu_eyebrow` over the categories and a *Series* one over the series (a
     grouped scatter's groups); lines,
     areas and scatters list series only, pies categories only, and a one-series chart
     categories only. Each pick turns one name on or off, a pick of the other kind starts over,
     and the dropdown closes after each pick. Steps *Highlight* and *Clear highlight*. While
-    something is highlighted, *Highlight others* (*Muted* / *Faded*), under *Muted* the
+    something is highlighted, *Highlight others* (*Muted* / *Faded*, each drawn with its word), under *Muted* the
     *Muted colour* row, and *Highlighted only* (values on the lit marks only).
-- **Marks**, **Axes**, **Values**, **Legend** — the options above for the kind, as
-  `ui::value_field`, `ui::switch_row`, `ui::segmented` and dropdown rows, number fields two to a
-  line. Each field's undo step is its label (*Bar radius*, *Legend position*). Each segmented or
-  dropdown option is one table of value and name (`chart_segments_of`, `chart_menu_of`), and a
-  value outside it lights no row. An option the chart does not draw stays on the card, disabled
-  with its reason: *Hole* on a plain pie (*Only a donut has a hole*), *Largest* on a scatter with
-  no size column, the category gridlines on a band axis (*Only a scatter's X axis and a
-  radar's spokes draw category gridlines*, no rows under its switch; a radar shows no
-  *Category gridlines* switch, its dashed, colour and width rows always shown to style the spokes,
-  which the Marks *Spokes* switch turns on and off), and a scatter's or a
-  radar's Values section, dimmed under *A scatter draws no value labels* / *A radar draws no
-  value labels*. An area's *Curve* offers every curve it draws: *Straight*, *Smooth*, *Step*.
-  A value axis (and
-  a scatter's X) has *Auto range*; turned off it starts at the extent the chart draws at its own
-  size (`Generated::extents`, the generator's ticks at the frame's drawn size), with *Min* and *Max* fields that refuse to
-  cross. The number format is one control, *Format*: a dropdown whose closed face is 12,345.6
-  written through the format, opening on *Prefix* and *Suffix*, *Decimals* (Auto, 0–3), and
-  *Thousands separator*, *Compact* and *Percent*, the same rows whatever is set so the popup
-  keeps its size; the popup is as wide as the dropdown, and the face is the only sample. The
-  value axis, a scatter's X axis and the value labels each have one. Values shows *Inside ink*
-  (`ui::labelled` over *Auto* / *Text*) only while some label can sit inside its mark: a bar
-  label Inside or End, or Outside on a stack, or a pie label on its slice. Values on columns
-  and bars has *Stack totals*, disabled with *Every stack of a 100% chart totals 100%* or *Only
-  stacked bars have a total*.
-  - *Marks* on a radar: *Radar grid* (*Polygon* / *Circle*), *Spokes*, a pair *Start* (step
-    *Radar start angle*) and *Width* (*Line width*), *Points* (*None* / *Hollow* / *Filled*) and
-    *Area* opacity, disabled with *Only a filled radar paints its area* unless filled. Its
-    Series rows have the style button (the dash) as a line's, and its *Highlight* lists series
-    only.
-  - *Fade* (*Flat* / *Fade*, step *Fade*) and, while on, *Fade to* (a percent field, step
-    *Fade to*) sit in the Bars group after *Radius* and *Round every corner* (not on lollipops)
-    and in an area chart's Marks.
-  - *Marks*: the Bars group (columns, bars, waterfalls). Columns and bars lead with a *Bars* /
-    *Lollipops* text segment (step *Bar shape*; *Lollipops* disabled with *Lollipops don't
-    stack* while stacked). Every bar chart has *Group gap* / *Bar gap* (*Bar gap* disabled with
-    *Connected heads share one place* on a dumbbell). Lollipops show their rows in place of the
-    radius: *Stem* /
-    *Head* (steps *Stem width*, *Head size*), *Head shape*, *Head fill* (*Filled* / *Hollow*),
-    *Connect series* (disabled with *Connecting needs two series*) and the *Stem colour* row,
-    whose unset chip reads *Series*, with its restore button (*Use each series' colour* /
-    *Already each series' colour*; step *Stem colour*). Bars that are not lollipops have
-    *Radius* and, but on a waterfall, *Round every corner* right after it. A waterfall's *Bar gap* is disabled with *A waterfall draws one bar a
-    step*, it has no *Round every corner* (its steps round every corner already) and no *Bar
-    order*. On columns and bars, a *Bar order* dropdown (*Table order*, *Largest first*,
-    *Smallest first*) with a note naming the key while sorted (*By Revenue, the first series
-    shown*, *By each stack's total*); on a pie, *Slice order*, the same three. On columns,
-    bars, lines and areas, *Colour below zero* (disabled on a 100% chart with *A 100% chart
-    draws shares, none below zero*), and while on its *Below zero* colour row, which has no
-    reset: turning the switch off is the way back. Every kind's
-    Marks ends with a *Stroke* eyebrow over the mark stroke's rows: *Solid* / *Outline* (step
-    *Mark stroke*), a full-width *Width* (step *Mark stroke width*) and a full-width *Colour* row
-    whose unset chip reads *Background* (Solid) or *Series* (Outline), with its restore button
-    (*Use the default stroke colour* / *Already the default stroke colour*, step *Mark stroke
-    colour*). A Sankey's *Node labels* reads *Name* / *Both* / *Off*.
-  - *Axes*: a full-width *Width* field under each axis colour row and each gridline colour row,
-    0.5 to 8, scrubbed in tenths (steps *Axis line width*, *Gridline width*): snapped to halves,
-    a slow scrub's tenth rounded back to where it started every frame and never moved. A colour
-    row is one `field_row_pressable`, so the width cannot sit inside it. An axis's *Min* and
-    *Max* scrub in whole numbers while the span is 10 or more, in the span's own fractions
-    below that.
-  - *Legend*: *Label line ends*, disabled off lines and areas with *Only lines and areas end
-    where a label can sit*, with *Line end label* (*Name* / *Name, value*) and *Line end ink*
-    (*Series* / *Text*) under it while on;
-    then, while the legend shows, a *With a legend box* eyebrow over *Legend swatch* (*Square*,
-    *Circle*, and *Line* on lines and areas).
-  - The chart's own colours are colour rows (`chart_slot_row`, *Text colour*'s row): in Axes, per
-  axis, *Value* / *Category axis colour* after its tick-marks switch while it draws a line or
-  ticks, and *Value* / *Category gridline colour* after the dashed-gridlines switch while
-  gridlines show; in Marks, *Neutral colour* after *Flow colour* while a Sankey's flows are
-  Neutral, and *Track colour* last on a pie drawn as a progress ring (`ChartCardCache::track`,
-  read off the generated parts). Undo steps *Chart axis colour*, *Chart gridline colour*,
-  *Neutral flow colour* and *Track colour*. While unset such a row reads *From the theme*
-  (tooltip *Derived from the theme and the background; pick a colour to set it*). The
-  *Muted colour*, the Steps colours and *Text colour* are such rows too.
-  - **Restorable colours.** A colour row with a way back wears the restore button beside it
-    (`restore_button`, `ARROW_COUNTER_CLOCKWISE`, through `chart_restorable_row`) at all times,
-    disabled (`FieldButton::enabled_if`) while there is nothing to restore, with a live tooltip
-    and a dead one. A `chart_slot_row`'s unsets it
-    (tooltip and undo step *Use the theme's colour*; dead, *Already the theme's colour*); the
-    *Background*, *Plot background*, *Stem colour* and mark stroke *Colour* rows have their
-    own words, above. The picker's Solid list has no unset row: the restore button is the way
-    back. Text › *By role* rows, two to a line, show theirs only while set.
-- **References** — headed by a plain `ui::fold_rule`, its count the references held. Each row:
+- **Marks** — the kind's rows, then a *Stroke* block and a *Ground* block. Number fields sit two
+  to a line.
+  - *Bars* (columns, bars, waterfalls): the shape (*Bars* / *Lollipops*, drawn, step *Bar
+    shape*; *Lollipops* disabled with *Lollipops don't stack* while stacked; none on a
+    waterfall) and the fade (*Flat* / *Fade*, drawn, step *Fade*; none on lollipops) share a
+    line. Then *Group gap* / *Bar gap* (*Bar gap* disabled with *A waterfall draws one bar a
+    step*, or *Connected heads share one place* on a dumbbell). Lollipops then show *Stem* /
+    *Head* (steps *Stem width*, *Head size*), *Head shape* and *Head fill* (*Filled* /
+    *Hollow*) drawn on one line, *Connect series* (disabled with *Connecting needs two series*)
+    and the *Stem colour* row, whose unset chip reads *Series*, with its restore button (*Use
+    each series' colour* / *Already each series' colour*; step *Stem colour*). Other bars show
+    *Radius* with a drawn *Round every corner* toggle beside it (`ui::field_button_drawn`, on
+    while every corner rounds; not on a waterfall, whose steps round every corner already),
+    then, while fading, *Fade to* (a percent field). Columns and bars end with a *Bar order*
+    block: three drawn cells (*Table order*, *Largest first*, *Smallest first*) and, while
+    sorted, a note naming the key (*By Revenue, the first series shown*, *By each stack's
+    total*). A waterfall runs in table order and has none.
+  - *Lines* and *Areas*: an area's *Curve* (drawn: *Straight*, *Smooth*, *Step*, every curve it
+    draws; a line's curve is its Type variant) and fade share a line, then *Fade to*; *Width* /
+    *Points* (the size), *Points* drawn (*None*, *Hollow*, *Filled*), an area's *Opacity*,
+    *Connect gaps*.
+  - *Radar*: *Radar grid* (*Polygon* / *Circle*), *Spokes*, a pair *Start* (step *Radar start
+    angle*) and *Width* (*Line width*), *Points* drawn, and *Area* opacity, disabled with *Only
+    a filled radar paints its area* unless filled. Its Series rows have the style button (the
+    dash) as a line's, and its *Highlight* lists series only.
+  - *Pie*: *Hole* (disabled with *Only a donut has a hole* on a plain pie) / *Pad*, *Radius* /
+    *Start*, a *Slice order* block (the three orders, drawn), *Group small slices* with its
+    threshold, and *Track colour* on a progress ring. *Scatter*: *Size* / *Largest* (disabled
+    without a size column), *Opacity*, *Point shape* drawn. A Sankey's flow rows are here; its
+    *Node labels* are on Labels.
+  - On columns, bars, lines and areas, *Colour below zero* (disabled on a 100% chart with *A
+    100% chart draws shares, none below zero*), and while on its *Below zero* colour row, which
+    has no reset: turning the switch off is the way back.
+  - *Stroke*: *Solid* / *Outline* drawn (step *Mark stroke*) beside a `CHART_SIDE_FIELD_W` (92)
+    *Width* (step *Mark stroke width*), then the *Colour* row, whose unset chip reads
+    *Background* (Solid) or *Series* (Outline), with its restore button (*Use the default stroke
+    colour* / *Already the default stroke colour*, step *Mark stroke colour*).
+  - *Ground*: *Background*, a colour row on the chart frame's own fill, opening the picker on the
+    frame's Fill slot (`chart_background_row`), so its steps are the Fill slot's and it offers
+    gradients as Fill does; a gradient shows its ramp in the swatch and reads *Gradient*.
+    Disabled, naming why, over a fill style, several fills or an image (*The background is an
+    image: edit it in Fill*). With no fill it reads *None*, and a click gives the frame the drawn
+    theme's ground (undo step *Chart background*) and opens the picker. Its restore button is
+    live while the lone fill is anything but the drawn theme's ground and writes that ground
+    (step *Chart background*; *Use the theme's background* / *Already the theme's background*).
+    It writes only the shown chart, even with several selected: it edits that frame's own fill,
+    as the Fill card does. Then *Plot background*, reading *None* until a click sets `F2F3F5`
+    and opens the picker; its restore button clears it (*No plot background* / *No plot
+    background to remove*; undo step *Plot background*). Then *Padding*, *Gap* and *Radius*
+    three to a line (steps *Chart padding*, *Chart gap*, *Plot radius*; the canvas offers no
+    spacing handles for them, since padding is one value), *Radius* disabled with *No plot
+    background to round* while unset. The plot rows are disabled off a rectangular plot (pies,
+    Sankeys, radars): *Only a chart with a rectangular plot has a plot background*.
+- **Axes** — a *Value* / *Category* strip (a scatter's *Y* / *X*; each cell a drawn glyph and
+  its word, its tooltip `axis_titles`, which never names a side, since the axis can be moved
+  off one) picks the axis the rows edit, kept app-wide (`MastikApp::chart_value_axis`). It is
+  drawn in the card's head under the tabs, so it stays live over a styled chart's capsule. Then *Show value axis* (*Show category axis*), and while on:
+  - *Line and ticks*: two drawn toggles, the axis line and the tick marks (drawn upright or
+    across as the axis runs; steps *Value axis line*, *Value tick marks*, …) and *Width* beside
+    them (step *Axis line width*), disabled with *No axis line or ticks to size* while neither
+    draws; then the axis colour row, disabled with *No axis line or ticks to colour* while
+    neither.
+  - *Gridlines*: one drawn *None* / *Solid* / *Dashed* choice over `grid.show` and
+    `grid.dashed` (`gridlines_at`; *None* keeps the dash, so the gridlines come back as they
+    were), its step *‹Axis› gridlines* when the show changes, else *Dashed ‹axis› gridlines*,
+    with *Width* beside it (step *Gridline width*, disabled with *No gridlines to size*); then
+    the gridline colour row while they show. On a band category axis every cell is disabled
+    with *Only a scatter's X axis and a radar's spokes draw category gridlines*, which also
+    stands under it. A radar's category gridlines are its spokes, switched by Marks' *Spokes*:
+    *None* is disabled with *The spokes are turned off in Marks*, and the other cells set only
+    the dash. Both widths run 0.5 to 8 and are not snapped to halves: a slow scrub's tenth would
+    round back every frame and never move.
+  - *Range* (the value axis, a scatter's X): *Start at zero* (on a line or a scatter), *Auto
+    range*, which turned off starts at the extent the chart draws at its own size
+    (`Generated::extents`, the generator's ticks at the frame's drawn size), with *Min* and *Max*
+    fields that refuse to cross and scrub in whole numbers while the span is 10 or more, in the
+    span's own fractions below that; *Format*; *Auto ticks*, and while off *Ticks*. *Format* is
+    one control: a dropdown whose closed face is 12,345.6 written through the format, opening on
+    *Prefix* and *Suffix*, *Decimals* (Auto, 0–3), and *Thousands separator*, *Compact* and
+    *Percent*, the same rows whatever is set so the popup keeps its size; the popup is as wide
+    as the dropdown, and the face is the only sample. The value labels have one too.
+  - *Labels*: the label angle (*Auto* as its word, then *0°*, *45°*, *90°* drawn) and the side
+    (two drawn square cells, *Left* / *Right* or *Bottom* / *Top* as the axis runs) on one line,
+    then the axis *Title*.
+- **Labels** — what the chart writes:
+  - *Values*: *Value labels* drawn (*No values*, *Inside*, *Outside*, *End*), or a pie's *Slice
+    labels* switch, *Slice label* (*Value* / *Percent* / *Category*) and *Outside with a leader
+    line*. A scatter's and a radar's rows stay, dimmed under *A scatter draws no value labels* /
+    *A radar draws no value labels*. Columns and bars have *Stack totals*, disabled with *Every
+    stack of a 100% chart totals 100%* or *Only stacked bars have a total*. *Inside ink*
+    (`ui::labelled` over *Auto* / *Text*) shows only while some label can sit inside its mark: a
+    bar label Inside or End, or Outside on a stack, or a pie label on its slice. Then *Format*.
+  - *Legend*: *Legend position* as five drawn cells (*No legend*, *Top*, *Bottom*, *Left*,
+    *Right*) and, while it shows, *Legend alignment* drawn (*Start*, *Centre*, *End*), turned
+    upright for a side legend. *Label line ends*, disabled off lines and areas with *Only lines
+    and areas end where a label can sit*, with *Line end label* (*Name* / *Name, value*) and
+    *Line end ink* (*Series* / *Text*) under it while on; then, while the legend shows, a *With
+    a legend box* eyebrow over *Legend swatch* drawn (*Square*, *Circle*, and *Line* on lines
+    and areas).
+  - A Sankey has a *Nodes* block in their place: *Node labels* (*Name* / *Both* / *Off*).
+  - *Text*: the family (the Type card's family dropdown, `family_dropdown`; empty is the
+    document's default family and shows its name), *Text colour* (the ink, a series row's swatch
+    field on `ChartColour::Ink`, bindable the same way, its tooltip on a missing family the Type
+    card's), the four sizes (scrubbed in whole numbers) and the weight, a dropdown of the
+    family's upright faces as the Type card's variant dropdown is (*Custom* when the weight
+    matches none; a family whose faces cannot be read keeps a number field). Undo steps *Chart
+    font* and *Chart text colour*. Then a *By role* eyebrow over four rows, *Tick labels*,
+    *Values*, *Legend* and *Axis titles*: each the role's colour row (`ChartColour::Role`, its
+    swatch faint while it takes the chart's ink, a reset button while set, tooltip *Use the
+    chart's colour*) and a weight dropdown of the family's faces with *Chart's* first. Undo
+    steps *‹Role› colour* and *‹Role› weight* (`ROLE_STEPS`).
+- **References** — an eyebrow, *Lines and bands*, with *· n* after it while it holds any. Each row:
   the reference's swatch, its label, where it stands right-aligned in the muted ink (a band's
   *from–to*), then an eye (*Show reference*) and a × (*Remove reference*). After the rows, *Add
   reference* (`ui::action_button`, `PLUS`, one card column wide) adds a line at the rounded
   middle of the drawn value extent (step *Add reference*), disabled with its reason: *A radar
   takes no references*, *Only a chart with axes takes references*, *Edit references one chart at
-  a time* or *At most 16 references*; all but the last stand instead as the section's note in
+  a time* or *At most 16 references*; all but the last stand instead as the tab's note in
   place of its rows and the button. The row opens the reference's popover
   (`chart_reference_card`): an `Area` in the inspector's popover lane, `POPOVER_W` wide at
   `popover_anchor` level with the row, as the effect popover sits, so a colour picker it opens
@@ -955,30 +1020,39 @@ References starts open):
   rounded middle of the drawn extent, on the category axis the first category (a scatter's X,
   its rounded middle). Each field is one step named for it (*Reference kind*, *Reference
   value*, *Reference label*, *Reference width*, …). Rows are not reordered.
-- **Text** — the family (the Type card's family dropdown, `family_dropdown`; empty is the
-  document's default family and shows its name), *Text colour* (the ink, a series row's swatch
-  field on `ChartColour::Ink`, bindable the same way, its tooltip on a missing family the Type
-  card's), the four sizes (scrubbed in whole numbers) and the weight, a dropdown of the family's upright faces as the Type
-  card's variant dropdown is (*Custom* when the weight matches none; a family whose faces cannot
-  be read keeps a number field). Undo steps *Chart font* and *Chart text colour*. Then a *By
-  role* eyebrow over four rows, *Tick labels*, *Values*, *Legend* and *Axis titles*: each the
-  role's colour row (`ChartColour::Role`, its swatch faint while it takes the chart's ink, a
-  reset button while set, tooltip *Use the chart's colour*) and a weight dropdown of the family's
-  faces with *Chart's* first. Undo steps *‹Role› colour* and *‹Role› weight* (`ROLE_STEPS`).
-- At the foot, **Flatten chart** (`ui::action_button`), with `Ctrl+E` in its tooltip.
+
+The chart's own colours are colour rows (`chart_slot_row`, *Text colour*'s row): in Axes, the
+*Value* / *Category axis colour* under *Line and ticks* and the *Value* / *Category gridline
+colour* under *Gridlines*; in Marks, *Neutral colour* after *Flow colour* while a Sankey's flows
+are Neutral, and *Track colour* on a pie drawn as a progress ring (`ChartCardCache::track`, read
+off the generated parts). Undo steps *Chart axis colour*, *Chart gridline colour*, *Neutral flow
+colour* and *Track colour*. While unset such a row reads *From the theme* (tooltip *Derived from
+the theme and the background; pick a colour to set it*). The *Muted colour*, the Steps colours
+and *Text colour* are such rows too.
+
+**Restorable colours.** A colour row with a way back wears the restore button beside it
+(`restore_button`, `ARROW_COUNTER_CLOCKWISE`, through `chart_restorable_row`) at all times,
+disabled (`FieldButton::enabled_if`) while there is nothing to restore, with a live tooltip and
+a dead one. A `chart_slot_row`'s unsets it (tooltip and undo step *Use the theme's colour*;
+dead, *Already the theme's colour*); the *Background*, *Plot background*, *Stem colour* and mark
+stroke *Colour* rows have their own words, above. The picker's Solid list has no unset row: the
+restore button is the way back. Text › *By role* rows, two to a line, show theirs only while
+set.
 
 **The Chart card is a style card** (`styles-variables.md`, *Styles*), the chart slot's: its
-head's `⋯` is the slots' menu (*Apply style…*, *Create style…*, *Detach style*). The type rows
-lead, live, above the capsule (`style_card_parts`' `head`). Styled, the sections the look holds
-— Style, Marks, Axes, Values, Legend, Text — fold into the capsule and are read-only, as on any
-styled card; Data, Series or Steps, and References follow it live, then *Flatten chart*. Data
-then ends with a *This chart* eyebrow over what sits among the look's rows but is the chart's
-own: the *Background* row (the frame's fill, never the style's); a column or bar chart's bar
-shape and *Bar order*; a pie's *Slice order* and *Group small slices*; and, on a chart with
-axes, each axis's typed range and title (`chart::Options::look` leaves all of these out). Outside the capsule, what the look holds is shown disabled with
-*From the style · Detach to change*: the palette dropdown reads that, and so does a type
-variant that would change the look (a line's curve, a donut, a filled radar), while stacking and
-a waterfall's direction stay live. The series' own swatches stay live. Under the browser's
+head's `⋯` is the slots' menu (*Apply style…*, *Create style…*, *Detach style*). The head — type,
+picture, presets, tabs — leads, live, above the capsule (`style_card_parts`' `head`). Styled, a
+look tab's rows (Marks, Axes, Labels) go into the capsule, read-only as on any styled card; after
+it, that tab's own rows stay live under a *This chart* eyebrow, being what sits among the look's
+rows but is the chart's own (`chart::Options::look` leaves them out): on Marks the *Background*
+row (the frame's fill, never the style's), a column or bar chart's bar shape and *Bar order*,
+and a pie's *Slice order* and *Group small slices*; on Axes the open axis's typed range and
+title. Data and References are wholly live after the capsule, then *Flatten chart*. While a
+chart style the card is not editing holds the look, what the look holds outside the capsule is
+shown disabled with *From the style · Detach to change*: the theme cells, the presets, the
+palette dropdown, and a type variant that would change the look (a line's curve, a donut, a
+filled radar), while stacking and a waterfall's direction stay live. The series' own swatches
+stay live. Under the browser's
 *Edit* of the style the card is live and writes the style.
 
 A multi-selection of charts shows the Chart card when every chart is the same kind
@@ -992,8 +1066,8 @@ each chart's own variable and leaves a chart holding a colour of its own alone
 (`chart_alpha_tx`). Charts of different kinds show the Chart card with *Select charts of one kind
 to edit them together* and *Flatten chart*. A chart-wide colour (text, a role's, axis, gridline, neutral, track, plot background, stroke, muted, below zero) picked
 or bound in the picker writes every selected chart (`chart_slot_targets`); a series', node's or
-reference's colour belongs to that chart and writes only the shown chart. The Data section says *Edit
-data one chart at a time* and the Series section is left out. A selection of charts only drops
+reference's colour belongs to that chart and writes only the shown chart. The Data tab shows only
+*Edit data one chart at a time*, and References *Edit references one chart at a time*. A selection of charts only drops
 the frame's own cards and group colours as one chart does; a chart selected with other frames
 is left out of the Container card's subjects (`container_subjects`), which edits the frames
 alone. A scrub previews every chart, the
@@ -1165,7 +1239,7 @@ window the name opens for typing, the next thing to write.
 - **Watching**, as the tokens link (`watch_chart_links`): every `WATCH_EVERY` (45 s), when the
   window regains focus, and when a new path is linked, each linked path is `stat`ed. A change
   shows the pill *sales.csv changed · Update chart* (*Update 2 charts* when several link it) after
-  the tokens pill, and the Data section's source line says *Changed on disk* with *Update*.
+  the tokens pill, and the Data tab's source line says *Changed on disk* with *Update*.
   Updating reads the file once, parsed under each header choice its linking charts made, and
   replaces each linked chart's table with the one its own choice gives, in one undo step,
   *Update chart data*. **A file's contents enter the
@@ -1296,7 +1370,7 @@ New glyphs, on the *Drawing rules* (`app-chrome.md`): `CHART` (three ascending c
 baseline; the slot, the layers row, the palette), and one per kind — `CHART_COLUMN`, `CHART_BAR`,
 `CHART_LINE`, `CHART_AREA`, `CHART_DONUT`, `CHART_SCATTER`, `CHART_SANKEY` (one node bar whose
 two flows part to two bars), `CHART_WATERFALL` (U+F097: a tall start, a floating step down and
-a solid total on the baseline; the rail, the Type dropdown, tooltip *Waterfall chart (J)*),
+a solid total on the baseline; the rail, the card's kind dropdown, tooltip *Waterfall chart (J)*),
 `CHART_RADAR` (U+F098, *Radar chart (J)*) — plus `TABLE` for *Edit data…* and the window's undo step. In
 the data window, `ROWS_PLUS_BOTTOM` (U+E59E, `COLUMNS_PLUS_RIGHT` transposed) is *Add row*,
 `COLUMNS_PLUS_RIGHT` (the browser's *New mode*: a column added to a table) *Add column*, and

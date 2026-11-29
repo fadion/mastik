@@ -275,7 +275,7 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
 ## The Prototype card
 
 - **Each section of the card is headed by a `ui::fold_rule`** (`card_fold`, its fold kept in
-  `collapsed_panels` as the Chart and List cards' are): *Scrolling*, *In a scrolling frame*,
+  `collapsed_panels` as the List card's are): *Scrolling*, *In a scrolling frame*,
   *With the scroll*, *Dragging*, *Input*. The fields inside a section are `ui::labelled`.
 - **A frame**: *Scrolling*'s *Axis* (*None*, *Vertical*, *Horizontal*, *Both*), then *Pinned*,
   the children pinned in it, a `ui::menu_row` each with its pin as the row's note (*Top bar*,
