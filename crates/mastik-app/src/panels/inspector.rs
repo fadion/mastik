@@ -7142,7 +7142,7 @@ impl MastikApp {
             if !applies {
                 ui.disable();
             }
-            ui.label(ui::eyebrow("Ends"));
+            ui::block_eyebrow(ui, "Ends");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 ui::combo_height(ui);
@@ -7268,7 +7268,7 @@ impl MastikApp {
             if per_side {
                 ui.disable();
             }
-            ui.label(ui::eyebrow("Width"));
+            ui::block_eyebrow(ui, "Width");
             let custom = s.profile.as_ref().is_some_and(|p| p.preset().is_none());
             let lit = presets
                 .iter()
@@ -7510,7 +7510,7 @@ impl MastikApp {
                     if closed {
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-                            ui.label(ui::eyebrow("Cap"));
+                            ui::block_eyebrow(ui, "Cap");
                             const TIPS: [&str; 3] = ["Straight cap", "Rounded cap", "Extended cap"];
                             if let Some(cap) = Self::cap_cells(ui, inner, s.cap, true, &TIPS) {
                                 out = Some(Stroke {
@@ -7531,7 +7531,7 @@ impl MastikApp {
                             ui.disable();
                         }
                         let current = JOINS.iter().position(|j| *j == s.join).unwrap_or(0);
-                        ui.label(ui::eyebrow("Join"));
+                        ui::block_eyebrow(ui, "Join");
                         if let Some(i) = ui::segmented_tipped(
                             ui,
                             inner,
@@ -7917,22 +7917,30 @@ impl MastikApp {
                         if gi > 0 {
                             ui.add_space(ui::CARD_ROW_GAP);
                         }
-                        ui.label(ui::eyebrow(group));
-                        ui.add_space(ui::SECTION_LABEL_GAP);
-                        for (ri, pair) in entries.chunks(2).enumerate() {
-                            if ri > 0 {
-                                ui.add_space(TEMPLATE_CELL_GAP);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = TEMPLATE_CELL_GAP;
-                                for (name, w, h) in pair {
-                                    if template_cell(ui, cell, name, *w, *h, current == Some(*name))
-                                    {
-                                        pick = Some(Size::new(*w, *h));
-                                    }
+                        ui.scope(|ui| {
+                            ui::block_eyebrow(ui, group);
+                            ui.add_space(ui::SECTION_LABEL_GAP);
+                            for (ri, pair) in entries.chunks(2).enumerate() {
+                                if ri > 0 {
+                                    ui.add_space(TEMPLATE_CELL_GAP);
                                 }
-                            });
-                        }
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = TEMPLATE_CELL_GAP;
+                                    for (name, w, h) in pair {
+                                        if template_cell(
+                                            ui,
+                                            cell,
+                                            name,
+                                            *w,
+                                            *h,
+                                            current == Some(*name),
+                                        ) {
+                                            pick = Some(Size::new(*w, *h));
+                                        }
+                                    }
+                                });
+                            }
+                        });
                     }
                     ui::keep_focus_in_view(ui);
                 });
@@ -9667,7 +9675,7 @@ impl MastikApp {
         let mut picked: Option<usize> = None;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 5.0;
-            ui.label(ui::eyebrow("Poster"));
+            ui::block_eyebrow(ui, "Poster");
             let cells = n.clamp(1, POSTER_CELLS);
             let side = (inner - POSTER_CELL_GAP * (cells - 1) as f32) / cells as f32;
             ui.horizontal(|ui| {
@@ -9767,7 +9775,7 @@ impl MastikApp {
         let mut first = false;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 5.0;
-            ui.label(ui::eyebrow("Poster"));
+            ui::block_eyebrow(ui, "Poster");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 let half = egui::vec2((inner - ui::CARD_COL_GAP) / 2.0, ui::CONTROL_H);
@@ -9956,7 +9964,7 @@ impl MastikApp {
                         // `with_fit` seeds a rectangle on the way in so nothing moves.
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.0;
-                            ui.label(ui::eyebrow("Mode"));
+                            ui::block_eyebrow(ui, "Mode");
                             let fit = img.fit;
                             let current = mastik_core::ImageFit::ALL
                                 .iter()
@@ -9990,7 +9998,7 @@ impl MastikApp {
                         let (shape, portrait) = self.crop_aspect.for_picture(&img.id);
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.0;
-                            ui.label(ui::eyebrow("Aspect"));
+                            ui::block_eyebrow(ui, "Aspect");
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                                 let mut picked: Option<(CropShape, bool)> = None;
@@ -10057,7 +10065,7 @@ impl MastikApp {
                         let mut turn = None;
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.0;
-                            ui.label(ui::eyebrow("Orient"));
+                            ui::block_eyebrow(ui, "Orient");
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                                 let bw = egui::vec2((inner - 3.0 * ui::CARD_COL_GAP) / 4.0, CELL);
@@ -10347,7 +10355,7 @@ impl MastikApp {
                         }
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.0;
-                            ui.label(ui::eyebrow("Asset"));
+                            ui::block_eyebrow(ui, "Asset");
                             // Two lines whatever they say, so the card keeps its height.
                             let (first, second, heavy) = weight.lines();
                             let readout = ui
@@ -12059,7 +12067,7 @@ impl MastikApp {
                             // Eyebrows rather than folds: every control shows at once.
                             ui.scope(|ui| {
                                 ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-                                ui.label(ui::eyebrow("Edge"));
+                                ui::block_eyebrow(ui, "Edge");
                                 ui.scope(|ui| {
                                     ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                                     ui.horizontal(|ui| {
@@ -12105,7 +12113,7 @@ impl MastikApp {
                             });
                             ui.scope(|ui| {
                                 ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-                                ui.label(ui::eyebrow("Rim"));
+                                ui::block_eyebrow(ui, "Rim");
                                 ui.scope(|ui| {
                                     ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                                     ui.horizontal(|ui| {

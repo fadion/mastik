@@ -7595,24 +7595,36 @@ pub fn labelled_h(ui: &egui::Ui) -> f32 {
 }
 
 /// One labelled block: the eyebrow, then its controls at the card's own row pitch.
+/// The eyebrow lights while the pointer is over the block ([`block_eyebrow`]).
 ///
 /// The label gap and the control gap are two numbers, so they cannot be one
 /// `item_spacing.y`.
 pub fn labelled<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    labelled_lit(ui, label, false, add)
+    labelled_in(ui, label, None, add)
 }
 
-/// [`labelled`] whose eyebrow is [`eyebrow_lit`] when `lit`: the section a
-/// popover's pinned picture is drawing.
+/// [`labelled`] whose eyebrow is [`eyebrow_lit`] when `lit`, and only then: the
+/// section a popover's pinned picture is drawing.
 pub fn labelled_lit<R>(
     ui: &mut egui::Ui,
     label: &str,
     lit: bool,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    labelled_in(ui, label, Some(lit), add)
+}
+
+/// [`labelled`] lit by `lit`, or under the pointer when `None`.
+fn labelled_in<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    lit: Option<bool>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     ui.scope(|ui| {
         // Zero, so the eyebrow's gap is the `add_space` below alone.
         ui.spacing_mut().item_spacing.y = 0.0;
+        let lit = lit.unwrap_or_else(|| block_hovered(ui));
         ui.label(eyebrow_lit(label, lit));
         ui.add_space(SECTION_LABEL_GAP);
         ui.scope(|ui| {
@@ -7639,12 +7651,13 @@ pub fn labelled_act<R>(
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let w = ui.available_width();
+        let lit = block_hovered(ui);
         let resp = ui
             .allocate_ui_with_layout(
                 egui::vec2(w, 0.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    ui.label(eyebrow(label));
+                    ui.label(eyebrow_lit(label, lit));
                     ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| match live {
@@ -10091,6 +10104,21 @@ pub fn eyebrow_lit(label: &str, lit: bool) -> egui::RichText {
         true => eyebrow(label).color(color::accent_300()),
         false => eyebrow(label),
     }
+}
+
+/// Whether the pointer is over `ui`, by its last pass's rect: the block of
+/// controls an eyebrow heads. Not over a popup or window above it.
+pub fn block_hovered(ui: &egui::Ui) -> bool {
+    ui.rect_contains_pointer(ui.response().rect)
+}
+
+/// An [`eyebrow`] heading the `Ui` it is drawn in, [`eyebrow_lit`] while the
+/// pointer is over that block, as the Type popover's sections light. Draw it
+/// in a scope of its own holding just the controls it labels; a fold's title
+/// is not one.
+pub fn block_eyebrow(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let lit = block_hovered(ui);
+    ui.label(eyebrow_lit(label, lit))
 }
 
 /// A [`switch_row`] (or, with `on: None`, a [`switch_row_mixed`]) keeping a
@@ -17409,6 +17437,74 @@ mod split_button_tests {
         assert!(
             one_ink < laid_line(&ctx),
             "one line sits at the top of three rows: {one_ink} below the edit's top"
+        );
+    }
+}
+
+#[cfg(test)]
+mod block_eyebrow_tests {
+    use super::*;
+
+    /// A `labelled` block's eyebrow lights while the pointer is over its controls
+    /// and goes back off them; `labelled_lit` lights only when told.
+    /// flip: `labelled_in` taking `false` for `None` → fails at "lit over its controls".
+    #[test]
+    fn a_labelled_eyebrow_lights_under_the_pointer() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let control = std::cell::Cell::new(egui::Rect::NOTHING);
+        let frame = |at: egui::Pos2, told: Option<bool>| {
+            let input = egui::RawInput {
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            let mut ink = None;
+            for _ in 0..3 {
+                let out = ctx.run_ui(input.clone(), |ui| {
+                    let add = |ui: &mut egui::Ui| {
+                        ui.allocate_exact_size(egui::vec2(120.0, CONTROL_H), egui::Sense::hover())
+                            .0
+                    };
+                    control.set(match told {
+                        None => labelled(ui, "Gap", add),
+                        Some(lit) => labelled_lit(ui, "Gap", lit, add),
+                    });
+                });
+                ink = out.shapes.iter().find_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == "GAP" => {
+                        t.galley.job.sections.first().map(|s| s.format.color)
+                    }
+                    _ => None,
+                });
+            }
+            ink.expect("fixture: the eyebrow is drawn")
+        };
+        let away = egui::pos2(600.0, 500.0);
+        assert_eq!(frame(away, None), theme::text::faint(), "fixture: at rest");
+        let over = control.get().center();
+        assert!(
+            control.get().is_positive(),
+            "fixture: the control is laid out"
+        );
+        assert_eq!(
+            frame(over, None),
+            color::accent_300(),
+            "lit over its controls"
+        );
+        assert_eq!(
+            frame(away, None),
+            theme::text::faint(),
+            "off again away from it"
+        );
+        assert_eq!(
+            frame(over, Some(false)),
+            theme::text::faint(),
+            "told not to, it stays off"
+        );
+        assert_eq!(
+            frame(away, Some(true)),
+            color::accent_300(),
+            "told to, it lights"
         );
     }
 }

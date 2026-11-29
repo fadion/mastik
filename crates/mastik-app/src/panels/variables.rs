@@ -5299,11 +5299,13 @@ impl MastikApp {
                     .iter()
                     .filter_map(|c| Some((*c, table.collection(*c)?.name.clone())))
                     .collect();
-                ui.label(ui::eyebrow("Modes"));
-                ui.add_space(ui::SECTION_LABEL_GAP - ui.spacing().item_spacing.y);
-                for (c, name) in named {
-                    self.collection_mode_row(ui, id, c, &name, 74.0);
-                }
+                ui.scope(|ui| {
+                    ui::block_eyebrow(ui, "Modes");
+                    ui.add_space(ui::SECTION_LABEL_GAP - ui.spacing().item_spacing.y);
+                    for (c, name) in named {
+                        self.collection_mode_row(ui, id, c, &name, 74.0);
+                    }
+                });
             }
         }
     }

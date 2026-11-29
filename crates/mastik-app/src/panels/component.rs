@@ -1380,7 +1380,10 @@ pub(super) fn labelled_marked<R>(
     mark: Option<&OverrideMark>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, bool) {
-    labelled_marked_lit(ui, label, mark, false, add)
+    match mark {
+        None => (ui::labelled(ui, label, add), false),
+        Some(_) => labelled_marked_lit(ui, label, mark, false, add),
+    }
 }
 
 /// [`labelled_marked`] whose eyebrow lights when `lit` (`ui::labelled_lit`). A

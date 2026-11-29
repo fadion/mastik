@@ -987,11 +987,13 @@ impl MastikApp {
         let (first, second) = axis_titles(chart.kind);
         for (value, title) in [(true, first), (false, second)] {
             let label = if value { "Value axis" } else { "Category axis" };
-            ui.label(ui::eyebrow(title));
-            if value || chart.kind == ChartKind::Scatter {
-                self.chart_axis_range(ui, id, chart, value);
-            }
-            self.chart_axis_title(ui, id, chart, value, label);
+            ui.scope(|ui| {
+                ui::block_eyebrow(ui, title);
+                if value || chart.kind == ChartKind::Scatter {
+                    self.chart_axis_range(ui, id, chart, value);
+                }
+                self.chart_axis_title(ui, id, chart, value, label);
+            });
         }
     }
 
@@ -3926,65 +3928,67 @@ impl MastikApp {
         // The marks' stroke: on a solid mark (a separator, in the background
         // unless set) or over a tint of it (an outline, in the mark's colour).
         let stroke = &chart.options.stroke;
-        ui.label(ui::eyebrow("Stroke"));
-        self.chart_segments_of(
-            ui,
-            id,
-            chart,
-            "Mark stroke",
-            &[
-                (chart::StrokeStyle::Solid, "Solid"),
-                (chart::StrokeStyle::Outline, "Outline"),
-            ],
-            stroke.style,
-            |c, v| c.options.stroke.style = v,
-        );
-        self.chart_number(
-            ui,
-            id,
-            chart,
-            ui.available_width(),
-            "Width",
-            "Mark stroke width",
-            Scrub::fine(0.1, 1).range(0.0..=20.0),
-            1,
-            |c| c.options.stroke.width,
-            |c, v| c.options.stroke.width = v.max(0.0),
-        );
-        let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Stroke)
-            .map_or(ui::Swatch::Mixed, |c| {
-                ui::Swatch::Solid(ui::color_to_egui(c))
-            });
-        // Unset, the stroke is the background's or each mark's own.
-        let set = stroke.colour.is_some();
-        let chip = match (set, stroke.style) {
-            (true, _) => None,
-            (false, chart::StrokeStyle::Solid) => Some((
-                "Background",
-                "The background's colour; pick a colour to set it",
-            )),
-            (false, chart::StrokeStyle::Outline) => {
-                Some(("Series", "Each mark's own colour; pick a colour to set it"))
+        ui.scope(|ui| {
+            ui::block_eyebrow(ui, "Stroke");
+            self.chart_segments_of(
+                ui,
+                id,
+                chart,
+                "Mark stroke",
+                &[
+                    (chart::StrokeStyle::Solid, "Solid"),
+                    (chart::StrokeStyle::Outline, "Outline"),
+                ],
+                stroke.style,
+                |c, v| c.options.stroke.style = v,
+            );
+            self.chart_number(
+                ui,
+                id,
+                chart,
+                ui.available_width(),
+                "Width",
+                "Mark stroke width",
+                Scrub::fine(0.1, 1).range(0.0..=20.0),
+                1,
+                |c| c.options.stroke.width,
+                |c, v| c.options.stroke.width = v.max(0.0),
+            );
+            let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Stroke)
+                .map_or(ui::Swatch::Mixed, |c| {
+                    ui::Swatch::Solid(ui::color_to_egui(c))
+                });
+            // Unset, the stroke is the background's or each mark's own.
+            let set = stroke.colour.is_some();
+            let chip = match (set, stroke.style) {
+                (true, _) => None,
+                (false, chart::StrokeStyle::Solid) => Some((
+                    "Background",
+                    "The background's colour; pick a colour to set it",
+                )),
+                (false, chart::StrokeStyle::Outline) => {
+                    Some(("Series", "Each mark's own colour; pick a colour to set it"))
+                }
+            };
+            let reset = self.chart_restorable_row(
+                ui,
+                id,
+                ChartColour::Stroke,
+                swatch,
+                "Colour",
+                chip,
+                set,
+                (
+                    "Use the default stroke colour",
+                    "Already the default stroke colour",
+                ),
+            );
+            if reset {
+                self.chart_each(id, chart, "Mark stroke colour", |c| {
+                    c.options.stroke.colour = None;
+                });
             }
-        };
-        let reset = self.chart_restorable_row(
-            ui,
-            id,
-            ChartColour::Stroke,
-            swatch,
-            "Colour",
-            chip,
-            set,
-            (
-                "Use the default stroke colour",
-                "Already the default stroke colour",
-            ),
-        );
-        if reset {
-            self.chart_each(id, chart, "Mark stroke colour", |c| {
-                c.options.stroke.colour = None;
-            });
-        }
+        });
     }
 
     /// A full-width [`Self::chart_colour_row`] with the restore button beside
@@ -4019,280 +4023,283 @@ impl MastikApp {
     fn chart_axis_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, own: bool) {
         let (first, second) = axis_titles(chart.kind);
         for (value, title) in [(true, first), (false, second)] {
-            ui.label(ui::eyebrow(title));
-            let pick = move |c: &Chart| {
-                if value {
-                    c.options.value_axis.clone()
-                } else {
-                    c.options.category_axis.clone()
-                }
-            };
-            let put = move |c: &mut Chart, a: chart::Axis| {
-                if value {
-                    c.options.value_axis = a
-                } else {
-                    c.options.category_axis = a
-                }
-            };
-            let axis = pick(chart);
-            let label = if value { "Value axis" } else { "Category axis" };
-            self.chart_switch(
-                ui,
-                id,
-                chart,
-                if value {
-                    "Show value axis"
-                } else {
-                    "Show category axis"
-                },
-                axis.show,
-                move |c, on| {
-                    let mut a = pick(c);
-                    a.show = on;
-                    put(c, a);
-                },
-            );
-            if !axis.show {
-                continue;
-            }
-            self.chart_switch(
-                ui,
-                id,
-                chart,
-                if value {
-                    "Value axis line"
-                } else {
-                    "Category axis line"
-                },
-                axis.line,
-                move |c, on| {
-                    let mut a = pick(c);
-                    a.line = on;
-                    put(c, a);
-                },
-            );
-            self.chart_switch(
-                ui,
-                id,
-                chart,
-                if value {
-                    "Value tick marks"
-                } else {
-                    "Category tick marks"
-                },
-                axis.ticks,
-                move |c, on| {
-                    let mut a = pick(c);
-                    a.ticks = on;
-                    put(c, a);
-                },
-            );
-            if axis.line || axis.ticks {
-                let name = if value {
-                    "Value axis colour"
-                } else {
-                    "Category axis colour"
-                };
-                self.chart_slot_row(ui, id, chart, ChartColour::Axis(value), name);
-                // Not snapped to halves: a slow scrub's tenth would round back
-                // to where it started every frame and never move.
-                self.chart_number(
-                    ui,
-                    id,
-                    chart,
-                    ui.available_width(),
-                    "Width",
-                    "Axis line width",
-                    Scrub::fine(0.05, 1).range(0.5..=8.0),
-                    1,
-                    move |c| pick(c).line_width,
-                    move |c, v| {
-                        let mut a = pick(c);
-                        a.line_width = v.clamp(0.5, 8.0);
-                        put(c, a);
-                    },
-                );
-            }
-            // A band axis (columns, bars, lines, areas) draws no gridlines of its
-            // own: only a scatter's X axis is a scale with ticks to rule.
-            // A radar's category gridlines are its spokes.
-            let grid = match value || matches!(chart.kind, ChartKind::Scatter | ChartKind::Radar) {
-                true => Ok(()),
-                false => {
-                    Err("Only a scatter's X axis and a radar's spokes draw category gridlines")
-                }
-            };
-            // A radar's spokes are switched in Marks; here they are only styled.
-            let spokes = !value && chart.kind == ChartKind::Radar;
-            if !spokes {
-                self.chart_switch_if(
-                    ui,
-                    grid,
-                    id,
-                    chart,
+            ui.scope(|ui| {
+                ui::block_eyebrow(ui, title);
+                let pick = move |c: &Chart| {
                     if value {
-                        "Value gridlines"
+                        c.options.value_axis.clone()
                     } else {
-                        "Category gridlines"
-                    },
-                    axis.grid.show,
-                    move |c, on| {
-                        let mut a = pick(c);
-                        a.grid.show = on;
-                        put(c, a);
-                    },
-                );
-            }
-            if (axis.grid.show || spokes) && grid.is_ok() {
+                        c.options.category_axis.clone()
+                    }
+                };
+                let put = move |c: &mut Chart, a: chart::Axis| {
+                    if value {
+                        c.options.value_axis = a
+                    } else {
+                        c.options.category_axis = a
+                    }
+                };
+                let axis = pick(chart);
+                let label = if value { "Value axis" } else { "Category axis" };
                 self.chart_switch(
                     ui,
                     id,
                     chart,
                     if value {
-                        "Dashed value gridlines"
+                        "Show value axis"
                     } else {
-                        "Dashed category gridlines"
+                        "Show category axis"
                     },
-                    axis.grid.dashed,
+                    axis.show,
                     move |c, on| {
                         let mut a = pick(c);
-                        a.grid.dashed = on;
+                        a.show = on;
                         put(c, a);
                     },
                 );
-                let name = if value {
-                    "Value gridline colour"
-                } else {
-                    "Category gridline colour"
-                };
-                self.chart_slot_row(ui, id, chart, ChartColour::Grid(value), name);
-                self.chart_number(
-                    ui,
-                    id,
-                    chart,
-                    ui.available_width(),
-                    "Width",
-                    "Gridline width",
-                    Scrub::fine(0.05, 1).range(0.5..=8.0),
-                    1,
-                    move |c| pick(c).grid.width,
-                    move |c, v| {
-                        let mut a = pick(c);
-                        a.grid.width = v.clamp(0.5, 8.0);
-                        put(c, a);
-                    },
-                );
-            }
-            self.chart_segments_of(
-                ui,
-                id,
-                chart,
-                if value {
-                    "Value label angle"
-                } else {
-                    "Category label angle"
-                },
-                &[
-                    (LabelAngle::Auto, "Auto"),
-                    (LabelAngle::Flat, "0°"),
-                    (LabelAngle::Slanted, "45°"),
-                    (LabelAngle::Upright, "90°"),
-                ],
-                axis.angle,
-                move |c, v| {
-                    let mut a = pick(c);
-                    a.angle = v;
-                    put(c, a);
-                },
-            );
-            let sides: &[(AxisSide, &str)] = match (chart.kind == ChartKind::Bar) == value {
-                true => &[(AxisSide::Start, "Bottom"), (AxisSide::End, "Top")],
-                false => &[(AxisSide::Start, "Left"), (AxisSide::End, "Right")],
-            };
-            self.chart_segments_of(
-                ui,
-                id,
-                chart,
-                if value {
-                    "Value axis side"
-                } else {
-                    "Category axis side"
-                },
-                sides,
-                axis.side,
-                move |c, v| {
-                    let mut a = pick(c);
-                    a.side = v;
-                    put(c, a);
-                },
-            );
-            if value || chart.kind == ChartKind::Scatter {
-                let zero_held = !matches!(chart.kind, ChartKind::Line | ChartKind::Scatter);
-                if !zero_held {
-                    self.chart_switch(
-                        ui,
-                        id,
-                        chart,
-                        if value {
-                            "Start at zero"
-                        } else {
-                            "Start X at zero"
-                        },
-                        axis.start_at_zero,
-                        move |c, on| {
-                            let mut a = pick(c);
-                            a.start_at_zero = on;
-                            put(c, a);
-                        },
-                    );
+                if !axis.show {
+                    return;
                 }
-                if own {
-                    self.chart_axis_range(ui, id, chart, value);
-                }
-                if value {
-                    self.chart_format(ui, id, chart, "chart-value-format", |c| {
-                        &mut c.options.value_axis.format
-                    });
-                } else {
-                    self.chart_format(ui, id, chart, "chart-x-format", |c| {
-                        &mut c.options.category_axis.format
-                    });
-                }
-                let auto = axis.tick_count.is_none();
                 self.chart_switch(
                     ui,
                     id,
                     chart,
-                    if value { "Auto ticks" } else { "Auto X ticks" },
-                    auto,
+                    if value {
+                        "Value axis line"
+                    } else {
+                        "Category axis line"
+                    },
+                    axis.line,
                     move |c, on| {
                         let mut a = pick(c);
-                        a.tick_count = (!on).then_some(5);
+                        a.line = on;
                         put(c, a);
                     },
                 );
-                if !auto {
+                self.chart_switch(
+                    ui,
+                    id,
+                    chart,
+                    if value {
+                        "Value tick marks"
+                    } else {
+                        "Category tick marks"
+                    },
+                    axis.ticks,
+                    move |c, on| {
+                        let mut a = pick(c);
+                        a.ticks = on;
+                        put(c, a);
+                    },
+                );
+                if axis.line || axis.ticks {
+                    let name = if value {
+                        "Value axis colour"
+                    } else {
+                        "Category axis colour"
+                    };
+                    self.chart_slot_row(ui, id, chart, ChartColour::Axis(value), name);
+                    // Not snapped to halves: a slow scrub's tenth would round back
+                    // to where it started every frame and never move.
                     self.chart_number(
                         ui,
                         id,
                         chart,
                         ui.available_width(),
-                        "Ticks",
-                        if value { "Tick count" } else { "X tick count" },
-                        Scrub::whole(0.1).range(1.0..=100.0),
-                        0,
-                        move |c| f64::from(pick(c).tick_count.unwrap_or(5)),
+                        "Width",
+                        "Axis line width",
+                        Scrub::fine(0.05, 1).range(0.5..=8.0),
+                        1,
+                        move |c| pick(c).line_width,
                         move |c, v| {
                             let mut a = pick(c);
-                            a.tick_count = Some(v.round().clamp(1.0, 100.0) as u32);
+                            a.line_width = v.clamp(0.5, 8.0);
                             put(c, a);
                         },
                     );
                 }
-            }
-            if own {
-                self.chart_axis_title(ui, id, chart, value, label);
-            }
+                // A band axis (columns, bars, lines, areas) draws no gridlines of its
+                // own: only a scatter's X axis is a scale with ticks to rule.
+                // A radar's category gridlines are its spokes.
+                let grid =
+                    match value || matches!(chart.kind, ChartKind::Scatter | ChartKind::Radar) {
+                        true => Ok(()),
+                        false => Err(
+                            "Only a scatter's X axis and a radar's spokes draw category gridlines",
+                        ),
+                    };
+                // A radar's spokes are switched in Marks; here they are only styled.
+                let spokes = !value && chart.kind == ChartKind::Radar;
+                if !spokes {
+                    self.chart_switch_if(
+                        ui,
+                        grid,
+                        id,
+                        chart,
+                        if value {
+                            "Value gridlines"
+                        } else {
+                            "Category gridlines"
+                        },
+                        axis.grid.show,
+                        move |c, on| {
+                            let mut a = pick(c);
+                            a.grid.show = on;
+                            put(c, a);
+                        },
+                    );
+                }
+                if (axis.grid.show || spokes) && grid.is_ok() {
+                    self.chart_switch(
+                        ui,
+                        id,
+                        chart,
+                        if value {
+                            "Dashed value gridlines"
+                        } else {
+                            "Dashed category gridlines"
+                        },
+                        axis.grid.dashed,
+                        move |c, on| {
+                            let mut a = pick(c);
+                            a.grid.dashed = on;
+                            put(c, a);
+                        },
+                    );
+                    let name = if value {
+                        "Value gridline colour"
+                    } else {
+                        "Category gridline colour"
+                    };
+                    self.chart_slot_row(ui, id, chart, ChartColour::Grid(value), name);
+                    self.chart_number(
+                        ui,
+                        id,
+                        chart,
+                        ui.available_width(),
+                        "Width",
+                        "Gridline width",
+                        Scrub::fine(0.05, 1).range(0.5..=8.0),
+                        1,
+                        move |c| pick(c).grid.width,
+                        move |c, v| {
+                            let mut a = pick(c);
+                            a.grid.width = v.clamp(0.5, 8.0);
+                            put(c, a);
+                        },
+                    );
+                }
+                self.chart_segments_of(
+                    ui,
+                    id,
+                    chart,
+                    if value {
+                        "Value label angle"
+                    } else {
+                        "Category label angle"
+                    },
+                    &[
+                        (LabelAngle::Auto, "Auto"),
+                        (LabelAngle::Flat, "0°"),
+                        (LabelAngle::Slanted, "45°"),
+                        (LabelAngle::Upright, "90°"),
+                    ],
+                    axis.angle,
+                    move |c, v| {
+                        let mut a = pick(c);
+                        a.angle = v;
+                        put(c, a);
+                    },
+                );
+                let sides: &[(AxisSide, &str)] = match (chart.kind == ChartKind::Bar) == value {
+                    true => &[(AxisSide::Start, "Bottom"), (AxisSide::End, "Top")],
+                    false => &[(AxisSide::Start, "Left"), (AxisSide::End, "Right")],
+                };
+                self.chart_segments_of(
+                    ui,
+                    id,
+                    chart,
+                    if value {
+                        "Value axis side"
+                    } else {
+                        "Category axis side"
+                    },
+                    sides,
+                    axis.side,
+                    move |c, v| {
+                        let mut a = pick(c);
+                        a.side = v;
+                        put(c, a);
+                    },
+                );
+                if value || chart.kind == ChartKind::Scatter {
+                    let zero_held = !matches!(chart.kind, ChartKind::Line | ChartKind::Scatter);
+                    if !zero_held {
+                        self.chart_switch(
+                            ui,
+                            id,
+                            chart,
+                            if value {
+                                "Start at zero"
+                            } else {
+                                "Start X at zero"
+                            },
+                            axis.start_at_zero,
+                            move |c, on| {
+                                let mut a = pick(c);
+                                a.start_at_zero = on;
+                                put(c, a);
+                            },
+                        );
+                    }
+                    if own {
+                        self.chart_axis_range(ui, id, chart, value);
+                    }
+                    if value {
+                        self.chart_format(ui, id, chart, "chart-value-format", |c| {
+                            &mut c.options.value_axis.format
+                        });
+                    } else {
+                        self.chart_format(ui, id, chart, "chart-x-format", |c| {
+                            &mut c.options.category_axis.format
+                        });
+                    }
+                    let auto = axis.tick_count.is_none();
+                    self.chart_switch(
+                        ui,
+                        id,
+                        chart,
+                        if value { "Auto ticks" } else { "Auto X ticks" },
+                        auto,
+                        move |c, on| {
+                            let mut a = pick(c);
+                            a.tick_count = (!on).then_some(5);
+                            put(c, a);
+                        },
+                    );
+                    if !auto {
+                        self.chart_number(
+                            ui,
+                            id,
+                            chart,
+                            ui.available_width(),
+                            "Ticks",
+                            if value { "Tick count" } else { "X tick count" },
+                            Scrub::whole(0.1).range(1.0..=100.0),
+                            0,
+                            move |c| f64::from(pick(c).tick_count.unwrap_or(5)),
+                            move |c, v| {
+                                let mut a = pick(c);
+                                a.tick_count = Some(v.round().clamp(1.0, 100.0) as u32);
+                                put(c, a);
+                            },
+                        );
+                    }
+                }
+                if own {
+                    self.chart_axis_title(ui, id, chart, value, label);
+                }
+            });
         }
     }
 
@@ -4517,22 +4524,24 @@ impl MastikApp {
                             move |c| Some(&mut slot(c).suffix),
                         );
                     });
-                    ui.label(ui::eyebrow("Decimals"));
-                    self.chart_segments_of(
-                        ui,
-                        id,
-                        chart,
-                        "Decimals",
-                        &[
-                            (None, "Auto"),
-                            (Some(0), "0"),
-                            (Some(1), "1"),
-                            (Some(2), "2"),
-                            (Some(3), "3"),
-                        ],
-                        f.decimals,
-                        move |c, v| slot(c).decimals = v,
-                    );
+                    ui.scope(|ui| {
+                        ui::block_eyebrow(ui, "Decimals");
+                        self.chart_segments_of(
+                            ui,
+                            id,
+                            chart,
+                            "Decimals",
+                            &[
+                                (None, "Auto"),
+                                (Some(0), "0"),
+                                (Some(1), "1"),
+                                (Some(2), "2"),
+                                (Some(3), "3"),
+                            ],
+                            f.decimals,
+                            move |c, v| slot(c).decimals = v,
+                        );
+                    });
                     for (name, on, set) in [
                         (
                             "Thousands separator",
@@ -4719,28 +4728,30 @@ impl MastikApp {
             );
         }
         if chart.options.legend.position != LegendPosition::Off {
-            ui.label(ui::eyebrow("With a legend box"));
-            let shapes: &[(chart::Swatch, &str)] = if lined {
-                &[
-                    (chart::Swatch::Square, "Square"),
-                    (chart::Swatch::Circle, "Circle"),
-                    (chart::Swatch::Line, "Line"),
-                ]
-            } else {
-                &[
-                    (chart::Swatch::Square, "Square"),
-                    (chart::Swatch::Circle, "Circle"),
-                ]
-            };
-            self.chart_segments_of(
-                ui,
-                id,
-                chart,
-                "Legend swatch",
-                shapes,
-                chart.options.legend.swatch,
-                |c, v| c.options.legend.swatch = v,
-            );
+            ui.scope(|ui| {
+                ui::block_eyebrow(ui, "With a legend box");
+                let shapes: &[(chart::Swatch, &str)] = if lined {
+                    &[
+                        (chart::Swatch::Square, "Square"),
+                        (chart::Swatch::Circle, "Circle"),
+                        (chart::Swatch::Line, "Line"),
+                    ]
+                } else {
+                    &[
+                        (chart::Swatch::Square, "Square"),
+                        (chart::Swatch::Circle, "Circle"),
+                    ]
+                };
+                self.chart_segments_of(
+                    ui,
+                    id,
+                    chart,
+                    "Legend swatch",
+                    shapes,
+                    chart.options.legend.swatch,
+                    |c, v| c.options.legend.swatch = v,
+                );
+            });
         }
     }
 
@@ -4879,86 +4890,88 @@ impl MastikApp {
             );
         }
         // Each kind of label's own ink and weight, the chart's while unset.
-        ui.label(ui::eyebrow("By role"));
-        for (r, (name, ..)) in ROLE_STEPS.into_iter().enumerate() {
-            let r = r as u8;
-            let slot = ChartColour::Role(r);
-            let own = role_of(chart, r);
-            let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
-            let swatch =
-                colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
-                    // Inheriting, the chart's ink shows faint.
-                    let c = ui::color_to_egui(c);
-                    ui::Swatch::Solid(if own.ink.is_some() {
-                        c
-                    } else {
-                        c.gamma_multiply(0.55)
-                    })
-                });
-            let mut pick: Option<Option<u16>> = None;
-            let mut reset = false;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let w = if own.ink.is_some() {
-                    half - ui::CONTROL_H - ui::CARD_COL_GAP
-                } else {
-                    half
-                };
-                self.chart_colour_row(ui, id, slot, w, swatch, name, true, None);
-                if own.ink.is_some() {
-                    reset = ui::field_button(
-                        ui,
-                        icon::ARROW_COUNTER_CLOCKWISE,
-                        ui::CONTROL_H,
-                        ui::FieldButton::Off,
-                    )
-                    .on_hover_text("Use the chart's colour")
-                    .clicked();
-                }
-                let shown = own.weight.map_or_else(
-                    || "Chart's".to_string(),
-                    |w| {
-                        faces
-                            .iter()
-                            .find(|(fw, _)| *fw == w)
-                            .map_or_else(|| w.to_string(), |(_, n)| n.clone())
-                    },
-                );
-                ui.scope(|ui| {
-                    ui::combo_height(ui);
-                    egui::ComboBox::from_id_salt(("chart-role-weight", id, r))
-                        .icon(ui::combo_chevron)
-                        .width(ui.available_width())
-                        .selected_text(ui::combo_text(&shown))
-                        .show_ui(ui, |ui| {
-                            ui::menu_rows(ui);
-                            if ui
-                                .selectable_label(own.weight.is_none(), "Chart's")
-                                .clicked()
-                            {
-                                pick = Some(None);
-                            }
-                            for (w, n) in &faces {
-                                if ui.selectable_label(own.weight == Some(*w), n).clicked() {
-                                    pick = Some(Some(*w));
-                                }
-                            }
+        ui.scope(|ui| {
+            ui::block_eyebrow(ui, "By role");
+            for (r, (name, ..)) in ROLE_STEPS.into_iter().enumerate() {
+                let r = r as u8;
+                let slot = ChartColour::Role(r);
+                let own = role_of(chart, r);
+                let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
+                let swatch =
+                    colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
+                        // Inheriting, the chart's ink shows faint.
+                        let c = ui::color_to_egui(c);
+                        ui::Swatch::Solid(if own.ink.is_some() {
+                            c
+                        } else {
+                            c.gamma_multiply(0.55)
                         })
-                        .response
-                        .on_hover_text(format!("{name} weight"));
+                    });
+                let mut pick: Option<Option<u16>> = None;
+                let mut reset = false;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                    let w = if own.ink.is_some() {
+                        half - ui::CONTROL_H - ui::CARD_COL_GAP
+                    } else {
+                        half
+                    };
+                    self.chart_colour_row(ui, id, slot, w, swatch, name, true, None);
+                    if own.ink.is_some() {
+                        reset = ui::field_button(
+                            ui,
+                            icon::ARROW_COUNTER_CLOCKWISE,
+                            ui::CONTROL_H,
+                            ui::FieldButton::Off,
+                        )
+                        .on_hover_text("Use the chart's colour")
+                        .clicked();
+                    }
+                    let shown = own.weight.map_or_else(
+                        || "Chart's".to_string(),
+                        |w| {
+                            faces
+                                .iter()
+                                .find(|(fw, _)| *fw == w)
+                                .map_or_else(|| w.to_string(), |(_, n)| n.clone())
+                        },
+                    );
+                    ui.scope(|ui| {
+                        ui::combo_height(ui);
+                        egui::ComboBox::from_id_salt(("chart-role-weight", id, r))
+                            .icon(ui::combo_chevron)
+                            .width(ui.available_width())
+                            .selected_text(ui::combo_text(&shown))
+                            .show_ui(ui, |ui| {
+                                ui::menu_rows(ui);
+                                if ui
+                                    .selectable_label(own.weight.is_none(), "Chart's")
+                                    .clicked()
+                                {
+                                    pick = Some(None);
+                                }
+                                for (w, n) in &faces {
+                                    if ui.selectable_label(own.weight == Some(*w), n).clicked() {
+                                        pick = Some(Some(*w));
+                                    }
+                                }
+                            })
+                            .response
+                            .on_hover_text(format!("{name} weight"));
+                    });
                 });
-            });
-            if reset {
-                self.chart_each(id, chart, ROLE_STEPS[usize::from(r)].1, |c| {
-                    role_of_mut(c, r).ink = None;
-                });
+                if reset {
+                    self.chart_each(id, chart, ROLE_STEPS[usize::from(r)].1, |c| {
+                        role_of_mut(c, r).ink = None;
+                    });
+                }
+                if let Some(w) = pick {
+                    self.chart_each(id, chart, ROLE_STEPS[usize::from(r)].2, |c| {
+                        role_of_mut(c, r).weight = w;
+                    });
+                }
             }
-            if let Some(w) = pick {
-                self.chart_each(id, chart, ROLE_STEPS[usize::from(r)].2, |c| {
-                    role_of_mut(c, r).weight = w;
-                });
-            }
-        }
+        });
     }
 
     /// *Flatten chart*: each chart keeps its parts and drops its description, one
