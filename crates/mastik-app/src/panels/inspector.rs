@@ -14417,12 +14417,12 @@ fn cap_label(c: Cap) -> &'static str {
 }
 /// A drawn cell's ink: the lit tier, the resting one, or the disabled one.
 fn stroke_cell_ink(on: bool, live: bool) -> egui::Color32 {
-    match (live, on) {
-        (false, _) => theme::text::disabled(),
-        (true, true) => color::text(),
-        (true, false) => theme::text::dim(),
+    match live {
+        false => theme::text::disabled(),
+        true => ui::segment_ink(on),
     }
 }
+
 /// Paint `g` in its own box centred on `rect`.
 fn paint_stroke_cell(
     p: &egui::Painter,

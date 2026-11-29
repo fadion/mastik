@@ -8308,11 +8308,7 @@ pub fn segment_glyph(painter: &egui::Painter, rect: egui::Rect, glyph: &str, on:
         egui::Align2::CENTER_CENTER,
         glyph,
         theme::icon_font(15.0),
-        if on {
-            color::text()
-        } else {
-            theme::text::dim()
-        },
+        segment_ink(on),
     );
 }
 
