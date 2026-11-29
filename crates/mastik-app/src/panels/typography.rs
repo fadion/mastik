@@ -2391,12 +2391,14 @@ impl MastikApp {
             },
         );
         let (_, hit) = section_marked(ui, Spec::Decoration, "Decoration", mark.as_ref(), |ui| {
-            let picked = segmented(
+            let picked = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
                 SEG_H,
                 3,
                 if mixed { usize::MAX } else { current },
+                |_| true,
+                |i| ["None", "Underline", "Strikethrough"][i],
                 |p, i, rect, on| {
                     if mixed && i == 1 {
                         segment_mixed(p, rect);
