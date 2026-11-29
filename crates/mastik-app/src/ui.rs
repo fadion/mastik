@@ -9548,6 +9548,395 @@ pub fn segment_label(painter: &egui::Painter, rect: egui::Rect, text: &str, on: 
     );
 }
 
+/// A picture of one stroke setting, drawn by [`stroke_glyph`] in place of its
+/// word: the stroke popover's cells and ends dropdowns, and the card's sliders
+/// button once the stroke is not plain.
+#[derive(Clone, Copy, Debug)]
+pub enum StrokeGlyph<'a> {
+    /// A run across the box in `dashes` (on, off… in any unit: rescaled to the
+    /// box, a zero on drawn as a dot; empty is solid), wearing `start` and `end`.
+    Line {
+        dashes: &'a [f64],
+        start: mastik_core::Marker,
+        end: mastik_core::Marker,
+    },
+    /// A thick stub ending in `cap` at a dotted line where the path ends,
+    /// pointing right when `at_end`, else left.
+    Cap {
+        cap: mastik_core::kurbo::Cap,
+        at_end: bool,
+    },
+    /// A corner turned as the join turns it.
+    Join(mastik_core::kurbo::Join),
+    /// A straight run's silhouette under a width profile; `None` is even.
+    Profile(Option<&'a mastik_core::profile::WidthProfile>),
+    /// The outline's edge dotted, the stroke's band inside, across or outside it,
+    /// and the shape faint beyond.
+    Align(mastik_core::StrokeAlign),
+}
+
+impl StrokeGlyph<'_> {
+    /// The box each kind is drawn in inside a [`segmented`] cell or a menu row.
+    pub fn size(&self) -> egui::Vec2 {
+        match self {
+            StrokeGlyph::Line { .. } => egui::vec2(30.0, 8.0),
+            StrokeGlyph::Cap { .. } => egui::vec2(18.0, 14.0),
+            StrokeGlyph::Join(_) => egui::vec2(24.0, 16.0),
+            StrokeGlyph::Profile(_) => egui::vec2(34.0, 16.0),
+            StrokeGlyph::Align(_) => egui::vec2(16.0, 16.0),
+        }
+    }
+}
+
+/// The box a [`StrokeGlyph::Line`] wears on an 18-point field button.
+pub const STROKE_BUTTON_GLYPH: egui::Vec2 = egui::vec2(18.0, 8.0);
+
+/// Paint `glyph` into `rect` in `ink`, scaled to the box. Every part is one fill
+/// that never overlaps another, so a translucent ink (the dim and disabled
+/// tiers) stays one tone.
+pub fn stroke_glyph(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    glyph: StrokeGlyph<'_>,
+    ink: egui::Color32,
+) {
+    match glyph {
+        StrokeGlyph::Line { dashes, start, end } => glyph_line(p, rect, dashes, start, end, ink),
+        StrokeGlyph::Cap { cap, at_end } => glyph_cap(p, rect, cap, at_end, ink),
+        StrokeGlyph::Join(join) => {
+            let (sx, sy) = (rect.width() / 24.0, rect.height() / 16.0);
+            let at = |x: f32, y: f32| rect.min + egui::vec2(x * sx, y * sy);
+            let outline =
+                corner_outline(at(4.0, 14.0), at(12.0, 4.0), at(20.0, 14.0), 2.0 * sy, join);
+            fan_fill(p, outline, ink);
+        }
+        StrokeGlyph::Profile(profile) => {
+            const STEPS: usize = 24;
+            let half = rect.height() * 0.3;
+            let sides = |t: f64| profile.map_or((1.0, 1.0), |pr| pr.at(t));
+            let x = |t: f64| rect.left() + rect.width() * t as f32;
+            // Never a hairline point, so a taper's tip still reads.
+            let w = |f: f64| half * (f as f32).max(0.06);
+            let mut pts: Vec<egui::Pos2> = (0..=STEPS)
+                .map(|i| i as f64 / STEPS as f64)
+                .map(|t| egui::pos2(x(t), rect.center().y - w(sides(t).0)))
+                .collect();
+            pts.extend(
+                (0..=STEPS)
+                    .rev()
+                    .map(|i| i as f64 / STEPS as f64)
+                    .map(|t| egui::pos2(x(t), rect.center().y + w(sides(t).1))),
+            );
+            // Fanned from the widest top point, which sees the whole silhouette.
+            let widest = (0..=STEPS)
+                .min_by(|a, b| pts[*a].y.total_cmp(&pts[*b].y))
+                .unwrap_or(0);
+            pts.rotate_left(widest);
+            fan_fill(p, pts, ink);
+        }
+        StrokeGlyph::Align(align) => {
+            use mastik_core::StrokeAlign;
+            let u = rect.width() / 16.0;
+            let at = |x: f32, y: f32| rect.min + egui::vec2(x * u, y * u);
+            const EDGE: f32 = 7.0;
+            let (band_l, band_r) = match align {
+                StrokeAlign::Inside => (EDGE, EDGE + 4.0),
+                StrokeAlign::Center => (EDGE - 2.0, EDGE + 2.0),
+                StrokeAlign::Outside => (EDGE - 4.0, EDGE),
+            };
+            let shape = egui::Rect::from_min_max(at(band_r.max(EDGE), 3.0), at(14.0, 13.0));
+            p.rect_filled(shape, 0.0, ink.gamma_multiply(0.3));
+            p.rect_filled(
+                egui::Rect::from_min_max(at(band_l, 3.0), at(band_r, 13.0)),
+                0.0,
+                ink,
+            );
+            // The edge beside the band rather than through it: under it, a
+            // translucent ink would darken.
+            let x = match align {
+                StrokeAlign::Inside => EDGE - 0.5,
+                StrokeAlign::Center => EDGE,
+                StrokeAlign::Outside => EDGE + 0.5,
+            };
+            let through = align != StrokeAlign::Center;
+            let spans: &[(f32, f32)] = match through {
+                true => &[(1.0, 15.0)],
+                false => &[(1.0, 3.0), (13.0, 15.0)],
+            };
+            for (y0, y1) in spans {
+                dotted_v(p, at(x, *y0).x, at(x, *y0).y, at(x, *y1).y, u, ink);
+            }
+        }
+    }
+}
+
+/// A [`StrokeGlyph::Line`]: the run's weight a quarter of the box's height, the
+/// markers seven-eighths of it, as the canvas draws a marker three widths long.
+fn glyph_line(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    dashes: &[f64],
+    start: mastik_core::Marker,
+    end: mastik_core::Marker,
+    ink: egui::Color32,
+) {
+    let w = rect.height() / 4.0;
+    let h = w / 2.0;
+    let m = rect.height() * 0.875;
+    let cy = rect.center().y;
+    let a = rect.left() + glyph_marker(p, rect.left(), -1.0, cy, h, m, start, ink);
+    let b = rect.right() - glyph_marker(p, rect.right(), 1.0, cy, h, m, end, ink);
+    if b <= a {
+        return;
+    }
+    // A run's end that meets an open arrow takes its point, so the two fill flush.
+    let point = |x: f32, dir: f32, marker| match marker {
+        mastik_core::Marker::OpenArrow => Some(egui::pos2(x + dir * h / OPEN_ARROW_TAN, cy)),
+        _ => None,
+    };
+    let run = |p: &egui::Painter, s: f32, e: f32| {
+        let mut pts = vec![egui::pos2(s, cy + h)];
+        if (s - a).abs() < 1e-3
+            && let Some(q) = point(s, -1.0, start)
+        {
+            pts.push(q);
+        }
+        pts.push(egui::pos2(s, cy - h));
+        pts.push(egui::pos2(e, cy - h));
+        if (e - b).abs() < 1e-3
+            && let Some(q) = point(e, 1.0, end)
+        {
+            pts.push(q);
+        }
+        pts.push(egui::pos2(e, cy + h));
+        fan_fill(p, pts, ink);
+    };
+    let period: f64 = dashes.iter().sum();
+    if dashes.is_empty() || period <= 0.0 {
+        return run(p, a, b);
+    }
+    let dotted = dashes.len() == 2 && dashes[0] <= 0.0;
+    // A recognisable repeat at any size: a pair repeats every 4.5 weights, dots
+    // every 3, a longer list every 6.5.
+    let target = match (dotted, dashes.len()) {
+        (true, _) => 3.0,
+        (false, 2) => 4.5,
+        _ => 6.5,
+    } * w;
+    let scale = target / period as f32;
+    let r = h * 1.25;
+    let mut x = a;
+    let mut on = true;
+    for d in dashes.iter().cycle().take(400) {
+        if x >= b {
+            break;
+        }
+        let len = *d as f32 * scale;
+        if on && len <= 0.0 {
+            if x + r <= b + 0.5 {
+                p.circle_filled(egui::pos2(x + r, cy), r, ink);
+            }
+            x += 2.0 * r;
+        } else if on {
+            run(p, x, (x + len).min(b));
+        }
+        x += len;
+        on = !on;
+    }
+}
+
+/// The tangent of half an open arrow's opening: its arms run back `0.85 m` and
+/// out `0.5 m`, the canvas's chevron.
+const OPEN_ARROW_TAN: f32 = 0.5 / 0.85;
+
+/// Paint `marker` at `tip`, pointing `dir` (±1) along a glyph line at `cy`, and
+/// answer how far back from the tip the run stops so the two do not overlap.
+#[allow(clippy::too_many_arguments)]
+fn glyph_marker(
+    p: &egui::Painter,
+    tip: f32,
+    dir: f32,
+    cy: f32,
+    h: f32,
+    m: f32,
+    marker: mastik_core::Marker,
+    ink: egui::Color32,
+) -> f32 {
+    use mastik_core::Marker;
+    let at = |back: f32, across: f32| egui::pos2(tip - dir * back, cy + across);
+    match marker {
+        Marker::None => 0.0,
+        Marker::Arrow => {
+            p.add(egui::Shape::convex_polygon(
+                vec![at(0.0, 0.0), at(m, m * 0.5), at(m, -m * 0.5)],
+                ink,
+                egui::Stroke::NONE,
+            ));
+            m
+        }
+        Marker::OpenArrow => {
+            // The miter's point lands on the tip.
+            let reach = h * (1.0 + OPEN_ARROW_TAN.powi(2)).sqrt() / OPEN_ARROW_TAN;
+            let v = at(reach, 0.0);
+            let arm = |s: f32| v + (at(reach + m * 0.85, s * m * 0.5) - at(reach, 0.0));
+            let outline =
+                corner_outline(arm(1.0), v, arm(-1.0), h, mastik_core::kurbo::Join::Miter);
+            let inner = outline[0];
+            fan_fill(p, outline, ink);
+            // The run reaches the inner corner's x less its taper, where its edge
+            // meets the arms.
+            (tip - inner.x).abs() + h / OPEN_ARROW_TAN
+        }
+        Marker::Circle => {
+            let r = m * 0.5;
+            p.circle_filled(at(r, 0.0), r, ink);
+            r + (r * r - h * h).max(0.0).sqrt()
+        }
+        Marker::Square => {
+            let s = m * 0.4;
+            p.rect_filled(
+                egui::Rect::from_two_pos(at(0.0, -s), at(2.0 * s, s)),
+                0.0,
+                ink,
+            );
+            2.0 * s
+        }
+        Marker::Bar => {
+            p.rect_filled(
+                egui::Rect::from_two_pos(at(0.0, -m * 0.5), at(2.0 * h, m * 0.5)),
+                0.0,
+                ink,
+            );
+            2.0 * h
+        }
+    }
+}
+
+/// A [`StrokeGlyph::Cap`]: a stub half the box tall meeting the path's end a
+/// third of the way in from the side it points to.
+fn glyph_cap(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    cap: mastik_core::kurbo::Cap,
+    at_end: bool,
+    ink: egui::Color32,
+) {
+    use mastik_core::kurbo::Cap;
+    let h = rect.height() / 4.0;
+    let cy = rect.center().y;
+    let (edge, far, dir) = match at_end {
+        true => (rect.left() + rect.width() * 2.0 / 3.0, rect.left(), 1.0),
+        false => (rect.left() + rect.width() / 3.0, rect.right(), -1.0),
+    };
+    let mut pts = vec![egui::pos2(far, cy - h)];
+    match cap {
+        Cap::Butt => pts.extend([egui::pos2(edge, cy - h), egui::pos2(edge, cy + h)]),
+        Cap::Square => pts.extend([
+            egui::pos2(edge + dir * h, cy - h),
+            egui::pos2(edge + dir * h, cy + h),
+        ]),
+        Cap::Round => {
+            const STEPS: usize = 12;
+            pts.extend((0..=STEPS).map(|i| {
+                let a = std::f32::consts::PI * (i as f32 / STEPS as f32 - 0.5);
+                egui::pos2(edge + dir * h * a.cos(), cy + h * a.sin())
+            }));
+        }
+    }
+    pts.push(egui::pos2(far, cy + h));
+    fan_fill(p, pts, ink);
+    let u = rect.height() / 14.0;
+    dotted_v(p, edge, rect.top() + u, cy - h - u, u, ink);
+    dotted_v(p, edge, cy + h + u, rect.bottom() - u, u, ink);
+}
+
+/// A dotted hairline down `x` from `y0` to `y1`, dashes `1.5 u` on and off.
+fn dotted_v(p: &egui::Painter, x: f32, y0: f32, y1: f32, u: f32, ink: egui::Color32) {
+    let stroke = egui::Stroke::new(u.max(0.75), ink);
+    let mut y = y0;
+    while y < y1 {
+        p.line_segment(
+            [egui::pos2(x, y), egui::pos2(x, (y + 1.5 * u).min(y1))],
+            stroke,
+        );
+        y += 3.0 * u;
+    }
+}
+
+/// The outline of a thick polyline `a → v → c`, `h` either side, turned at `v`
+/// as `join` turns it, starting at the inner corner: every other point is seen
+/// from there, which is what [`fan_fill`] needs.
+fn corner_outline(
+    a: egui::Pos2,
+    v: egui::Pos2,
+    c: egui::Pos2,
+    h: f32,
+    join: mastik_core::kurbo::Join,
+) -> Vec<egui::Pos2> {
+    use mastik_core::kurbo::Join;
+    let d1 = (v - a).normalized();
+    let d2 = (c - v).normalized();
+    let (n1, n2) = (egui::vec2(-d1.y, d1.x), egui::vec2(-d2.y, d2.x));
+    let turn = d1.x * d2.y - d1.y * d2.x;
+    let out = if turn > 0.0 { -1.0 } else { 1.0 };
+    let bisect = (n1 + n2).normalized();
+    let miter = bisect * h / bisect.dot(n1).max(0.05);
+    let (o1, o2) = (v + n1 * h * out, v + n2 * h * out);
+    let mut pts = vec![v - miter * out, a - n1 * h * out, a + n1 * h * out];
+    match join {
+        Join::Miter => pts.push(v + miter * out),
+        Join::Bevel => pts.extend([o1, o2]),
+        Join::Round => {
+            const STEPS: usize = 10;
+            let (a1, a2) = ((o1 - v).angle(), (o2 - v).angle());
+            let mut sweep = a2 - a1;
+            if sweep > std::f32::consts::PI {
+                sweep -= std::f32::consts::TAU;
+            } else if sweep < -std::f32::consts::PI {
+                sweep += std::f32::consts::TAU;
+            }
+            pts.extend(
+                (0..=STEPS)
+                    .map(|i| v + egui::Vec2::angled(a1 + sweep * i as f32 / STEPS as f32) * h),
+            );
+        }
+    }
+    pts.extend([c + n2 * h * out, c - n2 * h * out]);
+    pts
+}
+
+/// Fill a polygon every point of which is seen from its first, in one shape:
+/// egui fans a fill from its first point once the winding is clockwise, so an
+/// anticlockwise one is turned round that point rather than reversed.
+fn fan_fill(p: &egui::Painter, mut pts: Vec<egui::Pos2>, ink: egui::Color32) {
+    if pts.len() < 3 {
+        return;
+    }
+    let mut area = 0.0_f32;
+    let mut prev = pts[pts.len() - 1];
+    for q in &pts {
+        area += prev.x * q.y - q.x * prev.y;
+        prev = *q;
+    }
+    if area < 0.0 {
+        pts[1..].reverse();
+    }
+    p.add(egui::Shape::Path(egui::epaint::PathShape {
+        points: pts,
+        closed: true,
+        fill: ink,
+        stroke: egui::epaint::PathStroke::NONE,
+    }));
+}
+
+/// How wide a [`segmented`] track of [`SEGMENT_CELL_H`] must be for its `n` cells
+/// to come out square: each cell gives up the hairline top and bottom, and the
+/// track adds its 2pt pad and hairline each side and 2pt between cells.
+pub const fn segmented_square_w(n: usize) -> f32 {
+    let cell = SEGMENT_CELL_H - 2.0 * SEGMENT_BORDER;
+    cell * n as f32 + 2.0 * (n as f32 - 1.0) + 2.0 * (2.0 + SEGMENT_BORDER)
+}
+
 /// A [`segment_label`] followed, when `marked`, by a [`SEGMENT_MARK_R`] dot in
 /// `accent_400`, the pair centred together: a tab holding edits not yet saved
 /// (Settings' strip). Not the override mark, which is neutral and carries a reset;
