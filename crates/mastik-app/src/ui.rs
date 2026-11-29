@@ -8174,7 +8174,86 @@ pub fn segmented_marked(
     mark: Option<FieldMark<'_>>,
     paint: impl Fn(&egui::Painter, usize, egui::Rect, bool),
 ) -> (Option<usize>, bool) {
-    let (track, cell) = segment_track(ui, width, cell_h, n);
+    let laid = segment_track(ui, width, cell_h, n);
+    segment_cells(ui, laid, n, selected, enabled, tip, mark, paint)
+}
+
+/// The room a [`segmented_words`] cell keeps each side of its word.
+const SEGMENT_WORD_PAD: f32 = 6.0;
+
+/// The least width a [`segmented_words`] track needs for every one of `words`
+/// to fit its cell: a caller with a shorter spelling picks it when this is more
+/// than it has.
+pub fn segment_words_w(ui: &egui::Ui, words: &[&str]) -> f32 {
+    let font = egui::FontId::proportional(SEGMENT_LABEL_PT);
+    let inks: f32 = words
+        .iter()
+        .map(|w| {
+            ui.fonts_mut(|f| f.layout_no_wrap((*w).to_owned(), font.clone(), egui::Color32::WHITE))
+                .size()
+                .x
+                + 2.0 * SEGMENT_WORD_PAD
+        })
+        .sum();
+    inks + SEGMENT_TRACK_GAP * words.len().saturating_sub(1) as f32
+        + 2.0 * (SEGMENT_TRACK_PAD + SEGMENT_BORDER)
+}
+
+/// [`segmented_tipped`] whose cells are sized to their `words`, each in
+/// [`segment_label`] (or [`segment_label_disabled`] while not `enabled`): every
+/// cell is its word's width and an even share of what is left, so a long word
+/// is not squeezed into the cell a short one needs (the Chart card's tabs).
+#[allow(clippy::too_many_arguments)]
+pub fn segmented_words(
+    ui: &mut egui::Ui,
+    width: f32,
+    cell_h: f32,
+    words: &[&str],
+    selected: usize,
+    enabled: impl Fn(usize) -> bool,
+    tip: impl Fn(usize) -> &'static str,
+) -> Option<usize> {
+    let font = egui::FontId::proportional(SEGMENT_LABEL_PT);
+    let least: Vec<f32> = words
+        .iter()
+        .map(|w| {
+            ui.fonts_mut(|f| f.layout_no_wrap((*w).to_owned(), font.clone(), egui::Color32::WHITE))
+                .size()
+                .x
+                + 2.0 * SEGMENT_WORD_PAD
+        })
+        .collect();
+    let laid = segment_track_sized(ui, width, cell_h, &least);
+    let live = &enabled;
+    segment_cells(
+        ui,
+        laid,
+        words.len(),
+        selected,
+        live,
+        tip,
+        None,
+        |p, i, r, on| match live(i) {
+            true => segment_label(p, r, words[i], on),
+            false => segment_label_disabled(p, r, words[i]),
+        },
+    )
+    .0
+}
+
+/// The cells of a laid-out segmented track: their grounds, marks, pictures,
+/// tips and clicks. The click and whether the mark's reset was pressed.
+#[allow(clippy::too_many_arguments)]
+fn segment_cells(
+    ui: &mut egui::Ui,
+    (track, cell): (egui::Rect, impl Fn(usize) -> egui::Rect),
+    n: usize,
+    selected: usize,
+    enabled: impl Fn(usize) -> bool,
+    tip: impl Fn(usize) -> &'static str,
+    mark: Option<FieldMark<'_>>,
+    paint: impl Fn(&egui::Painter, usize, egui::Rect, bool),
+) -> (Option<usize>, bool) {
     let mut clicked = None;
     let mut reset = false;
     if mark.is_some() && selected >= n {
@@ -8285,6 +8364,44 @@ pub fn toggle_grid(
     clicked
 }
 
+/// A segmented track's pad inside its hairline, and the gap between its cells.
+const SEGMENT_TRACK_PAD: f32 = 2.0;
+const SEGMENT_TRACK_GAP: f32 = 2.0;
+
+/// [`segment_track`] whose cell `i` is at least `least[i]` wide, the room over
+/// shared evenly; short of room, each gives up its share in proportion.
+fn segment_track_sized(
+    ui: &mut egui::Ui,
+    width: f32,
+    cell_h: f32,
+    least: &[f32],
+) -> (egui::Rect, impl Fn(usize) -> egui::Rect + use<>) {
+    let (track, even) = segment_track(ui, width, cell_h, least.len());
+    let n = least.len();
+    let inner = track.shrink(SEGMENT_TRACK_PAD + SEGMENT_BORDER);
+    let room = inner.width() - SEGMENT_TRACK_GAP * n.saturating_sub(1) as f32;
+    let want: f32 = least.iter().sum();
+    let widths: Vec<f32> = match want <= room {
+        true => least
+            .iter()
+            .map(|w| w + (room - want) / n.max(1) as f32)
+            .collect(),
+        false => least.iter().map(|w| w * room / want.max(1.0)).collect(),
+    };
+    let mut cells = Vec::with_capacity(n);
+    let mut x = inner.min.x;
+    for (i, w) in widths.iter().enumerate() {
+        let r = even(i);
+        cells.push(egui::Rect::from_min_size(
+            egui::pos2(x, r.min.y),
+            egui::vec2(*w, r.height()),
+        ));
+        x += w + SEGMENT_TRACK_GAP;
+    }
+    let cell = move |i: usize| cells.get(i).copied().unwrap_or(egui::Rect::NOTHING);
+    (track, cell)
+}
+
 /// A segmented track `width` wide around cells `cell_h` tall: allocates and paints
 /// it, and returns it with the rect of each of its `n` cells.
 fn segment_track(
@@ -8293,8 +8410,8 @@ fn segment_track(
     cell_h: f32,
     n: usize,
 ) -> (egui::Rect, impl Fn(usize) -> egui::Rect + use<>) {
-    const PAD: f32 = 2.0;
-    const GAP: f32 = 2.0;
+    const PAD: f32 = SEGMENT_TRACK_PAD;
+    const GAP: f32 = SEGMENT_TRACK_GAP;
     let (track, _) =
         ui.allocate_exact_size(egui::vec2(width, cell_h + PAD * 2.0), egui::Sense::empty());
     let r5 = egui::CornerRadius::same(5);
