@@ -64,6 +64,9 @@ use mastik_core::{
 };
 use std::ops::Range;
 
+mod specimen;
+use specimen::Spec;
+
 /// Everything the Type panel edits, snapshotted while the document borrow is
 /// still open so the controls can mutate afterwards.
 #[derive(Clone)]
@@ -491,6 +494,10 @@ const LIST_MAX_H: f32 = 104.0;
 const AXIS_FIELD_W: f32 = 74.0;
 /// One row of the OpenType feature list.
 const FEATURE_ROW_H: f32 = 22.0;
+/// The slot before a feature row's switch that holds its before → after sample.
+const FEATURE_SAMPLE_W: f32 = 64.0;
+/// The px a feature row's sample is set at: a control's text size.
+const FEATURE_SAMPLE_PX: f64 = ui::CONTROL_PT as f64;
 /// The tab strip's own height — the segmented track, which paints 2px larger than
 /// its cells on every side.
 const TAB_STRIP_H: f32 = SEG_H + 4.0;
@@ -2119,8 +2126,15 @@ impl MastikApp {
             - crate::ui::MENU_BORDER * 2.0
             - ui::POPOVER_PAD * 2.0
             - TAB_STRIP_H
-            - SECTION_GAP)
+            - SECTION_GAP
+            - specimen::ADDED_H)
             .max(0.0);
+        let shown = specimen::Memory::begin(&ctx, subject, tab);
+        let words = self
+            .session
+            .display_node(subject.id)
+            .and_then(|n| TextRef::of(n.kind()).map(|t| t.content.to_owned()))
+            .unwrap_or_default();
         let menu = egui::Area::new(egui::Id::new("type-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
@@ -2145,13 +2159,15 @@ impl MastikApp {
                             close = true;
                         }
                     });
+                    // Pinned above the body, which scrolls under it.
+                    Self::type_specimen(ui, subject, &words, shown);
                     // An explicit rect: a `ScrollArea` inside an `Area` sizes from the
                     // area's last-frame size, so the height would ratchet down per tab switch.
                     let body = egui::Rect::from_min_size(
                         ui.cursor().min,
                         egui::vec2(MENU_INNER, body_max_h),
                     );
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                    let drawn = ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
                         egui::ScrollArea::vertical()
                             .id_salt("type-menu-body")
                             .auto_shrink([true, true])
@@ -2176,6 +2192,7 @@ impl MastikApp {
                                 }
                             });
                     });
+                    specimen::Memory::finish(&ctx, drawn.response.rect);
                 });
             })
             .response;
@@ -2208,6 +2225,52 @@ impl MastikApp {
         } else {
             ui::keep_popover_escape(&ctx);
         }
+    }
+
+    /// The popover's pinned specimen of `spec` and the readout under it: set by
+    /// the text engine into a texture redrawn only when what it shows changes, or
+    /// for the Paragraph tab painted as bars.
+    fn type_specimen(ui: &mut egui::Ui, subject: &TypeSubject, words: &str, spec: Spec) {
+        let ctx = ui.ctx().clone();
+        let ppp = ctx.pixels_per_point();
+        let plan = specimen::plan(spec, subject, words);
+        let id = egui::Id::new("type-specimen-tile");
+        let mut marks = None;
+        let image = plan.as_ref().map(|plan| {
+            let key = specimen::plan_key(plan, ppp);
+            let image = ui::tile_image(&ctx, id, key, || {
+                let (rgba, m) = specimen::draw(plan, ppp);
+                marks = Some(m);
+                rgba
+            });
+            // The overlays are measured with the texture, so they share its key.
+            let held = id.with("marks");
+            marks = match marks.take() {
+                Some(m) => {
+                    ctx.data_mut(|d| d.insert_temp(held, (key, m.clone())));
+                    Some(m)
+                }
+                None => ctx
+                    .data(|d| d.get_temp::<(u64, specimen::Marks)>(held))
+                    .filter(|(k, _)| *k == key)
+                    .map(|(_, m)| m),
+            };
+            image
+        });
+        let tile = ui::preview_tile(ui, specimen::SIZE, image.as_ref(), egui::Sense::hover());
+        let painter = ui.painter_at(tile.rect);
+        match &plan {
+            Some(plan) => {
+                specimen::paint_overlays(&painter, tile.rect, plan, &marks.unwrap_or_default())
+            }
+            None => specimen::paint_bars(&painter, tile.rect, spec, subject),
+        }
+        ui::readout_line(
+            ui,
+            MENU_INNER,
+            specimen::READOUT_LINES_H,
+            &specimen::readout(spec, subject),
+        );
     }
 
     // --- tab 1: Character -------------------------------------------------
@@ -2261,7 +2324,7 @@ impl MastikApp {
             |s, v| s.color = v,
             |v| v.map_or_else(|| "the layer's fill".to_owned(), ui::hex_of),
         );
-        let (_, hit) = section_marked(ui, "Colour", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Colour, "Colour", mark.as_ref(), |ui| {
             self.char_color_row(ui, subject, CharSlot::Color);
         });
         self.reset_marked(hit, &mark);
@@ -2279,7 +2342,7 @@ impl MastikApp {
             |s, v| s.case = v,
             |v| v.label().to_owned(),
         );
-        let (_, hit) = section_marked(ui, "Case", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Case, "Case", mark.as_ref(), |ui| {
             if let Some(i) = segmented(
                 ui,
                 MENU_INNER,
@@ -2327,7 +2390,7 @@ impl MastikApp {
                 (None, None) => "none".to_owned(),
             },
         );
-        let (_, hit) = section_marked(ui, "Decoration", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Decoration, "Decoration", mark.as_ref(), |ui| {
             let picked = segmented(
                 ui,
                 MENU_INNER,
@@ -2338,7 +2401,7 @@ impl MastikApp {
                     if mixed && i == 1 {
                         segment_mixed(p, rect);
                     } else {
-                        segment_glyph(p, rect, DECORATION_GLYPHS[i], on);
+                        specimen::paint_decoration_cell(p, rect, i, on);
                     }
                 },
             );
@@ -2388,8 +2451,7 @@ impl MastikApp {
                     Bounds::DECORATION_OFFSET,
                     // Nothing to seed from: the face's offset sign is parley's, not ours.
                     None,
-                    "Offset from the baseline, positive upwards — so a lower line is \
-                     a negative number. The font's own unless set",
+                    "Offset, positive upwards — the font's own unless set",
                 );
                 if let Some(next) = e.next {
                     let mut d = d;
@@ -2397,45 +2459,54 @@ impl MastikApp {
                     self.decoration_write(&e, subject, decoration_attr(kind, Some(d)));
                 }
             });
-            // The line style is ours, not parley's (§6.3). The skip-ink toggle is
+            // The line style is ours, not parley's (§6.3). The skip-ink pair is
             // underline-only (`skip_ink` is never read for a strikethrough), so the
-            // dropdown takes the width back there.
+            // style cells take the width back there.
             let skips = under.is_some();
             let style_w = if skips {
-                MENU_INNER - COL_GAP - CELL
+                MENU_INNER - COL_GAP - SKIP_TRACK_W
             } else {
                 MENU_INNER
             };
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = COL_GAP;
-                if let Some(next) = enum_combo(
+                let current = LineStyle::ALL
+                    .iter()
+                    .position(|s| *s == d.style)
+                    .unwrap_or(0);
+                if let Some(i) = ui::segmented_tipped(
                     ui,
-                    egui::vec2(style_w, CELL),
-                    "type-line-style",
-                    icon::WAVE_SINE,
-                    &LineStyle::ALL,
-                    d.style,
-                    LineStyle::label,
-                ) {
-                    let mut d = d;
-                    d.style = next;
-                    self.apply_char_attrs(subject, vec![decoration_attr(kind, Some(d))]);
-                }
-                if skips
-                    && field_button(
-                        ui,
-                        icon::LINK_SIMPLE_HORIZONTAL_BREAK,
-                        CELL,
-                        ui::FieldButton::on_if(d.skip_ink),
-                    )
-                    .on_hover_text(
-                        "Skip-ink — break the line around the letters it crosses, \
-                         as a browser does",
-                    )
-                    .clicked()
+                    style_w,
+                    SEG_H,
+                    LineStyle::ALL.len(),
+                    current,
+                    |_| true,
+                    |i| LineStyle::ALL[i].label(),
+                    |p, i, rect, on| {
+                        specimen::paint_line_style_cell(p, rect, LineStyle::ALL[i], on)
+                    },
+                ) && LineStyle::ALL[i] != d.style
                 {
                     let mut d = d;
-                    d.skip_ink = !d.skip_ink;
+                    d.style = LineStyle::ALL[i];
+                    self.apply_char_attrs(subject, vec![decoration_attr(kind, Some(d))]);
+                }
+                if !skips {
+                    return;
+                }
+                if let Some(i) = ui::segmented_tipped(
+                    ui,
+                    SKIP_TRACK_W,
+                    SEG_H,
+                    2,
+                    usize::from(d.skip_ink),
+                    |_| true,
+                    |i| ["Crosses the letters", "Skip-ink"][i],
+                    |p, i, rect, on| specimen::paint_skip_cell(p, rect, i == 1, on),
+                ) && (i == 1) != d.skip_ink
+                {
+                    let mut d = d;
+                    d.skip_ink = i == 1;
                     self.apply_char_attrs(subject, vec![decoration_attr(kind, Some(d))]);
                 }
             });
@@ -2609,7 +2680,7 @@ impl MastikApp {
             |s, v| s.baseline_shift = v,
             length_words,
         );
-        section(ui, "Baseline & word spacing", |ui| {
+        section(ui, Spec::Spacing, "Baseline & word spacing", |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = COL_GAP;
                 let half = (MENU_INNER - COL_GAP) / 2.0;
@@ -2660,7 +2731,7 @@ impl MastikApp {
             |s, v| s.variations = axes_reset(&s.variations, &v.whole, |t| t == OPSZ),
             |v| v.shown.map_or_else(|| "auto".to_owned(), mark_num),
         );
-        let (_, hit) = section_marked(ui, "Optical size", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::OpticalSize, "Optical size", mark.as_ref(), |ui| {
             if let Some(i) = segmented(
                 ui,
                 MENU_INNER,
@@ -2688,19 +2759,14 @@ impl MastikApp {
         self.reset_marked(hit, &mark);
     }
 
-    /// The list marker: a dropdown of `None` plus the eight kinds.
+    /// The list marker: a track of `None` plus the eight kinds, each drawn as it draws.
     ///
     /// Turning a marker on also opens a gutter for it, once: the marker is
     /// right-aligned on the paragraph's start edge, so at `indent_start` 0 it draws
-    /// outside the box. The nesting level sits under the dropdown, where there is a list.
+    /// outside the box. The nesting level sits under the track, where there is a list.
     fn list_section(&mut self, ui: &mut egui::Ui, subject: &TypeSubject, shown: &ParagraphStyle) {
         let current = shown.marker;
         let mixed = subject.para_mixed(ParaAttrKind::Marker);
-        let label = match (mixed, current) {
-            (true, _) => "Mixed".to_string(),
-            (false, None) => "None".to_string(),
-            (false, Some(m)) => m.label().to_string(),
-        };
         let mut pick: Option<Option<ListMarker>> = None;
         let mut nest: Option<(egui::Response, u8)> = None;
         // The marker and its level; the gutter a pick opens is marked by Spacing & indent.
@@ -2713,40 +2779,30 @@ impl MastikApp {
             },
             |(m, _)| m.map_or_else(|| "None".to_owned(), |m| m.label().to_owned()),
         );
-        let (_, hit) = section_marked(ui, "List", mark.as_ref(), |ui| {
-            ui.scope(|ui| {
-                // `CELL` whole: a combo strokes inside its own rect.
-                ui.spacing_mut().interact_size.y = CELL;
-                ui.spacing_mut().button_padding.y = 0.0;
-                egui::ComboBox::from_id_salt("type-list-marker")
-                    .icon(ui::combo_chevron)
-                    .width(MENU_INNER)
-                    .selected_text(ui::glyph_and_text(
-                        match current {
-                            Some(m) if m.ordered() => icon::LIST_NUMBERS,
-                            Some(_) => icon::LIST_DASHES,
-                            None => icon::LIST,
-                        },
-                        &label,
-                    ))
-                    .show_ui(ui, |ui| {
-                        ui::menu_rows(ui);
-                        if ui
-                            .selectable_label(!mixed && current.is_none(), "None")
-                            .clicked()
-                        {
-                            pick = Some(None);
-                        }
-                        for m in ListMarker::ALL {
-                            if ui
-                                .selectable_label(!mixed && current == Some(m), m.label())
-                                .clicked()
-                            {
-                                pick = Some(Some(m));
-                            }
-                        }
-                    });
-            });
+        let (_, hit) = section_marked(ui, Spec::List, "List", mark.as_ref(), |ui| {
+            // `None`, then the eight markers as they draw; no cell lit when mixed.
+            let cell = |i: usize| i.checked_sub(1).map(|k| ListMarker::ALL[k]);
+            let lit = match mixed {
+                true => usize::MAX,
+                false => current.map_or(0, |m| {
+                    1 + ListMarker::ALL.iter().position(|x| *x == m).unwrap_or(0)
+                }),
+            };
+            if let Some(i) = ui::segmented_tipped(
+                ui,
+                MENU_INNER,
+                SEG_H,
+                ListMarker::ALL.len() + 1,
+                lit,
+                |_| true,
+                |i| cell(i).map_or("None", ListMarker::label),
+                |p, i, rect, on| match mixed && i == 0 {
+                    true => segment_mixed(p, rect),
+                    false => specimen::paint_marker_cell(p, rect, cell(i), on),
+                },
+            ) {
+                pick = Some(cell(i));
+            }
             if mixed || current.is_some() {
                 let level_mixed = subject.para_mixed(ParaAttrKind::Level);
                 let mut level = f64::from(shown.level);
@@ -2812,7 +2868,7 @@ impl MastikApp {
                     .map_or_else(|| tag.to_owned(), |(_, name)| (*name).to_owned()),
             },
         );
-        let (_, hit) = section_marked(ui, "Language", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Language, "Language", mark.as_ref(), |ui| {
             ui.scope(|ui| {
                 // `CELL` whole: a combo strokes inside its own rect.
                 ui.spacing_mut().interact_size.y = CELL;
@@ -2878,7 +2934,7 @@ impl MastikApp {
                 n => format!("{n} axes set"),
             },
         );
-        let (_, hit) = section_marked(ui, "Axes", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Axes, "Axes", mark.as_ref(), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("type-axes")
                 .max_height(LIST_MAX_H)
@@ -2932,7 +2988,7 @@ impl MastikApp {
                 n => format!("{n} features set"),
             },
         );
-        let (_, hit) = section_marked(ui, "OpenType", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::OpenType, "OpenType", mark.as_ref(), |ui| {
             ui::search_box(
                 ui,
                 egui::vec2(MENU_INNER, CELL),
@@ -2973,11 +3029,20 @@ impl MastikApp {
                             continue;
                         }
                         let mixed = subject.feature_mixed(*tag);
-                        let row = if mixed {
-                            ui::switch_row_mixed(ui, &label.name, FEATURE_ROW_H)
-                        } else {
-                            ui::switch_row(ui, &label.name, value > 0, FEATURE_ROW_H)
-                        };
+                        let (row, slot) = ui::switch_row_sampled(
+                            ui,
+                            &label.name,
+                            (!mixed).then_some(value > 0),
+                            FEATURE_ROW_H,
+                            FEATURE_SAMPLE_W,
+                        );
+                        specimen::Memory::drew(
+                            ui.ctx(),
+                            Spec::Feature(*tag),
+                            row.rect,
+                            ui.clip_rect(),
+                        );
+                        feature_row_sample(ui, slot, subject, *tag, &label.name);
                         // A mixed row has no position, so the tooltip says what a click does.
                         let row = if mixed {
                             row.on_hover_text(format!(
@@ -3256,113 +3321,111 @@ impl MastikApp {
             mastik_core::variable::TEXT_PARAGRAPH_SPACING,
             spacing_mark,
         );
-        let (_, hit) = section_marked(ui, "Spacing & indent", spacing_mark.as_ref(), |ui| {
-            let half = (MENU_INNER - COL_GAP) / 2.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = COL_GAP;
-                // The section's mark is the chip's reset too.
-                let key = self.type_key(subject, mastik_core::variable::TEXT_PARAGRAPH_SPACING);
-                if self.type_bound(key) {
-                    self.type_bound_ui(ui, key, half, None);
-                } else {
+        let (_, hit) = section_marked(
+            ui,
+            Spec::SpacingIndent,
+            "Spacing & indent",
+            spacing_mark.as_ref(),
+            |ui| {
+                let half = (MENU_INNER - COL_GAP) / 2.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = COL_GAP;
+                    // The section's mark is the chip's reset too.
+                    let key = self.type_key(subject, mastik_core::variable::TEXT_PARAGRAPH_SPACING);
+                    if self.type_bound(key) {
+                        self.type_bound_ui(ui, key, half, None);
+                    } else {
+                        let e = length_field(
+                            ui,
+                            egui::vec2(half, CELL),
+                            Prefix::Icon(icon::PARAGRAPH),
+                            shown.spacing,
+                            subject.para_mixed(ParaAttrKind::Spacing),
+                            font_size,
+                            Bounds::PARAGRAPH_SPACING,
+                            "Space before this paragraph",
+                        );
+                        self.paragraph_length(subject, &e, ParaAttr::Spacing);
+                        if let Some(key) = key {
+                            self.field_doors(ui, key, &e.resp);
+                        }
+                    }
                     let e = length_field(
                         ui,
                         egui::vec2(half, CELL),
-                        Prefix::Icon(icon::PARAGRAPH),
-                        shown.spacing,
-                        subject.para_mixed(ParaAttrKind::Spacing),
+                        Prefix::Icon(if shown.hanging {
+                            icon::TEXT_OUTDENT
+                        } else {
+                            icon::TEXT_INDENT
+                        }),
+                        shown.indent,
+                        subject.para_mixed(ParaAttrKind::Indent),
                         font_size,
-                        Bounds::PARAGRAPH_SPACING,
-                        "Space before this paragraph",
+                        Bounds::INDENT,
+                        if shown.hanging {
+                            "Hanging indent — how far the continuation lines come in"
+                        } else {
+                            "First-line indent"
+                        },
                     );
-                    self.paragraph_length(subject, &e, ParaAttr::Spacing);
-                    if let Some(key) = key {
-                        self.field_doors(ui, key, &e.resp);
-                    }
-                }
-                let e = length_field(
+                    self.paragraph_length(subject, &e, ParaAttr::Indent);
+                });
+                // Which lines the indent reaches (`ParagraphStyle::indent`), drawn. No
+                // cell lit when the range disagrees: this pair's mixed state.
+                let hanging_mixed = subject.para_mixed(ParaAttrKind::Hanging);
+                if let Some(i) = ui::segmented_tipped(
                     ui,
-                    egui::vec2(half, CELL),
-                    Prefix::Icon(if shown.hanging {
-                        icon::TEXT_OUTDENT
-                    } else {
-                        icon::TEXT_INDENT
-                    }),
-                    shown.indent,
-                    subject.para_mixed(ParaAttrKind::Indent),
-                    font_size,
-                    Bounds::INDENT,
-                    if shown.hanging {
-                        "Hanging indent — how far the continuation lines come in"
-                    } else {
-                        "First-line indent"
+                    MENU_INNER,
+                    SEG_H,
+                    2,
+                    match hanging_mixed {
+                        true => usize::MAX,
+                        false => usize::from(shown.hanging),
                     },
-                );
-                self.paragraph_length(subject, &e, ParaAttr::Indent);
-            });
-            // One value, two buttons that press as a segmented control would. See
-            // `ParagraphStyle::indent`.
-            let hanging_mixed = subject.para_mixed(ParaAttrKind::Hanging);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = COL_GAP;
-                for (hanging, glyph, tip) in [
-                    (
-                        false,
-                        icon::TEXT_INDENT,
-                        "Indent the first line of each paragraph",
-                    ),
-                    (
-                        true,
-                        icon::TEXT_OUTDENT,
-                        "Hanging — indent the continuation lines instead",
-                    ),
-                ] {
-                    // Neither lit when the range disagrees: this pair's mixed state.
-                    if field_button(
+                    |_| true,
+                    |i| {
+                        [
+                            "Indent the first line of each paragraph",
+                            "Hanging — indent the continuation lines instead",
+                        ][i]
+                    },
+                    |p, i, rect, on| specimen::paint_indent_cell(p, rect, i == 1, on),
+                ) && (subject.para_ragged(ParaAttrKind::Hanging) || shown.hanging != (i == 1))
+                {
+                    self.apply_para_attrs(subject, vec![ParaAttr::Hanging(i == 1)]);
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = COL_GAP;
+                    let e = length_field(
                         ui,
-                        glyph,
-                        CELL,
-                        ui::FieldButton::on_if(!hanging_mixed && shown.hanging == hanging),
-                    )
-                    .on_hover_text(tip)
-                    .clicked()
-                        && (subject.para_ragged(ParaAttrKind::Hanging) || shown.hanging != hanging)
-                    {
-                        self.apply_para_attrs(subject, vec![ParaAttr::Hanging(hanging)]);
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = COL_GAP;
-                let e = length_field(
-                    ui,
-                    egui::vec2(half, CELL),
-                    Prefix::Icon(icon::ARROW_LINE_LEFT),
-                    shown.indent_start,
-                    subject.para_mixed(ParaAttrKind::IndentStart),
-                    font_size,
-                    Bounds::INDENT,
-                    "Indent from the start edge — every line",
-                );
-                self.paragraph_length(subject, &e, ParaAttr::IndentStart);
-                let e = length_field(
-                    ui,
-                    egui::vec2(half, CELL),
-                    Prefix::Icon(icon::ARROW_LINE_RIGHT),
-                    shown.indent_end,
-                    subject.para_mixed(ParaAttrKind::IndentEnd),
-                    font_size,
-                    Bounds::INDENT,
-                    // An auto-width node has no wrap width for an end indent to narrow.
-                    if matches!(subject.sizing, TextSizing::Auto) {
-                        "Indent from the end edge — needs a box to measure from"
-                    } else {
-                        "Indent from the end edge — every line"
-                    },
-                );
-                self.paragraph_length(subject, &e, ParaAttr::IndentEnd);
-            });
-        });
+                        egui::vec2(half, CELL),
+                        Prefix::Icon(icon::ARROW_LINE_LEFT),
+                        shown.indent_start,
+                        subject.para_mixed(ParaAttrKind::IndentStart),
+                        font_size,
+                        Bounds::INDENT,
+                        "Indent from the start edge — every line",
+                    );
+                    self.paragraph_length(subject, &e, ParaAttr::IndentStart);
+                    let e = length_field(
+                        ui,
+                        egui::vec2(half, CELL),
+                        Prefix::Icon(icon::ARROW_LINE_RIGHT),
+                        shown.indent_end,
+                        subject.para_mixed(ParaAttrKind::IndentEnd),
+                        font_size,
+                        Bounds::INDENT,
+                        // An auto-width node has no wrap width for an end indent to narrow.
+                        if matches!(subject.sizing, TextSizing::Auto) {
+                            "Indent from the end edge — needs a box to measure from"
+                        } else {
+                            "Indent from the end edge — every line"
+                        },
+                    );
+                    self.paragraph_length(subject, &e, ParaAttr::IndentEnd);
+                });
+            },
+        );
         if hit {
             self.reset_marked(hit, &spacing_mark);
             return;
@@ -3377,17 +3440,24 @@ impl MastikApp {
                 |p, v| p.justify_last = v,
                 |v| v.label().to_owned(),
             );
-            let (row, hit) = section_marked(ui, "Last line", mark.as_ref(), |ui| {
+            let (row, hit) = section_marked(ui, Spec::LastLine, "Last line", mark.as_ref(), |ui| {
                 ui.scope(|ui| {
                     let current = JustifyLast::ALL
                         .iter()
                         .position(|j| *j == p.justify_last)
                         .unwrap_or(0);
-                    if let Some(i) =
-                        segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
-                            segment_label(painter, rect, JustifyLast::ALL[i].label(), on)
-                        })
-                        && JustifyLast::ALL[i] != p.justify_last
+                    if let Some(i) = ui::segmented_tipped(
+                        ui,
+                        MENU_INNER,
+                        SEG_H,
+                        3,
+                        current,
+                        |_| true,
+                        |i| JustifyLast::ALL[i].label(),
+                        |painter, i, rect, on| {
+                            specimen::paint_last_line_cell(painter, rect, JustifyLast::ALL[i], on)
+                        },
+                    ) && JustifyLast::ALL[i] != p.justify_last
                     {
                         self.session
                             .name_step("Last line", icon::TEXT_ALIGN_JUSTIFY);
@@ -3415,30 +3485,38 @@ impl MastikApp {
             |p, v| p.direction = v,
             |v| v.label().to_owned(),
         );
-        let (row, hit) = section_marked(ui, "Text direction", mark.as_ref(), |ui| {
-            ui.scope(|ui| {
-                let current = TextDirection::ALL
-                    .iter()
-                    .position(|d| *d == p.direction)
-                    .unwrap_or(0);
-                if let Some(i) =
-                    segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
-                        segment_label(painter, rect, TextDirection::ALL[i].label(), on)
-                    })
-                    && TextDirection::ALL[i] != p.direction
-                {
-                    self.session.name_step("Text direction", icon::SWAP);
-                    self.commit_paragraph(
-                        subject.id,
-                        ParagraphStyle {
-                            direction: TextDirection::ALL[i],
-                            ..p.clone()
+        let (row, hit) =
+            section_marked(ui, Spec::Direction, "Text direction", mark.as_ref(), |ui| {
+                ui.scope(|ui| {
+                    let current = TextDirection::ALL
+                        .iter()
+                        .position(|d| *d == p.direction)
+                        .unwrap_or(0);
+                    if let Some(i) = ui::segmented_tipped(
+                        ui,
+                        MENU_INNER,
+                        SEG_H,
+                        3,
+                        current,
+                        |_| true,
+                        |i| ["Auto", "Left to right", "Right to left"][i],
+                        |painter, i, rect, on| {
+                            specimen::paint_direction_cell(painter, rect, TextDirection::ALL[i], on)
                         },
-                    );
-                }
-            })
-            .response
-        });
+                    ) && TextDirection::ALL[i] != p.direction
+                    {
+                        self.session.name_step("Text direction", icon::SWAP);
+                        self.commit_paragraph(
+                            subject.id,
+                            ParagraphStyle {
+                                direction: TextDirection::ALL[i],
+                                ..p.clone()
+                            },
+                        );
+                    }
+                })
+                .response
+            });
         row.on_hover_text(WHOLE_LAYER);
         self.reset_marked(hit, &mark);
     }
@@ -3501,14 +3579,16 @@ impl MastikApp {
         let b = subject.block;
         // A reset ends the tab's frame so no later section acts on the `b` it replaced.
         let mark = self.sizing_mark(subject.id);
-        let (_, hit) = section_marked(ui, "Sizing", mark.as_ref(), |ui| {
-            if let Some(i) = segmented(
+        let (_, hit) = section_marked(ui, Spec::Sizing, "Sizing", mark.as_ref(), |ui| {
+            if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
                 SEG_H,
                 3,
                 subject.sizing.cell(),
-                |p, i, rect, on| segment_label(p, rect, TextSizing::LABELS[i], on),
+                |_| true,
+                |i| ["Auto width", "Auto height", "Fixed"][i],
+                |p, i, rect, on| specimen::paint_sizing_cell(p, rect, i, on),
             ) && i != subject.sizing.cell()
             {
                 self.set_text_sizing(subject.id, i);
@@ -3526,13 +3606,18 @@ impl MastikApp {
             |b, v| b.trim = v,
             |v| v.label().to_owned(),
         );
-        let (trim_row, hit) = section_marked(ui, "Box trim", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Trim, "Box trim", mark.as_ref(), |ui| {
             ui.scope(|ui| {
-                if let Some(i) =
-                    segmented(ui, MENU_INNER, SEG_H, 3, trim_index, |p, i, rect, on| {
-                        segment_label(p, rect, BoxTrim::ALL[i].label(), on)
-                    })
-                    && BoxTrim::ALL[i] != b.trim
+                if let Some(i) = ui::segmented_tipped(
+                    ui,
+                    MENU_INNER,
+                    SEG_H,
+                    3,
+                    trim_index,
+                    |_| true,
+                    |i| BoxTrim::ALL[i].label(),
+                    |p, i, rect, on| specimen::paint_trim_cell(p, rect, BoxTrim::ALL[i], on),
+                ) && BoxTrim::ALL[i] != b.trim
                 {
                     self.session.name_step("Box trim", icon::CROP);
                     self.commit_trim(
@@ -3546,7 +3631,6 @@ impl MastikApp {
             })
             .response
         });
-        trim_row.on_hover_text(b.trim.hint());
         if hit {
             self.reset_marked(hit, &mark);
             return;
@@ -3558,14 +3642,21 @@ impl MastikApp {
             |b, v| b.overflow = v,
             |v| v.label().to_owned(),
         );
-        let (_, hit) = section_marked(ui, "Overflow", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Overflow, "Overflow", mark.as_ref(), |ui| {
             let over_index = TextOverflow::ALL
                 .iter()
                 .position(|o| *o == b.overflow)
                 .unwrap_or(0);
-            if let Some(i) = segmented(ui, MENU_INNER, SEG_H, 3, over_index, |p, i, rect, on| {
-                segment_label(p, rect, TextOverflow::ALL[i].label(), on)
-            }) && TextOverflow::ALL[i] != b.overflow
+            if let Some(i) = ui::segmented_tipped(
+                ui,
+                MENU_INNER,
+                SEG_H,
+                3,
+                over_index,
+                |_| true,
+                |i| TextOverflow::ALL[i].label(),
+                |p, i, rect, on| specimen::paint_overflow_cell(p, rect, TextOverflow::ALL[i], on),
+            ) && TextOverflow::ALL[i] != b.overflow
             {
                 self.session.name_step("Overflow", icon::TEXT_T);
                 self.commit_block(
@@ -3591,7 +3682,7 @@ impl MastikApp {
                 n => n.to_string(),
             },
         );
-        let (_, hit) = section_marked(ui, "Max lines", mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::MaxLines, "Max lines", mark.as_ref(), |ui| {
             let mut lines = f64::from(b.max_lines);
             let resp = value_field(
                 ui,
@@ -3669,11 +3760,20 @@ impl MastikApp {
             |v| v.label().to_owned(),
         );
         let mut inner_hit = None;
-        let (_, hit) = section_marked(ui, "Wrap", wrap_mark.as_ref(), |ui| {
+        let (_, hit) = section_marked(ui, Spec::Wrap, "Wrap", wrap_mark.as_ref(), |ui| {
             let current = WrapMode::ALL.iter().position(|w| *w == p.wrap).unwrap_or(0);
-            if let Some(i) = segmented(ui, MENU_INNER, SEG_H, 2, current, |painter, i, rect, on| {
-                segment_label(painter, rect, WrapMode::ALL[i].label(), on)
-            }) && WrapMode::ALL[i] != p.wrap
+            if let Some(i) = ui::segmented_tipped(
+                ui,
+                MENU_INNER,
+                SEG_H,
+                2,
+                current,
+                |_| true,
+                |i| WrapMode::ALL[i].label(),
+                |painter, i, rect, on| {
+                    specimen::paint_wrap_cell(painter, rect, WrapMode::ALL[i], on)
+                },
+            ) && WrapMode::ALL[i] != p.wrap
             {
                 self.session.name_step("Wrap", icon::WRAP);
                 self.commit_paragraph(
@@ -3691,51 +3791,63 @@ impl MastikApp {
                 }
                 // The two sections share this scope only for the dimming rule.
                 ui.spacing_mut().item_spacing.y = SECTION_GAP;
-                let (_, hit) = section_marked(ui, "Word break", break_mark.as_ref(), |ui| {
-                    let current = WordBreak::ALL
-                        .iter()
-                        .position(|w| *w == p.word_break)
-                        .unwrap_or(0);
-                    if let Some(i) =
-                        segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
-                            segment_label(painter, rect, WordBreak::ALL[i].label(), on)
-                        })
-                        && WordBreak::ALL[i] != p.word_break
-                    {
-                        self.session.name_step("Word break", icon::PARAGRAPH);
-                        self.commit_paragraph(
-                            subject.id,
-                            ParagraphStyle {
-                                word_break: WordBreak::ALL[i],
-                                ..p.clone()
-                            },
-                        );
-                    }
-                });
+                let (_, hit) = section_marked(
+                    ui,
+                    Spec::WordBreak,
+                    "Word break",
+                    break_mark.as_ref(),
+                    |ui| {
+                        let current = WordBreak::ALL
+                            .iter()
+                            .position(|w| *w == p.word_break)
+                            .unwrap_or(0);
+                        if let Some(i) =
+                            segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
+                                segment_label(painter, rect, WordBreak::ALL[i].label(), on)
+                            })
+                            && WordBreak::ALL[i] != p.word_break
+                        {
+                            self.session.name_step("Word break", icon::PARAGRAPH);
+                            self.commit_paragraph(
+                                subject.id,
+                                ParagraphStyle {
+                                    word_break: WordBreak::ALL[i],
+                                    ..p.clone()
+                                },
+                            );
+                        }
+                    },
+                );
                 if hit {
                     inner_hit = Some(&break_mark);
                 }
-                let (_, hit) = section_marked(ui, "Long words", long_mark.as_ref(), |ui| {
-                    let current = OverflowWrap::ALL
-                        .iter()
-                        .position(|w| *w == p.overflow_wrap)
-                        .unwrap_or(0);
-                    if let Some(i) =
-                        segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
-                            segment_label(painter, rect, OverflowWrap::ALL[i].label(), on)
-                        })
-                        && OverflowWrap::ALL[i] != p.overflow_wrap
-                    {
-                        self.session.name_step("Long words", icon::PARAGRAPH);
-                        self.commit_paragraph(
-                            subject.id,
-                            ParagraphStyle {
-                                overflow_wrap: OverflowWrap::ALL[i],
-                                ..p.clone()
-                            },
-                        );
-                    }
-                });
+                let (_, hit) = section_marked(
+                    ui,
+                    Spec::LongWords,
+                    "Long words",
+                    long_mark.as_ref(),
+                    |ui| {
+                        let current = OverflowWrap::ALL
+                            .iter()
+                            .position(|w| *w == p.overflow_wrap)
+                            .unwrap_or(0);
+                        if let Some(i) =
+                            segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
+                                segment_label(painter, rect, OverflowWrap::ALL[i].label(), on)
+                            })
+                            && OverflowWrap::ALL[i] != p.overflow_wrap
+                        {
+                            self.session.name_step("Long words", icon::PARAGRAPH);
+                            self.commit_paragraph(
+                                subject.id,
+                                ParagraphStyle {
+                                    overflow_wrap: OverflowWrap::ALL[i],
+                                    ..p.clone()
+                                },
+                            );
+                        }
+                    },
+                );
                 if hit {
                     inner_hit = Some(&long_mark);
                 }
@@ -3773,7 +3885,7 @@ impl MastikApp {
                 false => "off".to_owned(),
             },
         );
-        section(ui, "Margins", |ui| {
+        section(ui, Spec::Margins, "Margins", |ui| {
             let resp = ui::switch_row_marked(
                 ui,
                 "Optical margins",
@@ -3793,10 +3905,7 @@ impl MastikApp {
             }
             match &mark {
                 Some(m) => resp.on_hover_text(&m.tip),
-                None => resp.on_hover_text(
-                    "Hang the first and last glyph of every line out to the edges, so \
-                     the text lines up by its ink instead of by its spacing",
-                ),
+                None => resp.on_hover_text("Line the text up by its ink"),
             };
         });
     }
@@ -4374,9 +4483,19 @@ fn para_step_name(attr: &ParaAttr) -> (&'static str, &'static str) {
 /// One labelled block of the popup: a small-caps eyebrow, then its controls.
 ///
 /// The popup's `item_spacing.y` separates sections ([`SECTION_GAP`]);
-/// [`ui::labelled`] sets the label gap ([`LABEL_GAP`]) and the control gap.
-fn section<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui::labelled(ui, label, add)
+/// [`ui::labelled`] sets the label gap ([`LABEL_GAP`]) and the control gap. The
+/// eyebrow lights while the specimen draws `spec`, and the block's rect is noted
+/// for the specimen's hover.
+fn section<R>(
+    ui: &mut egui::Ui,
+    spec: Spec,
+    label: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let lit = specimen::Memory::lit(ui.ctx(), spec);
+    let drawn = ui.scope(|ui| ui::labelled_lit(ui, label, lit, add));
+    specimen::Memory::drew(ui.ctx(), spec, drawn.response.rect, ui.clip_rect());
+    drawn.inner
 }
 
 /// A [`section`] whose fields an instance overrides
@@ -4384,11 +4503,15 @@ fn section<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) ->
 /// spacing fields and the *Margins* switch row carry their own.
 fn section_marked<R>(
     ui: &mut egui::Ui,
+    spec: Spec,
     label: &str,
     mark: Option<&OverrideMark>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, bool) {
-    super::component::labelled_marked(ui, label, mark, add)
+    let lit = specimen::Memory::lit(ui.ctx(), spec);
+    let drawn = ui.scope(|ui| super::component::labelled_marked_lit(ui, label, mark, lit, add));
+    specimen::Memory::drew(ui.ctx(), spec, drawn.response.rect, ui.clip_rect());
+    drawn.inner
 }
 
 /// The square button at the end of a row that puts a value back to the font's
@@ -4537,8 +4660,9 @@ fn decoration_of(subject: &TypeSubject, kind: CharAttrKind) -> Option<Decoration
     }
 }
 
-/// The glyphs the three decoration cells show: none, underline, strikethrough.
-const DECORATION_GLYPHS: [&str; 3] = [icon::MINUS, icon::TEXT_UNDERLINE, icon::TEXT_STRIKETHROUGH];
+/// The skip-ink pair's track beside the line style's: two cells wide enough for
+/// the *gyp* they draw.
+const SKIP_TRACK_W: f32 = 80.0;
 
 /// The column a list inside the popup gives up to its scrollbar, so the bar does
 /// not overlap a slider that reaches the same edge.
@@ -4879,40 +5003,6 @@ fn optional_length_field(
         immediate: false,
         resp,
     }
-}
-
-/// A combo over a small `Copy` enum, returning the pick when it changed.
-///
-/// Exposes the enum's own variants verbatim, so a variant added to the model
-/// reaches the panel. Used by the line-style picker.
-fn enum_combo<T: Copy + PartialEq>(
-    ui: &mut egui::Ui,
-    size: egui::Vec2,
-    salt: &str,
-    glyph: &'static str,
-    all: &[T],
-    current: T,
-    label: fn(T) -> &'static str,
-) -> Option<T> {
-    let mut pick = None;
-    ui.scope(|ui| {
-        // The combo paints its border inside its rect, so its height is `size.y` whole.
-        ui.spacing_mut().interact_size.y = size.y;
-        ui.spacing_mut().button_padding.y = 0.0;
-        egui::ComboBox::from_id_salt(salt)
-            .icon(ui::combo_chevron)
-            .width(size.x)
-            .selected_text(ui::glyph_and_text(glyph, label(current)))
-            .show_ui(ui, |ui| {
-                ui::menu_rows(ui);
-                for v in all {
-                    if ui.selectable_label(*v == current, label(*v)).clicked() {
-                        pick = Some(*v);
-                    }
-                }
-            });
-    });
-    pick.filter(|p| *p != current)
 }
 
 /// The next state of [`optional_length_field`]'s three-way unit cycle:
@@ -5694,6 +5784,81 @@ fn feature_label(f: &FaceFeature) -> FeatureLabel {
         offered,
         values,
     }
+}
+
+/// A feature row's before → after in the layer's face, right-aligned in `slot`:
+/// the sample from `specimen::sample` set without the feature and with it. A tag
+/// with no sample shows the tag, unless the row's label already is it.
+fn feature_row_sample(
+    ui: &egui::Ui,
+    slot: egui::Rect,
+    subject: &TypeSubject,
+    tag: Tag,
+    name: &str,
+) {
+    if !ui.is_rect_visible(slot) {
+        return;
+    }
+    let painter = ui.painter_at(slot);
+    let Some((sample, _)) = specimen::sample(tag) else {
+        if name != tag.as_str() {
+            painter.text(
+                slot.right_center(),
+                egui::Align2::RIGHT_CENTER,
+                tag.as_str(),
+                egui::FontId::monospace(ui::CAPTION_PT),
+                theme::text::faint(),
+            );
+        }
+        return;
+    };
+    let ctx = ui.ctx();
+    let ppp = ctx.pixels_per_point();
+    let style = specimen::char_style(subject);
+    let on = style
+        .features
+        .iter()
+        .find(|f| f.tag == tag)
+        .map_or(1, |f| f.value.max(1));
+    let ink = color_bytes(theme::text::muted());
+    let side = |value: u16| {
+        let features = specimen::with_feature(&style.features, tag, value);
+        let key = specimen::row_sample_key(&style, sample, tag, value, ink, ppp);
+        let id = egui::Id::new(("type-feature-sample", tag, value));
+        ui::tile_image(ctx, id, key, || {
+            specimen::draw_row_sample(&style, sample, features, FEATURE_SAMPLE_PX, ink, ppp)
+        })
+    };
+    let (off, after) = (side(0), side(on));
+    let arrow = painter.layout_no_wrap(
+        "\u{2192}".to_owned(),
+        egui::FontId::proportional(ui::CAPTION_PT),
+        theme::text::faint(),
+    );
+    let gap = 3.0;
+    let mut x = slot.right();
+    for (k, img) in [after, off].iter().enumerate() {
+        let size = img.size * (slot.height() / img.size.y.max(1.0)).min(1.0);
+        x -= size.x;
+        let at = egui::Rect::from_min_size(egui::pos2(x, slot.center().y - size.y / 2.0), size);
+        painter.image(
+            img.texture.id(),
+            at,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+        if k == 0 {
+            x -= gap + arrow.size().x;
+            let y = slot.center().y - arrow.size().y / 2.0;
+            painter.galley(egui::pos2(x, y), arrow.clone(), theme::text::faint());
+            x -= gap;
+        }
+    }
+}
+
+/// A chrome colour as the straight RGBA8 the renderer fills with.
+fn color_bytes(c: egui::Color32) -> [u8; 4] {
+    c.to_srgba_unmultiplied()
 }
 
 /// The glyphs the four alignment cells show, in [`TextAlign::OFFERED`] order.
@@ -9593,14 +9758,18 @@ mod skip_ink_tests {
         }
     }
 
-    /// Where the section painted the skip-ink glyph, or `None` if it did not.
-    fn toggle_ink(out: &egui::FullOutput) -> Option<egui::Rect> {
-        out.shapes.iter().find_map(|c| match &c.shape {
-            egui::Shape::Text(t) if t.galley.job.text == icon::LINK_SIMPLE_HORIZONTAL_BREAK => {
-                Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
-            }
-            _ => None,
-        })
+    /// Where the section painted the skip-ink pair's two *gyp* pictures, crossing
+    /// first; empty if it drew none.
+    fn skip_cells(out: &egui::FullOutput) -> Vec<egui::Rect> {
+        out.shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "gyp" => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The smallest rectangle painted under `at`, with its fill: the button's box
@@ -9622,49 +9791,53 @@ mod skip_ink_tests {
         decoration_of(&subject, CharAttrKind::Underline).expect("still underlined")
     }
 
-    /// The toggle is there for an underline, lit while skipping is on, drawn in a different ground when off, and clicking it reaches the document.
+    /// The pair is there for an underline, its *skips* cell lit while skipping is on and unlit when off, and a click on either cell reaches the document.
     ///
     /// The grounds are sampled on the frame after each click, since `frame` reads the subject before running the UI.
     ///
-    /// flips: `FieldButton::Off` passed unconditionally → fails at the two grounds being equal; `d.skip_ink = false` instead of negating → only the second click fails; the dropdown left at the full `MENU_INNER` → fails at the box inside the card.
+    /// flips: the pair's `selected` fixed at 1 → fails at the two grounds being equal; `d.skip_ink = true` for either cell → fails at the first click.
     #[test]
-    fn the_skip_ink_toggle_reports_its_state_and_writes_it() {
+    fn the_skip_ink_pair_reports_its_state_and_writes_it() {
         let (ctx, mut app, id) = app_with(CharAttr::Underline(Some(Decoration::default())));
 
         let out = frame(&ctx, &mut app, id, Vec::new());
-        let ink = toggle_ink(&out).expect("an underline gets the skip-ink toggle");
-        let at = ink.center();
-        let (rect, _) = button_box(&out, at).expect("the button paints a ground");
+        let cells = skip_cells(&out);
+        let [crosses, skips] = cells[..] else {
+            panic!("an underline gets the two skip-ink cells, got {cells:?}");
+        };
+        let (rect, _) = button_box(&out, skips.center()).expect("the track paints a ground");
         assert!(
             rect.right() <= MENU_INNER + 0.5,
-            "the whole row has to fit the card: the toggle's box is {rect:?} against \
+            "the whole row has to fit the card: the pair's cell is {rect:?} against \
              an inner edge of {MENU_INNER}"
         );
         assert!(
             underline_of(&app, id).skip_ink,
             "the fixture starts with skipping on, which is the default"
         );
-        let out = frame(&ctx, &mut app, id, vec![egui::Event::PointerMoved(at)]);
-        let lit = button_box(&out, at).expect("the button paints a ground").1;
+        let lit = button_box(&out, skips.center()).expect("a ground").1;
 
-        let _ = frame(&ctx, &mut app, id, click(at));
+        let _ = frame(&ctx, &mut app, id, click(crosses.center()));
         assert!(
             !underline_of(&app, id).skip_ink,
             "the click has to reach the document, not only the panel"
         );
-        let out = frame(&ctx, &mut app, id, vec![egui::Event::PointerMoved(at)]);
-        let dark = button_box(&out, at)
-            .expect("the button still paints a ground")
-            .1;
+        let out = frame(
+            &ctx,
+            &mut app,
+            id,
+            vec![egui::Event::PointerMoved(egui::Pos2::ZERO)],
+        );
+        let dark = button_box(&out, skips.center()).expect("a ground").1;
         assert_ne!(
             lit, dark,
-            "on and off have to look different or the toggle is invisible"
+            "on and off have to look different or the pair says nothing"
         );
 
-        let _ = frame(&ctx, &mut app, id, click(at));
+        let _ = frame(&ctx, &mut app, id, click(skips.center()));
         assert!(
             underline_of(&app, id).skip_ink,
-            "clicking it again turns skipping back on"
+            "the skips cell turns skipping back on"
         );
         let d = underline_of(&app, id);
         assert_eq!(
@@ -9674,31 +9847,23 @@ mod skip_ink_tests {
         );
     }
 
-    /// A strikethrough gets no skip-ink toggle, since `text::skip_ink` ignores the flag there.
+    /// A strikethrough gets no skip-ink pair, since `text::skip_ink` ignores the flag there.
     ///
-    /// flip: dropping the `under.is_some()` guard → fails at the toggle being present.
+    /// flip: dropping the `under.is_some()` guard → fails at the pair being present.
     #[test]
-    fn a_strikethrough_is_offered_no_skip_ink_toggle() {
+    fn a_strikethrough_is_offered_no_skip_ink_pair() {
         let (ctx, mut app, id) = app_with(CharAttr::Strikethrough(Some(Decoration::default())));
         let out = frame(&ctx, &mut app, id, Vec::new());
-        let glyphs: Vec<&str> = out
+        // The decoration row draws *Ab* three times; the detail rows come after it.
+        let words = out
             .shapes
             .iter()
-            .filter_map(|c| match &c.shape {
-                egui::Shape::Text(t) => Some(t.galley.job.text.as_str()),
-                _ => None,
-            })
-            .collect();
-        // The dropdown lays prefix and word out as one galley, hence `starts_with`.
+            .filter(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.job.text == "Ab"))
+            .count();
+        assert_eq!(words, 3, "the fixture has to reach the decoration's rows");
         assert!(
-            glyphs.iter().any(|g| g.starts_with(icon::WAVE_SINE)),
-            "the fixture has to reach the line-style row for its absence to mean \
-             anything: {glyphs:?}"
-        );
-        assert!(
-            !glyphs.contains(&icon::LINK_SIMPLE_HORIZONTAL_BREAK),
-            "a line-through was never skipped, so the control would be inert: \
-             {glyphs:?}"
+            skip_cells(&out).is_empty(),
+            "a line-through was never skipped, so the control would be inert"
         );
     }
 

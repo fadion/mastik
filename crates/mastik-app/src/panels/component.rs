@@ -1380,8 +1380,20 @@ pub(super) fn labelled_marked<R>(
     mark: Option<&OverrideMark>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, bool) {
+    labelled_marked_lit(ui, label, mark, false, add)
+}
+
+/// [`labelled_marked`] whose eyebrow lights when `lit` (`ui::labelled_lit`). A
+/// marked eyebrow keeps the mark's ink: the dot says more than the light.
+pub(super) fn labelled_marked_lit<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    mark: Option<&OverrideMark>,
+    lit: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, bool) {
     if mark.is_none() {
-        return (ui::labelled(ui, label, add), false);
+        return (ui::labelled_lit(ui, label, lit, add), false);
     }
     let mut hit = false;
     let r = ui

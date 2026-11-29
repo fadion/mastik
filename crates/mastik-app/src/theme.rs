@@ -871,11 +871,13 @@ pub mod icon {
     pub const ASPECT_RATIO: &str = "\u{f034}";
     /// A web address — a main's documentation link, a Figma link: a globe.
     pub const GLOBE: &str = "\u{f035}";
-    /// The typography popup's **skip-ink** toggle, beside the underline's line
-    /// style (§15 D357).
-    ///
-    /// The only *horizontal* break in the link set: two chain ends facing each
-    /// other across a gap, the picture of what skip-ink does to a band.
+    /// Two chain ends facing each other across a gap: the picture of what
+    /// skip-ink does to a band. Drawn in the font, with no caller since the type
+    /// popover draws skip-ink as a picture; it goes at the next font rebuild.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "in the font until its next rebuild")
+    )]
     pub const LINK_SIMPLE_HORIZONTAL_BREAK: &str = "\u{e2ec}";
     pub const MAGNET: &str = "\u{e680}"; // the Snap menu
     /// The transform origin, in two states. `CROSSHAIR_SIMPLE` is the read-only
@@ -1045,8 +1047,12 @@ pub mod icon {
     /// which is what an underline and a strikethrough both reduce to when there
     /// is no text under or through it.
     pub const MINUS: &str = "\u{e32a}";
-    /// How a decoration's ink is broken up — a wave, the one of the four line
-    /// styles that cannot be drawn as a straight rule.
+    /// A wave. Drawn in the font, with no caller since the type popover draws
+    /// line styles as pictures; it goes at the next font rebuild.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "in the font until its next rebuild")
+    )]
     pub const WAVE_SINE: &str = "\u{ea9a}";
     /// Word spacing — the gap between two words being squeezed.
     pub const ARROWS_IN_LINE_HORIZONTAL: &str = "\u{e530}";
@@ -1189,8 +1195,8 @@ pub mod icon {
     /// *Pixel-fit*: an arrow pushing a square's corner onto the grid. Not
     /// [`GRID_FOUR`], which means the View menu's grid.
     pub const PIXEL_FIT: &str = "\u{f056}";
-    /// *Distort*: a box whose top edge zig-zags, the outline roughened. Not
-    /// [`WAVE_SINE`] or a warp glyph, which bend the whole shape.
+    /// *Distort*: a box whose top edge zig-zags, the outline roughened. Not a
+    /// warp glyph, which bends the whole shape.
     pub const DISTORT: &str = "\u{f077}";
     /// The top bar's Tools menu: a toolbox, its handle up and its lid's band
     /// latched. Not [`MAGIC_WAND`], which means clean-up.

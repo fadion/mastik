@@ -7586,10 +7586,21 @@ pub fn labelled_h(ui: &egui::Ui) -> f32 {
 /// The label gap and the control gap are two numbers, so they cannot be one
 /// `item_spacing.y`.
 pub fn labelled<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    labelled_lit(ui, label, false, add)
+}
+
+/// [`labelled`] whose eyebrow is [`eyebrow_lit`] when `lit`: the section a
+/// popover's pinned picture is drawing.
+pub fn labelled_lit<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    lit: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     ui.scope(|ui| {
         // Zero, so the eyebrow's gap is the `add_space` below alone.
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(eyebrow(label));
+        ui.label(eyebrow_lit(label, lit));
         ui.add_space(SECTION_LABEL_GAP);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
@@ -9398,7 +9409,7 @@ pub fn paint_switch_row_label(
 /// [`icon_button_padded`]). The label dims when the feature is off, as
 /// [`menu_check`]'s does.
 pub fn switch_row(ui: &mut egui::Ui, label: &str, on: bool, height: f32) -> egui::Response {
-    switch_row_inner(ui, label, Some(on), height, false, None)
+    switch_row_inner(ui, label, Some(on), height, false, None, 0.0)
 }
 
 /// A [`switch_row`] with a faint `note` after its label — a count of what the
@@ -9410,7 +9421,7 @@ pub fn switch_row_noted(
     on: bool,
     height: f32,
 ) -> egui::Response {
-    switch_row_inner(ui, label, Some(on), height, false, Some(note))
+    switch_row_inner(ui, label, Some(on), height, false, Some(note), 0.0)
 }
 
 /// A [`switch_row`] whose value an instance overrides: the dot after the label.
@@ -9422,7 +9433,7 @@ pub fn switch_row_marked(
     height: f32,
     marked: bool,
 ) -> egui::Response {
-    switch_row_inner(ui, label, Some(on), height, marked, None)
+    switch_row_inner(ui, label, Some(on), height, marked, None, 0.0)
 }
 
 /// A [`switch_row`] over a selection whose runs disagree: the word "Mixed" where
@@ -9432,13 +9443,14 @@ pub fn switch_row_marked(
 /// value would read as a claim the next click makes true. The row stays live:
 /// clicking is how a mixed range is resolved.
 pub fn switch_row_mixed(ui: &mut egui::Ui, label: &str, height: f32) -> egui::Response {
-    switch_row_inner(ui, label, None, height, false, None)
+    switch_row_inner(ui, label, None, height, false, None, 0.0)
 }
 
 /// The one implementation behind [`switch_row`] and [`switch_row_mixed`].
 ///
 /// `on: None` is the runs disagree. One function so the two rows of one column
-/// cannot come apart.
+/// cannot come apart. `slot_w` above zero keeps that much before the switch
+/// ([`switch_row_sampled`]) and cuts the label short of it.
 fn switch_row_inner(
     ui: &mut egui::Ui,
     label: &str,
@@ -9446,6 +9458,7 @@ fn switch_row_inner(
     height: f32,
     marked: bool,
     note: Option<&str>,
+    slot_w: f32,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
@@ -9462,7 +9475,28 @@ fn switch_row_inner(
     }
     let inner = rect;
     // A mixed row takes the off tier: the feature is not on for the range.
-    let words = paint_switch_row_label(ui.painter(), inner, label, on.unwrap_or(false));
+    let words = match slot_w > 0.0 {
+        false => paint_switch_row_label(ui.painter(), inner, label, on.unwrap_or(false)),
+        true => {
+            let room = inner.width() - SWITCH_SIZE.x - SWITCH_NOTE_GAP - slot_w - SWITCH_NOTE_GAP;
+            let ink = switch_row_ink(on.unwrap_or(false));
+            let mut job = egui::text::LayoutJob::single_section(
+                label.to_owned(),
+                egui::TextFormat::simple(egui::FontId::proportional(SWITCH_ROW_LABEL_PT), ink),
+            );
+            job.wrap = egui::text::TextWrapping {
+                max_width: room.max(0.0),
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('…'),
+            };
+            let galley = ui.painter().layout_job(job);
+            let at = egui::pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
+            let r = egui::Rect::from_min_size(at, galley.size());
+            ui.painter().galley(at, galley, ink);
+            r
+        }
+    };
     if marked {
         override_dot(ui.painter(), words.right_top() + egui::vec2(4.0, 3.0));
     }
@@ -9980,6 +10014,45 @@ pub fn segment_label_disabled(painter: &egui::Painter, rect: egui::Rect, text: &
         egui::FontId::proportional(SEGMENT_LABEL_PT),
         theme::text::disabled(),
     );
+}
+
+/// The ink of a [`segmented`] cell's picture, by the cell's state: what
+/// [`segment_label`] and [`segment_glyph`] draw in, for a cell painted as a shape.
+pub fn segment_ink(on: bool) -> egui::Color32 {
+    if on {
+        color::text()
+    } else {
+        theme::text::dim()
+    }
+}
+
+/// An [`eyebrow`] in `accent_300()` when `lit`: the section a popover's pinned
+/// picture is drawing.
+pub fn eyebrow_lit(label: &str, lit: bool) -> egui::RichText {
+    match lit {
+        true => eyebrow(label).color(color::accent_300()),
+        false => eyebrow(label),
+    }
+}
+
+/// A [`switch_row`] (or, with `on: None`, a [`switch_row_mixed`]) keeping a
+/// `slot_w`-wide slot before the switch for the caller to paint a sample in; the
+/// label is cut with an ellipsis short of it. Answers the row and the slot.
+pub fn switch_row_sampled(
+    ui: &mut egui::Ui,
+    label: &str,
+    on: Option<bool>,
+    height: f32,
+    slot_w: f32,
+) -> (egui::Response, egui::Rect) {
+    let resp = switch_row_inner(ui, label, on, height, false, None, slot_w);
+    let r = resp.rect;
+    let right = r.right() - SWITCH_SIZE.x - SWITCH_NOTE_GAP;
+    let slot = egui::Rect::from_min_max(
+        egui::pos2(right - slot_w, r.top()),
+        egui::pos2(right, r.bottom()),
+    );
+    (resp, slot)
 }
 
 // --- colour painting -------------------------------------------------------
