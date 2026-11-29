@@ -8582,6 +8582,9 @@ pub struct MapChip {
     pub lit: bool,
     /// Clicked and dragged; else only tipped.
     pub live: bool,
+    /// The tip of the edge between it and the next chip, which is then a handle:
+    /// dragged, it moves the line between their tracks ([`TrackMapOut::column_edges`]).
+    pub edge: Option<String>,
 }
 
 /// A named area on a [`track_map`], in the grid's space.
@@ -8634,6 +8637,10 @@ pub struct TrackMapOut {
     pub grid: egui::Rect,
     pub column_chips: Vec<egui::Response>,
     pub row_chips: Vec<egui::Response>,
+    /// The handle after each column chip with an [`MapChip::edge`], one slot per
+    /// chip; `row_edges` the same for the rows.
+    pub column_edges: Vec<Option<egui::Response>>,
+    pub row_edges: Vec<Option<egui::Response>>,
     /// The mark's reset was asked for.
     pub reset: bool,
 }
@@ -8642,9 +8649,14 @@ pub struct TrackMapOut {
 /// other.
 pub const MAP_INSET: f32 = 3.0;
 
-/// Paint and sense a [`TrackMap`]. The chips are click and drag targets and the
-/// grid a drag target while [`TrackMap::drags`]; the cells, areas and children
-/// are a picture.
+/// The width of the handle on the edge between two [`track_map`] chips: the gap
+/// between them and a little of each, so it can be found without covering the
+/// chips' click.
+const MAP_EDGE_HIT: f32 = 7.0;
+
+/// Paint and sense a [`TrackMap`]. The chips are click and drag targets, the gap
+/// after a chip with an [`MapChip::edge`] a drag handle, and the grid a drag
+/// target while [`TrackMap::drags`]; the cells, areas and children are a picture.
 pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
     let (rect, _) = ui.allocate_exact_size(m.size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
@@ -8811,6 +8823,55 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
     };
     let column_chips = chips(m.column_chips, true, "column-chip");
     let row_chips = chips(m.row_chips, false, "row-chip");
+
+    // --- the edges between two chips that resize --------------------------------
+    // Sensed after the chips, so the handle wins the chips' own edges.
+    let edges = |list: &[MapChip], resps: &[egui::Response], columns: bool, salt: &str| {
+        let tracks = if columns { m.columns } else { m.rows };
+        list.iter()
+            .enumerate()
+            .map(|(i, chip)| {
+                let tip = chip.edge.as_ref().filter(|_| chip.live && !m.faded)?;
+                let next = list.get(i + 1)?;
+                let (_, end) = along(tracks, &chip.tracks)?;
+                let (start, _) = along(tracks, &next.tracks)?;
+                let mid = (end + start) / 2.0;
+                let strip = resps.get(i)?.rect;
+                let r = match columns {
+                    true => egui::Rect::from_center_size(
+                        egui::pos2(grid.left() + mid, strip.center().y),
+                        egui::vec2(MAP_EDGE_HIT, strip.height()),
+                    ),
+                    false => egui::Rect::from_center_size(
+                        egui::pos2(strip.center().x, grid.top() + mid),
+                        egui::vec2(strip.width(), MAP_EDGE_HIT),
+                    ),
+                };
+                let e = ui.interact(r, resp.id.with((salt, i)), egui::Sense::drag());
+                if e.hovered() || e.dragged() {
+                    ui.ctx().set_cursor_icon(match columns {
+                        true => egui::CursorIcon::ResizeHorizontal,
+                        false => egui::CursorIcon::ResizeVertical,
+                    });
+                    let ink = egui::Stroke::new(1.0, color::accent_300());
+                    let line = match columns {
+                        true => [
+                            egui::pos2(r.center().x, strip.top()),
+                            egui::pos2(r.center().x, grid.bottom()),
+                        ],
+                        false => [
+                            egui::pos2(strip.left(), r.center().y),
+                            egui::pos2(grid.right(), r.center().y),
+                        ],
+                    };
+                    painter.line_segment(line, ink);
+                }
+                Some(e.on_hover_text(tip))
+            })
+            .collect::<Vec<_>>()
+    };
+    let column_edges = edges(m.column_chips, &column_chips, true, "column-edge");
+    let row_edges = edges(m.row_chips, &row_chips, false, "row-edge");
     let mut reset = false;
     let resp = match &m.mark {
         Some(mark) => {
@@ -8826,6 +8887,8 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
         grid,
         column_chips,
         row_chips,
+        column_edges,
+        row_edges,
         reset,
     }
 }

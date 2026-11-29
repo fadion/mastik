@@ -6411,6 +6411,55 @@ mod tests {
         assert_eq!(carrying(&p), None, "and set down");
     }
 
+    /// Dragging the edge between two px chips trades their sizes, keeping their
+    /// sum, as one undo step and no reorder; a px track beside an `fr` one has no
+    /// edge to drag.
+    ///
+    /// flip: `moved_edge` leaving the second track as it was → fails at *"the sum
+    /// kept"*; `px_pair` accepting any track → fails at *"no edge beside 1fr"*.
+    #[test]
+    fn dragging_the_edge_between_two_px_tracks_trades_their_sizes() {
+        let s = grid_scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let mut g = grid_of(&p.app, frame_id);
+        g.columns = mastik_core::container::parse_tracks("100px 200px 1fr").unwrap();
+        p.app
+            .session
+            .commit(Transaction(vec![Operation::SetDisplay {
+                id: frame_id,
+                display: Some(Display::Grid(g)),
+            }]));
+        let [a, b, fr] = [p.run("100"), p.run("200"), p.run("1fr")];
+        // Where the pointer finds a resize cursor between two chips' words.
+        let edge_in = |p: &mut Panel, from: egui::Pos2, to: egui::Pos2| {
+            (0..=(to.x - from.x) as i32).find_map(|dx| {
+                let at = from + egui::vec2(dx as f32, 0.0);
+                p.frame(vec![egui::Event::PointerMoved(at)]);
+                let out = p.frame(vec![egui::Event::PointerMoved(at)]);
+                (out.platform_output.cursor_icon == egui::CursorIcon::ResizeHorizontal)
+                    .then_some(at)
+            })
+        };
+        assert_eq!(edge_in(&mut p, b, fr), None, "no edge beside 1fr");
+        let edge = edge_in(&mut p, a, b).expect("an edge between 100px and 200px");
+        let depth = p.app.session.history.undo_depth();
+        p.drag(edge, edge + egui::vec2(20.0, 0.0), true);
+        let css = columns_css(&p.app, frame_id);
+        let px: Vec<f64> = css
+            .split(' ')
+            .filter_map(|t| t.strip_suffix("px")?.parse().ok())
+            .collect();
+        let [wa, wb] = px[..] else {
+            panic!("two px tracks: {css}");
+        };
+        assert!(wa > 100.0, "the first grew: {wa}");
+        assert_eq!(wa + wb, 300.0, "the sum kept: {wa} + {wb}");
+        assert_eq!(p.app.session.history.undo_depth(), depth + 1, "one step");
+        assert_eq!(carrying(&p), None, "no reorder");
+    }
+
     /// A chip drag let go where no chip saw it (the selection changed mid-drag)
     /// reorders nothing on a later press. The panel harness runs no frame's close,
     /// so the release frame's `end_released_gestures` is called by hand.

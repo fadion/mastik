@@ -3,7 +3,8 @@
 //! **Container.** The tracks are the card: a map of the grid laid from its real
 //! template (`ui::track_map`), each track's size a chip on its edge. A click on a
 //! chip opens that track's fields under the map, a drag along the edge reorders
-//! it, and the counts step with − and +. The areas are a mode of the same map
+//! it, a drag on the line between two px chips trades their sizes, and the
+//! counts step with − and +. The areas are a mode of the same map
 //! (*Paint areas*), painted on its cells. Alignment is two pictures named by what they
 //! move — *In each cell* (`justify-items`, `align-items`) and *Tracks in the
 //! frame* (`justify-content`, `align-content`) — and the second says when an
@@ -269,6 +270,24 @@ fn shares(t: &Track) -> bool {
         Track::Size(s) => size(s),
         Track::Repeat { tracks, .. } => tracks.iter().any(size),
     }
+}
+
+/// Entries `i` and `i + 1` of `list` when both are plain px sizes: the two
+/// tracks whose shared edge a drag moves.
+fn px_pair(list: &[Track], i: usize) -> Option<(f64, f64)> {
+    let px = |t: &Track| match t {
+        Track::Size(TrackSize::Breadth(TrackBreadth::Px(v))) => Some(*v),
+        _ => None,
+    };
+    Some((px(list.get(i)?)?, px(list.get(i + 1)?)?))
+}
+
+/// The pair `(a, b)` with their edge moved by `by` px, in whole px, their sum
+/// kept and neither below zero.
+fn moved_edge((a, b): (f64, f64), by: f64) -> (f64, f64) {
+    let total = a + b;
+    let a = (a + by).round().clamp(0.0, total.max(0.0));
+    (a, total - a)
 }
 
 /// The map-space rectangle over 1-based lines `[c0, c1)` × `[r0, r1)` of
@@ -606,6 +625,15 @@ impl MastikApp {
                             faint: false,
                             lit,
                             live: tracks_agree,
+                            edge: px_pair(list, i).map(|_| {
+                                format!(
+                                    "Drag to move the line between {}s {} and {} — one grows as \
+                                     the other shrinks",
+                                    name.to_lowercase(),
+                                    i + 1,
+                                    i + 2
+                                )
+                            }),
                         }
                     })
                     .collect();
@@ -633,6 +661,7 @@ impl MastikApp {
                         faint: true,
                         lit: false,
                         live: tracks_agree,
+                        edge: None,
                     });
                 }
                 out
@@ -728,12 +757,31 @@ impl MastikApp {
             }
 
             // --- the chips: pick, carry, make explicit -------------------------------------
-            for (on_rows, chips, resps, ranges) in [
-                (false, &col_chips, &out.column_chips, &col_ranges),
-                (true, &row_chips, &out.row_chips, &row_ranges),
+            for (on_rows, chips, resps, ranges, edges, drawn) in [
+                (
+                    false,
+                    &col_chips,
+                    &out.column_chips,
+                    &col_ranges,
+                    &out.column_edges,
+                    &col_tracks,
+                ),
+                (
+                    true,
+                    &row_chips,
+                    &out.row_chips,
+                    &row_ranges,
+                    &out.row_edges,
+                    &row_tracks,
+                ),
             ] {
                 let list = list_of(on_rows).clone();
                 let n = list.len();
+                for (i, edge) in edges.iter().enumerate() {
+                    if let Some(edge) = edge {
+                        self.drag_track_edge(subjects, on_rows, i, edge, ranges, drawn);
+                    }
+                }
                 for (i, (chip, resp)) in chips.iter().zip(resps).enumerate() {
                     if i >= n {
                         // An implicit track, or none: into the template, with those
@@ -887,6 +935,71 @@ impl MastikApp {
         if painting && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             ctx.data_mut(|d| d.insert_temp(paint_key, false));
         }
+    }
+
+    /// The edge after entry `i` of a track list dragged: the two px tracks either
+    /// side of it trade size as the pointer moves, at the map's own scale so the
+    /// line stays under it, previewed through the valve and one undo step.
+    ///
+    /// ⚠️ The pair and the scale are read when the drag starts, from the
+    /// **committed** grid: the card's grids carry the valve's preview, and a drag
+    /// measured from those would add itself again every frame.
+    fn drag_track_edge(
+        &mut self,
+        subjects: &[NodeId],
+        rows: bool,
+        i: usize,
+        edge: &egui::Response,
+        ranges: &[Range<usize>],
+        drawn: &[MapTrack],
+    ) {
+        if !(edge.dragged() || edge.drag_stopped()) {
+            return;
+        }
+        // (the pair at the start, points to px, the pair now)
+        type Held = ((f64, f64), f64, (f64, f64));
+        let key = edge.id.with("track-edge");
+        let held = edge.ctx.data(|d| d.get_temp::<Held>(key));
+        let Some((pair, scale)) = held.map(|(p, s, _)| (p, s)).or_else(|| {
+            let doc = self.session.doc.get(subjects[0])?;
+            let Some(Display::Grid(g)) = doc.display() else {
+                return None;
+            };
+            let pair = px_pair(with_rows(g, rows), i)?;
+            let first = drawn.get(ranges.get(i)?.start)?;
+            let second = drawn.get(ranges.get(i + 1)?.start)?;
+            let span = f64::from(second.end - first.start - DRAWN_GAP).max(1.0);
+            Some((pair, (pair.0 + pair.1) / span))
+        }) else {
+            return;
+        };
+        // The release frame has no press origin: it commits the last pair dragged.
+        let (a, b) = match edge.dragged() {
+            true => {
+                let moved = edge
+                    .ctx
+                    .input(|p| Some(p.pointer.interact_pos()? - p.pointer.press_origin()?))
+                    .unwrap_or_default();
+                let along = f64::from(if rows { moved.y } else { moved.x });
+                let now = moved_edge(pair, along * scale);
+                edge.ctx
+                    .data_mut(|d| d.insert_temp::<Held>(key, (pair, scale, now)));
+                now
+            }
+            false => edge
+                .ctx
+                .data_mut(|d| d.remove_temp::<Held>(key))
+                .map_or(pair, |(_, _, now)| now),
+        };
+        let px = |v| Track::Size(TrackSize::Breadth(TrackBreadth::Px(v)));
+        let tx = self.grid_tx(subjects, |g| {
+            let list = if rows { &mut g.rows } else { &mut g.columns };
+            if px_pair(list, i).is_some() {
+                list[i] = px(a);
+                list[i + 1] = px(b);
+            }
+        });
+        self.named_valve(tracks_label(rows), tracks_glyph(rows), edge, tx);
     }
 
     /// One list's count with − and +: − takes the last entry off (the areas over
@@ -1458,6 +1571,7 @@ impl MastikApp {
                     faint: t.implicit,
                     lit: false,
                     live: false,
+                    edge: None,
                 })
                 .collect()
         };
