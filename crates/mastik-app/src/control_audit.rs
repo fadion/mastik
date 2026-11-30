@@ -2247,6 +2247,15 @@ fn sweep_on(theme: Theme) {
         app.session.selection.set_one(child);
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
         let found = inspector(&ctx, &mut app);
+        // The floor counts the whole column, so the card's own reach is shown
+        // apart: a limit field swept on the *Min width* row of the open fold.
+        let row = painted_at(&ctx, &mut app, "Min width").y;
+        assert!(
+            found
+                .iter()
+                .any(|g| g.rect.top() <= row && row <= g.rect.bottom()),
+            "{name}: the fixture is not in the state it is about — no limit field swept"
+        );
         // Open through the hover pass too, which draws the card again.
         check(name, app, found);
         ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("flex-item-limits")));
@@ -2298,6 +2307,17 @@ fn sweep_on(theme: Theme) {
         let found = opened(&ctx, &mut app, move |_, a| {
             a.picker = Some(crate::panels::Picker::new(id, slot, at));
         });
+        // The picker's kind cells clear the floor on any face, so the face's
+        // own control is looked for: the mesh's Columns, the pattern's layout.
+        let own = match mesh {
+            true => crate::theme::icon::COLUMNS,
+            false => "Offset rows",
+        };
+        assert!(
+            found.iter().any(|g| g.label.contains(own)),
+            "{name}: the fixture is not in the state it is about — its face's {own:?} \
+             was not swept"
+        );
         check(name, app, found);
     }
     // A chart reference's popover, open from its row.
