@@ -1598,6 +1598,62 @@ mod canvas_tests {
         assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
     }
 
+    /// The ramp's Start handle moves the start and leaves the end; with Shift
+    /// the start is held to an eighth of a turn about the end.
+    /// flip: `ramp_drag_effect` writing a Start drag to `to` → fails at "the
+    /// start moved"; `fixed` taking the start for a Start drag → fails at "an
+    /// eighth about the end".
+    #[test]
+    fn dragging_a_ramps_start_moves_only_the_start() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_ramp(&ctx);
+        app.picker = None;
+        app.session.commit(Transaction(vec![Operation::SetEffects {
+            id,
+            effects: mastik_core::keyed_by_position([Effect::new(
+                mastik_core::EffectKind::BackgroundBlur {
+                    radius: 24.0,
+                    ramp: Some(mastik_core::BlurRamp::down(0.0)),
+                },
+            )]),
+        }]));
+        app.effect_menu = Some((id, 0));
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        let ramp = |app: &MastikApp| {
+            *app.session.doc.get(id).unwrap().effects()[0]
+                .kind
+                .ramp()
+                .expect("still progressive")
+        };
+        let end = ramp(&app).to;
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(100.0, 0.0),
+            Point::new(3.0, 97.0),
+            Default::default(),
+        );
+        let r = ramp(&app);
+        assert!(near(r.from, Point::new(0.0, 1.0)), "the start moved: {r:?}");
+        assert!(near(r.to, end), "the end stayed: {r:?}");
+        // From (0, 100), Shift toward (150, 20): held to the 45° ray up from the
+        // end at (100, 100), on the box's 200 × 100.
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(0.0, 100.0),
+            Point::new(150.0, 20.0),
+            egui::Modifiers::SHIFT,
+        );
+        let r = ramp(&app);
+        let (dx, dy) = ((r.from.x - r.to.x) * 200.0, (r.from.y - r.to.y) * 100.0);
+        assert!(
+            (dx.abs() - dy.abs()).abs() < 1e-6 && dx > 0.0 && dy < 0.0,
+            "an eighth about the end: {r:?}"
+        );
+        assert!(near(r.to, end), "the end stayed under Shift: {r:?}");
+    }
+
     /// A selected 200 × 100 rect at the origin filled with a pattern of a 20 × 10
     /// rect at (300, 0), the picker open on that fill. Answers the app, the
     /// filled rect and the source.

@@ -20395,6 +20395,65 @@ mod effects_panel_tests {
         }
     }
 
+    /// A background blur's popover turns it progressive and back, each one step;
+    /// its angle field turns the ramp, framed on the layer, and its ease combo
+    /// writes the ease.
+    /// flip: the switch writing `with_progressive` of the opposite → fails at
+    /// "progressive"; the angle valve dropping `turned` → fails at "turned to 0°".
+    #[test]
+    fn a_blurs_popover_drives_its_ramp() {
+        let mut card = Card::new(vec![EffectKind::background_blur(8.0)]);
+        card.app.effect_menu = Some((card.id, 0));
+        let at = |card: &mut Card, pick: &dyn Fn(&str) -> bool| {
+            let out = card.settle();
+            let runs = ink(&out);
+            let names: Vec<&str> = runs.iter().map(|(t, _)| t.as_str()).collect();
+            let found = runs.iter().find(|(t, _)| pick(t));
+            found
+                .unwrap_or_else(|| panic!("not painted in {names:?}"))
+                .1
+                .center()
+        };
+        let ramp = |card: &Card| card.committed()[0].kind.ramp().copied();
+        let depth = card.app.session.history.undo_depth();
+        let progressive = at(&mut card, &|t| t == "Progressive");
+        card.click(progressive);
+        let r = ramp(&card).expect("progressive");
+        assert_eq!(card.app.session.history.undo_depth(), depth + 1, "one step");
+        assert!((r.angle() - 90.0).abs() < 1e-6, "down at first: {r:?}");
+
+        // Scrub the angle field far left: it stops at 0°, across the layer.
+        let field = at(&mut card, &|t| t == "90");
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        card.frame(vec![egui::Event::PointerMoved(field), button(field, true)]);
+        for step in 1..=6 {
+            let p = field - egui::vec2(60.0 * step as f32, 0.0);
+            card.frame(vec![egui::Event::PointerMoved(p)]);
+        }
+        let end = field - egui::vec2(360.0, 0.0);
+        card.frame(vec![button(end, false)]);
+        card.settle();
+        let r = ramp(&card).expect("still progressive");
+        assert!(r.angle().abs() < 1e-6, "turned to 0°: {r:?}");
+        assert!(r.is_framed(), "framed on the layer: {r:?}");
+
+        let combo = at(&mut card, &|t| t == "Ease in and out");
+        card.click(combo);
+        let linear = at(&mut card, &|t| t == "Linear");
+        card.click(linear);
+        let r = ramp(&card).expect("still progressive");
+        assert_eq!(r.ease, mastik_core::RampEase::Linear, "the ease landed");
+
+        let even = at(&mut card, &|t| t == "Even");
+        card.click(even);
+        assert!(ramp(&card).is_none(), "even again");
+    }
+
     /// A sharpen's row reads its amount and its radius, `60% · 1.5`, and wears its
     /// own glyph rather than the layer blur's.
     #[test]
