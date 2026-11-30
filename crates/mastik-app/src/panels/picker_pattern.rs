@@ -80,7 +80,8 @@ impl MastikApp {
     }
 
     /// Why the open picker's pattern could not tile `source`: on `node`, and on
-    /// a selection's slot on every selected layer, since the write reaches each.
+    /// a selection's slot on every layer the write reaches, a selected group's
+    /// members included (`build::paint_targets`).
     fn pattern_refusal(
         &self,
         node: NodeId,
@@ -91,13 +92,12 @@ impl MastikApp {
             self.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Selection(..) | PaintSlot::SelectionAll(_))
         );
-        let targets = if selection {
-            self.session.selection.ids()
-        } else {
-            &[]
+        let targets = match selection {
+            true => mastik_core::build::paint_targets(doc, self.session.selection.ids()),
+            false => Vec::new(),
         };
         std::iter::once(&node)
-            .chain(targets)
+            .chain(&targets)
             .find_map(|t| mastik_core::pattern::refusal(doc, *t, source))
     }
 
@@ -684,6 +684,56 @@ mod tests {
             "fixture: the first source and its user rank higher"
         );
         assert_eq!(app.last_pattern_source(l3), Some(s2), "the last tiled");
+    }
+
+    /// Over one selected group the write reaches its members, so a member is
+    /// refused as a source, since its own fill would tile it.
+    /// flip: `pattern_refusal` checking the selected ids, not their paint
+    /// targets → fails at "a member".
+    #[test]
+    fn a_selected_groups_member_is_no_source_for_it() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let page = app.session.doc.first_page();
+        let [group, member, other] = std::array::from_fn(|_| app.session.ids.mint());
+        let rect = |id, parent, index| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Rect {
+                size: Size::new(20.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        let ops = vec![
+            Operation::CreateNode {
+                id: group,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            rect(member, group, 0),
+            rect(other, page, 1),
+        ];
+        assert!(app.commit_edit(Transaction(ops)));
+        app.session.selection.set_one(group);
+        let slot = PaintSlot::Selection(mastik_core::PaintTarget::Fill, 0);
+        app.picker = Some(super::super::picker::Picker::new(
+            page,
+            slot,
+            egui::Pos2::ZERO,
+        ));
+        assert_eq!(
+            app.pattern_refusal(page, member),
+            Some(mastik_core::pattern::Refusal::PartOf),
+            "a member"
+        );
+        assert_eq!(app.pattern_refusal(page, other), None, "a layer outside");
     }
 }
 

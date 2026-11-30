@@ -147,13 +147,27 @@ impl MastikApp {
     }
 
     /// The mesh a layer's fill or stroke `slot` holds in the document, under any
-    /// preview; `None` for another slot or brush.
-    fn committed_mesh(
+    /// preview: a selection's shared row read from its first paint target, which
+    /// holds it as every target does. `None` for another slot or brush.
+    pub(super) fn committed_mesh(
         &self,
         node: NodeId,
         slot: PaintSlot,
     ) -> Option<mastik_core::mesh::MeshGradient> {
-        let paint = self.session.doc.get(node)?.paint();
+        use mastik_core::PaintTarget;
+        let doc = &self.session.doc;
+        let (node, slot) = match slot {
+            PaintSlot::Selection(target, i) => {
+                let ids = self.session.selection.ids();
+                let first = *mastik_core::build::paint_targets(doc, ids).first()?;
+                match target {
+                    PaintTarget::Fill => (first, PaintSlot::Fill(i)),
+                    PaintTarget::Stroke => (first, PaintSlot::Stroke(i)),
+                }
+            }
+            s => (node, s),
+        };
+        let paint = doc.get(node)?.paint();
         let source = match slot {
             PaintSlot::Fill(i) => &paint.fills.get(i)?.brush,
             PaintSlot::Stroke(i) => &paint.strokes.get(i)?.brush,
@@ -275,5 +289,60 @@ mod tests {
         assert_eq!((m.rows, m.cols), (2, 2));
         assert_eq!(m.point(0, 0).unwrap().colour, Color::WHITE, "top left");
         assert_eq!(m.point(1, 1).unwrap().colour, Color::WHITE, "bottom right");
+    }
+
+    /// A shared mesh row over two selected layers lays a Columns scrub from the
+    /// mesh as committed, not from the scrub's preview.
+    /// flip: `committed_mesh` answering `None` for a selection's row → fails at
+    /// "the committed mesh".
+    #[test]
+    fn a_shared_rows_scrub_starts_from_the_committed_mesh() {
+        use mastik_core::kurbo::Size;
+        use mastik_core::peniko::Color;
+        use mastik_core::{Fill, NodeKind, Operation, Transaction, keyed_by_position};
+        let ctx = egui::Context::default();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let page = app.session.doc.first_page();
+        let mesh = MeshGradient::grid(2, 2, |_, _| Color::BLACK);
+        let fills = |m: &MeshGradient| {
+            keyed_by_position([Fill {
+                brush: Brush::Mesh(m.clone()).into(),
+                visible: true,
+            }])
+        };
+        let [a, b] = std::array::from_fn(|_| app.session.ids.mint());
+        let mut ops = Vec::new();
+        for (i, id) in [a, b].into_iter().enumerate() {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: page,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetFills {
+                id,
+                fills: fills(&mesh),
+            });
+        }
+        assert!(app.commit_edit(Transaction(ops)));
+        app.session.selection.set(vec![a, b]);
+        let wider = mesh.resized(2, 3);
+        let preview = [a, b].map(|id| Operation::SetFills {
+            id,
+            fills: fills(&wider),
+        });
+        app.session.set_preview(&Transaction(preview.to_vec()));
+        let slot = PaintSlot::Selection(mastik_core::PaintTarget::Fill, 0);
+        assert_eq!(
+            app.committed_mesh(page, slot),
+            Some(mesh),
+            "the committed mesh"
+        );
     }
 }
