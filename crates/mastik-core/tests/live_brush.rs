@@ -579,6 +579,194 @@ fn outlining_a_mains_brush_lands_the_instance_on_its_own_new_brush() {
     assert_eq!(link_of(&f, path).of, copies[0], "the instance's new brush");
 }
 
+/// A warp over a brushed rect and its ellipse brush replaces both and links the
+/// new path to the new brush, whichever is the lower layer.
+/// flip: `warp` replacing each leaf off the unedited document → fails at "a
+/// warp" (the steps no longer apply to one another).
+#[test]
+fn a_warp_over_a_brushed_shape_and_its_brush_links_the_new_pair() {
+    use mastik_core::warp::{Envelope, Preset, Warp};
+    for below in [true, false] {
+        let mut f = Fixture::new();
+        let (shape, frame, leaf) = (f.ids.mint(), f.frame, f.leaf);
+        f.edit(vec![
+            Operation::CreateNode {
+                id: shape,
+                parent: frame,
+                index: if below { 0 } else { 2 },
+                kind: NodeKind::Rect {
+                    size: Size::new(200.0, 60.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((20.0, 20.0))),
+                name: Some("Band".into()),
+            },
+            Operation::SetBrush {
+                id: shape,
+                brush: Some(BrushLink::new(leaf, Mode::Art(Art::DEFAULT))),
+            },
+        ]);
+        let warp = Warp {
+            bounds: mastik_core::kurbo::Rect::new(0.0, 0.0, 700.0, 500.0),
+            envelope: Envelope::Preset {
+                preset: Preset::Arc,
+                bend: 0.3,
+                vertical: false,
+            },
+        };
+        let (tx, picked) =
+            mastik_core::warp::warp(&f.doc, &f.res, &mut f.ids, &[shape, leaf], &warp)
+                .expect("a warp");
+        let mut doc = f.doc.clone();
+        doc.apply(&tx)
+            .unwrap_or_else(|e| panic!("the warp commits, below: {below}: {e:?}"));
+        let (new_shape, new_leaf) = (picked[0], picked[1]);
+        assert!(doc.get(leaf).is_none() && doc.get(shape).is_none());
+        assert_eq!(
+            doc.get(new_shape).and_then(|n| n.brush()).map(|l| l.of),
+            Some(new_leaf),
+            "the new pair, below: {below}"
+        );
+    }
+}
+
+/// A path and its brush duplicated as two layers: the copy draws with the copied
+/// brush.
+/// flip: `insert_subtrees_as`'s cross-placement pass skipping `brush.of` → fails
+/// at the assert.
+#[test]
+fn a_path_and_its_brush_duplicated_together_link_the_copies() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let placements = mastik_core::build::duplicate_placements(&f.doc, &[f.path, f.leaf]);
+    assert_eq!(placements.len(), 2, "two placements");
+    let (tx, made) =
+        mastik_core::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
+    f.edit(tx.0);
+    let path_copy = made
+        .iter()
+        .copied()
+        .find(|m| f.doc.get(*m).is_some_and(|n| n.brush().is_some()))
+        .expect("the path's copy");
+    let leaf_copy = made.iter().copied().find(|m| *m != path_copy).unwrap();
+    assert_eq!(link_of(&f, path_copy).of, leaf_copy);
+}
+
+/// A brushed path pinned by insets in a row, baked when its brush is deleted:
+/// the bake's group stays out of the flow, so the next item keeps its place.
+/// flip: `bake` without its insets carry → fails at "the next item stays".
+#[test]
+fn a_bake_in_an_auto_layout_keeps_the_path_place() {
+    use mastik_core::container::{Display, Flex};
+    use mastik_core::{Insets, LengthPct};
+    let mut f = Fixture::new();
+    let root = f.doc.get(f.frame).and_then(|n| n.parent()).unwrap();
+    let (row, first, pinned, next, leaf) = (
+        f.ids.mint(),
+        f.ids.mint(),
+        f.ids.mint(),
+        f.ids.mint(),
+        f.leaf,
+    );
+    let square = || NodeKind::Rect {
+        size: Size::new(40.0, 40.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    };
+    let mut line = BezPath::new();
+    line.move_to((0.0, 0.0));
+    line.line_to((200.0, 0.0));
+    f.edit(vec![
+        Operation::CreateNode {
+            id: row,
+            parent: root,
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(500.0, 200.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((0.0, 600.0))),
+            name: Some("Row".into()),
+        },
+        Operation::SetDisplay {
+            id: row,
+            display: Some(Display::Flex(Flex {
+                column_gap: 10.0,
+                ..Default::default()
+            })),
+        },
+        Operation::CreateNode {
+            id: first,
+            parent: row,
+            index: 0,
+            kind: square(),
+            transform: None,
+            name: None,
+        },
+        Operation::CreateNode {
+            id: pinned,
+            parent: row,
+            index: 1,
+            kind: NodeKind::Path {
+                path: line,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: Default::default(),
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetStrokes {
+            id: pinned,
+            strokes: keyed_by_position([Stroke::default()]),
+        },
+        Operation::SetInsets {
+            id: pinned,
+            insets: Insets {
+                left: Some(LengthPct::Px(20.0)),
+                top: Some(LengthPct::Px(120.0)),
+                ..Default::default()
+            },
+        },
+        Operation::SetBrush {
+            id: pinned,
+            brush: Some(BrushLink::new(leaf, Mode::Art(Art::DEFAULT))),
+        },
+        Operation::CreateNode {
+            id: next,
+            parent: row,
+            index: 2,
+            kind: square(),
+            transform: None,
+            name: None,
+        },
+    ]);
+    let before = f.res.world_bounds(next).unwrap();
+    let mut tx = Transaction(vec![Operation::DeleteNode { id: leaf }]);
+    let bakes = live_brush::baked_for_deletes(&f.doc, &f.res, &tx, &mut f.ids);
+    assert!(!bakes.is_empty(), "the path is baked");
+    tx.0.splice(0..0, bakes);
+    f.edit(tx.0);
+    assert_eq!(
+        f.res.world_bounds(next).unwrap(),
+        before,
+        "the next item stays"
+    );
+}
+
+/// *Outline stroke* is refused while a live brush hides the stroke it would
+/// outline: the ink on screen is the brush's.
+/// flip: `can_outline_stroke` without its `hides_strokes` test → fails at the
+/// assert.
+#[test]
+fn outline_stroke_is_refused_while_a_brush_hides_the_stroke() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    assert!(!mastik_core::build::can_outline_stroke(&f.doc, f.path));
+}
+
 /// A path and its brush gained by a main in one edit reach the instance with the
 /// path on the instance's copy of the brush, whichever comes first; deleted from
 /// the instance and restored by a reset, the path names the restored brush.

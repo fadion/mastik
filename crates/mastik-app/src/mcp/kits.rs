@@ -76,6 +76,22 @@ pub(crate) fn left_out_named(doc: &Document, left: &[mastik_core::kit::LeftOut])
         .collect()
 }
 
+/// The publish line's tail for the layers `kit::tiles_outside` answers: empty when
+/// none. Their patterns tile a layer no consumer gets, so they draw nothing there.
+pub(crate) fn tiles_outside_said(doc: &Document, ids: &[NodeId]) -> String {
+    match ids {
+        [] => String::new(),
+        [one] => format!(
+            " · {}'s pattern tiles a layer outside its component, so it draws nothing in other documents",
+            crate::private::layer(doc, *one)
+        ),
+        many => format!(
+            " · {} pattern fills tile layers outside their components, so they draw nothing in other documents",
+            many.len()
+        ),
+    }
+}
+
 /// The publish line's tail for the actions [`left_out_named`] names: empty when
 /// none, since a kit's main carries only what happens inside it.
 pub(crate) fn left_out_said(named: &[String]) -> String {
@@ -622,6 +638,7 @@ fn mark(docs: &mut impl Documents, path: &Path, call: &Call) -> Result<Answer, S
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             let left = left_out_named(&s.doc, &mastik_core::kit::left_out(&s.doc));
+            let untiled = tiles_outside_said(&s.doc, &mastik_core::kit::tiles_outside(&s.doc));
             let done = crate::kits::publish::publish_in(s, note)
                 .ok_or(crate::kits::publish::NOTHING_TO_PUBLISH)?;
             let mut answer = json!({ "version": done.version });
@@ -634,7 +651,7 @@ fn mark(docs: &mut impl Documents, path: &Path, call: &Call) -> Result<Answer, S
                 Some(&changes),
                 &done.carried,
             );
-            (format!("{said}{}", left_out_said(&left)), answer)
+            (format!("{said}{}{untiled}", left_out_said(&left)), answer)
         }
     };
     // The window keeps the change for the person's next save; `serve` drops its

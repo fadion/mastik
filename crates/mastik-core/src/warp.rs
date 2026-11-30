@@ -631,6 +631,10 @@ pub fn warp(
 ) -> Result<(Transaction, Vec<NodeId>), Refusal> {
     let mut ops = Vec::new();
     let mut picked = selection.to_vec();
+    // Each replacement is read off the document the ones before it left: a brush
+    // and the layer it brushes, both replaced, link the new pair, as the shape
+    // builder's steps do.
+    let mut advanced = doc.clone();
     for Warped { leaf, path } in warped(doc, res, selection, warp)? {
         let node = doc.get(leaf).ok_or(Refusal::Nothing)?;
         if matches!(node.kind(), NodeKind::Path { .. }) {
@@ -638,7 +642,8 @@ pub fn warp(
             continue;
         }
         let (tx, new) =
-            build::replace_with_path(doc, ids, leaf, path).map_err(|_| Refusal::Nothing)?;
+            build::replace_with_path(&advanced, ids, leaf, path).map_err(|_| Refusal::Nothing)?;
+        advanced.apply(&tx).map_err(|_| Refusal::Nothing)?;
         ops.extend(tx.0);
         for p in &mut picked {
             if *p == leaf {

@@ -154,6 +154,34 @@ fn a_duplicate_tiles_its_own_copy_of_the_source() {
     assert_eq!(pattern_of(&f.doc, tiled).0, star);
 }
 
+/// A fill and its pattern source duplicated as two layers: the copy tiles the
+/// copied source.
+/// flip: `insert_subtrees_as`'s cross-placement pass skipping pattern sources →
+/// fails at the assert.
+#[test]
+fn a_fill_and_its_source_duplicated_together_tile_the_copy() {
+    let mut f = Fixture::new();
+    let placements = mastik_core::build::duplicate_placements(&f.doc, &[f.star, f.tiled]);
+    assert_eq!(placements.len(), 2, "two placements");
+    let (tx, made) =
+        mastik_core::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
+    f.doc.apply(&tx).expect("the duplicate lands");
+    assert_eq!(pattern_of(&f.doc, made[1]).0, made[0]);
+}
+
+/// *Outline shape* of a pattern's source leaves the fill tiling the new path.
+/// flip: `replace_with_path` without its pattern-user loop → fails at the assert.
+#[test]
+fn outlining_a_pattern_source_keeps_the_fill_on_it() {
+    let mut f = Fixture::new();
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, new) =
+        mastik_core::build::outline(&f.doc, &res, &mut f.ids, f.star).expect("an outline");
+    f.commit(tx.0);
+    assert!(f.doc.get(f.star).is_none(), "the star was replaced");
+    assert_eq!(pattern_of(&f.doc, f.tiled).0, new);
+}
+
 /// An instance tiles its own copy of the main's source, and that is no override:
 /// an untouched instance still goes with its main.
 /// flip: `untouched` comparing paint without `paint_at` → fails at "goes too";
@@ -561,4 +589,172 @@ fn a_brush_outside_a_published_main_is_baked() {
         .find(|id| d.get(*id).unwrap().name().starts_with("Brushed"))
         .expect("the instance holds the bake");
     assert!(res.world_bounds(baked).is_some(), "and draws it");
+}
+
+/// A pattern held by a fill style tiles each user's own source: a duplicate of
+/// the frame and a vendored kit main keep their own copy of the star, and a
+/// style edit reaches them on it.
+/// flip: `style::own_sources` keeping the style's source → fails at "the
+/// style's edit".
+#[test]
+fn a_styled_pattern_tiles_each_users_own_source() {
+    use mastik_core::style::{Style, StyleValue};
+    let mut f = Fixture::new();
+    let style = f.ids.mint_style();
+    let tiled = f.tiled;
+    f.commit(vec![
+        Operation::AddStyle {
+            style: Style {
+                id: style,
+                name: "Stars".into(),
+                value: StyleValue::Fills(tiling(f.star, 1.0)),
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+        Operation::SetFillStyle {
+            id: tiled,
+            style: Some(style),
+        },
+    ]);
+    let copy = f.place();
+    let (star, copy_tiled) = (named(&f.doc, copy, "Star"), named(&f.doc, copy, "Tiled"));
+    assert_eq!(
+        pattern_of(&f.doc, copy_tiled).0,
+        star,
+        "the duplicate's star"
+    );
+
+    f.commit(vec![Operation::SetStyleValue {
+        id: style,
+        value: StyleValue::Fills(tiling(f.star, 2.0)),
+    }]);
+    assert_eq!(
+        pattern_of(&f.doc, copy_tiled),
+        (star, 2.0),
+        "the style's edit"
+    );
+    assert_eq!(pattern_of(&f.doc, tiled), (f.star, 2.0));
+
+    f.make_main();
+    let published = publish(&mut f);
+    let (d, inst) = consume(&published, f.card);
+    let main = d.get(inst).unwrap().link().unwrap();
+    let (star, tiled) = (named(&d, main, "Star"), named(&d, main, "Tiled"));
+    assert_eq!(pattern_of(&d, tiled).0, star, "the vault's star");
+}
+
+/// A path in one published main drawing with a brush inside another published
+/// main is published baked: a consumer vendors the first without the second.
+/// flip: `baked_outside` taking "inside" over every published main → fails at "no
+/// live link".
+#[test]
+fn a_brush_in_another_published_main_is_baked() {
+    let mut f = Fixture::new();
+    let (shelf, brush, path, card, page) =
+        (f.ids.mint(), f.ids.mint(), f.ids.mint(), f.card, f.page);
+    let mut line = BezPath::new();
+    line.move_to((0.0, 150.0));
+    line.line_to((250.0, 150.0));
+    f.commit(vec![
+        Operation::CreateNode {
+            id: shelf,
+            parent: page,
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 40.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((400.0, 0.0))),
+            name: Some("Shelf".into()),
+        },
+        Operation::CreateNode {
+            id: brush,
+            parent: shelf,
+            index: 0,
+            kind: NodeKind::Ellipse {
+                size: Size::new(80.0, 20.0),
+                arc: Default::default(),
+            },
+            transform: None,
+            name: Some("Leaf".into()),
+        },
+        Operation::SetFills {
+            id: brush,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(mastik_core::peniko::Color::from_rgb8(0x40, 0xa0, 0x60)).into(),
+                visible: true,
+            }]),
+        },
+        Operation::CreateNode {
+            id: path,
+            parent: card,
+            index: 2,
+            kind: NodeKind::Path {
+                path: line,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: Default::default(),
+            },
+            transform: None,
+            name: Some("Vine".into()),
+        },
+        Operation::SetStrokes {
+            id: path,
+            strokes: keyed_by_position([Stroke::default()]),
+        },
+        Operation::SetBrush {
+            id: path,
+            brush: Some(BrushLink::new(
+                brush,
+                mastik_core::apply_brush::Mode::Art(mastik_core::apply_brush::Art::DEFAULT),
+            )),
+        },
+    ]);
+    f.make_main();
+    f.commit(vec![Operation::SetComponent {
+        id: shelf,
+        component: true,
+    }]);
+    let published = publish(&mut f);
+    let frozen = published.document();
+    assert!(
+        mastik_core::build::subtree_nodes(frozen, &[card])
+            .iter()
+            .all(|id| frozen.get(*id).unwrap().brush().is_none()),
+        "no live link"
+    );
+}
+
+/// A published main tiling a layer outside it is named for the publish message:
+/// a consumer gets no such layer.
+/// flip: `tiles_outside` answering nothing → fails at the first assert.
+#[test]
+fn a_pattern_tiling_outside_its_main_is_named_at_publish() {
+    let mut f = Fixture::new();
+    let (moon, page, tiled) = (f.ids.mint(), f.page, f.tiled);
+    f.commit(vec![
+        Operation::CreateNode {
+            id: moon,
+            parent: page,
+            index: 1,
+            kind: rect(8.0, 8.0),
+            transform: Some(Affine::translate((400.0, 0.0))),
+            name: Some("Moon".into()),
+        },
+        Operation::SetFills {
+            id: tiled,
+            fills: tiling(moon, 1.0),
+        },
+    ]);
+    f.make_main();
+    assert_eq!(kit::tiles_outside(&f.doc), vec![tiled]);
+    let mut fills = f.doc.get(tiled).unwrap().paint().fills.clone();
+    if let Some(Brush::Pattern(p)) = fills[0].brush.literal_mut() {
+        p.source = f.star;
+    }
+    f.commit(vec![Operation::SetFills { id: tiled, fills }]);
+    assert_eq!(kit::tiles_outside(&f.doc), Vec::new(), "its own star");
 }

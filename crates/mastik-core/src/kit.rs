@@ -324,6 +324,23 @@ pub fn left_out(doc: &Document) -> Vec<LeftOut> {
         .collect()
 }
 
+/// The layers of `doc`'s published mains whose pattern fill or stroke tiles a
+/// layer outside its own main: a consumer gets no such layer, so the pattern
+/// draws nothing there. What the publish message names; there is no bake of a
+/// pattern to publish in its place.
+pub fn tiles_outside(doc: &Document) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    for t in published_tops(doc) {
+        let nodes = crate::build::subtree_nodes(doc, &[t]);
+        let inside: FxHashSet<NodeId> = nodes.iter().copied().collect();
+        out.extend(nodes.into_iter().filter(|id| {
+            doc.get(*id)
+                .is_some_and(|n| crate::pattern::sources_of(n).any(|s| !inside.contains(&s)))
+        }));
+    }
+    out
+}
+
 /// `captured`, a published top's subtree, with every action whose layer target
 /// lies outside it taken out of its reactions, nested ones included, and a
 /// reaction this leaves with no action dropped; answers what it took out. A
@@ -523,7 +540,7 @@ fn top_of(doc: &Document, id: NodeId) -> Option<NodeId> {
 /// copied whole under the frozen vault with its origin, so a consumer vendors a
 /// transitive main from the kit it came from rather than from this one. A
 /// published main keeps only the prototype actions whose targets lie inside it
-/// ([`kept_inside`]). A path drawing with a brush outside every published main
+/// ([`kept_inside`]). A path drawing with a brush outside its own published main
 /// is published baked ([`baked_outside`]).
 pub fn freeze(doc: &Document) -> Option<Published> {
     let tops = published_tops(doc);
@@ -540,20 +557,22 @@ pub fn freeze(doc: &Document) -> Option<Published> {
 /// document twice freezes the same bytes.
 const FREEZE_ACTOR: u64 = 0xF2_EE2E;
 
-/// A copy of `doc` with every live brush under `tops` whose brush lies outside
-/// them baked; `None` when there is none. A consumer never holds that brush, so
+/// A copy of `doc` with every live brush under each of `tops` whose brush lies
+/// outside that top baked; `None` when there is none. A consumer vendors one main
+/// and the mains its links reach, never another published main for a brush, so
 /// the link would name nothing there and the path would draw its bare strokes.
 fn baked_outside(doc: &Document, tops: &[NodeId]) -> Option<Document> {
-    let inside: FxHashSet<NodeId> = crate::build::subtree_nodes(doc, tops).into_iter().collect();
-    let users: Vec<NodeId> = inside
-        .iter()
-        .copied()
-        .filter(|id| {
+    let mut users: Vec<NodeId> = Vec::new();
+    for t in tops {
+        let inside: FxHashSet<NodeId> = crate::build::subtree_nodes(doc, &[*t])
+            .into_iter()
+            .collect();
+        users.extend(inside.iter().copied().filter(|id| {
             doc.get(*id)
                 .and_then(|n| n.brush)
                 .is_some_and(|l| !inside.contains(&l.of))
-        })
-        .collect();
+        }));
+    }
     if users.is_empty() {
         return None;
     }

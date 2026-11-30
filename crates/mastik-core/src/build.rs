@@ -2393,11 +2393,17 @@ fn straightened(path: &kurbo::BezPath, accuracy: f64) -> kurbo::BezPath {
 }
 
 /// Whether *Outline stroke* has something to turn into a shape: a shape, path or
-/// boolean with a visible stroke. A frame (whose children would be lost), a group
-/// and text are refused, and so is a mask that would be grouped.
+/// boolean with a visible stroke no live brush hides. A frame (whose children would
+/// be lost), a group and text are refused, and so is a mask that would be grouped.
 pub fn can_outline_stroke(doc: &Document, id: NodeId) -> bool {
     doc.get(id).is_some_and(|n| {
-        let strokes = n.paint().strokes.iter().filter(|s| s.visible).count();
+        // A live brush drawing in the strokes' place hides them: the ink on screen
+        // is the brush's, which *Bake brush* outlines.
+        let strokes = if crate::live_brush::hides_strokes(doc, id) {
+            0
+        } else {
+            n.paint().strokes.iter().filter(|s| s.visible).count()
+        };
         let grouped = strokes > 1 || n.paint().fills.iter().any(|f| f.visible);
         !matches!(
             n.kind(),
@@ -3175,6 +3181,32 @@ pub(crate) fn replace_with_path(
             });
         }
     }
+    // And every pattern tiling it, so the fill keeps its source.
+    let tiles_it = |b: &crate::BrushSource| matches!(b.literal(), Some(crate::Brush::Pattern(p)) if p.source == id);
+    let mut to_new = |s: NodeId| if s == id { new } else { s };
+    for user in doc.nodes_iter().filter(|u| u.id() != id) {
+        let paint = user.paint();
+        if paint.fills.iter().any(|f| tiles_it(&f.brush)) {
+            let mut fills = paint.fills.clone();
+            for f in &mut fills {
+                crate::pattern::map_source(&mut f.brush, &mut to_new);
+            }
+            ops.push(Operation::SetFills {
+                id: user.id(),
+                fills,
+            });
+        }
+        if paint.strokes.iter().any(|s| tiles_it(&s.brush)) {
+            let mut strokes = paint.strokes.clone();
+            for s in &mut strokes {
+                crate::pattern::map_source(&mut s.brush, &mut to_new);
+            }
+            ops.push(Operation::SetStrokes {
+                id: user.id(),
+                strokes,
+            });
+        }
+    }
     // Not carried: *Lock* (it would refuse the tidying that follows) and the
     // proportion lock (a path has no authored box).
     ops.push(Operation::DeleteNode { id });
@@ -3549,9 +3581,10 @@ pub fn insert_subtrees_as(
         }
         created.push(new_root);
     }
-    // `remap_subtree` sees one template at a time; a reaction in one copy naming a
-    // layer copied in another (frame A navigating to frame B, both copied) follows
-    // the copy too. Not on a linked layer: its reactions name its main's layers,
+    // `remap_subtree` sees one template at a time; a reaction, a live brush link or
+    // a pattern source in one copy naming a layer copied in another (frame A
+    // navigating to frame B, a path and its brush duplicated as two layers) follows
+    // the copy too. Not on a linked layer: its references name its main's layers,
     // and its link is remapped only within its own template.
     for op in &mut ops {
         if let Operation::InsertSubtree { nodes, .. } = op {
@@ -3563,6 +3596,10 @@ pub fn insert_subtrees_as(
                 if n.play.layer_target().is_some() {
                     n.play = n.play.map_layers(&mut f);
                 }
+                if let Some(link) = &mut n.brush {
+                    link.of = f(link.of);
+                }
+                crate::pattern::map_sources(&mut n.paint, &mut f);
             }
         }
     }

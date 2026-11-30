@@ -129,14 +129,17 @@ links**, **export settings**, the **credit**, the **effective fill rule**
 authored, item properties when non-default). It carries the layer's **live brush link**, and
 retargets every layer the replaced one was the brush of at the new path in the same transaction,
 so `live_brush::baked_for_deletes` (which skips a layer the transaction relinks) bakes none of
-them. `display` is not carried (a path has no children).
+them; every fill or stroke tiling the replaced layer as a pattern is retargeted the same way.
+`display` is not carried (a path has no children). *Warp* replaces its leaves in turn, each read
+off the document the previous replacements left, so a brush and the layer it brushes, both
+warped, link the new pair.
 Lock and the proportion lock are dropped deliberately. None of the four has a chord.
 
 | Verb | Admits | Result |
 | --- | --- | --- |
 | `build::flatten` (`Ctrl+E`) | one boolean, one mirrored path, or two or more layers | one boolean → `Path` of its outline in place; one mirrored path (`build::is_mirrored_path`) → the same path with its mirror cleared, one `SetGeometry` (`flatten_mirror`), so point editing stops keeping it symmetric; a set → union in the parent's space at the topmost member's slot with the bottom member's paint (`build::flatten_union`, carries paint only) |
 | `build::outline` (*Outline shape*) | one Rect/Ellipse/Polygon/Star/Line/Spiral/Arc/Path | `Path` of its own outline (`local_path`), radii, smoothing and an ellipse's arc baked in; cut at the **drawn** (used) size, via a `Resolved` lookup |
-| `build::outline_stroke` (*Outline stroke*) | one Shape/Path/Boolean with a visible stroke | each visible stroke a `Path` filled with that stroke's brush (a bound brush stays bound), below |
+| `build::outline_stroke` (*Outline stroke*) | one Shape/Path/Boolean with a visible stroke no live brush hides (the ink drawn is then the brush's, which *Bake brush* outlines) | each visible stroke a `Path` filled with that stroke's brush (a bound brush stays bound), below |
 | `build::outline_text` (*Convert to path*) | one Text | `Path` from `mastik_core::text::outline` (glyph coords already node-local) |
 
 - Flatten refuses a single non-boolean other than a mirrored path (that is *Outline shape*'s verb — the two rows
@@ -545,13 +548,17 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   doors and *Replace with clipboard* append to their sentence *· ‹brush› isn't in this document, so
   its brush was baked* (*· N brushes aren't in this document, so they were baked*). A kit publish
   bakes, in the published copy only, every brushed path in a published main whose brush lies
-  outside every published main (`kit::freeze` through `baked_outside`, its ids minted from a fixed
-  actor so a second publish freezes the same bytes); the kit keeps its link.
+  outside that main, in another published main too, since a consumer vendors a main without the
+  others (`kit::freeze` through `baked_outside`, its ids minted from a fixed actor so a second
+  publish freezes the same bytes); the kit keeps its link. A duplicate or paste of a path and its
+  brush as two layers links the copies (`insert_subtrees_as`).
 - **The bake** (`live_brush::bake`): the *Brushed · ‹brush›* group in the path's place, the path
   kept at the group's bottom, shown under its own name with its strokes and link dropped, while
   it has a visible fill, and deleted otherwise. A brush that draws nothing just drops the link.
   A mask's group takes the mask flag, mode and inversion, and a kept path drops its own, so the
-  layers above stay clipped by what the path drew.
+  layers above stay clipped by what the path drew. In an auto layout the group takes the path's
+  item properties and insets: a pinned path's group stays out of the flow where it is drawn, so
+  its siblings keep their places; an in-flow path's group takes its slot at the ink's box.
 - **Writers that cannot draw it live** take `live_brush::baked_view`, a copy of the document with
   the brushes baked (`export.md`).
 

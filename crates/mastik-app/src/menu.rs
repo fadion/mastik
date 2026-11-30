@@ -2193,7 +2193,8 @@ pub struct LayerState {
     /// from this one. State rather than kind: a `Path` answers yes only while its
     /// corner radii are still in the model rather than in its geometry.
     pub outlineable: bool,
-    /// `build::can_outline_stroke` said yes — the layer has a visible stroke.
+    /// `build::can_outline_stroke` said yes — the layer has a visible stroke no
+    /// live brush hides.
     pub stroke_outlineable: bool,
     /// `shape_builder::can_arrange` said yes of the selection: two or more closed
     /// shapes for *Divide* to cut.

@@ -228,6 +228,21 @@ pub fn bake(
     // A mask's group takes its place as the mask, so the layers above stay
     // clipped by what it drew, and a kept path stops clipping the bake.
     ops.extend(crate::build::carried_mask(node, group));
+    // Its place in a layout: the group grows, aligns and stays out of the flow
+    // as the path did (a group with insets is out of the flow, left where it is
+    // drawn), so the siblings keep their places.
+    if node.insets().is_authored() {
+        ops.push(Operation::SetInsets {
+            id: group,
+            insets: *node.insets(),
+        });
+    }
+    if *node.item() != crate::container::LayoutItem::default() {
+        ops.push(Operation::SetLayoutItem {
+            id: group,
+            item: *node.item(),
+        });
+    }
     if filled {
         ops.push(unlink);
         ops.push(Operation::SetStrokes {

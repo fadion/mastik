@@ -377,6 +377,10 @@ impl MastikApp {
             &self.session.doc,
             &mastik_core::kit::left_out(&self.session.doc),
         );
+        let untiled = crate::mcp::kits::tiles_outside_said(
+            &self.session.doc,
+            &mastik_core::kit::tiles_outside(&self.session.doc),
+        );
         let Some(done) = publish_in(&mut self.session, Some(note)) else {
             self.session.fail(NOTHING_TO_PUBLISH);
             return;
@@ -386,8 +390,10 @@ impl MastikApp {
         }
         let name = self.shown_title();
         let said = published_said(&name, done.version, changes.as_ref(), &done.carried);
-        self.session
-            .info(format!("{said}{}", crate::mcp::kits::left_out_said(&left)));
+        self.session.info(format!(
+            "{said}{}{untiled}",
+            crate::mcp::kits::left_out_said(&left)
+        ));
     }
 }
 

@@ -186,6 +186,27 @@ pub enum StyleValue {
     Chart(Box<crate::chart::Options>),
 }
 
+/// `list` with each pattern's source taken from `own`'s item at the same place
+/// when that is a pattern too. A style carries a pattern's look; the layer it
+/// tiles is each user's own, so a copy, a vendored kit main or a duplicate keeps
+/// tiling its own copy of the source rather than the style author's layer.
+fn own_sources<T: Clone>(
+    list: &[Keyed<T>],
+    own: &[Keyed<T>],
+    brush: impl Fn(&mut T) -> &mut crate::BrushSource,
+) -> Vec<Keyed<T>> {
+    let mut out = list.to_vec();
+    for (x, o) in out.iter_mut().zip(own) {
+        let mut o = o.value.clone();
+        let mine = match brush(&mut o).literal() {
+            Some(crate::Brush::Pattern(p)) => p.source,
+            _ => continue,
+        };
+        crate::pattern::map_source(brush(&mut x.value), &mut |_| mine);
+    }
+    out
+}
+
 impl StyleValue {
     /// A strokes style's lengths held to `node::MAX_STROKE_WIDTH`, a layout
     /// style's to `build::GEOMETRY_LIMIT` and a text style's font size to
@@ -246,8 +267,12 @@ impl StyleValue {
     /// a difference.
     pub fn same_look(&self, other: &StyleValue) -> bool {
         match (self, other) {
-            (StyleValue::Fills(a), StyleValue::Fills(b)) => same_values(a, b),
-            (StyleValue::Strokes(a), StyleValue::Strokes(b)) => same_values(a, b),
+            (StyleValue::Fills(a), StyleValue::Fills(b)) => {
+                same_values(a, &own_sources(b, a, |f| &mut f.brush))
+            }
+            (StyleValue::Strokes(a), StyleValue::Strokes(b)) => {
+                same_values(a, &own_sources(b, a, |s| &mut s.brush))
+            }
             (StyleValue::Effects(a), StyleValue::Effects(b)) => same_values(a, b),
             (StyleValue::Text(a), StyleValue::Text(b)) => type_part(a) == type_part(b),
             (StyleValue::Layout(a), StyleValue::Layout(b)) => a == b,
@@ -280,11 +305,11 @@ impl StyleValue {
             }
             StyleValue::Fills(fills) => Operation::SetFills {
                 id,
-                fills: fills.clone(),
+                fills: own_sources(fills, &node.paint.fills, |f| &mut f.brush),
             },
             StyleValue::Strokes(strokes) => Operation::SetStrokes {
                 id,
-                strokes: strokes.clone(),
+                strokes: own_sources(strokes, &node.paint.strokes, |s| &mut s.brush),
             },
             StyleValue::Effects(effects) => Operation::SetEffects {
                 id,
