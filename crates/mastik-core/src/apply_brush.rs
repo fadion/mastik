@@ -619,6 +619,21 @@ pub(crate) fn scatter_maps(
 ) -> Result<Vec<Affine>, Refusal> {
     let length = bounds.width();
     let step = (sc.spacing * length).max(length * 0.01);
+    // Counted before any place is built: a thin brush or a file's zero spacing
+    // would otherwise reserve billions of places before the cap refused them.
+    let count: f64 = tracks
+        .iter()
+        .map(|t| {
+            if t.closed {
+                (t.total / step).round().max(1.0)
+            } else {
+                (t.total / step + 1e-9).floor() + 1.0
+            }
+        })
+        .sum();
+    if !count.is_finite() || count > MAX_COPIES as f64 {
+        return Err(Refusal::TooMany);
+    }
     let places: Vec<(usize, f64)> = tracks
         .iter()
         .enumerate()
@@ -1224,5 +1239,19 @@ mod tests {
         let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
         let r = scatter_maps(&track, bounds, Scatter::DEFAULT);
         assert_eq!(r, Err(Refusal::TooMany));
+    }
+
+    /// A brush so thin that a scatter would ask for ~1e10 places is refused
+    /// before any is built. Not flip-run: building the places first reserves
+    /// ~160 GB.
+    #[test]
+    fn a_thin_brush_is_refused_before_its_places_are_built() {
+        let track = [line((0.0, 0.0), (10_000.0, 0.0))];
+        let bounds = Rect::new(0.0, 0.0, 1e-5, 1e-5);
+        let thin = Scatter {
+            spacing: 0.0,
+            ..Scatter::DEFAULT
+        };
+        assert_eq!(scatter_maps(&track, bounds, thin), Err(Refusal::TooMany));
     }
 }
