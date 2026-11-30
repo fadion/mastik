@@ -30,6 +30,11 @@ pub trait VideoFeed: Send {
     /// Frames a second the store asks at: for a variable-rate clip, the rate
     /// of its closest frames rather than its mean, so a burst is not skipped.
     fn fps(&self) -> f64;
+    /// The clip's own frame rate, its frames over its length, as the chrome
+    /// names it: [`Self::fps`] for a clip whose frames are evenly spaced.
+    fn rate(&self) -> f64 {
+        self.fps()
+    }
     /// The pixel size of every frame.
     fn size(&self) -> (u32, u32);
     /// Ask for the frame showing `t` seconds in, wrapped at the length, without

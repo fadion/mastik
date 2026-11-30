@@ -630,14 +630,22 @@ impl Playing {
         // Moving pictures play on the canvas's clock; *Pause animations* does
         // not reach the player, which shows the design as it runs. A video's
         // open and each of its frames land only in a `prepare`, which moves the
-        // generation, so the store is prepared every pass, not only on a redraw.
+        // generation, so the store is prepared every pass, not only on a redraw,
+        // and only here: `render_play` leaves it to this.
         let doc = self.player.document();
         let pictures = self.canvas.as_mut().map(|c| {
             c.images_mut().set_time(Some(ui.input(|i| i.time)));
             c.images_mut().prepare(doc);
             c.images().generation()
         });
+        // A picture drawn from its reduced preview settles to full resolution
+        // only when it is drawn again on the passes after.
+        let owed = self
+            .canvas
+            .as_ref()
+            .is_some_and(|c| c.images().wants_frame());
         let stale = moved
+            || owed
             || self.texture.is_none()
             || pictures != self.drawn_pictures
             || self
@@ -655,6 +663,13 @@ impl Playing {
             );
             self.drawn = Some((scene.clone(), px));
             self.drawn_pictures = Some(canvas.images().generation());
+        }
+        if self
+            .canvas
+            .as_ref()
+            .is_some_and(|c| c.images().wants_frame())
+        {
+            ui.ctx().request_repaint();
         }
         if let Some(due) = self
             .canvas

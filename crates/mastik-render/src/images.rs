@@ -252,7 +252,10 @@ struct Video {
     /// Behind a lock because a poster is asked for where pixels are read, by a
     /// scene walk that holds the store immutably.
     feed: Mutex<Box<dyn crate::video::VideoFeed>>,
+    /// The rate frames are asked at, and the clip's own rate, which the chrome
+    /// reads (`VideoFeed::fps`, `VideoFeed::rate`).
     fps: f64,
+    rate: f64,
     length: f64,
     /// Its first frame, the default poster.
     first: ImageData,
@@ -278,6 +281,7 @@ struct Opening {
 /// A video's rate and length, as the chrome reads them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VideoInfo {
+    /// Its own frame rate, frames over length; not the rate a player asks at.
     pub fps: f64,
     /// One loop, in seconds.
     pub length: f64,
@@ -560,6 +564,9 @@ pub struct ImageStore {
     opening: FxHashMap<ImageId, Opening>,
     /// Videos' poster frames, by picture and poster, decoded once each.
     posters: Mutex<Posters>,
+    /// Pictures another open document carries ([`Self::keep_behind`]): a
+    /// video among them is not counted against [`STALE_VIDEOS`].
+    behind: rustc_hash::FxHashSet<ImageId>,
 }
 
 /// Videos' poster frames past their first. Past [`VIDEO_POSTERS`], a new one
@@ -665,7 +672,16 @@ impl ImageStore {
             codec: None,
             opening: FxHashMap::default(),
             posters: Mutex::default(),
+            behind: Default::default(),
         }
+    }
+
+    /// The pictures the open documents not being drawn carry. A video among
+    /// them stays held past [`STALE_VIDEOS`], so switching back to its document
+    /// finds it playing rather than opening it again; the budget still lets it
+    /// go.
+    pub fn keep_behind(&mut self, ids: impl IntoIterator<Item = ImageId>) {
+        self.behind = ids.into_iter().collect();
     }
 
     /// Lend the store a video codec, so a video in the document plays.
@@ -692,7 +708,7 @@ impl ImageStore {
     pub fn video(&self, id: &ImageId) -> Option<VideoInfo> {
         let v = self.entries.get(id)?.video.as_ref()?;
         Some(VideoInfo {
-            fps: v.fps,
+            fps: v.rate,
             length: v.length,
         })
     }
@@ -812,6 +828,7 @@ impl ImageStore {
         };
         let video = Video {
             fps: feed.fps(),
+            rate: feed.rate(),
             length: feed.length(),
             feed: Mutex::new(feed),
             first: first.clone(),
@@ -1625,13 +1642,18 @@ impl ImageStore {
     }
 
     /// Drop entries nothing saw this pass, oldest first, until the held bytes are
-    /// back under budget and no more than [`STALE_VIDEOS`] stale videos are left.
+    /// back under budget and no more than [`STALE_VIDEOS`] stale videos are left,
+    /// a video another open document carries not counted.
     ///
     /// Oldest-first rather than largest-first: the biggest stale image is as
     /// likely as any to be the one an undo brings back.
     fn evict_stale(&mut self, now: u64) {
-        let stale_video = |e: &Entry| e.touched < now && e.video.is_some();
-        let mut videos = self.entries.values().filter(|e| stale_video(e)).count();
+        let behind = &self.behind;
+        let stale_video =
+            |id: &ImageId, e: &Entry| e.touched < now && e.video.is_some() && !behind.contains(id);
+        let mut videos = (self.entries.iter())
+            .filter(|(id, e)| stale_video(id, e))
+            .count();
         let mut held = self.bytes_held();
         if held <= self.budget && videos <= STALE_VIDEOS {
             return;
@@ -1644,7 +1666,7 @@ impl ImageStore {
             .collect();
         stale.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         for (_, id) in stale {
-            let video = self.entries[&id].video.is_some();
+            let video = stale_video(&id, &self.entries[&id]);
             if held <= self.budget && !(video && videos > STALE_VIDEOS) {
                 continue;
             }
@@ -4193,6 +4215,10 @@ mod tests {
         fn fps(&self) -> f64 {
             10.0
         }
+        /// Under its pace, as a variable-rate clip's mean is.
+        fn rate(&self) -> f64 {
+            8.0
+        }
         fn size(&self) -> (u32, u32) {
             (2, 2)
         }
@@ -4237,7 +4263,7 @@ mod tests {
     /// is a missing picture.
     ///
     /// flip: `set_time` not asking the feed (`want`) → fails at "a frame
-    /// landed".
+    /// landed"; `ImageStore::video` answering the pace → fails at "its own rate".
     #[test]
     fn a_video_plays_through_the_lent_codec() {
         let doc = video_doc();
@@ -4248,7 +4274,11 @@ mod tests {
         let mut store = ImageStore::new().with_video(Arc::new(FakeCodec));
         store.prepare(&doc);
         let info = store.video(&id("v")).expect("a video");
-        assert_eq!((info.fps, info.length), (10.0, 1.0));
+        assert_eq!(
+            (info.fps, info.length),
+            (8.0, 1.0),
+            "its own rate, not the pace it is asked at"
+        );
         let poster = ImageRef {
             poster: 0.35,
             ..ImageRef::new(id("v"))
@@ -4495,10 +4525,12 @@ mod tests {
 
     /// A video is counted at the frames it holds, and the store keeps no more
     /// than `STALE_VIDEOS` videos the document dropped, each holding a decoder
-    /// and its thread, however far under budget it is.
+    /// and its thread, however far under budget it is; one another open
+    /// document carries is not counted.
     ///
     /// flip: `evict_stale` without its stale-video cap → fails at "stale videos
-    /// let go".
+    /// let go"; counting the videos `keep_behind` names → fails at "held behind
+    /// its tab".
     #[test]
     fn a_store_lets_go_of_videos_the_document_dropped_past_a_few() {
         let videos = |n: usize| {
@@ -4531,5 +4563,29 @@ mod tests {
         assert!(store.video(&id("v5")).is_some(), "the one on show stays");
         assert!(store.video(&id("v4")).is_some(), "the newest stale stays");
         assert!(store.video(&id("v0")).is_none(), "the oldest goes first");
+
+        // Videos another open document carries are not counted: a tab
+        // switched away from and back finds every one still held.
+        let behind: Vec<ImageId> = (0..6).map(|n| id(&format!("b{n}"))).collect();
+        let mut tab = mastik_core::Document::new(mastik_core::IdSource::new(5).mint());
+        let ops = (behind.iter())
+            .map(|b| mastik_core::Operation::AddImage {
+                id: b.clone(),
+                entry: mastik_core::ImageEntry {
+                    source: CoreSource::Embedded(vec![0u8; 8].into()),
+                    format: ImageFormat::Mp4,
+                    width: 2,
+                    height: 2,
+                },
+            })
+            .collect();
+        tab.apply(&mastik_core::Transaction(ops)).unwrap();
+        store.prepare(&tab);
+        store.keep_behind(behind.clone());
+        store.prepare(&videos(5));
+        store.prepare(&videos(5));
+        for b in &behind {
+            assert!(store.video(b).is_some(), "{b:?} held behind its tab");
+        }
     }
 }

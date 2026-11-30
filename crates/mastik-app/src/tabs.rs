@@ -539,6 +539,23 @@ impl MastikApp {
         self.open_menu = crate::app::TopMenu::None;
         self.context_menu = None;
         self.palette = None;
+        self.keep_videos_behind();
+    }
+
+    /// Tell the canvas's store which videos the parked tabs carry: the store is
+    /// shared by every tab, and a video another tab carries is held for its
+    /// return rather than let go as one no document carries.
+    fn keep_videos_behind(&mut self) {
+        let ids: Vec<mastik_core::ImageId> = (self.tabs.list.iter())
+            .filter_map(|t| match &t.body {
+                Body::Parked(p) => Some(&p.session.doc),
+                _ => None,
+            })
+            .flat_map(|doc| doc.images())
+            .filter(|(_, e)| e.format.is_video())
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.canvas.images_mut().keep_behind(ids);
     }
 
     /// Bring tab `id` to the front, its state into the fields; a tab that is only a
@@ -809,6 +826,7 @@ impl MastikApp {
         {
             self.forget_snapshot(key);
         }
+        self.keep_videos_behind();
         if let Some(path) = path {
             self.tabs.closed.push((path, index));
         }

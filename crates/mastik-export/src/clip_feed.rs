@@ -50,6 +50,7 @@ impl VideoCodec for Codec {
         let info = Info {
             length: clip.duration_s(),
             fps: clip.pace(),
+            rate: clip.fps(),
             size: (clip.width(), clip.height()),
         };
         let first = frame(&mut clip, 0.0, info.size);
@@ -75,6 +76,8 @@ struct Info {
     /// [`Clip::pace`], so the store asks often enough for a variable-rate
     /// clip's bursts.
     fps: f64,
+    /// [`Clip::fps`], the clip's own rate.
+    rate: f64,
     size: (u32, u32),
 }
 
@@ -109,6 +112,10 @@ impl VideoFeed for Blocking {
 
     fn fps(&self) -> f64 {
         self.info.fps
+    }
+
+    fn rate(&self) -> f64 {
+        self.info.rate
     }
 
     fn size(&self) -> (u32, u32) {
@@ -223,6 +230,10 @@ impl VideoFeed for Threaded {
         self.info.fps
     }
 
+    fn rate(&self) -> f64 {
+        self.info.rate
+    }
+
     fn size(&self) -> (u32, u32) {
         self.info.size
     }
@@ -306,9 +317,12 @@ mod tests {
     /// is paced faster than its mean and hands over each frame asked for at
     /// its own start, however close the frames sit.
     ///
+    /// It names its own rate, the mean, apart from that pace.
+    ///
     /// flip: `Codec::open` pacing by `Clip::fps` → fails at "paced"; the
     /// decoder thread skipping by `frame_index` on the paced grid → fails at
-    /// "frame 2 handed over".
+    /// "frame 2 handed over"; `Info::rate` from `Clip::pace` → fails at "its
+    /// own rate".
     #[test]
     fn a_threaded_feed_hands_over_each_frame_of_a_burst() {
         let starts = [0, 300, 302, 304];
@@ -321,6 +335,11 @@ mod tests {
         });
         let mut feed = codec.open(bytes).expect("opens");
         assert!((feed.fps() - crate::clip::MAX_PACE).abs() < 1e-9, "paced");
+        assert!(
+            (feed.rate() - 4.0).abs() < 1e-9,
+            "its own rate, four frames in a second: {}",
+            feed.rate()
+        );
         for (k, &start) in starts.iter().enumerate().skip(1) {
             feed.want(start as f64 / 600.0);
             rx.recv_timeout(std::time::Duration::from_secs(5))

@@ -611,6 +611,10 @@ impl CanvasRenderer {
     /// `pixel_size` device pixels over `backdrop`, and return the texture to show.
     /// Always drawn whole: the caller asks only when the scene or the copy moved.
     /// `None` headless, or when the draw failed.
+    ///
+    /// The caller prepares the store, once a pass: each `prepare` ticks the
+    /// store's frame clock, and an adjusted picture settles to full resolution
+    /// only when it is asked on consecutive ticks.
     pub(crate) fn render_play(
         &mut self,
         doc: &Document,
@@ -622,7 +626,6 @@ impl CanvasRenderer {
         if pixel_size.0 == 0 || pixel_size.1 == 0 {
             return None;
         }
-        self.images.prepare(doc);
         self.images.begin_draw();
         self.frame += 1;
         let gpu = self.gpu.as_mut()?;
@@ -28950,6 +28953,54 @@ mod redraw_tests {
             );
         }
         assert_eq!(app.canvas.draws(), before, "a pointer moving");
+    }
+
+    /// `render_play` leaves the store's frame clock to the player's one
+    /// `prepare` a pass, so an adjusted picture asked on one pass is still owed
+    /// its next frame however often the pass draws.
+    ///
+    /// flip: `render_play` preparing the store itself → fails at "still owed".
+    #[test]
+    fn a_play_draw_leaves_the_frame_clock_to_its_caller() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let n = mastik_render::images::PREVIEW_EDGE * 2;
+        let id = mastik_core::ImageId("big".into());
+        let data = mastik_core::peniko::ImageData {
+            data: mastik_core::peniko::Blob::new(std::sync::Arc::new(vec![
+                128u8;
+                (n * n * 4) as usize
+            ])),
+            format: mastik_core::peniko::ImageFormat::Rgba8,
+            alpha_type: mastik_core::peniko::ImageAlphaType::Alpha,
+            width: n,
+            height: n,
+        };
+        app.canvas.images_mut().stand_in(&id, data);
+        let mut picture = mastik_core::ImageRef::new(id);
+        picture.adjust.exposure = 0.5;
+        let doc = app.session.doc.clone();
+        app.canvas.images_mut().prepare(&doc);
+        let px = app.canvas.images().pixels(&picture).expect("held");
+        assert!(px.data.width < n, "fixture: drawn from its preview");
+        let scene = mastik_play::Scene {
+            page: app.session.page,
+            size: Size::new(10.0, 10.0),
+            layers: Vec::new(),
+            patches: Vec::new(),
+            hint_flash: None,
+        };
+        let res = app.session.resolved.clone();
+        for _ in 0..2 {
+            let _ = app.canvas.render_play(
+                &doc,
+                &res,
+                &scene,
+                (10, 10),
+                mastik_core::peniko::Color::WHITE,
+            );
+        }
+        assert!(app.canvas.images().wants_frame(), "still owed");
     }
 
     /// A commit, an undo, a preview, its clear, a camera move, outline view and
