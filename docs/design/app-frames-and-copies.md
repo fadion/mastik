@@ -28,7 +28,8 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
   locked layer counts, a slice never), tested on a 1×2pt grid over the tag (`canvas::carve`,
   `CARVE_CELL`) and read through the gesture in flight, so a dragged layer covers where it is
   drawn. `paints_at` reads committed shapes, so while a gesture draws a layer near the tag otherwise
-  than moved (reshaped, repainted, restacked, or a ghost), the tag draws whole until it lands
+  than moved whole (reshaped, repainted, restacked, a ghost, or a layer inside it moved, such as a
+  group's child or a boolean's operand), the tag draws whole until it lands
   (`canvas::reshaped_in`). A translucent layer hides the tag fully. A selected frame's tag, the entered instance's
   and the assistant's scoped frame's draw whole and pick whole (`label_on_top`), so a dragged frame keeps its name in sight.
 - Component tags: a main's is a violet chip (same selected or not); an instance's a violet label with

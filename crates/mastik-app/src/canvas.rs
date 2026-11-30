@@ -1686,8 +1686,9 @@ pub(crate) struct TrialOutline {
 const CARVE_CELL: egui::Vec2 = egui::vec2(1.0, 2.0);
 
 /// Whether the preview `over` draws `top` or a layer under it otherwise than
-/// the document holds it, beyond a move: a new shape, paint, text, visibility,
-/// layout or child order. A move alone the tag's carve reads through.
+/// the document holds it, beyond a move of `top`: a new shape, paint, text,
+/// visibility, layout or child order, or a layer under it moved (a group's
+/// child, a boolean's operand). The carve reads through a move of `top` alone.
 fn reshaped_in(
     doc: &mastik_core::Document,
     over: &mastik_render::RenderOverrides,
@@ -1699,7 +1700,8 @@ fn reshaped_in(
             return true;
         }
         if over.get(id).is_some_and(|n| {
-            n.kind.is_some()
+            (id != top && n.transform.is_some())
+                || n.kind.is_some()
                 || n.paint.is_some()
                 || n.text.is_some()
                 || n.visible.is_some()
@@ -20987,6 +20989,79 @@ mod frame_menu_door_tests {
         assert!(app.session.has_gesture_preview(), "fixture: a gesture");
         let pieces = app.uncovered(id, label, rect, 1.0);
         assert_eq!(pieces, vec![label], "whole while the oval is reshaped");
+    }
+
+    /// A layer moved inside a top-level group is drawn where the preview puts
+    /// it, so the tag is not carved by where it was: drawn whole until the
+    /// gesture lands. A move of the group itself still carves through it.
+    /// flip: `reshaped_in` ignoring a transform below the top → fails at "whole
+    /// while a member moves".
+    #[test]
+    fn a_frames_tag_reads_a_grouped_layers_move() {
+        let mut app = MastikApp::headless(&egui::Context::default());
+        let page = app.session.page;
+        let id = app.session.ids.mint();
+        let tx = mastik_core::edit::create_artboard(
+            id,
+            page,
+            0,
+            Affine::IDENTITY,
+            Point::new(0.0, 0.0),
+            Point::new(200.0, 200.0),
+            mastik_core::peniko::Color::WHITE,
+        );
+        assert!(app.session.commit(tx));
+        // The same oval as above, in a group stacked over the frame.
+        let [group, oval] = [(); 2].map(|_| app.session.ids.mint());
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: group,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Group,
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: oval,
+                parent: group,
+                index: 0,
+                kind: NodeKind::Ellipse {
+                    size: Size::new(70.0, 70.0),
+                    arc: Default::default(),
+                },
+                transform: Some(Affine::translate((25.0, -10.0))),
+                name: None,
+            },
+        ])));
+        app.session.camera.zoom = 1.0;
+        app.session.camera.center = Point::new(0.0, 0.0);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let at = |app: &MastikApp, x, y| app.to_screen(Point::new(x, y), rect, 1.0);
+        let label = egui::Rect::from_min_max(at(&app, 0.0, -14.0), at(&app, 160.0, -2.0));
+        let under = at(&app, 60.0, -4.0);
+        let pieces = app.uncovered(id, label, rect, 1.0);
+        assert!(
+            !pieces.iter().any(|r| r.contains(under)),
+            "fixture: under the grouped oval's ink"
+        );
+        // Along the tag, so the group still reaches it.
+        let away = Affine::translate((105.0, -10.0));
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: oval,
+                transform: away,
+            }]));
+        assert!(app.session.has_gesture_preview(), "fixture: a gesture");
+        let pieces = app.uncovered(id, label, rect, 1.0);
+        assert_eq!(pieces, vec![label], "whole while a member moves");
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: group,
+                transform: Affine::translate((5.0, 0.0)),
+            }]));
+        let pieces = app.uncovered(id, label, rect, 1.0);
+        assert_ne!(pieces, vec![label], "the group's own move carves");
     }
 
     /// A component set's tag is a tab on the frame's top edge; it adds the variant count
