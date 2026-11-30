@@ -10,6 +10,7 @@ use super::Report;
 use super::css::{self, px};
 use super::dom::{Arg, Child, Classes, Element, Instance, Live, TextClass, When, slug};
 use super::image;
+use super::motion;
 use super::tokens::{self, Tokens};
 use crate::svg::fmt;
 use mastik_core::container::{
@@ -18,7 +19,7 @@ use mastik_core::container::{
 };
 use mastik_core::effect::{EFFECT_BLUR, EFFECT_X, EFFECT_Y};
 use mastik_core::element::HtmlElement;
-use mastik_core::kurbo::{Affine, Rect, Size};
+use mastik_core::kurbo::{Affine, Point, Rect, Size};
 use mastik_core::peniko::ImageQuality;
 use mastik_core::style::{StyleId, StyleValue};
 use mastik_core::variable::{ModeId, VarId};
@@ -165,6 +166,51 @@ enum Place {
     Root,
 }
 
+/// How a layer's element was drawn and placed, which its keyed transform is
+/// split from.
+#[derive(Clone, Copy)]
+enum Placed {
+    /// A box turned by `linear` about `center`, its top-left at `top_left`,
+    /// both in the layer's space. `baked` when it holds a picture of the layer,
+    /// whose opacity and colours are drawn into it.
+    Box {
+        linear: Affine,
+        center: Point,
+        top_left: Point,
+        baked: bool,
+    },
+    /// A picture placed by `to_parent` from its own pixels, which `to_layer`
+    /// maps into the layer's space.
+    Picture { to_parent: Affine, to_layer: Affine },
+}
+
+impl Placed {
+    fn baked(self) -> bool {
+        match self {
+            Placed::Box { baked, .. } => baked,
+            Placed::Picture { .. } => true,
+        }
+    }
+
+    /// The same box, holding a picture of the layer.
+    fn holding(self) -> Placed {
+        match self {
+            Placed::Box {
+                linear,
+                center,
+                top_left,
+                ..
+            } => Placed::Box {
+                linear,
+                center,
+                top_left,
+                baked: true,
+            },
+            p => p,
+        }
+    }
+}
+
 /// `origins` as a page. With `components`, an instance of a main is written as a
 /// use of a component made from the main, where it can be; without, every
 /// instance is written out as its layers.
@@ -192,16 +238,8 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         .map(|s| (s.id, names.mint(&format!("text {}", s.name), "text style")))
         .collect();
     let mut walk = Walk {
-        doc,
-        res,
         classes: Classes::reserving(text_names.values()),
         text_names,
-        text_classes: Vec::new(),
-        inside: Vec::new(),
-        main_written: false,
-        report: Report::default(),
-        assets: Vec::new(),
-        tokens: Tokens::new(doc),
         // The page's name, and the component types React and Vue import.
         components: components.then(|| Components {
             names: ["app", "component", "componenttype"]
@@ -209,11 +247,7 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
                 .into(),
             ..Default::default()
         }),
-        bound: HashMap::new(),
-        forwards: HashMap::new(),
-        params_memo: RefCell::default(),
-        inline_memo: RefCell::default(),
-        window: None,
+        ..Walk::bare(doc, res)
     };
     // A frame that picks its mode by width is the window: written alone, it
     // fills it, and the media blocks read the window's width as the canvas
@@ -261,6 +295,24 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
              plain HTML draws each layer as it is",
         );
     }
+    // Each screen's timeline leads the motion it reports.
+    let played: Vec<String> = walk
+        .timelines
+        .iter()
+        .filter_map(|(screen, n)| {
+            let s = doc.get(*screen)?;
+            let what = match *n {
+                1 => "1 track, written as 1 @keyframes".to_string(),
+                n => format!("{n} tracks, written as {n} @keyframes"),
+            };
+            Some(format!(
+                "{} {}: {what}, played on load",
+                kind_word(s),
+                label(s)
+            ))
+        })
+        .collect();
+    walk.report.lead_motion(played);
     for name in walk.tokens.unfollowed(doc) {
         walk.report.approximate(format!(
             "variable “{name}”: it aliases another collection's variables by mode, \
@@ -315,6 +367,12 @@ struct Walk<'a> {
     inline_memo: RefCell<HashMap<NodeId, Option<String>>>,
     /// The page being written's frame filling the window, if it is one.
     window: Option<NodeId>,
+    /// How the element just built was placed, taken by [`Self::node`] as soon
+    /// as the build returns: set last, after the children, so it is the
+    /// element's own.
+    placed: Option<Placed>,
+    /// Each screen whose timeline is written, with how many tracks it plays.
+    timelines: Vec<(NodeId, usize)>,
 }
 
 /// The components made so far.
@@ -342,12 +400,65 @@ struct Signature {
     params: Rc<Vec<Param>>,
 }
 
+/// Why code export cannot give layer `id` an element of its own to animate: it
+/// is a mask, or an ancestor is written as one picture, by the same test the
+/// walk tiers with. `None` when it can, a picture of its own included. Reads
+/// well after "Not keyable: ".
+pub(crate) fn motion_blocker(doc: &Document, res: &Resolved, id: NodeId) -> Option<String> {
+    let node = doc.get(id)?;
+    if node.mask() {
+        return Some("it is a mask, which its parent's picture draws".into());
+    }
+    let walk = Walk::bare(doc, res);
+    let mut at = node.parent();
+    while let Some(a) = at.and_then(|a| doc.get(a)) {
+        if doc.is_page(a.id()) || matches!(a.kind(), NodeKind::Root) {
+            break;
+        }
+        if let Some(why) = walk.css_blocker(a) {
+            return Some(format!(
+                "it is drawn inside {} {}, which code export writes as one picture ({why})",
+                kind_word(a),
+                label(a)
+            ));
+        }
+        at = a.parent();
+    }
+    None
+}
+
 /// What a layer's name reads as in the report: its name in quotes, or its kind.
 pub(super) fn label(node: &Node) -> String {
     if node.name().is_empty() {
         node.kind().default_name().to_lowercase()
     } else {
         format!("“{}”", node.name())
+    }
+}
+
+impl<'a> Walk<'a> {
+    /// A walk of plain HTML with nothing written yet.
+    fn bare(doc: &'a Document, res: &'a Resolved) -> Self {
+        Walk {
+            doc,
+            res,
+            classes: Classes::default(),
+            text_names: HashMap::new(),
+            text_classes: Vec::new(),
+            inside: Vec::new(),
+            main_written: false,
+            report: Report::default(),
+            assets: Vec::new(),
+            tokens: Tokens::new(doc),
+            components: None,
+            bound: HashMap::new(),
+            forwards: HashMap::new(),
+            params_memo: RefCell::default(),
+            inline_memo: RefCell::default(),
+            window: None,
+            placed: None,
+            timelines: Vec::new(),
+        }
     }
 }
 
@@ -510,6 +621,7 @@ impl Walk<'_> {
         if let Some(e) = element {
             self.inside.push(e);
         }
+        let used_here = used.is_some();
         let built = match used {
             Some(el) => Some(el),
             None => match self.css_blocker(node) {
@@ -520,6 +632,7 @@ impl Walk<'_> {
         if element.is_some() {
             self.inside.pop();
         }
+        let placed = self.placed.take();
         let mut el = built?;
         if let Some(e) = element {
             self.write_element(&mut el, node, e);
@@ -541,7 +654,161 @@ impl Walk<'_> {
         el.key = Some(name_step(doc, node));
         el.lineage = Some((node.lineage(), node.lineage_recorded()));
         el.note = (!node.note().is_empty()).then(|| node.note().to_string());
+        match (placed, used_here) {
+            (Some(p), false) => self.animate(&mut el, node, p),
+            _ => self.no_motion(node),
+        }
         Some(el)
+    }
+
+    /// Writes what `node` plays on its screen's timeline onto its element `el`,
+    /// drawn as `placed`: the transform split for its offsets, its opacity and
+    /// fill colours through their custom properties, and one animation per
+    /// track. React and Vue write no timeline yet, and say so once.
+    fn animate(&mut self, el: &mut Element, node: &Node, placed: Placed) {
+        use mastik_core::motion::Property;
+        if self.components.is_some() {
+            return self.no_motion(node);
+        }
+        let doc = self.doc;
+        let scope = motion::scope(doc, node);
+        let who = format!("{} {}", kind_word(node), label(node));
+        if let Some(why) = &scope.left_out {
+            self.report.motion(format!("{who}: {why}"));
+        }
+        let Some(screen) = scope.screen else { return };
+        let timeline = doc
+            .get(screen)
+            .and_then(Node::timeline)
+            .copied()
+            .filter(|t| t.check().is_ok())
+            .unwrap_or_default();
+        let baked = placed.baked();
+        let fills = motion::fill_props(node, &scope.tracks);
+        let mut anims = Vec::new();
+        let mut kept: Vec<Property> = Vec::new();
+        for t in &scope.tracks {
+            let word = motion::property_word(t.property);
+            let custom = match t.property {
+                Property::Fill(item) => {
+                    let Some((_, name)) = fills.iter().find(|(f, _)| *f == item) else {
+                        let why = match node.paint().fills.iter().any(|f| f.id == item) {
+                            true => {
+                                "is past the eight fill colours code export writes per layer, \
+                                     so it is left out"
+                            }
+                            false => "names a fill that is gone, so it is skipped",
+                        };
+                        self.report.motion(format!("{who}: its {word} track {why}"));
+                        continue;
+                    };
+                    // `paint` and `text` set the colour's design value where they
+                    // wrote the fill through it; a fill drawn otherwise has none.
+                    if baked || !el.style.iter().any(|(p, _)| p == name) {
+                        self.report.motion(format!(
+                            "{who}: its {word} track is left out, since that fill is not \
+                             drawn as a plain colour here"
+                        ));
+                        continue;
+                    }
+                    *name
+                }
+                Property::Opacity => {
+                    let design = el
+                        .style
+                        .iter()
+                        .find(|(p, _)| *p == "opacity")
+                        .map_or_else(|| "1".to_string(), |(_, v)| v.clone());
+                    // A picture draws its opacity in; at 1 the track's values
+                    // are the element's own.
+                    if baked && doc.drawn_opacity(node.id()) < 1.0 {
+                        self.report.motion(format!(
+                            "{who}: drawn as a picture with its opacity in it, so its \
+                             opacity track is left out"
+                        ));
+                        continue;
+                    }
+                    el.set("--m-op", design.clone());
+                    el.set("opacity", format!("var(--m-op, {design})"));
+                    "--m-op"
+                }
+                p => motion::custom_property(p).expect("only a fill has none"),
+            };
+            let mut notes = Vec::new();
+            let frames = motion::keyframes(t, custom, timeline.length_ms, &mut notes);
+            for n in notes {
+                self.report.motion(format!("{who}, {word}: {n}"));
+            }
+            kept.push(t.property);
+            anims.push(motion::Anim {
+                suffix: motion::suffix(custom),
+                property: custom,
+                frames,
+            });
+        }
+        if anims.is_empty() {
+            return;
+        }
+        let has = |p: Property| kept.contains(&p);
+        let turns = has(Property::Rotation) || has(Property::ScaleX) || has(Property::ScaleY);
+        if turns || has(Property::X) || has(Property::Y) {
+            let split = turns.then(|| {
+                let pivot = mastik_core::geometry::pivot_point(
+                    node.pivot(),
+                    mastik_core::query::local_box(doc, self.res, node.id()).unwrap_or(Rect::ZERO),
+                );
+                match placed {
+                    Placed::Box {
+                        linear,
+                        center,
+                        top_left,
+                        ..
+                    } => motion::split_box(linear, center, top_left, pivot),
+                    Placed::Picture {
+                        to_parent,
+                        to_layer,
+                    } => {
+                        // `translate` and the split carry the whole placement.
+                        el.set("left", "0");
+                        el.set("top", "0");
+                        motion::split_picture(to_parent, to_layer, pivot)
+                    }
+                }
+            });
+            motion::write_transform(el, split, has);
+        }
+        match self.timelines.iter_mut().find(|(s, _)| *s == screen) {
+            Some((_, n)) => *n += anims.len(),
+            None => self.timelines.push((screen, anims.len())),
+        }
+        el.motion = Some(Box::new(motion::Motion {
+            length_ms: timeline.length_ms,
+            clock: timeline.clock(),
+            anims,
+        }));
+    }
+
+    /// The custom property each of `node`'s keyed fills is written through, by
+    /// fill item; none outside plain HTML or a screen's timeline.
+    fn fill_vars(&self, node: &Node) -> Vec<(ItemId, &'static str)> {
+        if self.components.is_some() {
+            return Vec::new();
+        }
+        let scope = motion::scope(self.doc, node);
+        match scope.screen {
+            Some(_) => motion::fill_props(node, &scope.tracks),
+            None => Vec::new(),
+        }
+    }
+
+    /// Says, once, that React and Vue leave a keyed layer at its design.
+    fn no_motion(&mut self, node: &Node) {
+        if self.components.is_some() && !node.tracks().is_empty() {
+            self.report.motion(
+                "Timelines are written by the HTML export; React and Vue draw each layer at \
+                 its design time",
+            );
+        }
     }
 
     /// Why the instance at `root` cannot be a use of its main's component, or
@@ -1693,7 +1960,7 @@ impl Walk<'_> {
         let mut el = Element::new("div", self.classes.mint(node.name(), kind.default_name()));
         let shared = self.shared_box(node, place);
         let bx = self.box_rect(node).or(shared);
-        self.place(&mut el, node, &kind, bx, place);
+        let placed = self.place(&mut el, node, &kind, bx, place);
         if let Some(mode) = self.tokens.modes_attr(node.modes().iter().copied()) {
             el.attrs.push(("data-mode", mode));
         }
@@ -1859,13 +2126,15 @@ impl Walk<'_> {
                 }
             }
         }
+        self.placed = Some(placed);
         el
     }
 
     /// Position and size `el` as `place` says. The box's slot is its top-left
     /// before its own transform, which turns it about its centre, CSS's default
     /// `transform-origin` — a group without a layout has no box, so it turns about
-    /// its own origin.
+    /// its own origin. Answers how the box was placed, which a keyed layer's
+    /// transform is split from.
     fn place(
         &mut self,
         el: &mut Element,
@@ -1873,7 +2142,7 @@ impl Walk<'_> {
         kind: &NodeKind,
         bx: Option<Rect>,
         place: Place,
-    ) {
+    ) -> Placed {
         let item = node.item();
         let bx_or_point = bx.unwrap_or(Rect::ZERO);
         match place {
@@ -2087,6 +2356,21 @@ impl Walk<'_> {
                 }
             }
         }
+        // Every arm turns the box about its centre, or about its origin when
+        // it has none (`transform-origin: 0 0`).
+        let linear = match place {
+            Place::Flow { .. } => css::linear(node.transform()),
+            Place::Free { local, .. } | Place::Share { local, .. } => css::linear(local),
+            Place::Root => Affine::IDENTITY,
+        };
+        let (center, top_left) =
+            bx.map_or((Point::ZERO, Point::ZERO), |b| (b.center(), b.origin()));
+        Placed::Box {
+            linear,
+            center,
+            top_left,
+            baked: false,
+        }
     }
 
     /// A box's own size on `axis` (0 width, 1 height): its bound variable's, else
@@ -2273,6 +2557,17 @@ impl Walk<'_> {
         let stored = node.paint();
         let mut pixelated = false;
         let mut pictured = false;
+        // A keyed colour is written through its custom property, its design
+        // value set beside it.
+        let keyed = self.fill_vars(node);
+        let mut designs = Vec::new();
+        let mut through = |id: ItemId, colour: String| match keyed.iter().find(|(f, _)| *f == id) {
+            Some((_, name)) => {
+                designs.push((*name, colour.clone()));
+                format!("var({name}, {colour})")
+            }
+            None => colour,
+        };
         // Each layer with whether it is a lone colour, which only a stack needs
         // written as a one-colour gradient.
         let layers: Vec<(String, bool)> = paint
@@ -2282,7 +2577,9 @@ impl Walk<'_> {
             .filter(|(f, _)| f.visible)
             .rev()
             .filter_map(|(f, s)| match &s.brush {
-                BrushSource::Bound { var, alpha } => Some((self.tokens.color(*var, *alpha), true)),
+                BrushSource::Bound { var, alpha } => {
+                    Some((through(s.id, self.tokens.color(*var, *alpha)), true))
+                }
                 BrushSource::Literal(Brush::Image(img)) => {
                     let layer = image::layer(self.doc, img, size).ok()?;
                     if !self.assets.iter().any(|(p, _)| *p == layer.path)
@@ -2295,7 +2592,7 @@ impl Walk<'_> {
                     Some((layer.css, false))
                 }
                 BrushSource::Literal(_) => match f.brush.drawn() {
-                    Brush::Solid(c) => Some((css::color(*c, 1.0), true)),
+                    Brush::Solid(c) => Some((through(s.id, css::color(*c, 1.0)), true)),
                     drawn => {
                         if let Brush::Mesh(_) = drawn {
                             self.report.approximate(format!(
@@ -2311,6 +2608,9 @@ impl Walk<'_> {
                 },
             })
             .collect();
+        for (name, colour) in designs {
+            el.set(name, colour);
+        }
         if let [(only, _)] = layers.as_slice() {
             el.set("background", only.clone());
         } else if !layers.is_empty() {
@@ -2772,15 +3072,25 @@ impl Walk<'_> {
             .iter()
             .zip(&node.paint().fills)
             .find(|(f, _)| f.visible)
-            .map(|(f, stored)| (f.brush.drawn().clone(), &stored.brush));
-        match ink {
-            Some((_, BrushSource::Bound { var, alpha })) => {
-                let c = self.tokens.color(*var, *alpha);
-                el.set("color", c);
+            .map(|(f, stored)| (f.brush.drawn().clone(), &stored.brush, stored.id));
+        let colour = match ink {
+            Some((_, BrushSource::Bound { var, alpha }, id)) => {
+                Some((self.tokens.color(*var, *alpha), id))
             }
-            Some((Brush::Solid(c), _)) => el.set("color", css::color(c, 1.0)),
+            Some((Brush::Solid(c), _, id)) => Some((css::color(c, 1.0), id)),
+            _ => None,
+        };
+        match colour {
+            // A keyed colour is written through its custom property.
+            Some((c, id)) => match self.fill_vars(node).into_iter().find(|(f, _)| *f == id) {
+                Some((_, name)) => {
+                    el.set(name, c.clone());
+                    el.set("color", format!("var({name}, {c})"));
+                }
+                None => el.set("color", c),
+            },
             // Text with no ink is black, as on the canvas.
-            _ => el.set("color", "#000000"),
+            None => el.set("color", "#000000"),
         }
         for (p, v) in face(style, None) {
             el.set(p, v);
@@ -3328,6 +3638,21 @@ impl Walk<'_> {
             }
             under.extend(n.children());
         }
+        // The layers drawn into the picture are never walked, so their keys go.
+        if self.components.is_none() {
+            for at in drawn.iter().filter(|d| **d != id) {
+                let Some(n) = self.doc.get(*at) else { continue };
+                if motion::scope(self.doc, n).screen.is_some() {
+                    self.report.motion(format!(
+                        "{} {}: inside {} {}, drawn as a picture, so its keys are left out",
+                        kind_word(n),
+                        label(n),
+                        kind_word(node),
+                        label(node)
+                    ));
+                }
+            }
+        }
         // In its own space, so the same picture in two variants writes the same
         // markup, and a variant tree pairs it with its counterpart.
         let svg = crate::svg::svg_at_zero(
@@ -3431,6 +3756,7 @@ impl Walk<'_> {
         if (markup || matches!(place, Place::Share { .. }))
             && let Some(Stretching {
                 mut holder,
+                placed,
                 view: g,
                 stretched: on,
                 into_own,
@@ -3478,6 +3804,7 @@ impl Walk<'_> {
                 pic.set("height", height);
             }
             holder.children.push(Child::Element(Box::new(pic)));
+            self.placed = Some(placed.holding());
             return Some(holder);
         }
         match place {
@@ -3493,6 +3820,10 @@ impl Walk<'_> {
                 // parent element, `world` into the world.
                 let to_parent = local * world.inverse() * at_ink;
                 set_transform(&mut pic, to_parent);
+                self.placed = Some(Placed::Picture {
+                    to_parent,
+                    to_layer: world.inverse() * at_ink,
+                });
                 Some(pic)
             }
             Place::Flow { .. } => {
@@ -3502,11 +3833,12 @@ impl Walk<'_> {
                 let bx = self.box_rect(node);
                 let mut holder =
                     Element::new("div", self.classes.mint(&format!("{class} box"), "box"));
-                self.place(&mut holder, node, &kind, bx, place);
+                let placed = self.place(&mut holder, node, &kind, bx, place);
                 let origin = bx.map(|b| b.origin().to_vec2()).unwrap_or_default();
                 let to_box = Affine::translate(-origin) * world.inverse() * at_ink;
                 set_transform(&mut pic, to_box);
                 holder.children.push(Child::Element(Box::new(pic)));
+                self.placed = Some(placed.holding());
                 Some(holder)
             }
         }
@@ -3558,9 +3890,10 @@ impl Walk<'_> {
             let view = bx + (world.translation() - ink.origin().to_vec2());
             let class = self.classes.mint(&format!("{} box", node.name()), "box");
             let mut holder = Element::new("div", class);
-            self.place(&mut holder, node, &kind, Some(bx), place);
+            let placed = self.place(&mut holder, node, &kind, Some(bx), place);
             return Some(Stretching {
                 holder,
+                placed,
                 view,
                 stretched,
                 into_own: None,
@@ -3585,9 +3918,10 @@ impl Walk<'_> {
         let into_own = world.inverse() * Affine::translate(ink.origin().to_vec2());
         let class = self.classes.mint(&format!("{} box", node.name()), "box");
         let mut holder = Element::new("div", class);
-        self.place(&mut holder, node, &kind, Some(bx), place);
+        let placed = self.place(&mut holder, node, &kind, Some(bx), place);
         Some(Stretching {
             holder,
+            placed,
             view: bx,
             stretched,
             into_own: Some(into_own),
@@ -3873,6 +4207,8 @@ fn share_axes(kind: &NodeKind, bx: Rect) -> (bool, bool) {
 struct Stretching {
     /// The element the layer's insets or share place.
     holder: Element,
+    /// How the holder was placed.
+    placed: Placed,
     /// The picture's `viewBox`: its geometry box in its markup's space, or in
     /// the layer's own space when `into_own` is set.
     view: Rect,

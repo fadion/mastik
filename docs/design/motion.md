@@ -99,6 +99,76 @@ checks all call it, so they agree.
   order: `translate`, then `rotate` and `scale` about the pivot, then the static skew and flip.
   The design's own rotation joins the pose's, so a neutral pose returns the design unchanged.
 
+## Export
+
+SVG, PDF and PNG draw the stored design; tracks change none of their bytes
+(`code_motion.rs`, `the_static_writers_draw_the_design`). HTML code export plays each screen's
+timeline in CSS (`code::motion`, from `Walk::animate`).
+
+- **Which tracks play.** A layer's tracks play on its nearest top-level frame
+  (`query::is_page_frame`), an instance root's `by_parent` tracks likewise from its parent. Tracks
+  inside an instance or under a main belong to a main's timeline, which is not written yet: left
+  out and reported. A track whose fill is gone is skipped, and a layer's fill tracks past eight
+  are left out; both are reported. A timeline failing `check` plays `Timeline::default()`.
+- **`motion_blocker`** (`mastik_export::motion_blocker`) says why code export cannot give a
+  layer an element of its own to animate: it is a mask, or an ancestor is written as one picture
+  (the walk's own `css_blocker`). A layer drawn as a picture of its own is not blocked. Its
+  sentence follows "Not keyable: ", for the editor's keyable predicate.
+- **One track, one registered custom property, one `@keyframes`**, named by the element's class
+  and the property's suffix (`card-x`, `card-op`, `card-color-2`). Each property is registered
+  (`@property`, `inherits: false`), so it interpolates, x and y keep their own keys, and nothing
+  collides with the static rule.
+
+  | Track | Property | Syntax | Value |
+  | --- | --- | --- | --- |
+  | X, Y | `--m-x`, `--m-y` | `<length>` | px offset in the parent's space |
+  | Rotation | `--m-r` | `<angle>` | degrees, turns kept |
+  | ScaleX, ScaleY | `--m-sx`, `--m-sy` | `<number>` | factor |
+  | Opacity | `--m-op` | `<number>` | absolute, 0–1 |
+  | Fill | `--m-color`, `--m-color-2`, … | `<color>` | absolute sRGB, one per fill track |
+
+  Colours are not `--m-fill`, which is the clock's fill mode. Two fill tracks on one layer each
+  feed their own property inside the shared `background` stack, so they stay exact; only tracks
+  that must share one CSS value (shadows) need merging by sampling.
+- **Keys.** A key's selector is its time over the length; the first key holds from 0%, the last
+  to 100%. The animation's timing is `linear`, and each segment's ease sits on the keyframe it
+  starts from: `ease`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier()`, `steps(n, jump-*)`;
+  Linear writes none. A spring is a `linear()` sampled every 60 fps frame (at most 120 stops)
+  from `segment_progress` over its settle time: settling before the next key, a keyframe at the
+  settle time carries the next value; cut by the next key, its `linear()` ends short of 1. A
+  colour spring's stops are clamped to 0–1, as the evaluator mixes colours. A segment running past
+  the end is sampled from `sample` every frame up to 100%, and keys past it never play.
+- **The static rule draws the design.** Every `var()` carries the design as its fallback, so
+  *Copy as CSS* and reduced motion draw it.
+  - Offsets go in `translate`, summed with the walk's own (`calc(-50% + var(--m-x, 0px))`).
+  - Only when rotation or scale is keyed does the transform split, in `motion::compose`'s order:
+    `transform-origin` at the layer's pivot (`geometry::pivot_point` over `query::local_box`),
+    `rotate: calc(<design>deg + var(--m-r, 0deg))`, `scale: var(--m-sx, 1) var(--m-sy, 1)`, skew
+    and flip left in `transform`, and a constant shift in `translate` so moving the origin to the
+    pivot leaves the design in place. `split_box` and `split_picture`'s unit tests pin both
+    against `compose`.
+  - Absolute properties set their design value on the element: `--m-op: 0.5; opacity:
+    var(--m-op, 0.5)`, `--m-color: #ff0000; background: var(--m-color, #ff0000)`.
+  - A layer with an opacity track is always written: the walk elides only hidden layers.
+- **Pictures.** A layer drawn as a picture takes transform tracks, its matrix split the same way,
+  and an opacity track only when its drawn opacity is 1, since the picture draws its opacity in.
+  Its fill tracks are left out, as is any fill track whose fill is not written as a plain colour.
+  Keyed layers inside a picture are never walked, so their keys are left out. Each is reported.
+- **The clock** is custom properties with the timeline's own (`Timeline::clock()`) as fallbacks:
+  `animation-duration: calc(<length>ms / var(--m-speed, 1))`, `animation-delay: var(--m-delay,
+  …)`, `animation-iteration-count: var(--m-iter, …)`, `animation-direction: var(--m-dir, …)`,
+  `animation-fill-mode: var(--m-fill, …)`. Nothing sets them on a screen, so it plays on load; a
+  use is where an instance's clock will set them.
+- **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
+  no-preference)`, after the `@property` rules and before the `@keyframes`.
+  `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap; no
+  UI sets it yet. The fidelity check runs Chrome with `--force-prefers-reduced-motion`, so its shot
+  is the design at rest.
+- **React and Vue** write no timeline yet: each layer at its design, said once in the report.
+- **The report**: `report.txt`'s *Motion:* list (`CodeExport::motion`) opens with one line per
+  screen (its tracks, written as `@keyframes`, played on load), then each layer's sampled, cut,
+  approximated or left-out tracks and why.
+
 ## Save format
 
 Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, both absent when empty. The bump is a

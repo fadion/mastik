@@ -174,6 +174,9 @@ pub fn screenshot(browser: &Path, dir: &Path, width: u32, height: u32) -> Result
         .arg("--force-color-profile=srgb")
         .arg("--font-render-hinting=none")
         .arg("--disable-lcd-text")
+        // A timeline sits inside a reduced-motion query, so the shot is the
+        // design at rest rather than a frame caught mid-animation.
+        .arg("--force-prefers-reduced-motion")
         // Without it the shot can come before the web font has loaded, and the
         // text is not drawn at all.
         .arg("--virtual-time-budget=10000")

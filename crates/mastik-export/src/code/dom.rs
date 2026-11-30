@@ -51,6 +51,9 @@ pub(crate) struct Element {
     pub text_class: Option<std::rc::Rc<TextClass>>,
     /// The layer's annotation, written as a comment atop the element.
     pub note: Option<String>,
+    /// What it plays on its screen's timeline, written by
+    /// `motion::stylesheet` after the page's rules.
+    pub motion: Option<Box<super::motion::Motion>>,
 }
 
 /// A text style written as a global class, which every text using it wears.
