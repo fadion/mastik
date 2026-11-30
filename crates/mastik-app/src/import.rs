@@ -81,6 +81,9 @@ pub(crate) struct Import {
     /// Whether the Image tool was armed with this import's videos while they
     /// prepared ([`MastikApp::pending_videos`]), so it is armed once only.
     armed: bool,
+    /// Whether the videos the Image tool holds are this import's: the one that
+    /// armed it last, so a spot drawn never goes to another import's video.
+    holds_tool: bool,
     /// How many of its files are videos, by name or by their first bytes:
     /// what the tool is armed with.
     videos: usize,
@@ -649,6 +652,7 @@ impl MastikApp {
             tab: self.tabs.active,
             door,
             armed: false,
+            holds_tool: false,
             videos: 0,
             probed: None,
             job: Some(job),
@@ -724,13 +728,14 @@ impl MastikApp {
         import.nth_placeholder(spots.len() as u32 + 1, world)
     }
 
-    /// The import whose videos the Image tool holds while they prepare.
+    /// The import whose videos the Image tool holds while they prepare, while
+    /// its tab is in front.
     fn pending_video_import(&self) -> Option<&Import> {
         if self.pending_videos == 0 {
             return None;
         }
         let active = self.tabs.active;
-        (self.imports.iter()).find(|i| i.tab == active && i.spots_owed() > 0)
+        (self.imports.iter()).find(|i| i.holds_tool && i.tab == active && i.spots_owed() > 0)
     }
 
     /// The size the next video the Image tool holds lands at by a click, as
@@ -748,7 +753,8 @@ impl MastikApp {
             return false;
         }
         let active = self.tabs.active;
-        let import = (self.imports.iter_mut()).find(|i| i.tab == active && i.spots_owed() > 0);
+        let import = (self.imports.iter_mut())
+            .find(|i| i.holds_tool && i.tab == active && i.spots_owed() > 0);
         let Some(import) = import else {
             self.pending_videos = 0;
             self.choose_tool(crate::tools::Tool::Select);
@@ -775,7 +781,7 @@ impl MastikApp {
             return;
         }
         let active = self.tabs.active;
-        let ready = self.imports.iter_mut().find(|i| {
+        let ready = self.imports.iter().position(|i| {
             !i.armed
                 && i.job.is_some()
                 && i.tab == active
@@ -783,9 +789,13 @@ impl MastikApp {
                 && i.preparing.now().is_some()
                 && i.probed.is_some()
         });
-        let Some(import) = ready else {
+        let Some(ready) = ready else {
             return;
         };
+        for (n, i) in self.imports.iter_mut().enumerate() {
+            i.holds_tool = n == ready;
+        }
+        let import = &mut self.imports[ready];
         import.armed = true;
         // A video the name did not give away still counts once it prepares.
         import.videos = import.videos.max(1);
@@ -838,6 +848,14 @@ impl MastikApp {
         if self.imports.is_empty() || self.gesture_live() || self.modal_is_up() {
             return;
         }
+        // The tool holds videos only while their import's tab is in front:
+        // another tab has nowhere to place them.
+        if self.pending_videos > 0 && self.pending_video_import().is_none() {
+            self.pending_videos = 0;
+            if self.tool == crate::tools::Tool::Image && self.pending_images.is_empty() {
+                self.choose_tool(crate::tools::Tool::Select);
+            }
+        }
         self.arm_pending_video();
         let mut say = None;
         let held = self.pending_videos > 0;
@@ -847,7 +865,7 @@ impl MastikApp {
             {
                 import.said = Some(pct);
                 let place = match import.spots_owed() {
-                    _ if !held => "",
+                    _ if !held || !import.holds_tool => "",
                     0 => "",
                     1 => " · click or drag to place it now",
                     _ => " · click or drag to place them now",
@@ -903,7 +921,7 @@ impl MastikApp {
         self.imports = waiting;
         for mut import in ready {
             if let Some(read) = import.read.take() {
-                self.land_import(import.door.clone(), import.armed, read);
+                self.land_import(import.door.clone(), import.holds_tool, read);
             }
         }
     }
@@ -921,10 +939,10 @@ impl MastikApp {
 
     /// Place what one import read, as its door places it, and report it in one
     /// status: the pictures first, then a line per vector file; refusals on their
-    /// own. `armed` says the Image tool was armed with its video while it
-    /// prepared, and is put down if it still holds it.
-    fn land_import(&mut self, door: Door, armed: bool, reads: Vec<Read>) {
-        if armed && self.pending_videos > 0 {
+    /// own. `holds_tool` says the Image tool holds its videos, and is put down
+    /// if it still does.
+    fn land_import(&mut self, door: Door, holds_tool: bool, reads: Vec<Read>) {
+        if holds_tool && self.pending_videos > 0 {
             self.pending_videos = 0;
             if self.tool == crate::tools::Tool::Image && self.pending_images.is_empty() {
                 self.choose_tool(crate::tools::Tool::Select);
@@ -1125,6 +1143,7 @@ mod tests {
             tab,
             door,
             armed: false,
+            holds_tool: false,
             videos: 0,
             probed: None,
             job: Some(job),
@@ -1910,6 +1929,70 @@ mod tests {
         assert!(
             ids.iter().all(|id| app.session.doc.get(*id).is_none()),
             "both undone together"
+        );
+    }
+
+    /// A *Place image* import of one video, its worker held, armed as soon as
+    /// the frame loop polls it.
+    fn armed_place(app: &mut MastikApp, ctx: &egui::Context) -> std::sync::mpsc::Sender<()> {
+        use std::sync::atomic::Ordering;
+        let preparing = Arc::new(Preparing::default());
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let job = Job::spawn("test-import", ctx, move || {
+            let _ = wait.recv();
+            Vec::new()
+        });
+        let door = Door::Place { spots: Vec::new() };
+        let mut import = reading(app.tabs.active, door, job, Arc::clone(&preparing));
+        import.videos = 1;
+        app.imports.push(import);
+        *preparing.size.lock().unwrap() = Some((64, 48));
+        *preparing.name.lock().unwrap() = Some("v.mp4".into());
+        preparing.videos.store(1, Ordering::Release);
+        app.poll_imports();
+        go
+    }
+
+    /// The Image tool holds the import that armed it: a spot drawn goes to that
+    /// import's video, not to an earlier import armed before the tool was put
+    /// down, and another tab puts the tool down rather than holding a video it
+    /// cannot place there.
+    ///
+    /// flip: `pending_video_import` taking any import still owed a spot →
+    /// fails at "the spot goes to the second import"; `poll_imports` keeping the
+    /// tool over another tab → fails at "another tab puts the tool down".
+    #[test]
+    fn the_image_tool_holds_the_import_that_armed_it() {
+        use crate::tools::Tool;
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        app.canvas_px = (800, 600);
+        let _first = armed_place(&mut app, &ctx);
+        assert_eq!(app.tool, Tool::Image, "the first import armed the tool");
+        app.choose_tool(Tool::Select);
+        let _second = armed_place(&mut app, &ctx);
+        assert!(
+            app.tool == Tool::Image && app.pending_videos == 1,
+            "the second import armed it again"
+        );
+        app.place_image_at(Point::new(100.0, 80.0));
+        let spots = |i: &Import| match &i.door {
+            Door::Place { spots } => spots.len(),
+            _ => 0,
+        };
+        assert_eq!(
+            (spots(&app.imports[0]), spots(&app.imports[1])),
+            (0, 1),
+            "the spot goes to the second import"
+        );
+
+        let _third = armed_place(&mut app, &ctx);
+        assert_eq!(app.tool, Tool::Image, "the third armed it");
+        app.tab_for_adopting(None);
+        app.poll_imports();
+        assert!(
+            app.tool == Tool::Select && app.pending_videos == 0,
+            "another tab puts the tool down"
         );
     }
 
