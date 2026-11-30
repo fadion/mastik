@@ -69,9 +69,9 @@ use std::collections::BTreeMap;
 ///   `list_copy` on a copy and every layer inside one; `ChartSummary::data_id`.
 /// - **30** `ChartSummary::kind` may read *Waterfall* or *Radar*; a chart's parts take the
 ///   new roles (stems, heads, connectors, totals, line ends, references);
-///   `ChartSummary::highlight` and `references`, absent when unset;
-///   `ChartSummary::options`, the options that differ from the default, as a
-///   script's `chart.options` reads them;
+///   `ChartSummary::highlight` and `references`, absent when unset, and
+///   `ChartSummary::options`, the options that differ from the default, all
+///   three as a script's `chart` value reads them, colours as `#rrggbb`;
 ///   `NodeSnapshot::styles` may carry `chart`, a chart style;
 ///   `PaintSummary::Image::moving`, on a GIF or video; and on a picture,
 ///   `adjust` may name `midpoint` and `dim`, with `curves` (each channel's
@@ -388,14 +388,16 @@ pub struct ChartSummary {
     /// That data table's id, which the table tools take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_id: Option<String>,
-    /// The highlight in the form `set_chart` takes, absent when nothing is
+    /// The highlight in the form `set_chart` takes and a script's
+    /// `chart.highlight` reads, colours as `"#rrggbb"`; absent when nothing is
     /// highlighted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub highlight: Option<mastik_core::chart::Highlight>,
-    /// The reference lines and bands in the form `set_chart` takes, which
-    /// replaces the whole list: read them to add one.
+    pub highlight: Option<serde_json::Value>,
+    /// The reference lines and bands in the form `set_chart` takes and a
+    /// script's `chart.references` reads, colours as `"#rrggbb"`; the list is
+    /// replaced whole, so read them to add one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub references: Vec<mastik_core::chart::Reference>,
+    pub references: Vec<serde_json::Value>,
     /// The options that differ from a new chart's, as the patch `set_chart`
     /// takes and a script's `chart.options` reads (`verbs::chart_options_patch`);
     /// absent when every option is at its default.
@@ -1388,6 +1390,12 @@ fn drawn_item(doc: &Document, node: &Node) -> mastik_core::container::LayoutItem
 
 fn chart_summary(doc: &Document, id: NodeId, c: &mastik_core::chart::Chart) -> ChartSummary {
     let t = &c.table;
+    // The highlight and references as a script reads them, so one summary
+    // spells every colour alike.
+    let mut short = match mastik_core::verbs::chart_value(doc, id) {
+        Some(serde_json::Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
     ChartSummary {
         kind: c.kind.label().to_string(),
         variant: c.variant().map(str::to_string),
@@ -1432,8 +1440,12 @@ fn chart_summary(doc: &Document, id: NodeId, c: &mastik_core::chart::Chart) -> C
             .filter(|d| doc.data_set(*d).is_some())
             .map(|d| d.0.to_wire()),
         highlight: (c.highlight.target != mastik_core::chart::Highlighted::None)
-            .then(|| c.highlight.clone()),
-        references: c.references.clone(),
+            .then(|| short.remove("highlight"))
+            .flatten(),
+        references: match short.remove("references") {
+            Some(serde_json::Value::Array(r)) => r,
+            _ => Vec::new(),
+        },
         options: mastik_core::verbs::chart_options_patch(&c.options),
     }
 }

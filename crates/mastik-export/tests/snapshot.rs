@@ -938,10 +938,13 @@ fn a_bound_field_reports_its_drawn_value() {
 }
 
 /// A chart frame carries its description — kind, variant, header, row count,
-/// mapping and series, each with its dash and point when its own — and every
-/// part under it its role; nothing else does.
+/// mapping and series, each with its dash and point when its own, its options,
+/// references and highlight with colours as hex — and every part under it its
+/// role; nothing else does.
 ///
-/// flip: `node_snapshot` leaving `role` out → fails at "every part has its role".
+/// flip: `node_snapshot` leaving `role` out → fails at "every part has its role";
+/// `chart_summary` writing references in the model's shape → fails at "a
+/// reference's colour as hex".
 #[test]
 fn a_chart_reports_its_description_and_its_parts_their_roles() {
     use mastik_core::chart::{Chart, ChartKind, ColumnId, SeriesStyle, Stacking};
@@ -968,6 +971,7 @@ fn a_chart_reports_its_description_and_its_parts_their_roles() {
     });
     chart.references.push(mastik_core::chart::Reference {
         id: 7,
+        colour: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(0, 0xff, 0)).into(),
         ..Default::default()
     });
     doc.apply(&Transaction(vec![
@@ -1031,9 +1035,16 @@ fn a_chart_reports_its_description_and_its_parts_their_roles() {
     );
     assert!(!c.linked);
     assert_eq!(
-        c.references.iter().map(|r| r.id).collect::<Vec<_>>(),
-        [7],
+        c.references
+            .iter()
+            .map(|r| r["id"].as_u64())
+            .collect::<Vec<_>>(),
+        [Some(7)],
         "references read back"
+    );
+    assert_eq!(
+        c.references[0]["colour"], "#00ff00",
+        "a reference's colour as hex"
     );
     assert_eq!(c.highlight, None, "no highlight, no key");
     let options = c
@@ -1073,6 +1084,25 @@ fn a_chart_reports_its_description_and_its_parts_their_roles() {
     );
     let back: Snapshot = serde_json::from_str(&serde_json::to_string(&snap).unwrap()).unwrap();
     assert_eq!(snap, back);
+
+    let mut lit = doc.get(frame).unwrap().chart().unwrap().clone();
+    lit.highlight.target = mastik_core::chart::Highlighted::Series(vec!["Revenue".into()]);
+    lit.highlight.muted =
+        Some(mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(0, 0, 0xff)).into());
+    doc.apply(&Transaction(vec![Operation::SetChart {
+        id: frame,
+        chart: Some(Box::new(lit)),
+    }]))
+    .unwrap();
+    let res = Resolved::settled(&mut doc);
+    let snap = snapshot(&doc, &res);
+    let me = snap.nodes.iter().find(|n| n.id == wire(frame)).unwrap();
+    let h = me.chart.as_ref().and_then(|c| c.highlight.as_ref());
+    assert_eq!(
+        h.map(|h| &h["muted"]),
+        Some(&serde_json::Value::from("#0000ff")),
+        "a highlight's colour as hex: {h:?}"
+    );
 }
 
 /// A node's HTML element is its tag, and its address is written only while it
