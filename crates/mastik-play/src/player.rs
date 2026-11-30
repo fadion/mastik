@@ -1188,22 +1188,9 @@ impl Player {
             .collect()
     }
 
-    /// `var` and every variable whose cells reach it through aliases and
-    /// opposites, in any mode, `var` first.
+    /// [`readers`] in the copy.
     pub(crate) fn readers(&self, var: VarId) -> Vec<VarId> {
-        let t = self.doc.variables();
-        let mut out = vec![var];
-        let mut i = 0;
-        while i < out.len() {
-            let at = out[i];
-            for v in t.iter() {
-                if !out.contains(&v.id) && v.cells.values().any(|c| c.target() == Some(at)) {
-                    out.push(v.id);
-                }
-            }
-            i += 1;
-        }
-        out
+        readers(&self.doc, var)
     }
 
     /// [`Self::changed`] for each of `was` that reads otherwise now: a toggle
@@ -1285,6 +1272,24 @@ pub(crate) fn tables_written(tx: &Transaction) -> Vec<mastik_core::list::DataSet
         if !out.contains(id) {
             out.push(*id);
         }
+    }
+    out
+}
+
+/// `var` and every variable of `doc` whose cells reach it through aliases and
+/// opposites, in any mode, `var` first.
+pub(crate) fn readers(doc: &Document, var: VarId) -> Vec<VarId> {
+    let t = doc.variables();
+    let mut out = vec![var];
+    let mut i = 0;
+    while i < out.len() {
+        let at = out[i];
+        for v in t.iter() {
+            if !out.contains(&v.id) && v.cells.values().any(|c| c.target() == Some(at)) {
+                out.push(v.id);
+            }
+        }
+        i += 1;
     }
     out
 }

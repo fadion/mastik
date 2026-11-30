@@ -13,12 +13,13 @@ mod host {
     use mastik_core::verbs::{self, Ctx, Done};
     use mastik_core::{Document, IdSource, NodeId, NodeKind, Resolved, Transaction};
 
-    /// One variable a run gave a play value: its play value and what it read on
-    /// the screen before the run's first write to it.
+    /// One variable a run gave a play value: its play value, and what it and
+    /// each variable reading it through aliases and opposites read on the
+    /// screen before the run's first write to it.
     pub(super) struct Written {
         pub(super) var: VarId,
         pub(super) was: Option<Value>,
-        pub(super) read: Option<Value>,
+        pub(super) read: Vec<(VarId, Option<Value>)>,
     }
 
     /// The copy as a script sees it: verbs answered with the player's ids, each
@@ -175,10 +176,13 @@ mod host {
             }
             let value = value_of(kind, name, &value)?;
             if !self.written.iter().any(|w| w.var == id) {
+                let read = (crate::player::readers(self.doc, id).into_iter())
+                    .map(|v| (v, self.doc.resolve_var(self.screen, v)))
+                    .collect();
                 self.written.push(Written {
                     var: id,
                     was: self.values.get(&id).cloned(),
-                    read: self.doc.resolve_var(self.screen, id),
+                    read,
                 });
             }
             self.values.insert(id, value);
@@ -344,11 +348,16 @@ impl Player {
             return;
         }
         // What *Set variable* does after its write, for each variable the run
-        // wrote, then the navigation it asked for, as the actions would in turn.
+        // wrote and each reading it, then the navigation it asked for, as the
+        // actions would in turn.
+        let mut followed = Vec::new();
         for w in written {
             undo.push(Undo::Value(w.var, w.was));
-            if self.doc.resolve_var(self.screen, w.var) != w.read {
-                self.changed(w.var);
+            for (v, read) in w.read {
+                if !followed.contains(&v) && self.doc.resolve_var(self.screen, v) != read {
+                    followed.push(v);
+                    self.changed(v);
+                }
             }
         }
         if let Some(to) = go.filter(|to| self.is_frame(*to)) {

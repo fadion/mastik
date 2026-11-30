@@ -267,6 +267,129 @@ fn an_opposite_reads_back_as_an_opposite() {
     assert_eq!(off_cell, Cell::Not(on), "still an opposite");
 }
 
+/// A mode the file adds gives an opposite whose target is ticked for removal the
+/// value it came to in the default mode, so the new mode reads nothing removed.
+/// flip: `Review::ops` folding only an `Alias` → fails at "applies".
+#[test]
+fn an_added_mode_folds_an_opposite_of_a_removed_variable() {
+    let mut d = doc();
+    let (on, off) = (d.ids.mint_var(), d.ids.mint_var());
+    let (light, dark) = (d.light, d.dark);
+    let both = |c: Cell| vec![(light, c.clone()), (dark, c)];
+    d.doc
+        .apply(&Transaction(vec![
+            add_var(on, "on", VarKind::Boolean, both(Cell::Boolean(true))),
+            add_var(off, "off", VarKind::Boolean, both(Cell::Not(on))),
+        ]))
+        .unwrap();
+    let mut v = exported(&d);
+    let ext = &mut v["$extensions"]["io.github.fadion.mastik"];
+    ext["modes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "name": "Dim" }));
+    // Neither is in the file, so the new mode takes `off`'s default cell; only
+    // `on`'s removal is ticked, which turns `off`'s held cells into values.
+    let vars = ext["variables"].as_object_mut().unwrap();
+    vars.remove("on");
+    vars.remove("off");
+    let r = reviewed(&mut d, &v);
+    let ticked: Vec<bool> = r
+        .rows
+        .iter()
+        .map(|row| match row.name.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => row.ticked,
+        })
+        .collect();
+    let ops = r.ops(&d.doc, &ticked);
+    let ops = ops.unwrap_or_else(|e| panic!("applies: {e}"));
+    let cells = ops
+        .iter()
+        .find_map(|op| match op {
+            Operation::AddMode { mode, cells, .. } if mode.name == "Dim" => Some(cells),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the mode is added: {:?}", names(&r)));
+    let cell = cells.iter().find(|(id, _)| *id == off).map(|(_, c)| c);
+    assert_eq!(cell, Some(&Cell::Boolean(false)), "folded to its value");
+}
+
+/// The opposite of a kit's boolean, which the export does not write, is written
+/// as the value it comes to, so the document's own export reads back without a
+/// refusal.
+/// flip: `loose_variable` naming the kit's variable → fails at "written as it
+/// comes to".
+#[test]
+fn an_opposite_of_a_kits_boolean_reads_back() {
+    const KIT: &str = "5eed0000000000000000000000000033";
+    let mut d = doc();
+    let (on, off) = (d.ids.mint_var(), d.ids.mint_var());
+    let (k_light, k_dark) = (d.ids.mint_mode(), d.ids.mint_mode());
+    let (light, dark) = (d.light, d.dark);
+    let kit_mode = |id, name: &str| mastik_core::variable::KitMode {
+        id,
+        name: name.into(),
+        from: id,
+        collection: String::new(),
+    };
+    d.doc
+        .apply(&Transaction(vec![
+            Operation::SetKitModes {
+                kit: KIT.into(),
+                modes: Some(mastik_core::variable::KitModes {
+                    name: None,
+                    modes: vec![kit_mode(k_light, "Light"), kit_mode(k_dark, "Dark")],
+                    map: Default::default(),
+                }),
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: on,
+                    name: "on".into(),
+                    kind: VarKind::Boolean,
+                    cells: [
+                        (k_light, Cell::Boolean(true)),
+                        (k_dark, Cell::Boolean(false)),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: Some(mastik_core::variable::VarOrigin {
+                        kit: KIT.into(),
+                        var: on,
+                        version: 1,
+                    }),
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            add_var(
+                off,
+                "off",
+                VarKind::Boolean,
+                vec![(light, Cell::Not(on)), (dark, Cell::Not(on))],
+            ),
+        ]))
+        .unwrap();
+    let out = tokens(&d.doc, None);
+    let v: Value = serde_json::from_str(&out.json).unwrap();
+    let modes = &v["$extensions"]["io.github.fadion.mastik"]["variables"]["off"]["modes"];
+    assert_eq!(
+        (&modes["Light"], &modes["Dark"]),
+        (&json!(false), &json!(true)),
+        "written as it comes to: {modes}"
+    );
+    assert!(
+        out.notes.iter().any(|n| n.starts_with("off:")),
+        "and noted: {:?}",
+        out.notes
+    );
+    let into = d.doc.variables().first_collection().id;
+    let r = review(&d.doc, &read(&v), into, &mut d.ids);
+    assert!(r.is_ok(), "refused: {:?}", r.err());
+}
+
 /// A variable ticked for removal that an opposite still reads is refused with
 /// the sentence that says so, as for an alias.
 /// flip: `Review::ops` collecting alias targets alone → fails at "named".

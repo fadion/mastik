@@ -3821,6 +3821,43 @@ fn a_toggle_reaches_its_opposites_reactions() {
     assert_eq!(number(&p, fired), 1.0, "the opposite's reaction");
 }
 
+/// A script writing a boolean reaches its opposite as *Toggle* does: a
+/// *variable changes* reaction on the opposite fires.
+///
+/// flip: `run_script_source` following the written variable alone → fails at
+/// "the opposite's reaction".
+#[cfg(feature = "scripts")]
+#[test]
+fn a_script_write_reaches_its_opposites_reactions() {
+    let (mut fx, a, card, _) = one_card();
+    let on = fx.var("on", VarKind::Boolean, Cell::Boolean(true));
+    let off = fx.var("off", VarKind::Boolean, Cell::Not(on));
+    let fired = fx.var("fired", VarKind::Number, Cell::Number(0.0));
+    let script = fx.ids.mint_script();
+    fx.apply(vec![Operation::AddScript {
+        script: mastik_core::Script {
+            id: script,
+            name: "Switch".into(),
+            source: "play.vars.on = false".into(),
+        },
+        index: 0,
+    }]);
+    fx.on(
+        a,
+        Trigger::VariableChanges { var: off },
+        vec![add(fired, 1.0)],
+    );
+    fx.on(card, Trigger::Click, vec![Action::RunScript { script }]);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(
+        p.doc.resolve_var(p.screen(), off),
+        Some(Value::Boolean(true)),
+        "the fixture: the opposite flipped"
+    );
+    assert_eq!(number(&p, fired), 1.0, "the opposite's reaction");
+}
+
 /// A flow starting a boolean at another's opposite starts it negated.
 ///
 /// flip: `Player::new` reading a start value's opposite as its target → fails

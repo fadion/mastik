@@ -505,13 +505,32 @@ impl Writer<'_> {
                     }
                     None => Json::Null,
                 };
+                // A kit's variable is not exported, so the import could not
+                // find it by name: what it comes to in this mode instead.
+                let unexported = match c {
+                    Cell::Alias(to) | Cell::Not(to) => {
+                        self.t.get(*to).is_some_and(|t| t.kit().is_some())
+                    }
+                    _ => false,
+                };
                 let value = match c {
+                    _ if unexported => match self.t.resolve(v.id, m) {
+                        Some(variable::Value::Boolean(b)) => Json::Bool(b),
+                        Some(variable::Value::String(s)) => Json::String(s),
+                        _ => Json::Null,
+                    },
                     Cell::Alias(to) => named("alias", *to),
                     Cell::Not(to) => named("not", *to),
                     Cell::Boolean(b) => Json::Bool(*b),
                     Cell::String(s) => Json::String(s.clone()),
                     _ => Json::Null,
                 };
+                if unexported {
+                    self.note(format!(
+                        "{}: reads a variable that is not exported (a kit's), so it is written resolved.",
+                        v.name
+                    ));
+                }
                 modes.insert(self.mode_keys[&m].clone(), value);
             }
         }
