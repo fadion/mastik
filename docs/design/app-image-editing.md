@@ -360,7 +360,8 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   - **Spot heal** per stamp picks, of eight patches 1.6× the radius away (2.4× when none fits
     inside the picture), the one whose ring best matches the dab's own (sum of squared
     differences), and Poisson-blends it: the difference along the dab's edge carried inward by SOR,
-    30–200 sweeps by radius.
+    30–200 sweeps by radius, solved on premultiplied colour so a transparent edge's colour does
+    not bleed in.
   - Both blend in by a smoothstep falloff from hardness × radius to the radius, premultiplied, so
     a dab reaching transparency leaves no dark fringe.
 - **It edits the original pixels**, under the adjustments, through the crop and the orientation: a

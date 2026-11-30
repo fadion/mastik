@@ -59,6 +59,18 @@ struct Stroke {
     dirty: Option<[u32; 4]>,
 }
 
+/// What one frame's primary button did on the canvas while retouching:
+/// `pressed` only when the press landed on the canvas, `at` the pointer in
+/// world space.
+#[derive(Clone, Copy)]
+pub(crate) struct PointerFrame {
+    pub(crate) pressed: bool,
+    pub(crate) released: bool,
+    pub(crate) down: bool,
+    pub(crate) alt: bool,
+    pub(crate) at: Option<Point>,
+}
+
 /// The mode's state, open while [`MastikApp::retouch`] holds it.
 pub(crate) struct Retouch {
     /// The layer and image fill it was opened on, and the picture they show.
@@ -233,6 +245,18 @@ pub(crate) fn heal_dab(
         img.get_pixel(gx, gy).0
     };
     let (ox, oy) = offset;
+    // Premultiplied, so a transparent pixel's colour (often black) does not
+    // bleed into the field as a dark fringe.
+    let at = |img: &RgbaImage, x: usize, y: usize, dx: i64, dy: i64| {
+        let p = at(img, x, y, dx, dy);
+        let a = f32::from(p[3]) / 255.0;
+        [
+            f32::from(p[0]) * a,
+            f32::from(p[1]) * a,
+            f32::from(p[2]) * a,
+            f32::from(p[3]),
+        ]
+    };
     // δ = target − source on the edge, harmonic inside; the healed pixel is
     // source + δ.
     let mut delta = vec![[0f32; 4]; w * h];
@@ -246,7 +270,7 @@ pub(crate) fn heal_dab(
             let t = at(img, x, y, 0, 0);
             let s = at(img, x, y, ox, oy);
             for k in 0..4 {
-                delta[y * w + x][k] = f32::from(t[k]) - f32::from(s[k]);
+                delta[y * w + x][k] = t[k] - s[k];
                 mean[k] += delta[y * w + x][k];
             }
             edge += 1;
@@ -296,8 +320,13 @@ pub(crate) fn heal_dab(
             let a = falloff(d, radius, hardness);
             let s = at(img, x, y, ox, oy);
             let p = img.get_pixel_mut(gx, gy);
-            let healed: [u8; 4] = std::array::from_fn(|k| {
-                (f32::from(s[k]) + delta[i][k]).round().clamp(0.0, 255.0) as u8
+            let alpha = (s[3] + delta[i][3]).clamp(0.0, 255.0);
+            let healed: [u8; 4] = std::array::from_fn(|k| match (k, alpha > 0.0) {
+                (3, _) => alpha.round() as u8,
+                (_, true) => ((s[k] + delta[i][k]) * 255.0 / alpha)
+                    .round()
+                    .clamp(0.0, 255.0) as u8,
+                (_, false) => 0,
             });
             p.0 = blend(p.0, healed, a);
         }
@@ -781,33 +810,41 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) {
-        let (pressed, released, down, alt, at) = ui.input(|i| {
-            (
-                i.pointer.primary_pressed(),
-                i.pointer.primary_released(),
-                i.pointer.primary_down(),
-                i.modifiers.alt,
-                i.pointer.latest_pos(),
-            )
+        let frame = ui.input(|i| PointerFrame {
+            pressed: i.pointer.primary_pressed() && resp.contains_pointer(),
+            released: i.pointer.primary_released(),
+            down: i.pointer.primary_down(),
+            alt: i.modifiers.alt,
+            at: i.pointer.latest_pos().map(|p| self.to_world(p, rect, ppp)),
         });
-        if pressed
-            && resp.contains_pointer()
-            && let Some(p) = at
+        self.retouch_pointer(frame);
+    }
+
+    /// One frame of [`Self::retouch_input`], in world space.
+    pub(crate) fn retouch_pointer(&mut self, f: PointerFrame) {
+        let mut released = f.released;
+        // With a stroke open, a press in the same frame as a release is the
+        // next stroke: the release files the open one first, and the new one
+        // stays open while the button is down.
+        if f.pressed && released && self.dabbing() {
+            self.end_dab();
+            released = false;
+        }
+        if f.pressed
+            && let Some(w) = f.at
         {
-            let w = self.to_world(p, rect, ppp);
-            match alt {
+            match f.alt {
                 true => self.set_clone_source(w),
                 false => self.begin_dab(w),
             }
         } else if self.dabbing()
-            && down
-            && let Some(p) = at
+            && f.down
+            && let Some(w) = f.at
         {
-            let w = self.to_world(p, rect, ppp);
             self.continue_dab(w);
         }
         // A stroke with no button down is over, whether or not its release was seen.
-        if released || !down {
+        if released || !f.down {
             self.end_dab();
         }
     }
@@ -1064,6 +1101,41 @@ pub(crate) mod tests {
         assert_eq!(app.retouch.as_ref().map(Retouch::dabs), Some(1), "kept");
     }
 
+    /// A release and the next press in one frame file the open stroke, then
+    /// start the next, which paints on while the button stays down.
+    ///
+    /// flip: `retouch_pointer` without its release-first arm → fails at "the
+    /// second still painting" (the first was overwritten unfiled, the second
+    /// filed at once).
+    #[test]
+    fn a_release_and_a_press_in_one_frame_are_two_strokes() {
+        let ctx = egui::Context::default();
+        let (mut app, _) = retouching(&ctx);
+        app.set_clone_source(pixel_at(0, 0));
+        let frame = |pressed, released, down, at| PointerFrame {
+            pressed,
+            released,
+            down,
+            alt: false,
+            at: Some(at),
+        };
+        app.retouch_pointer(frame(true, false, true, pixel_at(2, 0)));
+        assert!(app.dabbing(), "fixture: a stroke open");
+        app.retouch_pointer(frame(true, true, true, pixel_at(3, 0)));
+        assert_eq!(
+            app.retouch.as_ref().map(Retouch::dabs),
+            Some(1),
+            "the first stroke filed"
+        );
+        assert!(app.dabbing(), "the second still painting");
+        app.retouch_pointer(frame(false, true, false, pixel_at(3, 1)));
+        assert_eq!(
+            app.retouch.as_ref().map(Retouch::dabs),
+            Some(2),
+            "both filed"
+        );
+    }
+
     /// *Retouch picture…* stays shut while the last Apply is still encoding, so
     /// no dabs are painted on the pixels that rewrite replaces.
     /// flip: `retouch_refusal` without its `picture_job` term → fails at "refused".
@@ -1172,6 +1244,35 @@ pub(crate) mod tests {
             "far pixels untouched"
         );
         assert!(b[0] <= 26 && b[2] >= 38, "the region covers the dab: {b:?}");
+    }
+
+    /// Healing beside transparency fades white toward clear, never through
+    /// grey: every pixel the dab leaves visible is still white.
+    ///
+    /// flip: `heal_dab` solving on straight colour → fails at "no fringe".
+    #[test]
+    fn healing_beside_transparency_leaves_no_dark_fringe() {
+        // White, with its lower right quarter clear: every patch round the dab
+        // has less of the clear corner on its ring than the dab has.
+        let mut img = RgbaImage::from_fn(64, 64, |x, y| match x < 32 || y < 32 {
+            true => image::Rgba([255, 255, 255, 255]),
+            false => image::Rgba([0, 0, 0, 0]),
+        });
+        let b = heal_dab(&mut img, [30.0, 30.0], 4.0, 0.6).expect("heals");
+        let mut faded = 0;
+        for y in b[1]..b[3] {
+            for x in b[0]..b[2] {
+                let p = img.get_pixel(x, y).0;
+                if p[3] > 0 {
+                    assert!(
+                        p[..3].iter().all(|c| *c >= 254),
+                        "no fringe at {x},{y}: {p:?}"
+                    );
+                }
+                faded += usize::from(p[3] > 0 && p[3] < 255);
+            }
+        }
+        assert!(faded > 0, "fixture: the dab took in the clear side");
     }
 
     /// On a ramp the healed pixel meets its own surroundings, not the patch's:
