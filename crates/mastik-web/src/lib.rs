@@ -70,7 +70,8 @@ pub async fn start(
     let flows = shell::flows(&doc);
     let (start, flow) =
         shell::opening(&doc, &flows, &frame).ok_or_else(|| err(&"the export has no frame"))?;
-    let play = mastik_play::Player::new(&doc, start, ACTOR).map_err(|e| err(&e))?;
+    let mut play = mastik_play::Player::new(&doc, start, ACTOR).map_err(|e| err(&e))?;
+    play.input(Input::ReduceMotion(prefers_reduced_motion()));
     let videos = video::Videos::default();
     videos.read(&doc);
     let mut images = ImageStore::new().with_video(videos.codec());
@@ -106,6 +107,18 @@ pub async fn start(
         turned: None,
         on_phone: false,
     })
+}
+
+/// Whether the browser asks for reduced motion (`prefers-reduced-motion`),
+/// which the page's timelines start from.
+fn prefers_reduced_motion() -> bool {
+    web_sys::window()
+        .and_then(|w| {
+            w.match_media("(prefers-reduced-motion: reduce)")
+                .ok()
+                .flatten()
+        })
+        .is_some_and(|m| m.matches())
 }
 
 fn err(e: &dyn std::fmt::Display) -> JsValue {
@@ -207,8 +220,10 @@ impl Player {
     /// Play the flow at `index` from its start.
     pub fn play_flow(&mut self, index: usize) -> Result<(), JsValue> {
         let (r, _) = self.flows.get(index).ok_or_else(|| err(&"no such flow"))?;
+        let reduce = self.play.reduce_motion();
         self.play =
             mastik_play::Player::new(&self.doc, Start::Flow(*r), ACTOR).map_err(|e| err(&e))?;
+        self.play.input(Input::ReduceMotion(reduce));
         self.flow = Some(index);
         self.drawn = None;
         Ok(())
@@ -349,6 +364,24 @@ impl Player {
             flash,
             hint_density,
         ])
+    }
+
+    /// Whether the prototype plays any timeline, so the bar's *Reduce motion*
+    /// switch has something to act on.
+    pub fn has_timelines(&self) -> bool {
+        self.play.has_timelines()
+    }
+
+    /// Whether timelines show their design, as reduced motion asks: the
+    /// browser's preference at first, then the bar's *Reduce motion* switch.
+    pub fn reduce_motion(&self) -> bool {
+        self.play.reduce_motion()
+    }
+
+    /// Show timelines at their design (`true`) or play them, previewing
+    /// reduced motion whatever the browser asks.
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.play.input(Input::ReduceMotion(on));
     }
 
     /// The pointer is a finger (`true`) or a mouse from here on: the page tells

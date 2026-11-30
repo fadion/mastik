@@ -168,6 +168,19 @@ fn render_gpu_on(
     vp: &Viewport,
     ground: Color,
 ) -> Vec<u8> {
+    render_gpu_over(g, doc, res, store, vp, ground, &RenderOverrides::default())
+}
+
+/// `render_gpu_on` with `ov` over the document, as play's patches are.
+fn render_gpu_over(
+    g: &mut Gpu,
+    doc: &Document,
+    res: &Resolved,
+    store: &ImageStore,
+    vp: &Viewport,
+    ground: Color,
+    ov: &RenderOverrides,
+) -> Vec<u8> {
     let tex = g.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("gpu-effects-target"),
         size: wgpu::Extent3d {
@@ -192,7 +205,7 @@ fn render_gpu_on(
             doc,
             res,
             vp,
-            &RenderOverrides::default(),
+            ov,
             &view,
             ground,
             store,
@@ -2505,5 +2518,65 @@ fn a_loose_blended_layer_does_not_mix_with_the_ground() {
                 .all(|(a, b)| a.abs_diff(*b) <= 2),
             "{mode:?}: the canvas {got:?} against the export {want:?}"
         );
+    }
+}
+
+/// A layer a timeline scales 2× draws its effects as the viewport's 2× zoom
+/// draws them: the GPU's twin of `tests/motion_effects.rs`. The square spans
+/// device pixels 10–90 either way.
+/// flip: `GpuScenePainter::open_fx` taking the passes' scale from the
+/// viewport alone → fails at "drop shadow".
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_posed_layer_draws_its_effects_as_a_zoom_does() {
+    let Some(mut g) = gpu() else {
+        return;
+    };
+    let cases = [
+        ("drop shadow", red_shadow(6.0, 4.0)),
+        (
+            "layer blur",
+            Effect::new(EffectKind::LayerBlur {
+                radius: 5.0,
+                ramp: None,
+            }),
+        ),
+        (
+            "noise",
+            Effect::new(EffectKind::Noise(mastik_core::Noise::default())),
+        ),
+    ];
+    for (name, effect) in cases {
+        let (doc, res) = document(vec![effect], 1.0);
+        let square = doc.get(doc.first_page()).unwrap().children()[0];
+        let mut patch = mastik_play::Patch::new(square);
+        patch.transform = Some(
+            Affine::translate((50.0, 50.0))
+                * Affine::scale(2.0)
+                * Affine::translate((-20.0, -20.0)),
+        );
+        let posed = RenderOverrides::from_play(&doc, &res, &[patch]);
+        let store = ImageStore::default();
+        let at_one = render_gpu_over(
+            &mut g,
+            &doc,
+            &res,
+            &store,
+            &viewport(),
+            Color::TRANSPARENT,
+            &posed,
+        );
+        let zoom = Viewport {
+            view: Rect::new(25.0, 25.0, 75.0, 75.0),
+            pixel_size: (SIDE, SIDE),
+        };
+        let zoomed = render_gpu_vp(&mut g, &doc, &res, &zoom);
+        assert!(at(&at_one, 50, 50).3 > 100, "{name}: the fixture draws");
+        let off = at_one
+            .iter()
+            .zip(&zoomed)
+            .filter(|(a, b)| a.abs_diff(**b) > 4)
+            .count();
+        assert!(off <= 16, "{name}: {off} channels off");
     }
 }

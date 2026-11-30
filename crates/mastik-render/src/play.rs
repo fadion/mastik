@@ -61,25 +61,24 @@ pub fn build<P: ScenePainter>(
             .parent()
             .and_then(|p| patches.world_transform(doc, res, p))
             .unwrap_or(Affine::IDENTITY);
+        // A patch on the frame itself (its timeline's pose) moves it in its own
+        // space from there, its clip with it.
+        let own = patches
+            .get(layer.frame)
+            .and_then(|o| o.transform)
+            .and_then(|t| Some(res.used_local(doc, layer.frame)?.inverse() * t))
+            .unwrap_or(Affine::IDENTITY);
+        let placed = Affine::translate(layer.at.to_vec2()) * own;
         let mut ov = patches.clone();
-        ov.place(
-            doc,
-            layer.frame,
-            parent.inverse() * Affine::translate(layer.at.to_vec2()),
-        );
+        ov.place(doc, layer.frame, parent.inverse() * placed);
         let size = ov
             .get(layer.frame)
             .and_then(|o| o.kind.as_ref())
             .or_else(|| res.used_kind(doc, layer.frame))
             .and_then(|k| k.box_size())
             .unwrap_or(scene.size);
-        let clip = Rect::from_origin_size(layer.at, size).to_path(0.1);
-        painter.push_layer(
-            Affine::IDENTITY,
-            Some(&clip),
-            ClipRule::NonZero,
-            layer.opacity,
-        );
+        let clip = Rect::from_origin_size((0.0, 0.0), size).to_path(0.1);
+        painter.push_layer(placed, Some(&clip), ClipRule::NonZero, layer.opacity);
         scene::build_of(doc, res, vp, &ov, &[layer.frame], painter);
         painter.pop_layer();
     }

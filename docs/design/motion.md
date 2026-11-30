@@ -169,6 +169,50 @@ timeline in CSS (`code::motion`, from `Walk::animate`).
   screen (its tracks, written as `@keyframes`, played on load), then each layer's sampled, cut,
   approximated or left-out tracks and why.
 
+## Play
+
+`mastik_play::timeline` plays screen timelines in the prototype player, and so in the exported
+page and a take's video (`play.md`).
+
+- **A pose is drawn, never committed.** Each frame evaluates every shown owner's tracks as a
+  closed function of play's clock (`timeline_at` → `pose` → `motion::compose` about the pivot,
+  over where layout placed the layer) and draws them as `Scene` patches: transform, opacity and
+  keyed fill colours. They go down first, so smart animate, scroll and drag patches draw over
+  them. The copy keeps the design, so a take replays a timeline as it replays everything else.
+- **Owners in play are top-level frames**, a screen or an overlay (`find_tracks`, run again by
+  `prepare` after a live edit). A layer inside an instance or a main draws its design: its main's
+  timeline is not played yet. An instance root's own `by_parent` tracks play with the frame.
+- **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
+  or a `rebase`, keeps them running. An owner an edit removed loses its clock.
+- **Showing a frame starts its timeline from 0**: a navigation, an overlay opening, a flow's or
+  the run's start, a fall-back to the start. There is no trigger setting and no *Play timeline*
+  action, and GIF and video fills keep their own clock. It starts when the transition showing
+  the frame ends (`motion::duration` of its timing), or at once under *with the transition* or an
+  instant transition. Until then the owner shows the first key; after the run it holds the last key
+  (`Timeline::clock`, `Ends::Both`).
+- **Leaving a frame stops its timeline.** The clock freezes (`Clock::Left`), holding its pose
+  while a transition still draws the frame leaving, then goes; showing the frame again replays
+  from 0. An overlay's timeline does not reverse when it closes.
+- **Smart animate never reads a track.** The end's paired layers drop their poses and morph
+  between stored designs, but each starts where the frame left drew it, pose included
+  (`look_drawn`, which `capture_state` also reads for a change of state), so a screen left
+  mid-timeline morphs from what was on screen. Unpaired layers fade or slide from their posed
+  opacity and transform.
+- Keys past the timeline's length are left out before sampling; a fill track whose fill is gone
+  is skipped.
+- **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
+  scroll effect.
+- **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
+  nothing animating. A take records it at its start and whenever it is given, and `restart`
+  keeps it. `Player::has_timelines` answers whether there is anything for it to hold.
+
+## Traps
+
+- **A navigation sets its transition before it closes the frame left** (`show`: `anims.screen`,
+  then `on_close`, then `on_open`). `stop_timeline` drops a clock no transition draws, so the
+  other order drops the leaving frame's pose at once, and `on_open` reads the transition to time
+  the new frame's start. Pinned by `a_screen_left_by_a_transition_holds_its_pose`.
+
 ## Save format
 
 Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, both absent when empty. The bump is a
