@@ -344,6 +344,9 @@ pub fn propagate(doc: &Document, tx: &Transaction) -> Vec<Operation> {
         return Vec::new();
     }
     let gone = leaves_its_source(doc, tx);
+    // A follow naming a layer the copy's instance gains in this same edit lands
+    // on that copy, not on the main's.
+    let made = made_by(doc, &tx.0);
     let user: FxHashSet<_> = tx.0.iter().filter_map(Operation::shape_key).collect();
     // The last edit of each (node, field), in the order those last edits came.
     let mut last: Vec<(usize, &Operation)> = Vec::new();
@@ -415,7 +418,7 @@ pub fn propagate(doc: &Document, tx: &Transaction) -> Vec<Operation> {
                     _ => std::borrow::Cow::Borrowed(&cur),
                 };
                 if let Some(follow) = follow(&new, &old, &cur_as_source, m)
-                    .map(|f| op_at(doc, m, f, ref_at_copy))
+                    .map(|f| op_at(doc, m, f, |d, c, id| ref_at_copy_made(d, &made, c, id)))
                     .and_then(|f| keep_own_bound_geometry(doc, src, m, f))
                 {
                     out.push(follow.clone());
@@ -887,6 +890,8 @@ pub fn propagate_structure(
             }
         }
     }
+    // A reference to a layer gained after the one naming it lands on its copy.
+    land_on_made(doc, &mut out);
 
     // Moves within a main, carried down the copy chain: a counterpart still under
     // its source's old parent's counterpart moves to the new parent's counterpart —
@@ -1070,13 +1075,15 @@ pub fn propagate_structure(
         }
         false
     };
-    // A copy whose source this edit unlinks, its own link untouched, follows
-    // the unlink, so it draws with nothing it could spare.
+    // A copy whose source this edit unlinks or relinks to another layer, its own
+    // link untouched, follows that, so it draws with nothing it could spare.
     let follows_unlink = |n: &crate::Node| {
         n.link.is_some_and(|src| {
             let was = doc.get(src).and_then(|s| s.brush());
             was.is_some()
-                && after_nodes.get(&src).is_some_and(|s| s.brush.is_none())
+                && after_nodes
+                    .get(&src)
+                    .is_some_and(|s| s.brush.map(|l| l.of) != was.map(|l| l.of))
                 && n.brush
                     .map(|l| crate::live_brush::link_at_source(doc, n.id, l))
                     == was
@@ -1258,16 +1265,131 @@ pub(crate) fn ref_at_copy(doc: &Document, copy: NodeId, id: NodeId) -> NodeId {
         .unwrap_or(id)
 }
 
-/// A copy's reference to the layer `id` in its source's terms, the inverse of
-/// [`ref_at_copy`]: a layer in the copy's own instance is named by what it is a
-/// copy of. References compare in these terms, so an instance drawing with its
-/// own copy of the main's layer overrides nothing.
-pub(crate) fn ref_at_source(doc: &Document, copy: NodeId, id: NodeId) -> NodeId {
-    let root = |id| crate::component::instance_root(doc, id);
-    doc.get(id)
-        .and_then(|b| b.link)
-        .filter(|_| root(id).is_some() && root(id) == root(copy))
+/// The copies `ops` insert, keyed by (each instance root at or above where they
+/// land, the layer each is a copy of): the counterparts [`ref_at_copy`] cannot
+/// find in a document from before the edit that makes them.
+pub(crate) fn made_by(doc: &Document, ops: &[Operation]) -> FxHashMap<(NodeId, NodeId), NodeId> {
+    let mut made = FxHashMap::default();
+    for op in ops {
+        let Operation::InsertSubtree { nodes, parent, .. } = op else {
+            continue;
+        };
+        let mut roots = Vec::new();
+        let mut r = crate::component::instance_root(doc, *parent);
+        while let Some(x) = r {
+            roots.push(x);
+            r = doc
+                .get(x)
+                .and_then(|n| n.parent)
+                .and_then(|p| crate::component::instance_root(doc, p));
+        }
+        for n in nodes {
+            if let Some(src) = n.link {
+                for root in &roots {
+                    made.entry((*root, src)).or_insert(n.id);
+                }
+            }
+        }
+    }
+    made
+}
+
+/// The brush links and pattern sources of the copies `ops` insert, landed on a
+/// copy the same `ops` insert into that instance where one copies what they name:
+/// a path and its brush gained or restored together reach an instance in either
+/// order, and an instance of an instance follows through the chain of copies.
+pub(crate) fn land_on_made(doc: &Document, ops: &mut [Operation]) {
+    let made = made_by(doc, ops);
+    if made.is_empty() {
+        return;
+    }
+    let links: FxHashMap<NodeId, NodeId> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Operation::InsertSubtree { nodes, .. } => Some(nodes),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|n| n.link.map(|l| (n.id, l)))
+        .collect();
+    // Whether `t` is `x` or, through copies these `ops` insert, a copy of `x`.
+    let reaches = |mut t: NodeId, x: NodeId| {
+        let mut seen = FxHashSet::default();
+        while seen.insert(t) {
+            if t == x {
+                return true;
+            }
+            match links.get(&t).copied() {
+                Some(next) => t = next,
+                None => return false,
+            }
+        }
+        false
+    };
+    for op in ops.iter_mut() {
+        let Operation::InsertSubtree { nodes, parent, .. } = op else {
+            continue;
+        };
+        let Some(root) = crate::component::instance_root(doc, *parent) else {
+            continue;
+        };
+        let mine: Vec<(NodeId, NodeId)> = made
+            .iter()
+            .filter(|((r, _), _)| *r == root)
+            .map(|((_, s), c)| (*s, *c))
+            .collect();
+        let at = |id: NodeId| {
+            mine.iter()
+                .find(|(s, _)| *s == id)
+                .or_else(|| mine.iter().find(|(s, _)| reaches(*s, id)))
+                .map_or(id, |(_, c)| *c)
+        };
+        for n in nodes.iter_mut() {
+            if let Some(link) = &mut n.brush {
+                link.of = at(link.of);
+            }
+            crate::pattern::map_sources(&mut n.paint, at);
+        }
+    }
+}
+
+/// [`ref_at_copy`], falling back to a copy `made` ([`made_by`]) when the copy's
+/// instance gains its counterpart in the same edit.
+pub(crate) fn ref_at_copy_made(
+    doc: &Document,
+    made: &FxHashMap<(NodeId, NodeId), NodeId>,
+    copy: NodeId,
+    id: NodeId,
+) -> NodeId {
+    let Some(root) = crate::component::instance_root(doc, copy) else {
+        return id;
+    };
+    counterpart(doc, root, id)
+        .or_else(|| made.get(&(root, id)).copied())
         .unwrap_or(id)
+}
+
+/// A copy's reference to the layer `id` in its source's terms, the inverse of
+/// [`ref_at_copy`]: a layer anywhere under the copy's instance root — inside a
+/// nested instance too — is named by what [`counterpart`] matched it on. References
+/// compare in these terms, so an instance drawing with its own copy of the main's
+/// layer overrides nothing.
+pub(crate) fn ref_at_source(doc: &Document, copy: NodeId, id: NodeId) -> NodeId {
+    let Some(root) = crate::component::instance_root(doc, copy) else {
+        return id;
+    };
+    if id == root {
+        let r = doc.get(root);
+        return r.and_then(|r| r.swap.or(r.link)).unwrap_or(id);
+    }
+    let mut at = doc.get(id).and_then(|n| n.parent);
+    while let Some(p) = at {
+        if p == root {
+            return doc.get(id).and_then(|n| n.link).unwrap_or(id);
+        }
+        at = doc.get(p).and_then(|n| n.parent);
+    }
+    id
 }
 
 /// `op` with the layer references it writes read through `at` ([`ref_at_copy`]
@@ -1277,7 +1399,7 @@ pub(crate) fn op_at(
     doc: &Document,
     copy: NodeId,
     mut op: Operation,
-    at: fn(&Document, NodeId, NodeId) -> NodeId,
+    at: impl Fn(&Document, NodeId, NodeId) -> NodeId,
 ) -> Operation {
     let mut f = |id| at(doc, copy, id);
     match &mut op {

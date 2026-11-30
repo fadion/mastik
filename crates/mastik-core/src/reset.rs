@@ -1128,6 +1128,8 @@ fn restore_missing(
             index,
         });
     }
+    // A brush or a pattern source restored with its user names its restored copy.
+    crate::propagate::land_on_made(doc, &mut out);
     out
 }
 

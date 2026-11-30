@@ -555,6 +555,103 @@ fn a_brushed_layer_added_to_a_main_lands_on_the_instances_brush() {
     assert_eq!(link_of(&f, copy).of, leaf, "the instance's own brush");
 }
 
+/// *Outline shape* on a main's brush leaves each instance one copy of the brush,
+/// the new one, and its path linked to that copy.
+/// flip: `propagate`'s landing through plain `ref_at_copy` → fails at "the
+/// instance's new brush"; `follows_unlink` exempting only an unlink → fails at
+/// "one brush".
+#[test]
+fn outlining_a_mains_brush_lands_the_instance_on_its_own_new_brush() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let (path, old_leaf) = with_instance(&mut f);
+    let main_leaf = f.leaf;
+    let (tx, new_main_leaf) =
+        mastik_core::build::outline(&f.doc, &f.res, &mut f.ids, main_leaf).expect("an outline");
+    commit(&mut f, tx.0);
+    let instance = f.doc.get(path).and_then(|n| n.parent()).unwrap();
+    let copies: Vec<NodeId> = mastik_core::build::subtree_nodes(&f.doc, &[instance])
+        .into_iter()
+        .filter(|n| f.doc.get(*n).and_then(|n| n.link()) == Some(new_main_leaf))
+        .collect();
+    assert_eq!(copies.len(), 1, "one copy of the new brush");
+    assert!(f.doc.get(old_leaf).is_none(), "one brush");
+    assert_eq!(link_of(&f, path).of, copies[0], "the instance's new brush");
+}
+
+/// A path and its brush gained by a main in one edit reach the instance with the
+/// path on the instance's copy of the brush, whichever comes first; deleted from
+/// the instance and restored by a reset, the path names the restored brush.
+/// flip: `propagate_structure` without `land_on_made` → fails at "gained";
+/// `restore_missing` without it → fails at "restored".
+#[test]
+fn a_path_and_its_brush_gained_together_land_on_the_instances_brush() {
+    for path_first in [true, false] {
+        let mut f = Fixture::new();
+        let (inst_path, _) = with_instance(&mut f);
+        let instance = f.doc.get(inst_path).and_then(|n| n.parent()).unwrap();
+        let (added, brush, frame) = (f.ids.mint(), f.ids.mint(), f.frame);
+        let mut line = BezPath::new();
+        line.move_to((0.0, 200.0));
+        line.line_to((300.0, 200.0));
+        let (pi, bi) = if path_first { (0, 1) } else { (1, 0) };
+        commit(
+            &mut f,
+            vec![
+                Operation::CreateNode {
+                    id: brush,
+                    parent: frame,
+                    index: bi,
+                    kind: NodeKind::Ellipse {
+                        size: Size::new(40.0, 10.0),
+                        arc: Default::default(),
+                    },
+                    transform: None,
+                    name: Some("Seed".into()),
+                },
+                Operation::CreateNode {
+                    id: added,
+                    parent: frame,
+                    index: pi,
+                    kind: NodeKind::Path {
+                        path: line,
+                        corner_radii: Vec::new(),
+                        corner_smoothing: 0.0,
+                        mirror: Default::default(),
+                    },
+                    transform: None,
+                    name: None,
+                },
+                Operation::SetBrush {
+                    id: added,
+                    brush: Some(BrushLink::new(brush, Mode::Art(Art::DEFAULT))),
+                },
+            ],
+        );
+        let copy_of = |f: &Fixture, src: NodeId| {
+            mastik_core::build::subtree_nodes(&f.doc, &[instance])
+                .into_iter()
+                .find(|n| f.doc.get(*n).and_then(|n| n.link()) == Some(src))
+                .expect("the instance's copy")
+        };
+        let (pc, bc) = (copy_of(&f, added), copy_of(&f, brush));
+        assert_eq!(link_of(&f, pc).of, bc, "gained, path first: {path_first}");
+
+        commit(
+            &mut f,
+            vec![
+                Operation::DeleteNode { id: pc },
+                Operation::DeleteNode { id: bc },
+            ],
+        );
+        let kind = mastik_core::reset::Kind::Children;
+        let ops = mastik_core::reset::reset(&f.doc, kind, &[instance], &mut f.ids);
+        commit(&mut f, ops);
+        let (pc, bc) = (copy_of(&f, added), copy_of(&f, brush));
+        assert_eq!(link_of(&f, pc).of, bc, "restored, path first: {path_first}");
+    }
+}
+
 /// The main's new brush options reach the instance, still naming the
 /// instance's brush; options the instance set itself are kept, and their reset
 /// puts the main's back on the instance's own brush.

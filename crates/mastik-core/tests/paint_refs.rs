@@ -175,6 +175,87 @@ fn an_instance_tiles_its_own_copy_without_an_override() {
     assert!(f.doc.get(tiled).is_none(), "the instance's copy goes too");
 }
 
+/// A main tiling an instance it holds (a nested instance) reads as no override
+/// on its own instances: the main's pattern edit reaches them on their own copy of
+/// the nested instance, and a delete in the main takes their copy too.
+/// flip: `ref_at_source` mapping only within the copy's innermost instance root →
+/// fails at "goes too".
+#[test]
+fn a_pattern_source_in_a_nested_instance_is_no_override() {
+    let mut f = Fixture::new();
+    let (icon, dot, page, card) = (f.ids.mint(), f.ids.mint(), f.page, f.card);
+    f.commit(vec![
+        Operation::CreateNode {
+            id: icon,
+            parent: page,
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(20.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((500.0, 0.0))),
+            name: Some("Icon".into()),
+        },
+        Operation::CreateNode {
+            id: dot,
+            parent: icon,
+            index: 0,
+            kind: rect(6.0, 6.0),
+            transform: None,
+            name: Some("Dot".into()),
+        },
+        Operation::SetComponent {
+            id: icon,
+            component: true,
+        },
+    ]);
+    let (tx, made) = mastik_core::insert_subtrees(
+        &f.doc,
+        &mut f.ids,
+        &[Placement {
+            nodes: f.doc.capture_subtree(icon).unwrap(),
+            parent: card,
+            index: None,
+        }],
+        Default::default(),
+    );
+    f.doc.apply(&tx).expect("the nested instance lands");
+    let nested = made[0];
+    assert_eq!(f.doc.get(nested).unwrap().link(), Some(icon), "an instance");
+    let main_tiled = f.tiled;
+    f.commit(vec![Operation::SetFills {
+        id: main_tiled,
+        fills: tiling(nested, 1.0),
+    }]);
+    f.make_main();
+    let inst = f.place();
+    let tiled = named(&f.doc, inst, "Tiled");
+    let own = mastik_core::build::subtree_nodes(&f.doc, &[inst])
+        .into_iter()
+        .find(|id| f.doc.get(*id).and_then(|n| n.link()) == Some(nested))
+        .expect("the instance's copy of the nested instance");
+    assert_eq!(pattern_of(&f.doc, tiled).0, own, "tiles its own copy");
+    assert_eq!(
+        mastik_core::reset::overrides(&f.doc, tiled),
+        Vec::new(),
+        "no override"
+    );
+
+    let mut fills = f.doc.get(main_tiled).unwrap().paint().fills.clone();
+    if let Some(Brush::Pattern(p)) = fills[0].brush.literal_mut() {
+        p.scale = 2.0;
+    }
+    f.commit(vec![Operation::SetFills {
+        id: main_tiled,
+        fills,
+    }]);
+    assert_eq!(pattern_of(&f.doc, tiled), (own, 2.0), "follows");
+
+    f.commit(vec![Operation::DeleteNode { id: main_tiled }]);
+    assert!(f.doc.get(tiled).is_none(), "the instance's copy goes too");
+}
+
 /// The main's new pattern reaches the instance on the instance's own source; one
 /// the instance set itself is kept, its reset puts the main's back on the
 /// instance's source, and a push names the main's.
