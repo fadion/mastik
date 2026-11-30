@@ -1332,6 +1332,18 @@ pub enum GlassPart {
     Rim,
 }
 
+/// How many device pixels one buffer pixel of an effect layer covers before the
+/// size cap: `buffer_downscale`'s answer, but `1.0` for a glass, whose buffer
+/// holds the backdrop, the outline and the bend field at full detail; every
+/// blur in it, a background blur's beside the glass too, goes through
+/// [`blur_budgeted`] instead.
+pub fn fx_downscale(effects: &[mastik_core::Keyed<Effect>], scale: (f64, f64), glass: bool) -> f64 {
+    match glass {
+        true => 1.0,
+        false => mastik_core::effect::buffer_downscale(effects, scale),
+    }
+}
+
 /// A glass layer's buffer: as [`effect_buffer`], but twice as tall, the top half
 /// for what is drawn and the bottom half for the outline the edge is measured
 /// from, filled opaque. Returns the width, the **top half's** height and `k`;
@@ -2419,6 +2431,26 @@ mod tests {
         assert!(
             w <= MAX_EFFECT_BUFFER_SIDE && h >= 1,
             "an unrepresentable extent answers a buffer, not a panic: {w}×{h}"
+        );
+    }
+
+    /// A glass's buffer is never downscaled, though the backdrop chain beside
+    /// it holds a wide background blur, which an ordinary layer's would be.
+    /// flip: `fx_downscale` asking `buffer_downscale` for a glass → fails at
+    /// "full detail".
+    #[test]
+    fn a_glass_buffer_keeps_full_detail() {
+        let chain = keyed_by_position([
+            Effect::new(EffectKind::LayerBlur {
+                radius: 120.0,
+                ramp: None,
+            }),
+            Effect::new(EffectKind::Glass(mastik_core::Glass::default())),
+        ]);
+        assert_eq!(fx_downscale(&chain, (1.0, 1.0), true), 1.0, "full detail");
+        assert!(
+            fx_downscale(&chain, (1.0, 1.0), false) > 1.0,
+            "a layer's is coarse"
         );
     }
 }

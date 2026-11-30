@@ -882,7 +882,7 @@ impl CpuPainter<'_> {
         // backends blur by different amounts (§15 D395). Both go through
         // `crate::effects::effect_buffer` rather than hand-kept copies; a layer past
         // `MAX_EFFECT_BUFFER_SIDE` is resampled into the cap, not truncated (§15 D744).
-        let k = mastik_core::effect::buffer_downscale(effects, scale);
+        let k = crate::effects::fx_downscale(effects, scale, glass);
         let extent = (clipped.x1.ceil() - x0, clipped.y1.ceil() - y0);
         let ((w, top), k) = match glass {
             true => crate::effects::glass_buffer(extent, k),

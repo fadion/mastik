@@ -565,7 +565,7 @@ impl GpuScenePainter<'_> {
         // `effect_buffer` grows `k` until the buffer fits, since `fx_gpu` allocates
         // scratch textures at `job.size`. `pack`'s `min(limit)` is not this guard;
         // it only bounds where a layer is placed in the batch texture.
-        let wanted = mastik_core::effect::buffer_downscale(effects, scale);
+        let wanted = crate::effects::fx_downscale(effects, scale, glass.is_some());
         let extent = (clipped.x1.ceil() - x0, clipped.y1.ceil() - y0);
         let ((w, top), k) = match glass {
             Some(_) => crate::effects::glass_buffer(extent, wanted),

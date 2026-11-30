@@ -15,10 +15,15 @@ use mastik_render::{RenderOverrides, Viewport};
 
 const GREEN: Color = Color::from_rgb8(0x40, 0xa0, 0x60);
 
-/// Counts the green fills (the brush's) and every stroke laid.
+/// The colour a preview gives the brush.
+const RED: Color = Color::from_rgb8(0xd0, 0x30, 0x30);
+
+/// Counts the green fills (the brush's), the red ones (a previewed brush's)
+/// and every stroke laid.
 #[derive(Default)]
 struct Counter {
     green: usize,
+    red: usize,
     strokes: usize,
 }
 
@@ -36,6 +41,9 @@ impl ScenePainter for Counter {
     ) {
         if matches!(brush, Brush::Solid(c) if *c == GREEN) {
             self.green += 1;
+        }
+        if matches!(brush, Brush::Solid(c) if *c == RED) {
+            self.red += 1;
         }
     }
     fn stroke_path(&mut self, _transform: Affine, _path: &BezPath, _stroke: &StrokePaint<'_>) {
@@ -160,6 +168,29 @@ fn a_previewed_link_draws_as_committed() {
     let want = drawn(&committed, &res2, &RenderOverrides::default());
     assert_eq!(seen.green, want.green, "the preview draws the brush");
     assert_eq!(seen.strokes, 0);
+}
+
+/// A preview of the brush's own fill redraws every copy it lays along the
+/// path, not only the brush layer.
+/// flip: `paint_brush` reading the brush's committed paint → fails at "every
+/// copy in the previewed colour".
+#[test]
+fn a_previewed_brush_fill_redraws_its_copies() {
+    let (mut doc, path, leaf) = fixture();
+    doc.apply(&Transaction(vec![link(path, leaf)])).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let copies = res.brush_ink(path).map(|i| i.places.len()).expect("ink");
+    let tx = Transaction(vec![Operation::SetFills {
+        id: leaf,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(RED).into(),
+            visible: true,
+        }]),
+    }]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    let seen = drawn(&doc, &res, &ov);
+    assert_eq!(seen.green, 0, "no copy in the committed colour");
+    assert_eq!(seen.red, copies + 1, "every copy in the previewed colour");
 }
 
 /// Outline mode traces the path, not the ink.

@@ -425,6 +425,10 @@ struct Walk<'a> {
     /// The source a pattern's tile is drawing, shown whether or not it is
     /// hidden on its page ([`Tiles::draw`]).
     tiled: Option<NodeId>,
+    /// The map a tile lays its source's world through, identity outside one:
+    /// the level-of-detail and size skips measure a layer's committed box as
+    /// the tile draws it, not where it sits on its page.
+    tile: std::cell::Cell<Affine>,
 }
 
 /// What every walk of one build shares. Each depends only on the document and the
@@ -443,6 +447,10 @@ struct Shared {
     /// The pattern sources whose tiles are being drawn, outermost first, so a
     /// pattern that reaches itself stops rather than recursing.
     patterns: std::cell::RefCell<Vec<NodeId>>,
+    /// Tiles drawn inside another pattern's tiles this build. `MAX_TILES`
+    /// bounds one fill; a pattern inside a pattern would multiply it, so
+    /// nested fills share one such budget and draw nothing past it.
+    nested_tiles: std::cell::Cell<usize>,
 }
 
 /// A container, its world transform, the transform strokes are flattened
@@ -479,6 +487,7 @@ impl<'a> Walk<'a> {
             backdrop: None,
             shared: Default::default(),
             tiled: None,
+            tile: std::cell::Cell::new(Affine::IDENTITY),
         }
     }
 
@@ -492,6 +501,7 @@ impl<'a> Walk<'a> {
             backdrop: None,
             shared: self.shared.clone(),
             tiled: None,
+            tile: std::cell::Cell::new(Affine::IDENTITY),
         }
     }
 
@@ -1927,6 +1937,14 @@ impl Tiles<'_, '_> {
         let Some(places) = p.places(source_box.size(), reach, cover) else {
             return;
         };
+        let shared = &self.walk.shared;
+        if !shared.patterns.borrow().is_empty() {
+            let total = shared.nested_tiles.get() + places.len();
+            if total > mastik_core::pattern::MAX_TILES {
+                return;
+            }
+            shared.nested_tiles.set(total);
+        }
         let walk = Walk {
             origins: &[],
             open: Default::default(),
@@ -1935,6 +1953,7 @@ impl Tiles<'_, '_> {
             backdrop: None,
             shared: self.walk.shared.clone(),
             tiled: Some(p.source),
+            tile: std::cell::Cell::new(Affine::IDENTITY),
         };
         let everywhere = [Rect::new(
             f64::NEG_INFINITY,
@@ -1945,6 +1964,7 @@ impl Tiles<'_, '_> {
         self.walk.shared.patterns.borrow_mut().push(p.source);
         for at in places {
             let onto = world * p.tile_map(source_box, at);
+            walk.tile.set(onto);
             // The view as the source's own world sees it, so the walk culls the
             // source where it really is against what this tile shows.
             let view: Vec<Rect> = match self.view {
@@ -2090,9 +2110,13 @@ fn with_patterns<P: ScenePainter>(
 
 /// A box in a layer's own space holding everything its fills and strokes ink:
 /// its outline's box grown by its widest stroke's reach, for a pattern's tiles.
+/// Text takes its glyphs' ink too, which passes the text box under tight
+/// leading, a trimmed box or an overflow.
 fn ink_cover(painted: &Painted<'_>) -> Option<Rect> {
     let shape = match (painted.kind, painted.text) {
-        (NodeKind::Text { .. }, Some(layout)) => layout.bounds(),
+        (NodeKind::Text { .. }, Some(layout)) => {
+            (layout.ink).map_or(layout.bounds(), |ink| ink.union(layout.bounds()))
+        }
         _ => match painted.path {
             Some(p) => p.bounding_box(),
             None => local_path(painted.kind)?.bounding_box(),
@@ -2327,7 +2351,7 @@ fn paint_node_pass<P: ScenePainter>(
             true => ov.placed_bounds(doc, res, id, bounds),
         }
         && (!view.iter().any(|v| intersects(bounds, *v))
-            || (ov.level_of_detail() && sub_pixel(bounds, base)))
+            || (ov.level_of_detail() && sub_pixel(bounds, base * walk.tile.get())))
     {
         return;
     }
@@ -2351,7 +2375,8 @@ fn paint_node_pass<P: ScenePainter>(
     if let Some(own_box) = own_box
         && !masking
         && !previewed
-        && (res.ink_overflows(doc, id) || own_box.is_some_and(|b| too_large(b, base)))
+        && (res.ink_overflows(doc, id)
+            || own_box.is_some_and(|b| too_large(b, base * walk.tile.get())))
     {
         return;
     }
@@ -3395,6 +3420,7 @@ fn paint_backdrop<P: ScenePainter>(
             }),
             shared: walk.shared.clone(),
             tiled: walk.tiled,
+            tile: std::cell::Cell::new(walk.tile.get()),
         };
         let cull = [cull];
         match root {
@@ -3921,11 +3947,19 @@ fn paint_brush<P: ScenePainter>(
     painter: &mut P,
 ) {
     let Some(node) = doc.get(brush) else { return };
+    // As the walk draws the brush itself: a preview of its paint, effects,
+    // opacity or blend reaches the layers it brushes too.
+    let over = ov.get(brush);
     let paint = mastik_core::apply_brush::carried(
-        doc.resolved_paint(brush, node.paint()).into_owned(),
+        doc.resolved_paint(
+            brush,
+            over.and_then(|o| o.paint.as_ref()).unwrap_or(node.paint()),
+        )
+        .into_owned(),
         ink.widths,
         ink.gradients,
     );
+    let effects = over.and_then(|o| o.effects.as_deref());
     let mut ghost = GhostNode {
         id: brush,
         transform: Affine::IDENTITY,
@@ -3936,12 +3970,12 @@ fn paint_brush<P: ScenePainter>(
             mirror: mastik_core::symmetry::PathMirror::NONE,
         },
         paint,
-        effects: doc.resolved_effects(brush, node.effects()).into_owned(),
+        effects: (doc.resolved_effects(brush, effects.unwrap_or(node.effects()))).into_owned(),
         text: None,
         path: None,
         rule: node.fill_rule(),
-        opacity: doc.drawn_opacity(brush),
-        blend: node.blend(),
+        opacity: (over.and_then(|o| o.opacity)).unwrap_or_else(|| doc.drawn_opacity(brush)),
+        blend: over.and_then(|o| o.blend).unwrap_or(node.blend()),
         visible: true,
         clip: false,
         mask: false,
