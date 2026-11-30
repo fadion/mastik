@@ -256,12 +256,20 @@ pub(crate) fn cell_of(chart: &Chart, key: Option<chart::PartKey>) -> Cell {
     // with an empty category; a scatter's point and a flow count table rows.
     let by_row =
         matches!(key.role, R::Flow) || (key.role == R::Point && chart.kind == ChartKind::Scatter);
-    // A column or bar chart drawn in its own order counts its drawn places.
+    // A column or bar chart drawn in its own order counts its drawn places; a
+    // waterfall counts its steps, which skip a category with no value, and its
+    // final total stands past the last row.
+    let steps = chart::waterfall_step_categories(chart);
     let index = match chart::category_order(chart) {
         Some(order) if !by_row => order
             .get(key.index as usize)
             .copied()
             .unwrap_or(key.index as usize),
+        _ if !by_row && !steps.is_empty() => match steps.get(key.index as usize) {
+            Some(Some(c)) => *c,
+            Some(None) => usize::MAX,
+            None => key.index as usize,
+        },
         _ => key.index as usize,
     };
     let row = match at(chart.mapping.category) {
@@ -278,8 +286,11 @@ pub(crate) fn cell_of(chart: &Chart, key: Option<chart::PartKey>) -> Cell {
     let cell = match key.role {
         // A pie's value label is its slice's.
         R::ValueLabel if chart.kind == ChartKind::Pie => first_series.map(|c| (row, c)),
-        // A mark's value: its series' column at its row.
-        R::Bar | R::Point | R::ValueLabel => col_of(key.series).map(|c| (row, c)),
+        // A mark's value: its series' column at its row. A lollipop's stem and
+        // head are its bar's.
+        R::Bar | R::Stem | R::Head | R::Point | R::ValueLabel => {
+            col_of(key.series).map(|c| (row, c))
+        }
         // A whole line or area, and a legend entry: its column's first row.
         R::Line | R::Area | R::LegendItem | R::LegendSwatch | R::LegendLabel => {
             col_of(key.series).map(|c| (0, c))
@@ -2488,6 +2499,58 @@ mod tests {
             cell_of(&c, key(chart::PartRole::ValueLabel, 0, 0)),
             (0, 1),
             "the slice's value, not the category"
+        );
+    }
+
+    /// A lollipop's stem and head open their bar's value, and a waterfall step
+    /// past a category with no value opens its own row.
+    /// flip: `cell_of` without the `Stem` / `Head` arm → fails at "the head's
+    /// value"; reading a waterfall step's index as a category's → fails at "Q3's
+    /// row".
+    #[test]
+    fn a_lollipop_or_a_waterfall_step_opens_its_own_cell() {
+        let key = |role, series, index| {
+            Some(chart::PartKey {
+                role,
+                series,
+                index,
+            })
+        };
+        let mut c = Chart::sample(ChartKind::Column);
+        c.table = table(&[&["Jan", "10"], &["Feb", "20"], &["Mar", "30"]]);
+        c.mapping.category = Some(ColumnId(0));
+        c.mapping.series = vec![ColumnId(1)];
+        c.options.bars.shape = chart::BarShape::Lollipops;
+        assert_eq!(
+            cell_of(&c, key(chart::PartRole::Head, 1, 2)),
+            (2, 1),
+            "the head's value"
+        );
+        assert_eq!(cell_of(&c, key(chart::PartRole::Stem, 1, 1)), (1, 1));
+        let mut w = Chart::sample(ChartKind::Waterfall);
+        w.table = table(&[
+            &["Start", "100"],
+            &["Q1", ""],
+            &["Q2", "20"],
+            &["Q3", "-10"],
+        ]);
+        w.mapping.category = Some(ColumnId(0));
+        w.mapping.series = vec![ColumnId(1)];
+        w.options.waterfall.totals.clear();
+        assert_eq!(
+            chart::waterfall_steps(&w).len(),
+            4,
+            "three steps and the final total"
+        );
+        assert_eq!(
+            cell_of(&w, key(chart::PartRole::Bar, 1, 2)),
+            (3, 1),
+            "Q3's row"
+        );
+        assert_eq!(
+            cell_of(&w, key(chart::PartRole::Bar, 1, 3)),
+            (3, 1),
+            "the final total opens the last row"
         );
     }
 

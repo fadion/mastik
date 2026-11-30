@@ -542,6 +542,94 @@ fn at_words(a: &chart::At) -> String {
     }
 }
 
+/// The categories the *Totals at* dropdown lists: each once, then each total
+/// the data no longer names, so it can be turned off.
+fn totals_listed(chart: &Chart) -> Vec<String> {
+    let t = &chart.table;
+    let mut cats: Vec<String> = Vec::new();
+    if let Some(c) = chart.mapping.category.and_then(|c| t.index_of(c)) {
+        for row in &t.rows {
+            let n = row[c].trim();
+            if !n.is_empty() && !cats.iter().any(|x| x == n) {
+                cats.push(n.to_string());
+            }
+        }
+    }
+    for n in &chart.options.waterfall.totals {
+        if !cats.contains(n) {
+            cats.push(n.clone());
+        }
+    }
+    cats
+}
+
+/// Whether reference `r` can stand at a typed number on `chart`: on the value
+/// axis, or on a scatter's X.
+fn reference_takes_a_value(chart: &Chart, r: &chart::Reference) -> bool {
+    r.axis == chart::RefAxis::Value || chart.kind == ChartKind::Scatter
+}
+
+/// The places reference `r`'s *At* (or *To*) dropdown offers, with the one
+/// `now` names lit: a typed value where [`reference_takes_a_value`], the
+/// statistics on the value axis, the categories on a category axis off a
+/// scatter, and a band's axis ends. A place the chart no longer offers (after
+/// a kind switch, or a category the data lost) is listed last, lit, so the face
+/// says where the reference is.
+fn reference_places(
+    chart: &Chart,
+    r: &chart::Reference,
+    now: &chart::At,
+) -> (Vec<(chart::At, String)>, usize) {
+    use chart::{At, Stat};
+    let mut options: Vec<(At, String)> = vec![];
+    let value_axis = r.axis == chart::RefAxis::Value;
+    if reference_takes_a_value(chart, r) {
+        let v = match now {
+            At::Value(v) => *v,
+            _ => 0.0,
+        };
+        options.push((At::Value(v), "Value".into()));
+    }
+    if value_axis {
+        for (s, n) in [
+            (Stat::Average, "Average"),
+            (Stat::Median, "Median"),
+            (Stat::Min, "Minimum"),
+            (Stat::Max, "Maximum"),
+        ] {
+            let of = match now {
+                At::Stat { of, .. } => *of,
+                _ => None,
+            };
+            options.push((At::Stat { stat: s, of }, n.into()));
+        }
+    } else if chart.kind != ChartKind::Scatter {
+        let t = &chart.table;
+        if let Some(c) = chart.mapping.category.and_then(|c| t.index_of(c)) {
+            for row in &t.rows {
+                let n = row[c].trim();
+                if !n.is_empty() && !options.iter().any(|(_, o)| o == n) {
+                    options.push((At::Category(n.into()), n.into()));
+                }
+            }
+        }
+    }
+    if r.kind == chart::RefKind::Band {
+        options.push((At::AxisStart, "Start".into()));
+        options.push((At::AxisEnd, "End".into()));
+    }
+    let found = options.iter().position(|(a, _)| match (a, now) {
+        (At::Value(_), At::Value(_)) => true,
+        (At::Stat { stat: x, .. }, At::Stat { stat: y, .. }) => x == y,
+        (a, b) => a == b,
+    });
+    let lit = found.unwrap_or_else(|| {
+        options.push((now.clone(), format!("{} (not drawn)", at_words(now))));
+        options.len() - 1
+    });
+    (options, lit)
+}
+
 /// `now` with one name picked in the Highlight dropdown: a category (`Ok`) or
 /// a series (`Err`) turned on or off, a pick of the other kind starting over;
 /// `None` clears it.
@@ -961,6 +1049,30 @@ pub(crate) fn with_paint(
     }
 }
 
+/// Whether `chart`'s value axis (`value`) or category axis runs up the side:
+/// every axis does but a horizontal chart's value axis (a bar chart's, a Bar
+/// waterfall's) and any other chart's category axis.
+fn axis_upright(chart: &Chart, value: bool) -> bool {
+    let across = chart.kind == ChartKind::Bar
+        || (chart.kind == ChartKind::Waterfall && chart.options.waterfall.horizontal);
+    value != across
+}
+
+/// Why a radar's axis line and ticks are disabled: it draws none.
+const RADAR_AXIS: &str = "A radar draws no axis line or ticks";
+
+/// Why a radar's label angle and side are disabled: its labels sit round the
+/// ring and up the first spoke.
+const RADAR_LABELS: &str = "A radar sets its labels round the ring";
+
+/// The smallest reference id from 1 that `chart` holds none under: ids come
+/// from a file or the MCP as any `u32`, so one past the greatest can overflow.
+fn fresh_reference_id(chart: &Chart) -> u32 {
+    (1..=u32::MAX)
+        .find(|i| !chart.references.iter().any(|r| r.id == *i))
+        .unwrap_or(0)
+}
+
 /// What the cache is keyed by: everything the generator reads but the parts,
 /// and the display scale and theme the Style pictures are rasterised in.
 fn description_key(id: NodeId, chart: &Chart, size: kurbo::Size, ppp: f32) -> u64 {
@@ -974,6 +1086,8 @@ fn description_key(id: NodeId, chart: &Chart, size: kurbo::Size, ppp: f32) -> u6
     format!("{:?}", chart.nodes).hash(&mut h);
     format!("{:?}", chart.options).hash(&mut h);
     format!("{:?}", chart.grounded).hash(&mut h);
+    format!("{:?}", chart.highlight).hash(&mut h);
+    format!("{:?}", chart.references).hash(&mut h);
     chart.table.rows.hash(&mut h);
     for c in &chart.table.columns {
         c.name.hash(&mut h);
@@ -3253,19 +3367,7 @@ impl MastikApp {
             self.chart_slot_row(ui, id, chart, slot, name);
         }
         let w = &chart.options.waterfall;
-        let t = &chart.table;
-        let cats: Vec<String> = chart
-            .mapping
-            .category
-            .and_then(|c| t.index_of(c))
-            .map(|c| {
-                t.rows
-                    .iter()
-                    .map(|r| r[c].trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let cats = totals_listed(chart);
         let shown = match w.totals.len() {
             0 => "None".to_string(),
             1 | 2 => w.totals.join(", "),
@@ -3399,7 +3501,7 @@ impl MastikApp {
             }
         };
         if added {
-            let next_id = chart.references.iter().map(|r| r.id + 1).max().unwrap_or(1);
+            let next_id = fresh_reference_id(chart);
             let (lo, hi) = self.drawn_extent(id, chart, true);
             let mut next = chart.clone();
             next.references.push(chart::Reference {
@@ -3783,7 +3885,7 @@ impl MastikApp {
         r: &chart::Reference,
         to: bool,
     ) {
-        use chart::{At, Stat};
+        use chart::At;
         let rid = r.id;
         let now = if to { r.to.clone() } else { r.at.clone() };
         let label: &'static str = if to {
@@ -3793,52 +3895,8 @@ impl MastikApp {
         } else {
             "At"
         };
-        let mut options: Vec<(At, String)> = vec![];
-        let value_axis = r.axis == chart::RefAxis::Value;
-        let scatter = chart.kind == ChartKind::Scatter;
-        if value_axis || scatter {
-            let v = match now {
-                At::Value(v) => v,
-                _ => 0.0,
-            };
-            options.push((At::Value(v), "Value".into()));
-        }
-        if value_axis {
-            for (s, n) in [
-                (Stat::Average, "Average"),
-                (Stat::Median, "Median"),
-                (Stat::Min, "Minimum"),
-                (Stat::Max, "Maximum"),
-            ] {
-                let of = match &now {
-                    At::Stat { of, .. } => *of,
-                    _ => None,
-                };
-                options.push((At::Stat { stat: s, of }, n.into()));
-            }
-        } else if !scatter {
-            let t = &chart.table;
-            if let Some(c) = chart.mapping.category.and_then(|c| t.index_of(c)) {
-                for row in &t.rows {
-                    let n = row[c].trim();
-                    if !n.is_empty() && !options.iter().any(|(_, o)| o == n) {
-                        options.push((At::Category(n.into()), n.into()));
-                    }
-                }
-            }
-        }
-        if r.kind == chart::RefKind::Band {
-            options.push((At::AxisStart, "Start".into()));
-            options.push((At::AxisEnd, "End".into()));
-        }
-        let lit = options
-            .iter()
-            .position(|(a, _)| match (a, &now) {
-                (At::Value(_), At::Value(_)) => true,
-                (At::Stat { stat: x, .. }, At::Stat { stat: y, .. }) => x == y,
-                (a, b) => a == b,
-            })
-            .unwrap_or(0);
+        let value_offered = reference_takes_a_value(chart, r);
+        let (options, lit) = reference_places(chart, r, &now);
         let names: Vec<&str> = options.iter().map(|(_, n)| n.as_str()).collect();
         let picks: Vec<At> = options.iter().map(|(a, _)| a.clone()).collect();
         let salt: &'static str = if to { "chart-ref-to" } else { "chart-ref-at" };
@@ -3853,7 +3911,7 @@ impl MastikApp {
             }
         });
         match now {
-            At::Value(v) => {
+            At::Value(v) if value_offered => {
                 let w = ui.available_width();
                 self.chart_number(
                     ui,
@@ -3907,7 +3965,7 @@ impl MastikApp {
             ref other => {
                 let why = match other {
                     At::Stat { .. } => "A far end's statistic is over every series shown",
-                    At::Category(_) => "A category reference stands at its category",
+                    At::Category(_) | At::Value(_) => "A category reference stands at its category",
                     _ => "It stands at the axis's end",
                 };
                 let w = ui.available_width();
@@ -4803,84 +4861,95 @@ impl MastikApp {
                 put(c, a);
             },
         );
-        if !axis.show {
+        // A radar's category axis styles its spokes, which draw while the axis
+        // is hidden; everything else goes with the axis.
+        let spokes_axis = !value && chart.kind == ChartKind::Radar;
+        if !axis.show && !spokes_axis {
             return;
         }
-        // The axis runs up the side unless it is a bar chart's value axis
-        // or any other chart's category axis.
-        let upright = value != (chart.kind == ChartKind::Bar);
-        self.chart_block(ui, "Line and ticks", |app, ui| {
-            let drawn = axis.line || axis.ticks;
-            let (line_label, tick_label) = match value {
-                true => ("Value axis line", "Value tick marks"),
-                false => ("Category axis line", "Category tick marks"),
-            };
-            let mut flip: Option<(&'static str, bool)> = None;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let square = egui::Vec2::splat(ui::CONTROL_H);
-                for (is_line, on, label, glyph) in [
-                    (true, axis.line, line_label, Glyph::AxisLine(upright)),
-                    (false, axis.ticks, tick_label, Glyph::AxisTicks(upright)),
-                ] {
-                    let (resp, _) = ui::field_button_drawn(
-                        ui,
-                        square,
-                        ui::FieldButton::on_if(on),
-                        None,
-                        |p, r, ink| chart_glyph::paint(p, r, glyph, ink),
-                    );
-                    if resp.on_hover_text(label).clicked() {
-                        flip = Some((label, is_line));
+        let upright = axis_upright(chart, value);
+        // A radar draws its labels round the ring and up the first spoke, with
+        // no axis line, ticks or title.
+        let radar = chart.kind == ChartKind::Radar;
+        if axis.show {
+            self.chart_block(ui, "Line and ticks", |app, ui| {
+                let off = ui::disable_unless(ui, !radar, |ui| {
+                    let drawn = axis.line || axis.ticks;
+                    let (line_label, tick_label) = match value {
+                        true => ("Value axis line", "Value tick marks"),
+                        false => ("Category axis line", "Category tick marks"),
+                    };
+                    let mut flip: Option<(&'static str, bool)> = None;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                        let square = egui::Vec2::splat(ui::CONTROL_H);
+                        for (is_line, on, label, glyph) in [
+                            (true, axis.line, line_label, Glyph::AxisLine(upright)),
+                            (false, axis.ticks, tick_label, Glyph::AxisTicks(upright)),
+                        ] {
+                            let (resp, _) = ui::field_button_drawn(
+                                ui,
+                                square,
+                                ui::FieldButton::on_if(on),
+                                None,
+                                |p, r, ink| chart_glyph::paint(p, r, glyph, ink),
+                            );
+                            if resp.on_hover_text(label).clicked() {
+                                flip = Some((label, is_line));
+                            }
+                        }
+                        // Not snapped to halves: a slow scrub's tenth would round
+                        // back to where it started every frame and never move.
+                        app.chart_number_if(
+                            ui,
+                            if drawn {
+                                Ok(())
+                            } else {
+                                Err("No axis line or ticks to size")
+                            },
+                            id,
+                            chart,
+                            ui.available_width(),
+                            "Width",
+                            "Axis line width",
+                            Scrub::fine(0.05, 1).range(0.5..=8.0),
+                            1,
+                            move |c| pick(c).line_width,
+                            move |c, v| {
+                                let mut a = pick(c);
+                                a.line_width = v.clamp(0.5, 8.0);
+                                put(c, a);
+                            },
+                        );
+                    });
+                    if let Some((label, is_line)) = flip {
+                        app.chart_each(id, chart, label, |c| {
+                            let mut a = pick(c);
+                            match is_line {
+                                true => a.line = !axis.line,
+                                false => a.ticks = !axis.ticks,
+                            }
+                            put(c, a);
+                        });
                     }
-                }
-                // Not snapped to halves: a slow scrub's tenth would round
-                // back to where it started every frame and never move.
-                app.chart_number_if(
-                    ui,
-                    if drawn {
-                        Ok(())
+                    let name = if value {
+                        "Value axis colour"
                     } else {
-                        Err("No axis line or ticks to size")
-                    },
-                    id,
-                    chart,
-                    ui.available_width(),
-                    "Width",
-                    "Axis line width",
-                    Scrub::fine(0.05, 1).range(0.5..=8.0),
-                    1,
-                    move |c| pick(c).line_width,
-                    move |c, v| {
-                        let mut a = pick(c);
-                        a.line_width = v.clamp(0.5, 8.0);
-                        put(c, a);
-                    },
-                );
-            });
-            if let Some((label, is_line)) = flip {
-                app.chart_each(id, chart, label, |c| {
-                    let mut a = pick(c);
-                    match is_line {
-                        true => a.line = !axis.line,
-                        false => a.ticks = !axis.ticks,
+                        "Category axis colour"
+                    };
+                    let held = ui::disable_unless(ui, drawn, |ui| {
+                        app.chart_slot_row(ui, id, chart, ChartColour::Axis(value), name);
+                    });
+                    if !drawn {
+                        held.response
+                            .on_disabled_hover_text("No axis line or ticks to colour");
                     }
-                    put(c, a);
                 });
-            }
-            let name = if value {
-                "Value axis colour"
-            } else {
-                "Category axis colour"
-            };
-            let held = ui::disable_unless(ui, drawn, |ui| {
-                app.chart_slot_row(ui, id, chart, ChartColour::Axis(value), name);
+                if radar {
+                    off.response.on_disabled_hover_text(RADAR_AXIS);
+                }
             });
-            if !drawn {
-                held.response
-                    .on_disabled_hover_text("No axis line or ticks to colour");
-            }
-        });
+        }
         // A band axis (columns, bars, lines, areas) draws no gridlines of its
         // own: only a scatter's X axis is a scale with ticks to rule.
         // A radar's category gridlines are its spokes.
@@ -4889,9 +4958,10 @@ impl MastikApp {
             false => Err("Only a scatter's X axis and a radar's spokes draw category gridlines"),
         };
         // A radar's spokes are switched in Marks; here they are only styled.
-        let spokes = !value && chart.kind == ChartKind::Radar;
+        let spokes = spokes_axis && chart.options.radar.spokes;
+        let spokes_off = spokes_axis && !spokes;
         self.chart_block(ui, "Gridlines", |app, ui| {
-            let shown = (axis.grid.show || spokes) && grid.is_ok();
+            let shown = (axis.grid.show || spokes) && grid.is_ok() && !spokes_off;
             let at = match (shown, axis.grid.dashed) {
                 (false, _) => 0,
                 (true, false) => 1,
@@ -4903,6 +4973,7 @@ impl MastikApp {
             };
             let off = |i: usize| match grid {
                 Err(why) => Some(why),
+                Ok(()) if spokes_off => Some("The spokes are off: turn them on in Marks"),
                 Ok(()) if spokes && i == 0 => Some("The spokes are turned off in Marks"),
                 Ok(()) => None,
             };
@@ -4978,6 +5049,9 @@ impl MastikApp {
                 app.chart_slot_row(ui, id, chart, ChartColour::Grid(value), name);
             }
         });
+        if !axis.show {
+            return;
+        }
         if value || chart.kind == ChartKind::Scatter {
             ui::labelled(ui, "Range", |ui| {
                 let zero_held = !matches!(chart.kind, ChartKind::Line | ChartKind::Scatter);
@@ -5074,10 +5148,16 @@ impl MastikApp {
                     ui::SEGMENT_CELL_H,
                     4,
                     at,
-                    |_| true,
-                    |i| angles[i].1,
+                    |_| !radar,
+                    |i| if radar { RADAR_LABELS } else { angles[i].1 },
                     |p, i, r, on| match glyphs[i] {
-                        Some(g) => chart_glyph::paint(p, r, g, ui::segment_ink(on)),
+                        Some(g) => {
+                            let ink = match radar && !on {
+                                true => theme::text::disabled(),
+                                false => ui::segment_ink(on),
+                            };
+                            chart_glyph::paint(p, r, g, ink);
+                        }
                         None => ui::segment_label(p, r, angles[i].1, on),
                     },
                 );
@@ -5112,7 +5192,7 @@ impl MastikApp {
                     },
                     &sides,
                     axis.side,
-                    |_| None,
+                    |_| radar.then_some(RADAR_LABELS),
                     move |c, v| {
                         let mut a = pick(c);
                         a.side = v;
@@ -5121,7 +5201,13 @@ impl MastikApp {
                 );
             });
             if own {
-                app.chart_axis_title(ui, id, chart, value, label);
+                let off = ui::disable_unless(ui, !radar, |ui| {
+                    app.chart_axis_title(ui, id, chart, value, label);
+                });
+                if radar {
+                    off.response
+                        .on_disabled_hover_text("A radar draws no axis title");
+                }
             }
         });
     }
@@ -6570,6 +6656,106 @@ mod tests {
         assert_ne!(key(&app), was, "redrawn");
     }
 
+    /// The card's head picture redraws when a reference is added or a highlight
+    /// set, which the canvas draws.
+    /// flip: `description_key` leaving out the references → fails at "the
+    /// picture draws the reference".
+    #[test]
+    fn the_head_picture_follows_references_and_highlight() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        for _ in 0..3 {
+            pass(&ctx, &mut app);
+        }
+        let drawn = |app: &MastikApp| app.chart_card.as_ref().unwrap().drawn.clone();
+        assert!(drawn(&app).references.is_empty(), "no reference yet");
+        let mut next = chart_at(&app, id);
+        next.references.push(chart::Reference {
+            id: 1,
+            ..chart::Reference::default()
+        });
+        app.chart_commit(id, "Add reference", next.clone());
+        for _ in 0..3 {
+            pass(&ctx, &mut app);
+        }
+        assert_eq!(
+            drawn(&app).references.len(),
+            1,
+            "the picture draws the reference"
+        );
+        next.highlight.target = chart::Highlighted::Categories(vec!["Apr".into()]);
+        app.chart_commit(id, "Highlight", next.clone());
+        for _ in 0..3 {
+            pass(&ctx, &mut app);
+        }
+        assert_eq!(drawn(&app).highlight, next.highlight, "and the highlight");
+    }
+
+    /// *Add reference* takes the smallest id the chart holds none under, so an
+    /// id at `u32::MAX` neither overflows nor repeats.
+    /// flip: `fresh_reference_id` as one past the greatest → fails (overflow).
+    #[test]
+    fn a_new_reference_takes_a_free_id() {
+        let mut c = Chart::sample(ChartKind::Column);
+        for id in [u32::MAX - 1, u32::MAX, 1] {
+            c.references.push(chart::Reference {
+                id,
+                ..chart::Reference::default()
+            });
+        }
+        let next = fresh_reference_id(&c);
+        assert!(
+            !c.references.iter().any(|r| r.id == next),
+            "a free id: {next}"
+        );
+        assert_eq!(next, 2);
+    }
+
+    /// A reference standing where its chart no longer offers (a scatter's
+    /// category-axis number after a switch to columns) is listed and lit as
+    /// not drawn, and its Value field is not live.
+    /// flip: `reference_places` lighting row 0 for a place it lacks → fails at
+    /// "lit as not drawn".
+    #[test]
+    fn a_reference_off_its_charts_places_reads_not_drawn() {
+        let mut c = Chart::sample(ChartKind::Column);
+        let r = chart::Reference {
+            id: 1,
+            axis: chart::RefAxis::Category,
+            at: chart::At::Value(3.0),
+            ..chart::Reference::default()
+        };
+        let (options, lit) = reference_places(&c, &r, &r.at);
+        assert_eq!(options[lit].1, "3 (not drawn)", "lit as not drawn");
+        assert!(!reference_takes_a_value(&c, &r), "no live Value field");
+        c.kind = ChartKind::Scatter;
+        let (options, lit) = reference_places(&c, &r, &r.at);
+        assert_eq!(options[lit].1, "Value", "a scatter's X takes it");
+    }
+
+    /// *Totals at* lists a repeated category once, and a total the data no
+    /// longer names, so it can be turned off.
+    /// flip: `totals_listed` without the stale totals → fails at "Q4 listed".
+    #[test]
+    fn totals_at_lists_each_category_once_and_stale_totals() {
+        let mut w = Chart::sample(ChartKind::Waterfall);
+        let c = w
+            .mapping
+            .category
+            .and_then(|c| w.table.index_of(c))
+            .unwrap();
+        let first = w.table.rows[0][c].clone();
+        w.table.rows[1][c] = first.clone();
+        w.options.waterfall.totals = vec!["Q4".into()];
+        let listed = totals_listed(&w);
+        assert_eq!(
+            listed.iter().filter(|n| **n == first).count(),
+            1,
+            "{first} once"
+        );
+        assert!(listed.contains(&"Q4".to_string()), "Q4 listed");
+    }
+
     /// Two column charts, both selected, the first `a`.
     fn two_charts(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId) {
         let (mut app, a) = charted(ctx, ChartKind::Column);
@@ -6783,6 +6969,98 @@ mod tests {
             "the reason"
         );
         assert!(!drawn(&out, "Category gridline colour"), "no rows under it");
+    }
+
+    /// A Bar waterfall's value axis runs across, as a bar chart's does.
+    /// flip: `axis_upright` keying on the bar kind only → fails at "across".
+    #[test]
+    fn a_bar_waterfalls_value_axis_runs_across() {
+        let mut w = Chart::sample(ChartKind::Waterfall);
+        assert!(axis_upright(&w, true), "a column waterfall's runs up");
+        w.options.waterfall.horizontal = true;
+        assert!(!axis_upright(&w, true), "across");
+        assert!(axis_upright(&w, false), "its categories run up");
+        assert!(!axis_upright(&Chart::sample(ChartKind::Bar), true));
+    }
+
+    /// How the text `s` is drawn: its opacity and colours, or `None` undrawn.
+    fn text_look(
+        shapes: &[egui::epaint::ClippedShape],
+        s: &str,
+    ) -> Option<(u32, egui::Color32, Option<egui::Color32>)> {
+        fn find(
+            shape: &egui::Shape,
+            s: &str,
+        ) -> Option<(u32, egui::Color32, Option<egui::Color32>)> {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text() == s => Some((
+                    t.opacity_factor.to_bits(),
+                    t.fallback_color,
+                    t.override_text_color,
+                )),
+                egui::Shape::Vec(v) => v.iter().find_map(|x| find(x, s)),
+                _ => None,
+            }
+        }
+        shapes.iter().find_map(|c| find(&c.shape, s))
+    }
+
+    /// A radar's Axes rows it never draws are disabled: the axis title here;
+    /// the category axis's gridlines follow Marks' *Spokes*, and stay while
+    /// the category axis is hidden, since the spokes still draw.
+    /// flip: `chart_axis_rows` leaving the title live on a radar → fails at
+    /// "the title disabled"; `spokes` ignoring `radar.spokes` → fails at "no
+    /// spoke colour".
+    #[test]
+    fn a_radars_axes_offer_what_it_draws() {
+        let ctx = egui::Context::default();
+        // Each chart's value axis titled alike, so only the row's state differs.
+        let look = |kind: ChartKind| {
+            let (mut app, id) = charted(&ctx, kind);
+            let mut chart = chart_at(&app, id);
+            chart.options.value_axis.title = "Count".into();
+            app.chart_commit(id, "Axis title", chart);
+            app.chart_tab = ChartTab::Axes;
+            app.chart_value_axis = true;
+            // Past the inspector's fade-in, so both are drawn at rest.
+            let mut out = Vec::new();
+            for _ in 0..40 {
+                out = shapes(&ctx, &mut app);
+            }
+            text_look(&out, "Count").expect("a title row")
+        };
+        assert_ne!(
+            look(ChartKind::Radar),
+            look(ChartKind::Line),
+            "the title disabled"
+        );
+        let (mut app, id) = charted(&ctx, ChartKind::Radar);
+        app.chart_tab = ChartTab::Axes;
+        app.chart_value_axis = false;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(
+            drawn(&out, "Category gridline colour"),
+            "the spokes' colour"
+        );
+        let mut chart = chart_at(&app, id);
+        chart.options.category_axis.show = false;
+        app.chart_commit(id, "Show category axis", chart.clone());
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(
+            drawn(&out, "Category gridline colour"),
+            "styled with the axis hidden"
+        );
+        chart.options.radar.spokes = false;
+        app.chart_commit(id, "Spokes", chart);
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(!drawn(&out, "Category gridline colour"), "no spoke colour");
     }
 
     /// A right-click on a bar names its category and series for *Highlight

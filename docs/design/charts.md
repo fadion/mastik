@@ -280,8 +280,9 @@ or turned, which value labels fit.
   and, with stack totals, *Totals*, then *Reference lines*. A lollipop chart's bars are frames
   (*Lollipops*, below), a dumbbell's joining lines a *Connectors* frame under the series; a
   waterfall's plot holds *Steps* and its own *Connectors* in place of the series frames. A radar's Body holds a square
-  *Radar* frame in place of the grid (*A radar*, below). A highlight moves each lit series'
-  frame, with its subtree, after the last unlit one so it draws over it. Part names say what they are: *Revenue · Mar*, *Tick 200*, *Legend ·
+  *Radar* frame in place of the grid (*A radar*, below). On the kinds whose series overlap
+  (lines, areas, radars, scatters) a highlight moves each lit series' frame, with its subtree,
+  after the last unlit one so it draws over it. Part names say what they are: *Revenue · Mar*, *Tick 200*, *Legend ·
   Revenue*. The live chart and the flattened one have the same tree.
 - **Lines, areas, slices and flows are paths pinned on both edges** of the plot (or of the pie's
   square), which stretch with it, their stroke width unscaled (`layout.md`, *What stretches*).
@@ -391,7 +392,7 @@ order unless a column, bar or pie chart sets its *Order* (a waterfall's walk is 
 - **A pie** reads the first series by category, each slice its palette colour by category unless
   its name is styled (*Colours by name*, below), and its legend lists the slices. A zero is not
   drawn; *Group small slices* folds two or more slices under its share into *Other* (the
-  palette's last colour), and never every slice, which would leave one slice to draw as a
+  palette's last colour, under *From variables* the group's last), and never every slice, which would leave one slice to draw as a
   progress ring. The pie sits in a square frame
   centred in the body at its own size, so it stays round as the chart resizes; each slice is a
   wedge path pinned by its own box; its corner radius rounds the wedge's corners as a path's
@@ -600,8 +601,10 @@ it applies to; switching kind keeps the others' values.
   ink (`Legend::end_ink`: *Series*, *Text*). A switch, not a legend position, because every
   preset writes the position.
 - **Highlight** (`Chart::highlight`; not Sankey), applied over the finished parts by key
-  (`generate::apply_highlight`). *Categories* reaches bars, slices and category labels; *Series*
-  reaches bars, lines, areas and points (a scatter's groups by name). When the target names
+  (`generate::apply_highlight`). *Categories* reaches bars, slices and category labels, not on a
+  scatter; *Series* reaches bars, lines, areas and points (a scatter's groups by name), not on a
+  pie (`ChartKind::highlights`, which `set_chart` reads too). A waterfall's legend swatches key
+  its step kinds and stay as they are. When the target names
   something drawn, every other mark (bars, slices, points, lines, areas, legend swatches) takes
   the muted colour, or under *Faded* its own at `FADED` (30%) of its alpha; a muted line's stroke
   is 75% as wide, and the lit series draw over the unlit (the tree, above). Under *Highlighted
@@ -708,7 +711,9 @@ A chart has no title or caption of its own: a text layer next to it does that, a
     owns them.
 - **Double-click opens the data window** with the cell behind the clicked mark selected
   (`query::chart_part_at` finds the part, `chart_data::cell_of` its cell): a bar's, point's or
-  value label's series at its row, a stack total's first series at its row, a slice's value (its
+  value label's series at its row (a lollipop's stem and head its bar's; a waterfall step's row
+  through `chart::waterfall_step_categories`, its final total the last row), a stack total's
+  first series at its row, a slice's value (its
   value label's too), a category label's row, a flow's row, a Sankey node's first row naming it;
   a line, an area or a legend entry its column's first row, a line-end label its column's last
   row. `chart_part_at` skips container parts, since a series frame spans the plot and would
@@ -844,7 +849,8 @@ on the card, disabled with its reason.
   as their tables differ.
   - *Steps* (a waterfall, in place of Series): the *Increase*, *Decrease* and *Total* colour
   rows (`ChartColour::Step`, *From the theme* while unset), *Totals at* (a labelled dropdown of
-  the categories, each pick turning one on or off; step *Waterfall totals*), *Final total* with
+  the categories, each listed once, then each total the data no longer names so it can be
+  turned off (`totals_listed`); each pick turning one on or off; step *Waterfall totals*), *Final total* with
   its name field while on, *Connectors* and, while on, *Dashed connectors*, each its own step.
   - *Series*: the palette dropdown, unlabelled under the block's eyebrow, its face showing the chart's first four colours short of the
   chevron (not while bound, when the face names the group), then one row per column but the
@@ -953,7 +959,9 @@ on the card, disabled with its reason.
     with *Only a scatter's X axis and a radar's spokes draw category gridlines*, which also
     stands under it. A radar's category gridlines are its spokes, switched by Marks' *Spokes*:
     *None* is disabled with *The spokes are turned off in Marks*, and the other cells set only
-    the dash. Both widths run 0.5 to 8 and are not snapped to halves: a slow scrub's tenth would
+    the dash; while *Spokes* is off every cell is disabled with *The spokes are off: turn them
+    on in Marks*, with no colour row. The block stays while the category axis is hidden, since
+    the spokes still draw. Both widths run 0.5 to 8 and are not snapped to halves: a slow scrub's tenth would
     round back every frame and never move.
   - *Range* (the value axis, a scatter's X): *Start at zero* (on a line or a scatter), *Auto
     range*, which turned off starts at the extent the chart draws at its own size
@@ -965,8 +973,11 @@ on the card, disabled with its reason.
     *Percent*, the same rows whatever is set so the popup keeps its size; the popup is as wide
     as the dropdown, and the face is the only sample. The value labels have one too.
   - *Labels*: the label angle (*Auto* as its word, then *0°*, *45°*, *90°* drawn) and the side
-    (two drawn square cells, *Left* / *Right* or *Bottom* / *Top* as the axis runs) on one line,
-    then the axis *Title*.
+    (two drawn square cells, *Left* / *Right* or *Bottom* / *Top* as the axis runs, a Bar
+    waterfall's as a bar chart's: `axis_upright`) on one line, then the axis *Title*.
+  - On a radar, which draws its labels round the ring and up the first spoke, *Line and ticks*
+    is disabled with *A radar draws no axis line or ticks*, the angle and side cells with *A
+    radar sets its labels round the ring*, and the title with *A radar draws no axis title*.
 - **Labels** — what the chart writes:
   - *Values*: *Value labels* drawn (*No values*, *Inside*, *Outside*, *End*), or a pie's *Slice
     labels* switch, *Slice label* (*Value* / *Percent* / *Category*) and *Outside with a leader
@@ -998,7 +1009,8 @@ on the card, disabled with its reason.
   the reference's swatch, its label, where it stands right-aligned in the muted ink (a band's
   *from–to*), then an eye (steps *Hide reference* / *Show reference*) and a × (*Remove reference*). After the rows, *Add
   reference* (`ui::action_button`, `PLUS`, one card column wide) adds a line at the rounded
-  middle of the drawn value extent (step *Add reference*), disabled with its reason: *A radar
+  middle of the drawn value extent (step *Add reference*), under the smallest id from 1 the chart
+  holds none under (`fresh_reference_id`), disabled with its reason: *A radar
   takes no references*, *Only a chart with axes takes references*, *Edit references one chart at
   a time* or *At most 16 references*; all but the last stand instead as the tab's note in
   place of its rows and the button. The row opens the reference's popover
@@ -1011,8 +1023,10 @@ on the card, disabled with its reason.
   `context-menus.md`). In it: *Line* / *Band*, *Value* / *Category* axis, the *At* dropdown (a band's
   *From*) listing *Value*, *Average*, *Median*, *Minimum*, *Maximum* on the value axis, the
   categories on the category axis (a scatter's X takes *Value*), and *Start* / *End* for a
-  band's ends; the *To* dropdown, shown for a band only; a *Value* field, live under a typed value
-  and scrubbed in whole numbers, or an *Of* dropdown (*Every series shown*, then each series)
+  band's ends, with a place the chart no longer offers (after a kind switch, or a category the
+  data lost) listed last and lit as *‹place› (not drawn)* (`reference_places`); the *To*
+  dropdown, shown for a band only; a *Value* field, live under a typed value where the axis takes
+  one and scrubbed in whole numbers, or an *Of* dropdown (*Every series shown*, then each series)
   under a statistic; *Label* (`{value}` writes where it stands); *Colour* and *Width*; the
   dash; the label place; and *Take into the range*, disabled for a computed or category
   reference. The popover's height follows the kind, placed by `ui::settle_size`.
@@ -1287,9 +1301,10 @@ On a chart (`context-menus.md`, `menu::head_rows`): *Highlight ‹category›* a
 chart data* (while its file changed), *Unlink data file* (while linked), and *Flatten chart* in
 the structure group, then the frame's usual rows. Over several charts its one chart row is
 *Flatten chart*. The palette lists the same rows for a selected
-chart, and *Edit data…*, *Import chart data…*, *Clear highlight* and *Flatten chart* dim with
-*Select a chart* without one (`menu::KIND_VERBS`); its *Highlight category* and *Highlight
-series* dim with *Right-click a mark on a chart*.
+chart, and *Edit data…*, *Import chart data…* and *Flatten chart* dim with *Select a chart*
+without one (`menu::KIND_VERBS`); its *Clear highlight* dims with *Needs a chart with a
+highlight*, and its *Highlight category* and *Highlight series* with *Right-click a mark on a
+chart*.
 
 ## Elsewhere
 
@@ -1341,7 +1356,11 @@ series* dim with *Right-click a mark on a chart*.
   leaves it other than the default, so writing the defaults adds nothing; an unknown series
   (refused listing the series), field or word is refused as `series`' fault. `set_chart`'s
   `highlight` replaces the highlight whole (null clears it), each name checked against the
-  chart's categories or series and a missing one refused listing them; its `references` replace
+  chart's categories or series (a grouped scatter's groups among them) and a missing one refused
+  listing them, but a name the chart's highlight already holds is kept, so a `chart` value
+  written back is not refused for a name the data lost; a target the kind does not light
+  (`ChartKind::highlights`: a pie's series, a scatter's categories, anything on a Sankey) is
+  refused as `highlight`'s fault; its `references` replace
   the whole list. The options, the highlight, the references and a chart style's value
   (`add_style`'s `{"chart": …}`) read every colour field as `"#rrggbb"` and enum words in any
   case, at run time as the check does (`verbs::chart_hex`, `verbs::settle`); a chart style's
