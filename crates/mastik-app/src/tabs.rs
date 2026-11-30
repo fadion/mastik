@@ -729,6 +729,8 @@ impl MastikApp {
             && ids.contains(&active)
         {
             self.finish_text_first();
+            // Before the save, which would write an untouched trial outline.
+            self.end_trial_outline();
             if self.session.is_dirty() && self.session.path.is_some() {
                 self.save_file(false);
             }
@@ -2044,6 +2046,43 @@ mod tests {
             on_disk.get(on_disk.first_page()).unwrap().children().len(),
             1,
             "the rectangle reached the file"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Closing a filed tab with an untouched trial outline takes the outline back
+    /// before the close saves, so the file keeps the shape.
+    /// flip: `close_tabs` without `end_trial_outline` → fails at "the rect on disk".
+    #[test]
+    fn closing_a_tab_takes_its_trial_outline_back_before_saving() {
+        let ctx = egui::Context::default();
+        let root = temp_root("close-trial");
+        let mut app = app_at(&ctx, &root);
+        let a = file(&root, "a");
+        app.open_path(&a);
+        edit(&mut app);
+        assert!(app.save_file(false), "fixture: the rect saved");
+        let page = app.session.page;
+        let rect = *app
+            .session
+            .doc
+            .get(page)
+            .unwrap()
+            .children()
+            .last()
+            .unwrap();
+        app.double_click_pick(Some(rect), mastik_core::kurbo::Point::new(5.0, 5.0));
+        assert!(app.trial_outline.is_some(), "fixture: on trial");
+        assert!(app.session.is_dirty(), "fixture: the outline unsaved");
+        app.close_tab(app.tab_of_path(&a).unwrap());
+        assert!(app.tab_of_path(&a).is_none(), "closed");
+        let on_disk = mastik_core::io::load(&std::fs::read(&a).unwrap()).unwrap();
+        assert!(
+            matches!(
+                on_disk.get(rect).map(|n| n.kind()),
+                Some(NodeKind::Rect { .. })
+            ),
+            "the rect on disk"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -7739,6 +7739,9 @@ impl MastikApp {
             }
             Some(CloseChoice::Save) => {
                 self.confirming_close = false;
+                // The tab in front saves without parking, so its untouched trial
+                // outline is taken back here; the others' went as they parked.
+                self.end_trial_outline();
                 // Each in turn in front, since saving a never-filed one files it.
                 for id in ids {
                     self.activate_tab(id);
@@ -20681,6 +20684,52 @@ mod close_confirmation_tests {
         run(app, vec![egui::Event::PointerMoved(at)]);
         run(app, vec![button(true)]);
         run(app, vec![button(false)]);
+    }
+
+    /// The window's *Save and close* takes the front tab's untouched trial
+    /// outline back before it saves, so the file keeps the shape.
+    ///
+    /// flip: the window's `CloseChoice::Save` arm without `end_trial_outline` →
+    /// fails at "the rect on disk".
+    #[test]
+    fn closing_the_window_takes_a_trial_outline_back_before_saving() {
+        use mastik_core::{NodeKind, Operation, Transaction};
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let (mut app, [a, b, c], root) = three_tabs(&ctx, "window-trial");
+        app.discard_tab(a);
+        app.discard_tab(b);
+        assert_eq!(app.tabs.active, Some(c), "fixture: c alone, in front");
+        let s = &mut app.session;
+        let (rect, parent) = (s.ids.mint(), s.page);
+        assert!(s.commit(Transaction(vec![Operation::CreateNode {
+            id: rect,
+            parent,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }])));
+        assert!(app.save_file(false), "fixture: the rect saved");
+        app.double_click_pick(Some(rect), mastik_core::kurbo::Point::new(5.0, 5.0));
+        assert!(app.trial_outline.is_some(), "fixture: on trial");
+        assert!(app.any_unsaved(), "fixture: the outline unsaved");
+        app.confirming_close = true;
+        answer(&mut app, &ctx, "Save and close");
+        let on_disk =
+            mastik_core::io::load(&std::fs::read(root.join("c.mastik")).unwrap()).unwrap();
+        assert!(
+            matches!(
+                on_disk.get(rect).map(|n| n.kind()),
+                Some(NodeKind::Rect { .. })
+            ),
+            "the rect on disk"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// *Save and close* over several tabs files each never-filed one and closes
