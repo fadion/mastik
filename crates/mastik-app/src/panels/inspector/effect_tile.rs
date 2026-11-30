@@ -807,6 +807,21 @@ fn pattern_ops(ground: Ground, parent: NodeId, view: Rect, scale: f64) -> Vec<Op
     ops
 }
 
+/// Shows `subject` and, drawn from `page`, each ancestor below it that is hidden,
+/// by its eye or a bound visibility: the tile shows the layer the popover edits
+/// whether or not the page shows it.
+fn unhidden(doc: &Document, subject: NodeId, page: Option<NodeId>) -> Vec<Operation> {
+    let mut ops = Vec::new();
+    let mut at = Some(subject);
+    while let Some(id) = at.filter(|id| Some(*id) != page) {
+        if !doc.shown(id) {
+            ops.push(Operation::SetVisible { id, visible: true });
+        }
+        at = page.and(doc.get(id).and_then(|n| n.parent()));
+    }
+    ops
+}
+
 /// The subject drawn with `stack` in place of its effects, laid on the ground.
 fn render_stack(s: &Scene<'_>, stack: Vec<Keyed<Effect>>, transparent_subject: bool) -> Vec<u8> {
     let doc = s.doc;
@@ -818,20 +833,17 @@ fn render_stack(s: &Scene<'_>, stack: Vec<Keyed<Effect>>, transparent_subject: b
     let origins = match (s.ground, page) {
         (Ground::Behind, Some(page)) => {
             ops.extend(cleared(doc, s.subject, page, false));
+            ops.extend(unhidden(doc, s.subject, Some(page)));
             vec![page]
         }
         (Ground::Picture | Ground::Stripes, Some(page)) => {
             ops.extend(cleared(doc, s.subject, page, true));
             ops.extend(pattern_ops(s.ground, page, s.framing.view, s.framing.scale));
+            ops.extend(unhidden(doc, s.subject, Some(page)));
             vec![page]
         }
         _ => {
-            if doc.get(s.subject).is_some_and(|n| !n.visible()) {
-                ops.push(Operation::SetVisible {
-                    id: s.subject,
-                    visible: true,
-                });
-            }
+            ops.extend(unhidden(doc, s.subject, None));
             vec![s.subject]
         }
     };
@@ -1125,12 +1137,13 @@ impl MastikApp {
             framing,
             px,
         };
-        let key = |part: &str| {
+        let drawn = (self.session.revision(), self.drawn_stamp());
+        let key = |part: &str, stack: &[Keyed<Effect>]| {
             picture_key((
                 part,
                 subject,
                 index,
-                format!("{effects:?}"),
+                format!("{stack:?}"),
                 ground,
                 ground_rgb,
                 st.all,
@@ -1140,24 +1153,35 @@ impl MastikApp {
                     framing.scale.to_bits(),
                 ],
                 px,
-                self.session.revision(),
+                drawn,
             ))
         };
         // Shown at the tile's size whatever the pixels they were drawn at.
-        let mut after = ui::tile_image(&ctx, state_id().with("after"), key("after"), || {
-            (draw(&scene, st.all, true), px.0, px.1)
-        });
+        let mut after = ui::tile_image(
+            &ctx,
+            state_id().with("after"),
+            key("after", &effects),
+            || (draw(&scene, st.all, true), px.0, px.1),
+        );
         after.size = size;
         let before = tools.split.then(|| {
-            let mut t = ui::tile_image(&ctx, state_id().with("before"), key("before"), || {
+            // Without the edited effect, which it draws hidden: a scrub of its
+            // value leaves the picture as it is.
+            let mut others = effects.clone();
+            others.remove(index);
+            let k = key("before", &others);
+            let mut t = ui::tile_image(&ctx, state_id().with("before"), k, || {
                 (draw(&scene, st.all, false), px.0, px.1)
             });
             t.size = size;
             t
         });
-        // What lies behind is judged once per picture, not per frame.
+        // What lies behind is judged once per picture, not per frame, and from
+        // what it reads: the page under the layer's box, not the layer's own
+        // effects, which it draws transparent.
         let flat = reads_behind(&effect.kind) && ground == Ground::Behind && {
-            let k = key("flat");
+            let layer_bits = [layer.x0, layer.y0, layer.x1, layer.y1].map(f64::to_bits);
+            let k = picture_key(("flat", subject, layer_bits, ground_rgb, drawn));
             let held = ctx.data(|d| d.get_temp::<(u64, bool)>(state_id().with("flat")));
             match held {
                 Some((at, flat)) if at == k => flat,
@@ -2379,6 +2403,118 @@ mod tests {
         );
         pop.settle();
         assert_ne!(key(&pop), a, "a new offset, a new picture");
+    }
+
+    /// A scrub of the edited value redraws the split's *after* and leaves its
+    /// *before*, which draws the edited effect hidden, as it was; a scrub of a
+    /// blur's radius leaves what lies behind judged once. A picture landing
+    /// redraws them all.
+    /// flip: *before* keyed on the whole stack → fails at "before held";
+    /// the tile keyed without `drawn_stamp` → fails at "a decode redraws".
+    #[test]
+    fn a_scrub_redraws_only_what_reads_the_value() {
+        let sharpen = |amount| EffectKind::Sharpen {
+            amount,
+            radius: 2.0,
+        };
+        let blur = EffectKind::BackgroundBlur {
+            radius: 8.0,
+            ramp: None,
+        };
+        let mut pop = Pop::new(vec![sharpen(0.5), blur]);
+        let key = |pop: &Pop, part: &str| {
+            pop.ctx
+                .data(|d| d.get_temp::<ui::TileImage>(state_id().with(part)))
+                .expect("a picture")
+                .key
+        };
+        let flat = |pop: &Pop| {
+            pop.ctx
+                .data(|d| d.get_temp::<(u64, bool)>(state_id().with("flat")))
+                .expect("judged")
+                .0
+        };
+        let (after, before) = (key(&pop, "after"), key(&pop, "before"));
+        let scrub = |pop: &mut Pop, i: usize, kind: EffectKind| {
+            let mut effects = pop
+                .app
+                .session
+                .doc
+                .get(pop.id)
+                .expect("card")
+                .effects()
+                .to_vec();
+            effects[i].value.kind = kind;
+            let tx = Transaction(vec![Operation::SetEffects {
+                id: pop.id,
+                effects,
+            }]);
+            pop.app.session.set_preview(&tx);
+            pop.settle();
+        };
+        scrub(&mut pop, 0, sharpen(0.9));
+        assert_ne!(key(&pop, "after"), after, "after follows the value");
+        assert_eq!(key(&pop, "before"), before, "before held");
+
+        pop.app.session.clear_preview();
+        pop.app.effect_menu = Some((pop.id, 1));
+        pop.settle();
+        let judged = flat(&pop);
+        scrub(
+            &mut pop,
+            1,
+            EffectKind::BackgroundBlur {
+                radius: 20.0,
+                ramp: None,
+            },
+        );
+        assert_eq!(flat(&pop), judged, "what lies behind judged once");
+
+        let after = key(&pop, "after");
+        use mastik_core::peniko;
+        let pixels = peniko::ImageData {
+            data: peniko::Blob::new(std::sync::Arc::new(vec![0; 4])),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 1,
+            height: 1,
+        };
+        let picture = mastik_core::ImageId("p".into());
+        pop.app.canvas.images_mut().adopt(&picture, pixels);
+        pop.settle();
+        assert_ne!(key(&pop, "after"), after, "a decode redraws");
+    }
+
+    /// A hidden layer is drawn in its tile on every ground, Behind included,
+    /// since the popover edits it.
+    /// flip: `render_stack` un-hiding the subject on the Light and Dark grounds
+    /// alone → fails at "the hidden card's shadow".
+    #[test]
+    fn a_hidden_layer_is_drawn_on_behind() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let id = card(&mut app, vec![shadow(0.0, 20.0, 0.0)]);
+        assert!(app.session.commit(Transaction(vec![Operation::SetVisible {
+            id,
+            visible: false,
+        }])));
+        let effects = app.session.doc.get(id).expect("card").effects().to_vec();
+        let scene = Scene {
+            doc: &app.session.doc,
+            res: &app.session.resolved,
+            images: app.canvas.images(),
+            subject: id,
+            effects: &effects,
+            index: 0,
+            ground: Ground::Behind,
+            ground_rgb: [255, 255, 255],
+            framing: Framing::new(egui::vec2(248.0, TILE_H), Point::new(100.0, 70.0), 1.0),
+            px: (248, 136),
+        };
+        let after = draw(&scene, true, true);
+        // Under the card's bottom edge, where its shadow lands.
+        let at = |x: u32, y: u32| after[((y * 248 + x) * 4) as usize];
+        assert!(at(100, 118) < 250, "the hidden card's shadow");
     }
 
     #[test]

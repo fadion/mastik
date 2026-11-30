@@ -120,10 +120,43 @@ impl ImageThumbs {
     }
 }
 
+impl crate::app::MastikApp {
+    /// What a picture of the open document drawn into the chrome reads beside the
+    /// document: the picture store's decodes and frames (`ImageStore::generation`)
+    /// and its text re-shaped as fonts land (`EditorSession::shaped`). A cache of
+    /// such a picture keys on it beside `revision`, or one drawn before a decode or
+    /// a font landed stays wrong until the next edit.
+    pub(crate) fn drawn_stamp(&self) -> [u64; 2] {
+        [self.canvas.images().generation(), self.session.shaped()]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mastik_core::{ImageFormat, ImageId};
+
+    /// The drawn stamp moves when a picture decodes and when fonts land, neither
+    /// of which moves the document's revision.
+    /// flip: `drawn_stamp` leaving out `shaped` → fails at "a font landed".
+    #[test]
+    fn the_drawn_stamp_moves_with_a_decode_and_a_font() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let revision = app.session.revision();
+        let before = app.drawn_stamp();
+        let data = mastik_render::images::decode(&flat_png(9), ImageFormat::Png).unwrap();
+        app.canvas.images_mut().adopt(&ImageId("a".into()), data);
+        let decoded = app.drawn_stamp();
+        assert_ne!(decoded, before, "a picture decoded");
+        app.session.fonts_changed();
+        assert_ne!(app.drawn_stamp(), decoded, "a font landed");
+        assert_eq!(
+            app.session.revision(),
+            revision,
+            "the document did not change"
+        );
+    }
 
     /// A 4×4 PNG of one flat colour.
     fn flat_png(v: u8) -> Vec<u8> {

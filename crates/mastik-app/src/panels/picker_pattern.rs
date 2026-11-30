@@ -47,7 +47,7 @@ fn preview_scale(
 /// A source's thumbnail as uploaded, with what it was drawn from.
 #[derive(Clone)]
 struct Thumb {
-    key: (NodeId, u64, u32),
+    key: (NodeId, u64, [u64; 2], u32),
     texture: egui::TextureHandle,
     /// The source's world box, whose aspect the texture keeps.
     size: mastik_core::kurbo::Size,
@@ -423,14 +423,16 @@ impl MastikApp {
         self.pattern_thumb(ctx, source).map(|t| t.texture.id())
     }
 
-    /// The source drawn small, uploaded once per document revision.
+    /// The source drawn small, uploaded again when the document or what it is
+    /// drawn with changes ([`MastikApp::drawn_stamp`]).
     fn pattern_thumb(&mut self, ctx: &egui::Context, source: NodeId) -> Option<Thumb> {
+        let stamp = self.drawn_stamp();
         let doc = &self.session.doc;
         let res = &self.session.resolved;
         let world = mastik_core::pattern::tile_box(doc, res, source)?;
         let ppp = ctx.pixels_per_point();
         let px = (THUMB_PX * ppp).round() as u32;
-        let key = (source, self.session.revision(), px);
+        let key = (source, self.session.revision(), stamp, px);
         let id = egui::Id::new(("pattern-thumb", source));
         if let Some(t) = ctx
             .data(|d| d.get_temp::<Thumb>(id))
@@ -682,5 +684,53 @@ mod tests {
             "fixture: the first source and its user rank higher"
         );
         assert_eq!(app.last_pattern_source(l3), Some(s2), "the last tiled");
+    }
+}
+
+#[cfg(test)]
+mod thumb_tests {
+    use super::*;
+    use mastik_core::{Operation, Transaction};
+
+    /// A source's thumbnail is drawn again when a picture decodes or a font
+    /// lands, neither of which moves the document's revision.
+    /// flip: `pattern_thumb` keyed without `drawn_stamp` → fails at "a picture
+    /// decoded".
+    #[test]
+    fn a_pattern_thumbnail_redraws_when_a_picture_or_font_lands() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let source = app.session.ids.mint();
+        let page = app.session.doc.first_page();
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: source,
+            parent: page,
+            index: 0,
+            kind: mastik_core::NodeKind::Rect {
+                size: mastik_core::kurbo::Size::new(40.0, 30.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }])));
+        let key = |app: &mut MastikApp| app.pattern_thumb(&ctx, source).expect("a thumbnail").key;
+        let first = key(&mut app);
+        assert_eq!(key(&mut app), first, "held while nothing changes");
+        use mastik_core::peniko;
+        let pixels = peniko::ImageData {
+            data: peniko::Blob::new(std::sync::Arc::new(vec![0; 4])),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 1,
+            height: 1,
+        };
+        app.canvas
+            .images_mut()
+            .adopt(&mastik_core::ImageId("p".into()), pixels);
+        let decoded = key(&mut app);
+        assert_ne!(decoded, first, "a picture decoded");
+        app.session.fonts_changed();
+        assert_ne!(key(&mut app), decoded, "a font landed");
     }
 }
