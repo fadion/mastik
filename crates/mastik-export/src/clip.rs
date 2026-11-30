@@ -219,7 +219,7 @@ impl Preset {
     /// `bytes` as a clip within this preset: the source's own bytes when it
     /// already keeps to it and decodes whole, otherwise decoded and encoded
     /// again. `progress` hears 0 to 1 as frames decode; `cancel` is polled at
-    /// every frame.
+    /// every sample.
     pub fn prepare(
         &self,
         bytes: &[u8],
@@ -243,10 +243,7 @@ impl Preset {
             let mut frames = 0;
             let mut fits = true;
             let mut stream = Stream::new(&index, 0)?;
-            stream.run(bytes, &index, &mut |yuv, _| {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(ClipError::Cancelled);
-                }
+            stream.run(bytes, &index, Some(cancel), &mut |yuv, _| {
                 let dims = yuv.dimensions();
                 if *size.get_or_insert(dims) != dims {
                     return Err(ClipError::Decode("the frame size changes".into()));
@@ -316,10 +313,7 @@ impl Preset {
         let mut rgba = Vec::new();
         let mut done = 0;
         let mut stream = Stream::new(index, 0)?;
-        stream.run(file, index, &mut |yuv, p| {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(ClipError::Cancelled);
-            }
+        stream.run(file, index, Some(cancel), &mut |yuv, p| {
             done += 1;
             report(done);
             if !keep.get(p).copied().unwrap_or(false) {
@@ -539,7 +533,7 @@ impl Clip {
         };
         let (size, rgba, shown) = (&mut self.size, &mut self.rgba, &mut self.shown);
         let turns = self.index.turns;
-        stream.run(&self.bytes, &self.index, &mut |yuv, at| {
+        stream.run(&self.bytes, &self.index, None, &mut |yuv, at| {
             if at < p {
                 return Ok(true);
             }
@@ -577,6 +571,10 @@ impl Source {
     /// `max_seconds`, before a sample is laid out.
     fn read(file: &[u8], max_seconds: f64) -> Result<Index, ClipError> {
         let size = file.len() as u64;
+        // An allocation failure aborts, which the guard below cannot catch.
+        if !boxes_nest(file, false) {
+            return Err(ClipError::NotH264Mp4);
+        }
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let reader = Mp4Reader::read_header(Cursor::new(file), size)
                 .map_err(|_| ClipError::NotH264Mp4)?;
@@ -698,6 +696,14 @@ impl Index {
             s => Some(s),
         };
         let spans = sample_spans(&chunks, &runs, &size, count, file.len())?;
+        // Samples never share bytes. A table pointing many samples at one
+        // run would feed that run to the decoder over and over, past any
+        // bound the file's size sets.
+        let mut starts: Vec<&std::ops::Range<usize>> = spans.iter().collect();
+        starts.sort_unstable_by_key(|s| s.start);
+        if starts.windows(2).any(|w| w[1].start < w[0].end) {
+            return Err(ClipError::Decode("samples overlap".into()));
+        }
         let sample_bytes = spans.iter().map(|s| s.len() as u64).sum();
         let deltas: Vec<(u32, u32)> = (stbl.stts.entries.iter())
             .map(|e| (e.sample_count, e.sample_delta))
@@ -896,16 +902,21 @@ impl Stream {
 
     /// Feed samples on, handing each picture and its place in display order
     /// to `each` until it answers `false`, then the last pictures held once
-    /// the samples run out.
+    /// the samples run out. `cancel` is polled at every sample, since a
+    /// stream may run long before it gives a picture.
     fn run(
         &mut self,
         file: &[u8],
         index: &Index,
+        cancel: Option<&AtomicBool>,
         each: &mut dyn FnMut(&DecodedYUV<'_>, usize) -> Result<bool, ClipError>,
     ) -> Result<(), ClipError> {
         let decode = |e: openh264::Error| ClipError::Decode(e.to_string());
         let mut packet = Vec::new();
         while self.next < index.samples.len() {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err(ClipError::Cancelled);
+            }
             index.annex_b(file, self.next, &mut packet)?;
             self.next += 1;
             self.fed += 1;
@@ -1098,6 +1109,50 @@ fn boxes(mut data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
         data = &data[size..];
         Some((kind, body))
     })
+}
+
+/// Whether every box inside the containers the `mp4` crate descends fits in
+/// what its parent has left. The crate sizes a buffer from a child's declared
+/// size before reading it and does not check `meta`'s children against
+/// `meta`, so a child claiming exabytes would abort the process. `strict`
+/// refuses a box that runs past `data`; at the file's own top level a box cut
+/// short is read as far as the file goes, so a clip cut in its `mdat` reads as
+/// the crate reads it.
+fn boxes_nest(mut data: &[u8], strict: bool) -> bool {
+    // A QuickTime list may end in a 32-bit zero, too short for a header.
+    while data.len() >= 8 {
+        let word =
+            |at: usize| u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+        let kind: [u8; 4] = [data[4], data[5], data[6], data[7]];
+        let (head, size) = match word(0) {
+            0 => (8, data.len() as u64),
+            1 if data.len() >= 16 => (16, u64::from(word(8)) << 32 | u64::from(word(12))),
+            1 => return !strict,
+            s => (8, u64::from(s)),
+        };
+        if size < head as u64 || (strict && size > data.len() as u64) {
+            return false;
+        }
+        let size = size.min(data.len() as u64) as usize;
+        let body = &data[head..size];
+        let inner = match &kind {
+            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"udta" | b"edts" | b"dinf"
+            | b"mvex" | b"moof" | b"traf" | b"ilst" => Some(body),
+            // A full box's version and flags, which some writers leave out of
+            // `meta`, whose `hdlr` then follows at once.
+            b"meta" => Some(match body.get(4..8) {
+                Some(b"hdlr") => body,
+                _ => body.get(4..).unwrap_or_default(),
+            }),
+            b"dref" => Some(body.get(8..).unwrap_or_default()),
+            _ => None,
+        };
+        if inner.is_some_and(|inner| !boxes_nest(inner, true)) {
+            return false;
+        }
+        data = &data[size..];
+    }
+    true
 }
 
 /// An `avcC` body's NAL length size and its SPS and PPS in Annex B.
@@ -1453,6 +1508,32 @@ pub(crate) mod tests {
         assert!(Clip::open(&source[..source.len() / 2]).is_err());
     }
 
+    /// A `meta` child declaring a 64-bit size past its parent is refused
+    /// before the `mp4` crate sizes a buffer from it.
+    ///
+    /// flip: `Source::read` without `boxes_nest` → the test binary aborts on
+    /// the allocation.
+    #[test]
+    fn a_meta_child_larger_than_its_parent_is_refused() {
+        fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = (8 + body.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        }
+        let mut hdlr = 1u32.to_be_bytes().to_vec();
+        hdlr.extend_from_slice(b"hdlr");
+        hdlr.extend_from_slice(&0x4000_0000_0000_0000u64.to_be_bytes());
+        hdlr.extend_from_slice(&[0; 24]);
+        let mut meta = vec![0; 4];
+        meta.extend_from_slice(&hdlr);
+        let mut file = boxed(b"ftyp", b"isom\0\0\0\0");
+        file.extend_from_slice(&boxed(b"moov", &boxed(b"meta", &meta)));
+        assert_eq!(probe(&file), Err(ClipError::NotH264Mp4));
+        assert!(Clip::open(&file[..]).is_err());
+        assert!(boxes_nest(&fixture((64, 48), 30, 30, 30), false));
+    }
+
     /// The caps on length and size refuse a source past them.
     #[test]
     fn caps_refuse_a_long_or_large_source() {
@@ -1755,6 +1836,55 @@ pub(crate) mod tests {
         set(&mut long, stts + 8, u32::MAX);
         let got = probe(&long);
         assert!(matches!(got, Err(ClipError::TooLong { .. })), "{got:?}");
+    }
+
+    /// A chunk table pointing every chunk at the first one's bytes is refused
+    /// from the tables, so no decode feeds the same run over and over.
+    ///
+    /// flip: `Index::read` without the overlap check → fails at the first
+    /// `assert!`, the probe succeeding.
+    #[test]
+    fn samples_sharing_bytes_are_refused() {
+        let frames = 30;
+        let mut shared = fixture((64, 48), 30, frames, 30);
+        let at = |file: &[u8], b: &[u8]| b.as_ptr() as usize - file.as_ptr() as usize;
+        let heads = {
+            let moov = find(&shared, b"moov");
+            assert!(
+                at(&shared, moov) > at(&shared, find(&shared, b"mdat")),
+                "moov last"
+            );
+            let trak = find(moov, b"trak");
+            let mdia = find(trak, b"mdia");
+            let minf = find(mdia, b"minf");
+            let stbl = find(minf, b"stbl");
+            [moov, trak, mdia, minf, stbl].map(|b| at(&shared, b) - 8)
+        };
+        let word =
+            |file: &[u8], at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+        // stsc: version and flags, the entry count, then each run's first
+        // chunk, samples a chunk and entry: one run, now a sample a chunk.
+        let stsc = table_at(&shared, b"stsc");
+        assert_eq!(word(&shared, stsc + 4), 1, "fixture: one run");
+        shared[stsc + 12..stsc + 16].copy_from_slice(&1u32.to_be_bytes());
+        // stco: version and flags, the entry count, then each chunk's offset,
+        // every one made the first's.
+        let stco = table_at(&shared, b"stco");
+        assert_eq!(word(&shared, stco + 4), 1, "fixture: one chunk");
+        let first = shared[stco + 8..stco + 12].to_vec();
+        let grown = (4 * (frames - 1)) as u32;
+        shared.splice(stco + 12..stco + 12, first.repeat(frames - 1));
+        shared[stco + 4..stco + 8].copy_from_slice(&(frames as u32).to_be_bytes());
+        for head in heads.into_iter().chain([stco - 8]) {
+            let size = word(&shared, head);
+            shared[head..head + 4].copy_from_slice(&(size + grown).to_be_bytes());
+        }
+        let got = probe(&shared);
+        assert!(
+            matches!(&got, Err(ClipError::Decode(m)) if m.contains("overlap")),
+            "{got:?}"
+        );
+        assert!(Clip::open(&shared[..]).is_err());
     }
 
     /// `file` with a `pasp` of `h:v` added to its video sample entry. The
