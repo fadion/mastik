@@ -263,45 +263,68 @@ pub fn length(path: &BezPath) -> f64 {
         .sum()
 }
 
+/// A path's segments with their lengths, summed once, for a caller asking
+/// [`point_at`] or [`fraction_at`] many times of the same path.
+pub struct Measured {
+    segs: Vec<(PathSeg, f64)>,
+    total: f64,
+}
+
+impl Measured {
+    pub fn new(path: &BezPath) -> Self {
+        let segs: Vec<(PathSeg, f64)> = segments(path)
+            .into_iter()
+            .map(|(s, _)| (s, s.arclen(ARCLEN_ACC)))
+            .collect();
+        let total = segs.iter().map(|(_, len)| len).sum();
+        Self { segs, total }
+    }
+
+    /// [`point_at`] on the measured path.
+    pub fn point_at(&self, t: f64) -> Option<(Point, Vec2)> {
+        if self.total <= 0.0 {
+            return None;
+        }
+        let mut left = t.clamp(0.0, 1.0) * self.total;
+        for (k, (seg, len)) in self.segs.iter().enumerate() {
+            if left <= *len || k == self.segs.len() - 1 {
+                let u = seg.inv_arclen(left.min(*len), ARCLEN_ACC);
+                return Some((seg.eval(u), direction(*seg, u)));
+            }
+            left -= len;
+        }
+        None
+    }
+
+    /// [`fraction_at`] on the measured path.
+    pub fn fraction_at(&self, p: Point) -> Option<(f64, f64)> {
+        if self.total <= 0.0 {
+            return None;
+        }
+        let mut before = 0.0;
+        let mut best: Option<(f64, f64)> = None;
+        for (seg, len) in &self.segs {
+            let near = seg.nearest(p, 1e-6);
+            let distance = near.distance_sq.max(0.0).sqrt();
+            if best.is_none_or(|(_, d)| distance < d) {
+                let along = before + seg.subsegment(0.0..near.t).arclen(ARCLEN_ACC);
+                best = Some((along / self.total, distance));
+            }
+            before += len;
+        }
+        best
+    }
+}
+
 /// The point `t` of the way along `path`, and the unit direction it runs there.
 pub fn point_at(path: &BezPath, t: f64) -> Option<(Point, Vec2)> {
-    let segs = segments(path);
-    let total: f64 = segs.iter().map(|(s, _)| s.arclen(ARCLEN_ACC)).sum();
-    if total <= 0.0 {
-        return None;
-    }
-    let mut left = t.clamp(0.0, 1.0) * total;
-    for (k, (seg, _)) in segs.iter().enumerate() {
-        let len = seg.arclen(ARCLEN_ACC);
-        if left <= len || k == segs.len() - 1 {
-            let u = seg.inv_arclen(left.min(len), ARCLEN_ACC);
-            return Some((seg.eval(u), direction(*seg, u)));
-        }
-        left -= len;
-    }
-    None
+    Measured::new(path).point_at(t)
 }
 
 /// Where along `path` (a fraction of its length) the point nearest `p` sits,
 /// and how far `p` is from it.
 pub fn fraction_at(path: &BezPath, p: Point) -> Option<(f64, f64)> {
-    let segs = segments(path);
-    let total: f64 = segs.iter().map(|(s, _)| s.arclen(ARCLEN_ACC)).sum();
-    if total <= 0.0 {
-        return None;
-    }
-    let mut before = 0.0;
-    let mut best: Option<(f64, f64)> = None;
-    for (seg, _) in &segs {
-        let near = seg.nearest(p, 1e-6);
-        let distance = near.distance_sq.max(0.0).sqrt();
-        if best.is_none_or(|(_, d)| distance < d) {
-            let along = before + seg.subsegment(0.0..near.t).arclen(ARCLEN_ACC);
-            best = Some((along / total, distance));
-        }
-        before += seg.arclen(ARCLEN_ACC);
-    }
-    best
+    Measured::new(path).fraction_at(p)
 }
 
 /// The unit direction `seg` runs at `u`, from its derivative, or from its chord

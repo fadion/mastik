@@ -439,10 +439,13 @@ so the selection chrome steps aside as for a gradient.
 
 - **Marks.** Each profile point is a white dot on the path (laid along `geometry::stroked_path`, so
   under the heads' trim) and a white diamond on each edge at the drawn width, joined by a line, each
-  rimmed in `color::SELECT`. A ghost dot follows the pointer over the bare path.
+  rimmed in `color::SELECT`. A ghost dot follows the pointer over the bare path. Under Inside or
+  Outside alignment the stroke is laid at twice its width and clipped, so the one diamond sits on the
+  side that shows, a whole side's width from the outline, and the clipped side has none.
 - **Diamond drag**: both sides of the point scale together; Alt moves only its own side; Shift holds
-  the point's whole width to whole units. **Dot drag**: slides the point along the path, held between
-  its neighbours. A click on the bare path adds a point at the width drawn there, so nothing changes
+  the point's whole drawn width to whole units. **Dot drag**: slides the point along the path, held
+  between its neighbours. A point so thin its diamonds sit on its dot (a taper's tip) is grabbed
+  whole and the drag's direction settles it: along the path it slides, across it widens. A click on the bare path adds a point at the width drawn there, so nothing changes
   (`width_click`, after the gradient's); a right-click on a point removes it while another remains
   (`width_secondary`, claiming it from the context menu). There is no key that removes a point.
 - **The width stays the widest it draws.** Every edit renormalises the points so the widest is 1 and

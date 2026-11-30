@@ -379,3 +379,31 @@ fn a_path_of_lines_draws_no_comb() {
         .shapes;
     assert!(drawn.is_empty(), "nothing drawn");
 }
+
+/// Fixed keeps the scale it was fixed at: settled at the session's start, it
+/// stays put when a zoom would refit Fitted's, and the percentage scales it.
+/// flip: `comb_scale` returning Fitted's under Fixed → fails at "not refitted".
+#[test]
+fn fixed_teeth_keep_their_scale_across_zoom() {
+    let ctx = egui::Context::default();
+    let (mut app, _) = app_editing(&ctx, &circle(50.0));
+    app.prefs.combs.on = true;
+    app.prefs.combs.fixed = true;
+    app.session.camera.zoom = 1.0;
+    app.settle_comb_base(1.0);
+    let c = app.edited_comb().expect("curved");
+    let base = c.fitted(app.comb_ppw(1.0)).expect("a fit");
+    assert_eq!(app.combs.base, Some(base), "settled on the fitted scale");
+    app.session.camera.zoom = 20.0;
+    let ppw = app.comb_ppw(1.0);
+    let fitted = c.fitted(ppw).expect("a fit");
+    assert!(
+        (fitted - base).abs() > 1e-6,
+        "fixture: the zoom refits Fitted's"
+    );
+    assert_eq!(app.comb_scale(&c, ppw), Some(base), "not refitted");
+    app.combs.pct = 200.0;
+    assert_eq!(app.comb_scale(&c, ppw), Some(base * 2.0), "doubled");
+    app.prefs.combs.fixed = false;
+    assert_eq!(app.comb_scale(&c, ppw), Some(fitted), "Fitted refits");
+}

@@ -19,7 +19,7 @@ use crate::input::Mode;
 use crate::preview::Drag;
 use crate::theme::{color, icon};
 use eframe::egui;
-use mastik_core::kurbo::{Affine, BezPath, Point, Vec2};
+use mastik_core::kurbo::{Affine, Point, Vec2};
 use mastik_core::profile::{self, WidthPoint, WidthProfile};
 use mastik_core::{NodeId, Stroke};
 
@@ -38,20 +38,30 @@ pub enum Side {
     Right,
 }
 
-/// What a press on the width handles grabbed: point `i`'s dot, or one of its
-/// diamonds.
+/// What a press on the width handles grabbed: point `i`'s dot, one of its
+/// diamonds, or a point so thin its diamonds sit on its dot, which the drag's
+/// direction settles: along the path it slides, across it widens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Grab {
     Dot(usize),
     Edge(usize, Side),
+    Tip(usize),
 }
 
 impl Grab {
     fn point(self) -> usize {
         match self {
-            Grab::Dot(i) | Grab::Edge(i, _) => i,
+            Grab::Dot(i) | Grab::Edge(i, _) | Grab::Tip(i) => i,
         }
     }
+}
+
+/// One profile point on screen: its dot, and each diamond the stroke draws on.
+/// Under Inside or Outside alignment the side the clip takes away has none.
+struct Mark {
+    dot: egui::Pos2,
+    left: Option<egui::Pos2>,
+    right: Option<egui::Pos2>,
 }
 
 /// The handles on screen this frame.
@@ -59,26 +69,41 @@ struct Marks {
     id: NodeId,
     index: usize,
     world: Affine,
-    /// The path the stroke is laid along, in the layer's space.
-    path: BezPath,
+    /// The path the stroke is laid along, in the layer's space, its lengths
+    /// summed once for every lookup this frame.
+    measured: profile::Measured,
     /// The stroke as stored.
     stroke: Stroke,
-    /// Half the width the stroke is drawn at, its profile's 1.
-    half: f64,
-    /// Each point's dot, left diamond and right diamond.
-    points: Vec<(egui::Pos2, egui::Pos2, egui::Pos2)>,
+    /// The reach of a side at the profile's 1, in the layer's units: half the
+    /// width when the stroke straddles the outline, the whole width when it is
+    /// laid at twice that and clipped to one side.
+    unit: f64,
+    /// Whether the stroke draws on one side of its outline only.
+    aligned: bool,
+    points: Vec<Mark>,
 }
 
 impl Marks {
     fn grab_at(&self, at: egui::Pos2) -> Option<Grab> {
         let near = |p: egui::Pos2| p.distance(at);
         let mut best: Option<(Grab, f32)> = None;
-        for (i, (dot, left, right)) in self.points.iter().enumerate() {
+        for (i, m) in self.points.iter().enumerate() {
+            // A diamond on its dot would win every tie, so the point could only
+            // widen; the drag picks instead.
+            let on_dot = |p: Option<egui::Pos2>| p.is_some_and(|p| p.distance(m.dot) <= DOT_R);
+            let dot = match on_dot(m.left) || on_dot(m.right) {
+                true => Grab::Tip(i),
+                false => Grab::Dot(i),
+            };
             for (g, p) in [
-                (Grab::Edge(i, Side::Left), *left),
-                (Grab::Edge(i, Side::Right), *right),
-                (Grab::Dot(i), *dot),
+                (Grab::Edge(i, Side::Left), m.left),
+                (Grab::Edge(i, Side::Right), m.right),
+                (dot, Some(m.dot)),
             ] {
+                let Some(p) = p else { continue };
+                if dot == Grab::Tip(i) && matches!(g, Grab::Edge(..)) {
+                    continue;
+                }
                 let d = near(p);
                 if d <= PICK_PX && best.is_none_or(|(_, b)| d < b) {
                     best = Some((g, d));
@@ -87,12 +112,34 @@ impl Marks {
         }
         best.map(|(g, _)| g)
     }
-}
 
-/// Point `i`'s place and its left normal, in the layer's space.
-fn station(path: &BezPath, t: f64) -> Option<(Point, Vec2)> {
-    let (p, dir) = profile::point_at(path, t)?;
-    Some((p, Vec2::new(-dir.y, dir.x)))
+    /// Point `t`'s place and its left normal, in the layer's space.
+    fn station(&self, t: f64) -> Option<(Point, Vec2)> {
+        let (p, dir) = self.measured.point_at(t)?;
+        Some((p, Vec2::new(-dir.y, dir.x)))
+    }
+
+    /// The whole width point `wp` draws, in the layer's units: both sides
+    /// centred, the side that shows when aligned.
+    fn drawn_width(&self, wp: &WidthPoint, shown: Option<Side>) -> f64 {
+        match shown {
+            Some(Side::Left) => wp.left * self.unit,
+            Some(Side::Right) => wp.right * self.unit,
+            None => (wp.left + wp.right) * self.unit,
+        }
+    }
+
+    /// The side point `i` draws on when the stroke is aligned; `None` when
+    /// centred.
+    fn shown(&self, i: usize) -> Option<Side> {
+        let m = self.points.get(i)?;
+        match (self.aligned, m.left, m.right) {
+            (false, ..) => None,
+            (true, Some(_), None) => Some(Side::Left),
+            (true, None, Some(_)) => Some(Side::Right),
+            _ => None,
+        }
+    }
 }
 
 /// `points` rescaled so the widest is 1, and the factor the width takes for
@@ -151,30 +198,46 @@ impl MastikApp {
         let width = drawn.strokes.get(index).map_or(stroke.width, |s| s.width);
         let path =
             mastik_core::geometry::stroked_path(kind, &shape, width, stroke.markers()).into_owned();
-        let half = width / 2.0;
+        // An aligned stroke is laid at twice its width and clipped to the
+        // outline's inside or outside, as `build::stroke_ink` draws it.
+        let align = match mastik_core::geometry::stroke_align_applies(kind) {
+            true => stroke.align,
+            false => mastik_core::StrokeAlign::Center,
+        };
+        let aligned = align != mastik_core::StrokeAlign::Center;
+        let unit = if aligned { width } else { width / 2.0 };
         let to_s = |p: Point| self.to_screen(world * p, rect, ppp);
         let profile = stroke.profile.as_ref()?;
-        let points = profile
-            .points
-            .iter()
-            .filter_map(|wp| {
-                let (p, n) = station(&path, wp.t)?;
-                Some((
-                    to_s(p),
-                    to_s(p + n * wp.left * half),
-                    to_s(p - n * wp.right * half),
-                ))
-            })
-            .collect();
-        Some(Marks {
+        let mut marks = Marks {
             id,
             index,
             world,
-            path,
-            stroke,
-            half,
-            points,
-        })
+            measured: profile::Measured::new(&path),
+            stroke: stroke.clone(),
+            unit,
+            aligned,
+            points: Vec::new(),
+        };
+        let probe = (width * 0.01).max(1e-6);
+        marks.points = profile
+            .points
+            .iter()
+            .filter_map(|wp| {
+                let (p, n) = marks.station(wp.t)?;
+                let left_inside = mastik_core::geometry::winding(&shape, p + n * probe) != 0;
+                let (left, right) = match align {
+                    mastik_core::StrokeAlign::Center => (true, true),
+                    mastik_core::StrokeAlign::Inside => (left_inside, !left_inside),
+                    mastik_core::StrokeAlign::Outside => (!left_inside, left_inside),
+                };
+                Some(Mark {
+                    dot: to_s(p),
+                    left: left.then(|| to_s(p + n * wp.left * unit)),
+                    right: right.then(|| to_s(p - n * wp.right * unit)),
+                })
+            })
+            .collect();
+        Some(marks)
     }
 
     /// Where along the edited stroke's path the point nearest `screen` sits, if
@@ -190,8 +253,8 @@ impl MastikApp {
             return None;
         }
         let local = m.world.inverse() * self.to_world(screen, rect, ppp);
-        let (t, _) = profile::fraction_at(&m.path, local)?;
-        let (p, _) = profile::point_at(&m.path, t)?;
+        let (t, _) = m.measured.fraction_at(local)?;
+        let (p, _) = m.measured.point_at(t)?;
         (self.to_screen(m.world * p, rect, ppp).distance(screen) <= PATH_PICK_PX).then_some(t)
     }
 
@@ -334,36 +397,60 @@ impl MastikApp {
         let Some(profile) = from.profile.as_ref() else {
             return from.clone();
         };
-        if !mastik_core::build::affine_is_invertible(m.world) || m.half <= 0.0 {
+        if !mastik_core::build::affine_is_invertible(m.world) || m.unit <= 0.0 {
             return from.clone();
         }
-        // The press's half-width: the preview may have rescaled the stroke since.
+        // The press's unit: the preview may have rescaled the stroke since.
         let held = from.width_var.is_some();
-        let half = if held { m.half } else { from.width / 2.0 };
+        let unit = match (held, m.aligned) {
+            (true, _) => m.unit,
+            (false, true) => from.width,
+            (false, false) => from.width / 2.0,
+        };
         let local = m.world.inverse() * world;
         let mut points = profile.points.clone();
         let i = grab.point();
         let Some(wp) = points.get(i).copied() else {
             return from.clone();
         };
+        let Some((p, n)) = m.station(wp.t) else {
+            return from.clone();
+        };
+        let grab = match grab {
+            Grab::Tip(_) => {
+                let across = (local - p).dot(n);
+                let along = (local - p).dot(Vec2::new(n.y, -n.x));
+                let side = if across >= 0.0 {
+                    Side::Left
+                } else {
+                    Side::Right
+                };
+                let drawn = match side {
+                    Side::Left => m.points.get(i).is_some_and(|k| k.left.is_some()),
+                    Side::Right => m.points.get(i).is_some_and(|k| k.right.is_some()),
+                };
+                match drawn && across.abs() > along.abs() {
+                    true => Grab::Edge(i, side),
+                    false => Grab::Dot(i),
+                }
+            }
+            g => g,
+        };
         match grab {
-            Grab::Dot(_) => {
+            Grab::Dot(_) | Grab::Tip(_) => {
                 let lo = if i == 0 { 0.0 } else { points[i - 1].t };
                 let hi = points.get(i + 1).map_or(1.0, |p| p.t);
-                if let Some((t, _)) = profile::fraction_at(&m.path, local) {
+                if let Some((t, _)) = m.measured.fraction_at(local) {
                     points[i].t = t.clamp(lo, hi);
                 }
             }
             Grab::Edge(_, side) => {
-                let Some((p, n)) = station(&m.path, wp.t) else {
-                    return from.clone();
-                };
                 let reach = match side {
                     Side::Left => (local - p).dot(n),
                     Side::Right => -(local - p).dot(n),
                 }
                 .max(0.0)
-                    / half;
+                    / unit;
                 let (own, other) = match side {
                     Side::Left => (wp.left, wp.right),
                     Side::Right => (wp.right, wp.left),
@@ -375,8 +462,11 @@ impl MastikApp {
                 };
                 let (mut own, mut other) = (reach, other);
                 if shift {
-                    // The point's whole width, in units, to a whole number.
-                    let whole = (own + other) * half;
+                    // The point's whole drawn width, in units, to a whole number.
+                    let whole = match m.aligned {
+                        true => own * unit,
+                        false => (own + other) * unit,
+                    };
                     let k = match whole > 1e-9 {
                         true => whole.round() / whole,
                         false => 0.0,
@@ -467,7 +557,7 @@ impl MastikApp {
             && let Some(at) = pointer
             && m.grab_at(at).is_none()
             && let Some(t) = self.width_path_at(&m, at, rect, ppp)
-            && let Some((p, _)) = profile::point_at(&m.path, t)
+            && let Some((p, _)) = m.measured.point_at(t)
         {
             let ghost = self.to_screen(m.world * p, rect, ppp);
             painter.circle_filled(ghost, DOT_R, egui::Color32::WHITE.gamma_multiply(0.5));
@@ -486,13 +576,15 @@ impl MastikApp {
                 rim,
             )
         };
-        for (dot, left, right) in &m.points {
-            painter.line_segment([*left, *right], under);
-            painter.line_segment([*left, *right], line);
-            painter.add(diamond(*left));
-            painter.add(diamond(*right));
-            painter.circle_filled(*dot, DOT_R, egui::Color32::WHITE);
-            painter.circle_stroke(*dot, DOT_R, rim);
+        for k in &m.points {
+            let ends = [k.left.unwrap_or(k.dot), k.right.unwrap_or(k.dot)];
+            painter.line_segment(ends, under);
+            painter.line_segment(ends, line);
+            for d in [k.left, k.right].into_iter().flatten() {
+                painter.add(diamond(d));
+            }
+            painter.circle_filled(k.dot, DOT_R, egui::Color32::WHITE);
+            painter.circle_stroke(k.dot, DOT_R, rim);
         }
         if let (Drag::WidthPoint { grab, .. }, Some(at)) = (&self.drag, pointer)
             && let Some(wp) = m
@@ -501,7 +593,7 @@ impl MastikApp {
                 .as_ref()
                 .and_then(|p| p.points.get(grab.point()))
         {
-            let whole = (wp.left + wp.right) * m.half;
+            let whole = m.drawn_width(wp, m.shown(grab.point()));
             let text = format!("Width {}", crate::ui::number(2)(whole, 0..=2));
             let hue = crate::canvas::chrome_hue(&self.session.doc, m.id);
             crate::spacing::paint_label(painter, at, &text, None, hue);
@@ -751,6 +843,242 @@ mod tests {
             egui::PointerButton::Secondary,
         );
         assert_eq!(stroke(&app, id).profile.unwrap().points.len(), 3, "removed");
+    }
+
+    /// A 100×100 rect at the origin with a 10-wide stroke aligned `align`,
+    /// widest at an eighth of the way round, selected with its popover open.
+    fn app_with_an_aligned_rect(
+        ctx: &egui::Context,
+        align: mastik_core::StrokeAlign,
+    ) -> (MastikApp, NodeId) {
+        let (mut app, line) = app_with_a_taper(ctx);
+        let rect = app.session.ids.mint();
+        let root = app
+            .session
+            .doc
+            .get(line)
+            .and_then(|n| n.parent())
+            .expect("a parent");
+        let point = |t, w| WidthPoint {
+            t,
+            left: w,
+            right: w,
+        };
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::SetStrokes {
+                id: rect,
+                strokes: mastik_core::keyed_by_position([Stroke {
+                    width: 10.0,
+                    align,
+                    profile: Some(WidthProfile {
+                        points: vec![point(0.0, 0.5), point(0.125, 1.0), point(1.0, 0.5)],
+                    }),
+                    ..Stroke::default()
+                }]),
+            },
+            Operation::DeleteNode { id: line },
+        ])));
+        app.session.camera.center = Point::new(50.0, 50.0);
+        app.session.selection.set_one(rect);
+        for _ in 0..2 {
+            frame(ctx, &mut app, Vec::new(), Default::default());
+        }
+        (app, rect)
+    }
+
+    /// Under Inside the widest point's one diamond sits a whole width in from
+    /// the outline, on the ink's inner edge, and the clipped side has none; a
+    /// drag to that edge leaves the stroke as it was, and 5 further in widens
+    /// the drawn band by 5. Outside mirrors it.
+    /// flip: `width_marks` taking `unit` as half the width under alignment →
+    /// fails at "a width in".
+    #[test]
+    fn aligned_handles_sit_on_the_drawn_edge() {
+        for align in [
+            mastik_core::StrokeAlign::Inside,
+            mastik_core::StrokeAlign::Outside,
+        ] {
+            let ctx = egui::Context::default();
+            let (mut app, id) = app_with_an_aligned_rect(&ctx, align);
+            let m = app.width_marks(RECT, 1.0).expect("the handles are up");
+            let k = &m.points[1];
+            let edge = match (k.left, k.right) {
+                (Some(e), None) | (None, Some(e)) => e,
+                other => panic!("{align:?}: one diamond, not {other:?}"),
+            };
+            assert!(
+                (edge.distance(k.dot) - 10.0).abs() < 0.01,
+                "{align:?}: a width in: {}",
+                edge.distance(k.dot)
+            );
+            let world = app.to_world(edge, RECT, 1.0);
+            let inside = (0.0..=100.0).contains(&world.x) && (0.0..=100.0).contains(&world.y);
+            assert_eq!(
+                inside,
+                align == mastik_core::StrokeAlign::Inside,
+                "{align:?}: {world:?}"
+            );
+            let dot = app.to_world(k.dot, RECT, 1.0);
+            let further = world + (world - dot) * 0.5;
+            drag(&ctx, &mut app, world, world, Default::default());
+            assert!(
+                (stroke(&app, id).width - 10.0).abs() < 1e-6,
+                "{align:?}: unmoved"
+            );
+            drag(&ctx, &mut app, world, further, Default::default());
+            let s = stroke(&app, id);
+            assert!(
+                (s.width - 15.0).abs() < 1e-6,
+                "{align:?}: the band is 15: {}",
+                s.width
+            );
+        }
+    }
+
+    /// A taper's tip has both diamonds on its dot: a drag along the path
+    /// slides it and keeps it a tip, a drag across widens it.
+    /// flip: `grab_at` keeping the diamonds' grabs on a point whose diamonds
+    /// sit on its dot → fails at "slid".
+    #[test]
+    fn a_tip_slides_along_and_widens_across() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_taper(&ctx);
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Default::default(),
+        );
+        let tip = stroke(&app, id).profile.unwrap().points[0];
+        assert!((tip.t - 0.2).abs() < 1e-3, "slid: {tip:?}");
+        assert!(tip.left == 0.0 && tip.right == 0.0, "still a tip: {tip:?}");
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 6.0),
+            Default::default(),
+        );
+        let tip = stroke(&app, id).profile.unwrap().points[0];
+        assert!((tip.t - 0.2).abs() < 1e-3, "stayed: {tip:?}");
+        assert!(tip.left > 0.0, "widened: {tip:?}");
+    }
+
+    /// A dot dragged past its neighbour stops on it.
+    /// flip: dropping the dot's clamp between its neighbours → fails at "held".
+    #[test]
+    fn a_dot_slides_between_its_neighbours() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_taper(&ctx);
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(0.0, 0.0),
+            Point::new(150.0, 0.0),
+            Default::default(),
+        );
+        let p = stroke(&app, id).profile.unwrap();
+        let tip = p.points[0];
+        assert!((tip.t - 0.5).abs() < 1e-9 && tip.left == 0.0, "held: {p:?}");
+    }
+
+    /// Shift holds the point's whole width to whole units.
+    /// flip: `width_drag_stroke` ignoring `shift` → fails at "whole".
+    #[test]
+    fn shift_rounds_the_point_to_whole_units() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_taper(&ctx);
+        // Shift is held once the drag is under way, as a press with it adds
+        // to the selection.
+        let start = at(&app, Point::new(100.0, 10.0));
+        let end = at(&app, Point::new(100.0, 23.3));
+        let (primary, shift) = (egui::PointerButton::Primary, egui::Modifiers::SHIFT);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(start)],
+            Default::default(),
+        );
+        let press = button(start, primary, true, Default::default());
+        frame(&ctx, &mut app, vec![press], Default::default());
+        for step in 1..=4 {
+            let p = start + (end - start) * (step as f32 / 4.0);
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)], shift);
+        }
+        frame(
+            &ctx,
+            &mut app,
+            vec![button(end, primary, false, shift)],
+            shift,
+        );
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        let s = stroke(&app, id);
+        assert!((s.width - 47.0).abs() < 1e-6, "whole: {}", s.width);
+    }
+
+    /// A width bound to a variable cannot move, so a diamond dragged outward
+    /// leaves the width and holds the point at 1.
+    /// flip: `normalised` ignoring `held` → fails at "the width held".
+    #[test]
+    fn a_bound_width_holds_and_clamps_the_fractions() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_taper(&ctx);
+        use mastik_core::variable::{Cell, CollectionId, Mode, VarKind, Variable};
+        let mode = app.session.ids.mint_mode();
+        let v = app.session.ids.mint_var();
+        let mut s = stroke(&app, id);
+        s.width_var = Some(v);
+        let Transaction(set) = app.width_tx(id, 0, s);
+        let mut ops = vec![
+            Operation::AddMode {
+                collection: CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Light".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: v,
+                    name: "stroke/thick".into(),
+                    kind: VarKind::Number,
+                    cells: [(mode, Cell::Number(20.0))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ];
+        ops.extend(set);
+        assert!(app.session.commit(Transaction(ops)), "bound");
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(100.0, 10.0),
+            Point::new(100.0, 20.0),
+            Default::default(),
+        );
+        let s = stroke(&app, id);
+        assert!((s.width - 20.0).abs() < 1e-6, "the width held: {}", s.width);
+        let mid = s.profile.unwrap().points[1];
+        assert!(mid.left <= 1.0 && mid.right <= 1.0, "{mid:?}");
     }
 
     /// Without the popover open the handles are down and a press on the line
