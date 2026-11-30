@@ -172,17 +172,37 @@ pub(super) fn set(
         }
     }
     // A live brush as `get_node` reports it, `{of, mode, …}`, spread into
-    // `set_brush`'s own parameters; `null` drops the link.
+    // `set_brush`'s own parameters; a bare id is `{of}`, an object without `of`
+    // keeps each layer's brush, and `null` drops the link.
     if let Some(v) = props.get("brush") {
-        for id in &wire {
-            let mut m = match v {
-                Value::Object(o) => o.clone(),
-                _ => Map::new(),
-            };
-            if let Some(of) = m.remove("of") {
-                m.insert("brush".into(), of);
+        let given = match v {
+            Value::Null => None,
+            Value::Object(o) => Some(o.clone()),
+            Value::String(_) => Some(Map::from_iter([("of".to_string(), v.clone())])),
+            _ => {
+                return Err(
+                    "`brush` is a live brush, `{of, mode, …}`, a brush layer's id, or null".into(),
+                );
             }
-            m.insert("node".into(), id.clone());
+        };
+        for (id, wire_id) in ids.iter().zip(&wire) {
+            let mut m = given.clone().unwrap_or_default();
+            match m.remove("of") {
+                Some(of) => {
+                    m.insert("brush".into(), of);
+                }
+                None if given.is_some() => {
+                    let Some(link) = s.doc.get(*id).and_then(|n| n.brush()) else {
+                        return Err(
+                            "`brush` without `of` changes a live brush, and a layer has none"
+                                .into(),
+                        );
+                    };
+                    m.insert("brush".into(), json!(link.of.to_wire()));
+                }
+                None => {}
+            }
+            m.insert("node".into(), wire_id.clone());
             step("set_brush", Value::Object(m));
         }
     }
@@ -1161,5 +1181,45 @@ mod tests {
         );
         assert!(text.contains("`Caption` (text)"), "{text}");
         assert!(text.contains("Label"), "the text layer inside: {text}");
+    }
+
+    /// `set`'s `brush` takes a bare brush id as `{of}`, keeps the brush for an
+    /// object without `of`, and refuses a value of another type.
+    /// flip: `set` reading a non-object `brush` as no link → fails at "linked by id".
+    #[test]
+    fn set_brush_reads_an_id_and_keeps_the_brush_without_of() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let tree = json!({ "kind": { "Line": { "end": { "x": 300.0, "y": 0.0 } } } });
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "insert_subtree",
+            json!({ "parent": page, "tree": tree }),
+        );
+        let line = ok(&out)["created"][0].clone();
+        let shape = rect(&mut engine, &mut docs, 1, "Shape");
+        let of = |docs: &One| {
+            let id = NodeId::from_wire(line.as_str().unwrap()).unwrap();
+            docs.session
+                .doc
+                .get(id)
+                .and_then(|n| n.brush())
+                .map(|l| (l.of.to_wire(), l.mode))
+        };
+        let set = json!({ "nodes": [line], "props": { "brush": shape } });
+        ok(&call(&mut engine, &mut docs, 1, "set", set));
+        assert_eq!(of(&docs).map(|l| l.0), Some(shape.clone()), "linked by id");
+        let set = json!({ "nodes": [line], "props": { "brush": { "mode": "scatter" } } });
+        ok(&call(&mut engine, &mut docs, 1, "set", set));
+        let kept = of(&docs).expect("still linked");
+        assert_eq!(kept.0, shape, "the same brush");
+        assert!(matches!(kept.1, mastik_core::apply_brush::Mode::Scatter(_)));
+        let set = json!({ "nodes": [line], "props": { "brush": true } });
+        let out = call(&mut engine, &mut docs, 1, "set", set);
+        assert!(out.is_error, "a boolean is refused");
+        assert!(of(&docs).is_some(), "a refused value leaves the link");
     }
 }

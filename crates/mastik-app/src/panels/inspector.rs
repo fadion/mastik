@@ -2107,11 +2107,21 @@ impl MastikApp {
         let Some(link) = doc.get(id).and_then(|n| n.brush()) else {
             return false;
         };
-        let Some(brush) = doc.get(link.of) else {
-            return false;
+        // A brush that is gone or sits in a kit's vault draws nothing, so the row
+        // says so in amber rather than leaving the section empty or reading live.
+        let (name, glyph, lost) = match doc.get(link.of) {
+            None => (
+                "Missing".to_owned(),
+                icon::BRUSH,
+                Some("The brush layer is gone, so the strokes draw"),
+            ),
+            Some(b) => (
+                crate::private::layer(doc, link.of).into_owned(),
+                super::layers::kind_glyph(b.kind()).0,
+                doc.in_vault(link.of)
+                    .then_some("The brush is a kit's own layer, so the strokes draw"),
+            ),
         };
-        let name = crate::private::layer(doc, link.of).into_owned();
-        let glyph = super::layers::kind_glyph(brush.kind()).0;
         let broken = mastik_core::live_brush::broken(doc, &self.session.resolved, id);
         let mode = match link.mode {
             mastik_core::apply_brush::Mode::Art(_) => "Art",
@@ -2124,9 +2134,9 @@ impl MastikApp {
             let size = egui::vec2(ui.available_width() - 28.0 - ui::CARD_COL_GAP, 28.0);
             field_row_active(ui, size, editing, |ui| {
                 ui.spacing_mut().item_spacing.x = 9.0;
-                let ink = match broken {
-                    Some(_) => color::warn(),
-                    None => theme::text::strong(),
+                let ink = match broken.is_some() || lost.is_some() {
+                    true => color::warn(),
+                    false => theme::text::strong(),
                 };
                 ui.label(theme::icon_text(glyph, ui::CONTROL_GLYPH_PT, ink));
                 let label = ui
@@ -2139,12 +2149,13 @@ impl MastikApp {
                         .sense(egui::Sense::click())
                         .truncate(),
                     )
-                    .on_hover_text(match broken {
-                        Some(mastik_core::apply_brush::Refusal::Flat) => {
+                    .on_hover_text(match (lost, broken) {
+                        (Some(why), _) => why.to_owned(),
+                        (None, Some(mastik_core::apply_brush::Refusal::Flat)) => {
                             format!("{name} has no length to lay along the path")
                         }
-                        Some(r) => r.says().to_owned(),
-                        None => "Edit brush".to_owned(),
+                        (None, Some(r)) => r.says().to_owned(),
+                        (None, None) => "Edit brush".to_owned(),
                     });
                 open = label.clicked();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2219,19 +2230,26 @@ impl MastikApp {
             "The brush of {}. Editing it redraws them.",
             ui::count(users.len(), "layer")
         );
-        match ui::note_line_acts(
+        if let Some(act) = ui::note_line_acts(
             ui,
             icon::BRUSH,
             theme::text::dim(),
             &said,
             &["Select them", "Bake them"],
         ) {
-            Some(0) => self.session.selection.set(users),
-            Some(_) => {
-                self.session.selection.set(users);
+            // A locked layer is neither selected nor baked, as everywhere else.
+            let doc = &self.session.doc;
+            let open: Vec<NodeId> = users
+                .into_iter()
+                .filter(|u| !mastik_core::query::is_effectively_locked(doc, *u))
+                .collect();
+            if open.is_empty() {
+                return self.session.info("The layers it brushes are locked");
+            }
+            self.session.selection.set(open);
+            if act != 0 {
                 self.bake_brushes();
             }
-            None => {}
         }
     }
     /// A group's or a frame's kind row on its identity card, under the boolean row:
@@ -7299,11 +7317,17 @@ impl MastikApp {
                 return;
             }
             ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
-            let note = match custom {
-                true => {
+            // The handles are drawn on one selected layer only.
+            let one = self.session.selection.ids().len() == 1;
+            let note = match (custom, one) {
+                (true, true) => {
                     "Custom, from the handles on the path. Drag them, or click the path to add one."
                 }
-                false => "Drag the width handles on the path. Click the path to add one.",
+                (false, true) => "Drag the width handles on the path. Click the path to add one.",
+                (true, false) => {
+                    "Custom, from the handles on the path. Select one layer to drag them."
+                }
+                (false, false) => "Select one layer to drag its width handles.",
             };
             ui::note_line(ui, icon::CURSOR, theme::text::dim(), note, None);
         });

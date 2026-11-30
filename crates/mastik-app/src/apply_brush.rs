@@ -152,8 +152,8 @@ pub(crate) struct BrushCard {
 }
 
 /// What a preview was built from: the revision, whether it links, the
-/// application and what is still mixed.
-type Key = (u64, bool, ApplyBrush, Mixed);
+/// application, what is still mixed and whether *Pick a shape…* relinked.
+type Key = (u64, bool, ApplyBrush, Mixed, bool);
 
 /// What a right-click puts back when it cancels a scrub: the numbers, and which
 /// of them were mixed.
@@ -350,9 +350,16 @@ impl MastikApp {
             };
         };
         for path in self.brush.targets() {
-            if doc.get(path).and_then(|n| n.brush()).is_none() && !self.brush.editing.is_empty() {
+            let own = doc.get(path).and_then(|n| n.brush());
+            if own.is_none() && !self.brush.editing.is_empty() {
                 return Some(Refusal::Count);
             }
+            // An edited layer keeps its own brush unless *Pick a shape…* named one,
+            // so it is held to that.
+            let brush = match own {
+                Some(l) if !self.brush.relinked && !self.brush.editing.is_empty() => l.of,
+                _ => brush,
+            };
             if let Some(r) = live_brush::refusal(doc, res, path, brush) {
                 return Some(r);
             }
@@ -399,6 +406,15 @@ impl MastikApp {
         let Some(link) = layers.first().and_then(|id| doc.get(*id)?.brush()) else {
             return self.session.info(NO_BRUSH);
         };
+        // The card's own test of each layer against its brush, said rather than
+        // opening a card that closes on its first frame (a layer in a component).
+        let res = &self.session.resolved;
+        if let Some(r) = layers.iter().find_map(|id| {
+            let of = doc.get(*id)?.brush()?.of;
+            live_brush::refusal(doc, res, *id, of)
+        }) {
+            return self.session.info(r.says());
+        }
         let links: Vec<BrushLink> = layers
             .iter()
             .filter_map(|id| doc.get(*id)?.brush())
@@ -447,9 +463,10 @@ impl MastikApp {
                 let own = self.session.doc.get(id).and_then(|n| n.brush());
                 let mode = self.brush.mode_for(own.map(|l| l.mode));
                 // An edited layer keeps its own brush until *Pick a shape…*
-                // names another.
+                // names another; a brushed path the card applies a brush to takes
+                // the card's.
                 let of = match own {
-                    Some(l) if !self.brush.relinked => l.of,
+                    Some(l) if !self.brush.relinked && !self.brush.editing.is_empty() => l.of,
                     _ => brush,
                 };
                 Operation::SetBrush {
@@ -562,12 +579,27 @@ impl MastikApp {
     }
 
     /// The shape under `world` the card could take as its brush: one that is not
-    /// the path and has an outline to lay along it.
+    /// the path, has an outline to lay along it, and that every target could be
+    /// brushed with.
     pub(crate) fn brush_shape_at(&self, world: mastik_core::kurbo::Point) -> Option<NodeId> {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         self.brush_hits(world).into_iter().flatten().find(|id| {
-            Some(*id) != self.brush.path && apply_brush::brush_refusal(doc, res, *id).is_none()
+            Some(*id) != self.brush.path
+                && apply_brush::brush_refusal(doc, res, *id).is_none()
+                && self.pick_refusal(*id).is_none()
         })
+    }
+
+    /// Why a target of the card could not take `brush`, the card's own test.
+    fn pick_refusal(&self, brush: NodeId) -> Option<Refusal> {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        self.brush
+            .targets()
+            .into_iter()
+            .find_map(|path| match self.brush.bake {
+                true => apply_brush::refusal(doc, res, path, brush),
+                false => live_brush::refusal(doc, res, path, brush),
+            })
     }
 
     /// A click while the canvas waits for a shape: a shape the card can take
@@ -581,6 +613,14 @@ impl MastikApp {
             self.session.info("");
         } else if self.brush.path.is_some() && self.brush_hits(world).contains(&self.brush.path) {
             self.session.info(Refusal::Same.says());
+        } else if let Some(r) = self.brush_hits(world).into_iter().flatten().find_map(|id| {
+            let (doc, res) = (&self.session.doc, &self.session.resolved);
+            apply_brush::brush_refusal(doc, res, id)
+                .is_none()
+                .then(|| self.pick_refusal(id))
+                .flatten()
+        }) {
+            self.session.info(r.says());
         }
     }
 
@@ -621,6 +661,7 @@ impl MastikApp {
             self.brush.live(),
             how,
             self.brush.mixed,
+            self.brush.relinked,
         );
         if self.brush.built.as_ref().is_none_or(|(k, _)| *k != key) && self.brush.live() {
             // The links themselves: the walk draws a previewed link as committed.
@@ -709,6 +750,7 @@ impl MastikApp {
             return self.session.info(r.says());
         }
         let editing = !self.brush.editing.is_empty();
+        let kept_own = self.brush.mixed.brush && !self.brush.relinked;
         let targets = self.brush.targets();
         let tx = Transaction(self.card_links());
         let doc = &self.session.doc;
@@ -730,6 +772,8 @@ impl MastikApp {
         }
         self.session.selection.set(targets.clone());
         self.session.info(match (how.mode, targets.len()) {
+            // Each layer kept a brush of its own, so none is named.
+            (_, n @ 2..) if kept_own => format!("Edited the brush of {}", ui::count(n, "layer")),
             (_, n @ 2..) => format!("Brushed {} with {brush}", ui::count(n, "layer")),
             (Mode::Art(_), _) => format!("Brushed {path} with {brush}"),
             (Mode::Scatter(_), _) => format!("Scattered {brush} along {path}"),
@@ -757,7 +801,11 @@ impl MastikApp {
         if !self.brush.open {
             return;
         }
-        if self.card_refusal().is_some() || self.session.selection.ids() != self.brush.opened_on {
+        if let Some(r) = self.card_refusal() {
+            self.close_brush();
+            return self.session.info(r.says());
+        }
+        if self.session.selection.ids() != self.brush.opened_on {
             return self.close_brush();
         }
         // A popover opened in the lane after the card takes its place.
@@ -1661,5 +1709,37 @@ mod tests {
                 .map(|l| l.of),
             Some(leaf)
         );
+    }
+
+    /// *Apply brush* on a brushed path and a new shape links the path to the new
+    /// shape, as the card names it.
+    /// flip: `card_links` keeping a target's own brush outside *Edit brush* →
+    /// fails at "the new brush".
+    #[test]
+    fn applying_a_new_brush_to_a_brushed_path_relinks_it() {
+        let ctx = egui::Context::default();
+        let (mut app, path, _) = path_and_leaf(&ctx);
+        app.open_brush();
+        app.commit_brush();
+        let other = app.session.ids.mint();
+        let page = app.session.doc.first_page();
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: other,
+            parent: page,
+            index: 2,
+            kind: NodeKind::Ellipse {
+                size: Size::new(30.0, 30.0),
+                arc: Default::default(),
+            },
+            transform: Some(Affine::translate((300.0, 0.0))),
+            name: Some("Dot".into()),
+        }])));
+        app.session.selection.set(vec![path, other]);
+        app.open_brush();
+        assert_eq!(app.brush.brush, Some(other));
+        app.commit_brush();
+        let link = app.session.doc.get(path).and_then(|n| n.brush());
+        assert_eq!(link.map(|l| l.of), Some(other), "the new brush");
+        assert_eq!(app.session.status().text, "Brushed Line with Dot");
     }
 }
