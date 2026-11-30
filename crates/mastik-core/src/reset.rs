@@ -487,9 +487,8 @@ pub fn overrides(doc: &Document, id: NodeId) -> Vec<Override> {
         let Some(theirs) = theirs.retargeted(id) else {
             continue;
         };
-        // A main's brush reads as the instance's own copy of it.
-        let theirs =
-            crate::live_brush::brush_op_at(doc, id, theirs, crate::live_brush::link_at_copy);
+        // A main's brush or pattern source reads as the instance's own copy of it.
+        let theirs = crate::propagate::op_at(doc, id, theirs, crate::propagate::ref_at_copy);
         if let Some(o) = compare(&theirs, cur) {
             out.push(o);
         }
@@ -1093,6 +1092,13 @@ fn restore_missing(
         };
         for (k, t) in copy.iter_mut().zip(&template) {
             k.make_copy_of(t);
+            // A brush or a pattern source left out of the template names the
+            // instance's own copy of it, as the layer's first copy did.
+            let at = |id| crate::propagate::ref_at_copy(doc, p, id);
+            if let Some(link) = &mut k.brush {
+                link.of = at(link.of);
+            }
+            crate::pattern::map_sources(&mut k.paint, at);
         }
         let Some(src_parent) = source_of(doc, p).and_then(|s| doc.get(s)) else {
             continue;

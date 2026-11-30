@@ -14,8 +14,8 @@ use crate::component;
 use crate::document::Document;
 use crate::id::{IdSource, NodeId};
 use crate::item::ItemId;
-use crate::live_brush;
 use crate::op::{Operation, Transaction};
+use crate::propagate;
 use crate::reset::{self, source_of};
 use crate::variant::PropKind;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -213,9 +213,9 @@ fn field_push(
             .into_iter()
             .find(|o| reset::field_key(o) == Some(key))
     };
-    // A brush link is pushed in the main's terms: the instance's copy of the
-    // main's brush is pushed as the main's brush.
-    let at_source = |op| live_brush::brush_op_at(doc, c, op, live_brush::link_at_source);
+    // A brush link or a pattern source is pushed in the main's terms: the
+    // instance's copy of the main's layer is pushed as the main's layer.
+    let at_source = |op| propagate::op_at(doc, c, op, propagate::ref_at_source);
     let (mine, theirs) = (at_source(of(c)?), of(target)?);
     let (Ok(r), Ok(m), Ok(t)) = (
         serde_json::to_value(at_source(reset.retargeted(c)?)),
@@ -592,9 +592,18 @@ fn insert_layer(
     let (Some(template), Some(p)) = (doc.capture_subtree(layer), doc.get(parent)) else {
         return Vec::new();
     };
-    let Some((copy, _)) = crate::document::remap_subtree(&template, ids) else {
+    let Some((mut copy, _)) = crate::document::remap_subtree(&template, ids) else {
         return Vec::new();
     };
+    // A brush or a pattern source left out of the layer, in the instance, lands
+    // as the main's layer it is a copy of.
+    let at = |id| propagate::ref_at_source(doc, layer, id);
+    for k in &mut copy {
+        if let Some(link) = &mut k.brush {
+            link.of = at(link.of);
+        }
+        crate::pattern::map_sources(&mut k.paint, at);
+    }
     let kids = sim
         .get(&src)
         .cloned()
@@ -799,7 +808,7 @@ pub fn outcome(before: &Document, after: &Document, root: NodeId, pushed: &[Oper
                         .iter()
                         .find(|o| reset::field_key(o) == key)
                         .and_then(|o| o.retargeted(*n))
-                        .map(|o| live_brush::brush_op_at(after, *n, o, live_brush::link_at_copy));
+                        .map(|o| propagate::op_at(after, *n, o, propagate::ref_at_copy));
                     match a == b.as_ref() {
                         true => follows = true,
                         false => keeps = true,

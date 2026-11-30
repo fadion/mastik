@@ -2053,10 +2053,11 @@ pub(crate) fn rewrite(
         inserts.push((host, *s_new, copy));
     }
 
-    // **A brush link names the instance's own copy of the brush, as it will be
-    // after this rewrite**: the matched layers and the copies inserted above.
-    // Read off the document as it stands, a brush the switch copies in the same
-    // step has no copy yet, and the path would draw from the variant's own.
+    // **A brush link or a pattern source names the instance's own copy of the
+    // layer, as it will be after this rewrite**: the matched layers and the
+    // copies inserted above. Read off the document as it stands, a layer the
+    // switch copies in the same step has no copy yet, and the path would draw
+    // from the variant's own.
     let mut copy_of_new: FxHashMap<NodeId, NodeId> = new_to_c
         .iter()
         .filter(|(_, c)| !deleted.contains(c))
@@ -2067,25 +2068,37 @@ pub(crate) fn rewrite(
         let template = doc.subtree_ids(*s_new);
         copy_of_new.extend(template.into_iter().zip(copy.iter().map(|k| k.id)));
     }
-    let at_copy = |link: crate::live_brush::BrushLink| crate::live_brush::BrushLink {
-        of: copy_of_new
-            .get(&link.of)
+    let at_copy = |id: NodeId| {
+        copy_of_new
+            .get(&id)
             .copied()
-            .or_else(|| crate::propagate::counterpart(doc, root, link.of))
-            .unwrap_or(link.of),
-        ..link
+            .or_else(|| crate::propagate::counterpart(doc, root, id))
+            .unwrap_or(id)
     };
     for op in &mut fields {
-        if let Operation::SetBrush {
-            brush: Some(link), ..
-        } = op
-        {
-            *link = at_copy(*link);
+        match op {
+            Operation::SetBrush {
+                brush: Some(link), ..
+            } => link.of = at_copy(link.of),
+            Operation::SetFills { fills, .. } => {
+                for x in fills {
+                    crate::pattern::map_source(&mut x.brush, &mut { at_copy });
+                }
+            }
+            Operation::SetStrokes { strokes, .. } => {
+                for s in strokes {
+                    crate::pattern::map_source(&mut s.brush, &mut { at_copy });
+                }
+            }
+            _ => {}
         }
     }
     for (_, _, copy) in &mut inserts {
         for k in copy.iter_mut() {
-            k.brush = k.brush.map(at_copy);
+            if let Some(link) = &mut k.brush {
+                link.of = at_copy(link.of);
+            }
+            crate::pattern::map_sources(&mut k.paint, at_copy);
         }
     }
 
@@ -2317,10 +2330,11 @@ fn carry(doc: &Document, c: NodeId, s_old: NodeId, s_new: NodeId, keep: Keep) ->
         let Some(new) = new.retargeted(c) else {
             continue;
         };
-        // A brush link compares in the variant's terms; `rewrite` lands it in the
-        // copy's once it knows which of the instance's layers copies which.
-        use crate::live_brush::{brush_op_at, link_at_source};
-        let cur = brush_op_at(doc, c, cur, link_at_source);
+        // A brush link or a pattern source compares in the variant's terms;
+        // `rewrite` lands it in the copy's once it knows which of the instance's
+        // layers copies which.
+        use crate::propagate::{op_at, ref_at_source};
+        let cur = op_at(doc, c, cur, ref_at_source);
         out.extend(crate::propagate::follow(&new, &old, &cur, c));
     }
     out

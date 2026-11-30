@@ -70,18 +70,23 @@ difference *is* the override.
 - A bound field compares its **binding**, not its resolved value (§5.3f). A card's style likewise: a
   copy on the main's style is no override; another style or detached is, and the reset writes the
   main's binding beside its list.
-- **A live brush link compares in the source's terms and lands in the copy's.** A brushed path whose
-  brush lies in the same main links, in each instance, to that instance's copy of the brush, so it is
-  no override. `live_brush::link_at_source` names a brush in the copy's own instance by what it is a
-  copy of; `link_at_copy` is the inverse (`propagate::counterpart` under `component::instance_root`;
-  a brush outside the instance stays as named); `brush_op_at` applies either to a `SetBrush`.
-  Propagation, `untouched` and `variant::carry` compare in the source's terms and the follow writes
-  the instance's brush; `reset::overrides` reads the source's link as the copy's, so the reset names
-  the instance's brush; a push names the main's. A variant switch or swap (`variant::rewrite`) lands
-  the carried link and every inserted copy's on the instance's layers as they will be after the
-  rewrite — a kept layer's counterpart or a copy inserted in the same step — since the document as it
-  stands has no copy of the new variant's brush yet. A counterpart the rewrite would delete is kept and
-  cut instead while a staying layer still draws with it, so no link names nothing.
+- **A layer reference in paint — a live brush link, a pattern's source — compares in the source's
+  terms and lands in the copy's.** A brushed path whose brush lies in the same main links, in each
+  instance, to that instance's copy of the brush, and a fill tiling a layer of the same main tiles the
+  instance's copy of it, so neither is an override. `propagate::ref_at_source` names a layer in the
+  copy's own instance by what it is a copy of; `ref_at_copy` is the inverse (`propagate::counterpart`
+  under `component::instance_root`; a layer outside the instance stays as named); `op_at` applies
+  either to a `SetBrush`'s link and a `SetFills`'/`SetStrokes`' pattern sources, `paint_at` to a
+  node's paint. `remap_subtree` points a reference at the copy when its layer came along. Propagation,
+  `untouched` and `variant::carry` compare in the source's terms and the follow writes the
+  instance's layer; a layer the main gains, or a structural reset restores, names the instance's copy
+  of a layer it left behind; `reset::overrides` reads the source's reference as the copy's, so the
+  reset names the instance's layer; a push names the main's. A variant switch or swap
+  (`variant::rewrite`) lands the carried reference and every inserted copy's on the instance's layers
+  as they will be after the rewrite — a kept layer's counterpart or a copy inserted in the same step —
+  since the document as it stands has no copy of the new variant's layer yet. A counterpart the
+  rewrite would delete is kept and cut instead while a staying layer still draws with it as its
+  brush, so no link names nothing; a pattern left with no source draws nothing, as after any delete.
 - **An instance root's transform is never linked** — it is where the instance sits. Precisely: the
   transform of a node whose source is a component root, so a nested copy inside an outer main still
   passes its place within that main to the outer instances. Every other root field, size included,

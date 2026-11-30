@@ -268,6 +268,21 @@ pub fn sources_of(node: &crate::Node) -> impl Iterator<Item = NodeId> + '_ {
         })
 }
 
+/// The pattern source `brush` tiles, rewritten by `f`; any other brush as it is.
+pub(crate) fn map_source(brush: &mut crate::BrushSource, f: &mut impl FnMut(NodeId) -> NodeId) {
+    if let Some(Brush::Pattern(p)) = brush.literal_mut() {
+        p.source = f(p.source);
+    }
+}
+
+/// Every pattern source in `paint`'s fills and strokes, rewritten by `f`.
+pub(crate) fn map_sources(paint: &mut crate::node::Paint, mut f: impl FnMut(NodeId) -> NodeId) {
+    let fills = paint.fills.iter_mut().map(|x| &mut x.brush);
+    for b in fills.chain(paint.strokes.iter_mut().map(|s| &mut s.brush)) {
+        map_source(b, &mut f);
+    }
+}
+
 /// Every layer tiling each source, by source: what [`users`] returns.
 pub type Users = FxHashMap<NodeId, Vec<NodeId>>;
 

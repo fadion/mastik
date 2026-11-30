@@ -404,22 +404,18 @@ pub fn propagate(doc: &Document, tx: &Transaction) -> Vec<Operation> {
                 let Some(cur) = doc.peek(&probe) else {
                     continue; // a copy of another kind cannot take this edit
                 };
-                // A brush link compares in the source's terms and lands in the copy's.
+                // A brush link or a pattern source compares in the source's terms
+                // and lands in the copy's.
                 let cur_as_source = match &cur {
-                    Operation::SetBrush { .. } => {
-                        std::borrow::Cow::Owned(crate::live_brush::brush_op_at(
-                            doc,
-                            m,
-                            cur.clone(),
-                            crate::live_brush::link_at_source,
-                        ))
+                    Operation::SetBrush { .. }
+                    | Operation::SetFills { .. }
+                    | Operation::SetStrokes { .. } => {
+                        std::borrow::Cow::Owned(op_at(doc, m, cur.clone(), ref_at_source))
                     }
                     _ => std::borrow::Cow::Borrowed(&cur),
                 };
                 if let Some(follow) = follow(&new, &old, &cur_as_source, m)
-                    .map(|f| {
-                        crate::live_brush::brush_op_at(doc, m, f, crate::live_brush::link_at_copy)
-                    })
+                    .map(|f| op_at(doc, m, f, ref_at_copy))
                     .and_then(|f| keep_own_bound_geometry(doc, src, m, f))
                 {
                     out.push(follow.clone());
@@ -844,19 +840,20 @@ pub fn propagate_structure(
                     for (c, t) in copy.iter_mut().zip(&nodes) {
                         c.make_copy_of(t);
                     }
-                    // A brush the template left behind lands as the instance's own
-                    // copy of it, as every other copy of a brushed layer does.
+                    // A brush or a pattern source the template left behind lands
+                    // as the instance's own copy of it, as every other copy of a
+                    // layer naming it does. One the template carried is a fresh
+                    // id, which neither lookup knows.
                     let root = crate::component::instance_root(doc, pc);
-                    for (c, t) in copy.iter_mut().zip(&nodes) {
-                        if let (Some(link), Some(was)) = (c.brush, t.brush)
-                            && link.of == was.of
-                        {
-                            let made_of = root.and_then(|r| made.get(&(r, link.of)).copied());
-                            c.brush = Some(match made_of {
-                                Some(of) => crate::live_brush::BrushLink { of, ..link },
-                                None => crate::live_brush::link_at_copy(doc, pc, link),
-                            });
+                    let at = |id: NodeId| {
+                        root.and_then(|r| made.get(&(r, id)).copied())
+                            .unwrap_or_else(|| ref_at_copy(doc, pc, id))
+                    };
+                    for c in copy.iter_mut() {
+                        if let Some(link) = &mut c.brush {
+                            link.of = at(link.of);
                         }
+                        crate::pattern::map_sources(&mut c.paint, at);
                     }
                     let siblings = children_of(&sim, src_parent);
                     let kids = children_of(&sim, pc);
@@ -1251,6 +1248,78 @@ pub(crate) fn counterpart(doc: &Document, root: NodeId, src: NodeId) -> Option<N
         .find(|id| doc.get(*id).and_then(|n| n.link) == Some(src))
 }
 
+/// A source's reference to the layer `id`, as it reads on its copy `copy`: a
+/// layer the copy's instance holds a copy of is named by that copy, so each
+/// instance draws with its own; a layer outside it stays as named. A live
+/// brush's link and a pattern's source are read this way.
+pub(crate) fn ref_at_copy(doc: &Document, copy: NodeId, id: NodeId) -> NodeId {
+    crate::component::instance_root(doc, copy)
+        .and_then(|root| counterpart(doc, root, id))
+        .unwrap_or(id)
+}
+
+/// A copy's reference to the layer `id` in its source's terms, the inverse of
+/// [`ref_at_copy`]: a layer in the copy's own instance is named by what it is a
+/// copy of. References compare in these terms, so an instance drawing with its
+/// own copy of the main's layer overrides nothing.
+pub(crate) fn ref_at_source(doc: &Document, copy: NodeId, id: NodeId) -> NodeId {
+    let root = |id| crate::component::instance_root(doc, id);
+    doc.get(id)
+        .and_then(|b| b.link)
+        .filter(|_| root(id).is_some() && root(id) == root(copy))
+        .unwrap_or(id)
+}
+
+/// `op` with the layer references it writes read through `at` ([`ref_at_copy`]
+/// or [`ref_at_source`]) for the copy `copy`: a `SetBrush`'s link, and the
+/// pattern sources of a `SetFills` or `SetStrokes`. Any other operation as it is.
+pub(crate) fn op_at(
+    doc: &Document,
+    copy: NodeId,
+    mut op: Operation,
+    at: fn(&Document, NodeId, NodeId) -> NodeId,
+) -> Operation {
+    let mut f = |id| at(doc, copy, id);
+    match &mut op {
+        Operation::SetBrush {
+            brush: Some(link), ..
+        } => link.of = f(link.of),
+        Operation::SetFills { fills, .. } => {
+            for x in fills {
+                crate::pattern::map_source(&mut x.brush, &mut f);
+            }
+        }
+        Operation::SetStrokes { strokes, .. } => {
+            for s in strokes {
+                crate::pattern::map_source(&mut s.brush, &mut f);
+            }
+        }
+        _ => {}
+    }
+    op
+}
+
+/// `paint` with its pattern sources read through `at` for the copy `copy`, as
+/// [`op_at`] reads an operation's.
+pub(crate) fn paint_at<'a>(
+    doc: &Document,
+    copy: NodeId,
+    paint: &'a crate::node::Paint,
+    at: fn(&Document, NodeId, NodeId) -> NodeId,
+) -> std::borrow::Cow<'a, crate::node::Paint> {
+    let tiles = |b: &crate::BrushSource| matches!(b.literal(), Some(crate::Brush::Pattern(_)));
+    let fills = paint.fills.iter().map(|x| &x.brush);
+    if !fills
+        .chain(paint.strokes.iter().map(|s| &s.brush))
+        .any(tiles)
+    {
+        return std::borrow::Cow::Borrowed(paint);
+    }
+    let mut out = paint.clone();
+    crate::pattern::map_sources(&mut out, |id| at(doc, copy, id));
+    std::borrow::Cow::Owned(out)
+}
+
 /// Where a node placed at `x` among `main_siblings` lands among `copy_children`:
 /// after the counterpart of its nearest preceding sibling, else before the
 /// counterpart of its nearest following one, else at the end (topmost).
@@ -1377,7 +1446,7 @@ pub(crate) fn untouched(
         && c.mask_mode == *mask_mode
         && c.mask_inverted == *mask_inverted
         && c.fill_rule == *fill_rule
-        && c.paint == *paint
+        && *paint_at(doc, copy, &c.paint, ref_at_source) == *paint
         && c.effects == *effects
         && c.pivot == *pivot
         && c.exports == *exports

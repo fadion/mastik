@@ -543,7 +543,10 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   the link, remapped when the brush came along. `fitted` answers the names of the brushes it baked
   (read off the *Brushed · ‹brush›* groups the twins hold and their originals do not), and the paste
   doors and *Replace with clipboard* append to their sentence *· ‹brush› isn't in this document, so
-  its brush was baked* (*· N brushes aren't in this document, so they were baked*).
+  its brush was baked* (*· N brushes aren't in this document, so they were baked*). A kit publish
+  bakes, in the published copy only, every brushed path in a published main whose brush lies
+  outside every published main (`kit::freeze` through `baked_outside`, its ids minted from a fixed
+  actor so a second publish freezes the same bytes); the kit keeps its link.
 - **The bake** (`live_brush::bake`): the *Brushed · ‹brush›* group in the path's place, the path
   kept at the group's bottom, shown under its own name with its strokes and link dropped, while
   it has a visible fill, and deleted otherwise. A brush that draws nothing just drops the link.

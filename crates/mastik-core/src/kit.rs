@@ -523,12 +523,55 @@ fn top_of(doc: &Document, id: NodeId) -> Option<NodeId> {
 /// copied whole under the frozen vault with its origin, so a consumer vendors a
 /// transitive main from the kit it came from rather than from this one. A
 /// published main keeps only the prototype actions whose targets lie inside it
-/// ([`kept_inside`]).
+/// ([`kept_inside`]). A path drawing with a brush outside every published main
+/// is published baked ([`baked_outside`]).
 pub fn freeze(doc: &Document) -> Option<Published> {
     let tops = published_tops(doc);
     if tops.is_empty() {
         return None;
     }
+    if let Some(baked) = baked_outside(doc, &tops) {
+        return frozen(&baked, &published_tops(&baked));
+    }
+    frozen(doc, &tops)
+}
+
+/// The actor a [`baked_outside`] copy mints its bake's ids as, so publishing one
+/// document twice freezes the same bytes.
+const FREEZE_ACTOR: u64 = 0xF2_EE2E;
+
+/// A copy of `doc` with every live brush under `tops` whose brush lies outside
+/// them baked; `None` when there is none. A consumer never holds that brush, so
+/// the link would name nothing there and the path would draw its bare strokes.
+fn baked_outside(doc: &Document, tops: &[NodeId]) -> Option<Document> {
+    let inside: FxHashSet<NodeId> = crate::build::subtree_nodes(doc, tops).into_iter().collect();
+    let users: Vec<NodeId> = inside
+        .iter()
+        .copied()
+        .filter(|id| {
+            doc.get(*id)
+                .and_then(|n| n.brush)
+                .is_some_and(|l| !inside.contains(&l.of))
+        })
+        .collect();
+    if users.is_empty() {
+        return None;
+    }
+    let res = crate::Resolved::rebuild(doc);
+    let mut ids = IdSource::new(FREEZE_ACTOR);
+    let ops: Vec<Operation> = crate::build::in_document_order(doc, &users)
+        .into_iter()
+        .filter_map(|u| crate::live_brush::bake(doc, &res, &mut ids, u))
+        .flat_map(|(ops, _)| ops)
+        .collect();
+    let mut scratch = doc.clone();
+    scratch.apply(&crate::Transaction(ops)).ok()?;
+    Some(scratch)
+}
+
+/// [`freeze`]'s body over `doc`, whose published tops are `tops`.
+fn frozen(doc: &Document, tops: &[NodeId]) -> Option<Published> {
+    let tops = tops.to_vec();
     let (mut root, page) = frozen_page(doc);
     let mut nodes: FxHashMap<NodeId, Node> = FxHashMap::default();
     let mut groups = Vec::new();

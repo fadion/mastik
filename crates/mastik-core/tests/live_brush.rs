@@ -493,7 +493,7 @@ fn an_instance_draws_with_its_own_copy_of_the_brush() {
 
 /// A brushed layer added to the main reaches the instance linked to the
 /// instance's own copy of the brush.
-/// flip: `propagate_structure` without the gained copy's `link_at_copy` → fails
+/// flip: `propagate_structure` without the gained copy's `ref_at_copy` → fails
 /// at "the instance's own brush".
 #[test]
 fn a_brushed_layer_added_to_a_main_lands_on_the_instances_brush() {

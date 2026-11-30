@@ -4436,7 +4436,13 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
             mask_mode: n.mask_mode,
             mask_inverted: n.mask_inverted,
             fill_rule: n.fill_rule,
-            paint: n.paint.clone(),
+            // A pattern's source copied along is the copy's source, as a brush's
+            // is; one left behind stays named.
+            paint: {
+                let mut paint = n.paint.clone();
+                crate::pattern::map_sources(&mut paint, |s| map.get(&s).copied().unwrap_or(s));
+                paint
+            },
             pivot: n.pivot,
             // A copy exports the way its original did; the two then name the same
             // files, which `plan` does not overwrite silently.
