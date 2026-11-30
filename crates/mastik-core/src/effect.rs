@@ -926,9 +926,15 @@ impl EffectKind {
                     ..Glass::default()
                 }),
             },
-            // Noise shares nothing with the others: its size is a pixel or two.
+            // Noise shares its grain size and seed with a texture and nothing with
+            // the others: its size is a pixel or two.
             Self::Noise(_) => match self {
                 Self::Noise(n) => Self::Noise(*n),
+                Self::Texture(t) => Self::Noise(crate::noise::Noise {
+                    size: t.size,
+                    seed: t.seed,
+                    ..crate::noise::Noise::default()
+                }),
                 _ => Self::Noise(crate::noise::Noise::default()),
             },
             // A texture takes a noise's grain size and seed, the two share them.
@@ -1945,6 +1951,12 @@ mod tests {
         assert_eq!((t.size, t.seed), ([3.0, 5.0], 9), "the grain crosses");
         assert_eq!(t.amount, crate::noise::Texture::default().amount);
         assert_eq!(EffectKind::layer_blur(3.0).retyped(&texture), texture);
+        // And back: a noise takes a texture's grain and seed.
+        let EffectKind::Noise(n) = EffectKind::Texture(t).retyped(&noise) else {
+            panic!("retyping a texture to a noise gave something else");
+        };
+        assert_eq!((n.size, n.seed), ([3.0, 5.0], 9), "the grain crosses back");
+        assert_eq!(n.colors, crate::noise::Noise::default().colors);
     }
 
     /// A texture runs first, so a layer blur after it and a drop shadow cast

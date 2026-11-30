@@ -699,6 +699,37 @@ fn a_mesh_is_written_short_and_a_stray_field_is_refused() {
     );
 }
 
+/// A blur's ramp and a glass's rim are taken short, and a stray field inside
+/// either is refused naming it, as one in a mesh point is.
+/// flip: `unseen_field` without the ramp's fields → fails at "the ramp's";
+/// without the rim's → fails at "the rim's".
+#[test]
+fn a_stray_field_in_a_ramp_or_a_rim_is_refused() {
+    let (mut doc, mut ids, page) = blank();
+    let f = frame_on(&mut doc, &mut ids, page);
+    let effects = |effect: Value| json!({ "nodes": [f.to_wire()], "effects": [effect] });
+    let ramp = json!({ "type": "layer_blur", "radius": 20,
+                       "ramp": { "end": 0, "angle": 90, "ease": "linear" } });
+    run(&mut doc, &mut ids, "set_effects", effects(ramp.clone()));
+    let mut stray = ramp;
+    stray["ramp"]["easing"] = json!("linear");
+    let refused = why(&doc, &mut ids, "set_effects", effects(stray));
+    assert!(
+        refused.contains("easing") && refused.contains("no such field"),
+        "the ramp's: {refused}"
+    );
+
+    let rim = json!({ "type": "glass", "rim": { "angle": 135, "width": 1, "color": "#ffffff99" } });
+    run(&mut doc, &mut ids, "set_effects", effects(rim.clone()));
+    let mut stray = rim;
+    stray["rim"]["colour"] = json!("#ff000080");
+    let refused = why(&doc, &mut ids, "set_effects", effects(stray));
+    assert!(
+        refused.contains("colour") && refused.contains("no such field"),
+        "the rim's: {refused}"
+    );
+}
+
 /// A gradient is taken without its colour-space fields, its points as `[x, y]`
 /// and its stops' colours as hex; the fill example shows it so; and a brush
 /// written wrong is refused with serde's own reason, not the untagged one.

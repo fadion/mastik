@@ -849,9 +849,9 @@ const GLASS_KIND_FIELDS: &[&str] = &[
 /// The path of a field `serde_ignored` cannot see: one inside a gradient brush,
 /// whose `#[serde(flatten)]` drops what it does not read; inside an untagged
 /// grid track (`minmax` or `repeat`); inside an effect's internally tagged
-/// kind, its shadow's colour included; or inside a solid brush's colour or a
-/// pattern or a mesh, which the untagged `BrushSource` buffers. `None` when
-/// there is none.
+/// kind, its shadow's colour, a blur's ramp and a glass's rim included; or inside
+/// a solid brush's colour or a pattern or a mesh, which the untagged
+/// `BrushSource` buffers. `None` when there is none.
 fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
     /// A colour's fields as a `DynamicColor` writes them, which a hex is
     /// loosened into: a plain colour's components among them.
@@ -878,6 +878,9 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
     /// The keys a mesh's points and one point are walked under.
     const MESH_POINTS: &str = "\0mesh points";
     const MESH_POINT: &str = "\0mesh point";
+    /// The keys a blur's ramp and a glass's rim are walked under.
+    const RAMP: &str = "\0ramp";
+    const RIM: &str = "\0rim";
     fn walk(v: &Value, key: &str, at: &mut Vec<Option<Step>>) -> Option<Vec<Option<Step>>> {
         match v {
             Value::Object(map) => {
@@ -897,6 +900,8 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
                     "Pattern" => struct_fields::<crate::pattern::PatternPaint>().map(<[_]>::to_vec),
                     "Mesh" => struct_fields::<crate::mesh::MeshGradient>().map(<[_]>::to_vec),
                     MESH_POINT => struct_fields::<crate::mesh::MeshPoint>().map(<[_]>::to_vec),
+                    RAMP => struct_fields::<crate::effect::BlurRamp>().map(<[_]>::to_vec),
+                    RIM => struct_fields::<crate::effect::Rim>().map(<[_]>::to_vec),
                     "track" if map.contains_key("repeat") => Some(vec!["repeat", "tracks"]),
                     "track" if map.contains_key("min") || map.contains_key("max") => {
                         Some(vec!["min", "max"])
@@ -913,7 +918,9 @@ fn unseen_field(v: &Value) -> Option<Vec<Option<Step>>> {
                 for (k, child) in map {
                     at.push(Some(Step::Key(k.clone())));
                     let child_key = match k.as_str() {
-                        "color" if effect.is_some() => COLOUR,
+                        "color" if effect.is_some() || key == RIM => COLOUR,
+                        "ramp" if effect.is_some() => RAMP,
+                        "rim" if effect.is_some() => RIM,
                         "points" if key == "Mesh" => MESH_POINTS,
                         "colour" if key == MESH_POINT => COLOUR,
                         k => k,
