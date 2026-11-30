@@ -1062,6 +1062,31 @@ fn grouping_leaves_a_pie_a_pie() {
     assert_eq!(all(&g, PartRole::Slice, 0).len(), 2);
 }
 
+/// A pie on *From variables* draws its *Other* slice in the group's colour too.
+/// flip: `pie_slices` taking *Other* from the built-in palette → fails at
+/// "Other bound".
+#[test]
+fn a_pies_other_slice_takes_the_variable_palette() {
+    let mut ids = crate::IdSource::new(2);
+    let vars = [ids.mint_var(), ids.mint_var()];
+    let mut c = on_rows(
+        ChartKind::Pie,
+        &[&["a", "50"], &["b", "40"], &["c", "2"], &["d", "1"]],
+    );
+    c.options.slices.group_below = Some(10.0);
+    let c = with_variables(&c, &vars);
+    let g = draw(&c);
+    let other = g
+        .parts
+        .iter()
+        .find(|p| p.key.role == PartRole::Slice && p.name.contains("Other"))
+        .expect("the small slices fold into Other");
+    assert!(
+        other.fills.iter().any(|f| f.brush.var().is_some()),
+        "Other bound"
+    );
+}
+
 /// A bubble whose size is below zero is left out and said; a scatter's note
 /// names the table's row even after a row with no X.
 /// flip: `scatter_clouds` naming the row by its place among the kept ones →
@@ -1469,6 +1494,34 @@ fn lollipops_draw_stems_and_heads() {
     );
 }
 
+/// A dumbbell's heads all sit on their band's centre, inside the plot.
+/// flip: `bar_marks` giving a connected series its own slot → fails at "on the
+/// first series' centre".
+#[test]
+fn a_dumbbell_centres_every_series_on_its_band() {
+    use crate::chart::BarShape;
+    let mut chart = Chart::sample(ChartKind::Column);
+    chart.options.bars.shape = BarShape::Lollipops;
+    chart.options.bars.connect = true;
+    assert!(chart.mapping.series.len() >= 2, "a sample with two series");
+    let g = draw(&chart);
+    let plot = box_size(part(&g, PartRole::Plot, 0, 0).unwrap());
+    let first = chart.mapping.series[0].0;
+    let bands = all(&g, PartRole::Bar, first).len();
+    assert!(bands > 1, "the fixture draws several bands");
+    for s in &chart.mapping.series[1..] {
+        for c in 0..bands as u32 {
+            let a = drawn_box(part(&g, PartRole::Bar, first, c).unwrap());
+            let b = drawn_box(part(&g, PartRole::Bar, s.0, c).unwrap());
+            assert!(
+                (a.center().x - b.center().x).abs() < 1e-6,
+                "on the first series' centre at band {c}"
+            );
+            assert!(b.x1 <= plot.width + 1e-6, "inside the plot at band {c}");
+        }
+    }
+}
+
 /// A highlight mutes every other bar, drops their value labels while
 /// *Highlighted only* is on, and a name the table lacks highlights nothing.
 /// flip: `apply_highlight` returning early → fails at "the others muted".
@@ -1557,6 +1610,63 @@ fn a_waterfall_highlight_counts_its_steps() {
         .find(|p| p.key.role == PartRole::Bar && p.name == format!("Step {total}"))
         .unwrap();
     assert_ne!(lit.fills[0].brush, muted, "the final total lit");
+}
+
+/// A series highlight on a waterfall leaves its step-kind swatches as they are.
+/// flip: `apply_highlight` reading a waterfall swatch as a series → fails at
+/// "swatch unchanged".
+#[test]
+fn a_waterfall_series_highlight_leaves_its_swatches() {
+    use crate::chart::Highlighted;
+    let mut chart = Chart::sample(ChartKind::Waterfall);
+    let plain = draw(&chart);
+    let col = chart.mapping.series[0];
+    let name = chart.table.column(col).unwrap().name.clone();
+    chart.highlight.target = Highlighted::Series(vec![name]);
+    let lit = draw(&chart);
+    let swatches = |g: &Generated| -> Vec<Vec<crate::variable::BrushSource>> {
+        g.parts
+            .iter()
+            .filter(|p| p.key.role == PartRole::LegendSwatch)
+            .map(|p| p.fills.iter().map(|f| f.brush.clone()).collect())
+            .collect()
+    };
+    assert_eq!(swatches(&plain).len(), 3, "three step swatches");
+    assert_eq!(swatches(&lit), swatches(&plain), "swatch unchanged");
+}
+
+/// A lit radar or scatter series draws over the muted ones.
+/// flip: `apply_highlight` moving only line and area series → fails at "drawn
+/// last".
+#[test]
+fn a_lit_radar_or_scatter_series_draws_last() {
+    use crate::chart::Highlighted;
+    for kind in [ChartKind::Radar, ChartKind::Scatter] {
+        let mut chart = Chart::sample(kind);
+        chart.options.radar.filled = true;
+        let first = chart.mapping.series[0];
+        assert!(chart.mapping.series.len() >= 2, "{kind:?}: two series");
+        let name = chart.table.column(first).unwrap().name.clone();
+        chart.highlight.target = Highlighted::Series(vec![name]);
+        let g = draw(&chart);
+        let at = |s: u32| {
+            g.parts
+                .iter()
+                .position(|p| {
+                    p.key
+                        == PartKey {
+                            role: PartRole::Series,
+                            series: s,
+                            index: 0,
+                        }
+                })
+                .unwrap_or_else(|| panic!("{kind:?}: series {s} drawn"))
+        };
+        let lit = at(first.0);
+        for other in &chart.mapping.series[1..] {
+            assert!(lit > at(other.0), "{kind:?}: drawn last");
+        }
+    }
 }
 
 /// A highlight on lollipops mutes the other stems and heads, which carry the

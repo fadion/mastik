@@ -8006,8 +8006,8 @@ fn chart_set(
         chart.highlight = Default::default();
     }
     if a.get("highlight").is_some() {
-        chart.highlight = a.model("highlight")?;
-        chart_names_known(a, &chart)?;
+        let held = std::mem::replace(&mut chart.highlight, a.model("highlight")?);
+        chart_names_known(a, &chart, &held.target)?;
     }
     if a.get("references").is_some() {
         chart.references = a.model("references")?;
@@ -8214,6 +8214,9 @@ pub fn chart_whole(doc: &Document, id: NodeId, value: &Value) -> Result<Vec<Oper
             args.insert(k.into(), v.clone());
         }
     }
+    // The chart's own highlight is held across the write, so a name it already
+    // keeps is not refused; one the value leaves out is cleared.
+    args.entry("highlight").or_insert(Value::Null);
     // A whole mapping: each role it leaves out cleared.
     match given.get("mapping") {
         None | Some(Value::Null | Value::Object(_)) => {}
@@ -8255,17 +8258,28 @@ pub fn chart_whole(doc: &Document, id: NodeId, value: &Value) -> Result<Vec<Oper
         palette_group: current.options.palette_group.clone(),
         ..Options::default()
     };
-    base.highlight = Default::default();
     base.references.clear();
     let mut chart = chart_set(doc, &a, base).map_err(named)?;
     // The marks the chart colours that the value leaves out go back on the
     // palette; a stale colour under a name nothing draws is kept.
+    // Each given mark is compared under the key `kept` spells it by, so a series
+    // given by its column id or a shared name is not reset.
     let kept = chart_colours_value(doc, &chart);
-    let colours = given.get("colours").and_then(Value::as_object);
-    for name in kept
-        .keys()
-        .filter(|n| colours.is_none_or(|c| !c.contains_key(*n)))
-    {
+    let by_name = crate::chart::named_marks(&chart).is_some();
+    let given_marks: Vec<String> = given
+        .get("colours")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|c| c.keys())
+        .map(|mark| match by_name {
+            true => mark.clone(),
+            false => series_named(&a, "colours", &chart, mark)
+                .ok()
+                .and_then(|c| series_key(&chart, c))
+                .unwrap_or_else(|| mark.clone()),
+        })
+        .collect();
+    for name in kept.keys().filter(|n| !given_marks.contains(*n)) {
         chart = chart_colour(doc, &a, &chart, name, &Value::Null).map_err(named)?;
     }
     // Each series styled whole: what its entry leaves out, and every series the
@@ -8641,10 +8655,46 @@ fn nulls_back(settled: &mut Value, patch: &Value) {
 }
 
 /// Refuse a highlight naming a category or series `chart` draws nothing under,
-/// listing the ones it does.
-fn chart_names_known(a: &Args<'_>, chart: &crate::chart::Chart) -> Result<(), VerbError> {
-    use crate::chart::Highlighted;
+/// listing the ones it does, or a target its kind does not light. A name
+/// `held` already names is kept, as the model keeps a name the data lost.
+fn chart_names_known(
+    a: &Args<'_>,
+    chart: &crate::chart::Chart,
+    held: &crate::chart::Highlighted,
+) -> Result<(), VerbError> {
+    use crate::chart::{ChartKind, Highlighted};
     let t = &chart.table;
+    let (by_categories, by_series) = chart.kind.highlights();
+    let kind = match chart.kind {
+        ChartKind::Sankey => "Sankey".to_string(),
+        k => k.label().to_lowercase(),
+    };
+    match &chart.highlight.target {
+        Highlighted::Categories(_) if !by_categories => {
+            return Err(a.invalid(
+                "highlight",
+                match by_series {
+                    true => format!("a {kind} highlights series, not categories"),
+                    false => format!("a {kind} draws no highlight"),
+                },
+            ));
+        }
+        Highlighted::Series(_) if !by_series => {
+            return Err(a.invalid(
+                "highlight",
+                match by_categories {
+                    true => format!("a {kind} highlights categories, not series"),
+                    false => format!("a {kind} draws no highlight"),
+                },
+            ));
+        }
+        _ => {}
+    }
+    let held: &[String] = match (&chart.highlight.target, held) {
+        (Highlighted::Categories(_), Highlighted::Categories(h))
+        | (Highlighted::Series(_), Highlighted::Series(h)) => h,
+        _ => &[],
+    };
     let (asked, known, what): (&Vec<String>, Vec<String>, &str) = match &chart.highlight.target {
         Highlighted::None => return Ok(()),
         Highlighted::Categories(n) => {
@@ -8664,8 +8714,11 @@ fn chart_names_known(a: &Args<'_>, chart: &crate::chart::Chart) -> Result<(), Ve
                 .series
                 .iter()
                 .filter_map(|c| t.column(*c).map(|c| c.name.clone()))
+                // A grouped scatter's groups; a pie's or a Sankey's named
+                // marks light nothing by series.
                 .chain(
                     crate::chart::named_marks(chart)
+                        .filter(|_| chart.kind == ChartKind::Scatter)
                         .into_iter()
                         .flatten()
                         .map(|(n, _)| n),
@@ -8674,7 +8727,10 @@ fn chart_names_known(a: &Args<'_>, chart: &crate::chart::Chart) -> Result<(), Ve
             (n, known, "series")
         }
     };
-    if let Some(bad) = asked.iter().find(|n| !known.contains(n)) {
+    if let Some(bad) = asked
+        .iter()
+        .find(|n| !known.contains(n) && !held.contains(n))
+    {
         // A waterfall's steps repeat its rows' names; each is listed once.
         let mut list: Vec<String> = Vec::new();
         for n in &known {

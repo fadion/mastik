@@ -20,7 +20,8 @@ pub use colours::{
     with_variables,
 };
 pub use generate::{
-    Generated, Part, Refusal, category_order, generate, generate_on, palette, waterfall_steps,
+    Generated, Part, Refusal, category_order, generate, generate_on, palette,
+    waterfall_step_categories, waterfall_steps,
 };
 pub use preset::{OUTLINE_WIDTH, Preset};
 pub(crate) use settle::part_actor;
@@ -335,6 +336,19 @@ impl ChartKind {
             ChartKind::Sankey => "Sankey",
             ChartKind::Waterfall => "Waterfall",
             ChartKind::Radar => "Radar",
+        }
+    }
+
+    /// Whether a highlight lights anything of this kind when it names
+    /// categories, and when it names series: a pie lights its slices by
+    /// category only, a scatter its series and groups only, a Sankey nothing.
+    /// The generator and `set_chart` both read it.
+    pub fn highlights(self) -> (bool, bool) {
+        match self {
+            ChartKind::Pie => (true, false),
+            ChartKind::Scatter => (false, true),
+            ChartKind::Sankey => (false, false),
+            _ => (true, true),
         }
     }
 

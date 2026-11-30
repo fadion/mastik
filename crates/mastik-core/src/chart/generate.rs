@@ -268,6 +268,19 @@ pub fn waterfall_steps(chart: &Chart) -> Vec<String> {
     steps_named(chart, &read(chart))
 }
 
+/// Each of [`waterfall_steps`]' steps' category place, counting the categories
+/// as a category mark's index does; `None` for the final total. Empty for any
+/// other kind.
+pub fn waterfall_step_categories(chart: &Chart) -> Vec<Option<usize>> {
+    if chart.kind != ChartKind::Waterfall {
+        return Vec::new();
+    }
+    walk(chart, &read(chart), &mut Vec::new())
+        .into_iter()
+        .map(|s| s.category)
+        .collect()
+}
+
 fn steps_named(chart: &Chart, data: &Data) -> Vec<String> {
     walk(chart, data, &mut Vec::new())
         .into_iter()
@@ -635,14 +648,17 @@ struct Names<'a> {
 
 /// The parts of a highlighted chart's other marks muted or faded, its value
 /// labels on them dropped under *Highlighted only*, their category labels in the
-/// muted colour, and a muted line thinner and drawn under the highlighted. A
-/// highlight naming nothing drawn leaves every mark as it is.
+/// muted colour, and a muted series drawn under the highlighted, a muted line
+/// thinner. A highlight naming nothing drawn, or a target the kind does not
+/// light (`ChartKind::highlights`), leaves every mark as it is.
 fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
     let h = &chart.highlight;
+    let (by_categories, by_series) = chart.kind.highlights();
     let (cats, series) = match &h.target {
         super::Highlighted::None => return,
-        super::Highlighted::Categories(n) => (Some(n), None),
-        super::Highlighted::Series(n) => (None, Some(n)),
+        super::Highlighted::Categories(n) if by_categories => (Some(n), None),
+        super::Highlighted::Series(n) if by_series => (None, Some(n)),
+        _ => return,
     };
     let series_of = |k: u32| names.series.iter().find(|(c, _)| *c == k).map(|(_, n)| *n);
     // Whether the mark keyed `k` is lit: `None` for a part a highlight leaves
@@ -670,6 +686,8 @@ fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
             },
             PartRole::Line | PartRole::Area => by_series(k.series),
             PartRole::CategoryLabel | PartRole::Total => by_cat(k.index),
+            // A waterfall's swatches key its step kinds, which no highlight names.
+            PartRole::LegendSwatch if chart.kind == ChartKind::Waterfall => None,
             PartRole::LegendSwatch if chart.kind == ChartKind::Pie || names.by_category => {
                 by_cat(k.series)
             }
@@ -721,13 +739,18 @@ fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
     for i in drop.into_iter().rev() {
         parts.remove(i);
     }
-    // A muted line's series goes under the lit ones, keeping their order.
+    // A muted series goes under the lit ones, keeping their order. Only the
+    // kinds whose series overlap: a bar's series sit in slots of their own.
     let unlit_series = parts.iter().any(|p| {
         p.key.role == PartRole::Series
             && p.key.index == 0
             && !by_series_name(series, series_of(p.key.series))
     });
-    if matches!(chart.kind, ChartKind::Line | ChartKind::Area) && unlit_series {
+    let overlap = matches!(
+        chart.kind,
+        ChartKind::Line | ChartKind::Area | ChartKind::Radar | ChartKind::Scatter
+    );
+    if overlap && unlit_series {
         let lit_series = |p: &Part| {
             p.key.role == PartRole::Series
                 && p.key.index == 0
@@ -1943,6 +1966,8 @@ struct WalkStep {
     step: super::Step,
     from: f64,
     to: f64,
+    /// Its category's place among the categories; `None` for the final total.
+    category: Option<usize>,
 }
 
 /// A waterfall's walk over the first series shown: each step from the running
@@ -1974,6 +1999,7 @@ fn walk(chart: &Chart, data: &Data, left_out: &mut Vec<String>) -> Vec<WalkStep>
                 step: super::Step::Total,
                 from: 0.0,
                 to: running,
+                category: Some(c),
             });
             continue;
         }
@@ -1987,6 +2013,7 @@ fn walk(chart: &Chart, data: &Data, left_out: &mut Vec<String>) -> Vec<WalkStep>
             },
             from: running,
             to: running + v,
+            category: Some(c),
         });
         running += v;
     }
@@ -1996,6 +2023,7 @@ fn walk(chart: &Chart, data: &Data, left_out: &mut Vec<String>) -> Vec<WalkStep>
             step: super::Step::Total,
             from: 0.0,
             to: running,
+            category: None,
         });
     }
     steps
@@ -3540,7 +3568,11 @@ fn bar_marks(chart: &Chart, data: &Data, ax: &Axes, totals: &[f64], out: &mut Ou
                     (from, downs[c])
                 }
             };
-            let slot = if stacking == Stacking::Apart { si } else { 0 };
+            let slot = if stacking == Stacking::Apart && !connected {
+                si
+            } else {
+                0
+            };
             let a0 = c as f64 * band + (band - group) / 2.0 + slot as f64 * bar * (1.0 + bar_gap);
             let a1 = a0 + bar;
             let (s0, s1) = (value_share(from.min(to)), value_share(from.max(to)));
@@ -4765,11 +4797,16 @@ fn pie_slices(chart: &Chart, data: &mut Data) -> Vec<Slice> {
         // Folding every slice would leave one, which draws as a progress ring.
         if n_small > 1 && n_small < out.len() {
             out.retain(|s| !small(s));
+            // The last colour of the palette the slices draw from.
+            let fill = match chart.options.palette_group.last() {
+                Some(f) => f.clone(),
+                None => rgb(*colours.last().expect("a palette has colours")),
+            };
             out.push(Slice {
                 index: super::MAX_ROWS as u32,
                 name: OTHER.into(),
                 value: folded,
-                fill: rgb(*colours.last().expect("a palette has colours")),
+                fill,
             });
         }
     }

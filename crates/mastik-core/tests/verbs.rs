@@ -4801,6 +4801,128 @@ fn set_chart_highlights_and_references() {
     assert_eq!(chart_of(&doc, c).highlight.target, Highlighted::None);
 }
 
+/// `chart` set on chart `id` whole, as the card's commit does.
+fn put_chart(doc: &mut Document, id: NodeId, chart: mastik_core::chart::Chart) {
+    doc.apply(&mastik_core::Transaction(vec![
+        mastik_core::Operation::SetChart {
+            id,
+            chart: Some(Box::new(chart)),
+        },
+    ]))
+    .expect("a valid chart");
+}
+
+/// A highlight `set_chart` takes lights something on the chart's kind: a pie's
+/// slices by category, a grouped scatter's groups by series, a Sankey nothing.
+/// flip: `chart_names_known` skipping the kind's targets → fails at "a pie
+/// refuses series".
+#[test]
+fn set_chart_refuses_a_highlight_the_kind_does_not_light() {
+    use mastik_core::chart::ColumnId;
+    let (mut doc, mut ids, page) = blank();
+    let insert = |doc: &mut Document, ids: &mut IdSource, kind: &str| {
+        run(
+            doc,
+            ids,
+            "insert_chart",
+            json!({ "parent": page.to_wire(), "kind": kind }),
+        )[0]
+    };
+    let pie = insert(&mut doc, &mut ids, "pie");
+    let slice = chart_of(&doc, pie).table.rows[0][0].clone();
+    let series =
+        json!({ "node": pie.to_wire(), "highlight": { "target": { "Series": [slice.clone()] } } });
+    assert_eq!(
+        refused_param(&doc, &mut ids, "set_chart", series),
+        "highlight",
+        "a pie refuses series"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_chart",
+        json!({ "node": pie.to_wire(), "highlight": { "target": { "Categories": [slice] } } }),
+    );
+    let sankey = insert(&mut doc, &mut ids, "sankey");
+    let node = chart_of(&doc, sankey).table.rows[0][0].clone();
+    for target in [
+        json!({ "Series": [node.clone()] }),
+        json!({ "Categories": [node] }),
+    ] {
+        let args = json!({ "node": sankey.to_wire(), "highlight": { "target": target } });
+        assert_eq!(
+            refused_param(&doc, &mut ids, "set_chart", args),
+            "highlight",
+            "a Sankey refuses {target}"
+        );
+    }
+    let scatter = insert(&mut doc, &mut ids, "scatter");
+    let mut grouped = chart_of(&doc, scatter);
+    grouped.mapping.series.truncate(1);
+    grouped.mapping.group = Some(ColumnId(2));
+    put_chart(&mut doc, scatter, grouped);
+    let group = mastik_core::chart::named_marks(&chart_of(&doc, scatter))
+        .and_then(|m| m.into_iter().next())
+        .map(|(n, _)| n)
+        .expect("a grouped scatter names its groups");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_chart",
+        json!({ "node": scatter.to_wire(), "highlight": { "target": { "Series": [group] } } }),
+    );
+}
+
+/// A chart's `chart` value written back whole keeps a highlight naming a
+/// category the data lost, and a value leaving the highlight out clears it.
+/// flip: `chart_set` checking the names the chart holds → fails at "a stale
+/// highlight kept".
+#[test]
+fn a_chart_value_written_back_keeps_a_stale_highlight() {
+    use mastik_core::chart::Highlighted;
+    let (mut doc, mut ids, page) = blank();
+    let c = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "column" }),
+    )[0];
+    let mut stale = chart_of(&doc, c);
+    stale.highlight.target = Highlighted::Categories(vec!["Gone".into()]);
+    put_chart(&mut doc, c, stale);
+    let value = verbs::chart_value(&doc, c).unwrap();
+    let ops = verbs::chart_whole(&doc, c, &value).expect("a stale highlight kept");
+    assert!(ops.is_empty(), "nothing changes: {ops:?}");
+    // A value that leaves the highlight out still clears it.
+    let mut bare = value.clone();
+    bare.as_object_mut().unwrap().remove("highlight");
+    assert!(!verbs::chart_whole(&doc, c, &bare).unwrap().is_empty());
+}
+
+/// A whole `chart` value colouring a series by its column id keeps that colour.
+/// flip: `chart_whole` comparing the given colour keys as typed → fails at
+/// "red by id".
+#[test]
+fn a_chart_value_colours_a_series_by_its_id() {
+    use mastik_core::chart::series_fill;
+    let (mut doc, mut ids, page) = blank();
+    let c = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "column" }),
+    )[0];
+    let first = chart_of(&doc, c).mapping.series[0];
+    let value = json!({ "colours": { first.0.to_string(): "#ff0000" } });
+    let ops = verbs::chart_whole(&doc, c, &value).expect("written");
+    doc.apply(&mastik_core::Transaction(ops)).unwrap();
+    assert_eq!(
+        series_fill(&chart_of(&doc, c), first),
+        Some(Brush::Solid(Color::from_rgb8(255, 0, 0)).into()),
+        "red by id"
+    );
+}
+
 /// `set_chart`'s options, highlight and references take colours as `"#rrggbb"`
 /// and enum words in any case at run time as the check does, and a null in the
 /// options still sets its field back.
