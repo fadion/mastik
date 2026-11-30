@@ -229,11 +229,19 @@ impl Preset {
         let index = self.read(bytes)?;
         let probe = index.probe();
         let n = index.samples.len();
-        let report = |i: usize| progress(i as f32 / n.max(1) as f32);
+        // Where a keep pass that fell through left the bar: a second pass runs
+        // on from there, so progress never runs back.
+        let reached = std::cell::Cell::new(0.0f32);
+        let report = |i: usize| {
+            let from = reached.get();
+            progress(from + (1.0 - from) * (i as f32 / n.max(1) as f32));
+        };
         if self.keeps(&probe, &index) {
-            // Decoded whole first, so a clip that plays is all that is kept.
+            // Decoded whole first, so a clip that plays is all that is kept. Its
+            // first frame's size decides at once whether it can be.
             let mut size = None;
             let mut frames = 0;
+            let mut fits = true;
             let mut stream = Stream::new(&index, 0)?;
             stream.run(bytes, &index, &mut |yuv, _| {
                 if cancel.load(Ordering::Relaxed) {
@@ -243,13 +251,19 @@ impl Preset {
                 if *size.get_or_insert(dims) != dims {
                     return Err(ClipError::Decode("the frame size changes".into()));
                 }
+                let (w, h) = (dims.0 as u32, dims.1 as u32);
+                fits = w % 2 == 0 && h % 2 == 0 && w.max(h) <= self.max_side;
                 frames += 1;
-                report(frames);
-                Ok(true)
+                progress(frames as f32 / n.max(1) as f32);
+                Ok(fits)
             })?;
             let (w, h) = size.ok_or_else(|| ClipError::Decode("no frames".into()))?;
             let (w, h) = (w as u32, h as u32);
-            if frames == n && w % 2 == 0 && h % 2 == 0 && w.max(h) <= self.max_side {
+            reached.set(match fits {
+                true => frames as f32 / n.max(1) as f32,
+                false => 0.0,
+            });
+            if frames == n && fits {
                 progress(1.0);
                 return Ok(Prepared {
                     bytes: bytes.to_vec(),
@@ -1345,6 +1359,39 @@ pub(crate) mod tests {
                 "{k}"
             );
         }
+    }
+
+    /// A source whose header passes the preset but whose frames decode past it
+    /// is decoded once to keep it, not twice: its first frame decides, and
+    /// progress never runs back.
+    ///
+    /// flip: the keep pass deciding the decoded size only after its last frame
+    /// → fails at "never runs back".
+    #[test]
+    fn a_source_decoding_past_its_header_is_decided_on_its_first_frame() {
+        let mut source = fixture((64, 48), 30, 12, 30);
+        // The track header says 16 × 12, inside `tiny`'s side; the frames are
+        // 64 × 48. A v0 `tkhd` holds its width and height, 16.16, 76 bytes in.
+        let at = source.windows(4).position(|w| w == b"tkhd").unwrap() + 4;
+        assert_eq!(source[at], 0, "a version 0 track header");
+        source[at + 76..at + 80].copy_from_slice(&(16u32 << 16).to_be_bytes());
+        source[at + 80..at + 84].copy_from_slice(&(12u32 << 16).to_be_bytes());
+        assert_eq!(tiny().probe(&source).unwrap().width, 16, "the fixture");
+        let heard = RefCell::new(Vec::new());
+        let p = tiny()
+            .prepare(
+                &source,
+                &|f| heard.borrow_mut().push(f),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        assert!(p.reencoded && (p.width, p.height) == (32, 24), "{p:?}");
+        let heard = heard.into_inner();
+        assert!(
+            heard.windows(2).all(|w| w[0] <= w[1]),
+            "never runs back: {heard:?}"
+        );
+        assert_eq!(heard.last(), Some(&1.0));
     }
 
     /// A source past the longest side is scaled to it, even on both sides,
