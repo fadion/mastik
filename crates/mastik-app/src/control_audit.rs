@@ -2236,6 +2236,107 @@ fn sweep_on(theme: Theme) {
     let mut app = with_a_grid(&ctx);
     let found = inspector(&ctx, &mut app);
     check("grid container", app, found);
+    // The Item card of a flex child and of a grid child, *Min / max* open: the
+    // rails, the parent's picture, the grid item's map and *In its cell*.
+    for (name, mut app) in [
+        ("flex item", with_auto_layout(&ctx)),
+        ("grid item", with_a_grid(&ctx)),
+    ] {
+        let frame = app.session.selection.ids()[0];
+        let child = app.session.doc.get(frame).unwrap().children()[0];
+        app.session.selection.set_one(child);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+        let found = inspector(&ctx, &mut app);
+        // Open through the hover pass too, which draws the card again.
+        check(name, app, found);
+        ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("flex-item-limits")));
+    }
+    // The colour picker's Pattern and Mesh faces on a rect's fill.
+    for (name, mesh) in [("picker, pattern", false), ("picker, mesh", true)] {
+        let mut app = with_a_rect(&ctx);
+        let id = app.session.selection.ids()[0];
+        let brush = match mesh {
+            true => mastik_core::Brush::Mesh(mastik_core::mesh::MeshGradient::grid(
+                2,
+                2,
+                |x, _| match x < 0.5 {
+                    true => mastik_core::peniko::Color::BLACK,
+                    false => mastik_core::peniko::Color::WHITE,
+                },
+            )),
+            false => {
+                let source = app.session.ids.mint();
+                let page = app.session.page;
+                app.session
+                    .try_commit(Transaction(vec![Operation::CreateNode {
+                        id: source,
+                        parent: page,
+                        index: 0,
+                        kind: NodeKind::Rect {
+                            size: Size::new(10.0, 10.0),
+                            corner_radii: Default::default(),
+                            corner_smoothing: 0.0,
+                        },
+                        transform: Some(Affine::translate((400.0, 0.0))),
+                        name: Some("Dot".into()),
+                    }]))
+                    .expect("a source");
+                mastik_core::Brush::Pattern(mastik_core::pattern::PatternPaint::new(source))
+            }
+        };
+        app.session
+            .try_commit(Transaction(vec![Operation::SetFills {
+                id,
+                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    brush: brush.into(),
+                    visible: true,
+                }]),
+            }]))
+            .expect("the fill");
+        let slot = crate::panels::paint::PaintSlot::Fill(0);
+        let at = egui::pos2(400.0, 100.0);
+        let found = opened(&ctx, &mut app, move |_, a| {
+            a.picker = Some(crate::panels::Picker::new(id, slot, at));
+        });
+        check(name, app, found);
+    }
+    // A chart reference's popover, open from its row.
+    let mut app = with_a_chart(&ctx);
+    app.close_chart_data();
+    let id = app.session.selection.ids()[0];
+    let mut chart = app
+        .session
+        .doc
+        .get(id)
+        .and_then(|n| n.chart())
+        .cloned()
+        .unwrap();
+    chart.references.push(mastik_core::chart::Reference {
+        id: 1,
+        at: mastik_core::chart::At::Value(50.0),
+        ..Default::default()
+    });
+    app.session
+        .try_commit(Transaction(vec![Operation::SetChart {
+            id,
+            chart: Some(Box::new(chart)),
+        }]))
+        .expect("a reference");
+    app.chart_tab = crate::app::ChartTab::References;
+    let found = opened(&ctx, &mut app, move |_, a| a.open_reference = Some((id, 1)));
+    check("chart reference popover", app, found);
+    // The retouch card, where the image card stands in the retouch mode.
+    let (mut app, rect) = crate::retouch::tests::retouching(&ctx);
+    app.session.selection.set_one(rect);
+    let found = settle(&ctx, &mut app);
+    let card = ctx
+        .memory(|m| m.area_rect(crate::panels::image_retouch::retouch_area(rect)))
+        .expect("the retouch card is open");
+    let found = grounds(&ctx, &found)
+        .into_iter()
+        .filter(|g| card.contains(g.rect.center()))
+        .collect();
+    check("retouch card", app, found);
     // The Credits card over a layer carrying a CC BY icon's credit and one
     // carrying a photo's, with its links.
     let mut app = with_a_rect(&ctx);

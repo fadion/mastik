@@ -915,7 +915,7 @@ pub(crate) const ALREADY_RETOUCHING: &str = "Already retouching this picture";
 const MISSING: &str = "The picture's pixels are missing — replace it first";
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A grey field with a dark speck in the middle.
@@ -931,7 +931,7 @@ mod tests {
 
     /// A headless app in the retouch mode on a 40 × 20 rect showing a 4 × 2
     /// picture, red then blue, under Fill: ten units a pixel from (10, 10).
-    fn retouching(ctx: &egui::Context) -> (MastikApp, NodeId) {
+    pub(crate) fn retouching(ctx: &egui::Context) -> (MastikApp, NodeId) {
         use mastik_core::kurbo::Size;
         use mastik_core::{
             Document, Fill, IdSource, ImageEntry, ImageFormat, ImageSource, NodeKind, Operation,
