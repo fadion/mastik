@@ -4553,3 +4553,45 @@ fn only_a_picture_nothing_names_is_unused() {
         .expect("three pictures, two layers");
     assert_eq!(io::unused_images(&doc), vec![orphan], "the orphan");
 }
+
+/// A file whose mesh fill holds fewer points than its counts opens with the
+/// mesh repaired instead of panicking the render.
+#[test]
+fn a_short_mesh_in_a_file_opens_repaired() {
+    let (mut doc, _root) = rich_document();
+    let board = doc.get(doc.first_page()).unwrap().children()[0];
+    let mesh = mastik_core::mesh::MeshGradient::grid(3, 3, |_, _| Color::from_rgb8(9, 8, 7));
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: board,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Mesh(mesh).into(),
+            visible: true,
+        }]),
+    }]))
+    .unwrap();
+    let bytes = io::save(&doc).unwrap();
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    fn shorten(v: &mut serde_json::Value, cut: &mut usize) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::Array(points)) = map.get_mut("points") {
+                    points.truncate(2);
+                    *cut += 1;
+                }
+                map.values_mut().for_each(|v| shorten(v, cut));
+            }
+            serde_json::Value::Array(list) => list.iter_mut().for_each(|v| shorten(v, cut)),
+            _ => {}
+        }
+    }
+    let mut cut = 0;
+    shorten(&mut value["nodes"], &mut cut);
+    assert_eq!(cut, 1, "the fixture holds one mesh");
+    let loaded = io::load(&serde_json::to_vec(&value).unwrap()).expect("a short mesh opens");
+    let fills = values(&loaded.get(board).unwrap().paint().fills);
+    let Some(Brush::Mesh(m)) = fills[0].brush.literal() else {
+        panic!("the mesh fill survives: {fills:?}");
+    };
+    assert!(m.is_valid(), "the loaded mesh is drawable");
+    assert_eq!(m.points[0].colour, Color::from_rgb8(9, 8, 7));
+}

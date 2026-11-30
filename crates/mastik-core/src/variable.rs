@@ -1277,6 +1277,13 @@ impl BrushSource {
         static NONE: crate::Brush = crate::Brush::Solid(Color::TRANSPARENT);
         self.literal().unwrap_or(&NONE)
     }
+    /// A literal mesh made drawable ([`crate::mesh::MeshGradient::repaired`]),
+    /// for the loader; every other brush is left as it is.
+    pub fn repair_mesh(&mut self) {
+        if let Some(crate::Brush::Mesh(m)) = self.literal_mut() {
+            *m = m.repaired();
+        }
+    }
     /// Whether every number in it is finite (invariant 8, §15 D451).
     pub fn is_finite(&self) -> bool {
         match self {

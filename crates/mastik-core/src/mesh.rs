@@ -109,6 +109,37 @@ impl MeshGradient {
             })
     }
 
+    /// The mesh made drawable, for the loader: an opacity out of range is held
+    /// to it, and counts that disagree with the points lay an even grid at the
+    /// counts held to [`LINES`], each point keeping the colour of the point at
+    /// its place in the list. Repaired rather than refused, as a texture is
+    /// clamped, because the pictures index the points by the counts.
+    pub fn repaired(&self) -> Self {
+        let opacity = if self.opacity.is_finite() {
+            self.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let held = Self {
+            opacity,
+            ..self.clone()
+        };
+        if held.is_valid() {
+            return held;
+        }
+        let mut even = Self::grid(self.rows, self.cols, |_, _| Color::TRANSPARENT);
+        for (p, was) in even.points.iter_mut().zip(&self.points) {
+            if was.colour.components.iter().all(|c| c.is_finite()) {
+                p.colour = was.colour;
+            }
+        }
+        Self {
+            smooth: self.smooth,
+            opacity,
+            ..even
+        }
+    }
+
     /// Every point's colour, row by row: what a swatch shows of the mesh.
     pub fn colours(&self) -> impl Iterator<Item = Color> + '_ {
         self.points.iter().map(|p| p.colour)
@@ -761,5 +792,30 @@ mod tests {
         let mut m = MeshGradient::grid(2, 2, |_, _| Color::BLACK);
         m.points.pop();
         assert!(!m.is_valid());
+    }
+
+    /// A mesh with no points, zero rows or a stray opacity is repaired into a
+    /// valid one; a valid mesh is kept as it is.
+    #[test]
+    fn a_broken_mesh_is_repaired_into_a_valid_one() {
+        let good = MeshGradient::grid(3, 3, |u, _| if u > 0.5 { RED } else { BLUE });
+        assert_eq!(good.repaired(), good);
+        let mut short = good.clone();
+        short.points.truncate(4);
+        let fixed = short.repaired();
+        assert!(fixed.is_valid());
+        assert_eq!((fixed.rows, fixed.cols), (3, 3));
+        assert_eq!(fixed.points[0].colour, good.points[0].colour);
+        let zero = MeshGradient {
+            rows: 0,
+            cols: 0,
+            points: Vec::new(),
+            smooth: false,
+            opacity: 7.0,
+        };
+        let fixed = zero.repaired();
+        assert!(fixed.is_valid());
+        assert_eq!((fixed.rows, fixed.cols, fixed.opacity), (2, 2, 1.0));
+        assert!(!fixed.smooth);
     }
 }

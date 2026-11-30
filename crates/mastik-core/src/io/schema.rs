@@ -686,6 +686,16 @@ impl NodeDto {
             .strokes
             .iter_mut()
             .for_each(|s| s.value.clamp_lengths());
+        // A mesh is repaired, not refused: the renderer indexes its points by
+        // its counts, so a short one would panic on every open.
+        paint
+            .fills
+            .iter_mut()
+            .for_each(|f| f.value.brush.repair_mesh());
+        paint
+            .strokes
+            .iter_mut()
+            .for_each(|s| s.value.brush.repair_mesh());
         let mut insets = self.insets;
         insets.clamp_lengths();
         let mut display = self.display;
@@ -1142,6 +1152,16 @@ impl DocumentDto {
                 }
             }
             s.value.clamp_lengths();
+            // Repaired as a layer's mesh is.
+            match &mut s.value {
+                crate::style::StyleValue::Fills(v) => {
+                    v.iter_mut().for_each(|f| f.value.brush.repair_mesh());
+                }
+                crate::style::StyleValue::Strokes(v) => {
+                    v.iter_mut().for_each(|f| f.value.brush.repair_mesh());
+                }
+                _ => {}
+            }
             styles.push(s);
         }
         let styles = crate::style::Styles::from_list(styles);
