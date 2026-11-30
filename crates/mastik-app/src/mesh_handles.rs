@@ -178,8 +178,34 @@ impl MastikApp {
     /// layer's transform.
     fn mesh_unit(&self, id: NodeId) -> Option<Affine> {
         let world = self.session.preview_world_transform(id)?;
-        let b = self.session.preview_local_box(id)?;
+        let b = self.mesh_box(id)?;
         Some(world * mesh::framing(b).transform)
+    }
+
+    /// The box the renderer frames a mesh on: the drawn outline's bounds, which
+    /// for a pie ellipse or a rounded polygon or star lie inside the layer's box.
+    fn mesh_box(&self, id: NodeId) -> Option<mastik_core::kurbo::Rect> {
+        use mastik_core::kurbo::Shape;
+        let s = &self.session;
+        let kind = s.display_node(id)?.kind().clone();
+        if matches!(
+            kind,
+            mastik_core::NodeKind::Ellipse { .. }
+                | mastik_core::NodeKind::Polygon { .. }
+                | mastik_core::NodeKind::Star { .. }
+        ) {
+            // The resolve's outline holds a layout's stretch; a preview's kind is
+            // the drag's, read from it.
+            let committed = s.doc.get(id).is_some_and(|n| *n.kind() == kind);
+            let path = match committed {
+                true => s.resolved.local_path(&s.doc, id),
+                false => mastik_core::geometry::local_path(&kind),
+            };
+            if let Some(p) = path {
+                return Some(p.bounding_box());
+            }
+        }
+        s.preview_local_box(id)
     }
 
     fn mesh_marks(&self, rect: egui::Rect, ppp: f32) -> Option<Marks> {
@@ -429,10 +455,8 @@ impl MastikApp {
                 // The grabbed point snaps to the box, in the layer's own space, and
                 // the rest of the picked points move with it.
                 if !shift
-                    && let (Some(xf), Some(b)) = (
-                        self.session.preview_world_transform(id),
-                        self.session.preview_local_box(id),
-                    )
+                    && let (Some(xf), Some(b)) =
+                        (self.session.preview_world_transform(id), self.mesh_box(id))
                 {
                     let f = mesh::framing(b).transform;
                     let snapped = self.box_snapped(id, xf, f * (p.at + d), rect, ppp);
@@ -1118,6 +1142,33 @@ mod canvas_tests {
             m.points[1].colour,
             Color::WHITE,
             "an unpicked one keeps its own"
+        );
+    }
+
+    /// An undo drops the picked points, whose indices would name other points
+    /// on a mesh of other counts.
+    /// flip: `document_rewound` without `clear_mesh_points` → fails at "unpicked".
+    #[test]
+    fn an_undo_unpicks_the_mesh_points() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
+        let brush = Brush::Mesh(mesh_of(&app, id));
+        let mut stops = crate::panels::paint::stops_of(&brush);
+        stops[0].1 = Color::WHITE;
+        app.write_slot(
+            id,
+            PaintSlot::Fill(0),
+            crate::panels::paint::with_stops(&brush, stops),
+        );
+        if let Some(p) = &mut app.picker {
+            p.mesh_points = vec![1];
+        }
+        app.undo();
+        assert!(
+            app.picker
+                .as_ref()
+                .is_some_and(|p| p.mesh_points.is_empty()),
+            "unpicked"
         );
     }
 }

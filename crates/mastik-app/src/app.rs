@@ -2965,6 +2965,9 @@ impl MastikApp {
     ///   redo with no commit between, dropped once a commit branches.
     pub(crate) fn document_rewound(&mut self) {
         self.points.clear();
+        // Picked mesh points are indices, which a mesh of other counts reads as
+        // other points.
+        self.clear_mesh_points();
         // The row the note names is back where it was, or moved again.
         self.list_row_moved = None;
         self.pen = None;
@@ -5535,10 +5538,17 @@ impl MastikApp {
             return;
         }
         self.cut_move = None;
+        // A pattern fill tiling a cut layer names it by id, so a paste restores
+        // it under its own ids, as it does a main's instances.
+        let tiled = {
+            let doc = &self.session.doc;
+            let cut = build::outermost(doc, self.session.selection.ids());
+            mastik_core::pattern::orphaned(doc, &cut)
+        };
         let Some(d) = self.delete_layers() else {
             return;
         };
-        if !d.links.is_empty() {
+        if !d.links.is_empty() || tiled > 0 {
             self.cut_move = Some(CutMove {
                 doc_page: self.session.page,
                 roots: self
@@ -21714,6 +21724,56 @@ mod component_verb_tests {
             .expect("the paste is selected");
         assert_ne!(two, m);
         assert_eq!(app.session.doc.get(two).unwrap().link(), Some(m));
+    }
+
+    /// A cut pattern source pastes back under its own id, so the fill tiling it
+    /// still has its source.
+    /// flip: `cut_selection` keeping a move only for component links → fails at
+    /// "the source, under its own id".
+    #[test]
+    fn a_cut_pattern_source_pastes_back_as_a_move() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x7C1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let [tiled, source] = [(); 2].map(|_| ids.mint());
+        let frame = |id, at: f64| Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 100.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(mastik_core::kurbo::Affine::translate((at, 0.0))),
+            name: None,
+        };
+        doc.apply(&Transaction(vec![
+            frame(tiled, 0.0),
+            frame(source, 200.0),
+            Operation::SetFills {
+                id: tiled,
+                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::Brush::Pattern(mastik_core::pattern::PatternPaint::new(
+                        source,
+                    ))
+                    .into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("a frame tiling another");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(source);
+        app.cut_selection(&ctx);
+        assert!(app.session.doc.get(source).is_none(), "cut");
+        assert!(app.paste_clipboard());
+        assert!(
+            app.session.doc.get(source).is_some(),
+            "the source, under its own id"
+        );
     }
 
     /// A cut main's nested copies come back to it too: `Card` holds two instances of

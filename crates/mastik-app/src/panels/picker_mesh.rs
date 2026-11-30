@@ -57,9 +57,13 @@ impl MastikApp {
                     true => (m.rows, n),
                     false => (n, m.cols),
                 };
-                let next = match (rows, cols) == (m.rows, m.cols) {
-                    true => brush.clone(),
-                    false => Brush::Mesh(m.resized(rows, cols)),
+                // Laid out from the mesh as committed, not the scrub's preview, so
+                // scrubbing back to its counts gives it back unchanged.
+                let base = self.committed_mesh(node, slot).unwrap_or_else(|| m.clone());
+                let next = match (rows, cols) {
+                    n if n == (m.rows, m.cols) => brush.clone(),
+                    n if n == (base.rows, base.cols) => Brush::Mesh(base),
+                    _ => Brush::Mesh(base.resized(rows, cols)),
                 };
                 if self.valve_slot(&resp, node, slot, next) && (rows, cols) != (m.rows, m.cols) {
                     self.clear_mesh_points();
@@ -140,6 +144,25 @@ impl MastikApp {
     /// The point the colour controls read: the first picked, else the first.
     pub(crate) fn mesh_index(&self, brush: &Brush) -> usize {
         self.mesh_picked_points(brush).first().copied().unwrap_or(0)
+    }
+
+    /// The mesh a layer's fill or stroke `slot` holds in the document, under any
+    /// preview; `None` for another slot or brush.
+    fn committed_mesh(
+        &self,
+        node: NodeId,
+        slot: PaintSlot,
+    ) -> Option<mastik_core::mesh::MeshGradient> {
+        let paint = self.session.doc.get(node)?.paint();
+        let source = match slot {
+            PaintSlot::Fill(i) => &paint.fills.get(i)?.brush,
+            PaintSlot::Stroke(i) => &paint.strokes.get(i)?.brush,
+            _ => return None,
+        };
+        match source.literal()? {
+            Brush::Mesh(m) => Some(m.clone()),
+            _ => None,
+        }
     }
 
     /// Unpick every mesh point; whether any was picked, for `Escape`'s ladder.

@@ -849,6 +849,17 @@ pub fn convert(brush: &Brush, kind: PaintKind, box_size: Size) -> Brush {
             }
         }
         (Brush::Gradient(was), Brush::Solid(c)) => *c = c.multiply_alpha(was.opacity),
+        // A mesh keeps its opacity and how it mixes, as a gradient does.
+        (Brush::Mesh(was), Brush::Gradient(now)) => {
+            now.opacity = was.opacity;
+            now.gradient.interpolation_cs = match was.smooth {
+                true => ColorSpaceTag::Oklab,
+                false => ColorSpaceTag::Srgb,
+            };
+        }
+        (Brush::Mesh(was), Brush::Solid(c)) => *c = c.multiply_alpha(was.opacity),
+        (Brush::Pattern(was), Brush::Gradient(now)) => now.opacity = was.opacity,
+        (Brush::Pattern(was), Brush::Solid(c)) => *c = c.multiply_alpha(was.opacity),
         _ => {}
     }
     out
@@ -1740,6 +1751,31 @@ mod tests {
         let sweep = convert(&radial, PaintKind::Sweep, BOX);
         assert!(smooth_of(&sweep));
         assert_eq!(ends_of(&sweep), Extend::Pad, "a sweep has no ends");
+    }
+
+    /// A mesh switched to a gradient keeps its opacity and its mixing, and one
+    /// switched to a solid takes the opacity into the colour.
+    /// flip: `convert` without the mesh arms → fails at "the mesh's opacity".
+    #[test]
+    fn switching_from_a_mesh_keeps_its_opacity_and_mixing() {
+        let mut mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |_, _| Color::BLACK);
+        mesh.opacity = 0.4;
+        mesh.smooth = false;
+        let mesh = Brush::Mesh(mesh);
+        let Brush::Gradient(g) = convert(&mesh, PaintKind::Linear, BOX) else {
+            panic!("a gradient");
+        };
+        assert_eq!(g.opacity, 0.4, "the mesh's opacity");
+        assert_eq!(
+            g.gradient.interpolation_cs,
+            ColorSpaceTag::Srgb,
+            "its mixing"
+        );
+        let flat = convert(&mesh, PaintKind::Solid, BOX);
+        assert!(
+            (solid_components(&flat)[3] - 0.4).abs() < 1e-6,
+            "into the alpha"
+        );
     }
 
     /// A gradient switched to another kind keeps its ramp's opacity, and one

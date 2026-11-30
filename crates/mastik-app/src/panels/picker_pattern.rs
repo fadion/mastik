@@ -54,13 +54,35 @@ impl MastikApp {
         }
     }
 
+    /// Why the open picker's pattern could not tile `source`: on `node`, and on
+    /// a selection's slot on every selected layer, since the write reaches each.
+    fn pattern_refusal(
+        &self,
+        node: NodeId,
+        source: NodeId,
+    ) -> Option<mastik_core::pattern::Refusal> {
+        let doc = &self.session.doc;
+        let selection = matches!(
+            self.picker.as_ref().map(|p| p.slot),
+            Some(PaintSlot::Selection(..) | PaintSlot::SelectionAll(_))
+        );
+        let targets = if selection {
+            self.session.selection.ids()
+        } else {
+            &[]
+        };
+        std::iter::once(&node)
+            .chain(targets)
+            .find_map(|t| mastik_core::pattern::refusal(doc, *t, source))
+    }
+
     /// The source a pattern fill used most recently in this document that `node`
     /// may tile, by the newest layer using it.
     fn last_pattern_source(&self, node: NodeId) -> Option<NodeId> {
         let doc = &self.session.doc;
         mastik_core::pattern::users(doc)
             .into_iter()
-            .filter(|(s, _)| mastik_core::pattern::refusal(doc, node, *s).is_none())
+            .filter(|(s, _)| self.pattern_refusal(node, *s).is_none())
             .max_by_key(|(_, users)| users.iter().max().copied())
             .map(|(s, _)| s)
     }
@@ -121,8 +143,7 @@ impl MastikApp {
         // a group or an instance is the whole, and the frame's empty part or
         // edge is the frame with everything in it.
         let top = self.pick_whole(world)?;
-        let doc = &self.session.doc;
-        Some(match mastik_core::pattern::refusal(doc, node, top) {
+        Some(match self.pattern_refusal(node, top) {
             Some(r) => Err(r),
             None => Ok(top),
         })
@@ -263,7 +284,7 @@ impl MastikApp {
                         any = true;
                         ui::menu_eyebrow(ui, heading);
                         for id in ids.iter().copied() {
-                            let refused = mastik_core::pattern::refusal(doc, node, id);
+                            let refused = self.pattern_refusal(node, id);
                             let on = pattern.is_some_and(|p| p.source == id);
                             let name = crate::private::layer(doc, id).into_owned();
                             let glyph = doc
