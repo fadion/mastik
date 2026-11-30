@@ -1420,7 +1420,8 @@ impl ImageStore {
     pub fn adopt(&mut self, id: &ImageId, data: ImageData) {
         self.failed.remove(id);
         if let Some(entry) = self.entries.get_mut(id) {
-            entry.touched = self.clock;
+            // A stand-in's pin stays.
+            entry.touched = entry.touched.max(self.clock);
             return;
         }
         let bytes = data.data.data().len();
@@ -1442,11 +1443,14 @@ impl ImageStore {
     /// made from the old pixels: the retouch mode's live picture, under an id the
     /// document never carries. Unlike [`Self::adopt`], which keeps what it holds,
     /// so each call is a new picture to every cache: call it when the pixels
-    /// change, and [`Self::adopt`] each frame between to keep it from eviction.
-    /// [`Self::forget`] lets it go.
+    /// change. It is never evicted, as no `prepare` sees the document carry it
+    /// and it would be stale to every one; [`Self::forget`] lets it go.
     pub fn stand_in(&mut self, id: &ImageId, data: ImageData) {
         self.forget(id);
         self.adopt(id, data);
+        if let Some(e) = self.entries.get_mut(id) {
+            e.touched = u64::MAX;
+        }
     }
 
     /// Drop `id`'s pixels and every copy made from them.
@@ -1660,23 +1664,18 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
     })
 }
 
-/// A GIF's frame count and length in seconds, read from its frame headers
-/// without decoding pixels; `None` for a GIF that does not move. The one answer
-/// to "does this GIF move?", which every reader shares: more than one frame,
-/// counted up to the first that does not read whole, and all of them composited
-/// at the GIF's size within [`MAX_DECODED_BYTES`]. A delay of 10 ms or less reads
-/// as [`GIF_FLOOR_DELAY`].
-pub fn gif_timing(bytes: &[u8]) -> Option<(usize, f64)> {
+/// A GIF's frame count, length in seconds and size, read from its frame
+/// headers without decoding pixels: frames counted up to the first that does
+/// not read whole, a delay of 10 ms or less read as [`GIF_FLOOR_DELAY`].
+/// `None` for bytes that are no GIF.
+fn gif_headers(bytes: &[u8]) -> Option<(u64, f64, (u32, u32))> {
     if !bytes.starts_with(b"GIF8") {
         return None;
     }
     let mut options = gif::DecodeOptions::new();
     options.skip_frame_decoding(true);
     let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
-    let (w, h) = (u32::from(decoder.width()), u32::from(decoder.height()));
-    if w == 0 || h == 0 || w > MAX_EDGE || h > MAX_EDGE {
-        return None;
-    }
+    let size = (u32::from(decoder.width()), u32::from(decoder.height()));
     let (mut frames, mut length) = (0u64, 0.0);
     while let Ok(Some(frame)) = decoder.read_next_frame() {
         frames += 1;
@@ -1685,16 +1684,29 @@ pub fn gif_timing(bytes: &[u8]) -> Option<(usize, f64)> {
             d => f64::from(d) / 100.0,
         };
     }
+    Some((frames, length, size))
+}
+
+/// A GIF's frame count and length in seconds when it plays; `None` for one
+/// that draws as a still of its first frame. The one answer to "does this GIF
+/// play?", which every drawing reader shares: more than one frame
+/// ([`gif_headers`]), a size within [`MAX_EDGE`], and all of them composited
+/// at that size within [`MAX_DECODED_BYTES`].
+pub fn gif_timing(bytes: &[u8]) -> Option<(usize, f64)> {
+    let (frames, length, (w, h)) = gif_headers(bytes)?;
+    if w == 0 || h == 0 || w > MAX_EDGE || h > MAX_EDGE {
+        return None;
+    }
     let held = frames * u64::from(w) * u64::from(h) * 4;
     (frames > 1 && held <= MAX_DECODED_BYTES).then_some((frames as usize, length))
 }
 
-/// Whether `bytes` are a GIF that moves ([`gif_timing`]): the question for a
-/// door that must not rewrite a moving picture's bytes.
+/// Whether `bytes` are a GIF of more than one frame, whether or not it plays
+/// ([`gif_timing`]): the question for a door that must not rewrite a moving
+/// picture's bytes, since a GIF too large to play still holds its frames.
 pub fn moves(bytes: &[u8], format: ImageFormat) -> bool {
-    format == ImageFormat::Gif && gif_timing(bytes).is_some()
+    format == ImageFormat::Gif && gif_headers(bytes).is_some_and(|(frames, ..)| frames > 1)
 }
-
 /// Every frame of a GIF that moves ([`gif_timing`]), composited at its size,
 /// or `None` for a picture that does not, which shows its first frame as a
 /// still. The frames stop at the count [`gif_timing`] gave.
@@ -2838,6 +2850,24 @@ mod tests {
         );
     }
 
+    /// A stand-in the document never carries outlives every `prepare` over
+    /// budget, adopted between or not, until it is forgotten.
+    /// flip: `stand_in` leaving the entry at the clock → fails at "kept over
+    /// budget".
+    #[test]
+    fn a_stand_in_is_never_evicted() {
+        let one = 8 * 8 * 4;
+        let mut store = ImageStore::with_budget(one);
+        let id = ImageId("retouch:a:1".into());
+        store.stand_in(&id, filled(16, 16, [9, 9, 9, 255]));
+        store.prepare(&doc_with(&["a"], 8));
+        store.adopt(&id, filled(16, 16, [9, 9, 9, 255]));
+        store.prepare(&doc_with(&["a"], 8));
+        assert!(store.get(&id).is_some(), "kept over budget");
+        store.forget(&id);
+        assert!(store.get(&id).is_none());
+    }
+
     /// Nothing the document still carries is ever evicted, however far over budget
     /// that leaves the store; otherwise it would decode and evict every frame
     /// (§15 D160).
@@ -3885,14 +3915,15 @@ mod tests {
         assert_eq!(&t.data.data()[..4], &GREEN, "the poster's frame");
     }
 
-    /// Every reader agrees whether a GIF moves: a GIF whose last frame is cut
-    /// short moves on the frames before it, and one whose frames together pass
-    /// the decode cap is a still to all of them.
+    /// Every drawing reader agrees whether a GIF plays: a GIF whose last frame
+    /// is cut short plays the frames before it, and one whose frames together
+    /// pass the decode cap draws as a still to all of them, while `moves`
+    /// still calls it moving so no door rewrites its frames away.
     ///
     /// flip: `decode_frames` reading past `gif_timing`'s count and refusing
     /// at the cut frame → fails at "the frames before the cut"; `moves`
-    /// counting two decoded frames without the cap → fails at "a still
-    /// everywhere". Its `break` on an undecodable frame is not reached here.
+    /// asking `gif_timing` → fails at "its frames kept". Its `break` on an
+    /// undecodable frame is not reached here.
     #[test]
     fn every_reader_agrees_whether_a_gif_moves() {
         let whole = gif(&[(RED, 100), (GREEN, 100), (BLUE, 100)]);
@@ -3917,9 +3948,11 @@ mod tests {
                 enc.write_frame(&f).unwrap();
             }
         }
-        assert_eq!(gif_timing(&big), None);
-        assert!(!moves(&big, ImageFormat::Gif), "a still everywhere");
+        assert_eq!(gif_timing(&big), None, "a still to draw");
         assert!(decode_frames(&big, ImageFormat::Gif).is_none());
+        assert!(moves(&big, ImageFormat::Gif), "its frames kept");
+        let one = gif(&[(RED, 100)]);
+        assert!(!moves(&one, ImageFormat::Gif), "one frame is a still");
     }
 
     /// A video of one second at 10 fps whose frame `i` is solid grey `i * 20`.

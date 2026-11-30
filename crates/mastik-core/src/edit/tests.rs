@@ -131,7 +131,8 @@ fn a_crop_cuts_the_stored_pixels_through_the_orientation() {
 }
 
 /// `repoint_image` moves every fill and stroke showing one picture onto
-/// another, framing kept, and touches nothing else.
+/// another, framing kept, and touches nothing else, a vendored main in the
+/// vault included.
 #[test]
 fn repoint_image_moves_every_layer_onto_the_new_picture() {
     use crate::{Fill, Stroke, image_brush};
@@ -187,9 +188,41 @@ fn repoint_image_moves_every_layer_onto_the_new_picture() {
         }]),
     });
     doc.apply(&Transaction(ops)).expect("two layers");
+    // A vendored main showing the picture, in the vault: a's copy.
+    let (vault, main) = (ids.mint(), ids.mint());
+    let mut copy = doc.get(a).expect("a").clone();
+    copy.id = main;
+    copy.parent = None;
+    copy.kind = NodeKind::Artboard {
+        size: Size::new(10.0, 10.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    copy.component = true;
+    copy.origin = Some(crate::kit::Origin {
+        kit: "0".repeat(32),
+        node: a,
+        version: 1,
+        name: None,
+    });
+    let vendor = vec![
+        Operation::OpenVault { id: vault },
+        Operation::InsertSubtree {
+            nodes: vec![copy],
+            parent: vault,
+            index: 0,
+        },
+    ];
+    doc.apply(&Transaction(vendor)).expect("a vendored main");
+    assert!(doc.in_vault(main));
     // The new picture is half as wide, so each tile is drawn from half the pixels.
     let tx = Transaction(repoint_image(&doc, &old, &new, 2.0));
-    assert_eq!(tx.0.len(), 2, "a's fills and b's strokes, not b's fills");
+    // flip: `repoint_image` walking the vault too → 3 here.
+    assert_eq!(
+        tx.0.len(),
+        2,
+        "a's fills and b's strokes, not b's fills or the vault's"
+    );
     doc.apply(&tx).expect("applies");
     let Some(Brush::Image(i)) = doc.get(a).unwrap().paint().fills[0].brush.literal() else {
         panic!("a picture");

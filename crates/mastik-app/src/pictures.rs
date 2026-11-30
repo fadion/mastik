@@ -347,8 +347,9 @@ impl MastikApp {
         Some((b.image.clone(), entry))
     }
 
-    /// Land a finished rewrite, only on the document it was asked of: an edit
-    /// in between could have moved the layer or the picture it read.
+    /// Land a finished rewrite. A crop or a reduce lands only on the document
+    /// it was asked of, since an edit in between could have moved the layer or
+    /// the picture it read; a retouch lands on the document as it now is.
     pub(crate) fn poll_pictures(&mut self) {
         let Some(pending) = self.picture_job.take() else {
             return;
@@ -366,7 +367,11 @@ impl MastikApp {
                 .session
                 .info("The picture could not be read to rewrite");
         };
-        if pending.target.revision != self.session.revision() {
+        // A retouch's dabs exist only in the job, so it lands on the document
+        // as it now is: it repoints by the picture alone. A crop or a reduce
+        // can be asked again, so it lands only where it was asked.
+        let retouch = matches!(pending.target.kind, Rewrite::Retouch(_));
+        if !retouch && pending.target.revision != self.session.revision() {
             return self
                 .session
                 .info("The document changed meanwhile — the picture was left as it was");
@@ -1112,6 +1117,36 @@ mod tests {
             app.session.status().text,
             "The picture could not be read to rewrite"
         );
+    }
+
+    /// A retouch whose encode lands after an edit still lands, since its dabs
+    /// exist nowhere else. flip: `poll_pictures` holding a retouch to the
+    /// revision it was asked of → fails at "the retouch lands".
+    #[test]
+    fn a_retouch_lands_after_an_edit_meanwhile() {
+        let ctx = egui::Context::default();
+        let (mut app, rect, old) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
+        let encoded = encode(&px, Out::Png).expect("encodes");
+        let new = crate::app::content_hash(&encoded.bytes);
+        app.picture_job = Some(PictureJob {
+            job: Job::done(Some(encoded)),
+            target: Target {
+                layer: rect,
+                fill: 0,
+                picture: old.clone(),
+                revision: app.session.revision(),
+                kind: Rewrite::Retouch(1),
+            },
+        });
+        assert!(app.session.commit(Transaction(vec![Operation::SetName {
+            id: rect,
+            name: "Renamed".into(),
+        }])));
+        app.poll_pictures();
+        assert_eq!(shown(&app, rect).id, new, "the retouch lands");
+        assert!(app.session.doc.image(&new).is_some());
     }
 
     /// `picture_weight` reads the largest drawn size across every layer showing

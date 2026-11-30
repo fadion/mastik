@@ -108,7 +108,9 @@ Part of §9.4.
     PNG. *Now* and *After, about* sizes; the after figure is **measured**, encoded on a worker as
     the settings move, one encode at a time, and *Reduce* waits for it. It acts on the picture, not
     the layer: every layer and style showing it moves onto the smaller one (`edit::repoint_image`),
-    since a reduce leaving the original for the others would not shrink the file. Crops,
+    since a reduce leaving the original for the others would not shrink the file. A vendored main
+    in the kit vault keeps the original, since only a kit verb edits it: an instance's new picture
+    then stands as an override a kit update keeps. Crops,
     orientations and adjustments keep their meaning (the crop is in fractions); a tile scale, in
     units per source pixel, is multiplied by the old width over the new so each tile keeps its
     drawn size. Status *Reduced
@@ -373,8 +375,11 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
 - **Apply** (`Enter`, the pill or *Apply dabs*, `finish_retouch`) encodes on a worker (`write_retouched`, *Apply
   crop*'s rule: a JPEG at quality 92, anything else PNG), status *Retouching the picture…*. It lands
   as one *Retouch* step (`icon::BANDAIDS`) moving every layer that uses the picture to the new one,
-  as Reduce does; status *Retouched Hero — 3 dabs,
-  4.8 MB to 5.1 MB*. With no dabs it only leaves (*Left retouching*).
+  as Reduce does, the vault excepted; status *Retouched Hero — 3 dabs,
+  4.8 MB to 5.1 MB*. With no dabs it only leaves (*Left retouching*). The mode is closed while the
+  encode runs, so an edit or undo can come first: unlike a crop or a reduce, which can be asked
+  again, the retouch still lands, on the document as it then is, since its dabs exist nowhere
+  else.
 - **Discard**: `Escape`, the ✕ or *Discard dabs* throws the dabs away (*Discarded 3 dabs*). Escape
   is its own rung of the ladder (`shortcuts.md`), so it never starts a lossy rewrite. Either way the
   card returns to its tabs, still in image editing.
