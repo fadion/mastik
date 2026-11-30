@@ -1143,15 +1143,15 @@ fn posters_by_frame(doc: &mastik_core::Document, args: &mut Value) -> Result<(),
             frames - 1
         )));
     }
-    // A video's frames are evenly spaced and a moment is read down to its
-    // frame, so its middle, never a hair under the start; a GIF's frames each
-    // keep their own delay, and its start shows it exactly.
-    let start = match entry.format.is_video() {
-        true => length * (n as f64 + 0.5) / frames as f64,
-        false => {
-            mastik_render::images::decode_frames(bytes, entry.format).map_or(0.0, |m| m.start(n))
-        }
-    };
+    // A video's frames keep the source's own spacing, a GIF's each its own
+    // delay: either frame's start shows it.
+    let start =
+        match entry.format.is_video() {
+            true => mastik_export::clip::frame_start(bytes, n)
+                .unwrap_or(length * n as f64 / frames as f64),
+            false => mastik_render::images::decode_frames(bytes, entry.format)
+                .map_or(0.0, |m| m.start(n)),
+        };
     map.insert("poster".into(), json!(start));
     Ok(())
 }
@@ -4427,11 +4427,12 @@ mod tests {
     }
 
     /// A picture's `poster_frame` is written as the `poster` that shows that
-    /// frame: a GIF's frame's start, a video's frame's middle; a frame past the
-    /// last, or a still picture, is refused.
+    /// frame: a GIF's or a video's frame's own start; a frame past the last,
+    /// or a still picture, is refused.
     ///
     /// flip: `answer_ids` without `posters_by_frame` → fails at "the GIF's third
-    /// frame".
+    /// frame"; the video arm spacing frames evenly by their middle → fails at
+    /// "the video's fourth".
     #[test]
     fn a_poster_is_set_by_its_frame() {
         use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, Operation};
@@ -4491,7 +4492,7 @@ mod tests {
         ok(&set(&mut engine, &mut docs, "g", 2));
         assert!((poster(&docs) - 0.3).abs() < 1e-9, "the GIF's third frame");
         ok(&set(&mut engine, &mut docs, "v", 3));
-        assert!((poster(&docs) - 0.35).abs() < 1e-6, "the video's fourth");
+        assert!((poster(&docs) - 0.3).abs() < 1e-6, "the video's fourth");
         let past = set(&mut engine, &mut docs, "g", 3);
         let text = format!("{:?}", past.content);
         assert!(past.is_error && text.contains("3 frames"), "{text}");

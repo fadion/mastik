@@ -49,7 +49,7 @@ impl VideoCodec for Codec {
         let mut clip = Clip::open(Arc::clone(&bytes)).ok()?;
         let info = Info {
             length: clip.duration_s(),
-            fps: clip.fps(),
+            fps: clip.pace(),
             size: (clip.width(), clip.height()),
         };
         let first = frame(&mut clip, 0.0, info.size);
@@ -72,6 +72,8 @@ impl VideoCodec for Codec {
 #[derive(Clone, Copy)]
 struct Info {
     length: f64,
+    /// [`Clip::pace`], so the store asks often enough for a variable-rate
+    /// clip's bursts.
     fps: f64,
     size: (u32, u32),
 }
@@ -167,7 +169,9 @@ impl Threaded {
             .name("mastik-video".into())
             .spawn(move || {
                 let (lock, ready) = &*theirs;
-                let mut last: Option<u64> = None;
+                // The frame last handed over, by the clip's own times: an
+                // even grid would merge a variable-rate clip's close frames.
+                let mut last: Option<usize> = None;
                 loop {
                     let t = {
                         let mut s = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -179,7 +183,7 @@ impl Threaded {
                         }
                         s.wanted.take().unwrap_or_default()
                     };
-                    let at = mastik_render::video::frame_index(t, info.fps, info.length);
+                    let at = clip.frame_of(t);
                     if last == Some(at) {
                         continue;
                     }
@@ -296,5 +300,34 @@ mod tests {
             f.data.data(),
             "the poster is that frame"
         );
+    }
+
+    /// A threaded feed of a variable-rate clip, its last frames 2 ms apart,
+    /// is paced faster than its mean and hands over each frame asked for at
+    /// its own start, however close the frames sit.
+    ///
+    /// flip: `Codec::open` pacing by `Clip::fps` → fails at "paced"; the
+    /// decoder thread skipping by `frame_index` on the paced grid → fails at
+    /// "frame 2 handed over".
+    #[test]
+    fn a_threaded_feed_hands_over_each_frame_of_a_burst() {
+        let starts = [0, 300, 302, 304];
+        let bytes: Arc<[u8]> =
+            crate::clip::tests::timed_fixture((64, 48), 600, &starts, 600).into();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        let codec = Codec::threaded(move || {
+            let _ = tx.lock().unwrap().send(());
+        });
+        let mut feed = codec.open(bytes).expect("opens");
+        assert!((feed.fps() - crate::clip::MAX_PACE).abs() < 1e-9, "paced");
+        for (k, &start) in starts.iter().enumerate().skip(1) {
+            feed.want(start as f64 / 600.0);
+            rx.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("frame {k} handed over"));
+            let f = feed.take().expect("ready");
+            let shown = crate::clip::tests::which(f.data.data(), (f.width, f.height));
+            assert_eq!(shown, k, "frame {k}");
+        }
     }
 }

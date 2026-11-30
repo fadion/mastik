@@ -27,7 +27,8 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub trait VideoFeed: Send {
     /// One loop, in seconds.
     fn length(&self) -> f64;
-    /// Frames a second.
+    /// Frames a second the store asks at: for a variable-rate clip, the rate
+    /// of its closest frames rather than its mean, so a burst is not skipped.
     fn fps(&self) -> f64;
     /// The pixel size of every frame.
     fn size(&self) -> (u32, u32);

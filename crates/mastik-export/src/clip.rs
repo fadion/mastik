@@ -174,6 +174,19 @@ pub fn prepare(
     Preset::DESIGN.prepare(bytes, progress, cancel)
 }
 
+/// The fastest a player is paced to ask a clip for frames, a second.
+pub const MAX_PACE: f64 = 60.0;
+
+/// When frame `n`, in display order, starts in the clip in `bytes`, in
+/// seconds: the moment a poster showing that frame is written at, its frames
+/// being spaced as the source spaced them. `None` past the last frame or for
+/// bytes that are no clip.
+pub fn frame_start(bytes: &[u8], n: usize) -> Option<f64> {
+    let index = Source::read(bytes, f64::INFINITY).ok()?;
+    let t = *index.times.get(n)?;
+    Some(t as f64 / f64::from(index.timescale))
+}
+
 /// The frame `seconds` into the clip in `bytes`, wrapped at its duration.
 pub fn poster(bytes: &[u8], seconds: f64) -> Result<image::RgbaImage, ClipError> {
     let mut clip = Clip::open(bytes)?;
@@ -461,6 +474,21 @@ impl Clip {
         self.index.probe().fps
     }
 
+    /// The rate a player asks for frames at so it misses none: frames a
+    /// second at the shortest time any frame shows, never under [`Clip::fps`]
+    /// and at most [`MAX_PACE`] past it. A variable-rate clip's bursts need
+    /// more than its mean.
+    pub fn pace(&self) -> f64 {
+        let fps = self.fps();
+        let fastest = f64::from(self.index.timescale) / self.index.gap.max(1) as f64;
+        fastest.min(MAX_PACE).max(fps)
+    }
+
+    /// Which frame, in display order, [`Clip::frame_at`] shows at `seconds`.
+    pub fn frame_of(&self, seconds: f64) -> usize {
+        self.index.at(seconds)
+    }
+
     pub fn frames(&self) -> usize {
         self.index.samples.len()
     }
@@ -571,6 +599,8 @@ struct Index {
     syncs: Vec<usize>,
     /// The end of the last frame in ticks.
     end: u64,
+    /// The shortest time any frame shows, in ticks.
+    gap: u64,
     /// The size the track header gives, before `turns`.
     header_size: (u32, u32),
     /// Clockwise quarter turns the track header's matrix shows the frames at:
@@ -686,9 +716,11 @@ impl Index {
         for (r, &i) in order.iter().enumerate() {
             rank[i] = r;
         }
-        let times = order.iter().map(|&i| samples[i].0).collect();
+        let times: Vec<u64> = order.iter().map(|&i| samples[i].0).collect();
         let syncs = (0..samples.len()).filter(|&i| samples[i].1).collect();
+        let end = end.max(1);
         Ok(Index {
+            gap: shortest_gap(&times, end),
             timescale,
             length_size,
             params,
@@ -697,7 +729,7 @@ impl Index {
             rank,
             times,
             syncs,
-            end: end.max(1),
+            end,
             header_size,
             turns,
             aspect: entry.aspect,
@@ -772,11 +804,14 @@ impl Index {
     /// The frame, in display order, showing `seconds` in, wrapped at the
     /// duration.
     fn at(&self, seconds: f64) -> usize {
-        // A thousandth of a tick of tolerance, so a moment computed as a
-        // frame's start that rounds a hair under it still finds that frame;
-        // wrapped in ticks after it, so a hair under the end is the first.
+        // A frame shows from a quarter of the shortest gap before its start,
+        // so a moment on an even grid finds a frame stamped a little late of
+        // it, while a frame's own start still finds that frame; a thousandth
+        // of a tick more for a start that rounds a hair under. Wrapped in
+        // ticks after it, so a hair under the end is the first.
+        let lead = (self.gap / 4) as f64 + 1e-3;
         let tick = match seconds.is_finite() {
-            true => (seconds * f64::from(self.timescale) + 1e-3).rem_euclid(self.end as f64),
+            true => (seconds * f64::from(self.timescale) + lead).rem_euclid(self.end as f64),
             false => 0.0,
         } as u64;
         self.times.partition_point(|&x| x <= tick).saturating_sub(1)
@@ -883,6 +918,17 @@ impl Stream {
         }
         Ok(())
     }
+}
+
+/// The shortest time a frame shows, in ticks, from the display `times` and
+/// the clip's `end`: frames sharing a time count as one.
+fn shortest_gap(times: &[u64], end: u64) -> u64 {
+    let last = times.last().map(|&t| end.saturating_sub(t));
+    (times.windows(2).map(|w| w[1] - w[0]))
+        .chain(last)
+        .filter(|&g| g > 0)
+        .min()
+        .unwrap_or(end)
 }
 
 /// Each sample's byte range in decode order, from the chunk offsets, the
@@ -1070,7 +1116,7 @@ pub(crate) mod tests {
     }
 
     /// Which of the 36 colours the centre of `rgba` (`size` pixels) is.
-    fn which(rgba: &[u8], size: (u32, u32)) -> usize {
+    pub(crate) fn which(rgba: &[u8], size: (u32, u32)) -> usize {
         let c = ((size.1 / 2 * size.0 + size.0 / 2) * 4) as usize;
         let px = &rgba[c..c + 3];
         (0..36)
@@ -1106,6 +1152,33 @@ pub(crate) mod tests {
             .unwrap();
         }
         w.finish(Cursor::new(Vec::new()), fps, frames as u64)
+            .unwrap()
+            .into_inner()
+    }
+
+    /// An MP4 of solid frames of `size`, frame `i` in `colour(i)` starting at
+    /// `starts[i]` ticks of `timescale`, the last lasting until `end`; every
+    /// frame an IDR.
+    pub(crate) fn timed_fixture(
+        size: (u32, u32),
+        timescale: u32,
+        starts: &[u64],
+        end: u64,
+    ) -> Vec<u8> {
+        let config = EncoderConfig::new()
+            .usage_type(UsageType::CameraVideoRealTime)
+            .skip_frames(false)
+            .bitrate(BitRate::from_bps(1_000_000));
+        let mut w = crate::h264::Writer::new(size, config).unwrap();
+        let (sw, sh) = w.size();
+        for (i, &start) in starts.iter().enumerate() {
+            let [r, g, b] = colour(i);
+            let rgba = [r, g, b, 255].repeat((sw * sh) as usize);
+            let rgba = RgbaSliceU8::new(&rgba, (sw as usize, sh as usize));
+            w.push(&YUVBuffer::from_rgb_source(rgba), start, true)
+                .unwrap();
+        }
+        w.finish(Cursor::new(Vec::new()), timescale, end)
             .unwrap()
             .into_inner()
     }
@@ -1386,6 +1459,7 @@ pub(crate) mod tests {
             samples,
             spans: Vec::new(),
             end: frames as u64 * step,
+            gap: step,
             header_size: (2, 2),
             turns: 0,
             aspect: (1, 1),
@@ -1505,6 +1579,49 @@ pub(crate) mod tests {
         assert!(index.kept(30).iter().all(|k| *k), "jitter keeps all");
         let fast = even_index(60, 1, 8).kept(30);
         assert_eq!(fast, [true, false, true, false, true, false, true, false]);
+    }
+
+    /// Moments on the even 30 fps grid find every frame of a clip whose
+    /// times jitter either side of it, and each frame's own start finds that
+    /// frame in a burst far faster than the clip's mean.
+    ///
+    /// flip: `Index::at` without the quarter-gap lead → fails at "on the
+    /// grid", frames 2 and 6 being stamped a tick late.
+    #[test]
+    fn a_variable_rate_clip_shows_every_frame() {
+        let mut index = even_index(600, 20, 8);
+        index.times = vec![0, 19, 41, 59, 80, 99, 121, 140];
+        index.gap = shortest_gap(&index.times, index.end);
+        let grid: Vec<usize> = (0..8).map(|k| index.at(k as f64 / 30.0)).collect();
+        assert_eq!(grid, (0..8).collect::<Vec<_>>(), "on the grid");
+        let mut burst = even_index(600, 20, 6);
+        burst.times = vec![0, 300, 310, 320, 330, 340];
+        burst.end = 600;
+        burst.gap = shortest_gap(&burst.times, burst.end);
+        for (k, &t) in burst.times.iter().enumerate() {
+            assert_eq!(burst.at(t as f64 / 600.0), k, "frame {k} at its start");
+        }
+    }
+
+    /// `frame_start` gives each frame's own start, which shows that frame in
+    /// a variable-rate clip too, and `pace` is the clip's rate when its frames
+    /// are evenly spaced.
+    #[test]
+    fn a_frame_starts_at_its_own_time() {
+        let bytes = fixture((64, 48), 30, 30, 10);
+        assert_eq!(frame_start(&bytes, 0), Some(0.0));
+        assert!((frame_start(&bytes, 12).unwrap() - 12.0 / 30.0).abs() < 1e-9);
+        assert_eq!(frame_start(&bytes, 30), None);
+        let clip = Clip::open(&bytes[..]).unwrap();
+        assert!((clip.pace() - 30.0).abs() < 1e-9, "{}", clip.pace());
+        let starts = [0, 300, 302, 304];
+        let bytes = timed_fixture((64, 48), 600, &starts, 600);
+        let clip = Clip::open(&bytes[..]).unwrap();
+        for (k, &s) in starts.iter().enumerate() {
+            let t = frame_start(&bytes, k).unwrap();
+            assert!((t - s as f64 / 600.0).abs() < 1e-9, "frame {k} starts");
+            assert_eq!(clip.frame_of(t), k, "frame {k} shows");
+        }
     }
 
     /// The body of the first box `kind` in `data`.

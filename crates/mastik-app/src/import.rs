@@ -2,8 +2,8 @@
 //! SVG markup, read off the frame. A worker reads the bytes, decodes pictures and
 //! builds SVG and PDF layers, minting ids from an actor of its own; the frame loop
 //! lands the result in the tab it was given to, once that tab is in front and no
-//! drag or pen run is live. A tab closed first takes its imports with it, unsaid: a
-//! tab behind is never written to while it waits.
+//! drag or pen run is live. A tab closed first takes its imports with it, unsaid,
+//! stopping a video they prepare: a tab behind is never written to while it waits.
 
 use crate::app::{ImageRefusal, LoadedImage, MastikApp};
 use crate::canvas::{Decoded, PdfRead, SvgImport};
@@ -98,6 +98,15 @@ pub(crate) struct Import {
     /// has decoded it, and which of the import's videos it is
     /// (`Preparing::videos`).
     firsts: Vec<(egui::TextureHandle, u32)>,
+}
+
+/// An import dropped unlanded (its tab closed, its session gone) stops the
+/// video its worker prepares, so the app-wide `busy` goes free at the next
+/// frame rather than when a prepare nobody will land finishes.
+impl Drop for Import {
+    fn drop(&mut self) {
+        (self.preparing.cancel).store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// A video the worker is preparing: its name while it does, how far it has
@@ -892,9 +901,9 @@ impl MastikApp {
                 !held
             });
         self.imports = waiting;
-        for import in ready {
-            if let Some(read) = import.read {
-                self.land_import(import.door, import.armed, read);
+        for mut import in ready {
+            if let Some(read) = import.read.take() {
+                self.land_import(import.door.clone(), import.armed, read);
             }
         }
     }
@@ -1771,6 +1780,34 @@ mod tests {
             app.preparing_placeholders().is_empty(),
             "Place, not yet drawn"
         );
+    }
+
+    /// An import whose tab closed is dropped unlanded and stops the video its
+    /// worker prepares. flip: `Import` without its `Drop` → fails at "told to
+    /// stop".
+    #[test]
+    fn an_import_dropped_with_its_tab_stops_its_video() {
+        use std::sync::atomic::Ordering;
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let preparing = Arc::new(Preparing::default());
+        *preparing.name.lock().unwrap() = Some("hero.mp4".into());
+        let (_go, wait) = std::sync::mpsc::channel::<()>();
+        let job = Job::spawn("test-import", &ctx, move || {
+            let _ = wait.recv();
+            Vec::new()
+        });
+        let gone = TabId::MAX;
+        assert!(app.tabs.get(gone).is_none(), "the fixture: no such tab");
+        let door = Door::Drop {
+            at: None,
+            alone: true,
+        };
+        app.imports
+            .push(reading(Some(gone), door, job, Arc::clone(&preparing)));
+        app.poll_imports();
+        assert!(app.imports.is_empty(), "dropped with its tab");
+        assert!(preparing.cancel.load(Ordering::Relaxed), "told to stop");
     }
 
     /// Two videos *Place image* is still preparing arm the Image tool with

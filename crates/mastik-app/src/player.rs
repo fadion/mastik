@@ -628,9 +628,13 @@ impl Playing {
         let px = screen_pixels(rect.size(), ppp, limit);
         let moved = !self.player.take_dirty().is_empty();
         // Moving pictures play on the canvas's clock; *Pause animations* does
-        // not reach the player, which shows the design as it runs.
+        // not reach the player, which shows the design as it runs. A video's
+        // open and each of its frames land only in a `prepare`, which moves the
+        // generation, so the store is prepared every pass, not only on a redraw.
+        let doc = self.player.document();
         let pictures = self.canvas.as_mut().map(|c| {
             c.images_mut().set_time(Some(ui.input(|i| i.time)));
+            c.images_mut().prepare(doc);
             c.images().generation()
         });
         let stale = moved
