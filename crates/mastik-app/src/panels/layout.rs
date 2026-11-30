@@ -5859,6 +5859,53 @@ mod tests {
         assert_eq!(last_step(&p.app), "Add row track");
     }
 
+    /// An implicit track's chip after a `repeat()` entry adds that one track:
+    /// the chips count entries, the tracks count each repeat's tracks.
+    /// flip: the chip's click subtracting the explicit track count → fails
+    /// (underflows) before "after the repeat".
+    #[test]
+    fn an_implicit_chip_after_a_repeat_adds_one_track() {
+        let mut s = grid_scene();
+        let frame_id = s.frame;
+        let mut ids = IdSource::new(0xCB);
+        let mut ops: Vec<Operation> = (0..2)
+            .map(|k| Operation::CreateNode {
+                id: ids.mint(),
+                parent: frame_id,
+                index: 2 + k,
+                kind: NodeKind::Rect {
+                    size: Size::new(30.0, 30.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            })
+            .collect();
+        let g = grid_of(&s.app, frame_id);
+        ops.push(Operation::SetDisplay {
+            id: frame_id,
+            display: Some(Display::Grid(Grid {
+                columns: mastik_core::container::parse_tracks("1fr").unwrap(),
+                rows: mastik_core::container::parse_tracks("repeat(3, 20px)").unwrap(),
+                ..g
+            })),
+        });
+        assert!(s.app.session.commit(Transaction(ops)));
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        // Four children in one column, three rows in the template: one implicit.
+        let at = p.run("auto");
+        p.click(at);
+        let g = grid_of(&p.app, frame_id);
+        assert_eq!(
+            tracks_css_of(&g.rows),
+            "repeat(3, 20px) auto",
+            "after the repeat"
+        );
+        assert_eq!(last_step(&p.app), "Add row track");
+    }
+
     /// The CSS line applies on Enter and never on Escape (`ui::defocus_commits`); a
     /// list with no unit is refused with its reason under the field.
     ///

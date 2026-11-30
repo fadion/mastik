@@ -207,7 +207,8 @@ fn entry_ranges(list: &[Track], explicit: usize) -> Vec<Range<usize>> {
 /// A number as a chip reads it: whole where it is, else to two places.
 fn num(v: f64) -> String {
     let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.into() }
 }
 
 /// A breadth in a chip's few letters.
@@ -314,10 +315,14 @@ fn resized(list: &[Track], n: usize) -> Vec<Track> {
 }
 
 /// The pair `(a, b)` with their edge moved by `by` px, in whole px, their sum
-/// kept and neither below zero.
+/// kept and neither below zero. An edge not moved keeps the pair as it is, so a
+/// plain click rewrites no fractional size; `+ 0.0` turns a rounded `-0` to `0`.
 fn moved_edge((a, b): (f64, f64), by: f64) -> (f64, f64) {
+    if by == 0.0 {
+        return (a, b);
+    }
     let total = a + b;
-    let a = (a + by).round().clamp(0.0, total.max(0.0));
+    let a = (a + by).round().clamp(0.0, total.max(0.0)) + 0.0;
     (a, total - a)
 }
 
@@ -832,7 +837,9 @@ impl MastikApp {
                         // An implicit track, or none: into the template, with those
                         // before it.
                         if resp.clicked() {
-                            let more = i + 1 - ranges.last().map_or(0, |r| r.end);
+                            // The chips hold one per entry, then one per implicit
+                            // track: chip `i` is the `i - n + 1`th implicit track.
+                            let more = i + 1 - n;
                             let add = match chip.word.as_str() {
                                 "none" => Track::Size(TrackSize::Breadth(TrackBreadth::Fr(1.0))),
                                 _ => Track::Size(TrackSize::Breadth(TrackBreadth::Auto)),
@@ -1961,6 +1968,25 @@ mod tests {
 
     fn tracks(css: &str) -> Vec<Track> {
         parse_tracks(css).unwrap()
+    }
+
+    /// An edge not moved keeps a fractional pair as it is, and a track dragged
+    /// just past zero is stored and read as `0`, never `-0`.
+    ///
+    /// flip: `moved_edge` rounding an unmoved pair → fails at *"a click keeps
+    /// the pair"*; dropping its `+ 0.0` → fails at *"no negative zero"*.
+    #[test]
+    fn an_edge_click_keeps_its_pair_and_zero_has_no_sign() {
+        assert_eq!(
+            moved_edge((120.5, 79.5), 0.0),
+            (120.5, 79.5),
+            "a click keeps the pair"
+        );
+        let (a, b) = moved_edge((10.0, 90.0), -10.3);
+        assert!(a == 0.0 && a.is_sign_positive(), "no negative zero: {a:?}");
+        assert_eq!(b, 100.0);
+        assert_eq!(num(-0.0), "0");
+        assert_eq!(num(12.5), "12.5");
     }
 
     /// The map's tracks keep their laid proportions inside the room they are

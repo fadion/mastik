@@ -8858,9 +8858,10 @@ fn kid_inks(lit: bool, fade: f32) -> (egui::Color32, egui::Color32, egui::Color3
     }
 }
 
-/// Diagonal hatching across `r`, 4 points apart, clipped to it.
-fn hatch(ui: &egui::Ui, r: egui::Rect, ink: egui::Color32) {
-    let p = ui.painter_at(r);
+/// Diagonal hatching across `r`, 4 points apart, clipped to it within
+/// `painter`'s own clip, so a child overflowing its well hatches only inside it.
+fn hatch(painter: &egui::Painter, r: egui::Rect, ink: egui::Color32) {
+    let p = painter.with_clip_rect(r);
     let stroke = egui::Stroke::new(1.0, ink);
     let mut x = r.left() - r.height();
     while x < r.right() {
@@ -8916,7 +8917,7 @@ pub fn parent_well(
         if let Some(g) = kid.grown {
             let g = g.translate(rect.min.to_vec2()).intersect(r);
             if g.is_positive() {
-                hatch(ui, g, edge.gamma_multiply(0.55));
+                hatch(&painter, g, edge.gamma_multiply(0.55));
                 // The line between base and growth: the grown part's one edge
                 // inside the child, whichever end of the flow it grew at.
                 let line = if g.left() > r.left() + 0.5 {
@@ -9048,7 +9049,9 @@ const MAP_EDGE_HIT: f32 = 7.0;
 /// after a chip with an [`MapChip::edge`] a drag handle, and the grid a drag
 /// target while [`TrackMap::drags`]; the cells, areas and children are a picture.
 pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
-    let (rect, _) = ui.allocate_exact_size(m.size, egui::Sense::hover());
+    // Keyed by its place among the widgets, not on screen, so a scroll mid-drag
+    // keeps every chip's and edge's id and egui's drag with it.
+    let (rect, at) = ui.allocate_exact_size(m.size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
     let r5 = egui::CornerRadius::same(BUTTON_R);
     painter.rect_filled(rect, r5, color::field());
@@ -9067,8 +9070,7 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
     };
     let resp = ui.interact(
         grid,
-        ui.id()
-            .with(("track-map", rect.min.x as i32, rect.min.y as i32)),
+        at.id.with("track-map"),
         if m.drags {
             egui::Sense::click_and_drag()
         } else {
@@ -11971,6 +11973,90 @@ mod logo_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A child overflowing its parent's well hatches only inside the well.
+    /// flip: `hatch` clipping to the child alone (`ui.painter_at`) → fails at
+    /// "inside the well".
+    #[test]
+    fn a_parent_wells_hatching_stays_in_the_well() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let size = egui::vec2(200.0, 60.0);
+        let kid = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(80.0, 180.0));
+        let mut well = egui::Rect::NOTHING;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let r = parent_well(
+                ui,
+                size,
+                &[WellKid {
+                    rect: kid,
+                    lit: true,
+                    grown: Some(kid),
+                    squeezed: false,
+                }],
+                false,
+                "",
+            );
+            well = r.rect;
+        });
+        let lines: Vec<_> = out
+            .shapes
+            .iter()
+            .filter(|c| matches!(c.shape, egui::Shape::LineSegment { .. }))
+            .collect();
+        assert!(!lines.is_empty(), "the fixture hatches");
+        for c in lines {
+            assert!(
+                well.expand(0.5).contains_rect(c.clip_rect),
+                "inside the well: {:?} in {well:?}",
+                c.clip_rect
+            );
+        }
+    }
+
+    /// A track map's grid keeps its id when it moves on screen, as a scroll mid-drag
+    /// moves it, so egui keeps the drag.
+    /// flip: `track_map` salting its id with its screen position → fails at "the
+    /// same id".
+    #[test]
+    fn a_track_maps_id_does_not_follow_its_place() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let tracks = [MapTrack {
+            start: 0.0,
+            end: 40.0,
+            implicit: false,
+        }];
+        let id_at = |above: f32| {
+            let mut id = None;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                ui.add_space(above);
+                let out = track_map(
+                    ui,
+                    TrackMap {
+                        size: egui::vec2(120.0, 80.0),
+                        edge: egui::vec2(20.0, 20.0),
+                        columns: &tracks,
+                        rows: &tracks,
+                        column_chips: &[],
+                        row_chips: &[],
+                        areas: &[],
+                        painting: false,
+                        kids: &[],
+                        faded: false,
+                        drags: true,
+                        tip: "",
+                        mark: None,
+                    },
+                );
+                id = Some(out.resp.id);
+            });
+            id.expect("drawn")
+        };
+        assert_eq!(id_at(0.0), id_at(40.0), "the same id");
+    }
 
     /// `code_editor` works its inks out once per text, not on every frame, and
     /// again when the text changes.
