@@ -51,7 +51,8 @@ modes *Set mode* gave each page or frame (both carried across a re-clone); insta
 by themselves, with the main to return to; the layers bound as inputs; the pointer, the layers
 under it, a press in progress with its long presses due, a click held for a double click, the
 focused input; *while* reactions in force with what to put back; the scroll offsets the scroll
-triggers last saw; pending timers; motions under way; notices, the script log and requests for the shell;
+triggers last saw; pending timers; motions under way; each shown owner's timeline clock, by id,
+and whether motion is reduced; notices, the script log and requests for the shell;
 each table play wrote (a row action or a script, noted in `follow_tables`), with the document's
 table as it stood at the first write.
 
@@ -64,7 +65,7 @@ pointer events back into it.
 | Call | What it does |
 | --- | --- |
 | `Player::new(doc, Start::Flow(r) \| Start::Frame(f), actor)` | Start; `StartError` when the flow or frame is not there |
-| `input(Input) -> bool` | Pointer move, down, up, leave; wheel; a key; text; a state-card value or mode; `Touch(bool)`, whether the pointer is a finger; `PlaySize`, as `set_play_size`. Answers whether the prototype used it, so an unused Escape goes back to the editor |
+| `input(Input) -> bool` | Pointer move, down, up, leave; wheel; a key; text; a state-card value or mode; `Touch(bool)`, whether the pointer is a finger; `PlaySize`, as `set_play_size`; `ReduceMotion(bool)`, timelines held at their design (`motion.md`, *Play*). Answers whether the prototype used it, so an unused Escape goes back to the editor |
 | `tick(ms)` | Advance time: timers, held clicks and long presses fire at their own times, motions move on |
 | `scene() -> Scene` | What to draw now |
 | `hotspots()` | The rectangles of the layers that take a person's act in the frame that takes input, for the hints |
@@ -81,7 +82,8 @@ pointer events back into it.
 | `document()`, `resolved()` | The copy to draw, and its derived state |
 | `screen()`, `page()`, `overlays()`, `history()`, `scroll_offset(f)`, `moved(id)`, `focused()`, `now()` | Play state, read-only |
 | `is_moving()` | Whether anything changes without input; a shell may stop ticking while false |
-| `is_animating()`, `next_due()` | Whether a transition or the hints' flash changes the screen every frame now; else when, in play's clock, the next timer or held gesture is due, so a shell waiting on one draws once then, not every frame |
+| `is_animating()`, `next_due()` | Whether a transition, a running timeline or the hints' flash changes the screen every frame now; else when, in play's clock, the next timer, held gesture or timeline waiting on its transition is due, so a shell waiting on one draws once then, not every frame |
+| `reduce_motion()`, `has_timelines()` | Whether timelines are held at their design, and whether any layer has a track play runs, for a *Reduce motion* switch |
 | `has_scripts()` | Whether any *Run script* exists, for the scripts disclosure at start |
 | `restart()`, `record()`, `stop_recording() -> Take`, `Replay` | Restart; takes |
 
@@ -98,7 +100,8 @@ one `NodeOverride` (a transform, a kind with its box size and radii set, a paint
 opacity, a visibility) without `mastik-play` depending
 on the renderer; `mastik_render::play` draws the scene on either backend (`render.md`, *Play*). A
 transform patch moves a node but layout is not run on the patch: smart animate has already laid
-out both ends.
+out both ends. A timeline's pose is a patch too, laid down before every other
+(`motion.md`, *Play*).
 
 ## Triggers
 
@@ -120,7 +123,8 @@ out both ends.
   with it (`Player::hits`, so a click in the corner of the square around a diamond misses), any
   other by its bounds, each moved by the scrolling frames above it and by how far it and the layers
   above it were dragged (`child_offset`), then taken back through a scroll effect's move, turn
-  and scale (`walk`, from the box's centre as drawn). A group is hit only through its
+  and scale (`walk`, from the box's centre as drawn) and a timeline's pose (`motion_delta`, about
+  the pivot). A group is hit only through its
   children. A clipping or scrolling frame cuts off what is outside it. A click on the box that
   holds an input text focuses it, since an empty text has no width.
 - **Overlays are modal.** A press outside the top overlay closes it when its *close when clicking
@@ -436,7 +440,8 @@ node whose modes no longer hold what *Set mode* gave it is given those modes aga
 collections' modes as the edit left them, and the screen its play size (`put_play_back`). When the copy refuses it — play changed something the edit touches — the copy is cloned again
 from the base and play state carried across by id: the screen, history, overlays, play values,
 scroll offsets, each instance re-switched to the main play left it on, and the modes *Set mode*
-gave. Motions under way end; a drag's settle ends where it was going and its drops run. After any
+gave. Motions under way end, but timeline clocks, kept by owner id, run on; a drag's settle ends
+where it was going and its drops run. After any
 edit, how far a layer was dragged, its settle and its pending drops are kept only while the layer
 still follows the drag.
 Then what the edit removed falls back, one notice each: a deleted screen to the start frame (else
@@ -453,10 +458,11 @@ its played rows dropped rather than replayed onto the new table.
 ## Takes
 
 `record()` restarts play and records each input with the time it arrived; `stop_recording()`
-answers the `Take` (start, inputs, length). The take opens with the play size and the hand the
-restart kept (`Input::PlaySize`, `Input::Touch`), and `set_play_size` records each change of
-size as `PlaySize`, so a replay lays each screen out and hovers as the run did.
-`Replay::new(doc, take, actor)` plays it on a fresh copy, giving that opening size and hand at
+answers the `Take` (start, inputs, length). The take opens with the play size, the hand and
+reduced motion as the restart kept them (`Input::PlaySize`, `Input::Touch`,
+`Input::ReduceMotion`), and `set_play_size` records each change of size as `PlaySize`, so a
+replay lays each screen out, hovers and plays its timelines as the run did.
+`Replay::new(doc, take, actor)` plays it on a fresh copy, giving those opening inputs at
 once so its first frame is laid out as the run's; `advance(ms)` gives each input due in that span at its own time, so a replay stepped frame
 by frame for a video reaches exactly the state the run had at each time.
 

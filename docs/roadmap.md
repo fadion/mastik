@@ -12,8 +12,8 @@ true.
 Keyframe timelines for motion *within* a screen or a state: a screen settling in, a loader, a
 hovered icon nudging. Prototyping keeps the motion *between* them. The bound that decides
 everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
-and code export play the same numbers, and code export never needs a script. The model, its save format and the shared evaluator are
-built (`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
+and code export play the same numbers, and code export never needs a script. The model, its save format, the shared evaluator and a
+screen's timeline in the player are built (`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
 
 **The model**, decided:
 - **Owners.** A timeline belongs to a top-level frame or a main: a plain component, or each variant
@@ -59,15 +59,10 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
   - path points, text, gradient stops, image framing, gap and padding, blend modes.
 - **The snapshot** gains `motion`, absent when empty, under its own `snapshot_version` bump.
 
-**When a timeline plays**, decided:
-- **There is no trigger setting.** A screen's timeline plays when the screen is shown (navigate,
-  overlay, a flow's start; on load in code export). A variant's plays when an instance shows it:
-  hover, focus and press are interaction states, and a click goes through *Change state*.
-- **It starts after the move that showed it.** *Start: with the transition* overlaps them.
-- **Leaving stops it, and coming back replays it.**
-- **Nothing new in prototyping.** There is no *Play timeline* action, and an overlay's timeline
-  does not reverse on close. Smart animate keeps morphing stored designs; a switch mid-timeline
-  morphs from the drawn pose. GIF and video fills keep their own clock.
+**When a timeline plays**, decided (a screen's in the player is built, `design/motion.md`, *Play*):
+- **There is no trigger setting.** Code export plays a screen's timeline on load. A variant's
+  plays when an instance shows it: hover, focus and press are interaction states, and a click goes
+  through *Change state*. Leaving stops it and coming back replays it, as a screen's does.
 - **The instance's *Motion* card** lists its variants' timelines, each with how it is reached, and
   holds the clock: start, delay, repeat (once, n, forever, hold), direction, speed, and before and
   after (design, first key, last key, both — the default).
@@ -118,9 +113,6 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
   `@media (prefers-reduced-motion: no-preference)` (an option drops it; the player previews it).
 - **The fidelity check runs with `--force-prefers-reduced-motion`.** `report.txt` gains a *Motion:*
   list.
-- **The player and the static writers.** The player evaluates tracks as closed functions of its
-  tick, applied as patches like scrolling, so takes replay them and a live re-clone carries
-  clocks by id. SVG, PDF and PNG draw the design.
 
 **Slices**:
 1. **A screen's timeline.**
@@ -129,9 +121,8 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
    - The playhead layer, tool evaluation and the commit-door rewrite.
    - The every-door pass and the lifecycles.
    - The snapshot bump.
-   - A renderer audit of blurs, shadows, grain and glass under scale, which the transform has never
-     held.
-   - The player, HTML code export, the reduced-motion wrap and the report. Large.
+   - The players' *Reduce motion* switches (the page's bar, the app's bar), HTML code export, the
+     reduced-motion wrap and the report. Large.
 2. **Component timelines.**
    - Variant timelines, instance clocks and the Motion card.
    - Two-owner composition and track overrides.
@@ -167,6 +158,9 @@ After the slices:
   blur's ramp ends are (`tools.md`, `edited_ramp`). The popover's tile throws the shadow today
   (`effect_tile`). Trigger: a shadow is asked to be set against the page it sits on, where the
   tile's grounds are not enough; at low zoom the handle would cover the offset it sets.
+- **A shadow cast from past the drawing limit under a turned, unevenly scaled layer.**
+  `effect::grow_to_escape` grows the buffer by column norms, which there can cut the shadow's far
+  tail. Reachable through a timeline's pose in play.
 
 ## Later · Platform and dependencies
 

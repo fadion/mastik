@@ -252,6 +252,9 @@ canvas, the drawing and the page around them.
   (deltas in lines or pages made pixels; the page scrolls when no frame used it), and the
   window's keys without Ctrl, Alt or Meta. A key is named as a key trigger records it (egui's
   `Key::name`: `Left`, `Space`, `Comma`); while an input is focused a printable key is text.
+- **Reduced motion**: `start` gives the engine `Input::ReduceMotion` from the browser's
+  `prefers-reduced-motion`, and `play_flow` carries it to the flow it starts. `reduce_motion`,
+  `set_reduce_motion` and `has_timelines` let the page read and change it.
 - **Addresses** play asks to open (`take_requests`) open in a new tab from inside the input
   handler that caused them, while the browser still counts the act the viewer's. Notices go to
   the console; `ScriptsOff` (a plain player meeting a *Run script*) is shown to the viewer

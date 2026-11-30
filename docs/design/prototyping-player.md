@@ -60,8 +60,9 @@ card opens. The export card lists only the takes of a player playing the documen
   player goes back over the canvas for it, its takes and sharing kept.
 
 Wherever it shows, the player asks for a pass every frame only while the screen animates (a
-transition, the hints' flash), a take records or a notice shows. A screen waiting on an *After*
-timer or a held click asks for one pass when it falls due (`Playing::tick`, `Player::next_due`).
+transition, a running timeline, the hints' flash), a take records or a notice shows. A screen
+waiting on an *After* timer, a held click or a timeline's start asks for one pass when it falls
+due (`Playing::tick`, `Player::next_due`).
 A moving picture on show asks for a pass when its next frame is due (`ImageStore::next_frame_in`),
 and the screen is drawn again when the store's `generation` moves; the player plays moving
 pictures on the canvas's clock whatever *Pause animations* says (`images.md`, *Moving pictures*).
