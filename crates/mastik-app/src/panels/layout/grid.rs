@@ -31,7 +31,7 @@
 //!   is a number *or* a span, and one field that reads both is shorter than two
 //!   that each read half.
 
-mod map;
+pub(super) mod map;
 
 use super::*;
 use crate::panels::component::labelled_marked;

@@ -5588,6 +5588,33 @@ mod tests {
         assert_eq!((pad[3], pad[1]), (0.0, 0.0), "the pair shrank: {pad:?}");
     }
 
+    /// A well band let go where it is not drawn (a drag that rewraps the well
+    /// can take its band away) leaves no preview standing and commits nothing.
+    ///
+    /// flip: `scrub_band` not holding `well_band` while it drags → fails at
+    /// *"no preview"*.
+    #[test]
+    fn a_well_band_released_undrawn_leaves_no_preview() {
+        let s = scene();
+        let (frame_id, a) = (s.frame, s.a);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let (well, dots) = well_dots(&mut p);
+        let at = egui::pos2(well.left() + 3.0, (dots[0].y + dots[3].y) / 2.0);
+        let to = at + egui::vec2(40.0, 0.0);
+        p.drag(at, to, false);
+        assert!(
+            p.app.session.has_gesture_preview(),
+            "the fixture: previewing"
+        );
+        // Let go with the frame no longer selected: the band never sees it.
+        p.app.session.selection.set(vec![a]);
+        p.frame(vec![press(to, false)]);
+        p.app.end_released_gestures();
+        assert!(!p.app.session.has_gesture_preview(), "no preview");
+        assert_eq!(flex_of(&p.app, frame_id).padding, [20.0; 4], "unchanged");
+    }
+
     /// Over a dot that sits on a padding band, the pointer is the dot's: no resize
     /// cursor, though the band's resize cursor shows just clear of it.
     ///
@@ -6722,11 +6749,13 @@ mod tests {
 
     /// While an edge between two px tracks is dragged the map's tracks follow the
     /// preview, so the second chip moves with the edge; let go where the edge was
-    /// not drawn, the drag's start is not kept for the next one.
+    /// not drawn, the drag's start is not kept for the next one and its preview
+    /// does not stand.
     ///
     /// flip: `track_map_rows` laying the map from the stored document → fails at
     /// *"the chip follows"*; `end_released_gestures` leaving `track_edge` →
-    /// fails at *"nothing held"*.
+    /// fails at *"nothing held"*; dropping it without its preview → fails at
+    /// *"no preview"*.
     #[test]
     fn an_edge_drag_moves_the_map_and_holds_nothing_past_its_release() {
         let s = grid_scene();
@@ -6752,19 +6781,23 @@ mod tests {
             .expect("an edge left of 200px");
         p.drag(edge, edge + egui::vec2(20.0, 0.0), false);
         let held = p.app.in_flight.track_edge.expect("the fixture: dragging");
-        let second = p.run(&num_word(held.now.1));
+        let second = p.run(&super::grid::map::num(held.now.1));
         assert!(second.x > b0.x + 3.0, "the chip follows: {second:?} {b0:?}");
+        assert!(
+            p.app.session.has_gesture_preview(),
+            "the fixture: previewing"
+        );
         // Let go with the frame no longer selected: the edge never sees it.
         p.app.session.selection.set(vec![a]);
         p.frame(vec![press(edge + egui::vec2(20.0, 0.0), false)]);
         p.app.end_released_gestures();
         assert_eq!(p.app.in_flight.track_edge, None, "nothing held");
-    }
-
-    /// A chip's number as it reads: whole where it is.
-    fn num_word(v: f64) -> String {
-        let s = format!("{v:.2}");
-        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+        assert!(!p.app.session.has_gesture_preview(), "no preview");
+        assert_eq!(
+            columns_css(&p.app, frame_id),
+            "100px 200px 1fr",
+            "unchanged"
+        );
     }
 
     /// Escape during the Item card's placement drag cancels the placement and

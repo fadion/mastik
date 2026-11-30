@@ -969,8 +969,10 @@ impl MastikApp {
             // The padding and gap fields' own rate, `Scrub::whole(0.5)`.
             let v = (start + f64::from(along) * ui::scrub(0.5)).round().max(0.0);
             resp.ctx.data_mut(|d| d.insert_temp(key, v));
+            self.in_flight.well_band = Some(subjects[0]);
             v
         } else {
+            self.in_flight.well_band = None;
             resp.ctx
                 .data_mut(|d| d.remove_temp::<f64>(key))
                 .unwrap_or(start)

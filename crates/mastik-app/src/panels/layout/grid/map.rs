@@ -205,7 +205,7 @@ fn entry_ranges(list: &[Track], explicit: usize) -> Vec<Range<usize>> {
 }
 
 /// A number as a chip reads it: whole where it is, else to two places.
-fn num(v: f64) -> String {
+pub(in crate::panels::layout) fn num(v: f64) -> String {
     let s = format!("{v:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }

@@ -288,6 +288,13 @@ pub(crate) struct InFlight {
     /// The width a *Widths* fold breakpoint is being scrubbed to: the main, the
     /// mode, the width.
     pub(crate) breakpoint_draft: Option<(NodeId, mastik_core::ModeId, f64)>,
+    /// The minimum width a by-width mode is being scrubbed to in the variable
+    /// browser's mode menu: the mode, the width.
+    pub(crate) mode_width_draft: Option<(mastik_core::ModeId, f64)>,
+    /// The layout a flow well's padding or gap band is dragging. A drag that
+    /// rewraps the well can leave its band undrawn, so its release reaches no
+    /// valve and the preview it set is dropped with this.
+    pub(crate) well_band: Option<NodeId>,
 }
 
 impl InFlight {
@@ -493,6 +500,20 @@ mod in_flight_tests {
                         mastik_core::IdSource::new(0x1235).mint_mode(),
                         900.0,
                     )),
+                    ..Default::default()
+                },
+            ),
+            (
+                "mode_width_draft",
+                InFlight {
+                    mode_width_draft: Some((mastik_core::IdSource::new(0x1236).mint_mode(), 900.0)),
+                    ..Default::default()
+                },
+            ),
+            (
+                "well_band",
+                InFlight {
+                    well_band: Some(id),
                     ..Default::default()
                 },
             ),
@@ -3578,9 +3599,15 @@ impl MastikApp {
         self.in_flight.vision_scrub = None;
         self.in_flight.track_drag = None;
         // Released where their panel was not drawn: nothing of theirs lands later.
-        self.in_flight.track_edge = None;
+        // An edge or well band drag still held owned the preview its valve never
+        // got to clear.
+        let edge = self.in_flight.track_edge.take().is_some();
+        if self.in_flight.well_band.take().is_some() || edge {
+            self.session.clear_gesture_preview();
+        }
         self.in_flight.grid_place = None;
         self.in_flight.breakpoint_draft = None;
+        self.in_flight.mode_width_draft = None;
         // A live scrub whose field was not drawn on its release frame keeps the
         // steps it made; a stale record would take back a later gesture's.
         self.proto.live_scrub = None;
@@ -3781,11 +3808,13 @@ impl MastikApp {
         self.in_flight.grid_scrub = None;
         self.in_flight.grid_paint = None;
         self.in_flight.backdrop_paint = None;
-        // The grid map's edge and placement drags and a breakpoint scrub: with
-        // these gone their panels commit nothing on the release.
+        // The grid map's edge and placement drags and a breakpoint or mode width
+        // scrub: with these gone their panels commit nothing on the release.
         self.in_flight.track_edge = None;
         self.in_flight.grid_place = None;
         self.in_flight.breakpoint_draft = None;
+        self.in_flight.mode_width_draft = None;
+        self.in_flight.well_band = None;
         // A pending opacity digit is a gesture too, or its deadline would land it.
         self.opacity_entry = None;
         // The picker's OKLCH ask goes back with the colour it was asking for.

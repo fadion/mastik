@@ -242,9 +242,6 @@ pub(crate) struct Browser {
     /// The text that refusal answered, which the field draws dim and dotted
     /// while it still holds it, as the inspector's fields do (§15 D1053).
     refused: Option<String>,
-    /// A mode's minimum width while its field in the mode menu is dragged, until
-    /// the drag ends and commits it.
-    width_draft: Option<(ModeId, f64)>,
     /// How far the mode columns are scrolled sideways, past three modes.
     scroll_x: f32,
     /// A drag on the sideways bar's thumb: the pointer's x and `scroll_x` where
@@ -908,7 +905,11 @@ impl MastikApp {
         }
 
         match b.menu.clone() {
-            Some((menu, at)) => self.var_menu(ctx, &mut b, menu, at, &users, &mut acts),
+            Some((menu, at)) => {
+                let mut draft = self.in_flight.mode_width_draft.take();
+                self.var_menu(ctx, &mut b, (menu, at), &users, &mut acts, &mut draft);
+                self.in_flight.mode_width_draft = draft;
+            }
             None => b.move_to = None,
         }
 
@@ -927,14 +928,16 @@ impl MastikApp {
     }
 
     /// The open menu, drawn over the browser; a press anywhere else closes it.
+    /// `width_draft` is `InFlight::mode_width_draft`, a mode's width being
+    /// scrubbed in its menu.
     fn var_menu(
         &self,
         ctx: &egui::Context,
         b: &mut Browser,
-        menu: Menu,
-        at: egui::Pos2,
+        (menu, at): (Menu, egui::Pos2),
         users: &BTreeMap<VarId, Vec<NodeId>>,
         acts: &mut Vec<Act>,
+        width_draft: &mut Option<(ModeId, f64)>,
     ) {
         let doc = &self.session.doc;
         let table = doc.variables();
@@ -1186,14 +1189,15 @@ impl MastikApp {
                                 .and_then(|c| c.min_width(mode.id))
                                 .filter(|_| i > 0)
                             {
-                                // A right-click cancel drops the draft, and is
-                                // answered first: egui may still report a change or
+                                // The draft lives in `InFlight`, so Escape or a
+                                // right-click mid-scrub cancels it there. The cancel
+                                // is answered first: egui may still report a change or
                                 // a drag stop on that frame, which would commit it.
                                 let cancelled = self.gesture_cancelled;
                                 if cancelled {
-                                    b.width_draft = None;
+                                    *width_draft = None;
                                 }
-                                let mut w = match b.width_draft {
+                                let mut w = match *width_draft {
                                     Some((m, w)) if m == mode.id => w,
                                     _ => min,
                                 };
@@ -1218,10 +1222,10 @@ impl MastikApp {
                                 if cancelled {
                                     // Nothing lands; the field shows the minimum again.
                                 } else if done {
-                                    b.width_draft = None;
+                                    *width_draft = None;
                                     acts.push(Act::Breakpoint(mode.id, w));
                                 } else if resp.changed() {
-                                    b.width_draft = Some((mode.id, w));
+                                    *width_draft = Some((mode.id, w));
                                 }
                             }
                             if row(ui, icon::COPY_SIMPLE, "Duplicate mode") {
@@ -8218,6 +8222,39 @@ mod tests {
         assert_eq!(app.in_flight.breakpoint_draft, None, "the draft dropped");
     }
 
+    /// Escape mid-scrub of a mode's width in the mode menu is a gesture cancel
+    /// too, even once egui has dropped the drag: the draft is in `InFlight`, so
+    /// `cancel_gesture` takes it and nothing is committed. A menu closed with the
+    /// button up leaves no phantom width for it to show when it next opens.
+    /// flip: `cancel_gesture` leaving `mode_width_draft` → fails at "the draft
+    /// dropped"; `end_released_gestures` leaving it → fails at "no phantom".
+    #[test]
+    fn escape_mid_mode_width_scrub_cancels_it() {
+        let (ctx, mut app) = app();
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Number));
+        app.var_act(Act::NewMode);
+        app.var_act(Act::ByWidth(CollectionId::FIRST, true));
+        let m = app.session.doc.variables().first_collection().modes[1].id;
+        let at = egui::pos2(400.0, 100.0);
+        app.var_browser.as_mut().unwrap().menu = Some((Menu::Mode(m), at));
+        frame(&mut app, &ctx);
+        app.in_flight.mode_width_draft = Some((m, 900.0));
+        ctx.stop_dragging();
+        assert!(app.cancel_gesture(&ctx), "a gesture to cancel");
+        assert_eq!(app.in_flight.mode_width_draft, None, "the draft dropped");
+        frame(&mut app, &ctx);
+        assert_eq!(
+            app.session.doc.variables().first_collection().min_width(m),
+            Some(768.0),
+            "nothing is committed"
+        );
+        app.in_flight.mode_width_draft = Some((m, 900.0));
+        app.escape(&ctx);
+        app.end_released_gestures();
+        assert_eq!(app.in_flight.mode_width_draft, None, "no phantom");
+    }
+
     /// A right-click cancelling the mode menu's breakpoint scrub drops the draft,
     /// commits nothing, and leaves the menu open though it landed outside it.
     ///
@@ -8237,7 +8274,7 @@ mod tests {
         app.var_browser.as_mut().unwrap().menu = Some((Menu::Mode(m), at));
         frame(&mut app, &ctx);
         // The state a scrub that a right-click just cancelled leaves, set directly.
-        app.var_browser.as_mut().unwrap().width_draft = Some((m, 1000.0));
+        app.in_flight.mode_width_draft = Some((m, 1000.0));
         app.gesture_cancelled = true;
         let away = egui::pos2(1100.0, 700.0);
         let _ = pass(
@@ -8259,7 +8296,7 @@ mod tests {
             matches!(b.menu, Some((Menu::Mode(x), _)) if x == m),
             "the menu stays open"
         );
-        assert_eq!(b.width_draft, None, "the draft is dropped");
+        assert_eq!(app.in_flight.mode_width_draft, None, "the draft is dropped");
         assert_eq!(
             app.session.doc.variables().first_collection().min_width(m),
             Some(768.0),
