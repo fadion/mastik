@@ -344,8 +344,10 @@ struct Defs {
     /// counts. A cell because every emitter holds the defs shared.
     merged: std::cell::RefCell<std::collections::BTreeSet<[u8; 3]>>,
     /// Each pattern def by its entry, whose body is written once every def is
-    /// known ([`fill_patterns`]): it holds the source's own drawing.
-    tiled: Vec<(usize, mastik_core::pattern::PatternPaint)>,
+    /// known ([`fill_patterns`]): it holds the source's own drawing. Beside it,
+    /// the sources being collected when it was reserved, which its body is
+    /// collected under again, so a pattern reaching back stops there too.
+    tiled: Vec<(usize, mastik_core::pattern::PatternPaint, Vec<NodeId>)>,
     /// The sources whose defs are being collected, so a pattern reaching
     /// itself stops.
     tiling: Vec<NodeId>,
@@ -477,7 +479,7 @@ impl Defs {
         self.add(id, String::new());
         let added = self.entries.len() > before;
         if added {
-            self.tiled.push((before, p.clone()));
+            self.tiled.push((before, p.clone(), self.tiling.clone()));
         }
         added
     }
@@ -509,10 +511,29 @@ fn pattern_id(node: NodeId, slot: &str) -> String {
 /// [`emit_node`] as the rest of the file is, in a `<pattern>` laid on the
 /// filled layer's own space. Offset rows take a tile two rows tall. A tile holds
 /// every neighbour whose ink reaches into it, as the canvas draws them whole.
+/// A body is collected under the sources that reserved it, and a def a body
+/// reserves is written in a round of its own, so no `url(#pat-…)` names a
+/// pattern the file lacks.
 fn fill_patterns(doc: &Document, res: &Resolved, defs: &mut Defs, report: &mut Report) {
-    let tiled = std::mem::take(&mut defs.tiled);
+    loop {
+        let tiled = std::mem::take(&mut defs.tiled);
+        if tiled.is_empty() {
+            return;
+        }
+        fill_pattern_round(doc, res, defs, report, &tiled);
+    }
+}
+
+/// [`fill_patterns`]' bodies for the defs `tiled` reserved.
+fn fill_pattern_round(
+    doc: &Document,
+    res: &Resolved,
+    defs: &mut Defs,
+    report: &mut Report,
+    tiled: &[(usize, mastik_core::pattern::PatternPaint, Vec<NodeId>)],
+) {
     let mut bodies = Vec::with_capacity(tiled.len());
-    for (entry, p) in &tiled {
+    for (entry, p, chain) in tiled {
         let Some(source_box) = mastik_core::pattern::tile_box(doc, res, p.source) else {
             bodies.push((*entry, String::new()));
             continue;
@@ -546,9 +567,10 @@ fn fill_patterns(doc: &Document, res: &Resolved, defs: &mut Defs, report: &mut R
             let onto = p.tile_map(source_box, at) * parent;
             // The source's filters again, with their regions where this tile is.
             *defs.fx_scope.borrow_mut() = format!("-{pattern}-{k}");
+            let outer = std::mem::replace(&mut defs.tiling, chain.clone());
             defs.tiling.push(p.source);
             collect_defs(doc, res, p.source, onto, defs);
-            defs.tiling.pop();
+            defs.tiling = outer;
             emit_node(&mut inner, doc, res, p.source, onto, defs, 3, report);
         }
         defs.fx_scope.borrow_mut().clear();

@@ -849,3 +849,40 @@ fn a_type_styles_losses_and_renames_are_noted() {
         out.notes
     );
 }
+
+/// A fill style holding a mesh or a pattern has no DTCG type: it is left out
+/// and noted, as an image fill style is.
+///
+/// flip: `style_token`'s pattern and mesh arm answering a bare `None` → fails at
+/// the mesh's note.
+#[test]
+fn a_mesh_or_pattern_fill_style_is_left_out_and_noted() {
+    use mastik_core::Fill;
+    let mut f = common::fixture();
+    let mut ids = IdSource::new(0xD7C9);
+    let fill = |brush: mastik_core::Brush| {
+        StyleValue::Fills(keyed_by_position([Fill {
+            brush: brush.into(),
+            visible: true,
+        }]))
+    };
+    let mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |_, _| Color::BLACK);
+    let pattern = mastik_core::pattern::PatternPaint::new(f.rect);
+    f.doc
+        .apply(&Transaction(vec![
+            add_style(&mut ids, "Aurora", fill(mastik_core::Brush::Mesh(mesh))),
+            add_style(
+                &mut ids,
+                "Tiles",
+                fill(mastik_core::Brush::Pattern(pattern)),
+            ),
+        ]))
+        .unwrap();
+    let out = tokens(&f.doc, None);
+    let v = parse(&out.json);
+    assert!(v.pointer("/styles/fill/Aurora").is_none(), "left out");
+    for (name, kind) in [("Aurora", "a mesh gradient"), ("Tiles", "a pattern")] {
+        let note = format!("{name}: {kind} fill has no DTCG type, so the style is left out.");
+        assert!(out.notes.contains(&note), "{note} in {:?}", out.notes);
+    }
+}

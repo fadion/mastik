@@ -4787,6 +4787,44 @@ fn image_fills_match_the_canvas() {
     );
 }
 
+/// A mesh fill under per-side borders is framed on the whole box, as a picture
+/// is, not inside the borders.
+///
+/// flip: `paint` leaving `pictured` unset for a mesh → fails at "on the whole
+/// box".
+#[test]
+fn a_mesh_under_borders_is_framed_on_the_whole_box() {
+    let mut d = Doc::new();
+    let f = d.frame(None, 0.0, 0.0, 120.0, 120.0, "Board");
+    let rect = d.rect(f, 10.0, 10.0, 100.0, 100.0, 0.0);
+    let mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |u, _| {
+        if u < 0.5 {
+            Color::from_rgb8(255, 0, 0)
+        } else {
+            Color::from_rgb8(0, 0, 255)
+        }
+    });
+    d.fills(rect, vec![Brush::Mesh(mesh)]);
+    d.stroke(
+        rect,
+        10.0,
+        StrokeAlign::Inside,
+        StrokeSides::Custom {
+            top: 0.0,
+            right: 10.0,
+            bottom: 0.0,
+            left: 10.0,
+        },
+    );
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, &[f]);
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    assert!(
+        css.contains("background-origin: border-box"),
+        "on the whole box: {css}"
+    );
+}
+
 /// A moving GIF ships as itself, so the browser plays it as the canvas does;
 /// and two pictures sampled differently on one layer go to SVG,
 /// `image-rendering` being the element's.

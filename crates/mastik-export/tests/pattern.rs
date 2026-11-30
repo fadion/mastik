@@ -363,6 +363,62 @@ fn a_gone_source_writes_no_pattern() {
     assert!(!svg.contains("url(#pat-"), "{svg}");
 }
 
+/// Two sources tiling each other, under a layer tiling one of them, write no
+/// `url(#pat-…)` naming a pattern the file lacks, and stop where the canvas
+/// stops: the second source, drawn inside the first's tile, tiles nothing.
+/// flip: re-collecting a body with only its own source in `tiling` → fails at
+/// "the cycle stops". `fill_patterns` running one round stays green: under its
+/// chain no body here reserves a def, so the later rounds are a guard no
+/// fixture reaches.
+#[test]
+fn patterns_tiling_each_other_leave_no_dangling_reference() {
+    let (mut doc, _, target) = doc(|_| {});
+    let a = the_pattern(&doc, target).source;
+    let b = IdSource::new(6).mint();
+    let tiling = |source: NodeId| {
+        keyed_by_position([Fill {
+            brush: Brush::Pattern(PatternPaint::new(source)).into(),
+            visible: true,
+        }])
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: b,
+            parent: doc.first_page(),
+            index: 2,
+            kind: rect(4.0, 4.0),
+            transform: Some(Affine::translate((300.0, 300.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: b,
+            fills: tiling(a),
+        },
+        Operation::SetFills {
+            id: a,
+            fills: tiling(b),
+        },
+    ]))
+    .expect("the cycle builds");
+    let res = Resolved::rebuild(&doc);
+    let svg = mastik_export::svg::svg_of(&doc, &res, &[target]);
+    let named: Vec<&str> = svg
+        .split("url(#")
+        .skip(1)
+        .filter_map(|s| s.split(')').next())
+        .filter(|id| id.starts_with("pat-"))
+        .collect();
+    assert!(!named.is_empty(), "the fixture tiles: {svg}");
+    let b_pattern = format!("pat-{}", b.to_wire().replace(':', "_"));
+    assert!(!svg.contains(&b_pattern), "the cycle stops: {svg}");
+    for id in named {
+        assert!(
+            svg.contains(&format!("<pattern id=\"{id}\"")),
+            "every pattern named is written: {id} in {svg}"
+        );
+    }
+}
+
 /// A source with a shadow, drawn beside a layer tiling it inside a frame off
 /// the origin, keeps its own filter's region where it is drawn.
 /// flip: `collect_defs` writing the source's filter while collecting it for

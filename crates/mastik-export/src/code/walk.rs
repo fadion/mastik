@@ -2304,6 +2304,7 @@ impl Walk<'_> {
                                 label(node),
                                 crate::mesh::AS_PICTURE
                             ));
+                            pictured = true;
                         }
                         css::background_layer(drawn, size).map(|l| (l, false))
                     }
@@ -2396,7 +2397,8 @@ impl Walk<'_> {
             })
         } else {
             el.set("box-sizing", "border-box");
-            // A picture is framed on the whole box, not inside the borders.
+            // A picture or a mesh is framed on the whole box, not inside the
+            // borders.
             if pictured {
                 el.set("background-origin", "border-box");
             }

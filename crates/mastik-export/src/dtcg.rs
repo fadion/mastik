@@ -625,7 +625,12 @@ impl Writer<'_> {
                     BrushSource::Literal(Brush::Image(_)) => {
                         left_out(&mut self.notes, "an image fill has no DTCG type")
                     }
-                    BrushSource::Literal(Brush::Pattern(_) | Brush::Mesh(_)) => None,
+                    BrushSource::Literal(Brush::Pattern(_)) => {
+                        left_out(&mut self.notes, "a pattern fill has no DTCG type")
+                    }
+                    BrushSource::Literal(Brush::Mesh(_)) => {
+                        left_out(&mut self.notes, "a mesh gradient fill has no DTCG type")
+                    }
                 }
             }
             StyleValue::Strokes(strokes) => {
