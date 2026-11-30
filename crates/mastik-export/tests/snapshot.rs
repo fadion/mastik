@@ -1864,3 +1864,59 @@ fn a_list_reports_its_description_and_marks_its_copies() {
         assert_eq!(n.list_copy, Some(wire(l)), "inside a copy");
     }
 }
+
+/// A keyed layer's snapshot carries its tracks and its owner's the timeline's settings, as
+/// the file stores them; a layer with neither has no `motion`.
+///
+/// flip: `motion_value` ignoring the timeline → fails at "the owner's timeline".
+#[test]
+fn motion_says_a_layers_tracks_and_its_owners_timeline() {
+    use mastik_core::motion::{Ease, Key, Property, Timeline, Track, Value};
+    use mastik_core::{Keyed, Operation, Transaction};
+    let mut f = common::fixture();
+    let track = Keyed::new(
+        mastik_core::ItemId::positional(0),
+        Track {
+            property: Property::Opacity,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 400,
+                    value: Value::Number(1.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTracks {
+                id: f.rect,
+                tracks: vec![track],
+            },
+            Operation::SetTimeline {
+                id: f.artboard,
+                timeline: Some(Timeline {
+                    length_ms: 1200,
+                    ..Timeline::default()
+                }),
+            },
+        ]))
+        .unwrap();
+    let snap = snapshot(&f.doc, &f.res);
+    let node = |id: mastik_core::NodeId| snap.nodes.iter().find(|n| n.id == wire(id)).unwrap();
+    let m = node(f.rect).motion.as_ref().expect("the keyed layer");
+    assert_eq!(m["tracks"][0]["property"], "Opacity");
+    assert_eq!(m["tracks"][0]["keys"][1]["ms"], 400);
+    let t = node(f.artboard)
+        .motion
+        .as_ref()
+        .expect("the owner's timeline");
+    assert_eq!(t["timeline"]["length_ms"], 1200);
+    assert!(node(f.text).motion.is_none(), "absent when empty");
+}

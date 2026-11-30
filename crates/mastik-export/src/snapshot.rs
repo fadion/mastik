@@ -76,7 +76,9 @@ use std::collections::BTreeMap;
 ///   `PaintSummary::Image::moving`, on a GIF or video; and on a picture,
 ///   `adjust` may name `midpoint` and `dim`, with `curves` (each channel's
 ///   points) and `balance`, absent at rest.
-pub const SNAPSHOT_VERSION: u32 = 30;
+/// - **31** `NodeSnapshot::motion`: a layer's tracks and an owner's timeline, as
+///   the file stores them, absent when it has neither.
+pub const SNAPSHOT_VERSION: u32 = 31;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -281,6 +283,11 @@ pub struct NodeSnapshot {
     /// their defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play: Option<serde_json::Value>,
+    /// The layer's motion as the file stores it: `tracks` (each property's keys,
+    /// offsets from the design for position, rotation and scale) and, on a
+    /// timeline's owner, `timeline`. Absent when it has neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<serde_json::Value>,
 }
 
 impl NodeSnapshot {
@@ -1189,7 +1196,20 @@ fn node_snapshot(
             mastik_core::verbs::reactions_value(doc, node.reactions(), &base)
         }),
         play: (!node.play().is_empty()).then(|| mastik_core::verbs::play_value(node.play())),
+        motion: motion_value(node),
     }
+}
+
+/// [`NodeSnapshot::motion`]: `tracks` and `timeline`, each only when present.
+fn motion_value(node: &Node) -> Option<serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    if !node.tracks().is_empty() {
+        out.insert("tracks".into(), serde_json::to_value(node.tracks()).ok()?);
+    }
+    if let Some(t) = node.timeline() {
+        out.insert("timeline".into(), serde_json::to_value(t).ok()?);
+    }
+    (!out.is_empty()).then_some(serde_json::Value::Object(out))
 }
 
 /// What `node`'s authored transform and geometry say where layout drew it
