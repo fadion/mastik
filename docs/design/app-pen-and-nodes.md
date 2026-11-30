@@ -482,7 +482,9 @@ only: nothing reaches the document and nothing is an undo step.
   centre of curvature, so the teeth swap sides at an inflection, and is |κ| × the scale long; a
   kink's is clipped at `CLIP` (2) times the longest tooth that is not a kink, as drawn. Teeth are
   `color::SELECT_DIM`; their tips are joined per segment by a 1 pt `SELECT` line. Where the curvature is undefined (an end whose handle is retracted, an
-  exact cusp) the tooth is left out and the tip line breaks.
+  exact cusp) the tooth is left out and the tip line breaks. A segment small on screen draws at
+  most one tooth every `TOOTH_PX` (3 pt) across its box, its ends and kinks always, so a
+  zoomed-out path of thousands of segments stays cheap.
 - **Scale.** *Fitted* makes the longest tooth that is not a kink `FIT_SHARE` (10 %) of the path's
   size (the diagonal of the box round its anchors and handles), so the comb belongs to the path and
   zooms with it, but never longer than `FIT_PT` (60 pt) on screen, so a path zoomed to fill the

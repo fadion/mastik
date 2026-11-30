@@ -33,6 +33,9 @@ const CLIP: f64 = 2.0;
 /// and of a snap target's ring, so it reads as a third thing.
 const RING_PT: f32 = 9.0;
 const RING_STROKE_PT: f32 = 1.5;
+/// The fewest screen points between two drawn teeth of one segment: closer
+/// teeth read as a solid fill anyway, and cost a shape each.
+const TOOTH_PX: f32 = 3.0;
 /// How far into each segment beside a flagged join its ink reaches, as a
 /// fraction of the segment.
 const REACH: f64 = 0.25;
@@ -451,12 +454,21 @@ impl MastikApp {
                     (false, None) => None,
                 }
             };
+            // At most a tooth every `TOOTH_PX` across the segment's box on screen,
+            // so a zoomed-out path of thousands of segments stays cheap; the ends
+            // and every kink are always drawn.
+            let px = (corners[1] - corners[0]).length().max(1.0);
+            let stride = (seg.teeth.len() as f32 * TOOTH_PX / px).ceil().max(1.0) as usize;
+            let end = seg.teeth.len().saturating_sub(1);
             let mut prev: Option<(egui::Pos2, Option<egui::Color32>)> = None;
             for (i, tooth) in seg.teeth.iter().enumerate() {
                 let Some(tooth) = tooth else {
                     prev = None;
                     continue;
                 };
+                if i % stride != 0 && i != end && !tooth.kink {
+                    continue;
+                }
                 let base = self.to_screen(tooth.at, rect, ppp);
                 let mut v = tooth.k * scale * ppw;
                 let len = v.hypot();
