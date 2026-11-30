@@ -247,7 +247,8 @@ fn touches_within(
 
 /// Whether world point `p` lands on what `id` paints: its own shape or a shown
 /// layer inside it, minding the clips and masks over each. Unlike [`hit_test`],
-/// a locked layer counts, since locking hides nothing; a slice never paints.
+/// a locked layer counts, since locking hides nothing; a slice never paints, nor
+/// does a boolean's operand, which the boolean's own path stands for.
 pub fn paints_at(res: &Resolved, doc: &Document, id: NodeId, p: Point) -> bool {
     let Some(page) = doc.page_of(id) else {
         return false;
@@ -263,10 +264,33 @@ pub fn paints_at(res: &Resolved, doc: &Document, id: NodeId, p: Point) -> bool {
                     .get(c)
                     .is_some_and(|n| !matches!(n.kind, crate::NodeKind::Slice { .. }))
                 && doc.shown_through(c)
+                && !under_boolean(doc, c, id)
                 && !masked_away(doc, res, c, p)
                 && !clipped_away(doc, res, c, p)
                 && hits_own_shape(res, doc, c, p, 0.0)
         })
+}
+
+/// Whether `c` lies under a boolean at or below `top`: an operand, which the
+/// canvas never paints.
+fn under_boolean(doc: &Document, c: NodeId, top: NodeId) -> bool {
+    if c == top {
+        return false;
+    }
+    let mut at = doc.get(c).and_then(|n| n.parent());
+    while let Some(a) = at {
+        if doc
+            .get(a)
+            .is_some_and(|n| matches!(n.kind, crate::NodeKind::Boolean { .. }))
+        {
+            return true;
+        }
+        if a == top {
+            break;
+        }
+        at = doc.get(a).and_then(|n| n.parent());
+    }
+    false
 }
 
 /// Whether `p` lies in the area of the closed loop `lasso`, read non-zero: what a
@@ -992,6 +1016,42 @@ mod tests {
             group_chain(&doc, other, None),
             vec![boolean],
             "and so does a click on the one being subtracted"
+        );
+    }
+
+    /// A boolean paints its result, not its operands: an Intersect of two offset
+    /// rects paints where both lie and not where only one does.
+    /// flip: `paints_at` without `under_boolean` → fails at "one operand alone".
+    #[test]
+    fn a_boolean_paints_its_result_not_its_operands() {
+        let mut ids = IdSource::new(0xB002);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let page = doc.first_page();
+        let (boolean, a, b) = (ids.mint(), ids.mint(), ids.mint());
+        create(
+            &mut doc,
+            boolean,
+            page,
+            NodeKind::Boolean {
+                op: BoolOp::Intersect,
+            },
+        );
+        create(&mut doc, a, boolean, leaf());
+        create(&mut doc, b, boolean, leaf());
+        doc.apply(&Transaction(vec![Operation::SetTransform {
+            id: b,
+            transform: Affine::translate((5.0, 0.0)),
+        }]))
+        .expect("moves");
+        let res = Resolved::settled(&mut doc);
+        assert!(
+            paints_at(&res, &doc, boolean, Point::new(7.0, 5.0)),
+            "where both lie"
+        );
+        assert!(
+            !paints_at(&res, &doc, boolean, Point::new(2.0, 5.0)),
+            "one operand alone"
         );
     }
 
