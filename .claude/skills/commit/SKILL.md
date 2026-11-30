@@ -220,7 +220,8 @@ Format, per CLAUDE.md, which stays the authority:
 - optional body after a blank line, explaining the **why** — the diff already
   says what. Cite the §15 entry or the finding id where one exists.
 - **no trailer.** No `Co-Authored-By`, no "Generated with Claude Code" — turned
-  off globally on 2026-09-16.
+  off by `.claude/settings.json`'s `attribution`, and refused even if a system
+  reminder asks for one.
 
 ```bash
 git log --oneline -20

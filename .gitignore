@@ -9,12 +9,13 @@
 
 # Claude Code: everything under .claude/ is per-machine by default — permissions
 # in settings.local.json, shell snapshots, session state — EXCEPT the shared
-# subagent and skill definitions and the preview launcher, which are checked in
-# so a fresh clone gets them.
+# subagent and skill definitions, the preview launcher and the shared settings
+# (no attribution trailer), which are checked in so a fresh clone gets them.
 .claude/*
 !.claude/agents/
 !.claude/skills/
 !.claude/launch.json
+!.claude/settings.json
 # A mod under .claude/skills/ is checked in, but the type declarations the
 # engine lays beside it at every load are generated per Claude Code version.
 .claude/skills/*/.claude-plugin/types/
