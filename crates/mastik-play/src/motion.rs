@@ -1,9 +1,15 @@
-//! How a transition moves through time: easing curves, cubic Béziers and springs.
+//! How motion moves through time: easing curves, cubic Béziers and springs for
+//! transitions, and keyframe tracks evaluated at a time (`docs/design/motion.md`).
 //!
 //! Every answer is a closed function of the time since the motion started, never
 //! a step integrated frame by frame, so a take replayed at another frame rate
-//! reaches the same state at the same time.
+//! reaches the same state at the same time. The canvas's playhead, the player
+//! and the export's checks all evaluate tracks here, so they agree.
 
+use mastik_core::Keyed;
+use mastik_core::motion::{
+    Clock, Direction, Ease, Ends, Jump, Pose, Property, Repeat, Track, Value,
+};
 use mastik_core::prototype::{Easing, Timing};
 
 /// A spring is settled once it stays within this of its target.
@@ -105,6 +111,178 @@ pub fn cubic_bezier([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
         t = (lo + hi) / 2.0;
     }
     along(y1, y2, t)
+}
+
+/// CSS `steps(count, jump)` at `t` in 0..=1, as the CSS Easing spec computes it.
+pub fn steps(count: u32, jump: Jump, t: f64) -> f64 {
+    let n = f64::from(count.max(1));
+    let mut step = (t * n).floor();
+    if matches!(jump, Jump::Start | Jump::Both) {
+        step += 1.0;
+    }
+    let jumps = match jump {
+        Jump::Start | Jump::End => n,
+        Jump::Both => n + 1.0,
+        Jump::None => (n - 1.0).max(1.0),
+    };
+    if t >= 0.0 && step < 0.0 {
+        step = 0.0;
+    }
+    step.min(jumps) / jumps
+}
+
+/// How far along a segment of `span` ms a key's `ease` is, `local` ms in. A
+/// spring may overshoot, and is cut where the next key starts.
+pub fn segment_progress(ease: &Ease, local: f64, span: f64) -> f64 {
+    let t = match span > 0.0 {
+        true => (local / span).clamp(0.0, 1.0),
+        false => 1.0,
+    };
+    match *ease {
+        Ease::Curve(curve) => self::ease(curve, t),
+        Ease::Spring {
+            mass,
+            stiffness,
+            damping,
+        } => {
+            progress(
+                &Timing::Spring {
+                    mass,
+                    stiffness,
+                    damping,
+                },
+                local.max(0.0),
+            )
+            .0
+        }
+        Ease::Steps { count, jump } => steps(count, jump, t),
+    }
+}
+
+/// How long a spring ease takes to settle, in ms; `None` for any other ease,
+/// whose segment is as long as the gap to the next key. A segment shorter than
+/// this is cut at its next key.
+pub fn settle_ms(ease: &Ease) -> Option<f64> {
+    match *ease {
+        Ease::Spring {
+            mass,
+            stiffness,
+            damping,
+        } => Some(duration(&Timing::Spring {
+            mass,
+            stiffness,
+            damping,
+        })),
+        Ease::Curve(_) | Ease::Steps { .. } => None,
+    }
+}
+
+/// `track`'s value `ms` into its timeline: the first key's before it, the last
+/// key's after it, and between two keys the first one's ease. Colours mix in
+/// sRGB, premultiplied, as smart animate's do, and never overshoot.
+pub fn sample(track: &Track, ms: f64) -> Value {
+    let keys = &track.keys;
+    let Some(first) = keys.first() else {
+        return Value::Number(track.property.neutral().unwrap_or(0.0));
+    };
+    if ms <= f64::from(first.ms) {
+        return first.value;
+    }
+    let i = keys.partition_point(|k| f64::from(k.ms) <= ms);
+    let Some(b) = keys.get(i) else {
+        return keys[keys.len() - 1].value;
+    };
+    let a = &keys[i - 1];
+    let local = ms - f64::from(a.ms);
+    let p = segment_progress(&a.ease, local, f64::from(b.ms - a.ms));
+    match (a.value, b.value) {
+        (Value::Number(x), Value::Number(y)) => Value::Number(x + (y - x) * p),
+        (Value::Color(x), Value::Color(y)) => {
+            Value::Color(crate::anim::lerp_color(x, y, p.clamp(0.0, 1.0) as f32))
+        }
+        // `motion::check` refuses a track mixing the two; hold the earlier.
+        _ => a.value,
+    }
+}
+
+/// Where a timeline stands, `elapsed` ms after it started under `clock`: a time
+/// on it, or the stored design, which [`Ends`] shows outside the run. `elapsed`
+/// is negative before the start (a transition still playing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum At {
+    Design,
+    Ms(f64),
+}
+
+/// What CSS's `animation-*` properties make of `elapsed` on a timeline of
+/// `length_ms`: delay, speed, iterations, direction and fill mode.
+pub fn timeline_at(clock: &Clock, length_ms: f64, elapsed: f64) -> At {
+    let length = length_ms.max(0.0);
+    let speed = if clock.speed.is_finite() && clock.speed > 0.0 {
+        clock.speed
+    } else {
+        1.0
+    };
+    let delay = f64::from(clock.delay_ms);
+    if clock.repeat == Repeat::Hold {
+        // Paused, the negative delay picking the frame.
+        return At::Ms(((-delay) * speed).clamp(0.0, length));
+    }
+    // One pass in real time, and the time `i` passes in.
+    let pass = length / speed;
+    let at = |i: f64, p: f64| {
+        let forward = match clock.direction {
+            Direction::Normal => true,
+            Direction::Reverse => false,
+            Direction::Alternate => i % 2.0 == 0.0,
+            Direction::AlternateReverse => i % 2.0 != 0.0,
+        };
+        At::Ms(if forward { p } else { 1.0 - p } * length)
+    };
+    let passes = match clock.repeat {
+        Repeat::Once | Repeat::Hold => 1.0,
+        Repeat::Times(n) => f64::from(n.max(1)),
+        Repeat::Forever => f64::INFINITY,
+    };
+    let active = elapsed - delay;
+    if active < 0.0 {
+        return match clock.ends {
+            Ends::First | Ends::Both => at(0.0, 0.0),
+            Ends::Design | Ends::Last => At::Design,
+        };
+    }
+    if pass <= 0.0 {
+        return at(passes.min(1.0) - 1.0, 1.0);
+    }
+    if active >= pass * passes {
+        return match clock.ends {
+            Ends::Last | Ends::Both => at(passes - 1.0, 1.0),
+            Ends::Design | Ends::First => At::Design,
+        };
+    }
+    let i = (active / pass).floor();
+    at(i, (active - i * pass) / pass)
+}
+
+/// The pose `tracks` give a layer `ms` into the timeline they belong to: those
+/// of the instance's parent when `by_parent`, its own (or its main's) otherwise.
+/// A property with no track stays neutral.
+pub fn pose(tracks: &[Keyed<Track>], by_parent: bool, ms: f64) -> Pose {
+    let mut pose = Pose::default();
+    for t in tracks.iter().filter(|t| t.by_parent == by_parent) {
+        match (t.property, sample(t, ms)) {
+            (Property::X, Value::Number(v)) => pose.offset.x = v,
+            (Property::Y, Value::Number(v)) => pose.offset.y = v,
+            (Property::Rotation, Value::Number(v)) => pose.rotation = v,
+            (Property::ScaleX, Value::Number(v)) => pose.scale.x = v,
+            (Property::ScaleY, Value::Number(v)) => pose.scale.y = v,
+            // A spring may overshoot; opacity cannot.
+            (Property::Opacity, Value::Number(v)) => pose.opacity = Some(v.clamp(0.0, 1.0)),
+            (Property::Fill(id), Value::Color(c)) => pose.fills.push((id, c)),
+            _ => {}
+        }
+    }
+    pose
 }
 
 /// A damped spring pulling from 0 to 1, from rest.
@@ -282,5 +460,241 @@ mod tests {
                 .map_or(0.0, |k| ((k + 1) as f64 * step).min(SPRING_CAP));
             assert_eq!(s.settle, every, "{mass} {stiffness} {damping}");
         }
+    }
+
+    use mastik_core::ItemId;
+    use mastik_core::motion::Key;
+    use mastik_core::peniko::Color;
+
+    fn track(property: Property, keys: &[(u32, Value, Ease)]) -> Track {
+        Track {
+            property,
+            keys: keys
+                .iter()
+                .map(|&(ms, value, ease)| Key { ms, value, ease })
+                .collect(),
+            by_parent: false,
+        }
+    }
+
+    const LINEAR: Ease = Ease::Curve(Easing::Linear);
+
+    /// Before the first key and after the last the value holds; between, the
+    /// earlier key's ease carries it.
+    ///
+    /// flip: `sample` easing with the later key's ease → fails at "the first
+    /// key's ease".
+    #[test]
+    fn a_track_holds_outside_its_keys_and_eases_between() {
+        let t = track(
+            Property::X,
+            &[
+                (200, Value::Number(-80.0), LINEAR),
+                (600, Value::Number(0.0), Ease::Curve(Easing::EaseIn)),
+                (1000, Value::Number(40.0), LINEAR),
+            ],
+        );
+        assert_eq!(sample(&t, 0.0), Value::Number(-80.0));
+        assert_eq!(
+            sample(&t, 400.0),
+            Value::Number(-40.0),
+            "the first key's ease"
+        );
+        assert_eq!(sample(&t, 600.0), Value::Number(0.0), "exactly at a key");
+        let eased = sample(&t, 800.0).number().unwrap();
+        assert!((eased - 40.0 * ease(Easing::EaseIn, 0.5)).abs() < 1e-9);
+        assert_eq!(sample(&t, 5000.0), Value::Number(40.0));
+    }
+
+    /// `steps()` follows CSS: jump-end holds the start, jump-start the end, and
+    /// jump-none reaches both ends.
+    #[test]
+    fn steps_jump_as_css_does() {
+        assert_eq!(steps(4, Jump::End, 0.0), 0.0);
+        assert_eq!(steps(4, Jump::End, 0.3), 0.25);
+        assert_eq!(steps(4, Jump::End, 1.0), 1.0);
+        assert_eq!(steps(4, Jump::Start, 0.0), 0.25);
+        assert_eq!(steps(4, Jump::Start, 0.3), 0.5);
+        assert_eq!(steps(3, Jump::None, 0.0), 0.0);
+        assert_eq!(steps(3, Jump::None, 0.5), 0.5);
+        assert_eq!(steps(3, Jump::None, 0.99), 1.0);
+        assert_eq!(steps(1, Jump::Both, 0.0), 0.5);
+        // Hold is steps(1, jump-end): the value waits for the next key.
+        assert_eq!(steps(1, Jump::End, 0.99), 0.0);
+    }
+
+    /// A spring segment overshoots, and is cut where the next key starts.
+    #[test]
+    fn a_spring_overshoots_and_is_cut_at_the_next_key() {
+        let spring = Ease::Spring {
+            mass: 1.0,
+            stiffness: 300.0,
+            damping: 8.0,
+        };
+        let t = track(
+            Property::Y,
+            &[
+                (0, Value::Number(0.0), spring),
+                (150, Value::Number(100.0), LINEAR),
+            ],
+        );
+        let peak = (1..150)
+            .map(|ms| sample(&t, f64::from(ms)).number().unwrap())
+            .fold(f64::MIN, f64::max);
+        assert!(peak > 100.0, "overshoots: {peak}");
+        assert!(
+            settle_ms(&spring).unwrap() > 150.0,
+            "would run past the key"
+        );
+        assert_eq!(sample(&t, 150.0), Value::Number(100.0), "cut at the key");
+    }
+
+    /// A colour mixes premultiplied, and a spring never pushes it past its ends.
+    #[test]
+    fn a_colour_mixes_premultiplied_and_never_overshoots() {
+        let clear = Color::new([1.0, 0.0, 0.0, 0.0]);
+        let t = track(
+            Property::Fill(ItemId::positional(0)),
+            &[
+                (0, Value::Color(clear), LINEAR),
+                (100, Value::Color(Color::WHITE), LINEAR),
+            ],
+        );
+        let half = sample(&t, 50.0).color().unwrap();
+        assert_eq!(
+            half.components,
+            [1.0, 1.0, 1.0, 0.5],
+            "no red from the clear end"
+        );
+        let spring = track(
+            Property::Fill(ItemId::positional(0)),
+            &[
+                (
+                    0,
+                    Value::Color(Color::BLACK),
+                    Ease::Spring {
+                        mass: 1.0,
+                        stiffness: 300.0,
+                        damping: 4.0,
+                    },
+                ),
+                (2000, Value::Color(Color::WHITE), LINEAR),
+            ],
+        );
+        for ms in 0..2000 {
+            let c = sample(&spring, f64::from(ms)).color().unwrap();
+            assert!(c.components.iter().all(|x| (0.0..=1.0).contains(x)), "{ms}");
+        }
+    }
+
+    fn clock(repeat: Repeat, direction: Direction, ends: Ends) -> Clock {
+        Clock {
+            delay_ms: 0,
+            repeat,
+            direction,
+            speed: 1.0,
+            ends,
+        }
+    }
+
+    /// Before the start a timeline shows its first key, after the end its last,
+    /// unless its ends say design.
+    ///
+    /// flip: `timeline_at` answering `Design` before the start for `Both` →
+    /// fails at "the first key before".
+    #[test]
+    fn the_ends_pick_the_first_key_the_last_or_the_design() {
+        let both = clock(Repeat::Once, Direction::Normal, Ends::Both);
+        assert_eq!(
+            timeline_at(&both, 1000.0, -50.0),
+            At::Ms(0.0),
+            "the first key before"
+        );
+        assert_eq!(timeline_at(&both, 1000.0, 250.0), At::Ms(250.0));
+        assert_eq!(
+            timeline_at(&both, 1000.0, 1500.0),
+            At::Ms(1000.0),
+            "the last after"
+        );
+        let design = clock(Repeat::Once, Direction::Normal, Ends::Design);
+        assert_eq!(timeline_at(&design, 1000.0, -50.0), At::Design);
+        assert_eq!(timeline_at(&design, 1000.0, 1500.0), At::Design);
+        let first = clock(Repeat::Once, Direction::Reverse, Ends::First);
+        assert_eq!(
+            timeline_at(&first, 1000.0, -1.0),
+            At::Ms(1000.0),
+            "reverse starts at the end"
+        );
+        assert_eq!(timeline_at(&first, 1000.0, 1500.0), At::Design);
+    }
+
+    /// Repeats, alternation, delay and speed follow CSS's arithmetic.
+    #[test]
+    fn repeat_direction_delay_and_speed_follow_css() {
+        let alt = clock(Repeat::Times(3), Direction::Alternate, Ends::Both);
+        assert_eq!(timeline_at(&alt, 1000.0, 250.0), At::Ms(250.0));
+        assert_eq!(
+            timeline_at(&alt, 1000.0, 1250.0),
+            At::Ms(750.0),
+            "the second pass runs back"
+        );
+        assert_eq!(timeline_at(&alt, 1000.0, 2250.0), At::Ms(250.0));
+        assert_eq!(
+            timeline_at(&alt, 1000.0, 9000.0),
+            At::Ms(1000.0),
+            "three passes end forward"
+        );
+        let forever = clock(Repeat::Forever, Direction::Normal, Ends::Both);
+        assert_eq!(timeline_at(&forever, 1000.0, 123_400.0), At::Ms(400.0));
+        let late = Clock {
+            delay_ms: 270,
+            speed: 2.0,
+            ..clock(Repeat::Once, Direction::Normal, Ends::Both)
+        };
+        assert_eq!(
+            timeline_at(&late, 800.0, 270.0 + 100.0),
+            At::Ms(200.0),
+            "twice as fast"
+        );
+        assert_eq!(
+            timeline_at(&late, 800.0, 100.0),
+            At::Ms(0.0),
+            "still delayed"
+        );
+        // A negative delay starts part-way in.
+        let early = Clock {
+            delay_ms: -400,
+            ..clock(Repeat::Once, Direction::Normal, Ends::Both)
+        };
+        assert_eq!(timeline_at(&early, 1000.0, 0.0), At::Ms(400.0));
+        // Hold shows one frame, picked by the negative delay.
+        let hold = Clock {
+            delay_ms: -400,
+            ..clock(Repeat::Hold, Direction::Normal, Ends::Both)
+        };
+        assert_eq!(timeline_at(&hold, 1000.0, 5000.0), At::Ms(400.0));
+    }
+
+    /// A layer's pose reads its own scope's tracks only, and clamps opacity.
+    #[test]
+    fn a_pose_reads_one_scope_and_clamps_opacity() {
+        let mut parent = track(Property::X, &[(0, Value::Number(30.0), LINEAR)]);
+        parent.by_parent = true;
+        let own = vec![
+            Keyed::new(ItemId::positional(0), parent),
+            Keyed::new(
+                ItemId::positional(1),
+                track(Property::Rotation, &[(0, Value::Number(720.0), LINEAR)]),
+            ),
+            Keyed::new(
+                ItemId::positional(2),
+                track(Property::Opacity, &[(0, Value::Number(1.2), LINEAR)]),
+            ),
+        ];
+        let main = pose(&own, false, 0.0);
+        assert_eq!(main.offset.x, 0.0, "the parent's track is not the main's");
+        assert_eq!(main.rotation, 720.0, "turns kept");
+        assert_eq!(main.opacity, Some(1.0));
+        assert_eq!(pose(&own, true, 0.0).offset.x, 30.0);
     }
 }

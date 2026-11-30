@@ -50,6 +50,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             19 => migrate_19_to_20(&mut value),
             20 => migrate_20_to_21(&mut value),
             21 => migrate_21_to_22(&mut value),
+            22 => migrate_22_to_23(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -534,6 +535,20 @@ fn migrate_21_to_22(value: &mut Value) {
     {
         inner["schema_version"] = Value::from(22u32);
         charts_to_22(inner);
+    }
+}
+
+/// v22 → v23: motion (`NodeDto::tracks`, `NodeDto::timeline`). A number and
+/// nothing else: a v22 file holds none, and the older build would drop them on
+/// save.
+fn migrate_22_to_23(value: &mut Value) {
+    value["schema_version"] = Value::from(23u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(23u32);
     }
 }
 

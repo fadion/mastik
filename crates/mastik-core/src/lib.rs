@@ -65,6 +65,7 @@ pub mod measure;
 pub mod merge;
 pub mod mesh;
 pub mod meta;
+pub mod motion;
 pub mod naming;
 pub mod node;
 pub mod noise;

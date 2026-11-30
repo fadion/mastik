@@ -113,6 +113,9 @@ fn mode(op: &Operation) -> Mode {
         | Operation::SetEffects { .. }
         | Operation::SetExports { .. }
         | Operation::SetReactions { .. }
+        // A track is one field: a copy follows its main's track whole, keys and
+        // all, while it still equals the main's old one.
+        | Operation::SetTracks { .. }
         | Operation::SetLayoutGrids { .. } => Mode::Items,
         // A lock is how one person is editing, not what the layer is.
         Operation::SetLocked { .. }
@@ -152,6 +155,8 @@ fn mode(op: &Operation) -> Mode {
         | Operation::CloseVault { .. }
         // A copy is never vendored, so no copy follows a main's provenance.
         | Operation::SetOrigin { .. }
+        // A main's timeline is its own; an instance plays it through its link.
+        | Operation::SetTimeline { .. }
         // A detached layer is no copy, so no copy follows its record.
         | Operation::SetDetachedFrom { .. }
         // The variables table is the document's, read by main and copy alike:
@@ -1542,6 +1547,9 @@ pub(crate) fn untouched(
         href,
         reactions,
         play,
+        tracks,
+        // A main's own, never followed (`Operation::SetTimeline` skips).
+        timeline: _,
         // Never on a copy: becoming one clears it.
         detached_from: _,
         brush,
@@ -1574,6 +1582,7 @@ pub(crate) fn untouched(
         && c.exports == *exports
         && c.reactions == *reactions
         && c.play == *play
+        && c.tracks == *tracks
         && c.grids == *grids
         && c.insets == *insets
         && c.display == *display
@@ -1734,6 +1743,11 @@ pub(crate) fn follow(
         (O::SetPlay { play: n, .. }, O::SetPlay { play: o, .. }, O::SetPlay { play: c, .. }) => {
             changed(c, fields(o, n, c)).map(|play| O::SetPlay { id: m, play })
         }
+        (
+            O::SetTracks { tracks: n, .. },
+            O::SetTracks { tracks: o, .. },
+            O::SetTracks { tracks: c, .. },
+        ) => changed(c, items(o, n, c)).map(|tracks| O::SetTracks { id: m, tracks }),
         (
             O::SetLayoutGrids { grids: n, .. },
             O::SetLayoutGrids { grids: o, .. },

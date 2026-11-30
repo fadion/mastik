@@ -2692,6 +2692,11 @@ impl Builder<'_> {
                 values: pn.variant.clone(),
             },
             Operation::SetProperties { id: d, props },
+            // A main's timeline, which `state_ops` leaves out as no override.
+            Operation::SetTimeline {
+                id: d,
+                timeline: pn.timeline,
+            },
             Operation::SetOrigin { id: d, origin },
         ] {
             self.push(op)?;

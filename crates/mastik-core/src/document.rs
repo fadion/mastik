@@ -219,6 +219,8 @@ pub(crate) fn root_node(id: NodeId, name: String) -> Node {
         href: String::new(),
         reactions: Vec::new(),
         play: Default::default(),
+        tracks: Vec::new(),
+        timeline: None,
         detached_from: None,
         brush: None,
         origin: None,
@@ -1836,6 +1838,8 @@ impl Document {
                 self.op_set_reactions(*id, reactions, dirty)
             }
             Operation::SetPlay { id, play } => self.op_set_play(*id, play, dirty),
+            Operation::SetTracks { id, tracks } => self.op_set_tracks(*id, tracks, dirty),
+            Operation::SetTimeline { id, timeline } => self.op_set_timeline(*id, timeline, dirty),
             Operation::SetLayoutGrids { id, grids } => self.op_set_grids(*id, grids, dirty),
             Operation::SetInsets { id, insets } => self.op_set_insets(*id, insets, dirty),
             Operation::SetDisplay { id, display } => self.op_set_display(*id, display, dirty),
@@ -2791,6 +2795,8 @@ impl Document {
             href: String::new(),
             reactions: Vec::new(),
             play: Default::default(),
+            tracks: Vec::new(),
+            timeline: None,
             detached_from: None,
             brush: None,
             origin: None,
@@ -3527,6 +3533,36 @@ impl Document {
         let old = std::mem::replace(&mut node.play, play.clone());
         dirty.0.insert(id);
         Ok(Operation::SetPlay { id, play: old })
+    }
+
+    /// Replace a layer's tracks (`crate::motion`), returning the inverse.
+    fn op_set_tracks(
+        &mut self,
+        id: NodeId,
+        tracks: &[Keyed<crate::motion::Track>],
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        crate::motion::check(tracks).map_err(OpError::BadMotion)?;
+        let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;
+        let old = std::mem::replace(&mut node.tracks, tracks.to_vec());
+        dirty.0.insert(id);
+        Ok(Operation::SetTracks { id, tracks: old })
+    }
+
+    /// Replace the settings of the timeline a layer owns, returning the inverse.
+    fn op_set_timeline(
+        &mut self,
+        id: NodeId,
+        timeline: &Option<crate::motion::Timeline>,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        if let Some(t) = timeline {
+            t.check().map_err(OpError::BadMotion)?;
+        }
+        let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;
+        let old = std::mem::replace(&mut node.timeline, *timeline);
+        dirty.0.insert(id);
+        Ok(Operation::SetTimeline { id, timeline: old })
     }
 
     /// Replace a layer's layout grids (`crate::layout`), returning the inverse.
@@ -4537,6 +4573,10 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
             play: n
                 .play
                 .map_layers(&mut |id| map.get(&id).copied().unwrap_or(id)),
+            // Duplicate and paste carry motion: a track names only its own
+            // layer's fills, whose item ids a copy keeps.
+            tracks: n.tracks.clone(),
+            timeline: n.timeline,
             // A copy of a detached layer was detached from the same main.
             detached_from: n.detached_from,
             // A brush copied along is the copy's brush; one left behind stays
@@ -4841,6 +4881,8 @@ mod tests {
             href: String::new(),
             reactions: Vec::new(),
             play: Default::default(),
+            tracks: Vec::new(),
+            timeline: None,
             detached_from: None,
             brush: None,
             origin: None,

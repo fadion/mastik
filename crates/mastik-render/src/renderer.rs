@@ -1908,6 +1908,10 @@ impl RenderOverrides {
             | Operation::SetExports { .. }
             | Operation::SetReactions { .. }
             | Operation::SetPlay { .. }
+            // The design shows the timeline at its design time; the playhead
+            // draws through its own layer.
+            | Operation::SetTracks { .. }
+            | Operation::SetTimeline { .. }
             | Operation::SetFillHiddenInExport { .. }
             | Operation::SetLayoutGrids { .. }
             // Being a main or linked draws nothing (`changes_ink` agrees), nor does a

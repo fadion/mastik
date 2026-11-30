@@ -422,6 +422,14 @@ pub(crate) struct NodeDto {
     /// The layer's other prototype settings, absent at their defaults. New in v20.
     #[serde(default, skip_serializing_if = "crate::prototype::LayerPlay::is_empty")]
     pub play: crate::prototype::LayerPlay,
+    /// The layer's tracks (`crate::motion`), absent when none. New in v23. A
+    /// track the door would refuse is dropped on load, not the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<Keyed<crate::motion::Track>>,
+    /// The settings of the timeline this owner holds, absent when none. New in
+    /// v23; dropped on load where the door would refuse it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<crate::motion::Timeline>,
     /// The main a detached layer was an instance of, as a wire id, absent when
     /// none. New in v19. Not checked against the document: the main may since
     /// have been deleted, and the layer was still detached from it.
@@ -596,6 +604,8 @@ impl NodeDto {
             href: n.href.clone(),
             reactions: n.reactions.clone(),
             play: n.play.clone(),
+            tracks: n.tracks.clone(),
+            timeline: n.timeline,
             detached_from: n.detached_from.map(NodeId::to_wire),
             brush: n.brush.map(|l| BrushLinkDto {
                 of: l.of.to_wire(),
@@ -792,6 +802,14 @@ impl NodeDto {
                     ..self.play
                 },
             },
+            tracks: self.tracks.into_iter().fold(Vec::new(), |mut kept, t| {
+                kept.push(t);
+                if crate::motion::check(&kept).is_err() {
+                    kept.pop();
+                }
+                kept
+            }),
+            timeline: self.timeline.filter(|t| t.check().is_ok()),
             detached_from,
             brush,
             origin: self

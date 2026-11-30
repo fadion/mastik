@@ -1096,7 +1096,7 @@ fn ramp_at(stops: &[mastik_core::peniko::ColorStop], offset: f32) -> Color {
     stops.last().map_or(Color::TRANSPARENT, srgb)
 }
 
-fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+pub(crate) fn lerp_color(a: Color, b: Color, t: f32) -> Color {
     let (x, y) = (a.components, b.components);
     let alpha = x[3] + (y[3] - x[3]) * t;
     if alpha <= 0.0 {

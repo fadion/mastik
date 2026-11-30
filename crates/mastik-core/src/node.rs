@@ -168,6 +168,15 @@ pub struct Node {
     /// This layer's prototype settings besides its reactions: a frame's scroll
     /// and overlay defaults, a child's pin, an input's variable. Never drawn.
     pub(crate) play: crate::prototype::LayerPlay,
+    /// The properties this layer animates (`crate::motion`), one track each, on
+    /// the timeline of its nearest owner. Never drawn: the stored design is the
+    /// timeline at its design time, so `Operation::SetTracks` answers `false` to
+    /// `changes_ink`. A copy keeps them and follows its main's track by track.
+    pub(crate) tracks: Vec<Keyed<crate::motion::Track>>,
+    /// The settings of the timeline this layer owns, when it is a top-level
+    /// frame or a main that has one. A copy never keeps it: an instance plays its
+    /// main's.
+    pub(crate) timeline: Option<crate::motion::Timeline>,
     /// The main component this layer was an instance of before it was detached
     /// (`crate::component::detach`), so a document can count its detached
     /// layers. Never drawn; a copy keeps it, and becoming an instance clears it.
@@ -236,6 +245,7 @@ impl Node {
         // pointed them at the new layers, which would make every one an override.
         self.reactions = source.reactions.clone();
         self.play = source.play.clone();
+        self.timeline = None;
         self.swap = None;
         self.component = false;
         self.set = None;
@@ -424,7 +434,8 @@ impl Node {
             .or_else(|| first_duplicate(&self.exports))
             .or_else(|| first_duplicate(&self.grids))
             .or_else(|| first_duplicate(&self.props))
-            .or_else(|| first_duplicate(&self.reactions));
+            .or_else(|| first_duplicate(&self.reactions))
+            .or_else(|| first_duplicate(&self.tracks));
         match dup {
             Some(item) => Err(crate::op::OpError::DuplicateItemId(self.id, item)),
             None => Ok(()),
@@ -547,6 +558,14 @@ impl Node {
     /// Whether this layer has reactions or prototype settings of its own.
     pub fn in_prototype(&self) -> bool {
         !self.reactions.is_empty() || !self.play.is_empty()
+    }
+    /// The properties this layer animates, one track each (`crate::motion`).
+    pub fn tracks(&self) -> &[Keyed<crate::motion::Track>] {
+        &self.tracks
+    }
+    /// The settings of the timeline this layer owns, if it has one.
+    pub fn timeline(&self) -> Option<&crate::motion::Timeline> {
+        self.timeline.as_ref()
     }
     /// The layout grids drawn over this layer, in the order the panel shows
     /// them (`crate::layout`).

@@ -519,6 +519,7 @@ pub fn item_removal(
         Operation::SetEffects { effects, .. } => effects.retain(|f| f.id != item),
         Operation::SetExports { exports, .. } => exports.retain(|f| f.id != item),
         Operation::SetReactions { reactions, .. } => reactions.retain(|f| f.id != item),
+        Operation::SetTracks { tracks, .. } => tracks.retain(|f| f.id != item),
         Operation::SetLayoutGrids { grids, .. } => grids.retain(|f| f.id != item),
         _ => return None,
     }

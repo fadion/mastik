@@ -226,6 +226,18 @@ pub enum Operation {
         id: NodeId,
         play: crate::prototype::LayerPlay,
     },
+    /// The layer's tracks (`crate::motion`), written whole like the other keyed
+    /// lists. **Never drawn**: the stored design is the timeline at its design
+    /// time, so `false` to [`Self::changes_ink`].
+    SetTracks {
+        id: NodeId,
+        tracks: Vec<Keyed<crate::motion::Track>>,
+    },
+    /// The settings of the timeline an owner holds, `None` for none. Never drawn.
+    SetTimeline {
+        id: NodeId,
+        timeline: Option<crate::motion::Timeline>,
+    },
     /// The columns and rows drawn over this layer (`crate::layout`), written whole.
     /// **Chrome, like the guide operations**: `false` to [`Self::changes_ink`].
     SetLayoutGrids {
@@ -773,6 +785,8 @@ impl Operation {
             | Operation::SetExports { id, .. }
             | Operation::SetReactions { id, .. }
             | Operation::SetPlay { id, .. }
+            | Operation::SetTracks { id, .. }
+            | Operation::SetTimeline { id, .. }
             | Operation::SetCredit { id, .. }
             | Operation::SetElement { id, .. }
             | Operation::SetChart { id, .. }
@@ -917,6 +931,8 @@ impl Operation {
             | Operation::SetExports { id, .. }
             | Operation::SetReactions { id, .. }
             | Operation::SetPlay { id, .. }
+            | Operation::SetTracks { id, .. }
+            | Operation::SetTimeline { id, .. }
             | Operation::SetCredit { id, .. }
             | Operation::SetElement { id, .. }
             | Operation::SetChart { id, .. }
@@ -1030,6 +1046,10 @@ impl Operation {
             | Operation::SetExports { .. }
             | Operation::SetReactions { .. }
             | Operation::SetPlay { .. }
+            // The stored design is the timeline at its design time; only the
+            // playhead's own layer draws a track.
+            | Operation::SetTracks { .. }
+            | Operation::SetTimeline { .. }
             // The canvas draws a frame's fills whether or not exports keep them.
             | Operation::SetFillHiddenInExport { .. }
             // A layout grid is drawn over a frame and is never in it.
@@ -1531,6 +1551,10 @@ impl Operation {
                 node(id).is_some_and(|n| n.reactions() == reactions)
             }
             Operation::SetPlay { id, play } => node(id).is_some_and(|n| n.play() == play),
+            Operation::SetTracks { id, tracks } => node(id).is_some_and(|n| n.tracks() == tracks),
+            Operation::SetTimeline { id, timeline } => {
+                node(id).is_some_and(|n| n.timeline() == timeline.as_ref())
+            }
             Operation::SetLayoutGrids { id, grids } => node(id).is_some_and(|n| n.grids() == grids),
             Operation::SetInsets { id, insets } => node(id).is_some_and(|n| {
                 let mut stored = *insets;
@@ -2035,6 +2059,10 @@ pub enum OpError {
     /// A layer's or page's prototype settings hold a number that is not usable.
     #[error("a prototype setting is not usable")]
     BadPlay,
+    /// A layer's tracks failed [`crate::motion::check`], or a timeline
+    /// [`crate::motion::Timeline::check`].
+    #[error("{0}")]
+    BadMotion(crate::motion::MotionError),
 }
 
 #[cfg(test)]
@@ -2070,6 +2098,8 @@ mod changes_ink_tests {
                 id,
                 play: Default::default(),
             },
+            Operation::SetTracks { id, tracks: vec![] },
+            Operation::SetTimeline { id, timeline: None },
             Operation::SetLayoutGrids { id, grids: vec![] },
             // Read by exports only; the canvas draws the fills either way.
             Operation::SetFillHiddenInExport { id, hidden: true },
@@ -2220,7 +2250,7 @@ mod changes_ink_tests {
                 source: "print(1)".into(),
             },
         ];
-        assert_eq!(invisible.len(), 56, "the whole false arm");
+        assert_eq!(invisible.len(), 58, "the whole false arm");
         for op in &invisible {
             assert!(
                 !op.changes_ink(),

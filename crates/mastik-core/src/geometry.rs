@@ -2252,6 +2252,8 @@ mod tests {
             href: String::new(),
             reactions: Vec::new(),
             play: Default::default(),
+            tracks: Vec::new(),
+            timeline: None,
             detached_from: None,
             brush: None,
             origin: None,

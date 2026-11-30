@@ -12,8 +12,8 @@ true.
 Keyframe timelines for motion *within* a screen or a state: a screen settling in, a loader, a
 hovered icon nudging. Prototyping keeps the motion *between* them. The bound that decides
 everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
-and code export play the same numbers, and code export never needs a script. The rules go into a
-new `design/motion.md` as slice 1 lands. Taken in slice order.
+and code export play the same numbers, and code export never needs a script. The model, its save format and the shared evaluator are
+built (`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
 
 **The model**, decided:
 - **Owners.** A timeline belongs to a top-level frame or a main: a plain component, or each variant
@@ -57,8 +57,7 @@ new `design/motion.md` as slice 1 lands. Taken in slice order.
   - chart parts, and list copies (a list frame gets *Stagger* instead);
   - fields bound to a variable;
   - path points, text, gradient stops, image framing, gap and padding, blend modes.
-- **Saving** takes a number-only bump (a released version takes no new key) with the kit's
-  published document; the snapshot gains `motion` under its own `snapshot_version` bump.
+- **The snapshot** gains `motion`, absent when empty, under its own `snapshot_version` bump.
 
 **When a timeline plays**, decided:
 - **There is no trigger setting.** A screen's timeline plays when the screen is shown (navigate,
@@ -129,7 +128,7 @@ new `design/motion.md` as slice 1 lands. Taken in slice order.
    - The panel, key marks and Auto-key.
    - The playhead layer, tool evaluation and the commit-door rewrite.
    - The every-door pass and the lifecycles.
-   - The save and snapshot bumps.
+   - The snapshot bump.
    - A renderer audit of blurs, shadows, grain and glass under scale, which the transform has never
      held.
    - The player, HTML code export, the reduced-motion wrap and the report. Large.

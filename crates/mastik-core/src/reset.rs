@@ -97,6 +97,10 @@ pub fn state_ops(node: &Node) -> Vec<Operation> {
         href,
         reactions,
         play,
+        // A track is one field under the override rule.
+        tracks,
+        // A main's own; an instance plays its main's (`Node::make_copy_of`).
+        timeline: _,
         // A vendored node's provenance (§15 D1012) — never on a copy, so never an
         // override.
         origin: _,
@@ -175,6 +179,10 @@ pub fn state_ops(node: &Node) -> Vec<Operation> {
         O::SetPlay {
             id,
             play: play.clone(),
+        },
+        O::SetTracks {
+            id,
+            tracks: tracks.clone(),
         },
         O::SetCredit {
             id,
@@ -537,6 +545,9 @@ fn compare(theirs: &Operation, cur: &Operation) -> Option<Override> {
         }
         (O::SetReactions { reactions: s, id }, O::SetReactions { reactions: c, .. }) => {
             return list(s, c, |reactions| O::SetReactions { id: *id, reactions });
+        }
+        (O::SetTracks { tracks: s, id }, O::SetTracks { tracks: c, .. }) => {
+            return list(s, c, |tracks| O::SetTracks { id: *id, tracks });
         }
         (O::SetLayoutGrids { grids: s, id }, O::SetLayoutGrids { grids: c, .. }) => {
             return list(s, c, |grids| O::SetLayoutGrids { id: *id, grids });

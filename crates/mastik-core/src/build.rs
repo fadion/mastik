@@ -1233,6 +1233,18 @@ fn carried_settings(node: &crate::Node, new: NodeId, to_frame: bool) -> Vec<Oper
             play: node.play().clone(),
         });
     }
+    if !node.tracks().is_empty() {
+        ops.push(Operation::SetTracks {
+            id: new,
+            tracks: node.tracks().to_vec(),
+        });
+    }
+    if node.timeline().is_some() {
+        ops.push(Operation::SetTimeline {
+            id: new,
+            timeline: node.timeline().copied(),
+        });
+    }
     ops.extend(carried_mask(node, new));
     ops
 }
@@ -3137,6 +3149,14 @@ pub(crate) fn replace_with_path(
         ops.push(Operation::SetPlay {
             id: new,
             play: node.play().clone(),
+        });
+    }
+    // The path keeps the shape's fills and their ids, so its fill tracks still
+    // name them.
+    if !node.tracks().is_empty() {
+        ops.push(Operation::SetTracks {
+            id: new,
+            tracks: node.tracks().to_vec(),
         });
     }
     // `Node::fill_rule` derives even-odd for an `Exclude` from the operation, which

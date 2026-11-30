@@ -1,0 +1,330 @@
+//! The motion model on a layer (`motion`): tracks and timelines through the
+//! commit door, undo, the save format, a copy and an instance.
+
+use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+use mastik_core::motion::{Ease, Key, MotionError, Property, Repeat, Timeline, Track, Value};
+use mastik_core::{
+    Document, History, IdSource, Keyed, NodeId, NodeKind, OpError, Operation, Transaction, io,
+};
+
+fn frame(id: NodeId, parent: NodeId, index: usize, name: &str) -> Operation {
+    Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Artboard {
+            size: Size::new(100.0, 100.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::IDENTITY),
+        name: Some(name.into()),
+    }
+}
+
+/// A page holding a frame `screen` with a child frame `card`.
+fn screen() -> (Document, IdSource, NodeId, NodeId) {
+    let mut ids = IdSource::new(0x7E);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let (screen, card) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        frame(screen, page, 0, "Screen"),
+        frame(card, screen, 0, "Card"),
+    ]))
+    .expect("seed");
+    (doc, ids, screen, card)
+}
+
+fn track(ids: &mut IdSource, property: Property, keys: &[(u32, f64)]) -> Keyed<Track> {
+    Keyed::new(
+        ids.mint_item(),
+        Track {
+            property,
+            keys: keys
+                .iter()
+                .map(|&(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::default(),
+                })
+                .collect(),
+            by_parent: false,
+        },
+    )
+}
+
+fn set(id: NodeId, tracks: Vec<Keyed<Track>>) -> Transaction {
+    Transaction(vec![Operation::SetTracks { id, tracks }])
+}
+
+fn round_trip(doc: &Document) -> Document {
+    io::load(&io::save(doc).expect("saves")).expect("loads")
+}
+
+/// A layer's tracks and an owner's timeline save and load as they were.
+///
+/// flip: `NodeDto::from_node` writing no tracks → fails at "tracks loaded".
+#[test]
+fn tracks_and_a_timeline_round_trip_through_the_file() {
+    let (mut doc, mut ids, screen, card) = screen();
+    let tracks = vec![
+        track(&mut ids, Property::X, &[(0, -80.0), (400, 0.0)]),
+        track(&mut ids, Property::Opacity, &[(0, 0.0), (250, 1.0)]),
+    ];
+    let timeline = Timeline {
+        length_ms: 2400,
+        design_ms: 2400,
+        repeat: Repeat::Forever,
+        ..Timeline::default()
+    };
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: card,
+            tracks: tracks.clone(),
+        },
+        Operation::SetTimeline {
+            id: screen,
+            timeline: Some(timeline),
+        },
+    ]))
+    .expect("taken");
+    let loaded = round_trip(&doc);
+    assert_eq!(loaded.get(card).unwrap().tracks(), tracks, "tracks loaded");
+    assert_eq!(
+        loaded.get(screen).unwrap().timeline(),
+        Some(&timeline),
+        "timeline loaded"
+    );
+}
+
+/// A file holding a track the door would refuse loads, without that track.
+///
+/// flip: `NodeDto::into_node` keeping every track → fails at "the bad track is
+/// dropped".
+#[test]
+fn a_track_the_door_would_refuse_is_dropped_on_load() {
+    let (mut doc, mut ids, _, card) = screen();
+    let good = track(&mut ids, Property::X, &[(0, 0.0), (100, 5.0)]);
+    doc.apply(&set(card, vec![good.clone()])).expect("taken");
+    let text = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let bad = serde_json::json!({
+        "id": "7e:999",
+        "property": "Opacity",
+        "keys": [{ "ms": 0, "value": { "Number": 3.0 } }]
+    });
+    let wire = card.to_wire();
+    let node = json["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|n| n["id"] == wire.as_str())
+        .unwrap();
+    node["tracks"].as_array_mut().unwrap().push(bad);
+    let loaded = io::load(json.to_string().as_bytes()).expect("loads");
+    assert_eq!(
+        loaded.get(card).unwrap().tracks(),
+        [good],
+        "the bad track is dropped"
+    );
+}
+
+/// The door refuses a track no timeline could play, and undo puts back the old
+/// list.
+///
+/// flip: `op_set_tracks` skipping `motion::check` → fails at "refused".
+#[test]
+fn the_door_checks_tracks_and_undo_restores_them() {
+    let (mut doc, mut ids, _, card) = screen();
+    let unsorted = track(&mut ids, Property::Y, &[(300, 0.0), (100, 1.0)]);
+    assert!(
+        matches!(
+            doc.apply(&set(card, vec![unsorted])),
+            Err(OpError::BadMotion(MotionError::KeyOrder))
+        ),
+        "refused"
+    );
+    let first = vec![track(
+        &mut ids,
+        Property::Rotation,
+        &[(0, 0.0), (800, 720.0)],
+    )];
+    let second = vec![track(&mut ids, Property::ScaleX, &[(0, 1.0), (300, 1.2)])];
+    let mut history = History::new();
+    history.commit(&mut doc, set(card, first.clone())).unwrap();
+    history.commit(&mut doc, set(card, second.clone())).unwrap();
+    assert_eq!(doc.get(card).unwrap().tracks(), second);
+    history.undo(&mut doc).unwrap();
+    assert_eq!(doc.get(card).unwrap().tracks(), first, "undo restores");
+}
+
+/// A timeline whose design time lies past its length is refused.
+#[test]
+fn the_door_checks_a_timeline() {
+    let (mut doc, _, screen, _) = screen();
+    let timeline = Timeline {
+        length_ms: 500,
+        design_ms: 600,
+        ..Timeline::default()
+    };
+    assert!(matches!(
+        doc.apply(&Transaction(vec![Operation::SetTimeline {
+            id: screen,
+            timeline: Some(timeline),
+        }])),
+        Err(OpError::BadMotion(MotionError::BadLength))
+    ));
+}
+
+/// A main with a timeline and a keyed child, and an instance of it on the page.
+struct Instance {
+    doc: Document,
+    ids: IdSource,
+    main: NodeId,
+    child: NodeId,
+    instance: NodeId,
+    copy: NodeId,
+}
+
+fn instance() -> Instance {
+    let (mut doc, mut ids, main, child) = screen();
+    let page = doc.pages()[0].id;
+    let tracks = vec![track(&mut ids, Property::X, &[(0, 0.0), (500, 40.0)])];
+    doc.apply(&Transaction(vec![
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline::default()),
+        },
+        Operation::SetTracks { id: child, tracks },
+    ]))
+    .expect("a main");
+    let (tx, instance) =
+        mastik_core::build::place_instance(&doc, &mut ids, main, page, None).expect("placed");
+    doc.apply(&tx).expect("instance");
+    let copy = mastik_core::build::subtree_nodes(&doc, &[instance])
+        .into_iter()
+        .find(|id| doc.get(*id).unwrap().name() == "Card")
+        .unwrap();
+    Instance {
+        doc,
+        ids,
+        main,
+        child,
+        instance,
+        copy,
+    }
+}
+
+fn commit(f: &mut Instance, tx: Transaction) {
+    let mut tx = tx;
+    mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+    f.doc.apply(&tx).expect("commits");
+}
+
+/// An instance holds its main's tracks but never its timeline, which it plays
+/// through its link.
+///
+/// flip: `Node::make_copy_of` keeping the timeline → fails at "no timeline".
+#[test]
+fn an_instance_holds_its_mains_tracks_and_no_timeline() {
+    let f = instance();
+    assert_eq!(
+        f.doc.get(f.copy).unwrap().tracks(),
+        f.doc.get(f.child).unwrap().tracks(),
+        "the main's tracks"
+    );
+    assert!(f.doc.get(f.main).unwrap().timeline().is_some());
+    assert_eq!(
+        f.doc.get(f.instance).unwrap().timeline(),
+        None,
+        "no timeline"
+    );
+}
+
+/// A main's track edit reaches a copy still holding the main's track, and not a
+/// copy that overrode it: a track is one field.
+///
+/// flip: `propagate::mode` answering `Skip` for `SetTracks` → fails at
+/// "followed".
+#[test]
+fn a_copy_follows_its_mains_track_whole_until_it_overrides_it() {
+    let mut f = instance();
+    let (child, copy) = (f.child, f.copy);
+    let main_track = f.doc.get(child).unwrap().tracks()[0].clone();
+    let moved = main_track.map(|t| Track {
+        keys: vec![
+            t.keys[0],
+            Key {
+                ms: 700,
+                ..t.keys[1]
+            },
+        ],
+        ..t.clone()
+    });
+    commit(&mut f, set(child, vec![moved.clone()]));
+    assert_eq!(
+        f.doc.get(copy).unwrap().tracks(),
+        std::slice::from_ref(&moved),
+        "followed"
+    );
+
+    // The copy overrides the whole track; a later main edit leaves it alone.
+    let own = moved.map(|t| Track {
+        keys: vec![
+            t.keys[0],
+            Key {
+                value: Value::Number(99.0),
+                ..t.keys[1]
+            },
+        ],
+        ..t.clone()
+    });
+    commit(&mut f, set(copy, vec![own.clone()]));
+    let again = moved.map(|t| Track {
+        keys: vec![
+            t.keys[0],
+            Key {
+                ms: 900,
+                ..t.keys[1]
+            },
+        ],
+        ..t.clone()
+    });
+    commit(&mut f, set(child, vec![again]));
+    assert_eq!(
+        f.doc.get(copy).unwrap().tracks(),
+        [own],
+        "kept the override"
+    );
+}
+
+/// Duplicating a keyed screen carries its timeline and its layers' tracks.
+///
+/// flip: `remap_subtree` writing no tracks → fails at "tracks carried".
+#[test]
+fn a_duplicate_carries_the_timeline_and_tracks() {
+    let (mut doc, mut ids, screen, card) = screen();
+    let tracks = vec![track(&mut ids, Property::Y, &[(0, 20.0), (300, 0.0)])];
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: card,
+            tracks: tracks.clone(),
+        },
+        Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline::default()),
+        },
+    ]))
+    .unwrap();
+    let template = doc.capture_subtree(screen).expect("captured");
+    let (nodes, _) = mastik_core::remap_subtree(&template, &mut ids).expect("copied");
+    let copy_card = nodes.iter().find(|n| n.name() == "Card").unwrap();
+    let copy_screen = nodes.iter().find(|n| n.name() == "Screen").unwrap();
+    assert_eq!(copy_card.tracks(), tracks, "tracks carried");
+    assert_eq!(copy_screen.timeline(), Some(&Timeline::default()));
+}
