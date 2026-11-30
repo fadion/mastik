@@ -8035,6 +8035,24 @@ const CHART_VALUE_KEYS: [&str; 8] = [
     "style",
 ];
 
+/// `options` as the patch `set_chart` takes from a new chart's: only what
+/// differs, colours as `"#rrggbb"`. `None` when every option is at its default.
+/// The one reader of a chart's options for a script and the MCP snapshot alike.
+pub fn chart_options_patch(options: &crate::chart::Options) -> Option<Value> {
+    let mut own = chart_short(&serde_json::to_value(options).unwrap_or_default());
+    // An off final total is written as the empty name `set_chart` reads as off:
+    // its null would not survive a script (a Lua table holds no nil), and a
+    // total left out goes back to the default one.
+    if options.waterfall.final_total.is_none()
+        && let Some(w) = own.get_mut("waterfall").and_then(Value::as_object_mut)
+    {
+        w.insert("final_total".into(), Value::from(""));
+    }
+    let base =
+        chart_short(&serde_json::to_value(crate::chart::Options::default()).unwrap_or_default());
+    differs_from(&own, &base)
+}
+
 /// Chart `id`'s settings in the shapes `set_chart` takes, for a script's `chart`
 /// property: `kind` as its word, `mapping` by column id, `options` as the patch
 /// from a new chart's, `colours` for each series or named mark with its own,
@@ -8056,18 +8074,7 @@ pub fn chart_value(doc: &Document, id: NodeId) -> Option<Value> {
         "mapping".into(),
         serde_json::to_value(&chart.mapping).unwrap_or_default(),
     );
-    let mut own = chart_short(&serde_json::to_value(&chart.options).unwrap_or_default());
-    // An off final total is written as the empty name `set_chart` reads as off:
-    // its null would not survive a script (a Lua table holds no nil), and a
-    // total left out goes back to the default one.
-    if chart.options.waterfall.final_total.is_none()
-        && let Some(w) = own.get_mut("waterfall").and_then(Value::as_object_mut)
-    {
-        w.insert("final_total".into(), Value::from(""));
-    }
-    let base =
-        chart_short(&serde_json::to_value(crate::chart::Options::default()).unwrap_or_default());
-    if let Some(options) = differs_from(&own, &base) {
+    if let Some(options) = chart_options_patch(&chart.options) {
         out.insert("options".into(), options);
     }
     let colours = chart_colours_value(doc, chart);
@@ -8183,17 +8190,19 @@ fn chart_short(v: &Value) -> Value {
     v
 }
 
-/// The parts of `v` that differ from `base`, as a merge patch onto `base`: two
-/// objects with the same keys (one struct, or one enum variant) compared key by
-/// key, anything else whole. `None` when nothing differs.
+/// The parts of `v` that differ from `base`, as a merge patch onto `base`: an
+/// object holding every key of `base` (one struct, a field `base` skips at its
+/// default set in `v`, or one enum variant) compared key by key, a key `base`
+/// lacks taken whole, anything else whole. `None` when nothing differs.
 fn differs_from(v: &Value, base: &Value) -> Option<Value> {
     match (v, base) {
-        (Value::Object(own), Value::Object(b))
-            if own.len() == b.len() && own.keys().all(|k| b.contains_key(k)) =>
-        {
+        (Value::Object(own), Value::Object(b)) if b.keys().all(|k| own.contains_key(k)) => {
             let changed: Map<String, Value> = own
                 .iter()
-                .filter_map(|(k, x)| differs_from(x, &b[k]).map(|x| (k.clone(), x)))
+                .filter_map(|(k, x)| match b.get(k) {
+                    Some(d) => differs_from(x, d).map(|x| (k.clone(), x)),
+                    None => Some((k.clone(), x.clone())),
+                })
                 .collect();
             (!changed.is_empty()).then_some(Value::Object(changed))
         }
@@ -8594,8 +8603,15 @@ fn chart_valid(a: &Args<'_>, chart: &crate::chart::Chart) -> Result<(), VerbErro
     chart.validate().map_err(|rule| {
         let param = match rule {
             R::UnknownColumn => "mapping",
-            R::BadOption => "options",
-            _ => "table",
+            R::BadOption | R::LollipopsStack => "options",
+            R::References | R::BadReference => "references",
+            R::BadHighlight => "highlight",
+            R::TooLarge
+            | R::CellTooLong
+            | R::RaggedRow
+            | R::DuplicateColumn
+            | R::DuplicateSeries
+            | R::DuplicatePart => "table",
         };
         let param = if a.verb.params.iter().any(|p| p.name == param) {
             param

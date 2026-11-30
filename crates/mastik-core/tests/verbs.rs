@@ -4558,6 +4558,43 @@ fn set_chart_patches_the_kind_mapping_and_options() {
     assert_eq!(refused_param(&doc, &mut ids, "set_chart", plain), "node");
 }
 
+/// `set_chart` blames the argument that broke the rule: a reference out of range
+/// or past the limit `references`, a highlight name past the cell limit
+/// `highlight`, lollipops on a stacked chart `options`.
+/// flip: `chart_valid` mapping every rule past `BadOption` to the table → fails
+/// at "a wide reference".
+#[test]
+fn set_chart_blames_the_argument_that_broke_the_rule() {
+    let (mut doc, mut ids, page) = blank();
+    let c = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "column" }),
+    )[0];
+    let blamed = |ids: &mut IdSource, args: Value| {
+        let mut args = args;
+        args["node"] = json!(c.to_wire());
+        refused_param(&doc, ids, "set_chart", args)
+    };
+    let wide = json!({ "references": [{ "at": { "Value": 10 }, "width": 100 }] });
+    assert_eq!(blamed(&mut ids, wide), "references", "a wide reference");
+    let same_id = json!({ "references": [{ "at": { "Value": 10 } }, { "at": { "Value": 20 } }] });
+    assert_eq!(blamed(&mut ids, same_id), "references", "two ids alike");
+    let many: Vec<Value> = (0..17)
+        .map(|i| json!({ "id": i, "at": { "Value": i } }))
+        .collect();
+    assert_eq!(
+        blamed(&mut ids, json!({ "references": many })),
+        "references",
+        "past the limit"
+    );
+    let long = json!({ "highlight": { "target": { "Categories": ["x".repeat(300)] } } });
+    assert_eq!(blamed(&mut ids, long), "highlight", "a long name");
+    let stacked = json!({ "options": { "bars": { "stacking": "Stacked", "shape": "Lollipops" } } });
+    assert_eq!(blamed(&mut ids, stacked), "options", "stacked lollipops");
+}
+
 /// `set_chart`'s `colours` draws a series by its column's name in a hex colour
 /// or bound to a colour variable, a pie's slice by its name, and refuses a name
 /// the chart draws nothing under.

@@ -1800,6 +1800,12 @@ pub enum ChartRule {
     DuplicatePart,
     #[error("a chart holds at most {MAX_REFERENCES} references, each with its own id")]
     References,
+    #[error("a chart reference is out of range")]
+    BadReference,
+    #[error(
+        "a chart highlight names at most {MAX_ROWS} categories or series, each within {MAX_CELL_CHARS} characters"
+    )]
+    BadHighlight,
     #[error("lollipops don't stack: make the chart grouped first")]
     LollipopsStack,
 }
@@ -1847,7 +1853,7 @@ impl Chart {
             }
         };
         if !names {
-            return Err(ChartRule::BadOption);
+            return Err(ChartRule::BadHighlight);
         }
         if self.references.len() > MAX_REFERENCES {
             return Err(ChartRule::References);
@@ -1868,7 +1874,7 @@ impl Chart {
                 && r.width.is_finite()
                 && (0.0..=64.0).contains(&r.width);
             if !ok {
-                return Err(ChartRule::BadOption);
+                return Err(ChartRule::BadReference);
             }
         }
         Ok(())

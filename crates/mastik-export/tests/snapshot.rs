@@ -875,6 +875,8 @@ fn a_chart_reports_its_description_and_its_parts_their_roles() {
     let frame = ids.mint();
     let mut chart = Chart::sample(ChartKind::Column);
     chart.options.bars.stacking = Stacking::Stacked;
+    chart.options.below_zero =
+        Some(mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(0xff, 0, 0)).into());
     chart.series.push(SeriesStyle {
         column: ColumnId(2),
         fill: Some(
@@ -966,6 +968,14 @@ fn a_chart_reports_its_description_and_its_parts_their_roles() {
     assert!(
         options.get("padding").is_none(),
         "only what differs: {options}"
+    );
+    assert_eq!(options["below_zero"], "#ff0000", "a colour as hex");
+    assert_eq!(
+        Some(options),
+        mastik_core::verbs::chart_value(&doc, frame)
+            .as_ref()
+            .and_then(|v| v.get("options")),
+        "as a script's `chart.options` reads them"
     );
 
     let parts = &doc.get(frame).unwrap().chart().unwrap().parts;
