@@ -426,11 +426,6 @@ fn dot_tip(css: [&str; 2], c: usize, r: usize) -> String {
     )
 }
 
-/// A shared value, the outer `None` when the selection disagrees.
-fn agreed<T: Copy + PartialEq, S>(all: &[S], f: impl Fn(&S) -> T) -> Option<T> {
-    shared(all, f)
-}
-
 /// The grid in words, under the map: *3 columns, 2 sharing what is left × 2 rows,
 /// filled row by row. Items fill their cells.*
 fn readout(g: &Grid, columns: usize, rows: usize) -> String {
@@ -1168,10 +1163,10 @@ impl MastikApp {
         let g = grids[0].clone();
         let gap = ui::CARD_COL_GAP;
         let half = (full - gap) / 2.0;
-        let ji = agreed(grids, |g| g.justify_items);
-        let ai = agreed(grids, |g| g.align_items);
-        let jc = agreed(grids, |g| g.justify_content);
-        let ac = agreed(grids, |g| g.align_content);
+        let ji = shared(grids, |g| g.justify_items);
+        let ai = shared(grids, |g| g.align_items);
+        let jc = shared(grids, |g| g.justify_content);
+        let ac = shared(grids, |g| g.align_content);
         let dead = |g: &Grid, rows: bool| {
             let list = if rows { &g.rows } else { &g.columns };
             list.iter().any(shares)
@@ -1445,12 +1440,9 @@ impl MastikApp {
                 true => "An fr row takes the free height — there is nothing to spread",
                 false => "An fr column takes the free width — there is nothing to spread",
             };
-            let orient = move |gl: Glyph| match rows_axis {
+            let orient = match rows_axis {
                 true => Orient::default(),
-                false => {
-                    let _ = gl;
-                    ACROSS
-                }
+                false => ACROSS,
             };
             let (pick, reset) = ui::labelled(ui, label, |ui| {
                 ui::segmented_marked(
@@ -1474,7 +1466,7 @@ impl MastikApp {
                                 (true, true) => color::text(),
                                 (true, false) => theme::text::dim(),
                             };
-                            paint_glyph(p, r.center(), GLYPH_PT, gl, orient(gl), ink);
+                            paint_glyph(p, r.center(), GLYPH_PT, gl, orient, ink);
                         }
                     },
                 )
@@ -1605,27 +1597,35 @@ impl MastikApp {
         let row_chips = numbers(&row_tracks, "Row");
         let in_area = items.iter().any(|i| i.grid_area.is_some());
         let doc = &self.session.doc;
+        let auto_placed = |doc: &mastik_core::Document, id: NodeId| {
+            let item = doc.get(id).map(|n| *n.item()).unwrap_or_default();
+            item.grid_area.is_none()
+                && item.grid_column == GridLines::default()
+                && item.grid_row == GridLines::default()
+        };
         let mut lit_area = None;
         let kids: Vec<MapKid> = laid
             .as_ref()
             .map(|l| {
                 l.areas
                     .iter()
-                    .map(|(id, [c0, c1, r0, r1])| {
-                        let item = doc.get(*id).map(|n| *n.item()).unwrap_or_default();
+                    .filter_map(|(id, [c0, c1, r0, r1])| {
                         let lit = subjects.contains(id);
                         if lit && lit_area.is_none() {
                             lit_area = Some((*id, [*c0, *c1, *r0, *r1]));
                         }
+                        // A track the grid adds before the first is not drawn, so
+                        // neither is an item starting in one.
+                        if *c0 < 1 || *r0 < 1 {
+                            return None;
+                        }
                         let area = cell_span(&col_tracks, &row_tracks, [*c0, *c1], [*r0, *r1]);
-                        MapKid {
+                        Some(MapKid {
                             rect: area.shrink(1.0),
                             label: String::new(),
                             lit,
-                            auto_placed: item.grid_area.is_none()
-                                && item.grid_column == GridLines::default()
-                                && item.grid_row == GridLines::default(),
-                        }
+                            auto_placed: auto_placed(doc, *id),
+                        })
                     })
                     .collect()
             })
@@ -1749,21 +1749,28 @@ impl MastikApp {
                     let to = |a: i32, b: i32| {
                         [(a - 1).max(0) as usize, (b - 2).max(a - 1).max(0) as usize]
                     };
-                    let auto = kids
+                    let auto = laid
                         .iter()
-                        .zip(laid.iter().flat_map(|l| l.areas.iter()))
-                        .position(|(k, (kid_id, _))| *kid_id == id && k.auto_placed);
+                        .flat_map(|l| l.areas.iter())
+                        .position(|(kid_id, _)| {
+                            *kid_id == id && auto_placed(&self.session.doc, id)
+                        });
+                    let before = |axis: &str| {
+                        format!("{name}: in a {axis} the grid adds before {axis} 1, off the map.")
+                    };
                     match auto {
                         Some(n) => {
                             format!("{name}: placed automatically, {} in order.", ordinal(n + 1))
                         }
+                        None if c0 < 1 => before("column"),
+                        None if r0 < 1 => before("row"),
                         None => format!("{name}: {}", span_words(to(c0, c1), to(r0, r1))),
                     }
                 }
                 None => format!("{name}: not laid out yet."),
             }
         };
-        readout_line(ui, full, 17.0 * 2.0, &sentence);
+        readout_line(ui, full, READOUT_H, &sentence);
     }
 
     /// *In its cell*: the item's own alignments as dots in a picture of one cell,
@@ -1778,8 +1785,8 @@ impl MastikApp {
     ) {
         let gap = ui::CARD_COL_GAP;
         let half = (full - gap) / 2.0;
-        let js = agreed(items, |i| i.justify_self);
-        let als = agreed(items, |i| i.align_self);
+        let js = shared(items, |i| i.justify_self);
+        let als = shared(items, |i| i.align_self);
         let x = js.map(|v| v.or(parent.justify_items));
         let y = als.map(|v| v.or(parent.align_items));
         let mark = |app: &Self, across: bool| {

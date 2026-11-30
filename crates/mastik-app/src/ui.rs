@@ -8634,6 +8634,10 @@ pub struct WellBand {
     pub tip: String,
     /// False while the number is bound: tipped, not dragged.
     pub live: bool,
+    /// The band's identity across frames: what it is (a padding side, an item
+    /// gap, a line gap) and its place among those. Not its index in the list,
+    /// which shifts while a drag changes how many lines the stand-ins wrap to.
+    pub key: (u8, usize),
 }
 
 /// The least a [`WellBand`]'s hit strip is across, so a zero padding can still be
@@ -8722,8 +8726,8 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     let on_dot = pointer.is_some_and(|p| (0..9).any(|i| dot_hit(i).contains(p)));
 
     let mut bands = Vec::with_capacity(w.bands.len());
-    for (i, band) in w.bands.iter().enumerate() {
-        let id = resp.id.with(("band", i));
+    for band in w.bands {
+        let id = resp.id.with(("band", band.key));
         // Over a dot the band stands aside, unless it is the one being dragged.
         let held = ui.ctx().is_being_dragged(id);
         let sense = if band.live && (held || !on_dot) {
@@ -11973,6 +11977,54 @@ mod logo_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A well band keeps its id when the bands before it change in number, so a
+    /// drag whose preview rewraps the stand-ins stays on the band it grabbed.
+    /// flip: `flow_well` keying a band by its place in the list → fails at "the
+    /// same band".
+    #[test]
+    fn a_well_bands_id_follows_its_key() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let band = |key, x: f32| {
+            let r = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(6.0, 40.0));
+            WellBand {
+                shown: r,
+                hit: r,
+                tinted: false,
+                vertical: false,
+                tip: String::new(),
+                live: true,
+                key,
+            }
+        };
+        let tips: [String; 9] = Default::default();
+        let ids = |bands: &[WellBand]| {
+            let mut out = Vec::new();
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let w = flow_well(
+                    ui,
+                    FlowWell {
+                        size: egui::vec2(120.0, 60.0),
+                        kids: &[],
+                        ghosts: &[],
+                        faded: false,
+                        dots: Default::default(),
+                        dot_tips: &tips,
+                        dot_inset: 4.0,
+                        bands,
+                        mark: None,
+                        tip: "",
+                    },
+                );
+                out = w.bands.iter().map(|r| r.id).collect();
+            });
+            out
+        };
+        let before = ids(&[band((1, 0), 10.0), band((1, 1), 30.0)]);
+        let after = ids(&[band((2, 0), 50.0), band((1, 0), 10.0), band((1, 1), 30.0)]);
+        assert_eq!(before[1], after[2], "the same band");
+    }
 
     /// A child overflowing its parent's well hatches only inside the well.
     /// flip: `hatch` clipping to the child alone (`ui.painter_at`) → fails at

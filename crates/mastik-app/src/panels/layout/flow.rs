@@ -844,7 +844,8 @@ impl MastikApp {
             let (shown, hit) = side_band(side);
             let value = flex.padding[side];
             let vertical = side == TOP || side == BOTTOM;
-            out.push(self.band(subjects, slots, name, value, shown, hit, true, vertical));
+            let at = (shown, hit, (0, side));
+            out.push(self.band(subjects, slots, name, value, at, true, vertical));
             what.push(Scrubbed::Padding {
                 band: side,
                 writes: sides,
@@ -866,13 +867,14 @@ impl MastikApp {
             } else {
                 (super::super::binding::ROW_GAP, "Row gap", flex.row_gap)
             };
-            for g in gaps.iter() {
+            for (n, g) in gaps.iter().enumerate() {
                 let hit = if column {
                     g.expand2(egui::vec2(((grab - g.width()) / 2.0).max(0.0), 0.0))
                 } else {
                     g.expand2(egui::vec2(0.0, ((grab - g.height()) / 2.0).max(0.0)))
                 };
-                out.push(self.band(subjects, slots, name, value, *g, hit, false, !column));
+                let at = (*g, hit, (if is_item { 1 } else { 2 }, n));
+                out.push(self.band(subjects, slots, name, value, at, false, !column));
                 what.push(Scrubbed::Gap(column));
             }
         }
@@ -880,7 +882,8 @@ impl MastikApp {
     }
 
     /// One [`WellBand`] over the spacing `slots`, tipped with its name and value,
-    /// or with its binding while it is bound.
+    /// or with its binding while it is bound; `at` is where it is drawn, where it
+    /// is taken, and its key.
     #[allow(clippy::too_many_arguments)]
     fn band(
         &self,
@@ -888,8 +891,7 @@ impl MastikApp {
         slots: u8,
         name: &str,
         value: f64,
-        shown: egui::Rect,
-        hit: egui::Rect,
+        (shown, hit, band_key): (egui::Rect, egui::Rect, (u8, usize)),
         tinted: bool,
         vertical: bool,
     ) -> WellBand {
@@ -923,6 +925,7 @@ impl MastikApp {
             vertical,
             tip,
             live: bound.is_none(),
+            key: band_key,
         }
     }
 

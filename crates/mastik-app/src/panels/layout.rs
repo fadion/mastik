@@ -2495,39 +2495,63 @@ impl MastikApp {
             Dimension::Auto | Dimension::FitContent => None,
         };
         let (lo, hi) = (px(min), px(max));
-        let axis = if horizontal { "Width" } else { "Height" };
-        let word = super::variables::number_text;
-        let near = |l: Option<f64>| l.zip(now).is_some_and(|(l, n)| (n - l).abs() < 0.5);
-        let tip = match (now, lo, hi) {
-            (Some(n), Some(_), _) if near(lo) => {
-                format!(
-                    "{axis} {} — held at its min {}",
-                    word(n),
-                    axis.to_lowercase()
-                )
-            }
-            (Some(n), _, Some(_)) if near(hi) => {
-                format!(
-                    "{axis} {} — held at its max {}",
-                    word(n),
-                    axis.to_lowercase()
-                )
-            }
-            (n, lo, hi) => {
-                let now = n
-                    .map(|n| format!("{axis} {}", word(n)))
-                    .unwrap_or(axis.into());
-                match (lo, hi) {
-                    (Some(a), Some(b)) => format!("{now} — between {} and {}", word(a), word(b)),
-                    (Some(a), None) => format!("{now} — at least {}", word(a)),
-                    (None, Some(b)) => format!("{now} — at most {}", word(b)),
-                    (None, None) => format!("{now} — no limit set"),
-                }
-            }
-        };
+        let differ = limit_differs(&items, min) || limit_differs(&items, max);
+        let tip = limit_tip(horizontal, now, lo, hi, differ);
         ui::limit_rail(ui, full, lo, hi, now, &tip);
     }
+}
 
+/// Whether some of `items` set the limit `get` reads and they do not share it.
+fn limit_differs(items: &[LayoutItem], get: fn(&LayoutItem) -> Dimension) -> bool {
+    shared(items, get).is_none()
+        && items
+            .iter()
+            .any(|i| !matches!(get(i), Dimension::Auto | Dimension::FitContent))
+}
+
+/// The tip on an Item card's limit rail: the size `now` against the limits
+/// `lo` and `hi` the selection shares, or that its limits `differ`.
+fn limit_tip(
+    horizontal: bool,
+    now: Option<f64>,
+    lo: Option<f64>,
+    hi: Option<f64>,
+    differ: bool,
+) -> String {
+    let axis = if horizontal { "Width" } else { "Height" };
+    let word = super::variables::number_text;
+    let near = |l: Option<f64>| l.zip(now).is_some_and(|(l, n)| (n - l).abs() < 0.5);
+    match (now, lo, hi) {
+        (Some(n), Some(_), _) if near(lo) => {
+            format!(
+                "{axis} {} — held at its min {}",
+                word(n),
+                axis.to_lowercase()
+            )
+        }
+        (Some(n), _, Some(_)) if near(hi) => {
+            format!(
+                "{axis} {} — held at its max {}",
+                word(n),
+                axis.to_lowercase()
+            )
+        }
+        (n, lo, hi) => {
+            let now = n
+                .map(|n| format!("{axis} {}", word(n)))
+                .unwrap_or(axis.into());
+            match (lo, hi) {
+                (Some(a), Some(b)) => format!("{now} — between {} and {}", word(a), word(b)),
+                (Some(a), None) => format!("{now} — at least {}", word(a)),
+                (None, Some(b)) => format!("{now} — at most {}", word(b)),
+                (None, None) if differ => format!("{now} — the selection's limits differ"),
+                (None, None) => format!("{now} — no limit set"),
+            }
+        }
+    }
+}
+
+impl MastikApp {
     /// The content box of container `id` along one axis — its drawn size less its
     /// padding — which is what a CSS percentage of it is a percentage of.
     pub(super) fn content_extent(&self, id: NodeId, horizontal: bool) -> Option<f64> {
@@ -6529,6 +6553,54 @@ mod tests {
             mastik_core::container::GridPlacement::Span(2),
             "{lines:?}"
         );
+    }
+
+    /// Two items with different min widths get a rail tipped that their limits
+    /// differ, not that none is set; items with none set still read so.
+    /// flip: `limit_differs` always false → fails at "differ".
+    #[test]
+    fn a_rail_over_differing_limits_says_they_differ() {
+        let at = |w: f64| LayoutItem {
+            min_width: Dimension::Px(w),
+            ..LayoutItem::default()
+        };
+        let min: fn(&LayoutItem) -> Dimension = |i| i.min_width;
+        let differ = limit_differs(&[at(50.0), at(70.0)], min);
+        let tip = limit_tip(true, Some(40.0), None, None, differ);
+        assert!(
+            tip.ends_with("the selection's limits differ"),
+            "differ: {tip}"
+        );
+        let none = [LayoutItem::default(), LayoutItem::default()];
+        let tip = limit_tip(true, Some(40.0), None, None, limit_differs(&none, min));
+        assert!(tip.ends_with("no limit set"), "{tip}");
+    }
+
+    /// An item starting in a column the grid adds before its first is left off
+    /// the Item map and said to be there, not in column 1.
+    /// flip: `item_map_rows` without its before-the-first sentence → fails at
+    /// "before column 1".
+    #[test]
+    fn an_item_before_the_first_column_is_said_to_be_there() {
+        let s = grid_scene();
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        let mut item = *p.app.session.doc.get(a).unwrap().item();
+        item.grid_column.start = mastik_core::container::GridPlacement::Line(-4);
+        assert!(
+            p.app
+                .session
+                .commit(Transaction(vec![Operation::SetLayoutItem { id: a, item }]))
+        );
+        p.app.session.selection.set(vec![a]);
+        let said = |shapes: &[egui::epaint::ClippedShape], s: &str| {
+            shapes.iter().any(|cs| {
+                matches!(&cs.shape, egui::epaint::Shape::Text(t) if t.galley.text().contains(s))
+            })
+        };
+        let out = p.shapes();
+        assert!(said(&out, "before column 1"), "before column 1");
+        assert!(!said(&out, "column 1, row"), "not in column 1");
     }
 
     /// The column list of `id`'s grid, as its CSS line reads it.
