@@ -3312,14 +3312,7 @@ pub(crate) fn string_text(s: &str) -> String {
     format!("\u{201C}{}\u{201D}", s.replace(['\r', '\n'], " "))
 }
 
-pub(crate) fn number_text(x: f64) -> String {
-    let r = (x * 100.0).round() / 100.0;
-    if r.fract() == 0.0 {
-        format!("{r:.0}")
-    } else {
-        format!("{r}")
-    }
-}
+pub(crate) use crate::ui::number_text;
 
 /// Whether `name` sits in group `path` or below it.
 fn in_group(name: &str, path: &str) -> bool {

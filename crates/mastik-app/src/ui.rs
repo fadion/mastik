@@ -7621,17 +7621,53 @@ fn labelled_in<R>(
     lit: Option<bool>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    labelled_with(ui, label, lit, None, add).1
+}
+
+/// The one scaffold under every labelled block: the eyebrow, lit by `lit` or
+/// under the pointer, with `act` — a word, whether it is live, and its tip — at
+/// its right end when given, then `add` at the card's row gap. Answers the act's
+/// response and what `add` answered.
+fn labelled_with<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    lit: Option<bool>,
+    act: Option<(&str, bool, &str)>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (Option<egui::Response>, R) {
     ui.scope(|ui| {
         // Zero, so the eyebrow's gap is the `add_space` below alone.
         ui.spacing_mut().item_spacing.y = 0.0;
         let lit = lit.unwrap_or_else(|| block_hovered(ui));
-        ui.label(eyebrow_lit(label, lit));
+        let resp = match act {
+            None => {
+                ui.label(eyebrow_lit(label, lit));
+                None
+            }
+            Some((word, live, tip)) => {
+                let w = ui.available_width();
+                let row = ui.allocate_ui_with_layout(
+                    egui::vec2(w, 0.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.label(eyebrow_lit(label, lit));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            word_link_live(ui, word, live).on_hover_text(tip)
+                        })
+                        .inner
+                    },
+                );
+                Some(row.inner)
+            }
+        };
         ui.add_space(SECTION_LABEL_GAP);
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
-            add(ui)
-        })
-        .inner
+        let inner = ui
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
+                add(ui)
+            })
+            .inner;
+        (resp, inner)
     })
     .inner
 }
@@ -7648,43 +7684,8 @@ pub fn labelled_act<R>(
     tip: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (egui::Response, R) {
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let w = ui.available_width();
-        let lit = block_hovered(ui);
-        let resp = ui
-            .allocate_ui_with_layout(
-                egui::vec2(w, 0.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.label(eyebrow_lit(label, lit));
-                    ui.with_layout(
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| match live {
-                            true => word_link(ui, act, false).on_hover_text(tip),
-                            false => {
-                                let word = egui::RichText::new(act)
-                                    .size(SMALL_PT)
-                                    .color(theme::text::disabled());
-                                ui.add(egui::Label::new(word).sense(egui::Sense::hover()))
-                                    .on_hover_text(tip)
-                            }
-                        },
-                    )
-                    .inner
-                },
-            )
-            .inner;
-        ui.add_space(SECTION_LABEL_GAP);
-        let inner = ui
-            .scope(|ui| {
-                ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
-                add(ui)
-            })
-            .inner;
-        (resp, inner)
-    })
-    .inner
+    let (resp, inner) = labelled_with(ui, label, None, Some((act, live, tip)), add);
+    (resp.expect("an act was given"), inner)
 }
 
 /// A name on the left and its control on the right, one [`CONTROL_H`] row (the
@@ -7733,6 +7734,22 @@ pub fn word_link(ui: &mut egui::Ui, label: &str, quiet: bool) -> egui::Response 
 /// in the assistant's reply. Its box is one line of that prose, so in a row of
 /// lines that tall it sits on their baseline.
 pub fn word_link_pt(ui: &mut egui::Ui, label: &str, quiet: bool, pt: f32) -> egui::Response {
+    word_link_in(ui, label, quiet, pt, true)
+}
+
+/// [`word_link`] that may not apply: not `live`, it is drawn in the disabled
+/// ink and only senses the pointer, for its tip to say why.
+pub fn word_link_live(ui: &mut egui::Ui, label: &str, live: bool) -> egui::Response {
+    word_link_in(ui, label, false, SMALL_PT, live)
+}
+
+fn word_link_in(
+    ui: &mut egui::Ui,
+    label: &str,
+    quiet: bool,
+    pt: f32,
+    live: bool,
+) -> egui::Response {
     let word = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             label.to_owned(),
@@ -7740,12 +7757,17 @@ pub fn word_link_pt(ui: &mut egui::Ui, label: &str, quiet: bool, pt: f32) -> egu
             egui::Color32::PLACEHOLDER,
         )
     });
-    let (rect, resp) = ui.allocate_exact_size(word.size(), egui::Sense::click());
-    let ink = match (quiet, resp.hovered()) {
-        (false, false) => color::accent_300(),
-        (false, true) => color::accent_200(),
-        (true, false) => theme::text::dim(),
-        (true, true) => theme::text::strong(),
+    let sense = match live {
+        true => egui::Sense::click(),
+        false => egui::Sense::hover(),
+    };
+    let (rect, resp) = ui.allocate_exact_size(word.size(), sense);
+    let ink = match (live, quiet, resp.hovered()) {
+        (false, ..) => theme::text::disabled(),
+        (true, false, false) => color::accent_300(),
+        (true, false, true) => color::accent_200(),
+        (true, true, false) => theme::text::dim(),
+        (true, true, true) => theme::text::strong(),
     };
     ui.painter().galley(rect.min, word, ink);
     resp
@@ -8689,13 +8711,14 @@ pub struct FlowWellOut {
     pub reset: bool,
 }
 
-/// Paint and sense a [`FlowWell`].
-///
-/// One focus stop: the dots and bands sense clicks and drags without being tab
-/// stops, so the well is Tabbed past as one control. A dot over a band wins.
-pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
-    let (rect, resp) = ui.allocate_exact_size(w.size, egui::Sense::click());
-    let painter = ui.painter_at(rect);
+/// What a picture well's marks fade to while the selection disagrees and the
+/// well draws its first subject.
+pub const WELL_FADE: f32 = 0.35;
+
+/// A picture well's ground: [`color::field()`] under its hairline, at
+/// [`BUTTON_R`], painted as the two shapes on one rect that `control_audit`'s
+/// exemption for pictures keys on.
+pub fn well_ground(painter: &egui::Painter, rect: egui::Rect) {
     let r5 = egui::CornerRadius::same(BUTTON_R);
     painter.rect_filled(rect, r5, color::field());
     painter.rect_stroke(
@@ -8704,8 +8727,39 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         egui::Stroke::new(1.0, color::field_border()),
         egui::StrokeKind::Inside,
     );
+}
+
+/// A picture well's override mark: its dot at the well's top right, its tip
+/// under the well's own, and its reset on the well's right-click menu. Answers
+/// the well's response, tipped, and whether the reset was asked for.
+fn well_mark(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    resp: egui::Response,
+    tip: &str,
+    mark: Option<&FieldMark<'_>>,
+) -> (egui::Response, bool) {
+    match mark {
+        Some(m) => {
+            override_dot(painter, rect.right_top() + egui::vec2(-5.0, 5.0));
+            let resp = resp.on_hover_text(format!("{tip}\n{}", m.tip));
+            let reset = mark_menu(&resp);
+            (resp, reset)
+        }
+        None => (resp.on_hover_text(tip), false),
+    }
+}
+
+/// Paint and sense a [`FlowWell`].
+///
+/// One focus stop: the dots and bands sense clicks and drags without being tab
+/// stops, so the well is Tabbed past as one control. A dot over a band wins.
+pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
+    let (rect, resp) = ui.allocate_exact_size(w.size, egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    well_ground(&painter, rect);
     let at = |r: egui::Rect| r.translate(rect.min.to_vec2());
-    let fade = if w.faded { 0.35 } else { 1.0 };
+    let fade = if w.faded { WELL_FADE } else { 1.0 };
 
     // The dots' centres and the rects they take, known before anything under them
     // senses: egui hovers a drag target and a click target apart, so a band under a
@@ -8815,16 +8869,7 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
         resp.request_focus();
     }
 
-    let mut reset = false;
-    let resp = match &w.mark {
-        Some(m) => {
-            override_dot(&painter, rect.right_top() + egui::vec2(-5.0, 5.0));
-            let resp = resp.on_hover_text(format!("{}\n{}", w.tip, m.tip));
-            reset = mark_menu(&resp);
-            resp
-        }
-        None => resp.on_hover_text(w.tip),
-    };
+    let (resp, reset) = well_mark(&painter, rect, resp, w.tip, w.mark.as_ref());
     FlowWellOut {
         resp,
         picked,
@@ -8895,15 +8940,8 @@ pub fn parent_well(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
-    let r5 = egui::CornerRadius::same(BUTTON_R);
-    painter.rect_filled(rect, r5, color::field());
-    painter.rect_stroke(
-        rect,
-        r5,
-        egui::Stroke::new(1.0, color::field_border()),
-        egui::StrokeKind::Inside,
-    );
-    let fade = if faded { 0.35 } else { 1.0 };
+    well_ground(&painter, rect);
+    let fade = if faded { WELL_FADE } else { 1.0 };
     for kid in kids {
         let r = kid.rect.translate(rect.min.to_vec2());
         // A squeezed child keeps the warning fill, and a lit one keeps the
@@ -9057,15 +9095,8 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
     // keeps every chip's and edge's id and egui's drag with it.
     let (rect, at) = ui.allocate_exact_size(m.size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
-    let r5 = egui::CornerRadius::same(BUTTON_R);
-    painter.rect_filled(rect, r5, color::field());
-    painter.rect_stroke(
-        rect,
-        r5,
-        egui::Stroke::new(1.0, color::field_border()),
-        egui::StrokeKind::Inside,
-    );
-    let fade = if m.faded { 0.35 } else { 1.0 };
+    well_ground(&painter, rect);
+    let fade = if m.faded { WELL_FADE } else { 1.0 };
     let grid = egui::Rect::from_min_max(rect.min + m.edge, rect.max - egui::Vec2::splat(MAP_INSET));
     let along = |t: &[MapTrack], r: &std::ops::Range<usize>| -> Option<(f32, f32)> {
         let first = t.get(r.start)?;
@@ -9257,16 +9288,7 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
     };
     let column_edges = edges(m.column_chips, &column_chips, true, "column-edge");
     let row_edges = edges(m.row_chips, &row_chips, false, "row-edge");
-    let mut reset = false;
-    let resp = match &m.mark {
-        Some(mark) => {
-            override_dot(&painter, rect.right_top() + egui::vec2(-5.0, 5.0));
-            let resp = resp.on_hover_text(format!("{}\n{}", m.tip, mark.tip));
-            reset = mark_menu(&resp);
-            resp
-        }
-        None => resp.on_hover_text(m.tip),
-    };
+    let (resp, reset) = well_mark(&painter, rect, resp, m.tip, m.mark.as_ref());
     TrackMapOut {
         resp,
         grid,
@@ -9335,38 +9357,62 @@ pub fn slider(
         0.0
     };
     let knob_x = rect.left() + half + travel * t;
-    let rail = egui::Rect::from_min_max(
-        egui::pos2(rect.left(), rect.center().y - SLIDER_RAIL_H / 2.0),
-        egui::pos2(rect.right(), rect.center().y + SLIDER_RAIL_H / 2.0),
-    );
-    let r = egui::CornerRadius::same(SLIDER_RAIL_H as u8);
     let p = ui.painter();
-    p.rect_filled(rail, r, theme::color::text_a(33));
+    let rail = paint_slider_rail(p, rect.x_range(), rect.center().y, theme::color::text_a(33));
     if knob_x > rail.left() {
         p.rect_filled(
             egui::Rect::from_min_max(rail.min, egui::pos2(knob_x, rail.max.y)),
-            r,
+            egui::CornerRadius::same(SLIDER_RAIL_H as u8),
             color::accent_600(),
         );
     }
-    // One soft disc under the knob, as `box-shadow: 0 1px 3px rgba(0,0,0,.4)`.
+    // Brighter under the pointer in the dark theme; the light one's knob is
+    // already white, so it tints instead.
+    let knob = if resp.is_pointer_button_down_on() || resp.hovered() {
+        color::by_theme(color::text(), color::accent_800())
+    } else {
+        color::on_accent()
+    };
+    paint_slider_knob(p, egui::pos2(knob_x, rect.center().y), knob);
+    resp
+}
+
+/// A [`slider`]'s rail across `span`, centred on `cy`, in `ink`. Answers its rect.
+fn paint_slider_rail(
+    p: &egui::Painter,
+    span: egui::Rangef,
+    cy: f32,
+    ink: egui::Color32,
+) -> egui::Rect {
+    let rail = egui::Rect::from_x_y_ranges(
+        span,
+        egui::Rangef::new(cy - SLIDER_RAIL_H / 2.0, cy + SLIDER_RAIL_H / 2.0),
+    );
+    p.rect_filled(rail, egui::CornerRadius::same(SLIDER_RAIL_H as u8), ink);
+    rail
+}
+
+/// A [`slider`]'s knob at `at` in `ink`, over one soft disc a point lower, as
+/// `box-shadow: 0 1px 3px rgba(0,0,0,.4)`.
+fn paint_slider_knob(p: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
+    let half = SLIDER_H / 2.0;
     p.circle_filled(
-        egui::pos2(knob_x, rect.center().y + 1.0),
+        at + egui::vec2(0.0, 1.0),
         half,
         egui::Color32::from_black_alpha(60),
     );
-    p.circle_filled(
-        egui::pos2(knob_x, rect.center().y),
-        half,
-        // Brighter under the pointer in the dark theme; the light one's knob is
-        // already white, so it tints instead.
-        if resp.is_pointer_button_down_on() || resp.hovered() {
-            color::by_theme(color::text(), color::accent_800())
-        } else {
-            color::on_accent()
-        },
-    );
-    resp
+    p.circle_filled(at, half, ink);
+}
+
+/// A number as the app's readouts write it: to two places, without a trailing
+/// `.0`.
+pub fn number_text(x: f64) -> String {
+    let r = (x * 100.0).round() / 100.0;
+    if r.fract() == 0.0 {
+        format!("{r:.0}")
+    } else {
+        format!("{r}")
+    }
 }
 
 // --- the limit rail ----------------------------------------------------------
@@ -9390,7 +9436,6 @@ pub fn limit_rail(
 ) -> egui::Response {
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(width, LIMIT_RAIL_H), egui::Sense::hover());
-    use crate::panels::variables::number_text;
     let half = SLIDER_H / 2.0;
     let travel = (rect.width() - SLIDER_H).max(1.0);
     // 0 to a quarter past the largest number, so the band never runs to the end.
@@ -9398,43 +9443,9 @@ pub fn limit_rail(
     let x = |v: f64| rect.left() + half + travel * (v / top).clamp(0.0, 1.0) as f32;
     let cy = rect.top() + half;
     let p = ui.painter_at(rect.expand(1.0));
-    let r = egui::CornerRadius::same(SLIDER_RAIL_H as u8);
     let off = min.is_none() && max.is_none();
-    p.rect_filled(
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left(), cy - SLIDER_RAIL_H / 2.0),
-            egui::pos2(rect.right(), cy + SLIDER_RAIL_H / 2.0),
-        ),
-        r,
-        theme::color::text_a(if off { 16 } else { 33 }),
-    );
-    if off {
-        if let Some(n) = now {
-            let at = egui::pos2(x(n), cy);
-            p.circle_filled(at, half, theme::text::disabled());
-            let label = p.layout_no_wrap(
-                format!("{} now", number_text(n)),
-                egui::FontId::proportional(CAPTION_PT),
-                theme::text::disabled(),
-            );
-            let w = label.size().x;
-            let left = (at.x - w / 2.0).clamp(rect.left(), rect.right() - w);
-            let y = rect.bottom() - CAPTION_PT / 2.0 - 1.0 - label.size().y / 2.0;
-            p.galley(egui::pos2(left, y), label, theme::text::disabled());
-        }
-        return resp.on_hover_text(tip);
-    }
-    let (lo, hi) = (x(min.unwrap_or(0.0)), max.map_or(rect.right() - half, x));
-    if hi > lo {
-        let band = egui::Rect::from_min_max(egui::pos2(lo, cy - 3.5), egui::pos2(hi, cy + 3.5));
-        p.rect_filled(band, 3.0, color::accent_a(56));
-        p.rect_stroke(
-            band,
-            3.0,
-            egui::Stroke::new(1.0, color::accent_a(140)),
-            egui::StrokeKind::Inside,
-        );
-    }
+    let rail_ink = theme::color::text_a(if off { 16 } else { 33 });
+    paint_slider_rail(&p, rect.x_range(), cy, rail_ink);
     let held = |limit: f64| now.is_some_and(|n| (n - limit).abs() < 0.5);
     let small = egui::FontId::proportional(CAPTION_PT);
     let label_y = rect.bottom() - CAPTION_PT / 2.0 - 1.0;
@@ -9453,6 +9464,29 @@ pub fn limit_rail(
         taken.push(r);
         p.galley(r.min, g, ink);
     };
+    if off {
+        if let Some(n) = now {
+            let at = egui::pos2(x(n), cy);
+            p.circle_filled(at, half, theme::text::disabled());
+            label(
+                at.x,
+                format!("{} now", number_text(n)),
+                theme::text::disabled(),
+            );
+        }
+        return resp.on_hover_text(tip);
+    }
+    let (lo, hi) = (x(min.unwrap_or(0.0)), max.map_or(rect.right() - half, x));
+    if hi > lo {
+        let band = egui::Rect::from_min_max(egui::pos2(lo, cy - 3.5), egui::pos2(hi, cy + 3.5));
+        p.rect_filled(band, 3.0, color::accent_a(56));
+        p.rect_stroke(
+            band,
+            3.0,
+            egui::Stroke::new(1.0, color::accent_a(140)),
+            egui::StrokeKind::Inside,
+        );
+    }
     let ink = |limit: f64| match held(limit) {
         true => color::warn(),
         false => color::accent_300(),
@@ -9468,12 +9502,7 @@ pub fn limit_rail(
     // Where the labels meet, the first laid wins: now's, then the limits'.
     if let Some(n) = now {
         let at = egui::pos2(x(n), cy);
-        p.circle_filled(
-            at + egui::vec2(0.0, 1.0),
-            half,
-            egui::Color32::from_black_alpha(60),
-        );
-        p.circle_filled(at, half, color::on_accent());
+        paint_slider_knob(&p, at, color::on_accent());
         let held_ink = limits.clone().find(|l| held(*l)).map(ink);
         label(
             at.x,
@@ -9549,13 +9578,33 @@ pub fn paint_switch_row_label(
     label: &str,
     on: bool,
 ) -> egui::Rect {
-    p.text(
-        egui::pos2(rect.left(), rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(SWITCH_ROW_LABEL_PT),
-        switch_row_ink(on),
-    )
+    paint_switch_row_label_cut(p, rect, label, on, f32::INFINITY)
+}
+
+/// [`paint_switch_row_label`] cut with an ellipsis at `max_w`, on one line.
+pub fn paint_switch_row_label_cut(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    label: &str,
+    on: bool,
+    max_w: f32,
+) -> egui::Rect {
+    let ink = switch_row_ink(on);
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat::simple(egui::FontId::proportional(SWITCH_ROW_LABEL_PT), ink),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: max_w.max(0.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let galley = p.layout_job(job);
+    let at = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    let r = egui::Rect::from_min_size(at, galley.size());
+    p.galley(at, galley, ink);
+    r
 }
 
 /// A row of a toggle list: a label, and a [`paint_switch`] against the right margin.
@@ -9635,22 +9684,7 @@ fn switch_row_inner(
         false => paint_switch_row_label(ui.painter(), inner, label, on.unwrap_or(false)),
         true => {
             let room = inner.width() - SWITCH_SIZE.x - SWITCH_NOTE_GAP - slot_w - SWITCH_NOTE_GAP;
-            let ink = switch_row_ink(on.unwrap_or(false));
-            let mut job = egui::text::LayoutJob::single_section(
-                label.to_owned(),
-                egui::TextFormat::simple(egui::FontId::proportional(SWITCH_ROW_LABEL_PT), ink),
-            );
-            job.wrap = egui::text::TextWrapping {
-                max_width: room.max(0.0),
-                max_rows: 1,
-                break_anywhere: true,
-                overflow_character: Some('…'),
-            };
-            let galley = ui.painter().layout_job(job);
-            let at = egui::pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
-            let r = egui::Rect::from_min_size(at, galley.size());
-            ui.painter().galley(at, galley, ink);
-            r
+            paint_switch_row_label_cut(ui.painter(), inner, label, on.unwrap_or(false), room)
         }
     };
     if marked {
@@ -10167,7 +10201,13 @@ fn fan_fill(p: &egui::Painter, mut pts: Vec<egui::Pos2>, ink: egui::Color32) {
 /// to come out square: each cell gives up the hairline top and bottom, and the
 /// track adds its 2pt pad and hairline each side and 2pt between cells.
 pub const fn segmented_square_w(n: usize) -> f32 {
-    let cell = SEGMENT_CELL_H - 2.0 * SEGMENT_BORDER;
+    segmented_square_w_at(n, SEGMENT_CELL_H)
+}
+
+/// [`segmented_square_w`] for a track `cell_h` tall, such as a preview tile's
+/// corner controls at [`TOOLBAR_CELL_H`].
+pub const fn segmented_square_w_at(n: usize, cell_h: f32) -> f32 {
+    let cell = cell_h - 2.0 * SEGMENT_BORDER;
     cell * n as f32 + 2.0 * (n as f32 - 1.0) + 2.0 * (2.0 + SEGMENT_BORDER)
 }
 
@@ -10228,6 +10268,16 @@ pub fn segment_ink(on: bool) -> egui::Color32 {
         color::text()
     } else {
         theme::text::dim()
+    }
+}
+
+/// [`segment_ink`] for a cell that may not apply: [`theme::text::disabled()`]
+/// unless `live`, but a picked cell keeps the lit ink, so the track still says
+/// what is stored.
+pub fn segment_ink_live(on: bool, live: bool) -> egui::Color32 {
+    match live || on {
+        true => segment_ink(on),
+        false => theme::text::disabled(),
     }
 }
 
@@ -11977,6 +12027,32 @@ mod logo_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A track `segmented_square_w_at` wide comes out with square cells at the
+    /// toolbar's height and the field's, for two cells and for three.
+    /// flip: `segmented_square_w_at` ignoring `cell_h` → fails at the toolbar's.
+    #[test]
+    fn a_square_track_has_square_cells_at_any_height() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        for cell_h in [TOOLBAR_CELL_H, SEGMENT_CELL_H] {
+            for n in [2, 3] {
+                let cells = std::cell::RefCell::new(Vec::new());
+                let _ = ctx.run_ui(Default::default(), |ui| {
+                    let w = segmented_square_w_at(n, cell_h);
+                    segmented(ui, w, cell_h, n, 0, |_, _, r, _| cells.borrow_mut().push(r));
+                });
+                let cells = cells.into_inner();
+                assert_eq!(cells.len(), n, "fixture: every cell painted");
+                for r in cells {
+                    assert!(
+                        (r.width() - r.height()).abs() < 0.01,
+                        "{n} at {cell_h}: {r:?}"
+                    );
+                }
+            }
+        }
+    }
 
     /// A well band keeps its id when the bands before it change in number, so a
     /// drag whose preview rewraps the stand-ins stays on the band it grabbed.

@@ -1261,7 +1261,7 @@ impl MastikApp {
             ui.new_child(egui::UiBuilder::new().max_rect(rect))
         };
         // The grounds, top right: square cells, each wearing its ground.
-        let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - cell_h);
+        let gw = ui::segmented_square_w_at(3, cell_h);
         let ground_rect = egui::Rect::from_min_size(
             egui::pos2(inner.right() - gw, inner.top()),
             egui::vec2(gw, track_h),
@@ -2254,7 +2254,7 @@ mod tests {
     /// The centre of ground cell `i` of three, top right in the tile.
     fn ground_cell(pop: &Pop, i: usize) -> egui::Pos2 {
         let inner = pop.state().tile.shrink(ui::TILE_INSET);
-        let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - ui::TOOLBAR_CELL_H);
+        let gw = ui::segmented_square_w_at(3, ui::TOOLBAR_CELL_H);
         egui::pos2(
             inner.right() - gw + gw * (2 * i + 1) as f32 / 6.0,
             inner.top() + ui::TOOLBAR_H / 2.0,

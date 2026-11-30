@@ -2004,10 +2004,7 @@ impl MastikApp {
             |i| off(i).is_none(),
             |i| off(i).unwrap_or(options[i].2),
             |p, i, r, on| {
-                let ink = match off(i).is_some() && !on {
-                    true => theme::text::disabled(),
-                    false => ui::segment_ink(on),
-                };
+                let ink = ui::segment_ink_live(on, off(i).is_none());
                 chart_glyph::paint(p, r, options[i].1, ink);
             },
         );
@@ -2198,10 +2195,7 @@ impl MastikApp {
                     }
                 },
                 |p, i, r, on| {
-                    let ink = match off(i) && !on {
-                        true => theme::text::disabled(),
-                        false => ui::segment_ink(on),
-                    };
+                    let ink = ui::segment_ink_live(on, !off(i));
                     if let Some(g) = glyphs.get(i) {
                         chart_glyph::paint(p, r, *g, ink);
                     }
@@ -2289,7 +2283,7 @@ impl MastikApp {
         );
         ui::tile_corner_label(ui.painter(), strip, egui::Align2::LEFT_CENTER, name);
         let inner = tile.rect.shrink(ui::TILE_INSET);
-        let gw = ui::segmented_square_w(3) - 3.0 * (ui::SEGMENT_CELL_H - ui::TOOLBAR_CELL_H);
+        let gw = ui::segmented_square_w_at(3, ui::TOOLBAR_CELL_H);
         let corner = egui::Rect::from_min_size(
             egui::pos2(inner.right() - gw, inner.top()),
             egui::vec2(gw, ui::TOOLBAR_H),
@@ -5032,10 +5026,7 @@ impl MastikApp {
                     |i| off(i).is_none(),
                     |i| off(i).unwrap_or(cells[i].1),
                     |p, i, r, on| {
-                        let ink = match off(i).is_some() && !on {
-                            true => theme::text::disabled(),
-                            false => ui::segment_ink(on),
-                        };
+                        let ink = ui::segment_ink_live(on, off(i).is_none());
                         chart_glyph::paint(p, r, cells[i].0, ink);
                     },
                 );
@@ -5189,10 +5180,7 @@ impl MastikApp {
                     |i| if radar { RADAR_LABELS } else { angles[i].1 },
                     |p, i, r, on| match glyphs[i] {
                         Some(g) => {
-                            let ink = match radar && !on {
-                                true => theme::text::disabled(),
-                                false => ui::segment_ink(on),
-                            };
+                            let ink = ui::segment_ink_live(on, !radar);
                             chart_glyph::paint(p, r, g, ink);
                         }
                         None => ui::segment_label(p, r, angles[i].1, on),

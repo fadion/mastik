@@ -6642,7 +6642,7 @@ impl MastikApp {
             },
             |p, i, rect, on| {
                 let g = ui::StrokeGlyph::Align(ALIGN_CELLS[i].0);
-                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, live(i)));
+                paint_stroke_cell(p, rect, g, ui::segment_ink_live(on, live(i)));
             },
         )
         .map(|i| ALIGN_CELLS[i].0)
@@ -7064,7 +7064,7 @@ impl MastikApp {
                     cap: CAPS[i],
                     at_end,
                 };
-                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                paint_stroke_cell(p, rect, g, ui::segment_ink(on));
             },
         )
         .map(|i| CAPS[i])
@@ -7304,7 +7304,7 @@ impl MastikApp {
                 |i| TIPS[i],
                 |p, i, rect, on| {
                     let g = ui::StrokeGlyph::Profile(presets[i].as_ref());
-                    paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                    paint_stroke_cell(p, rect, g, ui::segment_ink(on));
                 },
             ) && i != lit
             {
@@ -7412,7 +7412,7 @@ impl MastikApp {
                                     start: Marker::None,
                                     end: Marker::None,
                                 };
-                                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                                paint_stroke_cell(p, rect, g, ui::segment_ink(on));
                             },
                         ) {
                             let sized = Stroke {
@@ -7566,7 +7566,7 @@ impl MastikApp {
                             |i| join_label(JOINS[i]),
                             |p, i, rect, on| {
                                 let g = ui::StrokeGlyph::Join(JOINS[i]);
-                                paint_stroke_cell(p, rect, g, stroke_cell_ink(on, true));
+                                paint_stroke_cell(p, rect, g, ui::segment_ink(on));
                             },
                         ) {
                             out = Some(Stroke {
@@ -14086,13 +14086,7 @@ fn inset_diagram(
     const CLEAR: f32 = 3.0;
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 5.0, color::field());
-    painter.rect_stroke(
-        rect,
-        5.0,
-        egui::Stroke::new(1.0, color::field_border()),
-        egui::StrokeKind::Inside,
-    );
+    ui::well_ground(&painter, rect);
     let layer = egui::Rect::from_center_size(rect.center(), egui::vec2(28.0, 20.0));
     let (fill, edge_colour) = if insets.is_authored() || held.0 || held.1 {
         (
@@ -14484,14 +14478,6 @@ fn cap_label(c: Cap) -> &'static str {
         Cap::Square => "Extended",
     }
 }
-/// A drawn cell's ink: the lit tier, the resting one, or the disabled one.
-fn stroke_cell_ink(on: bool, live: bool) -> egui::Color32 {
-    match live {
-        false => theme::text::disabled(),
-        true => ui::segment_ink(on),
-    }
-}
-
 /// Paint `g` in its own box centred on `rect`.
 fn paint_stroke_cell(
     p: &egui::Painter,
