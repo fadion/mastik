@@ -204,8 +204,9 @@ fn layer_shape<'a>(
 }
 
 /// Whether an effect buffer of `effects` at device `scale`, downscaled by `k`, is
-/// filtered on a grid coarser than its pixels: a downscaled buffer, or a shadow
-/// or a sharpen blurred over blocks (`effect::shadow_downscale`). That grid is anchored at the
+/// filtered on a grid coarser than its pixels: a downscaled buffer, or a shadow,
+/// a sharpen, a blur rung or a glass blurred over blocks
+/// (`effect::shadow_downscale`). That grid is anchored at the
 /// buffer's corner, so a buffer cut by the target sits on a grid that moves with
 /// the target.
 fn coarse(effects: &[mastik_core::Keyed<mastik_core::Effect>], scale: (f64, f64), k: f64) -> bool {
@@ -221,6 +222,13 @@ fn coarse(effects: &[mastik_core::Keyed<mastik_core::Effect>], scale: (f64, f64)
                 let (sx, sy) = crate::effects::device_sigma(*radius, scale.0 / k, scale.1 / k);
                 mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) > 1
             }
+            // A progressive blur's rungs (`effects::blur_rung`) and a glass's even
+            // backdrop blur (`effects::blur_budgeted`) are blurred that way past the
+            // budget; an even layer blur's downscale keeps it under.
+            EffectKind::LayerBlur { .. } => e.kind.larger_layer_blur().is_some_and(|r| {
+                let (sx, sy) = crate::effects::device_sigma(r, scale.0 / k, scale.1 / k);
+                mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) > 1
+            }),
             // `effects::run_glass` blurs the backdrop and the outline that way too.
             EffectKind::Glass(g) => [
                 g.blur,
@@ -583,8 +591,7 @@ impl GpuScenePainter<'_> {
         // so a nested effect layer clamps to this buffer and inherits the coarser
         // scale through `self.base`.
         self.base = Affine::scale(1.0 / k) * Affine::translate((-x0, -y0)) * saved_base;
-        // A glass's drawing stays in its top half.
-        self.limit = Rect::new(0.0, 0.0, w as f64, top as f64);
+        self.limit = crate::effects::drawing_area(w, top);
         self.fx.push(FxFrame {
             scene: Scene::new(),
             origin: (x0 as i32, y0 as i32),
@@ -1426,5 +1433,32 @@ mod tests {
             (0, 200),
             "the third wraps onto a second shelf rather than passing 8192 wide"
         );
+    }
+
+    /// A progressive layer blur's buffer is sized for its sharp end, so its
+    /// strong end's rungs are blurred on a block grid (`effects::blur_rung`),
+    /// and a frame cut by the target must be drawn whole; an even blur's buffer
+    /// is downscaled under the budget instead and needs no block grid.
+    /// flip: `coarse` without its `LayerBlur` arm → fails at "progressive".
+    #[test]
+    fn a_progressive_layer_blur_past_the_budget_is_coarse() {
+        use mastik_core::{BlurRamp, Effect, EffectKind, keyed_by_position};
+        let blur =
+            |radius, ramp| keyed_by_position([Effect::new(EffectKind::LayerBlur { radius, ramp })]);
+        let progressive = blur(0.0, Some(BlurRamp::down(200.0)));
+        let k = mastik_core::effect::buffer_downscale(&progressive, (1.0, 1.0));
+        assert_eq!(k, 1.0, "the sharp end keeps the buffer at full detail");
+        assert!(super::coarse(&progressive, (1.0, 1.0), k), "progressive");
+
+        let gentle = blur(0.0, Some(BlurRamp::down(4.0)));
+        assert!(
+            !super::coarse(&gentle, (1.0, 1.0), 1.0),
+            "a ramp under the budget is fine"
+        );
+        let even = blur(200.0, None);
+        let k = mastik_core::effect::buffer_downscale(&even, (1.0, 1.0));
+        assert!(k > 1.0, "an even blur is downscaled");
+        let even_coarse = super::coarse(&even, (1.0, 1.0), k);
+        assert!(even_coarse, "and its downscale alone pins it");
     }
 }

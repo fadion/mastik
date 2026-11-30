@@ -528,6 +528,14 @@ impl Lattice {
         [round_trip(level(0), a), 0, 0, a]
     }
 
+    /// [`Self::rgba`] with blue left zero: all a texture's displacement reads,
+    /// at three quarters of the cost.
+    pub fn red_green_alpha(&self, x: f32, y: f32, octaves: u32, fractal: bool) -> [u8; 4] {
+        let level = |c| self.level(c, x, y, octaves, fractal);
+        let a = level(3);
+        [round_trip(level(0), a), round_trip(level(1), a), 0, a]
+    }
+
     /// One channel of `feTurbulence`'s output as an 8-bit level, the reference's
     /// mapping of each sum onto `0..=255`.
     fn level(&self, channel: usize, x: f32, y: f32, octaves: u32, fractal: bool) -> u8 {
@@ -635,6 +643,23 @@ mod tests {
         let below = l.noise2(1, 4.999_99, 2.5);
         let above = l.noise2(1, 5.000_01, 2.5);
         assert!((below - above).abs() < 1e-3, "{below} against {above}");
+    }
+
+    /// The cheaper reads give `rgba`'s levels for the channels they keep and zero
+    /// for the rest.
+    /// flip: `red_green_alpha` reading blue too → fails at the blue zero.
+    #[test]
+    fn the_partial_reads_are_rgba_less_the_channels_left_out() {
+        let l = Lattice::new(3);
+        for (x, y) in [(0.3, 0.7), (12.25, 4.5), (100.1, 230.9)] {
+            let full = l.rgba(x, y, 4, true);
+            assert_eq!(l.red_alpha(x, y, 4, true), [full[0], 0, 0, full[3]]);
+            assert_eq!(
+                l.red_green_alpha(x, y, 4, true),
+                [full[0], full[1], 0, full[3]],
+                "at ({x}, {y})"
+            );
+        }
     }
 
     /// A seed that draws a zero gradient (1155 in the red channel, 514 in the

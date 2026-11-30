@@ -284,8 +284,8 @@ pub fn rasterize_paths(w: u32, h: u32, art: &[(BezPath, Color)]) -> Option<Vec<u
 struct CpuPainter<'a> {
     /// Decoded images, keyed by the id a fill refers to.
     images: &'a ImageStore,
-    /// `ImageSource`s built this render — see [`CpuPainter::image_source`].
-    image_memo: FxHashMap<u64, (ImageSource, Affine)>,
+    /// `ImageSource`s built this render, by blob — see [`CpuPainter::premultiplied`].
+    image_memo: FxHashMap<u64, ImageSource>,
     /// The page. Drawing goes here whenever no effect layer is open.
     root: &'a mut RenderContext,
     /// One frame per open effect layer, innermost last — see
@@ -444,14 +444,15 @@ impl CpuPainter<'_> {
                 self.ctx().set_paint_transform(t);
                 self.ctx().set_paint(g);
             }
-            // A mesh's picture (a model picture returned above). Premultiplied per
-            // draw: the picture itself is cached in `crate::mesh`.
+            // A mesh's picture (a model picture returned above), cached in
+            // `crate::mesh`, so its blob id is stable across draws.
             Some((BackendBrush::Image(img), to_unit)) => {
                 self.ctx().set_paint_transform(
                     color::framed_transform(framing, to_unit).unwrap_or(to_unit),
                 );
+                let image = self.premultiplied(&img.image);
                 self.ctx().set_paint(CpuImage {
-                    image: ImageSource::from_peniko_image_data(&img.image),
+                    image,
                     sampler: ImageSampler {
                         alpha: 1.0,
                         ..color::framed_sampler(img.sampler, framing)
@@ -491,13 +492,16 @@ impl CpuPainter<'_> {
     /// moving picture as on show.
     fn image_source(&mut self, r: &mastik_core::ImageRef) -> Option<(ImageSource, Affine)> {
         let px = self.images.pixels(r)?;
-        let key = px.data.data.id();
-        if let Some((source, to_source)) = self.image_memo.get(&key) {
-            return Some((source.clone(), *to_source));
-        }
-        let source = ImageSource::from_peniko_image_data(&px.data);
-        self.image_memo.insert(key, (source.clone(), px.to_source));
-        Some((source, px.to_source))
+        Some((self.premultiplied(&px.data), px.to_source))
+    }
+
+    /// `data` as the premultiplied source `vello_cpu` paints from, converted at
+    /// most once per render per blob: a store's picture or a mesh's.
+    fn premultiplied(&mut self, data: &mastik_core::peniko::ImageData) -> ImageSource {
+        self.image_memo
+            .entry(data.data.id())
+            .or_insert_with(|| ImageSource::from_peniko_image_data(data))
+            .clone()
     }
 }
 
@@ -840,7 +844,14 @@ impl CpuPainter<'_> {
     ) -> u16 {
         let device = (self.base * transform).transform_rect_bbox(bounds);
         let limit = match self.fx.last() {
-            Some(f) => Rect::new(0.0, 0.0, f.size.0 as f64, f.size.1 as f64),
+            Some(f) => crate::effects::drawing_area(
+                f.size.0.into(),
+                match f.pass {
+                    Pass::Glass { top, .. } => top,
+                    _ => f.size.1,
+                }
+                .into(),
+            ),
             None => Rect::new(
                 0.0,
                 0.0,
@@ -991,6 +1002,95 @@ mod alpha_mask_tests {
             px(30, 20),
             [0, 0, 0, 0],
             "and outside the mask nothing is left"
+        );
+    }
+}
+
+#[cfg(test)]
+mod memo_tests {
+    use super::*;
+    use mastik_core::mesh::MeshGradient;
+
+    /// A mesh's picture is premultiplied once per render, however many draws
+    /// paint with it (a paragraph calls `apply_paint` once per glyph run).
+    /// flip: the mesh arm in `apply_paint` converting without `premultiplied`
+    /// → fails at the memo's length.
+    #[test]
+    fn a_mesh_drawn_twice_is_premultiplied_once() {
+        let images = ImageStore::new();
+        let mut ctx = RenderContext::new_with(64, 64, export_settings());
+        let mut resources = Resources::new();
+        let mut painter = CpuPainter {
+            images: &images,
+            image_memo: FxHashMap::default(),
+            root: &mut ctx,
+            fx: Vec::new(),
+            base: Affine::IDENTITY,
+            resources: &mut resources,
+        };
+        let mesh = Brush::Mesh(MeshGradient::grid(2, 2, |u, _| {
+            Color::from_rgb8((u * 255.0) as u8, 0, 128)
+        }));
+        let square = Rect::new(0.0, 0.0, 40.0, 40.0).to_path(0.1);
+        for at in [0.0, 20.0] {
+            let t = Affine::translate((at, at));
+            painter.fill_path(t, &square, &mesh, None, ClipRule::NonZero);
+        }
+        assert_eq!(painter.image_memo.len(), 1, "one conversion for two draws");
+    }
+
+    /// Inside a glass frame a nested effect buffer is clamped to the glass's top
+    /// half grown by its escape, as the GPU backend clamps it, not to the whole
+    /// double-height buffer.
+    /// flip: `open_fx` taking the enclosing frame's whole `size` as its limit →
+    /// fails at the nested height.
+    #[test]
+    fn a_nested_buffer_inside_a_glass_is_clamped_to_its_top_half() {
+        let images = ImageStore::new();
+        let mut ctx = RenderContext::new_with(100, 100, export_settings());
+        let mut resources = Resources::new();
+        let mut painter = CpuPainter {
+            images: &images,
+            image_memo: FxHashMap::default(),
+            root: &mut ctx,
+            fx: Vec::new(),
+            base: Affine::IDENTITY,
+            resources: &mut resources,
+        };
+        let glass = mastik_core::keyed_by_position([Effect::new(mastik_core::EffectKind::Glass(
+            mastik_core::Glass::default(),
+        ))]);
+        let card = Rect::new(0.0, 0.0, 100.0, 100.0);
+        painter.push_glass_layer(
+            Affine::IDENTITY,
+            card,
+            &glass,
+            crate::effects::GlassPart::Backdrop,
+            &card.to_path(0.1),
+            ClipRule::NonZero,
+        );
+        let Pass::Glass { top, .. } = painter.fx[0].pass else {
+            panic!("a glass frame is open");
+        };
+        assert_eq!(
+            painter.fx[0].size.1,
+            2 * top,
+            "the glass buffer is double height"
+        );
+        let shadow = mastik_core::keyed_by_position([Effect::new(
+            mastik_core::EffectKind::DropShadow(mastik_core::effect::Shadow::default()),
+        )]);
+        let escape = mastik_core::effect::buffer_escape(&shadow);
+        painter.push_effect_layer(
+            Affine::IDENTITY,
+            Rect::new(0.0, 0.0, 100.0, 1000.0),
+            &shadow,
+        );
+        let nested = f64::from(painter.fx[1].size.1);
+        assert!(
+            nested <= f64::from(top) + escape.y1.ceil() + 1.0,
+            "nested height {nested} against a top half of {top} and an escape of {}",
+            escape.y1
         );
     }
 }

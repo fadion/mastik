@@ -809,7 +809,7 @@ pub fn texture(s: &mut Surface<'_>, t: &mastik_core::Texture, to_local: kurbo::A
         for (i, px) in rows.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = ((i % w) as u32, (first + i / w) as u32);
             let (u, v) = map.at(x, y);
-            let l = lattice.rgba(u, v, octaves, true);
+            let l = lattice.red_green_alpha(u, v, octaves, true);
             let (cx, cy) = (f32::from(l[0]) / 255.0 - 0.5, f32::from(l[1]) / 255.0 - 0.5);
             let at = (
                 x as f32 + step[0] * cx + step[2] * cy,
@@ -1356,6 +1356,14 @@ pub fn glass_buffer(extent: (f64, f64), k: f64) -> ((u32, u32), f64) {
     ((w, h2.div_ceil(2)), k)
 }
 
+/// What drawing inside an effect buffer `w` wide reaches, and so the target a
+/// nested effect buffer is clamped to: its `top` rows, the top half of a
+/// glass's ([`glass_buffer`]) or the whole of any other's. Both backends ask
+/// this, so they cannot clamp one nested buffer to different boxes.
+pub fn drawing_area(w: u32, top: u32) -> kurbo::Rect {
+    kurbo::Rect::new(0.0, 0.0, f64::from(w), f64::from(top))
+}
+
 /// The radius, in a blur's units, whose blur of a glass's outline fades out
 /// `depth` in: a reach of `depth` ([`mastik_core::effect::reach`]).
 pub fn glass_field_radius(depth: f64) -> f64 {
@@ -1466,15 +1474,24 @@ fn glass_backdrop(
     let params = GlassBend::of(g, scale);
     let src = s.px.to_vec();
     let (w, h) = (s.w, s.h);
-    for y in 0..h {
-        for x in 0..w {
-            let v = glass_bend_pixel(&src, &field, w, h, x, y, &params);
-            let p = (y * w + x) * 4;
-            for (out, v) in s.px[p..p + 4].iter_mut().zip(v) {
-                *out = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            }
+    for_row_bands(s.px, w * 4, w * h * GLASS_BEND_COST, |first, rows| {
+        for (i, px) in rows.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % w, first + i / w);
+            *px = glass_bend_pixel(&src, &field, w, h, x, y, &params).map(unit_to_u8);
         }
-    }
+    });
+}
+
+/// The multiply-adds of one [`glass_bend_pixel`]: three 4-tap bilinears and the
+/// field's five reads.
+const GLASS_BEND_COST: usize = 80;
+
+/// The multiply-adds of one [`rim_pixel`] with its field reads.
+const GLASS_RIM_COST: usize = 24;
+
+/// A `0..=1` level as an 8-bit one, rounded half-up as every pass here rounds.
+fn unit_to_u8(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
 /// A glass's bend and frost as the pass reads them, in buffer pixels: `fx.wgsl`'s
@@ -1599,16 +1616,13 @@ fn glass_rim(
     let field = glass_field(outline, w, h, g.rim.width, scale);
     let light = rim_light(g.rim.angle, to_local);
     let colour = g.rim.color.components;
-    for y in 0..h {
-        for x in 0..w {
-            let p = (y * w + x) * 4;
-            let shape = f32::from(outline[p + 3]) / 255.0;
-            let v = rim_pixel(shape, edge_at(&field, w, h, x, y), light, colour);
-            for (out, v) in s.px[p..p + 4].iter_mut().zip(v) {
-                *out = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            }
+    for_row_bands(s.px, w * 4, w * h * GLASS_RIM_COST, |first, rows| {
+        for (i, px) in rows.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % w, first + i / w);
+            let shape = f32::from(outline[(y * w + x) * 4 + 3]) / 255.0;
+            *px = rim_pixel(shape, edge_at(&field, w, h, x, y), light, colour).map(unit_to_u8);
         }
-    }
+    });
 }
 
 /// Where a rim's band ends, read on its field (the outline blurred by the rim's
@@ -2452,5 +2466,69 @@ mod tests {
             fx_downscale(&chain, (1.0, 1.0), false) > 1.0,
             "a layer's is coarse"
         );
+    }
+
+    /// The glass passes split across threads draw what one pixel at a time
+    /// draws, band edges included.
+    /// flip: `glass_backdrop`'s band reading its row as `i / w` without `first`
+    /// → fails at "backdrop".
+    #[test]
+    fn the_glass_passes_banded_across_threads_draw_each_pixel_in_place() {
+        let (w, top) = (512, 512);
+        assert!(
+            w * top * GLASS_RIM_COST >= THREADED_COST,
+            "both passes band"
+        );
+        let g = mastik_core::Glass {
+            blur: 0.0,
+            bend: 1.0,
+            dispersion: 0.4,
+            ..mastik_core::Glass::default()
+        };
+        let scale = (1.0, 1.0);
+        let backdrop: Vec<u8> = (0..w * top)
+            .flat_map(|i| [(i % 251) as u8, (i % 13 * 19) as u8, (i / w) as u8, 255])
+            .collect();
+        let shape = square(w, 80);
+        let buffer = || [backdrop.clone(), shape.clone()].concat();
+        let outline: Vec<u8> = shape
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| if i % 4 == 3 { v } else { 0 })
+            .collect();
+
+        let mut drawn = buffer();
+        let chain = keyed_by_position([Effect::new(EffectKind::Glass(g.clone()))]);
+        let to_local = kurbo::Affine::IDENTITY;
+        run_glass(
+            &mut drawn,
+            w,
+            top,
+            &chain,
+            GlassPart::Backdrop,
+            scale,
+            to_local,
+        );
+        let field = glass_field(&outline, w, top, glass_field_radius(g.depth), scale);
+        let params = GlassBend::of(&g, scale);
+        let one_at_a_time: Vec<u8> = (0..w * top)
+            .flat_map(|i| {
+                glass_bend_pixel(&backdrop, &field, w, top, i % w, i / w, &params).map(unit_to_u8)
+            })
+            .collect();
+        assert!(drawn[..w * top * 4] == one_at_a_time[..], "backdrop");
+
+        let mut drawn = buffer();
+        run_glass(&mut drawn, w, top, &chain, GlassPart::Rim, scale, to_local);
+        let field = glass_field(&outline, w, top, g.rim.width, scale);
+        let light = rim_light(g.rim.angle, to_local);
+        let one_at_a_time: Vec<u8> = (0..w * top)
+            .flat_map(|i| {
+                let shape = f32::from(outline[i * 4 + 3]) / 255.0;
+                let edge = edge_at(&field, w, top, i % w, i / w);
+                rim_pixel(shape, edge, light, g.rim.color.components).map(unit_to_u8)
+            })
+            .collect();
+        assert!(drawn[..w * top * 4] == one_at_a_time[..], "rim");
     }
 }
