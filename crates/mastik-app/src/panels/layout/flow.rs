@@ -566,7 +566,12 @@ impl MastikApp {
             .ctx()
             .data(|d| d.get_temp::<bool>(padding_sides_key(subjects)))
             .unwrap_or(false);
-        let (bands, scrubbed) = self.well_bands(subjects, flexes, &pic, size, wraps, asked);
+        let (mut bands, scrubbed) = self.well_bands(subjects, flexes, &pic, size, wraps, asked);
+        if let Some((id, held)) = self.in_flight.well_band
+            && id == subjects[0]
+        {
+            keep_dragged(&mut bands, held);
+        }
         let dot_tips: [String; 9] = std::array::from_fn(|i| {
             let (along, across) = dot_places(&first, i % 3, i / 3);
             dot_tip(along, across)
@@ -588,8 +593,8 @@ impl MastikApp {
             },
         );
         self.reset_marked(out.reset, &well_mark);
-        for (what, resp) in scrubbed.iter().zip(&out.bands) {
-            self.scrub_band(subjects, *what, resp);
+        for ((what, resp), band) in scrubbed.iter().zip(&out.bands).zip(&bands) {
+            self.scrub_band(subjects, *what, resp, band.key);
         }
         let arrows = ui::arrow_keys(ui, &out.resp, true, true);
         let picked = out.picked.or_else(|| {
@@ -933,7 +938,13 @@ impl MastikApp {
     /// ⚠️ The drag starts from the **committed** number: the card's layouts carry
     /// the valve's preview, and a drag measured from those would add itself again
     /// every frame.
-    fn scrub_band(&mut self, subjects: &[NodeId], what: Scrubbed, resp: &egui::Response) {
+    fn scrub_band(
+        &mut self,
+        subjects: &[NodeId],
+        what: Scrubbed,
+        resp: &egui::Response,
+        band: (u8, usize),
+    ) {
         if !(resp.dragged() || resp.drag_stopped()) {
             return;
         }
@@ -966,7 +977,7 @@ impl MastikApp {
             // The padding and gap fields' own rate, `Scrub::whole(0.5)`.
             let v = (start + f64::from(along) * ui::scrub(0.5)).round().max(0.0);
             resp.ctx.data_mut(|d| d.insert_temp(key, v));
-            self.in_flight.well_band = Some(subjects[0]);
+            self.in_flight.well_band = Some((subjects[0], band));
             v
         } else {
             self.in_flight.well_band = None;
@@ -1031,6 +1042,18 @@ impl LaidKid {
     /// Laid shorter than its base.
     pub(super) fn squeezed(&self, row: bool) -> bool {
         self.base - self.now(row) > 0.5
+    }
+}
+
+/// `bands` with the dragged band's key `held` kept drawn: a gap drag that
+/// rewrapped the well leaves fewer bands of its kind, so the last of them takes
+/// the key, and the drag goes on rather than freezing with its widget gone.
+fn keep_dragged(bands: &mut [ui::WellBand], held: (u8, usize)) {
+    if bands.iter().any(|b| b.key == held) {
+        return;
+    }
+    if let Some(last) = bands.iter_mut().rev().find(|b| b.key.0 == held.0) {
+        last.key = held;
     }
 }
 
@@ -1343,6 +1366,30 @@ mod tests {
     use super::*;
 
     const WELL: egui::Vec2 = egui::vec2(284.0, WELL_H);
+
+    /// A dragged gap band whose key a rewrap took away is drawn on its kind's
+    /// last band; a key still drawn, or of a kind no longer drawn, moves nothing.
+    /// flip: `keep_dragged` returning at once → fails at "kept".
+    #[test]
+    fn a_dragged_gap_band_outlives_a_rewrap() {
+        let band = |key| ui::WellBand {
+            shown: egui::Rect::NOTHING,
+            hit: egui::Rect::NOTHING,
+            tinted: false,
+            vertical: false,
+            tip: String::new(),
+            live: true,
+            key,
+        };
+        let keys = |b: &[ui::WellBand]| b.iter().map(|b| b.key).collect::<Vec<_>>();
+        let mut bands = vec![band((0, 0)), band((1, 0)), band((1, 1)), band((2, 0))];
+        keep_dragged(&mut bands, (1, 4));
+        assert_eq!(keys(&bands), [(0, 0), (1, 0), (1, 4), (2, 0)], "kept");
+        keep_dragged(&mut bands, (1, 0));
+        assert_eq!(keys(&bands), [(0, 0), (1, 0), (1, 4), (2, 0)], "drawn");
+        keep_dragged(&mut bands, (3, 0));
+        assert_eq!(keys(&bands), [(0, 0), (1, 0), (1, 4), (2, 0)], "no kind");
+    }
 
     fn row(f: impl FnOnce(&mut Flex)) -> Flex {
         let mut flex = Flex {

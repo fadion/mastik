@@ -291,10 +291,11 @@ pub(crate) struct InFlight {
     /// The minimum width a by-width mode is being scrubbed to in the variable
     /// browser's mode menu: the mode, the width.
     pub(crate) mode_width_draft: Option<(mastik_core::ModeId, f64)>,
-    /// The layout a flow well's padding or gap band is dragging. A drag that
-    /// rewraps the well can leave its band undrawn, so its release reaches no
-    /// valve and the preview it set is dropped with this.
-    pub(crate) well_band: Option<NodeId>,
+    /// The layout a flow well's padding or gap band is dragging, and the band's
+    /// key. A drag that rewraps the well leaves fewer gaps of its kind, so the
+    /// well draws the key on its kind's last band to keep the drag alive; a
+    /// release the band still missed drops the preview it set with this.
+    pub(crate) well_band: Option<(NodeId, (u8, usize))>,
 }
 
 impl InFlight {
@@ -513,7 +514,7 @@ mod in_flight_tests {
             (
                 "well_band",
                 InFlight {
-                    well_band: Some(id),
+                    well_band: Some((id, (1, 0))),
                     ..Default::default()
                 },
             ),
