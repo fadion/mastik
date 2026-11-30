@@ -607,7 +607,9 @@ pub(super) struct Scene<'a> {
 /// The operations that clear the view down to `subject` on its page: every layer
 /// painted above it made transparent, or with `alone` every layer but it and its
 /// containers, whose own paint and effects are dropped too. Opacity rather than
-/// visibility, so a flex layout does not close over the hidden.
+/// visibility, so a flex layout does not close over the hidden. A mask below is
+/// kept: an ink mask draws with its own opacity, and at 0 it would erase the
+/// subject it masks.
 fn cleared(doc: &Document, subject: NodeId, page: NodeId, alone: bool) -> Vec<Operation> {
     let mut ops = Vec::new();
     let mut link = subject;
@@ -618,7 +620,8 @@ fn cleared(doc: &Document, subject: NodeId, page: NodeId, alone: bool) -> Vec<Op
         let kids = node.children();
         let at = kids.iter().position(|k| *k == link).unwrap_or(0);
         for (i, kid) in kids.iter().enumerate() {
-            if i != at && (alone || i > at) {
+            let mask_below = i < at && doc.get(*kid).is_some_and(|k| k.mask());
+            if i != at && (alone || i > at) && !mask_below {
                 ops.push(Operation::SetOpacity {
                     id: *kid,
                     opacity: 0.0,
@@ -1533,6 +1536,33 @@ mod tests {
         });
         assert!(s.commit(Transaction(ops)), "the card");
         id
+    }
+
+    /// Clearing down to a masked layer alone hides its other siblings but keeps
+    /// the mask below it, whose own opacity an ink mask draws with.
+    /// flip: `cleared` hiding every sibling → fails at "the mask kept".
+    #[test]
+    fn clearing_to_a_masked_layer_keeps_its_mask() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let (mask, subject, other) = (
+            card(&mut app, vec![]),
+            card(&mut app, vec![]),
+            card(&mut app, vec![]),
+        );
+        assert!(app.session.commit(Transaction(vec![Operation::SetMask {
+            id: mask,
+            mask: true,
+        }])));
+        let doc = &app.session.doc;
+        let page = doc.first_page();
+        let hidden = |id: NodeId| {
+            cleared(doc, subject, page, true)
+                .iter()
+                .any(|op| matches!(op, Operation::SetOpacity { id: x, opacity } if *x == id && *opacity == 0.0))
+        };
+        assert!(!hidden(mask), "the mask kept");
+        assert!(hidden(other), "a sibling cleared");
     }
 
     fn shadow(x: f64, y: f64, blur: f64) -> EffectKind {
