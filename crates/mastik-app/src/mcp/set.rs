@@ -173,7 +173,8 @@ pub(super) fn set(
     }
     // A live brush as `get_node` reports it, `{of, mode, …}`, spread into
     // `set_brush`'s own parameters; a bare id is `{of}`, an object without `of`
-    // keeps each layer's brush, and `null` drops the link.
+    // keeps each layer's brush, any option left out keeps the layer's own while
+    // the brush is the one it has, and `null` drops the link.
     if let Some(v) = props.get("brush") {
         let given = match v {
             Value::Null => None,
@@ -187,18 +188,25 @@ pub(super) fn set(
         };
         for (id, wire_id) in ids.iter().zip(&wire) {
             let mut m = given.clone().unwrap_or_default();
+            let link = s.doc.get(*id).and_then(|n| n.brush());
+            // Options the call leaves out keep the layer's own while the brush
+            // stays the same, since `set_brush` fills an absent one from its default.
+            let kept = link.filter(|l| m.get("of").is_none_or(|of| *of == json!(l.of.to_wire())));
+            if given.is_some()
+                && let Some(l) = kept
+                && let Value::Object(base) = mastik_core::verbs::brush_value(&l)
+            {
+                let over = std::mem::replace(&mut m, base);
+                m.extend(over);
+            }
             match m.remove("of") {
                 Some(of) => {
                     m.insert("brush".into(), of);
                 }
                 None if given.is_some() => {
-                    let Some(link) = s.doc.get(*id).and_then(|n| n.brush()) else {
-                        return Err(
-                            "`brush` without `of` changes a live brush, and a layer has none"
-                                .into(),
-                        );
-                    };
-                    m.insert("brush".into(), json!(link.of.to_wire()));
+                    return Err(
+                        "`brush` without `of` changes a live brush, and a layer has none".into(),
+                    );
                 }
                 None => {}
             }
@@ -1221,5 +1229,48 @@ mod tests {
         let out = call(&mut engine, &mut docs, 1, "set", set);
         assert!(out.is_error, "a boolean is refused");
         assert!(of(&docs).is_some(), "a refused value leaves the link");
+    }
+
+    /// `set`'s `brush` changes only the options it names: a hidden Scatter link
+    /// given `{spacing}`, or its own id bare, keeps its mode, options and hiding.
+    /// flip: `set` starting the step from the given keys alone → fails at "still scatter".
+    #[test]
+    fn set_brush_keeps_the_options_it_does_not_name() {
+        use mastik_core::apply_brush::Mode;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let tree = json!({ "kind": { "Line": { "end": { "x": 300.0, "y": 0.0 } } } });
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "insert_subtree",
+            json!({ "parent": page, "tree": tree }),
+        );
+        let line = ok(&out)["created"][0].clone();
+        let shape = rect(&mut engine, &mut docs, 1, "Shape");
+        let link = |docs: &One| {
+            let id = NodeId::from_wire(line.as_str().unwrap()).unwrap();
+            docs.session.doc.get(id).and_then(|n| n.brush())
+        };
+        let brush =
+            json!({ "of": shape, "mode": "scatter", "size": 0.5, "seed": 7, "visible": false });
+        let set = json!({ "nodes": [line], "props": { "brush": brush } });
+        ok(&call(&mut engine, &mut docs, 1, "set", set));
+        let before = link(&docs).expect("linked");
+        assert!(!before.visible, "the fixture is hidden");
+        let set = json!({ "nodes": [line], "props": { "brush": { "spacing": 3.0 } } });
+        ok(&call(&mut engine, &mut docs, 1, "set", set));
+        let after = link(&docs).expect("still linked");
+        let Mode::Scatter(sc) = after.mode else {
+            panic!("still scatter: {:?}", after.mode);
+        };
+        assert_eq!(sc.spacing, 3.0, "the option it names");
+        assert_eq!((sc.size, sc.seed), (0.5, 7), "the options it does not");
+        assert!(!after.visible, "still hidden");
+        let set = json!({ "nodes": [line], "props": { "brush": shape } });
+        ok(&call(&mut engine, &mut docs, 1, "set", set));
+        assert_eq!(link(&docs), Some(after), "its own id bare changes nothing");
     }
 }
