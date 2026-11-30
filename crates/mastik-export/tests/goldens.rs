@@ -82,6 +82,22 @@ fn effect_name(k: &mastik_core::EffectKind) -> &'static str {
     }
 }
 
+/// Every `Brush` kind, one name per variant, read off `paint_name`'s arms as
+/// `every_effect` is off `effect_name`'s.
+fn every_paint() -> BTreeSet<&'static str> {
+    arm_names("paint_name")
+}
+
+fn paint_name(b: &Brush) -> &'static str {
+    match b {
+        Brush::Solid(_) => "solid",
+        Brush::Gradient(_) => "gradient",
+        Brush::Image(_) => "image",
+        Brush::Pattern(_) => "pattern",
+        Brush::Mesh(_) => "mesh",
+    }
+}
+
 fn kind_name(k: &NodeKind) -> &'static str {
     match k {
         NodeKind::Root => "root",
@@ -734,6 +750,146 @@ fn golden_document() -> (Document, Resolved) {
     ]))
     .expect("a head, an inverted mask and an Oklab ramp");
 
+    // The paints and strokes a writer draws its own way: a pattern of a dot,
+    // a mesh, an adjusted picture, a progressive layer blur, a stroke with a
+    // width profile and two caps, and a path brushed with the dot.
+    let [dot, tiled, meshed, pictured, frosted, profiled, brushed] = [(); 7].map(|_| ids.mint());
+    let box_at =
+        |id, index, (x, y): (f64, f64), (w, h): (f64, f64), name: &str| Operation::CreateNode {
+            id,
+            parent: artboard,
+            index,
+            kind: NodeKind::Rect {
+                size: Size::new(w, h),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((x, y))),
+            name: Some(name.into()),
+        };
+    let fill = |brush: Brush| {
+        keyed_by_position([Fill {
+            brush: brush.into(),
+            visible: true,
+        }])
+    };
+    let mut pattern = mastik_core::pattern::PatternPaint::new(dot);
+    pattern.gap = mastik_core::kurbo::Vec2::new(2.0, 2.0);
+    let mesh = mastik_core::mesh::MeshGradient::grid(2, 2, |u, v| match (u > 0.5, v > 0.5) {
+        (false, false) => Color::from_rgba8(230, 40, 40, 255),
+        (true, false) => Color::from_rgba8(40, 60, 230, 255),
+        (false, true) => Color::from_rgba8(40, 200, 90, 255),
+        (true, true) => Color::WHITE,
+    });
+    let picture = mastik_core::ImageId("golden-picture".into());
+    let png = mastik_export::png::encode_rgba8(
+        &[
+            200, 120, 40, 255, 40, 120, 200, 255, 120, 200, 40, 255, 250, 250, 250, 255,
+        ],
+        2,
+        2,
+    );
+    let mut adjusted = mastik_core::ImageRef::new(picture.clone());
+    adjusted.adjust.curves[0].insert([0.5, 0.7]);
+    adjusted.adjust.set_balance(
+        mastik_core::BalanceTone::Shadows,
+        mastik_core::BalanceAxis::CyanRed,
+        0.4,
+    );
+    let mut line_path = BezPath::new();
+    line_path.move_to((0.0, 0.0));
+    line_path.curve_to((30.0, -12.0), (60.0, 12.0), (90.0, 0.0));
+    let path_at = |id, index, x: f64, name: &str| Operation::CreateNode {
+        id,
+        parent: artboard,
+        index,
+        kind: NodeKind::Path {
+            path: line_path.clone(),
+            corner_radii: Vec::new(),
+            corner_smoothing: 0.0,
+            mirror: Default::default(),
+        },
+        transform: Some(Affine::translate((x, 300.0))),
+        name: Some(name.into()),
+    };
+    doc.apply(&Transaction(vec![
+        Operation::AddImage {
+            id: picture.clone(),
+            entry: mastik_core::ImageEntry {
+                source: mastik_core::ImageSource::Embedded(png.into()),
+                format: mastik_core::ImageFormat::Png,
+                width: 2,
+                height: 2,
+            },
+        },
+        box_at(dot, 15, (8.0, 286.0), (4.0, 4.0), "Dot"),
+        Operation::SetFills {
+            id: dot,
+            fills: fill(Brush::Solid(Color::from_rgba8(230, 40, 40, 255))),
+        },
+        box_at(tiled, 16, (20.0, 280.0), (40.0, 24.0), "Tiled"),
+        Operation::SetFills {
+            id: tiled,
+            fills: fill(Brush::Pattern(pattern)),
+        },
+        box_at(meshed, 17, (70.0, 280.0), (40.0, 24.0), "Meshed"),
+        Operation::SetFills {
+            id: meshed,
+            fills: fill(Brush::Mesh(mesh)),
+        },
+        box_at(pictured, 18, (120.0, 280.0), (40.0, 24.0), "Pictured"),
+        Operation::SetFills {
+            id: pictured,
+            fills: fill(Brush::Image(mastik_core::ImageBrush {
+                image: adjusted,
+                sampler: Default::default(),
+            })),
+        },
+        box_at(frosted, 19, (170.0, 280.0), (40.0, 24.0), "Frosted"),
+        Operation::SetFills {
+            id: frosted,
+            fills: fill(Brush::Solid(Color::from_rgba8(40, 60, 230, 255))),
+        },
+        Operation::SetEffects {
+            id: frosted,
+            effects: keyed_by_position([mastik_core::Effect::new(
+                mastik_core::EffectKind::LayerBlur {
+                    radius: 0.0,
+                    ramp: Some(mastik_core::BlurRamp::down(6.0)),
+                },
+            )]),
+        },
+        path_at(profiled, 20, 220.0, "Profiled"),
+        Operation::SetStrokes {
+            id: profiled,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::from_rgba8(60, 60, 80, 255)).into(),
+                width: 6.0,
+                cap: mastik_core::kurbo::Cap::Butt,
+                end_cap: Some(mastik_core::kurbo::Cap::Round),
+                profile: Some(mastik_core::profile::Preset::TaperStart.profile()),
+                ..Default::default()
+            }]),
+        },
+        path_at(brushed, 21, 310.0, "Brushed"),
+        Operation::SetStrokes {
+            id: brushed,
+            strokes: keyed_by_position([Stroke::default()]),
+        },
+        Operation::SetBrush {
+            id: brushed,
+            brush: Some(mastik_core::live_brush::BrushLink::new(
+                dot,
+                mastik_core::apply_brush::Mode::Scatter(mastik_core::apply_brush::Scatter {
+                    size_varies: 0.0,
+                    scatter: 0.0,
+                    ..mastik_core::apply_brush::Scatter::DEFAULT
+                }),
+            )),
+        },
+    ]))
+    .expect("a pattern, a mesh, an adjusted picture, a ramp, a profile and a brush");
+
     let res = Resolved::rebuild(&doc);
     (doc, res)
 }
@@ -849,6 +1005,36 @@ fn the_fixture_holds_one_node_of_every_kind() {
     assert_eq!(
         present, expected,
         "`kind_name` and the fixture disagree about what kinds exist"
+    );
+}
+
+/// The fixture paints with every `Brush` kind, on a fill or a stroke, so a
+/// change to how any of them is written moves a golden.
+/// flip: the fixture without its mesh fill → fails at the `assert_eq`.
+#[test]
+fn the_fixture_paints_with_every_brush_kind() {
+    let (doc, _) = golden_document();
+    let mut present = BTreeSet::new();
+    for id in mastik_core::build::subtree_nodes(&doc, &[doc.first_page()]) {
+        let Some(node) = doc.get(id) else { continue };
+        let paint = node.paint();
+        let brushes =
+            (paint.fills.iter().map(|f| &f.brush)).chain(paint.strokes.iter().map(|s| &s.brush));
+        for b in brushes.filter_map(|b| b.literal()) {
+            present.insert(paint_name(b));
+        }
+    }
+    let expected = every_paint();
+    assert!(
+        expected.len() >= 5,
+        "the scan read `paint_name`: {expected:?}"
+    );
+    assert_eq!(
+        present,
+        expected,
+        "the golden fixture no longer paints with every Brush kind. Add one to \
+         `golden_document`, then regenerate: {}",
+        regenerate_hint()
     );
 }
 

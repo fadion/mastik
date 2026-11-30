@@ -375,6 +375,13 @@
         "601d:23",
         "601d:24",
         "601d:25",
+        "601d:28",
+        "601d:29",
+        "601d:30",
+        "601d:31",
+        "601d:32",
+        "601d:33",
+        "601d:34",
         "601d:14"
       ],
       "local_transform": [
@@ -783,6 +790,109 @@
       ]
     },
     {
+      "id": "601d:28",
+      "kind": "rect",
+      "name": "Dot",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        8.0,
+        286.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        18.0,
+        296.0
+      ],
+      "world_bounds": [
+        18.0,
+        296.0,
+        4.0,
+        4.0
+      ],
+      "geometry": {
+        "type": "Rect",
+        "width": 4.0,
+        "height": 4.0
+      },
+      "fills": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Solid",
+            "color": "#e62828",
+            "alpha": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "601d:29",
+      "kind": "rect",
+      "name": "Tiled",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        20.0,
+        280.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        30.0,
+        290.0
+      ],
+      "world_bounds": [
+        30.0,
+        290.0,
+        40.0,
+        24.0
+      ],
+      "geometry": {
+        "type": "Rect",
+        "width": 40.0,
+        "height": 24.0
+      },
+      "fills": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Pattern",
+            "source": "601d:28",
+            "source_name": "Dot",
+            "layout": "grid",
+            "gap": [
+              2.0,
+              2.0
+            ],
+            "scale": 1.0,
+            "origin": [
+              0.0,
+              0.0
+            ],
+            "opacity": 1.0
+          }
+        }
+      ]
+    },
+    {
       "id": "601d:3",
       "kind": "rect",
       "name": "Rounded",
@@ -934,6 +1044,302 @@
           "contrast": 0.9,
           "saturation": 1.2,
           "hue": 15.0
+        }
+      ]
+    },
+    {
+      "id": "601d:30",
+      "kind": "rect",
+      "name": "Meshed",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        70.0,
+        280.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        80.0,
+        290.0
+      ],
+      "world_bounds": [
+        80.0,
+        290.0,
+        40.0,
+        24.0
+      ],
+      "geometry": {
+        "type": "Rect",
+        "width": 40.0,
+        "height": 24.0
+      },
+      "fills": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Mesh",
+            "opacity": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "601d:31",
+      "kind": "rect",
+      "name": "Pictured",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        120.0,
+        280.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        130.0,
+        290.0
+      ],
+      "world_bounds": [
+        130.0,
+        290.0,
+        40.0,
+        24.0
+      ],
+      "geometry": {
+        "type": "Rect",
+        "width": 40.0,
+        "height": 24.0
+      },
+      "fills": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Image",
+            "id": "golden-picture",
+            "pixel_size": [
+              2,
+              2
+            ],
+            "fit": "fill",
+            "alpha": 1.0,
+            "curves": [
+              [
+                [
+                  0.5,
+                  0.7
+                ]
+              ],
+              [],
+              []
+            ],
+            "balance": {
+              "shadows.cyan_red": 0.4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "601d:32",
+      "kind": "rect",
+      "name": "Frosted",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        170.0,
+        280.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        180.0,
+        290.0
+      ],
+      "world_bounds": [
+        180.0,
+        290.0,
+        40.0,
+        24.0
+      ],
+      "geometry": {
+        "type": "Rect",
+        "width": 40.0,
+        "height": 24.0
+      },
+      "fills": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Solid",
+            "color": "#283ce6",
+            "alpha": 1.0
+          }
+        }
+      ],
+      "effects": [
+        {
+          "id": "0:0",
+          "kind": "LayerBlur",
+          "blur": 0.0,
+          "ramp": {
+            "end": 6.0,
+            "angle": 90.0,
+            "ease": "smooth"
+          }
+        }
+      ]
+    },
+    {
+      "id": "601d:33",
+      "kind": "path",
+      "name": "Profiled",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        220.0,
+        300.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        230.0,
+        310.0
+      ],
+      "world_bounds": [
+        227.0,
+        303.5359,
+        96.0,
+        12.9282
+      ],
+      "geometry": {
+        "type": "Path",
+        "svg": "M0,0 C30,-12 60,12 90,0",
+        "subpaths": [
+          {
+            "points": [
+              {
+                "x": 0.0,
+                "y": 0.0,
+                "out_x": 30.0,
+                "out_y": -12.0
+              },
+              {
+                "x": 90.0,
+                "y": 0.0,
+                "in_x": 60.0,
+                "in_y": 12.0
+              }
+            ]
+          }
+        ]
+      },
+      "strokes": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Solid",
+            "color": "#3c3c50",
+            "alpha": 1.0
+          },
+          "width": 6.0,
+          "profile": "taper_start"
+        }
+      ]
+    },
+    {
+      "id": "601d:34",
+      "kind": "path",
+      "name": "Brushed",
+      "page": "601d:1",
+      "parent": "601d:2",
+      "artboard": "601d:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        310.0,
+        300.0
+      ],
+      "world_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        320.0,
+        310.0
+      ],
+      "world_bounds": [
+        319.5,
+        306.0359,
+        91.0,
+        7.9282
+      ],
+      "geometry": {
+        "type": "Path",
+        "svg": "M0,0 C30,-12 60,12 90,0",
+        "subpaths": [
+          {
+            "points": [
+              {
+                "x": 0.0,
+                "y": 0.0,
+                "out_x": 30.0,
+                "out_y": -12.0
+              },
+              {
+                "x": 90.0,
+                "y": 0.0,
+                "in_x": 60.0,
+                "in_y": 12.0
+              }
+            ]
+          }
+        ]
+      },
+      "strokes": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Solid",
+            "color": "#000000",
+            "alpha": 1.0
+          },
+          "width": 1.0
         }
       ]
     },
