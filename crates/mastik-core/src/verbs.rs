@@ -8049,7 +8049,15 @@ pub fn chart_value(doc: &Document, id: NodeId) -> Option<Value> {
         "mapping".into(),
         serde_json::to_value(&chart.mapping).unwrap_or_default(),
     );
-    let own = chart_short(&serde_json::to_value(&chart.options).unwrap_or_default());
+    let mut own = chart_short(&serde_json::to_value(&chart.options).unwrap_or_default());
+    // An off final total is written as the empty name `set_chart` reads as off:
+    // its null would not survive a script (a Lua table holds no nil), and a
+    // total left out goes back to the default one.
+    if chart.options.waterfall.final_total.is_none()
+        && let Some(w) = own.get_mut("waterfall").and_then(Value::as_object_mut)
+    {
+        w.insert("final_total".into(), Value::from(""));
+    }
     let base =
         chart_short(&serde_json::to_value(crate::chart::Options::default()).unwrap_or_default());
     if let Some(options) = differs_from(&own, &base) {

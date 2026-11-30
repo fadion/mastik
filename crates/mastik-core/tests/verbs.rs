@@ -4899,6 +4899,46 @@ fn a_chart_value_written_back_keeps_a_stale_highlight() {
     assert!(!verbs::chart_whole(&doc, c, &bare).unwrap().is_empty());
 }
 
+/// `v` with every null left out, as a script's table holds it (Lua has no nil
+/// value in a table).
+fn as_a_script_holds_it(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter(|(_, x)| !x.is_null())
+                .map(|(k, x)| (k.clone(), as_a_script_holds_it(x)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(as_a_script_holds_it).collect()),
+        other => other.clone(),
+    }
+}
+
+/// A waterfall's switched-off final total stays off through its `chart` value
+/// written back by a script, which drops a null.
+/// flip: `chart_value` writing an off total as null → fails at "the total stays
+/// off".
+#[test]
+fn a_chart_value_written_back_keeps_a_final_total_off() {
+    let (mut doc, mut ids, page) = blank();
+    let w = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "waterfall" }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_chart",
+        json!({ "node": w.to_wire(), "options": { "waterfall": { "final_total": "" } } }),
+    );
+    assert_eq!(chart_of(&doc, w).options.waterfall.final_total, None);
+    let value = as_a_script_holds_it(&verbs::chart_value(&doc, w).unwrap());
+    let ops = verbs::chart_whole(&doc, w, &value).expect("written back");
+    assert!(ops.is_empty(), "the total stays off: {ops:?}");
+}
+
 /// A whole `chart` value colouring a series by its column id keeps that colour.
 /// flip: `chart_whole` comparing the given colour keys as typed → fails at
 /// "red by id".
