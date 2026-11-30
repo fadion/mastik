@@ -386,8 +386,9 @@ a generic one.
   - `boolean::evaluate` wraps `flo_curves` in `catch_unwind` because its comparator is not
     transitive (§15 D239) — and `panic = "abort"` would make that guard inert, which is why no
     profile sets it.
-  - There is **no PNG golden** and that is a decision, not a gap: per-architecture and
-    per-`vello_cpu`-version SIMD residual on stroked paths (§15 D304, D414).
+  - The **PNG golden** is compared within a tolerance, not byte for byte: per-architecture and
+    per-`vello_cpu`-version SIMD residual on stroked paths (§15 D304, D414). A stroke-edge change
+    under the tolerance is not a regression.
 - **A green test may be vacuous, and this project has caught its own three times in one session.**
   For L6, the question is not "does this pass" but "what would also pass this". The three shapes on
   record: it asserted one of two boundaries; it asserted a consequence the wrong implementation also

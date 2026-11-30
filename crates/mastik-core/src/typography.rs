@@ -2153,14 +2153,6 @@ impl BoxTrim {
             BoxTrim::AscentToDescent => "Ascent",
         }
     }
-
-    pub fn hint(self) -> &'static str {
-        match self {
-            BoxTrim::None => "The full line box, leading included",
-            BoxTrim::CapToBaseline => "Cap height to baseline",
-            BoxTrim::AscentToDescent => "Ascent to descent, no line gap",
-        }
-    }
 }
 
 /// What happens to text that does not fit its box.

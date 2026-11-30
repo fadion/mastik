@@ -2228,9 +2228,9 @@ impl MastikApp {
         }
     }
 
-    /// The popover's pinned specimen of `spec` and the readout under it: set by
-    /// the text engine into a texture redrawn only when what it shows changes, or
-    /// for the Paragraph tab painted as bars.
+    /// The popover's pinned specimen of `spec`: set by the text engine into a
+    /// texture redrawn only when what it shows changes, or for the Paragraph tab
+    /// painted as bars.
     fn type_specimen(ui: &mut egui::Ui, subject: &TypeSubject, words: &str, spec: Spec) {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();

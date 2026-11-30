@@ -412,7 +412,8 @@ mod tests {
         }
     }
 
-    /// The board's example sentence, in the app's cap words.
+    /// A dashed, round-capped, mitred stroke with ends reads as one sentence in
+    /// the app's cap words.
     /// flip: `readout` leaving out the ends sentence → fails at the equality.
     #[test]
     fn the_readout_says_the_pattern_caps_corners_and_ends() {
