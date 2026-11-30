@@ -900,13 +900,14 @@ fn drawn_offset(brush: &Brush, p: Point) -> Option<f32> {
     Some(x.hypot(y).clamp(0.0, 1.0) as f32)
 }
 
-/// A mesh's four corner colours, top left, top right, bottom right, bottom left:
-/// what its swatch shows.
+/// A mesh's four corner colours, top left, top right, bottom right, bottom left,
+/// at the mesh's opacity: what its swatch shows, dimmed as the canvas draws it.
 pub fn mesh_corners(brush: &Brush) -> Option<[Color; 4]> {
     let Brush::Mesh(m) = brush else {
         return None;
     };
-    let at = |r: usize, c: usize| m.point(r, c).map(|p| p.colour);
+    let opacity = m.opacity.clamp(0.0, 1.0);
+    let at = |r: usize, c: usize| m.point(r, c).map(|p| p.colour.multiply_alpha(opacity));
     let (r, c) = (m.rows.checked_sub(1)?, m.cols.checked_sub(1)?);
     Some([at(0, 0)?, at(0, c)?, at(r, c)?, at(r, 0)?])
 }
@@ -1491,6 +1492,18 @@ mod tests {
 
     fn an_image() -> Brush {
         mastik_core::image_brush(mastik_core::ImageId("sha256:photo".into()))
+    }
+
+    /// A mesh's chip is dimmed by the mesh's opacity, as the canvas draws it.
+    /// flip: `mesh_corners` leaving out the opacity → fails at "dimmed".
+    #[test]
+    fn a_mesh_chip_wears_the_mesh_opacity() {
+        let mut m = mastik_core::mesh::MeshGradient::grid(2, 2, |_, _| Color::BLACK);
+        m.opacity = 0.2;
+        let corners = mesh_corners(&Brush::Mesh(m)).expect("corners");
+        for c in corners {
+            assert!((c.components[3] - 0.2).abs() < 1e-6, "dimmed: {c:?}");
+        }
     }
 
     /// One step of the Scale field must not lurch the picture at the bottom of the
@@ -2607,5 +2620,90 @@ mod see_through_tests {
             sweep: 1.0,
         };
         assert_eq!(thinned(arc, vec![]), None, "an arc");
+    }
+
+    /// A fill another part of the document owns stays too: a fill style's, a
+    /// variable's, a gradient, and a text's glyph colour.
+    ///
+    /// flip: `see_through_fills` without its fill-style test → fails at
+    /// "styled"; without its text test → fails at "a text".
+    #[test]
+    fn a_fill_the_document_owns_stays() {
+        let solid = Brush::Solid(Color::BLACK);
+        let (mut doc, id) = layer(rect(), vec![(solid.clone(), true)]);
+        let style = IdSource::new(50).mint_style();
+        let slot = mastik_core::style::StyleSlot::Fills;
+        let ops = mastik_core::style::create_ops(&doc, style, "ink", id, slot, &[id])
+            .expect("a style of the fill");
+        doc.apply(&Transaction(ops)).expect("styled");
+        let mut ids = IdSource::new(100);
+        let node = doc.get(id).expect("the layer");
+        assert!(
+            see_through_fills(node, || ids.mint_item()).is_none(),
+            "styled"
+        );
+
+        use mastik_core::variable::{BrushSource, Cell, CollectionId, Mode, VarKind, Variable};
+        let (mut doc, id) = layer(rect(), vec![]);
+        let mut var_ids = IdSource::new(60);
+        let (mode, var) = (var_ids.mint_mode(), var_ids.mint_var());
+        let bound = Keyed::new(
+            ids.mint_item(),
+            Fill {
+                brush: BrushSource::Bound { var, alpha: 1.0 },
+                visible: true,
+            },
+        );
+        doc.apply(&Transaction(vec![
+            Operation::AddMode {
+                collection: CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Light".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: var,
+                    name: "ink".into(),
+                    kind: VarKind::Color,
+                    cells: [(mode, Cell::Color(Color::BLACK))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetFills {
+                id,
+                fills: vec![bound],
+            },
+        ]))
+        .expect("bound");
+        let node = doc.get(id).expect("the layer");
+        assert!(
+            see_through_fills(node, || ids.mint_item()).is_none(),
+            "bound"
+        );
+
+        let stops = vec![(0.0, Color::BLACK), (1.0, Color::WHITE)];
+        let linear = default_brush(PaintKind::Linear, stops, Size::new(10.0, 10.0));
+        assert_eq!(thinned(rect(), vec![(linear, true)]), None, "a gradient");
+
+        let text = NodeKind::Text {
+            content: "Aa".into(),
+            style: Box::default(),
+            spans: Default::default(),
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: mastik_core::TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        };
+        assert_eq!(thinned(text, vec![(solid, true)]), None, "a text");
     }
 }
