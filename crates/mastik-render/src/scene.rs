@@ -3623,6 +3623,29 @@ fn clip_box(
         .then(|| device.transform_rect_bbox(Rect::from_origin_size(Point::ORIGIN, size)))
 }
 
+/// The box a ghost's progressive blur is laid on, in its own space: [`ramp_box`]'s
+/// answer for a node `Resolved` has never seen. Its geometry's box, a boolean's
+/// outline's, or the union of its children's, slices and masks left out as
+/// `mastik_core::local_box` leaves them (a masked run is not cut to its mask).
+fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
+    if let Some(b) = geometry::local_bounds(&ghost.kind, ghost.text.as_ref()) {
+        return Some(b);
+    }
+    match &ghost.kind {
+        NodeKind::Boolean { .. } => ghost
+            .path
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .map(|p| p.bounding_box()),
+        _ => ghost
+            .children
+            .iter()
+            .filter(|c| !c.mask && !matches!(c.kind, NodeKind::Slice { .. }))
+            .filter_map(|c| Some(geometry::transform_rect(c.transform, ghost_box(c)?)))
+            .reduce(|a, b| a.union(b)),
+    }
+}
+
 /// The world box a ghost's own ink covers: [`effect_bounds`]'s answer for a node
 /// `Resolved` has never seen. A container is its children's boxes grown by their
 /// stacks, a boolean uses `GhostNode::path`, anything else is
@@ -3732,7 +3755,7 @@ fn paint_ghost<P: ScenePainter>(
     // its ramps on the ghost's box, as there.
     let own: std::borrow::Cow<'_, [mastik_core::Keyed<Effect>]> =
         match ghost.effects.iter().any(|e| e.kind.ramp().is_some()) {
-            true => match geometry::local_bounds(&ghost.kind, ghost.text.as_ref()) {
+            true => match ghost_box(ghost) {
                 Some(b) => mastik_core::effect::ramps_on_box((&ghost.effects[..]).into(), b),
                 None => (&ghost.effects[..]).into(),
             },

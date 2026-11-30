@@ -1665,6 +1665,52 @@ fn a_ghost_boolean_previews_its_own_result_and_not_its_operands() {
     );
 }
 
+/// A dropped copy of a group or a boolean with a progressive blur previews its
+/// ramp laid on the box its children (or its outline) make, as the committed
+/// copy draws it.
+/// flip: `paint_ghost` keeping the stored ramp for a container (`ghost_box`
+/// answering `local_bounds` alone) → fails at "a copy of a blurred group".
+#[test]
+fn a_dropped_copy_lays_a_container_s_ramp_on_its_box() {
+    let blur = |id: NodeId| Operation::SetEffects {
+        id,
+        effects: keyed_by_position([Effect::new(EffectKind::LayerBlur {
+            radius: 20.0,
+            ramp: Some(mastik_core::BlurRamp::down(0.0)),
+        })]),
+    };
+    let copy = |doc: &Document, original: NodeId, parent: NodeId, ids: &mut IdSource| {
+        let template = doc.capture_subtree(original).expect("capture");
+        let (nodes, new_root) = mastik_core::remap_subtree(&template, ids).expect("remap");
+        let base = doc.get(original).unwrap().transform();
+        let index = doc.get(parent).unwrap().children().len();
+        Transaction(vec![
+            Operation::InsertSubtree {
+                nodes,
+                parent,
+                index,
+            },
+            Operation::SetTransform {
+                id: new_root,
+                transform: Affine::translate((200.0, 0.0)) * base,
+            },
+        ])
+    };
+    let mut ids = IdSource::new(0xC2FF);
+
+    let mut f = fixture();
+    f.doc.apply(&Transaction(vec![blur(f.group)])).unwrap();
+    let tx = copy(&f.doc, f.group, f.artboard, &mut ids);
+    assert_preview_matches_commit(&f.doc, &tx, "a copy of a blurred group");
+
+    let (mut doc, _, _, _) = boolean_fixture(mastik_core::BoolOp::Subtract);
+    let root = doc.first_page();
+    let original = doc.get(root).unwrap().children()[0];
+    doc.apply(&Transaction(vec![blur(original)])).unwrap();
+    let tx = copy(&doc, original, root, &mut ids);
+    assert_preview_matches_commit(&doc, &tx, "a copy of a blurred boolean");
+}
+
 /// A boolean **nested inside** the boolean being copied is evaluated too, and the
 /// order it happens in is the thing to get wrong: the outer operation reads the
 /// inner one's result, so a walk that built the parent first would combine against
