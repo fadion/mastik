@@ -57,6 +57,11 @@ const HEADLESS: &[&str] = &[
 /// `ash`, `metal`, `naga` and `raw-window-handle` are absent for the same reason.
 const NO_UI: &[&str] = &["egui", "eframe", "emath", "ecolor", "epaint", "winit"];
 
+/// The video codec and its container, which `mastik-export` owns and lends the
+/// image store: `mastik-render` stays codec-free, so the web player's build
+/// carries no C codec. A GIF's `gif` decoder is not on it; render may use that.
+const NO_CODEC: &[&str] = &["openh264", "mp4"];
+
 /// One row per §3 layering rule that can be read off the dependency tree.
 ///
 /// The `vello`/`vello_cpu` rule is not on this table and cannot be: it is about
@@ -74,6 +79,8 @@ const RULES: &[(&str, &[&str])] = &[
     // crates between core and the app that could quietly acquire chrome.
     ("mastik-render", NO_UI),
     ("mastik-export", NO_UI),
+    // A video plays through a codec the store is lent; render never decodes one.
+    ("mastik-render", NO_CODEC),
     // The harness layer drives child processes and parses their streams; no
     // rendering or UI belongs in it.
     ("mastik-ai", HEADLESS),
@@ -200,8 +207,8 @@ fn subjects() -> Vec<&'static str> {
     RULES.iter().map(|(subject, _)| *subject).collect()
 }
 
-/// flips: adding `"kurbo"` to a forbidden list → fails naming it, so the walk
-/// finds what is under a subject; restoring `mastik-export` to `mastik-mcp`'s
+/// flips: adding `"kurbo"` to a forbidden list, or `"gif"` to `NO_CODEC` → fails
+/// naming it, so the walk finds what is under a subject; restoring `mastik-export` to `mastik-mcp`'s
 /// manifest → fails naming the vello/wgpu/naga closure (under mastik-mcp). The
 /// negative control stands already: `egui` is really in the tree under
 /// `mastik-app` and the test is green, so the walk excludes what is not under a
