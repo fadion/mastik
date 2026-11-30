@@ -122,12 +122,16 @@ impl ImageThumbs {
 
 impl crate::app::MastikApp {
     /// What a picture of the open document drawn into the chrome reads beside the
-    /// document: the picture store's decodes and frames (`ImageStore::generation`)
-    /// and its text re-shaped as fonts land (`EditorSession::shaped`). A cache of
-    /// such a picture keys on it beside `revision`, or one drawn before a decode or
-    /// a font landed stays wrong until the next edit.
+    /// document: the picture store's decodes (`ImageStore::still_generation`, which
+    /// a playing frame does not move) and its text re-shaped as fonts land
+    /// (`EditorSession::shaped`). A cache of such a picture keys on it beside
+    /// `revision`, or one drawn before a decode or a font landed stays wrong until
+    /// the next edit, and one keyed on every frame redraws while a GIF plays.
     pub(crate) fn drawn_stamp(&self) -> [u64; 2] {
-        [self.canvas.images().generation(), self.session.shaped()]
+        [
+            self.canvas.images().still_generation(),
+            self.session.shaped(),
+        ]
     }
 }
 

@@ -535,6 +535,9 @@ pub struct ImageStore {
     /// Bumped whenever what [`Self::pixels`] or [`Self::atlas_pixels`] would
     /// answer changes — see [`Self::generation`].
     generation: u64,
+    /// The share of `generation` moved by a moving picture showing another
+    /// frame — see [`Self::still_generation`].
+    frame_moves: u64,
     /// The one full-resolution buffer being built off the frame, if any.
     promotion: Option<Promotion>,
     /// Where moving pictures are: seconds on the one clock every moving picture
@@ -654,6 +657,7 @@ impl ImageStore {
             atlas_factor: 1,
             mesh_side: crate::mesh::ATLAS_SIDE,
             generation: 0,
+            frame_moves: 0,
             promotion: None,
             time: None,
             shown_moving: Mutex::default(),
@@ -838,6 +842,7 @@ impl ImageStore {
                 e.data = frame;
                 v.at = v.wanted.take().unwrap_or(v.at);
                 self.generation += 1;
+                self.frame_moves += 1;
             }
         }
     }
@@ -872,6 +877,7 @@ impl ImageStore {
                 v.at = i;
                 v.wanted = None;
                 self.generation += 1;
+                self.frame_moves += 1;
                 changed = true;
             }
         }
@@ -949,6 +955,7 @@ impl ImageStore {
         };
         if moved {
             self.generation += 1;
+            self.frame_moves += 1;
         }
         // A video on show is asked for the clock's frame; it lands in a later
         // `prepare`, when its feed has it.
@@ -1021,6 +1028,13 @@ impl ImageStore {
     /// adjustment does not move it, since the frame that asked drew the answer.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// [`Self::generation`] without a moving picture's frame advances: it moves
+    /// for a decode, an eviction, an atlas change or a promotion. A chrome picture
+    /// keys on it, as it is drawn once per change and never per frame.
+    pub fn still_generation(&self) -> u64 {
+        self.generation - self.frame_moves
     }
 
     /// Decode everything `doc` carries that is not decoded yet, and drop what it
@@ -3963,9 +3977,10 @@ mod tests {
     }
 
     /// Only a moving picture the drawing asked for is waited on, and a frame
-    /// change moves the generation only for one on show.
+    /// change moves the generation only for one on show, and never the still one.
     ///
-    /// flip: `begin_draw` not clearing → fails at "nothing on show".
+    /// flip: `begin_draw` not clearing → fails at "nothing on show";
+    /// `set_time` not counting its move as a frame → fails at "no still change".
     #[test]
     fn only_a_gif_on_show_asks_for_frames() {
         let mut store = ImageStore::new();
@@ -3980,8 +3995,14 @@ mod tests {
         assert!((due - 0.15).abs() < 1e-9, "green ends at 0.3: {due}");
         store.set_time(Some(0.2));
         assert_eq!(store.generation(), g0, "the same frame");
+        let still = store.still_generation();
         store.set_time(Some(0.31));
         assert_eq!(store.generation(), g0 + 1, "a new frame on show");
+        assert_eq!(
+            store.still_generation(),
+            still,
+            "a frame is no still change"
+        );
         store.set_time(None);
         assert_eq!(
             store.next_frame_in(),

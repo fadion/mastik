@@ -57,7 +57,9 @@ struct Want {
     pixels: bool,
     /// Device pixels per point, bit for bit, since a vector tile renders at it.
     ppp: u32,
-    revision: u64,
+    /// The document's revision and `EditorSession::shaped`, which moves when a
+    /// font its text falls back from lands.
+    stamp: [u64; 2],
 }
 
 /// A worker's answer: the tiles it drew and the image store it used, handed back
@@ -94,9 +96,9 @@ pub(crate) struct SizePreview {
     menu: bool,
     job: Option<Job<Landed>>,
     /// The document and its resolution as the worker last took them, by
-    /// revision: a live edit renders after every input, and a deep copy per
+    /// [`Want::stamp`]: a live edit renders after every input, and a deep copy per
     /// render cost the UI thread milliseconds on a large page.
-    taken: Option<(u64, std::sync::Arc<(Document, Resolved)>)>,
+    taken: Option<([u64; 2], std::sync::Arc<(Document, Resolved)>)>,
     /// The image store between renders.
     store: Option<ImageStore>,
     shown: Option<Shown>,
@@ -374,13 +376,13 @@ impl MastikApp {
         if sp.job.is_some() {
             return;
         }
-        let rev = self.session.revision();
+        let stamp = [self.session.revision(), self.session.shaped()];
         let (doc, res, overrides) = self.session.render_inputs();
         let taken = match &sp.taken {
-            Some((r, both)) if *r == rev => both.clone(),
+            Some((s, both)) if *s == stamp => both.clone(),
             _ => {
                 let both = std::sync::Arc::new((doc.clone(), res.clone()));
-                sp.taken = Some((rev, both.clone()));
+                sp.taken = Some((stamp, both.clone()));
                 both
             }
         };
@@ -427,7 +429,7 @@ impl MastikApp {
             sizes: prefs.sizes.clone(),
             pixels: prefs.pixels,
             ppp: ppp.to_bits(),
-            revision: self.session.revision(),
+            stamp: [self.session.revision(), self.session.shaped()],
         });
         self.size_preview_pump(ctx, want, live && !rows.is_empty());
         let now = ctx.input(|i| i.time);
@@ -910,10 +912,28 @@ mod tests {
         assert!(app.size_preview.taken.is_none(), "hidden");
         app.show_size_preview = true;
         let copy = (app.session.doc.clone(), app.session.resolved.clone());
-        app.size_preview.taken = Some((app.session.revision(), Arc::new(copy)));
+        let stamp = [app.session.revision(), app.session.shaped()];
+        app.size_preview.taken = Some((stamp, Arc::new(copy)));
         app.view = crate::app::View::Dashboard;
         pass(&ctx, &mut app, Vec::new());
         assert!(app.size_preview.taken.is_none(), "behind the library");
+    }
+
+    /// The tiles are rendered again, from a fresh copy, when fonts land, which
+    /// can re-shape the layer's text without moving the revision.
+    /// flip: `Want` keyed without `shaped` → fails at "a font landed".
+    #[test]
+    fn the_tiles_redraw_when_fonts_land() {
+        let ctx = egui::Context::default();
+        let (mut app, _) = app_with_preview(&ctx);
+        pass(&ctx, &mut app, Vec::new());
+        assert!(app.size_preview.job.is_none(), "settled");
+        let copied = app.size_preview.taken.as_ref().map(|(s, _)| *s);
+        app.session.fonts_changed();
+        pass(&ctx, &mut app, Vec::new());
+        assert!(app.size_preview.job.is_some(), "a font landed");
+        let recopied = app.size_preview.taken.as_ref().map(|(s, _)| *s);
+        assert_ne!(recopied, copied, "the render reads the re-shaped copy");
     }
 
     /// Pinned, the card keeps its layer when the selection moves on; once the
@@ -983,7 +1003,7 @@ mod tests {
             sizes: vec![8],
             pixels: true,
             ppp: 1.0f32.to_bits(),
-            revision: 0,
+            stamp: [0, 0],
         };
         let tiles = render(
             &doc,
@@ -1057,7 +1077,7 @@ mod tests {
                 sizes: vec![8],
                 pixels: true,
                 ppp: 1.0f32.to_bits(),
-                revision: 0,
+                stamp: [0, 0],
             };
             let tiles = render(
                 &doc,

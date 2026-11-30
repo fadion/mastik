@@ -2305,8 +2305,8 @@ impl MastikApp {
     }
 
     /// The head picture of chart `id` in `plate`, `lit` lit, drawn once per
-    /// changed description and at one pixel a point while a scrub previews;
-    /// answers its clickable parts in its own points.
+    /// changed description or landed font and at one pixel a point while a scrub
+    /// previews; answers its clickable parts in its own points.
     fn chart_picture(
         &mut self,
         ui: &mut egui::Ui,
@@ -2336,6 +2336,8 @@ impl MastikApp {
         format!("{ground:?}").hash(&mut h);
         plate.size().x.to_bits().hash(&mut h);
         plate.size().y.to_bits().hash(&mut h);
+        // Its text is shaped against the shared fonts; it draws no picture.
+        self.session.shaped().hash(&mut h);
         let key = h.finish();
         let mut measured = None;
         let drawn = &cache.drawn;
@@ -6709,6 +6711,31 @@ mod tests {
             pass(&ctx, &mut app);
         }
         assert_eq!(drawn(&app).highlight, next.highlight, "and the highlight");
+    }
+
+    /// The head picture is drawn again when fonts land, which can change the
+    /// face its labels are set in without changing the chart.
+    /// flip: `chart_picture` keyed without `shaped` → fails at "a font landed".
+    #[test]
+    fn the_head_picture_redraws_when_fonts_land() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        let key = |ctx: &egui::Context| {
+            ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::new(("chart-picture", id))))
+                .expect("the picture drew")
+                .key
+        };
+        for _ in 0..3 {
+            pass(&ctx, &mut app);
+        }
+        let drawn = key(&ctx);
+        pass(&ctx, &mut app);
+        assert_eq!(key(&ctx), drawn, "held while nothing changes");
+        app.session.fonts_changed();
+        for _ in 0..3 {
+            pass(&ctx, &mut app);
+        }
+        assert_ne!(key(&ctx), drawn, "a font landed");
     }
 
     /// *Add reference* takes the smallest id the chart holds none under, so an
