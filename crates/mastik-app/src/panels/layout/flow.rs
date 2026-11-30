@@ -637,7 +637,8 @@ impl MastikApp {
                     None if i == 0 => ui::segment_mixed(p, r),
                     _ => {
                         let g = Glyph::Justify(SPREADS[i]);
-                        paint_glyph(p, r.center(), GLYPH_PT, g, orient(g), cell_ink(on));
+                        let ink = ui::segment_ink(on);
+                        paint_glyph(p, r.center(), GLYPH_PT, g, orient(g), ink);
                     }
                 },
             );
@@ -719,11 +720,7 @@ impl MastikApp {
                     None if live && i == 0 => ui::segment_mixed(p, r),
                     _ => {
                         let g = Glyph::Content(LINES[i]);
-                        let ink = if live {
-                            cell_ink(on)
-                        } else {
-                            theme::text::disabled()
-                        };
+                        let ink = ui::segment_ink_live(on, live);
                         paint_glyph(p, r.center(), GLYPH_PT, g, orient(g), ink);
                     }
                 },
@@ -994,15 +991,6 @@ impl MastikApp {
             Scrubbed::Gap(false) => ("Gap", icon::ARROWS_OUT_LINE_VERTICAL),
         };
         self.named_valve(label, glyph, resp, tx);
-    }
-}
-
-/// A picture cell's ink in a segmented row, as [`ui::segment_glyph`]'s.
-fn cell_ink(on: bool) -> egui::Color32 {
-    if on {
-        color::text()
-    } else {
-        theme::text::dim()
     }
 }
 

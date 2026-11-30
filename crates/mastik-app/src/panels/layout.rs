@@ -989,11 +989,7 @@ fn display_cell(p: &egui::Painter, i: usize, rect: egui::Rect, on: bool) {
         (Glyph::DisplayFlex, "Flex"),
         (Glyph::DisplayGrid, "Grid"),
     ][i];
-    let ink = if on {
-        color::text()
-    } else {
-        theme::text::dim()
-    };
+    let ink = ui::segment_ink(on);
     let galley = p.layout_no_wrap(
         word.to_owned(),
         egui::FontId::proportional(ui::SMALL_PT),

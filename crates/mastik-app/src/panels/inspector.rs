@@ -14341,18 +14341,14 @@ fn grid_axis_word(axis: GridAxis) -> &'static str {
     }
 }
 
-/// [`ui::segment_label`] for a cell whose label is a glyph.
+/// [`ui::segment_glyph`] at 13pt, for the layout grid rows' cells, in its ink.
 fn grid_glyph(painter: &egui::Painter, rect: egui::Rect, glyph: &'static str, on: bool) {
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         glyph,
         theme::icon_font(13.0),
-        if on {
-            color::text()
-        } else {
-            theme::text::dim()
-        },
+        ui::segment_ink(on),
     );
 }
 

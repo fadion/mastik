@@ -1464,11 +1464,7 @@ impl MastikApp {
                         None if live && i == 0 => ui::segment_mixed(p, r),
                         _ => {
                             let gl = Glyph::Content(SPREADS[i]);
-                            let ink = match (live, on) {
-                                (false, _) => theme::text::disabled(),
-                                (true, true) => color::text(),
-                                (true, false) => theme::text::dim(),
-                            };
+                            let ink = ui::segment_ink_live(on, live);
                             paint_glyph(p, r.center(), GLYPH_PT, gl, orient, ink);
                         }
                     },
