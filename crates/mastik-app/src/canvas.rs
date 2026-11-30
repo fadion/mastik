@@ -1685,6 +1685,38 @@ pub(crate) struct TrialOutline {
 /// few cells tall, to keep the test cheap.
 const CARVE_CELL: egui::Vec2 = egui::vec2(1.0, 2.0);
 
+/// Whether the preview `over` draws `top` or a layer under it otherwise than
+/// the document holds it, beyond a move: a new shape, paint, text, visibility,
+/// layout or child order. A move alone the tag's carve reads through.
+fn reshaped_in(
+    doc: &mastik_core::Document,
+    over: &mastik_render::RenderOverrides,
+    top: NodeId,
+) -> bool {
+    let mut stack = vec![top];
+    while let Some(id) = stack.pop() {
+        if over.children_of(id).is_some() || over.ghosts_of(id).next().is_some() {
+            return true;
+        }
+        if over.get(id).is_some_and(|n| {
+            n.kind.is_some()
+                || n.paint.is_some()
+                || n.text.is_some()
+                || n.visible.is_some()
+                || n.display.is_some()
+                || n.item.is_some()
+                || n.insets.is_some()
+                || n.laid_out
+        }) {
+            return true;
+        }
+        if let Some(node) = doc.get(id) {
+            stack.extend(node.children().iter().copied());
+        }
+    }
+    false
+}
+
 /// What of `pieces` `covered` leaves uncovered, tested at each [`CARVE_CELL`]'s
 /// centre: each piece cut into bands, each band into runs of uncovered cells, and
 /// a run merged with the identical run in the band above.
@@ -10704,7 +10736,9 @@ impl MastikApp {
     /// A frame covers its box (a box stands in for a rotated one). Any other layer
     /// covers what it paints ([`mastik_core::paints_at`]), [`carve`]d out cell by
     /// cell, read through its gesture in flight so a dragged layer covers where
-    /// it is drawn.
+    /// it is drawn. `paints_at` reads the committed shapes, so while a gesture
+    /// draws a layer near the tag otherwise than moved — reshaped, restacked,
+    /// or as a ghost — the tag is drawn whole until the gesture lands.
     fn uncovered(
         &self,
         id: NodeId,
@@ -10726,6 +10760,12 @@ impl MastikApp {
             return vec![label];
         };
         let mut pieces = vec![label];
+        let (_, _, over) = self.session.render_inputs();
+        let gesture = self.session.has_gesture_preview();
+        let page = self.session.page;
+        if gesture && (over.children_of(page).is_some() || over.ghosts_of(page).next().is_some()) {
+            return pieces;
+        }
         // The tag's world box, to pass over the layers nowhere near it.
         let corners = [label.left_top(), label.right_bottom()].map(|p| self.to_world(p, rect, ppp));
         let reach = mastik_core::kurbo::Rect::from_points(corners[0], corners[1]);
@@ -10757,6 +10797,9 @@ impl MastikApp {
             let near = self.session.preview_world_bounds(*above).is_some_and(|b| {
                 b.x0 <= reach.x1 && b.x1 >= reach.x0 && b.y0 <= reach.y1 && b.y1 >= reach.y0
             });
+            if near && gesture && reshaped_in(doc, over, *above) {
+                return vec![label];
+            }
             let held = self.session.resolved.world_transform(*above);
             let drawn = self.session.preview_world_transform(*above);
             if let (true, Some(held), Some(drawn)) = (near, held, drawn) {
@@ -20891,7 +20934,8 @@ mod frame_menu_door_tests {
     /// layer paints, not where its box reaches: an oval crossing the tag hides the
     /// tag under its ink and leaves it showing in its box's empty corner.
     /// flip: `uncovered` skipping the layers that are not frames → fails at
-    /// "under the oval's ink".
+    /// "under the oval's ink"; `reshaped_in` answering false → fails at "whole
+    /// while the oval is reshaped".
     #[test]
     fn a_frames_tag_is_covered_by_what_any_layer_above_paints() {
         let mut app = MastikApp::headless(&egui::Context::default());
@@ -20933,6 +20977,16 @@ mod frame_menu_door_tests {
             "in the oval's box but off its ink"
         );
         assert!(shows(at(&app, 120.0, -8.0)), "past the oval");
+        // A resize previewed shrinks the oval off the tag: the committed ink no
+        // longer covers it, so the tag is drawn whole until the gesture lands.
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetGeometry {
+                id: oval,
+                geometry: mastik_core::GeometryPatch::Size(Size::new(4.0, 4.0)),
+            }]));
+        assert!(app.session.has_gesture_preview(), "fixture: a gesture");
+        let pieces = app.uncovered(id, label, rect, 1.0);
+        assert_eq!(pieces, vec![label], "whole while the oval is reshaped");
     }
 
     /// A component set's tag is a tab on the frame's top edge; it adds the variant count
