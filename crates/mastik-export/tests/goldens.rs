@@ -1595,6 +1595,60 @@ fn pie_charts_match_their_golden() {
     check_golden("charts-pies.svg", &svg(&doc, &res, doc.first_page(), None));
 }
 
+/// The kinds and parts the pages above do not draw, through the SVG writer: a
+/// filled radar, a waterfall with a running and a final total, connected
+/// lollipops, a column chart with an average line and a band, a line chart
+/// with one series highlighted and the others faded, and a faded area.
+/// flip: `generate` drawing no band → fails at the golden.
+#[test]
+fn new_chart_kinds_and_parts_match_their_golden() {
+    use mastik_core::chart::{
+        At, BarShape, Chart, ChartKind, Highlighted, Others, RefAxis, RefKind, Reference, Stat,
+    };
+    let mut radar = sample_chart(ChartKind::Radar);
+    radar.options.radar.filled = true;
+    let waterfall = Chart::sample(ChartKind::Waterfall);
+    let mut lollipops = sample_chart(ChartKind::Column);
+    lollipops.options.bars.shape = BarShape::Lollipops;
+    lollipops.options.bars.connect = true;
+    let mut referenced = sample_chart(ChartKind::Column);
+    referenced.references = vec![
+        Reference {
+            id: 1,
+            at: At::Stat {
+                stat: Stat::Average,
+                of: None,
+            },
+            label: "Average".into(),
+            ..Default::default()
+        },
+        Reference {
+            id: 2,
+            kind: RefKind::Band,
+            axis: RefAxis::Category,
+            at: At::Category("Feb".into()),
+            to: At::Category("Apr".into()),
+            ..Default::default()
+        },
+    ];
+    let mut highlighted = sample_chart(ChartKind::Line);
+    highlighted.highlight.target = Highlighted::Series(vec!["Revenue".into()]);
+    highlighted.highlight.others = Others::Faded;
+    let mut faded = sample_chart(ChartKind::Area);
+    faded.options.fade.on = true;
+    faded.options.fade.to = 20.0;
+    let (doc, res) = chart_page(vec![
+        (radar, 320.0, 320.0),
+        (waterfall, 480.0, 280.0),
+        (lollipops, 480.0, 280.0),
+        (referenced, 480.0, 280.0),
+        (highlighted, 480.0, 280.0),
+        (faded, 480.0, 280.0),
+    ]);
+    let out = svg(&doc, &res, doc.first_page(), None);
+    check_golden("charts-new-kinds.svg", &out);
+}
+
 /// Charts through the SVG writer: a grouped column chart with value labels, a
 /// stacked one and a bar chart, each settled at its size, and a flattened copy
 /// of the first resized wider and shorter, which pins the reflow: its bars and

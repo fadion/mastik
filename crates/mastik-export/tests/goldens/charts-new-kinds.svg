@@ -1,0 +1,462 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="1920" viewBox="0 0 480 1920">
+  <defs>
+    <linearGradient id="grad-721c0a194b88663a_30-fill-0" gradientUnits="userSpaceOnUse" x1="0" y1="24.2605" x2="0" y2="161.7367">
+      <stop offset="0" stop-color="#3b6fe0"/>
+      <stop offset="1" stop-color="#3b6fe0" stop-opacity="0.2"/>
+    </linearGradient>
+    <linearGradient id="grad-721c0a194b88663a_33-fill-0" gradientUnits="userSpaceOnUse" x1="0" y1="78.8467" x2="0" y2="161.7367">
+      <stop offset="0" stop-color="#e06c1e"/>
+      <stop offset="1" stop-color="#e06c1e" stop-opacity="0.2"/>
+    </linearGradient>
+    <linearGradient id="grad-721c0a194b88663a_36-fill-0" gradientUnits="userSpaceOnUse" x1="0" y1="107.1506" x2="0" y2="161.7367">
+      <stop offset="0" stop-color="#2ea88a"/>
+      <stop offset="1" stop-color="#2ea88a" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  <clipPath id="clip-c7_2"><rect x="0" y="0" width="320" height="320"/></clipPath>
+  <g data-name="Chart 1" clip-path="url(#clip-c7_2)">
+    <rect x="0" y="0" width="320" height="320" fill="#ffffff"/>
+    <g data-name="Legend" transform="matrix(1 0 0 1 16 16)">
+      <g data-name="Legend · Revenue">
+        <rect data-name="Swatch · Revenue" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#3b6fe0"/>
+        <text data-name="Label · Revenue" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Revenue</tspan></text>
+      </g>
+      <g data-name="Legend · Costs" transform="matrix(1 0 0 1 77 0)">
+        <rect data-name="Swatch · Costs" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#e06c1e"/>
+        <text data-name="Label · Costs" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Costs</tspan></text>
+      </g>
+      <g data-name="Legend · Profit" transform="matrix(1 0 0 1 137.4375 0)">
+        <rect data-name="Swatch · Profit" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#2ea88a"/>
+        <text data-name="Label · Profit" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Profit</tspan></text>
+      </g>
+    </g>
+    <g data-name="Body" transform="matrix(1 0 0 1 16 42.515625)">
+      <g data-name="Radar" transform="matrix(1 0 0 1 13.259766 0)">
+        <g data-name="Grid">
+          <path data-name="Ring 0" d="M130.7402,96.5382 L160.36,113.6392 L160.36,147.8412 L130.7402,164.9422 L101.1204,147.8412 L101.1204,113.6392 Z" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Ring 50" d="M130.7402,62.3363 L189.9798,96.5382 L189.9798,164.9422 L130.7402,199.1442 L71.5007,164.9422 L71.5007,96.5382 Z" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Ring 100" d="M130.7402,28.1343 L219.5996,79.4373 L219.5996,182.0432 L130.7402,233.3462 L41.8809,182.0432 L41.8809,79.4373 Z" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Spoke Jan" d="M130.7402,130.7402 L130.7402,28.1343" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Spoke Feb" d="M130.7402,130.7402 L219.5996,79.4373" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Spoke Mar" d="M130.7402,130.7402 L219.5996,182.0432" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Spoke Apr" d="M130.7402,130.7402 L130.7402,233.3462" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Spoke May" d="M130.7402,130.7402 L41.8809,182.0432" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+          <path data-name="Spoke Jun" d="M130.7402,130.7402 L41.8809,79.4373" fill="none" stroke="#ebebeb" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Revenue">
+          <path data-name="Area · Revenue" d="M130.7402,67.8086 L188.795,97.2223 L187.0178,163.2321 L130.7402,203.2484 L64.9843,168.7044 L60.8375,90.3819 Z" fill="#3b6fe0" opacity="0.3"/>
+          <path data-name="Line · Revenue" d="M130.7402,67.8086 L188.795,97.2223 L187.0178,163.2321 L130.7402,203.2484 L64.9843,168.7044 L60.8375,90.3819 Z" fill="none" stroke="#3b6fe0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Costs">
+          <path data-name="Area · Costs" d="M130.7402,76.0171 L179.3167,102.6946 L130.7402,189.5676 L78.6094,160.838 L76.8322,99.6164 Z" fill="#e06c1e" opacity="0.3"/>
+          <path data-name="Line · Costs" d="M130.7402,76.0171 L179.3167,102.6946 L130.7402,189.5676 L78.6094,160.838 L76.8322,99.6164 Z" fill="none" stroke="#e06c1e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Profit">
+          <path data-name="Area · Profit" d="M130.7402,88.3298 L169.8384,108.1669 L153.8437,144.079 L130.7402,178.623 L87.4953,155.7077 L85.1258,104.4047 Z" fill="#2ea88a" opacity="0.3"/>
+          <path data-name="Line · Profit" d="M130.7402,88.3298 L169.8384,108.1669 L153.8437,144.079 L130.7402,178.623 L87.4953,155.7077 L85.1258,104.4047 Z" fill="none" stroke="#2ea88a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Category labels">
+          <text data-name="Category Jan" transform="matrix(1 0 0 1 121.262939 8.824707)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jan</tspan></text>
+          <text data-name="Category Feb" transform="matrix(1 0 0 1 224.795752 63.127686)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Feb</tspan></text>
+          <text data-name="Category Mar" transform="matrix(1 0 0 1 224.795752 185.043213)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Mar</tspan></text>
+          <text data-name="Category Apr" transform="matrix(1 0 0 1 121.507324 239.346191)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Apr</tspan></text>
+          <text data-name="Category May" transform="matrix(1 0 0 1 14.550439 185.043213)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">May</tspan></text>
+          <text data-name="Category Jun" transform="matrix(1 0 0 1 17.40249 63.127686)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jun</tspan></text>
+        </g>
+        <g data-name="Value axis">
+          <text data-name="Tick -50" transform="matrix(1 0 0 1 134.740234 124.085449)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">-50</tspan></text>
+          <text data-name="Tick 0" transform="matrix(1 0 0 1 134.740234 89.883464)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">0</tspan></text>
+          <text data-name="Tick 50" transform="matrix(1 0 0 1 134.740234 55.681478)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">50</tspan></text>
+          <text data-name="Tick 100" transform="matrix(1 0 0 1 134.740234 21.479492)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">100</tspan></text>
+        </g>
+      </g>
+    </g>
+  </g>
+  <clipPath id="clip-c7_3"><rect x="0" y="0" width="480" height="280"/></clipPath>
+  <g data-name="Chart 2" transform="matrix(1 0 0 1 0 360)" clip-path="url(#clip-c7_3)">
+    <rect x="0" y="0" width="480" height="280" fill="#ffffff"/>
+    <g data-name="Legend" transform="matrix(1 0 0 1 16 16)">
+      <g data-name="Legend · Increase">
+        <rect data-name="Swatch · Increase" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#3b6fe0"/>
+        <text data-name="Label · Increase" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Increase</tspan></text>
+      </g>
+      <g data-name="Legend · Decrease" transform="matrix(1 0 0 1 76.671875 0)">
+        <rect data-name="Swatch · Decrease" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#e06c1e"/>
+        <text data-name="Label · Decrease" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Decrease</tspan></text>
+      </g>
+      <g data-name="Legend · Total" transform="matrix(1 0 0 1 158.6875 0)">
+        <rect data-name="Swatch · Total" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#5d6d7e"/>
+        <text data-name="Label · Total" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Total</tspan></text>
+      </g>
+    </g>
+    <g data-name="Body" transform="matrix(1 0 0 1 16 42.515625)">
+      <g data-name="Value axis">
+        <text data-name="Tick 0" transform="matrix(1 0 0 1 14.04541 195.516113)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">0</tspan></text>
+        <text data-name="Tick 100" transform="matrix(1 0 0 1 2.631836 155.081934)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">100</tspan></text>
+        <text data-name="Tick 200" transform="matrix(1 0 0 1 0.397461 114.647754)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">200</tspan></text>
+        <text data-name="Tick 300" transform="matrix(1 0 0 1 0.311523 74.213574)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">300</tspan></text>
+        <text data-name="Tick 400" transform="matrix(1 0 0 1 0 33.779395)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">400</tspan></text>
+        <text data-name="Tick 500" transform="matrix(1 0 0 1 0.580078 -6.654785)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">500</tspan></text>
+      </g>
+      <g data-name="Category axis" transform="matrix(1 0 0 1 26.984375 202.171875)">
+        <text data-name="Category Revenue" transform="matrix(1 0 0 1 7.615967 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Revenue</tspan></text>
+        <text data-name="Category COGS" transform="matrix(1 0 0 1 74.362061 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">COGS</tspan></text>
+        <text data-name="Category Gross" transform="matrix(1 0 0 1 135.175781 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Gross</tspan></text>
+        <text data-name="Category Opex" transform="matrix(1 0 0 1 196.848877 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Opex</tspan></text>
+        <text data-name="Category Other" transform="matrix(1 0 0 1 256.118408 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Other</tspan></text>
+        <text data-name="Category Tax" transform="matrix(1 0 0 1 321.559326 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Tax</tspan></text>
+        <text data-name="Category Net" transform="matrix(1 0 0 1 381.792969 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Net</tspan></text>
+      </g>
+      <g data-name="Plot" transform="matrix(1 0 0 1 26.984375 0)">
+        <g data-name="Grid">
+          <rect data-name="Gridline 0" transform="matrix(1 0 0 1 0 201.670898)" x="0" y="0" width="421.0151" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 100" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="421.0151" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 200" transform="matrix(1 0 0 1 0 120.802539)" x="0" y="0" width="421.0151" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 300" transform="matrix(1 0 0 1 0 80.368359)" x="0" y="0" width="421.0151" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 400" transform="matrix(1 0 0 1 0 39.93418)" x="0" y="0" width="421.0151" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 500" transform="matrix(1 0 0 1 0 -0.5)" x="0" y="0" width="421.0151" height="1" fill="#ebebeb"/>
+          <rect data-name="Baseline" transform="matrix(1 0 0 1 0 201.670898)" x="0" y="0" width="421.0151" height="1" fill="#cdcdcd"/>
+        </g>
+        <g data-name="Steps">
+          <rect data-name="Step Revenue" transform="matrix(1 0 0 1 9.021753 32.347344)" x="0" y="0" width="42.1015" height="169.8236" rx="2" fill="#3b6fe0"/>
+          <rect data-name="Step COGS" transform="matrix(1 0 0 1 69.166772 32.347344)" x="0" y="0" width="42.1015" height="72.7815" rx="2" fill="#e06c1e"/>
+          <rect data-name="Step Gross" transform="matrix(1 0 0 1 129.311792 105.128867)" x="0" y="0" width="42.1015" height="97.042" rx="2" fill="#5d6d7e"/>
+          <rect data-name="Step Opex" transform="matrix(1 0 0 1 189.456812 105.128867)" x="0" y="0" width="42.1015" height="48.521" rx="2" fill="#e06c1e"/>
+          <rect data-name="Step Other" transform="matrix(1 0 0 1 249.601831 145.563047)" x="0" y="0" width="42.1015" height="8.0868" rx="2" fill="#3b6fe0"/>
+          <rect data-name="Step Tax" transform="matrix(1 0 0 1 309.746851 145.563047)" x="0" y="0" width="42.1015" height="12.1303" rx="2" fill="#e06c1e"/>
+          <rect data-name="Step Net" transform="matrix(1 0 0 1 369.89187 157.693301)" x="0" y="0" width="42.1015" height="44.4776" rx="2" fill="#5d6d7e"/>
+        </g>
+        <g data-name="Connectors">
+          <path data-name="Connector 1" d="M51.1233,32.3473 L69.1668,32.3473" fill="none" stroke="#cdcdcd" stroke-width="1" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="3,3" stroke-dashoffset="0"/>
+          <path data-name="Connector 2" d="M111.2683,105.1289 L129.3118,105.1289" fill="none" stroke="#cdcdcd" stroke-width="1" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="3,3" stroke-dashoffset="0"/>
+          <path data-name="Connector 3" d="M171.4133,105.1289 L189.4568,105.1289" fill="none" stroke="#cdcdcd" stroke-width="1" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="3,3" stroke-dashoffset="0"/>
+          <path data-name="Connector 4" d="M231.5583,153.6499 L249.6018,153.6499" fill="none" stroke="#cdcdcd" stroke-width="1" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="3,3" stroke-dashoffset="0"/>
+          <path data-name="Connector 5" d="M291.7033,145.563 L309.7469,145.563" fill="none" stroke="#cdcdcd" stroke-width="1" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="3,3" stroke-dashoffset="0"/>
+          <path data-name="Connector 6" d="M351.8484,157.6933 L369.8919,157.6933" fill="none" stroke="#cdcdcd" stroke-width="1" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="3,3" stroke-dashoffset="0"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <clipPath id="clip-c7_4"><rect x="0" y="0" width="480" height="280"/></clipPath>
+  <g data-name="Chart 3" transform="matrix(1 0 0 1 0 680)" clip-path="url(#clip-c7_4)">
+    <rect x="0" y="0" width="480" height="280" fill="#ffffff"/>
+    <g data-name="Legend" transform="matrix(1 0 0 1 16 16)">
+      <g data-name="Legend · Revenue">
+        <rect data-name="Swatch · Revenue" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#3b6fe0"/>
+        <text data-name="Label · Revenue" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Revenue</tspan></text>
+      </g>
+      <g data-name="Legend · Costs" transform="matrix(1 0 0 1 77 0)">
+        <rect data-name="Swatch · Costs" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#e06c1e"/>
+        <text data-name="Label · Costs" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Costs</tspan></text>
+      </g>
+      <g data-name="Legend · Profit" transform="matrix(1 0 0 1 137.4375 0)">
+        <rect data-name="Swatch · Profit" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#2ea88a"/>
+        <text data-name="Label · Profit" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Profit</tspan></text>
+      </g>
+    </g>
+    <g data-name="Body" transform="matrix(1 0 0 1 16 42.515625)">
+      <g data-name="Value axis">
+        <text data-name="Tick -20" transform="matrix(1 0 0 1 0 195.516113)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">-20</tspan></text>
+        <text data-name="Tick 0" transform="matrix(1 0 0 1 11.397461 155.081934)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">0</tspan></text>
+        <text data-name="Tick 20" transform="matrix(1 0 0 1 4.688965 114.647754)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">20</tspan></text>
+        <text data-name="Tick 40" transform="matrix(1 0 0 1 4.291504 74.213574)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">40</tspan></text>
+        <text data-name="Tick 60" transform="matrix(1 0 0 1 4.576172 33.779395)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">60</tspan></text>
+        <text data-name="Tick 80" transform="matrix(1 0 0 1 4.592285 -6.654785)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">80</tspan></text>
+      </g>
+      <g data-name="Category axis" transform="matrix(1 0 0 1 24.34375 202.171875)">
+        <text data-name="Category Jan" transform="matrix(1 0 0 1 25.827962 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jan</tspan></text>
+        <text data-name="Category Feb" transform="matrix(1 0 0 1 96.312256 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Feb</tspan></text>
+        <text data-name="Category Mar" transform="matrix(1 0 0 1 166.399089 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Mar</tspan></text>
+        <text data-name="Category Apr" transform="matrix(1 0 0 1 237.90389 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Apr</tspan></text>
+        <text data-name="Category May" transform="matrix(1 0 0 1 306.680176 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">May</tspan></text>
+        <text data-name="Category Jun" transform="matrix(1 0 0 1 378.716715 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jun</tspan></text>
+      </g>
+      <g data-name="Plot" transform="matrix(1 0 0 1 24.34375 0)">
+        <g data-name="Grid">
+          <rect data-name="Gridline -20" transform="matrix(1 0 0 1 0 201.670898)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 0" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 20" transform="matrix(1 0 0 1 0 120.802539)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 40" transform="matrix(1 0 0 1 0 80.368359)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 60" transform="matrix(1 0 0 1 0 39.93418)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 80" transform="matrix(1 0 0 1 0 -0.5)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Baseline" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#cdcdcd"/>
+        </g>
+        <g data-name="Connectors">
+          <rect data-name="Connector · Jan" transform="matrix(1 0 0 1 34.305257 76.824941)" x="0" y="0" width="2" height="60.6513" fill="#d6d6d6"/>
+          <rect data-name="Connector · Feb" transform="matrix(1 0 0 1 104.915771 64.694687)" x="0" y="0" width="2" height="64.6947" fill="#d6d6d6"/>
+          <rect data-name="Connector · Mar" transform="matrix(1 0 0 1 175.526286 70.759814)" x="0" y="0" width="2" height="113.2157" fill="#d6d6d6"/>
+          <rect data-name="Connector · Apr" transform="matrix(1 0 0 1 246.1368 48.521016)" x="0" y="0" width="2" height="72.7815" fill="#d6d6d6"/>
+          <rect data-name="Connector · May" transform="matrix(1 0 0 1 316.747314 38.412471)" x="0" y="0" width="2" height="76.8249" fill="#d6d6d6"/>
+          <rect data-name="Connector · Jun" transform="matrix(1 0 0 1 387.357829 24.260508)" x="0" y="0" width="2" height="82.8901" fill="#d6d6d6"/>
+        </g>
+        <g data-name="Series Revenue">
+          <g data-name="Revenue · Jan" transform="matrix(1 0 0 1 10.591577 76.824941)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="84.9118" fill="#3b6fe0"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#3b6fe0"/>
+          </g>
+          <g data-name="Revenue · Feb" transform="matrix(1 0 0 1 81.202091 64.694687)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="97.042" fill="#3b6fe0"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#3b6fe0"/>
+          </g>
+          <g data-name="Revenue · Mar" transform="matrix(1 0 0 1 151.812606 70.759814)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="90.9769" fill="#3b6fe0"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#3b6fe0"/>
+          </g>
+          <g data-name="Revenue · Apr" transform="matrix(1 0 0 1 222.42312 48.521016)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="113.2157" fill="#3b6fe0"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#3b6fe0"/>
+          </g>
+          <g data-name="Revenue · May" transform="matrix(1 0 0 1 293.033634 38.412471)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="123.3242" fill="#3b6fe0"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#3b6fe0"/>
+          </g>
+          <g data-name="Revenue · Jun" transform="matrix(1 0 0 1 363.644149 24.260508)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="137.4762" fill="#3b6fe0"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#3b6fe0"/>
+          </g>
+        </g>
+        <g data-name="Series Costs">
+          <g data-name="Costs · Jan" transform="matrix(1 0 0 1 10.591577 101.085449)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="60.6513" fill="#e06c1e"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#e06c1e"/>
+          </g>
+          <g data-name="Costs · Feb" transform="matrix(1 0 0 1 81.202091 97.042031)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="64.6947" fill="#e06c1e"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#e06c1e"/>
+          </g>
+          <g data-name="Costs · Apr" transform="matrix(1 0 0 1 222.42312 88.955195)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="72.7815" fill="#e06c1e"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#e06c1e"/>
+          </g>
+          <g data-name="Costs · May" transform="matrix(1 0 0 1 293.033634 84.911777)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="76.8249" fill="#e06c1e"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#e06c1e"/>
+          </g>
+          <g data-name="Costs · Jun" transform="matrix(1 0 0 1 363.644149 78.84665)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="82.8901" fill="#e06c1e"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#e06c1e"/>
+          </g>
+        </g>
+        <g data-name="Series Profit">
+          <g data-name="Profit · Jan" transform="matrix(1 0 0 1 10.591577 137.476211)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="24.2605" fill="#2ea88a"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#2ea88a"/>
+          </g>
+          <g data-name="Profit · Feb" transform="matrix(1 0 0 1 81.202091 129.389375)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="32.3473" fill="#2ea88a"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#2ea88a"/>
+          </g>
+          <g data-name="Profit · Mar" transform="matrix(1 0 0 1 151.812606 161.736719)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="22.2388" fill="#2ea88a"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 16.238799)" cx="6" cy="6" rx="6" ry="6" fill="#2ea88a"/>
+          </g>
+          <g data-name="Profit · Apr" transform="matrix(1 0 0 1 222.42312 121.302539)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="40.4342" fill="#2ea88a"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#2ea88a"/>
+          </g>
+          <g data-name="Profit · May" transform="matrix(1 0 0 1 293.033634 115.237412)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="46.4993" fill="#2ea88a"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#2ea88a"/>
+          </g>
+          <g data-name="Profit · Jun" transform="matrix(1 0 0 1 363.644149 107.150576)">
+            <rect data-name="Stem" transform="matrix(1 0 0 1 23.71368 0)" x="0" y="0" width="2" height="54.5861" fill="#2ea88a"/>
+            <ellipse data-name="Head" transform="matrix(1 0 0 1 18.71368 -6)" cx="6" cy="6" rx="6" ry="6" fill="#2ea88a"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <clipPath id="clip-c7_5"><rect x="0" y="0" width="480" height="280"/></clipPath>
+  <g data-name="Chart 4" transform="matrix(1 0 0 1 0 1000)" clip-path="url(#clip-c7_5)">
+    <rect x="0" y="0" width="480" height="280" fill="#ffffff"/>
+    <g data-name="Legend" transform="matrix(1 0 0 1 16 16)">
+      <g data-name="Legend · Revenue">
+        <rect data-name="Swatch · Revenue" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#3b6fe0"/>
+        <text data-name="Label · Revenue" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Revenue</tspan></text>
+      </g>
+      <g data-name="Legend · Costs" transform="matrix(1 0 0 1 77 0)">
+        <rect data-name="Swatch · Costs" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#e06c1e"/>
+        <text data-name="Label · Costs" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Costs</tspan></text>
+      </g>
+      <g data-name="Legend · Profit" transform="matrix(1 0 0 1 137.4375 0)">
+        <rect data-name="Swatch · Profit" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#2ea88a"/>
+        <text data-name="Label · Profit" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Profit</tspan></text>
+      </g>
+    </g>
+    <g data-name="Body" transform="matrix(1 0 0 1 16 42.515625)">
+      <g data-name="Value axis">
+        <text data-name="Tick -20" transform="matrix(1 0 0 1 0 195.516113)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">-20</tspan></text>
+        <text data-name="Tick 0" transform="matrix(1 0 0 1 11.397461 155.081934)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">0</tspan></text>
+        <text data-name="Tick 20" transform="matrix(1 0 0 1 4.688965 114.647754)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">20</tspan></text>
+        <text data-name="Tick 40" transform="matrix(1 0 0 1 4.291504 74.213574)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">40</tspan></text>
+        <text data-name="Tick 60" transform="matrix(1 0 0 1 4.576172 33.779395)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">60</tspan></text>
+        <text data-name="Tick 80" transform="matrix(1 0 0 1 4.592285 -6.654785)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">80</tspan></text>
+      </g>
+      <g data-name="Category axis" transform="matrix(1 0 0 1 24.34375 202.171875)">
+        <text data-name="Category Jan" transform="matrix(1 0 0 1 25.827962 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jan</tspan></text>
+        <text data-name="Category Feb" transform="matrix(1 0 0 1 96.312256 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Feb</tspan></text>
+        <text data-name="Category Mar" transform="matrix(1 0 0 1 166.399089 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Mar</tspan></text>
+        <text data-name="Category Apr" transform="matrix(1 0 0 1 237.90389 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Apr</tspan></text>
+        <text data-name="Category May" transform="matrix(1 0 0 1 306.680176 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">May</tspan></text>
+        <text data-name="Category Jun" transform="matrix(1 0 0 1 378.716715 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jun</tspan></text>
+      </g>
+      <g data-name="Plot" transform="matrix(1 0 0 1 24.34375 0)">
+        <g data-name="Grid">
+          <rect data-name="Gridline -20" transform="matrix(1 0 0 1 0 201.670898)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 0" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 20" transform="matrix(1 0 0 1 0 120.802539)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 40" transform="matrix(1 0 0 1 0 80.368359)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 60" transform="matrix(1 0 0 1 0 39.93418)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 80" transform="matrix(1 0 0 1 0 -0.5)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Baseline" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#cdcdcd"/>
+        </g>
+        <g data-name="References">
+          <rect data-name="Band · Reference" transform="matrix(1 0 0 1 105.915771 0)" x="0" y="0" width="141.221" height="202.1709" fill="#c0392b" fill-opacity="0.0706"/>
+          <text data-name="Label · Reference" transform="matrix(1 0 0 1 109.915771 4)" x="0" y="10" xml:space="preserve" fill="#c0392b"><tspan font-family="Inter" font-size="11" font-weight="400">Reference</tspan></text>
+        </g>
+        <g data-name="Series Revenue">
+          <path data-name="Revenue · Jan" transform="matrix(1 0 0 1 10.591577 76.824941)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,84.9118 C15.4461,84.9118 15.4461,84.9118 15.4461,84.9118 L0,84.9118 C0,84.9118 0,84.9118 0,84.9118 Z" fill="#3b6fe0"/>
+          <path data-name="Revenue · Feb" transform="matrix(1 0 0 1 81.202091 64.694687)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,97.042 C15.4461,97.042 15.4461,97.042 15.4461,97.042 L0,97.042 C0,97.042 0,97.042 0,97.042 Z" fill="#3b6fe0"/>
+          <path data-name="Revenue · Mar" transform="matrix(1 0 0 1 151.812606 70.759814)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,90.9769 C15.4461,90.9769 15.4461,90.9769 15.4461,90.9769 L0,90.9769 C0,90.9769 0,90.9769 0,90.9769 Z" fill="#3b6fe0"/>
+          <path data-name="Revenue · Apr" transform="matrix(1 0 0 1 222.42312 48.521016)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,113.2157 C15.4461,113.2157 15.4461,113.2157 15.4461,113.2157 L0,113.2157 C0,113.2157 0,113.2157 0,113.2157 Z" fill="#3b6fe0"/>
+          <path data-name="Revenue · May" transform="matrix(1 0 0 1 293.033634 38.412471)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,123.3242 C15.4461,123.3242 15.4461,123.3242 15.4461,123.3242 L0,123.3242 C0,123.3242 0,123.3242 0,123.3242 Z" fill="#3b6fe0"/>
+          <path data-name="Revenue · Jun" transform="matrix(1 0 0 1 363.644149 24.260508)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,137.4762 C15.4461,137.4762 15.4461,137.4762 15.4461,137.4762 L0,137.4762 C0,137.4762 0,137.4762 0,137.4762 Z" fill="#3b6fe0"/>
+        </g>
+        <g data-name="Series Costs">
+          <path data-name="Costs · Jan" transform="matrix(1 0 0 1 27.582232 101.085449)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,60.6513 C15.4461,60.6513 15.4461,60.6513 15.4461,60.6513 L0,60.6513 C0,60.6513 0,60.6513 0,60.6513 Z" fill="#e06c1e"/>
+          <path data-name="Costs · Feb" transform="matrix(1 0 0 1 98.192746 97.042031)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,64.6947 C15.4461,64.6947 15.4461,64.6947 15.4461,64.6947 L0,64.6947 C0,64.6947 0,64.6947 0,64.6947 Z" fill="#e06c1e"/>
+          <path data-name="Costs · Apr" transform="matrix(1 0 0 1 239.413775 88.955195)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,72.7815 C15.4461,72.7815 15.4461,72.7815 15.4461,72.7815 L0,72.7815 C0,72.7815 0,72.7815 0,72.7815 Z" fill="#e06c1e"/>
+          <path data-name="Costs · May" transform="matrix(1 0 0 1 310.024289 84.911777)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,76.8249 C15.4461,76.8249 15.4461,76.8249 15.4461,76.8249 L0,76.8249 C0,76.8249 0,76.8249 0,76.8249 Z" fill="#e06c1e"/>
+          <path data-name="Costs · Jun" transform="matrix(1 0 0 1 380.634804 78.84665)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,82.8901 C15.4461,82.8901 15.4461,82.8901 15.4461,82.8901 L0,82.8901 C0,82.8901 0,82.8901 0,82.8901 Z" fill="#e06c1e"/>
+        </g>
+        <g data-name="Series Profit">
+          <path data-name="Profit · Jan" transform="matrix(1 0 0 1 44.572887 137.476211)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,24.2605 C15.4461,24.2605 15.4461,24.2605 15.4461,24.2605 L0,24.2605 C0,24.2605 0,24.2605 0,24.2605 Z" fill="#2ea88a"/>
+          <path data-name="Profit · Feb" transform="matrix(1 0 0 1 115.183401 129.389375)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,32.3473 C15.4461,32.3473 15.4461,32.3473 15.4461,32.3473 L0,32.3473 C0,32.3473 0,32.3473 0,32.3473 Z" fill="#2ea88a"/>
+          <path data-name="Profit · Mar" transform="matrix(1 0 0 1 185.793916 161.736719)" d="M0,0 C0,0 0,0 0,0 L15.4461,0 C15.4461,0 15.4461,0 15.4461,0 L15.4461,20.2388 C15.4461,21.3434 14.5506,22.2388 13.4461,22.2388 L2,22.2388 C0.8954,22.2388 0,21.3434 0,20.2388 Z" fill="#2ea88a"/>
+          <path data-name="Profit · Apr" transform="matrix(1 0 0 1 256.40443 121.302539)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,40.4342 C15.4461,40.4342 15.4461,40.4342 15.4461,40.4342 L0,40.4342 C0,40.4342 0,40.4342 0,40.4342 Z" fill="#2ea88a"/>
+          <path data-name="Profit · May" transform="matrix(1 0 0 1 327.014944 115.237412)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,46.4993 C15.4461,46.4993 15.4461,46.4993 15.4461,46.4993 L0,46.4993 C0,46.4993 0,46.4993 0,46.4993 Z" fill="#2ea88a"/>
+          <path data-name="Profit · Jun" transform="matrix(1 0 0 1 397.625459 107.150576)" d="M0,2 C0,0.8954 0.8954,0 2,0 L13.4461,0 C14.5506,0 15.4461,0.8954 15.4461,2 L15.4461,54.5861 C15.4461,54.5861 15.4461,54.5861 15.4461,54.5861 L0,54.5861 C0,54.5861 0,54.5861 0,54.5861 Z" fill="#2ea88a"/>
+        </g>
+        <g data-name="Reference lines">
+          <path data-name="Reference · Average" d="M0,92.2851 L423.6631,92.2851" fill="none" stroke="#c0392b" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="butt" stroke-dasharray="4.5,3" stroke-dashoffset="0"/>
+          <text data-name="Label · Average" transform="matrix(1 0 0 1 376.962891 74.225499)" x="0" y="10" xml:space="preserve" fill="#c0392b"><tspan font-family="Inter" font-size="11" font-weight="400">Average</tspan></text>
+        </g>
+      </g>
+    </g>
+  </g>
+  <clipPath id="clip-c7_6"><rect x="0" y="0" width="480" height="280"/></clipPath>
+  <g data-name="Chart 5" transform="matrix(1 0 0 1 0 1320)" clip-path="url(#clip-c7_6)">
+    <rect x="0" y="0" width="480" height="280" fill="#ffffff"/>
+    <g data-name="Legend" transform="matrix(1 0 0 1 16 16)">
+      <g data-name="Legend · Revenue">
+        <rect data-name="Swatch · Revenue" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#3b6fe0"/>
+        <text data-name="Label · Revenue" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Revenue</tspan></text>
+      </g>
+      <g data-name="Legend · Costs" transform="matrix(1 0 0 1 77 0)">
+        <rect data-name="Swatch · Costs" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#e06c1e" fill-opacity="0.302"/>
+        <text data-name="Label · Costs" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Costs</tspan></text>
+      </g>
+      <g data-name="Legend · Profit" transform="matrix(1 0 0 1 137.4375 0)">
+        <rect data-name="Swatch · Profit" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#2ea88a" fill-opacity="0.302"/>
+        <text data-name="Label · Profit" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Profit</tspan></text>
+      </g>
+    </g>
+    <g data-name="Body" transform="matrix(1 0 0 1 16 42.515625)">
+      <g data-name="Value axis">
+        <text data-name="Tick -20" transform="matrix(1 0 0 1 0 195.516113)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">-20</tspan></text>
+        <text data-name="Tick 0" transform="matrix(1 0 0 1 11.397461 155.081934)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">0</tspan></text>
+        <text data-name="Tick 20" transform="matrix(1 0 0 1 4.688965 114.647754)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">20</tspan></text>
+        <text data-name="Tick 40" transform="matrix(1 0 0 1 4.291504 74.213574)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">40</tspan></text>
+        <text data-name="Tick 60" transform="matrix(1 0 0 1 4.576172 33.779395)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">60</tspan></text>
+        <text data-name="Tick 80" transform="matrix(1 0 0 1 4.592285 -6.654785)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">80</tspan></text>
+      </g>
+      <g data-name="Category axis" transform="matrix(1 0 0 1 24.34375 202.171875)">
+        <text data-name="Category Jan" transform="matrix(1 0 0 1 25.827962 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jan</tspan></text>
+        <text data-name="Category Feb" transform="matrix(1 0 0 1 96.312256 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Feb</tspan></text>
+        <text data-name="Category Mar" transform="matrix(1 0 0 1 166.399089 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Mar</tspan></text>
+        <text data-name="Category Apr" transform="matrix(1 0 0 1 237.90389 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Apr</tspan></text>
+        <text data-name="Category May" transform="matrix(1 0 0 1 306.680176 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">May</tspan></text>
+        <text data-name="Category Jun" transform="matrix(1 0 0 1 378.716715 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jun</tspan></text>
+      </g>
+      <g data-name="Plot" transform="matrix(1 0 0 1 24.34375 0)">
+        <g data-name="Grid">
+          <rect data-name="Gridline -20" transform="matrix(1 0 0 1 0 201.670898)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 0" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 20" transform="matrix(1 0 0 1 0 120.802539)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 40" transform="matrix(1 0 0 1 0 80.368359)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 60" transform="matrix(1 0 0 1 0 39.93418)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 80" transform="matrix(1 0 0 1 0 -0.5)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Baseline" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#cdcdcd"/>
+        </g>
+        <g data-name="Series Costs">
+          <path data-name="Line · Costs" d="M35.3053,101.0854 L105.9158,97.042 M247.1368,88.9552 L317.7473,84.9118 L388.3578,78.8467" fill="none" stroke="#e06c1e" stroke-opacity="0.302" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Profit">
+          <path data-name="Line · Profit" d="M35.3053,137.4762 L105.9158,129.3894 L176.5263,183.9755 L247.1368,121.3025 L317.7473,115.2374 L388.3578,107.1506" fill="none" stroke="#2ea88a" stroke-opacity="0.302" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Revenue">
+          <path data-name="Line · Revenue" d="M35.3053,76.8249 L105.9158,64.6947 L176.5263,70.7598 L247.1368,48.521 L317.7473,38.4125 L388.3578,24.2605" fill="none" stroke="#3b6fe0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <clipPath id="clip-c7_7"><rect x="0" y="0" width="480" height="280"/></clipPath>
+  <g data-name="Chart 6" transform="matrix(1 0 0 1 0 1640)" clip-path="url(#clip-c7_7)">
+    <rect x="0" y="0" width="480" height="280" fill="#ffffff"/>
+    <g data-name="Legend" transform="matrix(1 0 0 1 16 16)">
+      <g data-name="Legend · Revenue">
+        <rect data-name="Swatch · Revenue" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#3b6fe0"/>
+        <text data-name="Label · Revenue" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Revenue</tspan></text>
+      </g>
+      <g data-name="Legend · Costs" transform="matrix(1 0 0 1 77 0)">
+        <rect data-name="Swatch · Costs" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#e06c1e"/>
+        <text data-name="Label · Costs" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Costs</tspan></text>
+      </g>
+      <g data-name="Legend · Profit" transform="matrix(1 0 0 1 137.4375 0)">
+        <rect data-name="Swatch · Profit" transform="matrix(1 0 0 1 0 2.265625)" x="0" y="0" width="10" height="10" rx="2" fill="#2ea88a"/>
+        <text data-name="Label · Profit" transform="matrix(1 0 0 1 16 0)" x="0" y="11" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="12" font-weight="400">Profit</tspan></text>
+      </g>
+    </g>
+    <g data-name="Body" transform="matrix(1 0 0 1 16 42.515625)">
+      <g data-name="Value axis">
+        <text data-name="Tick -20" transform="matrix(1 0 0 1 0 195.516113)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">-20</tspan></text>
+        <text data-name="Tick 0" transform="matrix(1 0 0 1 11.397461 155.081934)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">0</tspan></text>
+        <text data-name="Tick 20" transform="matrix(1 0 0 1 4.688965 114.647754)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">20</tspan></text>
+        <text data-name="Tick 40" transform="matrix(1 0 0 1 4.291504 74.213574)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">40</tspan></text>
+        <text data-name="Tick 60" transform="matrix(1 0 0 1 4.576172 33.779395)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">60</tspan></text>
+        <text data-name="Tick 80" transform="matrix(1 0 0 1 4.592285 -6.654785)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">80</tspan></text>
+      </g>
+      <g data-name="Category axis" transform="matrix(1 0 0 1 24.34375 202.171875)">
+        <text data-name="Category Jan" transform="matrix(1 0 0 1 25.827962 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jan</tspan></text>
+        <text data-name="Category Feb" transform="matrix(1 0 0 1 96.312256 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Feb</tspan></text>
+        <text data-name="Category Mar" transform="matrix(1 0 0 1 166.399089 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Mar</tspan></text>
+        <text data-name="Category Apr" transform="matrix(1 0 0 1 237.90389 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Apr</tspan></text>
+        <text data-name="Category May" transform="matrix(1 0 0 1 306.680176 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">May</tspan></text>
+        <text data-name="Category Jun" transform="matrix(1 0 0 1 378.716715 6)" x="0" y="10" xml:space="preserve" fill="#595959"><tspan font-family="Inter" font-size="11" font-weight="400">Jun</tspan></text>
+      </g>
+      <g data-name="Plot" transform="matrix(1 0 0 1 24.34375 0)">
+        <g data-name="Grid">
+          <rect data-name="Gridline -20" transform="matrix(1 0 0 1 0 201.670898)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 0" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 20" transform="matrix(1 0 0 1 0 120.802539)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 40" transform="matrix(1 0 0 1 0 80.368359)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 60" transform="matrix(1 0 0 1 0 39.93418)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Gridline 80" transform="matrix(1 0 0 1 0 -0.5)" x="0" y="0" width="423.6631" height="1" fill="#ebebeb"/>
+          <rect data-name="Baseline" transform="matrix(1 0 0 1 0 161.236719)" x="0" y="0" width="423.6631" height="1" fill="#cdcdcd"/>
+        </g>
+        <g data-name="Series Revenue">
+          <path data-name="Area · Revenue" d="M35.3053,76.8249 L105.9158,64.6947 L176.5263,70.7598 L247.1368,48.521 L317.7473,38.4125 L388.3578,24.2605 L388.3578,161.7367 L317.7473,161.7367 L247.1368,161.7367 L176.5263,161.7367 L105.9158,161.7367 L35.3053,161.7367 Z" fill="url(#grad-721c0a194b88663a_30-fill-0)" opacity="0.3"/>
+          <path data-name="Line · Revenue" d="M35.3053,76.8249 L105.9158,64.6947 L176.5263,70.7598 L247.1368,48.521 L317.7473,38.4125 L388.3578,24.2605" fill="none" stroke="#3b6fe0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Costs">
+          <path data-name="Area · Costs" d="M35.3053,101.0854 L105.9158,97.042 L105.9158,161.7367 L35.3053,161.7367 Z M247.1368,88.9552 L317.7473,84.9118 L388.3578,78.8467 L388.3578,161.7367 L317.7473,161.7367 L247.1368,161.7367 Z" fill="url(#grad-721c0a194b88663a_33-fill-0)" opacity="0.3"/>
+          <path data-name="Line · Costs" d="M35.3053,101.0854 L105.9158,97.042 M247.1368,88.9552 L317.7473,84.9118 L388.3578,78.8467" fill="none" stroke="#e06c1e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+        <g data-name="Series Profit">
+          <path data-name="Area · Profit" d="M35.3053,137.4762 L105.9158,129.3894 L176.5263,183.9755 L247.1368,121.3025 L317.7473,115.2374 L388.3578,107.1506 L388.3578,161.7367 L317.7473,161.7367 L247.1368,161.7367 L176.5263,161.7367 L105.9158,161.7367 L35.3053,161.7367 Z" fill="url(#grad-721c0a194b88663a_36-fill-0)" opacity="0.3"/>
+          <path data-name="Line · Profit" d="M35.3053,137.4762 L105.9158,129.3894 L176.5263,183.9755 L247.1368,121.3025 L317.7473,115.2374 L388.3578,107.1506" fill="none" stroke="#2ea88a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
