@@ -73,6 +73,10 @@ pub(crate) fn moves(entry: &ImageEntry) -> bool {
 /// moves.
 pub(crate) const MOVING: &str = "A moving picture's frames can't be rewritten in the file";
 
+/// The reason a rewrite, or a retouch that would make one, waits: one runs at
+/// a time.
+pub(crate) const STILL_REWRITING: &str = "Still rewriting a picture — try again in a moment";
+
 impl Weight {
     /// The readout's two lines and whether the second is a warning: format,
     /// pixels and stored size, then how small it is drawn and on how many layers.
@@ -277,6 +281,7 @@ impl MastikApp {
         self.session.info("Cropping the picture…");
         self.picture_job = Some(PictureJob {
             job,
+            tab: self.tabs.active,
             target: Target {
                 layer: id,
                 fill,
@@ -316,6 +321,7 @@ impl MastikApp {
         self.session.info("Retouching the picture…");
         self.picture_job = Some(PictureJob {
             job,
+            tab: self.tabs.active,
             target: Target {
                 layer,
                 fill,
@@ -331,10 +337,24 @@ impl MastikApp {
     pub(crate) fn picture_busy(&mut self) -> bool {
         let busy = self.picture_job.is_some();
         if busy {
-            self.session
-                .info("Still rewriting a picture — try again in a moment");
+            self.session.info(STILL_REWRITING);
         }
         busy
+    }
+
+    /// Whether retouching holds work no document has yet: dabs painted in the
+    /// open mode, or an applied retouch still encoding.
+    pub(crate) fn retouch_unsaved(&self) -> bool {
+        self.retouch.as_ref().is_some_and(|r| r.dabs() > 0)
+            || (self.picture_job.as_ref())
+                .is_some_and(|j| matches!(j.target.kind, Rewrite::Retouch(_)))
+    }
+
+    /// The tab a pending retouch lands in, when it is not the one in front.
+    pub(crate) fn retouch_held_tab(&self) -> Option<crate::tabs::TabId> {
+        let job = self.picture_job.as_ref()?;
+        let held = matches!(job.target.kind, Rewrite::Retouch(_)) && job.tab != self.tabs.active;
+        held.then_some(job.tab).flatten()
     }
 
     /// The image fill at `fill` on `id`, and its table entry.
@@ -349,11 +369,23 @@ impl MastikApp {
 
     /// Land a finished rewrite. A crop or a reduce lands only on the document
     /// it was asked of, since an edit in between could have moved the layer or
-    /// the picture it read; a retouch lands on the document as it now is.
+    /// the picture it read; a retouch lands on its own document as it now is,
+    /// waiting while another tab is in front.
     pub(crate) fn poll_pictures(&mut self) {
         let Some(pending) = self.picture_job.take() else {
             return;
         };
+        if matches!(pending.target.kind, Rewrite::Retouch(_)) && pending.tab != self.tabs.active {
+            // Pictures are named by their content, so another document can
+            // show the same one: the retouch must not land there.
+            if pending.tab.is_some_and(|t| self.tabs.get(t).is_some()) {
+                self.picture_job = Some(pending);
+                return;
+            }
+            return self
+                .session
+                .info("The retouch was not applied — its document closed first");
+        }
         let landed = match pending.job.poll() {
             Ok(None) => {
                 self.picture_job = Some(pending);
@@ -607,6 +639,8 @@ pub(crate) struct Target {
 /// A rewrite on its worker, landed only on the document it was asked of.
 pub(crate) struct PictureJob {
     job: Job<Option<Encoded>>,
+    /// The tab in front when it was asked, whose document it rewrites.
+    tab: Option<crate::tabs::TabId>,
     target: Target,
 }
 
@@ -1091,6 +1125,7 @@ mod tests {
         assert!(encoded.is_some(), "the fixture: it encodes");
         app.picture_job = Some(PictureJob {
             job: Job::done(encoded),
+            tab: p.tab,
             target: p.target,
         });
         assert!(app.session.commit(Transaction(vec![Operation::SetName {
@@ -1109,6 +1144,7 @@ mod tests {
         let _ = p.job.wait();
         app.picture_job = Some(PictureJob {
             job: Job::done(None),
+            tab: p.tab,
             target: p.target,
         });
         app.poll_pictures();
@@ -1132,6 +1168,7 @@ mod tests {
         let new = crate::app::content_hash(&encoded.bytes);
         app.picture_job = Some(PictureJob {
             job: Job::done(Some(encoded)),
+            tab: app.tabs.active,
             target: Target {
                 layer: rect,
                 fill: 0,
@@ -1147,6 +1184,54 @@ mod tests {
         app.poll_pictures();
         assert_eq!(shown(&app, rect).id, new, "the retouch lands");
         assert!(app.session.doc.image(&new).is_some());
+    }
+
+    /// A retouch landing while another tab showing the same picture is in front
+    /// waits for its own tab, and one whose tab closed lands nowhere and says so.
+    /// flip: `poll_pictures` without its tab check → fails at "b untouched".
+    #[test]
+    fn a_retouch_lands_only_in_its_own_tab() {
+        let ctx = egui::Context::default();
+        let (mut app, rect, old) =
+            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let doc = app.session.doc.clone();
+        let a = app.tabs.active.expect("the starter tab");
+        let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
+        let job = |app: &MastikApp| {
+            let encoded = encode(&px, Out::Png).expect("encodes");
+            PictureJob {
+                job: Job::done(Some(encoded)),
+                tab: app.tabs.active,
+                target: Target {
+                    layer: rect,
+                    fill: 0,
+                    picture: old.clone(),
+                    revision: app.session.revision(),
+                    kind: Rewrite::Retouch(1),
+                },
+            }
+        };
+        app.picture_job = Some(job(&app));
+        let b = app.tab_for_adopting(None);
+        app.session.adopt_document(doc, None);
+        assert_ne!(a, b, "fixture: b in front");
+        app.poll_pictures();
+        assert_eq!(shown(&app, rect).id, old, "b untouched");
+        assert!(app.picture_job.is_some(), "held for a");
+        app.activate_tab(a);
+        app.poll_pictures();
+        assert_ne!(shown(&app, rect).id, old, "landed in a");
+
+        app.picture_job = Some(job(&app));
+        app.activate_tab(b);
+        app.discard_tab(a);
+        app.poll_pictures();
+        assert!(app.picture_job.is_none(), "dropped");
+        assert_eq!(shown(&app, rect).id, old, "b still untouched");
+        assert_eq!(
+            app.session.status().text,
+            "The retouch was not applied — its document closed first"
+        );
     }
 
     /// `picture_weight` reads the largest drawn size across every layer showing
@@ -1662,12 +1747,18 @@ mod tests {
         let (mut app, rect, _) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         cloned_dab(&mut app, rect);
-        app.finish_retouch();
-        assert!(
-            app.picture_job.is_some(),
-            "fixture: the first write is on its worker"
-        );
-        cloned_dab(&mut app, rect);
+        // Another rewrite, started while the mode was open.
+        app.picture_job = Some(PictureJob {
+            job: Job::done(None),
+            tab: app.tabs.active,
+            target: Target {
+                layer: rect,
+                fill: 0,
+                picture: shown(&app, rect).id,
+                revision: app.session.revision(),
+                kind: Rewrite::ApplyCrop,
+            },
+        });
         app.finish_retouch();
         assert_eq!(
             app.retouch.as_ref().map(|r| r.dabs()),

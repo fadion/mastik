@@ -7447,12 +7447,26 @@ impl MastikApp {
     ///
     /// Re-armed on every close request: the title bar's ✕ is not covered by the card, and
     /// an uncancelled second click would close the window.
-    fn handle_close_request(&mut self, ctx: &egui::Context) {
+    pub(crate) fn handle_close_request(&mut self, ctx: &egui::Context) {
         let requested = ctx.input(|i| i.viewport().close_requested());
         if !requested {
             return;
         }
         self.commit_text_before_closing();
+        // Retouching is in no document yet, so the card's *Save* could not keep
+        // it: the close waits until it is applied or discarded, and landed.
+        if self.retouch_unsaved() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            // Or the next close for any reason would apply the update.
+            self.updater.restart_called_off();
+            if self.retouch.is_some() {
+                return self.session.info("Apply or discard the retouch first");
+            }
+            if let Some(tab) = self.retouch_held_tab() {
+                self.activate_tab(tab);
+            }
+            return self.session.info(crate::pictures::STILL_REWRITING);
+        }
         // A tab's own question gives way to the window's, which covers it.
         if self.any_unsaved() {
             self.closing_tabs.clear();

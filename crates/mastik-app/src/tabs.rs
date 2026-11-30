@@ -364,7 +364,8 @@ impl MastikApp {
     }
 
     /// Whether closing the window would lose anything: a tab's unsaved work, the
-    /// scratch session's when no tab holds it, or text typed and not yet committed.
+    /// scratch session's when no tab holds it, text typed and not yet committed,
+    /// or retouching no document holds yet.
     pub(crate) fn any_unsaved(&self) -> bool {
         !self.dirty_tabs().is_empty()
             || (self.tabs.active.is_none() && self.session.is_dirty())
@@ -372,6 +373,7 @@ impl MastikApp {
                 .text
                 .as_ref()
                 .is_some_and(crate::preview::TextSession::changed)
+            || self.retouch_unsaved()
     }
 
     /// The session of every loaded document, the one in front first: what the

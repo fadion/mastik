@@ -401,7 +401,7 @@ pub(crate) const HINT: &str = "Retouching: paint over a spot to heal it; Alt-cli
 impl MastikApp {
     /// Why *Retouch picture…* cannot open on fill `fill` of `id`, or `None` when it
     /// can: the reasons the other pixel actions give for a missing picture, a
-    /// locked layer and a moving one.
+    /// locked layer, a moving one and a rewrite still on its worker.
     pub(crate) fn retouch_refusal(&self, id: NodeId, fill: usize) -> Option<&'static str> {
         if mastik_core::is_effectively_locked(&self.session.doc, id) {
             return Some("This layer is locked");
@@ -419,6 +419,10 @@ impl MastikApp {
         }
         if crate::pictures::moves(entry) {
             return Some(crate::pictures::MOVING);
+        }
+        // Opened now, it would paint on the pixels the rewrite is replacing.
+        if self.picture_job.is_some() {
+            return Some(crate::pictures::STILL_REWRITING);
         }
         None
     }
@@ -1058,6 +1062,64 @@ pub(crate) mod tests {
         app.end_dab();
         app.begin_retouch(rect, 0);
         assert_eq!(app.retouch.as_ref().map(Retouch::dabs), Some(1), "kept");
+    }
+
+    /// *Retouch picture…* stays shut while the last Apply is still encoding, so
+    /// no dabs are painted on the pixels that rewrite replaces.
+    /// flip: `retouch_refusal` without its `picture_job` term → fails at "refused".
+    #[test]
+    fn retouch_waits_for_the_last_apply() {
+        let ctx = egui::Context::default();
+        let (mut app, rect) = retouching(&ctx);
+        dab_held(&mut app);
+        app.end_dab();
+        app.finish_retouch();
+        assert!(app.retouch.is_none(), "fixture: applied");
+        assert!(app.picture_job.is_some(), "fixture: encoding");
+        assert_eq!(
+            app.retouch_refusal(rect, 0),
+            Some(crate::pictures::STILL_REWRITING),
+            "refused"
+        );
+        app.begin_retouch(rect, 0);
+        assert!(app.retouch.is_none(), "not opened");
+    }
+
+    /// Dabs not yet applied, and an applied retouch still encoding, are unsaved
+    /// work, and a window close waits for them with a status: the card's *Save*
+    /// could not keep them.
+    /// flip: `any_unsaved` without `retouch_unsaved` → fails at "dabs count";
+    /// `handle_close_request` without its retouch arm → fails at "held, not asked".
+    #[test]
+    fn retouching_holds_a_window_close() {
+        let ctx = egui::Context::default();
+        let (mut app, _) = retouching(&ctx);
+        app.session.mark_clean();
+        assert!(!app.any_unsaved(), "fixture: nothing painted");
+        dab_held(&mut app);
+        app.end_dab();
+        assert!(app.any_unsaved(), "dabs count");
+        let close = |app: &mut MastikApp| {
+            let mut input = egui::RawInput::default();
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .events = vec![egui::ViewportEvent::Close];
+            let _ = ctx.run_ui(input, |ui| app.handle_close_request(ui.ctx()));
+        };
+        close(&mut app);
+        assert!(!app.confirming_close, "held, not asked");
+        assert_eq!(
+            app.session.status().text,
+            "Apply or discard the retouch first"
+        );
+        assert!(app.retouch.is_some(), "the dabs kept");
+        app.finish_retouch();
+        assert!(app.any_unsaved(), "an encode pending counts");
+        close(&mut app);
+        assert!(!app.confirming_close, "held while it encodes");
+        assert_eq!(app.session.status().text, crate::pictures::STILL_REWRITING);
     }
 
     /// Cloning a transparent black pixel half onto opaque white leaves white at

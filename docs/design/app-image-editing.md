@@ -323,7 +323,8 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
 
 - **Doors**: *Retouch picture…* in the Settings tab, and the same row in the layer menu after *Edit
   image*, which enters image editing first (`begin_retouch`). Refused, with the card's reasons, by
-  `MastikApp::retouch_refusal`: a locked layer, missing pixels, a moving picture. On the picture
+  `MastikApp::retouch_refusal`: a locked layer, missing pixels, a moving picture, and a rewrite still
+  on its worker (*Still rewriting a picture*), whose landing would replace the pixels painted on. On the picture
   the mode is already open on it keeps the dabs and says *Already retouching this picture*, and the
   layer menu's row dims with that; opened on another picture, the open one's dabs are discarded
   and said so first.
@@ -379,7 +380,13 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   4.8 MB to 5.1 MB*. With no dabs it only leaves (*Left retouching*). The mode is closed while the
   encode runs, so an edit or undo can come first: unlike a crop or a reduce, which can be asked
   again, the retouch still lands, on the document as it then is, since its dabs exist nowhere
-  else.
+  else. It lands only in the tab it was applied in (`PictureJob::tab`): pictures are named by
+  their content, so another tab can show the same one. While another tab is in front it waits;
+  if its tab closed first it lands nowhere and says so.
+- **Closing the window** while dabs are painted, or while an Apply encodes, is held with a status
+  (*Apply or discard the retouch first*, or *Still rewriting a picture*, bringing the retouch's
+  tab forward): neither is in a document yet, so the *Unsaved changes* card's *Save* could not
+  keep them. `any_unsaved` counts both (`retouch_unsaved`), so a macOS quit asks the window too.
 - **Discard**: `Escape`, the ✕ or *Discard dabs* throws the dabs away (*Discarded 3 dabs*). Escape
   is its own rung of the ladder (`shortcuts.md`), so it never starts a lossy rewrite. Either way the
   card returns to its tabs, still in image editing.
