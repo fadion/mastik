@@ -3609,7 +3609,11 @@ pub static VERBS: &[Verb] = &[
         run: |ctx, a| {
             let mut ops = Vec::new();
             let mut made = Vec::new();
-            for id in a.nodes("nodes")? {
+            let mut nodes = a.nodes("nodes")?;
+            // A layer named twice would be baked twice, deleting it twice.
+            let mut seen = rustc_hash::FxHashSet::default();
+            nodes.retain(|id| seen.insert(*id));
+            for id in nodes {
                 if ctx.doc.get(id).and_then(|n| n.brush()).is_none() {
                     return Err(a.invalid("nodes", "a layer has no live brush"));
                 }

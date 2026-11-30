@@ -3157,6 +3157,24 @@ pub(crate) fn replace_with_path(
     // The path is the same asset, so it owes the same credit: the layer's own, or
     // a flattened boolean's operands'.
     ops.extend(carried_credit(doc, &[id], new));
+    // Its own live brush, and every layer it is the brush of, retargeted, so the
+    // users keep following it rather than being baked by the delete.
+    if node.brush().is_some() {
+        ops.push(Operation::SetBrush {
+            id: new,
+            brush: node.brush(),
+        });
+    }
+    for user in doc.nodes_iter() {
+        if let Some(link) = user.brush().filter(|l| l.of == id)
+            && user.id() != id
+        {
+            ops.push(Operation::SetBrush {
+                id: user.id(),
+                brush: Some(crate::live_brush::BrushLink { of: new, ..link }),
+            });
+        }
+    }
     // Not carried: *Lock* (it would refuse the tidying that follows) and the
     // proportion lock (a path has no authored box).
     ops.push(Operation::DeleteNode { id });

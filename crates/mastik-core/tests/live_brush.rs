@@ -273,6 +273,126 @@ fn deleting_the_brush_bakes_its_users() {
     );
 }
 
+/// A brushed mask's bake puts a group in its place that is the mask, so the
+/// layers above stay clipped.
+#[test]
+fn a_baked_mask_stays_a_mask() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    f.edit(vec![
+        Operation::SetMask {
+            id: f.path,
+            mask: true,
+        },
+        Operation::SetMaskInverted {
+            id: f.path,
+            inverted: true,
+        },
+    ]);
+    let (view, _, _) = live_brush::baked_view(&f.doc, &f.res, &[f.frame]).expect("a bake");
+    let first = view.get(f.frame).unwrap().children()[0];
+    let g = view.get(first).unwrap();
+    assert_eq!(g.name(), "Brushed · Leaf");
+    assert!(
+        g.mask() && g.mask_inverted(),
+        "the bake's group masks in the path's place"
+    );
+}
+
+/// A pattern tiling a brushed layer outside the origins tiles the bake's group
+/// in the baked view, so the export's tiles show the ink.
+#[test]
+fn a_baked_view_tiles_a_brushed_sources_bake() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let (board, tiled) = (f.ids.mint(), f.ids.mint());
+    f.edit(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: f.doc.first_page(),
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(300.0, 300.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((900.0, 0.0))),
+            name: None,
+        },
+        Operation::CreateNode {
+            id: tiled,
+            parent: board,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(300.0, 300.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetFills {
+            id: tiled,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Pattern(mastik_core::pattern::PatternPaint::new(f.path)).into(),
+                visible: true,
+            }]),
+        },
+    ]);
+    let (view, _, _) = live_brush::baked_view(&f.doc, &f.res, &[board]).expect("the source bakes");
+    let fill = &view.get(tiled).unwrap().paint().fills[0].value;
+    let Some(Brush::Pattern(p)) = fill.brush.literal() else {
+        panic!("still a pattern");
+    };
+    assert_eq!(
+        view.get(p.source).map(|n| n.name().to_string()).as_deref(),
+        Some("Brushed · Leaf"),
+        "the pattern tiles the bake"
+    );
+}
+
+/// Outlining a brush shape retargets its users at the new path, unbaked, and
+/// outlining a brushed shape carries its own link.
+#[test]
+fn outlining_keeps_live_brush_links() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let rect = f.ids.mint();
+    f.edit(vec![
+        Operation::CreateNode {
+            id: rect,
+            parent: f.frame,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(200.0, 40.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetBrush {
+            id: rect,
+            brush: Some(BrushLink::new(f.leaf, Mode::Art(Art::DEFAULT))),
+        },
+    ]);
+
+    let (tx, outlined) =
+        mastik_core::build::outline(&f.doc, &f.res, &mut f.ids, f.leaf).expect("outline");
+    assert!(
+        live_brush::baked_for_deletes(&f.doc, &f.res, &tx, &mut f.ids).is_empty(),
+        "no user of the outlined brush is baked"
+    );
+    f.edit(tx.0);
+    assert_eq!(link_of(&f, f.path).of, outlined);
+    assert_eq!(link_of(&f, rect).of, outlined);
+
+    let (tx, rect_path) =
+        mastik_core::build::outline(&f.doc, &f.res, &mut f.ids, rect).expect("outline the rect");
+    f.edit(tx.0);
+    assert_eq!(link_of(&f, rect_path).of, outlined, "the rect's own link");
+}
+
 /// A brush can't be drawn along a path it brushes, nor sit in an instance; a
 /// bake's mask and layout refusals do not hold for a live link.
 #[test]
@@ -369,6 +489,49 @@ fn an_instance_draws_with_its_own_copy_of_the_brush() {
     let main_path = f.path;
     commit(&mut f, vec![Operation::DeleteNode { id: main_path }]);
     assert!(f.doc.get(path).is_none(), "the instance's path went too");
+}
+
+/// A brushed layer added to the main reaches the instance linked to the
+/// instance's own copy of the brush.
+/// flip: `propagate_structure` without the gained copy's `link_at_copy` → fails
+/// at "the instance's own brush".
+#[test]
+fn a_brushed_layer_added_to_a_main_lands_on_the_instances_brush() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let (_, leaf) = with_instance(&mut f);
+    let (added, frame, main_leaf) = (f.ids.mint(), f.frame, f.leaf);
+    let mut line = BezPath::new();
+    line.move_to((0.0, 200.0));
+    line.line_to((300.0, 200.0));
+    commit(
+        &mut f,
+        vec![
+            Operation::CreateNode {
+                id: added,
+                parent: frame,
+                index: 0,
+                kind: NodeKind::Path {
+                    path: line,
+                    corner_radii: Vec::new(),
+                    corner_smoothing: 0.0,
+                    mirror: Default::default(),
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetBrush {
+                id: added,
+                brush: Some(BrushLink::new(main_leaf, Mode::Art(Art::DEFAULT))),
+            },
+        ],
+    );
+    let copy = f
+        .doc
+        .node_ids()
+        .find(|n| f.doc.get(*n).and_then(|n| n.link()) == Some(added))
+        .expect("the instance gained a copy");
+    assert_eq!(link_of(&f, copy).of, leaf, "the instance's own brush");
 }
 
 /// The main's new brush options reach the instance, still naming the
@@ -492,6 +655,32 @@ fn deleting_a_mains_brush_leaves_no_instance_linked_to_nothing() {
         f.doc.contains(leaf) && link_of(&f, path).of == leaf,
         "the instance keeps the brush it draws with"
     );
+}
+
+/// Deleting a main's brush whose filled user is kept by the bake takes the
+/// brush out of an untouched instance too.
+/// flip: the spare loop counting a copy that follows the unlink → fails at "no
+/// stray copy".
+#[test]
+fn deleting_a_mains_brush_of_a_filled_path_leaves_no_stray_copy() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let main_path = f.path;
+    f.edit(vec![Operation::SetFills {
+        id: main_path,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(GREEN).into(),
+            visible: true,
+        }]),
+    }]);
+    let (path, leaf) = with_instance(&mut f);
+    let main_leaf = f.leaf;
+    let delete = Transaction(vec![Operation::DeleteNode { id: main_leaf }]);
+    let mut ops = live_brush::baked_for_deletes(&f.doc, &f.res, &delete, &mut f.ids);
+    ops.extend(delete.0);
+    commit(&mut f, ops);
+    assert!(f.doc.get(path).is_some(), "the filled path stays");
+    assert!(!f.doc.contains(leaf), "no stray copy of the brush");
 }
 
 /// The fixture's frame, brushed with *Leaf*, and a copy of it with each layer

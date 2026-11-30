@@ -844,6 +844,20 @@ pub fn propagate_structure(
                     for (c, t) in copy.iter_mut().zip(&nodes) {
                         c.make_copy_of(t);
                     }
+                    // A brush the template left behind lands as the instance's own
+                    // copy of it, as every other copy of a brushed layer does.
+                    let root = crate::component::instance_root(doc, pc);
+                    for (c, t) in copy.iter_mut().zip(&nodes) {
+                        if let (Some(link), Some(was)) = (c.brush, t.brush)
+                            && link.of == was.of
+                        {
+                            let made_of = root.and_then(|r| made.get(&(r, link.of)).copied());
+                            c.brush = Some(match made_of {
+                                Some(of) => crate::live_brush::BrushLink { of, ..link },
+                                None => crate::live_brush::link_at_copy(doc, pc, link),
+                            });
+                        }
+                    }
                     let siblings = children_of(&sim, src_parent);
                     let kids = children_of(&sim, pc);
                     let link_of = |k: NodeId| {
@@ -1059,10 +1073,22 @@ pub fn propagate_structure(
         }
         false
     };
+    // A copy whose source this edit unlinks, its own link untouched, follows
+    // the unlink, so it draws with nothing it could spare.
+    let follows_unlink = |n: &crate::Node| {
+        n.link.is_some_and(|src| {
+            let was = doc.get(src).and_then(|s| s.brush());
+            was.is_some()
+                && after_nodes.get(&src).is_some_and(|s| s.brush.is_none())
+                && n.brush
+                    .map(|l| crate::live_brush::link_at_source(doc, n.id, l))
+                    == was
+        })
+    };
     loop {
         let drawn: Vec<NodeId> = after_nodes
             .values()
-            .filter(|n| !under(n.id, &deleted))
+            .filter(|n| !under(n.id, &deleted) && !follows_unlink(n))
             .filter_map(|n| n.brush.map(|l| l.of))
             .collect();
         let spared: FxHashSet<NodeId> = deletes

@@ -254,12 +254,18 @@ pub fn bake(
             op => ops.push(op),
         }
     }
+    // A mask's group takes its place as the mask, so the layers above stay
+    // clipped by what it drew, and a kept path stops clipping the bake.
+    ops.extend(crate::build::carried_mask(node, group));
     if filled {
         ops.push(unlink);
         ops.push(Operation::SetStrokes {
             id,
             strokes: Vec::new(),
         });
+        if node.mask() {
+            ops.push(Operation::SetMask { id, mask: false });
+        }
     } else {
         ops.push(Operation::DeleteNode { id });
     }
@@ -268,7 +274,9 @@ pub fn bake(
 
 /// The bakes `tx` owes: every layer whose brush it deletes, unless the layer
 /// goes too, baked before the deletes run, so it keeps drawing what it drew and
-/// the document never holds a link to nothing. To be put in front of `tx`.
+/// the document never holds a link to nothing. A layer `tx` itself relinks, as
+/// an outline retargets a replaced brush's users, is not baked. To be put in
+/// front of `tx`.
 pub fn baked_for_deletes(
     doc: &Document,
     res: &Resolved,
@@ -282,8 +290,13 @@ pub fn baked_for_deletes(
                 _ => None,
             })
             .collect();
+    let relinked = |u: &NodeId| {
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetBrush { id, .. } if id == u))
+    };
     orphaned(doc, &deleted)
         .into_iter()
+        .filter(|u| !relinked(u))
         .filter_map(|u| bake(doc, res, ids, u))
         .flat_map(|(ops, _)| ops)
         .collect()
@@ -339,23 +352,34 @@ pub fn baked_copies(
 /// never written to the document.
 const VIEW_ACTOR: u64 = 0xB4_5EED;
 
-/// `doc` with every live brush under `origins` baked, as a writer that cannot
+/// `doc` with every live brush `origins` draw baked, as a writer that cannot
 /// draw one live takes it (SVG and PDF, Penpot, Sketch): a copy of `doc`, its
 /// resolve brought up to date from `res`, and `origins` with each brushed one
-/// named by the group that took its place. `None` when no brush is under them.
+/// named by the group that took its place. A brushed layer a pattern under them
+/// tiles is baked too, and the pattern tiles the group instead, so the tiles
+/// show the ink. `None` when no brush is drawn.
 pub fn baked_view(
     doc: &Document,
     res: &Resolved,
     origins: &[NodeId],
 ) -> Option<(Document, Resolved, Vec<NodeId>)> {
+    // Every layer the origins draw: their subtrees and, through each pattern
+    // there, the subtrees of the sources it tiles.
+    let mut drawn: rustc_hash::FxHashSet<NodeId> = Default::default();
+    let mut todo = origins.to_vec();
+    while let Some(at) = todo.pop() {
+        if !drawn.insert(at) {
+            continue;
+        }
+        if let Some(node) = doc.get(at) {
+            todo.extend(node.children().iter().copied());
+            todo.extend(crate::pattern::sources_of(node));
+        }
+    }
     let users: Vec<NodeId> = res
         .brushed()
         .map(|(user, _)| user)
-        .filter(|u| {
-            origins
-                .iter()
-                .any(|o| *o == *u || crate::query::is_within(doc, *u, *o))
-        })
+        .filter(|u| drawn.contains(u))
         .collect();
     if users.is_empty() {
         return None;
@@ -375,11 +399,58 @@ pub fn baked_view(
     let out = scratch.apply(&crate::Transaction(ops)).ok()?;
     let mut resolved = res.clone();
     resolved.update(&scratch, &out.dirty);
+    let retiled = retiled(&scratch, &took);
+    if !retiled.is_empty() {
+        let out = scratch.apply(&crate::Transaction(retiled)).ok()?;
+        resolved.update(&scratch, &out.dirty);
+    }
     let origins = origins
         .iter()
         .map(|o| took.get(o).copied().unwrap_or(*o))
         .collect();
     Some((scratch, resolved, origins))
+}
+
+/// The fill and stroke edits that point every pattern tiling a baked layer at
+/// the group that took its place (`took`), in a [`baked_view`]'s scratch copy.
+fn retiled(doc: &Document, took: &rustc_hash::FxHashMap<NodeId, NodeId>) -> Vec<Operation> {
+    fn moved<T: Clone>(
+        list: &[crate::Keyed<T>],
+        brush: impl Fn(&mut T) -> &mut crate::variable::BrushSource,
+        took: &rustc_hash::FxHashMap<NodeId, NodeId>,
+    ) -> Option<Vec<crate::Keyed<T>>> {
+        let mut out = list.to_vec();
+        let mut any = false;
+        for k in &mut out {
+            if let Some(crate::Brush::Pattern(p)) = brush(&mut k.value).literal_mut()
+                && let Some(group) = took.get(&p.source)
+            {
+                p.source = *group;
+                any = true;
+            }
+        }
+        any.then_some(out)
+    }
+    if took.is_empty() {
+        return Vec::new();
+    }
+    let mut ops = Vec::new();
+    for node in doc.nodes_iter() {
+        let paint = node.paint();
+        if let Some(fills) = moved(&paint.fills, |f| &mut f.brush, took) {
+            ops.push(Operation::SetFills {
+                id: node.id(),
+                fills,
+            });
+        }
+        if let Some(strokes) = moved(&paint.strokes, |s| &mut s.brush, took) {
+            ops.push(Operation::SetStrokes {
+                id: node.id(),
+                strokes,
+            });
+        }
+    }
+    ops
 }
 
 /// `subtrees` as a paste into `doc` takes them: each holding a live brush

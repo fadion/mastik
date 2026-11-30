@@ -126,7 +126,10 @@ z-slot, paint, name, opacity, a blend mode other than Normal or Pass through, vi
 binding, effects, **moved pivot**, **mask flag and mode**, the fill, stroke and effects **style
 links**, **export settings**, the **credit**, the **effective fill rule**
 (derived even-odd for an `Exclude`, else stored), and the layer's place in a layout (insets when
-authored, item properties when non-default). `display` is not carried (a path has no children).
+authored, item properties when non-default). It carries the layer's **live brush link**, and
+retargets every layer the replaced one was the brush of at the new path in the same transaction,
+so `live_brush::baked_for_deletes` (which skips a layer the transaction relinks) bakes none of
+them. `display` is not carried (a path has no children).
 Lock and the proportion lock are dropped deliberately. None of the four has a chord.
 
 | Verb | Admits | Result |
@@ -544,6 +547,8 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
 - **The bake** (`live_brush::bake`): the *Brushed · ‹brush›* group in the path's place, the path
   kept at the group's bottom, shown under its own name with its strokes and link dropped, while
   it has a visible fill, and deleted otherwise. A brush that draws nothing just drops the link.
+  A mask's group takes the mask flag, mode and inversion, and a kept path drops its own, so the
+  layers above stay clipped by what the path drew.
 - **Writers that cannot draw it live** take `live_brush::baked_view`, a copy of the document with
   the brushes baked (`export.md`).
 
