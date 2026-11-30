@@ -744,6 +744,9 @@ impl MastikApp {
                     l.areas
                         .iter()
                         .enumerate()
+                        // A track the grid adds before the first is not drawn, so
+                        // neither is an item starting in one, as on the Item map.
+                        .filter(|(_, (_, [c0, _, r0, _]))| *c0 >= 1 && *r0 >= 1)
                         .map(|(n, (id, [c0, c1, r0, r1]))| {
                             let own = self.session.display_node(*id).map(|n| n.item());
                             let x = own.and_then(|i| i.justify_self).or(g.justify_items);

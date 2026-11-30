@@ -1161,15 +1161,33 @@ fn item_readout(
         Dimension::Px(m) => Some(m).filter(|m| (me.now(row) - m).abs() < 0.5),
         _ => None,
     };
-    // Free space is shared per line: under wrap, only the kids across from it.
+    // Free space is shared per line: under wrap, only the kids on its own line.
+    // A line is told along the main axis, where each kid starts past the one
+    // before it until the flow wraps; across, kids aligned apart need not overlap.
     let wraps = !matches!(flex.wrap, mastik_core::container::FlexWrap::NoWrap);
-    let on_its_line = |k: &LaidKid| {
-        let (a, b) = match row {
-            true => ((k.rect.y0, k.rect.y1), (me.rect.y0, me.rect.y1)),
-            false => ((k.rect.x0, k.rect.x1), (me.rect.x0, me.rect.x1)),
-        };
-        !wraps || (a.0 < b.1 - 0.5 && b.0 < a.1 - 0.5)
-    };
+    let reverse = matches!(
+        flex.direction,
+        mastik_core::container::FlexDirection::RowReverse
+            | mastik_core::container::FlexDirection::ColumnReverse
+    );
+    let lines: Vec<(NodeId, usize)> = kids
+        .iter()
+        .scan((0, None::<f64>), |(line, prev), k| {
+            let start = match (row, reverse) {
+                (true, false) => k.rect.x0,
+                (true, true) => -k.rect.x1,
+                (false, false) => k.rect.y0,
+                (false, true) => -k.rect.y1,
+            };
+            if prev.is_some_and(|p| start <= p + 0.5) {
+                *line += 1;
+            }
+            *prev = Some(start);
+            Some((k.id, *line))
+        })
+        .collect();
+    let line_of = |id: NodeId| lines.iter().find(|(k, _)| *k == id).map(|(_, l)| *l);
+    let on_its_line = |k: &LaidKid| !wraps || line_of(k.id) == line_of(me.id);
     let along = if me.grown(row)
         && let Some(m) = max
     {
@@ -1650,6 +1668,34 @@ mod tests {
             item_readout(&lines[0], &lines, &grows, &wrapped, &name)
                 .contains("then takes all the free width"),
             "its line alone"
+        );
+    }
+
+    /// Under wrap, two growers on one line aligned apart across it, so their
+    /// boxes do not overlap, still share its free width.
+    /// flip: `item_readout` telling lines by cross-axis overlap → fails at "one
+    /// line".
+    #[test]
+    fn growers_aligned_apart_share_their_line() {
+        let name = |id: NodeId| ["", "Search", "Main", "Label"][id.seq as usize].to_owned();
+        let wrapped = Flex {
+            wrap: mastik_core::container::FlexWrap::Wrap,
+            ..Flex::default()
+        };
+        let grows = LayoutItem {
+            grow: 1.0,
+            ..LayoutItem::default()
+        };
+        let mut start = kid(1, 0.0, 100.0, 10.0, 1.0);
+        start.rect = mastik_core::kurbo::Rect::new(0.0, 0.0, 100.0, 10.0);
+        let mut end = kid(2, 100.0, 200.0, 10.0, 1.0);
+        end.rect = mastik_core::kurbo::Rect::new(100.0, 30.0, 200.0, 40.0);
+        let tall = kid(3, 200.0, 240.0, 40.0, 0.0);
+        let kids = [start, end, tall];
+        let said = item_readout(&kids[0], &kids, &grows, &wrapped, &name);
+        assert!(
+            said.contains("grows 1 against Main's 1"),
+            "one line: {said}"
         );
     }
 

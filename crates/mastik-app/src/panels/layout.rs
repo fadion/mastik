@@ -6630,6 +6630,32 @@ mod tests {
         assert!(!said(&out, "column 1, row"), "not in column 1");
     }
 
+    /// The Container map leaves out an item in a track the grid adds before
+    /// column 1, as the Item map does, rather than drawing it over column 1.
+    /// flip: `track_map_rows` without its leading-track filter → fails at "not
+    /// over column 1".
+    #[test]
+    fn the_container_map_leaves_out_an_item_before_column_1() {
+        let s = grid_scene();
+        let (frame_id, a) = (s.frame, s.a);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        let mut item = *p.app.session.doc.get(a).unwrap().item();
+        item.grid_column.start = mastik_core::container::GridPlacement::Line(-4);
+        let tx = Transaction(vec![Operation::SetLayoutItem { id: a, item }]);
+        assert!(p.app.session.commit(tx));
+        p.app.session.selection.set(vec![frame_id]);
+        let grid = map_grid(&mut p);
+        let out = p.shapes();
+        let on_map = |s: &str| {
+            out.iter().any(|cs| {
+                matches!(&cs.shape, egui::epaint::Shape::Text(t)
+                    if t.galley.text() == s && grid.contains(t.visual_bounding_rect().center()))
+            })
+        };
+        assert!(on_map("2"), "the fixture: the second item is drawn");
+        assert!(!on_map("1"), "not over column 1");
+    }
+
     /// The column list of `id`'s grid, as its CSS line reads it.
     fn columns_css(app: &MastikApp, id: NodeId) -> String {
         mastik_core::container::tracks_css(&grid_of(app, id).columns)
