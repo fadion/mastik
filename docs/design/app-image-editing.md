@@ -321,7 +321,10 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
 
 - **Doors**: *Retouch picture…* in the Settings tab, and the same row in the layer menu after *Edit
   image*, which enters image editing first (`begin_retouch`). Refused, with the card's reasons, by
-  `MastikApp::retouch_refusal`: a locked layer, missing pixels, a moving picture.
+  `MastikApp::retouch_refusal`: a locked layer, missing pixels, a moving picture. On the picture
+  the mode is already open on it keeps the dabs and says *Already retouching this picture*, and the
+  layer menu's row dims with that; opened on another picture, the open one's dabs are discarded
+  and said so first.
 - **The card** (`panels::image_retouch`, `retouch_card`): the tab strip gives way to a *Retouch*
   `ui::popover_head` with its ✕, at the image card's anchor, and the card fits its content. Its `Area`
   is its own (`image_retouch::retouch_area`), not the image card's: an egui `Area` that shrank never
@@ -343,7 +346,11 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   On Clone the source is a dashed ring with a cross, travelling with the brush while Aligned holds.
 - **Painting** (`retouch_input`, routed where the crop's input is): a press starts a dab, a drag
   stamps every quarter of the size, and the release files the stroke as one dab with the pixels it
-  covered, for the mode's undo. Alt-click sets the clone source and switches to Clone; Clone with
+  covered, for the mode's undo. A frame with no button down files it too, so a release the canvas
+  did not see never leaves a stroke painting on hover. `Escape` or a right-click with the button
+  held drops the stroke and puts its pixels back as at the press (`cancel_dab`, a rung of
+  `cancel_gesture`). On a tiled picture the stamps run the short way across a seam, each wrapped
+  back onto the picture. Alt-click sets the clone source and switches to Clone; Clone with
   no source says how to set one.
   - **Clone** copies from the pixels as they were at the press, so a stroke never copies its own
     paint, offset by source − press; Aligned keeps the first stroke's offset for every later one.
@@ -351,7 +358,8 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
     inside the picture), the one whose ring best matches the dab's own (sum of squared
     differences), and Poisson-blends it: the difference along the dab's edge carried inward by SOR,
     30–200 sweeps by radius.
-  - Both blend in by a smoothstep falloff from hardness × radius to the radius.
+  - Both blend in by a smoothstep falloff from hardness × radius to the radius, premultiplied, so
+    a dab reaching transparency leaves no dark fringe.
 - **It edits the original pixels**, under the adjustments, through the crop and the orientation: a
   press goes through the layer's world transform and `ImageRef::framing` back to a source pixel
   (`retouch::to_source`). A tiled picture wraps; any other misses off the picture.
@@ -361,7 +369,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   showing the picture to it (`edit::repoint_image`). `tend_retouch` keeps it current once a frame.
 - **Keys** (`dispatch`): `Ctrl+Z` takes back the last dab, the document's history untouched;
   redo does nothing; `[` and `]` step the size by 1.2 (`Action::BrushSize`, live only here);
-  `Enter` is *Apply*.
+  `Enter` is *Apply*. Neither `Ctrl+Z` nor `Enter` acts while a dab is being painted.
 - **Apply** (`Enter`, the pill or *Apply dabs*, `finish_retouch`) encodes on a worker (`write_retouched`, *Apply
   crop*'s rule: a JPEG at quality 92, anything else PNG), status *Retouching the picture…*. It lands
   as one *Retouch* step (`icon::BANDAIDS`) moving every layer that uses the picture to the new one,

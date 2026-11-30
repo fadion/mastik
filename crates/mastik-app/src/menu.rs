@@ -4007,7 +4007,12 @@ impl MastikApp {
             runs_along: mastik_core::live_brush::runs_along(node.kind()),
             warp_refusal: self.warp_refusal(),
             trace_refusal: mastik_core::trace::refusal(&self.session.doc, id),
-            retouch_refusal: picture.and_then(|i| self.retouch_refusal(id, i)),
+            // The row dims on the picture already being retouched, whose dabs a
+            // fresh start would throw away.
+            retouch_refusal: picture.and_then(|i| match self.retouch_on(id) {
+                Some(r) if r.fill == i => Some(crate::retouch::ALREADY_RETOUCHING),
+                _ => self.retouch_refusal(id, i),
+            }),
             mirrored: build::is_mirrored_path(&self.session.doc, id),
             all_slices: self.session.selection.ids().iter().all(|s| {
                 matches!(

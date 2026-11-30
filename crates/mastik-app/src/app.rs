@@ -3030,9 +3030,11 @@ impl MastikApp {
             }
             return;
         }
-        // The retouch mode keeps its own history and its own way out.
+        // The retouch mode keeps its own history and its own way out. Neither acts
+        // on a dab still being painted: its stroke holds the pixels from its press.
         if self.retouch.is_some() {
             match action {
+                Action::Undo | Action::Enter if self.dabbing() => return,
                 Action::Undo => {
                     self.undo_dab();
                     return;
@@ -3561,11 +3563,12 @@ impl MastikApp {
             || self.kit_picker.as_ref().is_some_and(|p| p.dragging())
             || self.asset_panel.as_ref().is_some_and(|p| p.dragging());
         // A pencil stroke in flight is dropped and records nothing; so is a shape
-        // builder drag, and a knife's cut. The press that dropped one is spent, so
-        // its release opens no menu.
+        // builder drag, a knife's cut, and a retouch dab being painted. The press
+        // that dropped one is spent, so its release opens no menu.
         if self.pencil.take().is_some()
             || self.builder.take().is_some()
             || self.knife.take().is_some()
+            || self.cancel_dab()
         {
             self.gesture_cancelled = true;
             ctx.stop_dragging();

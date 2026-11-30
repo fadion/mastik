@@ -179,18 +179,27 @@ pub(crate) fn clone_dab(
             }
             let s = *from.get_pixel(sx as u32, sy as u32);
             let p = img.get_pixel_mut(x, y);
-            for k in 0..4 {
-                p.0[k] = lerp_u8(p.0[k], s.0[k], a);
-            }
+            p.0 = blend(p.0, s.0, a);
         }
     }
     Some(b)
 }
 
-fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
-    (f32::from(a) + (f32::from(b) - f32::from(a)) * t)
-        .round()
-        .clamp(0.0, 255.0) as u8
+/// Straight-alpha pixel `p` moved `t` of the way to `s`, blended premultiplied
+/// so a transparent pixel's colour (often black) leaves no dark fringe.
+fn blend(p: [u8; 4], s: [u8; 4], t: f32) -> [u8; 4] {
+    let (pa, sa) = (f32::from(p[3]) / 255.0, f32::from(s[3]) / 255.0);
+    let a = pa + (sa - pa) * t;
+    let mut out = [0u8; 4];
+    for k in 0..3 {
+        let c = f32::from(p[k]) * pa + (f32::from(s[k]) * sa - f32::from(p[k]) * pa) * t;
+        out[k] = match a > 0.0 {
+            true => (c / a).round().clamp(0.0, 255.0) as u8,
+            false => 0,
+        };
+    }
+    out[3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+    out
 }
 
 /// Heal a dab at `c` of `radius`: pick the patch nearby whose surroundings
@@ -287,10 +296,10 @@ pub(crate) fn heal_dab(
             let a = falloff(d, radius, hardness);
             let s = at(img, x, y, ox, oy);
             let p = img.get_pixel_mut(gx, gy);
-            for k in 0..4 {
-                let healed = (f32::from(s[k]) + delta[i][k]).round().clamp(0.0, 255.0) as u8;
-                p.0[k] = lerp_u8(p.0[k], healed, a);
-            }
+            let healed: [u8; 4] = std::array::from_fn(|k| {
+                (f32::from(s[k]) + delta[i][k]).round().clamp(0.0, 255.0) as u8
+            });
+            p.0 = blend(p.0, healed, a);
         }
     }
     Some(b)
@@ -415,10 +424,17 @@ impl MastikApp {
     }
 
     /// Open the retouch mode on fill `fill` of `id`, entering image editing first
-    /// when the door was the context menu.
+    /// when the door was the context menu. Already open there, it keeps its dabs;
+    /// open on another picture, that one's are discarded and said so first.
     pub(crate) fn begin_retouch(&mut self, id: NodeId, fill: usize) {
         if let Some(why) = self.retouch_refusal(id, fill) {
             return self.session.info(why);
+        }
+        if let Some(r) = &self.retouch {
+            if r.layer == id && r.fill == fill {
+                return self.session.info(ALREADY_RETOUCHING);
+            }
+            self.discard_retouch();
         }
         if self.edited_image() != Some((id, fill)) {
             self.begin_image_edit(id);
@@ -700,6 +716,9 @@ impl MastikApp {
         let Some(p) = self.retouch_source_at(at) else {
             return;
         };
+        let tiled = self
+            .retouch_mapping()
+            .is_some_and(|(_, fit)| fit == ImageFit::Tile);
         let Some(r) = self.retouch.as_mut() else {
             return;
         };
@@ -707,12 +726,9 @@ impl MastikApp {
             return;
         };
         let spacing = (r.size * 0.25).max(1.0);
-        let (dx, dy) = (p[0] - last[0], p[1] - last[1]);
-        let len = (dx * dx + dy * dy).sqrt();
-        let steps = (len / spacing).floor() as usize;
-        for i in 1..=steps {
-            let t = i as f32 * spacing / len;
-            stamp(r, [last[0] + dx * t, last[1] + dy * t]);
+        let wrap = tiled.then(|| (r.pixels.width() as f32, r.pixels.height() as f32));
+        for q in dab_steps(last, p, spacing, wrap) {
+            stamp(r, q);
         }
     }
 
@@ -732,6 +748,20 @@ impl MastikApp {
         }
     }
 
+    /// A cancel mid-dab: the stroke is dropped and the pixels go back to its
+    /// press. Answers whether there was one.
+    pub(crate) fn cancel_dab(&mut self) -> bool {
+        let Some(r) = self.retouch.as_mut() else {
+            return false;
+        };
+        let Some(s) = r.stroke.take() else {
+            return false;
+        };
+        r.pixels = s.start;
+        r.stale = true;
+        true
+    }
+
     /// Whether a dab is being painted.
     pub(crate) fn dabbing(&self) -> bool {
         self.retouch.as_ref().is_some_and(|r| r.stroke.is_some())
@@ -747,10 +777,11 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) {
-        let (pressed, released, alt, at) = ui.input(|i| {
+        let (pressed, released, down, alt, at) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
                 i.pointer.primary_released(),
+                i.pointer.primary_down(),
                 i.modifiers.alt,
                 i.pointer.latest_pos(),
             )
@@ -765,12 +796,14 @@ impl MastikApp {
                 false => self.begin_dab(w),
             }
         } else if self.dabbing()
+            && down
             && let Some(p) = at
         {
             let w = self.to_world(p, rect, ppp);
             self.continue_dab(w);
         }
-        if released {
+        // A stroke with no button down is over, whether or not its release was seen.
+        if released || !down {
             self.end_dab();
         }
     }
@@ -836,6 +869,30 @@ impl MastikApp {
     }
 }
 
+/// The stamps from `last` to `p`, `spacing` apart, `last` itself left out. On a
+/// tiled picture (`wrap`, its size) the way runs the short way across a seam
+/// and each stamp wraps back onto the picture, so a crossing is a short run,
+/// not a streak back across the whole tile.
+fn dab_steps(last: [f32; 2], p: [f32; 2], spacing: f32, wrap: Option<(f32, f32)>) -> Vec<[f32; 2]> {
+    let (mut dx, mut dy) = (p[0] - last[0], p[1] - last[1]);
+    if let Some((w, h)) = wrap {
+        dx -= w * (dx / w).round();
+        dy -= h * (dy / h).round();
+    }
+    let len = (dx * dx + dy * dy).sqrt();
+    let steps = (len / spacing).floor() as usize;
+    (1..=steps)
+        .map(|i| {
+            let t = i as f32 * spacing / len;
+            let q = [last[0] + dx * t, last[1] + dy * t];
+            match wrap {
+                Some((w, h)) => [q[0].rem_euclid(w), q[1].rem_euclid(h)],
+                None => q,
+            }
+        })
+        .collect()
+}
+
 /// One stamp of the open stroke at source pixel `p`.
 fn stamp(r: &mut Retouch, p: [f32; 2]) {
     let radius = r.size / 2.0;
@@ -850,6 +907,9 @@ fn stamp(r: &mut Retouch, p: [f32; 2]) {
         r.stale = true;
     }
 }
+
+/// Why *Retouch picture…* does nothing on the picture the mode is open on.
+pub(crate) const ALREADY_RETOUCHING: &str = "Already retouching this picture";
 
 /// The reason every pixel rewrite gives for a picture whose bytes are not here.
 const MISSING: &str = "The picture's pixels are missing — replace it first";
@@ -867,6 +927,170 @@ mod tests {
             }
         }
         img
+    }
+
+    /// A headless app in the retouch mode on a 40 × 20 rect showing a 4 × 2
+    /// picture, red then blue, under Fill: ten units a pixel from (10, 10).
+    fn retouching(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        use mastik_core::kurbo::Size;
+        use mastik_core::{
+            Document, Fill, IdSource, ImageEntry, ImageFormat, ImageSource, NodeKind, Operation,
+            Transaction,
+        };
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = IdSource::new(0x9E7);
+        let mut doc = Document::new(ids.mint());
+        let page = doc.first_page();
+        let rect = ids.mint();
+        let px = RgbaImage::from_fn(4, 2, |x, _| match x < 2 {
+            true => image::Rgba([255, 0, 0, 255]),
+            false => image::Rgba([0, 0, 255, 255]),
+        });
+        let bytes = crate::pictures::encode(&px, crate::pictures::Out::Png)
+            .expect("encodes")
+            .bytes;
+        let picture = crate::app::content_hash(&bytes);
+        doc.apply(&Transaction(vec![
+            Operation::AddImage {
+                id: picture.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(bytes.into()),
+                    format: ImageFormat::Png,
+                    width: 4,
+                    height: 2,
+                },
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(40.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((10.0, 10.0))),
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::keyed_by_position([Fill {
+                    brush: mastik_core::image_brush(picture).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("build");
+        app.session.adopt_document(doc, None);
+        app.begin_retouch(rect, 0);
+        let r = app.retouch.as_mut().expect("the mode opens");
+        r.size = 2.0;
+        r.hardness = 1.0;
+        (app, rect)
+    }
+
+    /// The middle of source pixel `(x, y)` in world space, for `retouching`.
+    fn pixel_at(x: u32, y: u32) -> Point {
+        Point::new(15.0 + 10.0 * f64::from(x), 15.0 + 10.0 * f64::from(y))
+    }
+
+    /// A clone source on the red half and a dab started on the blue, held.
+    fn dab_held(app: &mut MastikApp) {
+        app.set_clone_source(pixel_at(0, 0));
+        app.begin_dab(pixel_at(3, 0));
+        assert!(app.dabbing(), "fixture: a dab held");
+    }
+
+    fn pixels(app: &MastikApp) -> RgbaImage {
+        app.retouch.as_ref().expect("the mode").pixels.clone()
+    }
+
+    /// Escape (or a right-click) mid-dab drops the stroke and puts its pixels
+    /// back, so nothing is left to paint on hover and the next Escape leaves.
+    /// flip: `cancel_gesture` without `cancel_dab` → fails at "a gesture to cancel".
+    #[test]
+    fn a_cancel_mid_dab_puts_its_pixels_back() {
+        let ctx = egui::Context::default();
+        let (mut app, _) = retouching(&ctx);
+        let before = pixels(&app);
+        dab_held(&mut app);
+        assert_ne!(pixels(&app), before, "fixture: the dab painted");
+        assert!(app.cancel_gesture(&ctx), "a gesture to cancel");
+        assert!(!app.dabbing(), "no stroke left");
+        assert_eq!(pixels(&app), before, "the pixels as at the press");
+        assert_eq!(app.retouch.as_ref().map(Retouch::dabs), Some(0));
+    }
+
+    /// Ctrl+Z and Enter with a dab still held do nothing to it: the dab files
+    /// whole on release and the mode's history stays whole.
+    /// flip: `dispatch` answering Undo and Enter while `dabbing` → fails at "Enter
+    /// left the mode open".
+    #[test]
+    fn undo_and_enter_wait_for_the_dab_being_painted() {
+        let ctx = egui::Context::default();
+        let (mut app, _) = retouching(&ctx);
+        let original = pixels(&app);
+        app.set_clone_source(pixel_at(0, 0));
+        app.begin_dab(pixel_at(2, 0));
+        app.end_dab();
+        dab_held(&mut app);
+        app.dispatch(&ctx, crate::input::Action::Undo);
+        app.dispatch(&ctx, crate::input::Action::Enter);
+        assert!(app.retouch.is_some(), "Enter left the mode open");
+        app.end_dab();
+        assert_eq!(
+            app.retouch.as_ref().map(Retouch::dabs),
+            Some(2),
+            "the filed dab kept"
+        );
+        app.undo_dab();
+        app.undo_dab();
+        assert_eq!(pixels(&app), original, "every dab taken back");
+    }
+
+    /// *Retouch picture…* again on the picture being retouched keeps its dabs.
+    /// flip: `begin_retouch` opening afresh over the mode → fails at "kept".
+    #[test]
+    fn retouch_again_on_the_same_picture_keeps_the_dabs() {
+        let ctx = egui::Context::default();
+        let (mut app, rect) = retouching(&ctx);
+        dab_held(&mut app);
+        app.end_dab();
+        app.begin_retouch(rect, 0);
+        assert_eq!(app.retouch.as_ref().map(Retouch::dabs), Some(1), "kept");
+    }
+
+    /// Cloning a transparent black pixel half onto opaque white leaves white at
+    /// half its opacity, not grey.
+    /// flip: `blend` lerping each straight-alpha channel → fails at "no fringe".
+    #[test]
+    fn a_soft_clone_from_transparency_leaves_no_dark_fringe() {
+        let half = blend([255, 255, 255, 255], [0, 0, 0, 0], 0.5);
+        assert_eq!(&half[..3], &[255, 255, 255], "no fringe: {half:?}");
+        assert_eq!(half[3], 128);
+        assert_eq!(
+            blend([10, 20, 30, 255], [200, 100, 50, 255], 1.0),
+            [200, 100, 50, 255]
+        );
+    }
+
+    /// On a tiled picture a drag across the seam stamps a short run either side
+    /// of it, wrapped onto the picture, not a streak back across the tile.
+    /// flip: `dab_steps` stepping the raw source delta → fails at "nowhere mid-tile".
+    #[test]
+    fn a_seam_crossing_on_a_tile_stamps_only_near_the_seam() {
+        let steps = dab_steps([398.0, 10.0], [2.0, 10.0], 1.0, Some((400.0, 400.0)));
+        assert!(!steps.is_empty(), "the crossing stamps");
+        assert!(
+            steps.iter().all(|q| q[0] < 5.0 || q[0] > 395.0),
+            "nowhere mid-tile: {steps:?}"
+        );
+        assert!(
+            steps.iter().all(|q| (0.0..400.0).contains(&q[0])),
+            "on the picture"
+        );
+        let plain = dab_steps([10.0, 10.0], [20.0, 10.0], 5.0, None);
+        assert_eq!(plain, vec![[15.0, 10.0], [20.0, 10.0]]);
     }
 
     /// Healing over a speck on an even ground takes the speck out and leaves
