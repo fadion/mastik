@@ -5826,7 +5826,7 @@ fn feature_row_sample(
     let ink = color_bytes(theme::text::muted());
     let side = |value: u16| {
         let features = specimen::with_feature(&style.features, tag, value);
-        let key = specimen::row_sample_key(&style, sample, tag, value, ink, ppp);
+        let key = specimen::row_sample_key(&style, sample, &features, ink, ppp);
         let id = egui::Id::new(("type-feature-sample", tag, value));
         ui::tile_image(ctx, id, key, || {
             specimen::draw_row_sample(&style, sample, features, FEATURE_SAMPLE_PX, ink, ppp)

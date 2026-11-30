@@ -967,20 +967,19 @@ pub(super) fn draw_row_sample(
     render(&doc, &ids, view, ppp)
 }
 
-/// The key of a row sample's texture.
+/// The key of a row sample's texture: what [`draw_row_sample`] reads, the
+/// whole feature list drawn among it, so toggling another feature redraws it.
 pub(super) fn row_sample_key(
     style: &TextStyle,
     content: &str,
-    tag: Tag,
-    value: u16,
+    features: &[FeatureSetting],
     ink: [u8; 4],
     ppp: f32,
 ) -> u64 {
     hash_of(&(
         format!("{:?}", face_only(style, 0.0)),
         content,
-        tag,
-        value,
+        format!("{features:?}"),
         ink,
         ppp.to_bits(),
     ))
@@ -1502,6 +1501,32 @@ mod tests {
 
     fn subject(app: &MastikApp, id: NodeId) -> TypeSubject {
         TypeSubject::of(app, id).expect("a text subject")
+    }
+
+    /// A row sample's key moves when another feature of the layer is toggled,
+    /// since the sample is drawn with every feature the layer has.
+    /// flip: `row_sample_key` keyed by the row's own tag and value alone → fails at
+    /// "another feature redraws it".
+    #[test]
+    fn a_row_samples_key_follows_the_layers_other_features() {
+        let style = TextStyle::default();
+        let (ss01, cv11) = (tag("ss01"), tag("cv11"));
+        let plain = with_feature(&[], ss01, 1);
+        let with_cv11 = with_feature(
+            &[FeatureSetting {
+                tag: cv11,
+                value: 1,
+            }],
+            ss01,
+            1,
+        );
+        let key = |f: &[FeatureSetting]| row_sample_key(&style, "ag", f, [0; 4], 1.0);
+        assert_ne!(key(&plain), key(&with_cv11), "another feature redraws it");
+        assert_eq!(
+            key(&plain),
+            key(&with_feature(&[], ss01, 1)),
+            "and only then"
+        );
     }
 
     fn tag(s: &str) -> Tag {
