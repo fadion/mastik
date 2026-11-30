@@ -7317,18 +7317,8 @@ impl MastikApp {
                 return;
             }
             ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
-            // The handles are drawn on one selected layer only.
-            let one = self.session.selection.ids().len() == 1;
-            let note = match (custom, one) {
-                (true, true) => {
-                    "Custom, from the handles on the path. Drag them, or click the path to add one."
-                }
-                (false, true) => "Drag the width handles on the path. Click the path to add one.",
-                (true, false) => {
-                    "Custom, from the handles on the path. Select one layer to drag them."
-                }
-                (false, false) => "Select one layer to drag its width handles.",
-            };
+            let ids = self.session.selection.ids();
+            let note = width_handles_note(&self.session.doc, ids, scope, custom);
             ui::note_line(ui, icon::CURSOR, theme::text::dim(), note, None);
         });
         // Through a claimant of its own, as the Ends group's reason is.
@@ -13801,6 +13791,35 @@ pub(super) fn menu_action(
     )
     .on_hover_text(tip(false));
     false
+}
+
+/// The stroke popover's note under a profile, `custom` or a preset's, for the
+/// selection `ids` whose paint is `scope`'s. The width handles show on one
+/// selected layer that draws the stroke itself (`MastikApp::edited_profile`): not
+/// a group, whose stroke is its contents', nor a path a live brush draws in
+/// place of.
+fn width_handles_note(
+    doc: &mastik_core::Document,
+    ids: &[NodeId],
+    scope: PaintScope,
+    custom: bool,
+) -> &'static str {
+    let contents = matches!(scope, PaintScope::Selection);
+    match (ids, custom) {
+        ([id], _) if mastik_core::live_brush::hides_strokes(doc, *id) => {
+            "The brush draws in place of the strokes."
+        }
+        ([_], true) if contents => {
+            "Custom, from the handles on the path. Select a layer inside to drag them."
+        }
+        ([_], false) if contents => "Select a layer inside to drag its width handles.",
+        ([_], true) => {
+            "Custom, from the handles on the path. Drag them, or click the path to add one."
+        }
+        ([_], false) => "Drag the width handles on the path. Click the path to add one.",
+        (_, true) => "Custom, from the handles on the path. Select one layer to drag them.",
+        (_, false) => "Select one layer to drag its width handles.",
+    }
 }
 
 fn join_label(j: Join) -> &'static str {
@@ -28631,5 +28650,32 @@ mod image_card_tests {
         click(&mut app, &ctx, x);
         assert_eq!(app.tool, crate::tools::Tool::Select, "the ✕ leaves");
         assert_eq!(app.edited_image(), None);
+    }
+}
+
+#[cfg(test)]
+mod width_note_tests {
+    use super::*;
+
+    /// One selected group's stroke is its contents', whose handles it never
+    /// draws, so the note sends the user inside rather than to the handles.
+    /// flip: `width_handles_note` reading one selected layer as the handles'
+    /// whatever its scope → fails at "a group".
+    #[test]
+    fn a_groups_width_note_sends_the_user_inside() {
+        let root = mastik_core::IdSource::new(0x5E).mint();
+        let doc = mastik_core::Document::new(root);
+        let note = |scope, custom| width_handles_note(&doc, &[root], scope, custom);
+        assert!(note(PaintScope::Node(root), false).starts_with("Drag the width handles"));
+        assert!(
+            note(PaintScope::Selection, false).contains("inside"),
+            "a group"
+        );
+        assert!(
+            note(PaintScope::Selection, true).contains("inside"),
+            "a custom one"
+        );
+        let two = width_handles_note(&doc, &[root, root], PaintScope::Selection, false);
+        assert!(two.starts_with("Select one layer"), "several");
     }
 }

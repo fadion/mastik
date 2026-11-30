@@ -30,6 +30,9 @@ const DOT_R: f32 = 4.0;
 /// point there, in screen points.
 const PICK_PX: f32 = 8.0;
 const PATH_PICK_PX: f32 = 5.0;
+/// How far a drag on a tip runs, in screen points, before its direction
+/// settles it as a slide or a widening for the rest of the gesture.
+const TIP_SETTLE_PX: f32 = 4.0;
 
 /// Which side of the path a diamond sits on, as the path runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -140,28 +143,57 @@ impl Marks {
             _ => None,
         }
     }
+
+    /// What tip `i` grabbed, by the pointer's `offset` from its point and the
+    /// left normal `n` there: across the path on a side it draws, its diamond;
+    /// otherwise its dot.
+    fn tip_grab(&self, i: usize, offset: Vec2, n: Vec2) -> Grab {
+        let across = offset.dot(n);
+        let along = offset.dot(Vec2::new(n.y, -n.x));
+        let side = if across >= 0.0 {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        let drawn = match side {
+            Side::Left => self.points.get(i).is_some_and(|k| k.left.is_some()),
+            Side::Right => self.points.get(i).is_some_and(|k| k.right.is_some()),
+        };
+        match drawn && across.abs() > along.abs() {
+            true => Grab::Edge(i, side),
+            false => Grab::Dot(i),
+        }
+    }
 }
 
-/// `points` rescaled so the widest is 1, and the factor the width takes for
-/// the drawing to stay put; unchanged with a factor of 1 when `held` (a bound
-/// width cannot move) or when nothing is wide at all.
-fn normalised(mut points: Vec<WidthPoint>, held: bool) -> (Vec<WidthPoint>, f64) {
+/// `points` rescaled so the widest drawn side is 1, and the factor the width
+/// takes for the drawing to stay put; unchanged with a factor of 1 when `held`
+/// (a bound width cannot move) or when nothing is wide at all. `shown` is each
+/// point's one drawn side under Inside or Outside (`Marks::shown`): the side the
+/// clip takes away does not count, and is held to 1 like every side.
+fn normalised(
+    mut points: Vec<WidthPoint>,
+    held: bool,
+    shown: &[Option<Side>],
+) -> (Vec<WidthPoint>, f64) {
     let widest = points
         .iter()
-        .map(|p| p.left.max(p.right))
+        .enumerate()
+        .map(|(i, p)| match shown.get(i).copied().flatten() {
+            Some(Side::Left) => p.left,
+            Some(Side::Right) => p.right,
+            None => p.left.max(p.right),
+        })
         .fold(0.0, f64::max);
-    if held || widest <= 1e-9 {
-        for p in &mut points {
-            p.left = p.left.min(1.0);
-            p.right = p.right.min(1.0);
-        }
-        return (points, 1.0);
-    }
+    let k = match held || widest <= 1e-9 {
+        true => 1.0,
+        false => widest,
+    };
     for p in &mut points {
-        p.left /= widest;
-        p.right /= widest;
+        p.left = (p.left / k).min(1.0);
+        p.right = (p.right / k).min(1.0);
     }
-    (points, widest)
+    (points, k)
 }
 
 impl MastikApp {
@@ -369,7 +401,9 @@ impl MastikApp {
         if profile.points.len() > 1 {
             let mut points = profile.points.clone();
             points.remove(g.point());
-            let (points, k) = normalised(points, m.stroke.width_var.is_some());
+            let mut shown: Vec<_> = (0..profile.points.len()).map(|i| m.shown(i)).collect();
+            shown.remove(g.point());
+            let (points, k) = normalised(points, m.stroke.width_var.is_some(), &shown);
             let next = Stroke {
                 width: m.stroke.width * k,
                 profile: Some(WidthProfile { points }),
@@ -417,23 +451,7 @@ impl MastikApp {
             return from.clone();
         };
         let grab = match grab {
-            Grab::Tip(_) => {
-                let across = (local - p).dot(n);
-                let along = (local - p).dot(Vec2::new(n.y, -n.x));
-                let side = if across >= 0.0 {
-                    Side::Left
-                } else {
-                    Side::Right
-                };
-                let drawn = match side {
-                    Side::Left => m.points.get(i).is_some_and(|k| k.left.is_some()),
-                    Side::Right => m.points.get(i).is_some_and(|k| k.right.is_some()),
-                };
-                match drawn && across.abs() > along.abs() {
-                    true => Grab::Edge(i, side),
-                    false => Grab::Dot(i),
-                }
-            }
+            Grab::Tip(_) => m.tip_grab(i, local - p, n),
             g => g,
         };
         match grab {
@@ -482,7 +500,8 @@ impl MastikApp {
                 points[i].right = right;
             }
         }
-        let (points, k) = normalised(points, held);
+        let shown: Vec<_> = (0..points.len()).map(|i| m.shown(i)).collect();
+        let (points, k) = normalised(points, held, &shown);
         Stroke {
             width: from.width * k,
             profile: Some(WidthProfile { points }),
@@ -520,10 +539,41 @@ impl MastikApp {
         else {
             return;
         };
-        let (id, index, grab) = (*id, *index, *grab);
+        let (id, index, mut grab) = (*id, *index, *grab);
+        if let Some(settled) = self.settled_tip(grab, from, world) {
+            grab = settled;
+            if let Drag::WidthPoint { grab, .. } = &mut self.drag {
+                *grab = settled;
+            }
+        }
+        let Drag::WidthPoint { from, .. } = &self.drag else {
+            return;
+        };
         let next = self.width_drag_stroke(grab, from, world, shift, alt);
         let tx = self.width_tx(id, index, next);
         self.session.set_preview(&tx);
+    }
+
+    /// A tip's grab settled by the drag's direction once the pointer at `world`
+    /// is [`TIP_SETTLE_PX`] from where the tip was pressed; `None` before, or for
+    /// any other grab. Settled once, a slide that curves round its path stays a
+    /// slide, where judged afresh every frame it would turn into a widening.
+    fn settled_tip(&self, grab: Grab, from: &Stroke, world: Point) -> Option<Grab> {
+        let Grab::Tip(i) = grab else {
+            return None;
+        };
+        let (rect, ppp) = (self.canvas_rect, self.canvas_ppp);
+        let m = self.width_marks(rect, ppp)?;
+        if !mastik_core::build::affine_is_invertible(m.world) {
+            return None;
+        }
+        let wp = from.profile.as_ref()?.points.get(i)?;
+        let (p, n) = m.station(wp.t)?;
+        let pressed = self.to_screen(m.world * p, rect, ppp);
+        if pressed.distance(self.to_screen(world, rect, ppp)) < TIP_SETTLE_PX {
+            return None;
+        }
+        Some(m.tip_grab(i, m.world.inverse() * world - p, n))
     }
 
     /// Commit a width drag: one *Stroke* step for the whole gesture.
@@ -975,6 +1025,69 @@ mod tests {
         let tip = stroke(&app, id).profile.unwrap().points[0];
         assert!((tip.t - 0.2).abs() < 1e-3, "stayed: {tip:?}");
         assert!(tip.left > 0.0, "widened: {tip:?}");
+    }
+
+    /// A tip's drag settles once: one that set off along the path stays a slide
+    /// when it then wanders further off the path than along it from the press.
+    /// flip: `update_width_drag` not writing the settled grab back → fails at
+    /// "still a slide".
+    #[test]
+    fn a_tip_settled_as_a_slide_stays_one() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_a_taper(&ctx);
+        let primary = egui::PointerButton::Primary;
+        let start = at(&app, Point::new(0.0, 0.0));
+        let none = egui::Modifiers::default();
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(start)], none);
+        frame(
+            &ctx,
+            &mut app,
+            vec![button(start, primary, true, none)],
+            none,
+        );
+        let path = [(10.0, 0.0), (20.0, 0.0), (30.0, 0.0), (40.0, 0.0)];
+        let path = path.into_iter().chain([(40.0, 20.0), (40.0, 41.0)]);
+        for (x, y) in path {
+            let p = at(&app, Point::new(x, y));
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)], none);
+        }
+        let end = at(&app, Point::new(40.0, 41.0));
+        frame(
+            &ctx,
+            &mut app,
+            vec![button(end, primary, false, none)],
+            none,
+        );
+        frame(&ctx, &mut app, Vec::new(), none);
+        let tip = stroke(&app, id).profile.unwrap().points[0];
+        assert!((tip.t - 0.2).abs() < 1e-3, "still a slide: {tip:?}");
+        assert!(tip.left == 0.0 && tip.right == 0.0, "still a tip: {tip:?}");
+    }
+
+    /// Under Inside, an Alt drag of the widest point's one diamond halfway in
+    /// narrows the width to the band drawn: the clipped side's value does not
+    /// hold it up.
+    /// flip: `normalised` taking the widest of both sides → fails at "the band".
+    #[test]
+    fn an_aligned_width_is_the_widest_drawn_side() {
+        let ctx = egui::Context::default();
+        let (mut app, id) = app_with_an_aligned_rect(&ctx, mastik_core::StrokeAlign::Inside);
+        let m = app.width_marks(RECT, 1.0).expect("the handles are up");
+        let k = &m.points[1];
+        let edge = k.left.or(k.right).expect("one diamond");
+        let (edge, dot) = (
+            app.to_world(edge, RECT, 1.0),
+            app.to_world(k.dot, RECT, 1.0),
+        );
+        let half = dot + (edge - dot) * 0.5;
+        drag(&ctx, &mut app, edge, half, egui::Modifiers::ALT);
+        let s = stroke(&app, id);
+        assert!((s.width - 5.0).abs() < 1e-6, "the band: {}", s.width);
+        let p = s.profile.expect("a profile");
+        assert!(
+            p.points.iter().all(|w| w.left <= 1.0 && w.right <= 1.0),
+            "every side held to 1: {p:?}"
+        );
     }
 
     /// A dot dragged past its neighbour stops on it.
