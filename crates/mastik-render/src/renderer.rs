@@ -131,6 +131,9 @@ pub struct GhostNode {
     /// Whether it masks inversely, as `Node::mask_inverted` does. Read only when
     /// `mask` is set.
     pub mask_inverted: bool,
+    /// A group with a layout's box, from its own origin: `Resolved::used_frame`'s
+    /// twin, which a progressive blur's ramp is laid on. `None` for anything else.
+    pub frame: Option<kurbo::Size>,
     pub children: Vec<GhostNode>,
 }
 
@@ -156,6 +159,7 @@ impl GhostNode {
             mask: false,
             mask_mode: mastik_core::MaskMode::default(),
             mask_inverted: false,
+            frame: None,
             children: Vec::new(),
         }
     }
@@ -2504,6 +2508,7 @@ pub fn ghost_as_drawn(
             mask: node.mask(),
             mask_mode: node.mask_mode(),
             mask_inverted: node.mask_inverted(),
+            frame: res.used_frame(id),
             children,
         })
     }
@@ -2623,8 +2628,41 @@ fn build_ghost(
         mask: node.mask(),
         mask_mode: node.mask_mode(),
         mask_inverted: node.mask_inverted(),
+        frame: laid_frame(node, &children),
         children,
     })
+}
+
+/// A captured group with a layout's box, which no `Resolved` has laid: its px
+/// width and height where it has them, else its children's far edges grown by
+/// its padding, as a hugging layout lays them from its own origin.
+fn laid_frame(node: &mastik_core::Node, children: &[GhostNode]) -> Option<kurbo::Size> {
+    use mastik_core::container::Dimension;
+    if !matches!(node.kind(), NodeKind::Group) {
+        return None;
+    }
+    let [_, right, bottom, _] = node.display()?.padding();
+    let union = children
+        .iter()
+        .filter(|c| c.visible && !c.mask && !matches!(c.kind, NodeKind::Slice { .. }))
+        .filter_map(|c| {
+            let b =
+                mastik_core::geometry::local_bounds(&c.kind, c.text.as_ref()).or_else(|| {
+                    c.frame
+                        .map(|s| kurbo::Rect::from_origin_size(kurbo::Point::ORIGIN, s))
+                })?;
+            Some(mastik_core::geometry::transform_rect(c.transform, b))
+        })
+        .reduce(|a, b| a.union(b))
+        .unwrap_or(kurbo::Rect::ZERO);
+    let side = |d: Dimension, hug: f64| match d {
+        Dimension::Px(v) => v,
+        _ => hug,
+    };
+    Some(kurbo::Size::new(
+        side(node.item().width, union.x1 + right),
+        side(node.item().height, union.y1 + bottom),
+    ))
 }
 
 fn shaped(kind: &NodeKind) -> Option<TextLayout> {

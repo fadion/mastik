@@ -1665,11 +1665,13 @@ fn a_ghost_boolean_previews_its_own_result_and_not_its_operands() {
     );
 }
 
-/// A dropped copy of a group or a boolean with a progressive blur previews its
-/// ramp laid on the box its children (or its outline) make, as the committed
-/// copy draws it.
+/// A dropped copy of a group, a boolean, a layout group or a masked group with a
+/// progressive blur previews its ramp laid on the box the committed copy draws
+/// it on: its children's, its outline's, its laid frame, its masked box.
 /// flip: `paint_ghost` keeping the stored ramp for a container (`ghost_box`
-/// answering `local_bounds` alone) → fails at "a copy of a blurred group".
+/// answering `local_bounds` alone) → fails at "a copy of a blurred group";
+/// `laid_frame` answering nothing → "… layout group"; `ghost_box` not cutting a
+/// masked run → "… masked group".
 #[test]
 fn a_dropped_copy_lays_a_container_s_ramp_on_its_box() {
     let blur = |id: NodeId| Operation::SetEffects {
@@ -1709,6 +1711,88 @@ fn a_dropped_copy_lays_a_container_s_ramp_on_its_box() {
     doc.apply(&Transaction(vec![blur(original)])).unwrap();
     let tx = copy(&doc, original, root, &mut ids);
     assert_preview_matches_commit(&doc, &tx, "a copy of a blurred boolean");
+
+    // A column layout padded 24 around two 100 × 40 rects 8 apart: its ramp runs
+    // the 148 × 136 frame, not the rects' union.
+    let mut doc = Document::new(ids.mint());
+    let root = doc.first_page();
+    let (laid, a, b) = (ids.mint(), ids.mint(), ids.mint());
+    let rect = |id, parent, index, y: f64| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Rect {
+            size: Size::new(100.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((24.0, y))),
+        name: None,
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: laid,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        rect(a, laid, 0, 24.0),
+        rect(b, laid, 1, 72.0),
+        Operation::SetFills {
+            id: a,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::from_rgb8(200, 40, 40)).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetFills {
+            id: b,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::from_rgb8(40, 40, 200)).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetDisplay {
+            id: laid,
+            display: Some(mastik_core::container::Display::Flex(
+                mastik_core::container::Flex {
+                    direction: mastik_core::container::FlexDirection::Column,
+                    row_gap: 8.0,
+                    column_gap: 8.0,
+                    padding: [24.0; 4],
+                    ..Default::default()
+                },
+            )),
+        },
+        blur(laid),
+    ]))
+    .unwrap();
+    assert_eq!(
+        Resolved::rebuild(&doc).used_frame(laid),
+        Some(Size::new(148.0, 136.0)),
+        "the fixture's frame"
+    );
+    let tx = copy(&doc, laid, root, &mut ids);
+    assert_preview_matches_commit(&doc, &tx, "a copy of a blurred layout group");
+
+    // A plain group whose first rect masks a second one half over it: the ramp
+    // runs the masked box.
+    doc.apply(&Transaction(vec![
+        Operation::SetDisplay {
+            id: laid,
+            display: None,
+        },
+        Operation::SetTransform {
+            id: b,
+            transform: Affine::translate((24.0, 44.0)),
+        },
+        Operation::SetMask { id: a, mask: true },
+    ]))
+    .unwrap();
+    let tx = copy(&doc, laid, root, &mut ids);
+    assert_preview_matches_commit(&doc, &tx, "a copy of a blurred masked group");
 }
 
 /// A boolean **nested inside** the boolean being copied is evaluated too, and the
@@ -2181,6 +2265,7 @@ fn a_chrome_ghost_draws_under_its_layer_without_counting_as_a_preview() {
                 mask: false,
                 mask_mode: Default::default(),
                 mask_inverted: false,
+                frame: None,
                 children: Vec::new(),
             },
         },
@@ -2381,6 +2466,7 @@ fn the_crop_ghosts_picture_lands_exactly_where_the_layers_does() {
                     mask: false,
                     mask_mode: Default::default(),
                     mask_inverted: false,
+                    frame: None,
                     children: Vec::new(),
                 },
             },

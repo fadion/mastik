@@ -3643,26 +3643,43 @@ fn clip_box(
 }
 
 /// The box a ghost's progressive blur is laid on, in its own space: [`ramp_box`]'s
-/// answer for a node `Resolved` has never seen. Its geometry's box, a boolean's
-/// outline's, or the union of its children's, slices and masks left out as
-/// `mastik_core::local_box` leaves them (a masked run is not cut to its mask).
+/// answer for a node `Resolved` has never seen, in `mastik_core::local_box`'s
+/// order. Its geometry's box, a laid group's frame, a boolean's outline's, or the
+/// union of its children's with slices and masks left out and each run a mask
+/// clips cut to the mask's box (an inverted mask cuts nothing).
 fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
     if let Some(b) = geometry::local_bounds(&ghost.kind, ghost.text.as_ref()) {
         return Some(b);
     }
-    match &ghost.kind {
-        NodeKind::Boolean { .. } => ghost
+    if let Some(size) = ghost.frame {
+        return Some(Rect::from_origin_size(Point::ORIGIN, size));
+    }
+    if let NodeKind::Boolean { .. } = &ghost.kind {
+        return ghost
             .path
             .as_ref()
             .filter(|p| !p.is_empty())
-            .map(|p| p.bounding_box()),
-        _ => ghost
-            .children
-            .iter()
-            .filter(|c| !c.mask && !matches!(c.kind, NodeKind::Slice { .. }))
-            .filter_map(|c| Some(geometry::transform_rect(c.transform, ghost_box(c)?)))
-            .reduce(|a, b| a.union(b)),
+            .map(|p| p.bounding_box());
     }
+    let mut mask_box: Option<Rect> = None;
+    ghost
+        .children
+        .iter()
+        .filter(|c| !matches!(c.kind, NodeKind::Slice { .. }))
+        .filter_map(|c| {
+            let b = ghost_box(c).map(|b| geometry::transform_rect(c.transform, b));
+            if c.mask {
+                mask_box = b.filter(|_| !c.mask_inverted);
+                return None;
+            }
+            match mask_box {
+                Some(m) => b
+                    .map(|b| b.intersect(m))
+                    .filter(|i| i.x1 >= i.x0 && i.y1 >= i.y0),
+                None => b,
+            }
+        })
+        .reduce(|a, b| a.union(b))
 }
 
 /// The world box a ghost's own ink covers: [`effect_bounds`]'s answer for a node
@@ -3672,20 +3689,34 @@ fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
 /// contribute nothing.
 fn ghost_ink(ghost: &GhostNode, world: Affine) -> Option<Rect> {
     match &ghost.kind {
-        NodeKind::Group | NodeKind::Root => ghost
-            .children
-            .iter()
-            .filter(|c| c.visible && !c.mask)
-            .filter_map(|c| {
-                let child_world = world * c.transform;
-                let base = ghost_ink(c, child_world)?;
-                Some(mastik_core::effect::escaped(
-                    base,
-                    mastik_core::effect::stack_escape(&c.effects),
-                    child_world,
-                ))
-            })
-            .reduce(|a, b| a.union(b)),
+        NodeKind::Group | NodeKind::Root => {
+            // A run a mask clips draws no further than the mask's box.
+            let mut mask_box: Option<Rect> = None;
+            ghost
+                .children
+                .iter()
+                .filter(|c| c.visible)
+                .filter_map(|c| {
+                    let child_world = world * c.transform;
+                    if c.mask {
+                        mask_box = ghost_box(c)
+                            .filter(|_| !c.mask_inverted)
+                            .map(|b| child_world.transform_rect_bbox(b));
+                        return None;
+                    }
+                    let base = ghost_ink(c, child_world)?;
+                    let ink = mastik_core::effect::escaped(
+                        base,
+                        mastik_core::effect::stack_escape(&c.effects),
+                        child_world,
+                    );
+                    match mask_box {
+                        Some(m) => Some(ink.intersect(m)).filter(|i| i.x1 >= i.x0 && i.y1 >= i.y0),
+                        None => Some(ink),
+                    }
+                })
+                .reduce(|a, b| a.union(b))
+        }
         NodeKind::Boolean { .. } => ghost.path.as_ref().and_then(|p| {
             mastik_core::geometry::world_ink_of_path(p, &ghost.paint, &ghost.kind, world)
         }),
@@ -4023,6 +4054,7 @@ fn paint_brush<P: ScenePainter>(
         mask: false,
         mask_mode: mastik_core::MaskMode::default(),
         mask_inverted: false,
+        frame: None,
         children: Vec::new(),
     };
     for place in &ink.places {
