@@ -5560,16 +5560,18 @@ impl MastikApp {
             .size(ui::SMALL_PT)
             .color(theme::text::dim()),
         );
+        // The width being dragged lives in `InFlight`, so Escape mid-scrub
+        // cancels it there and goes no further down its ladder.
         let cancelled = self.gesture_cancelled;
         if cancelled {
-            self.query_draft = None;
+            self.in_flight.breakpoint_draft = None;
         }
         let mut commit: Option<(ModeId, f64)> = None;
         for m in &modes[1..] {
             let Some(min) = q.get(&m.id).copied() else {
                 continue;
             };
-            let mut w = match self.query_draft {
+            let mut w = match self.in_flight.breakpoint_draft {
                 Some((n, mode, w)) if n == id && mode == m.id => w,
                 _ => min,
             };
@@ -5591,12 +5593,12 @@ impl MastikApp {
                 let resp = resp.on_hover_text(format!("{} from this width up", m.name));
                 let done = (resp.changed() && !resp.dragged()) || resp.drag_stopped();
                 if !done && resp.changed() {
-                    self.query_draft = Some((id, m.id, w));
+                    self.in_flight.breakpoint_draft = Some((id, m.id, w));
                 }
                 done
             });
             if done && !cancelled {
-                self.query_draft = None;
+                self.in_flight.breakpoint_draft = None;
                 commit = Some((m.id, w));
             }
         }
@@ -8205,6 +8207,22 @@ mod tests {
         set_item(&mut app, Dimension::Auto);
         let set = row(&mut app, card);
         assert!(!set.iter().any(|t| t == empty), "{set:?}");
+    }
+
+    /// Escape mid-scrub of a *Widths* breakpoint is a gesture cancel even once
+    /// egui has dropped the drag: the draft is in `InFlight`, so `cancel_gesture`
+    /// takes it and Escape goes no further down its ladder.
+    /// flip: `cancel_gesture` leaving `breakpoint_draft` → fails at "the draft
+    /// dropped".
+    #[test]
+    fn escape_mid_breakpoint_scrub_cancels_it() {
+        let (ctx, mut app) = app();
+        let id = app.session.ids.mint();
+        let m = app.session.ids.mint_mode();
+        app.in_flight.breakpoint_draft = Some((id, m, 900.0));
+        ctx.stop_dragging();
+        assert!(app.cancel_gesture(&ctx), "a gesture to cancel");
+        assert_eq!(app.in_flight.breakpoint_draft, None, "the draft dropped");
     }
 
     /// A right-click cancelling the mode menu's breakpoint scrub drops the draft,

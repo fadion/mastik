@@ -5503,9 +5503,11 @@ impl MastikApp {
                 decision = Some(x);
             }
         });
-        // A release ends the scrub; nothing runs `end_released_gestures` here.
+        // A release ends the scrub, and a cancel's hold on the press; nothing runs
+        // `end_released_gestures` here.
         if ctx.input(|i| !i.pointer.any_down()) {
             self.in_flight.library_scrub = None;
+            self.gesture_cancelled = false;
         }
 
         // The backdrop and Escape both cancel; read after the body, which they consume.
@@ -6946,6 +6948,31 @@ mod tests {
 
         app.in_flight.library_scrub = Some(saved.numbers());
         right_click(&mut app);
+        let d = app.library_settings.as_ref().expect("the card stays open");
+        assert_eq!(d.numbers(), saved.numbers(), "back where the scrub began");
+        assert!(
+            app.in_flight.library_scrub.is_none(),
+            "the snapshot is spent"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Escape mid-scrub on the library's Settings card (`cancel_gesture`, which
+    /// the live-gesture Escape reaches behind the dashboard) puts the number back
+    /// as the right-click does, and keeps the card.
+    /// flip: `cancel_gesture` without its `library_scrub` arm → fails at "back
+    /// where the scrub began".
+    #[test]
+    fn escape_winds_a_library_scrub_back() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "settings-scrub-escape");
+        let saved = LibrarySettings::from_prefs(&app.prefs, &app.library.root);
+        let mut scrubbed = saved.clone();
+        scrubbed.autosave_secs = 900;
+        app.library_settings = Some(scrubbed);
+        app.in_flight.library_scrub = Some(saved.numbers());
+        assert!(app.cancel_gesture(&ctx), "a gesture to cancel");
         let d = app.library_settings.as_ref().expect("the card stays open");
         assert_eq!(d.numbers(), saved.numbers(), "back where the scrub began");
         assert!(

@@ -593,7 +593,15 @@ impl MastikApp {
             .iter()
             .all(|o| o.columns == g.columns && o.rows == g.rows);
         let areas_agree = tracks_agree && grids.iter().all(|o| o.areas == g.areas);
-        let laid = mastik_core::build::laid_grid(&self.session.doc, subjects[0]);
+        // Laid as the canvas draws it while a gesture previews it, so an edge
+        // drag's tracks and line follow the pointer; else as stored.
+        let laid = match self.session.has_gesture_preview() {
+            true => {
+                let (doc, res, ov) = self.session.render_inputs();
+                ov.laid_grid(doc, res, subjects[0])
+            }
+            false => mastik_core::build::laid_grid(&self.session.doc, subjects[0]),
+        };
         let cols = axis(&g.columns, laid.as_ref().map(|l| &l.columns), 0);
         let rows = axis(&g.rows, laid.as_ref().map(|l| &l.rows), 0);
         let too_many = cols.sizes.len() > MAP_MAX || rows.sizes.len() > MAP_MAX;
@@ -995,7 +1003,9 @@ impl MastikApp {
     ///
     /// ⚠️ The pair and the scale are read when the drag starts, from the
     /// **committed** grid: the card's grids carry the valve's preview, and a drag
-    /// measured from those would add itself again every frame.
+    /// measured from those would add itself again every frame. They are held in
+    /// `InFlight::track_edge` for this edge only, which a release drops however it
+    /// was seen.
     fn drag_track_edge(
         &mut self,
         subjects: &[NodeId],
@@ -1008,11 +1018,9 @@ impl MastikApp {
         if !(edge.dragged() || edge.drag_stopped()) {
             return;
         }
-        // (the pair at the start, points to px, the pair now)
-        type Held = ((f64, f64), f64, (f64, f64));
-        let key = edge.id.with("track-edge");
-        let held = edge.ctx.data(|d| d.get_temp::<Held>(key));
-        let Some((pair, scale)) = held.map(|(p, s, _)| (p, s)).or_else(|| {
+        let at = (subjects[0], rows, i);
+        let held = self.in_flight.track_edge.filter(|h| h.edge == at);
+        let Some((pair, scale)) = held.map(|h| (h.start, h.scale)).or_else(|| {
             let doc = self.session.doc.get(subjects[0])?;
             let Some(Display::Grid(g)) = doc.display() else {
                 return None;
@@ -1034,14 +1042,18 @@ impl MastikApp {
                     .unwrap_or_default();
                 let along = f64::from(if rows { moved.y } else { moved.x });
                 let now = moved_edge(pair, along * scale);
-                edge.ctx
-                    .data_mut(|d| d.insert_temp::<Held>(key, (pair, scale, now)));
+                self.in_flight.track_edge = Some(crate::app::EdgeDrag {
+                    edge: at,
+                    start: pair,
+                    scale,
+                    now,
+                });
                 now
             }
-            false => edge
-                .ctx
-                .data_mut(|d| d.remove_temp::<Held>(key))
-                .map_or(pair, |(_, _, now)| now),
+            false => {
+                self.in_flight.track_edge = None;
+                held.map_or(pair, |h| h.now)
+            }
         };
         let px = |v| Track::Size(TrackSize::Breadth(TrackBreadth::Px(v)));
         let tx = self.grid_tx(subjects, |g| {
@@ -1644,7 +1656,8 @@ impl MastikApp {
         );
 
         // --- a drag places the item ------------------------------------------------
-        let anchor_key = egui::Id::new(("grid-item-place", subjects.first().copied()));
+        // The anchor is held in `InFlight`, so Escape mid-drag cancels the
+        // placement and only that.
         let at = |p: egui::Pos2| {
             let v = p - out.grid.min;
             (track_at(&col_tracks, v.x), track_at(&row_tracks, v.y))
@@ -1654,10 +1667,13 @@ impl MastikApp {
             if out.resp.drag_started_by(egui::PointerButton::Primary)
                 && let Some(p) = ui.input(|i| i.pointer.press_origin())
             {
-                let a = at(p);
-                ui.ctx().data_mut(|d| d.insert_temp(anchor_key, a));
+                self.in_flight.grid_place = Some((subjects[0], at(p)));
             }
-            let anchor = ui.ctx().data(|d| d.get_temp::<(usize, usize)>(anchor_key));
+            let anchor = self
+                .in_flight
+                .grid_place
+                .filter(|(n, _)| *n == subjects[0])
+                .map(|(_, a)| a);
             if let (Some((ac, ar)), Some(p)) = (anchor, out.resp.interact_pointer_pos()) {
                 let (pc, pr) = at(p);
                 let c = [ac.min(pc), ac.max(pc)];
@@ -1677,8 +1693,7 @@ impl MastikApp {
                     egui::StrokeKind::Inside,
                 );
                 if out.resp.drag_stopped_by(egui::PointerButton::Primary) {
-                    ui.ctx()
-                        .data_mut(|d| d.remove::<(usize, usize)>(anchor_key));
+                    self.in_flight.grid_place = None;
                     let lines = |[a, b]: [usize; 2]| GridLines {
                         start: GridPlacement::Line(a as i16 + 1),
                         end: match b - a {
@@ -1696,8 +1711,7 @@ impl MastikApp {
                     placing = None;
                 }
             } else if anchor.is_some() && !ui.input(|i| i.pointer.any_down()) {
-                ui.ctx()
-                    .data_mut(|d| d.remove::<(usize, usize)>(anchor_key));
+                self.in_flight.grid_place = None;
             }
         }
 

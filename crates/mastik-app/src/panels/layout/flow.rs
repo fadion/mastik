@@ -493,8 +493,12 @@ fn dot_tip(along: usize, across: usize) -> String {
 /// What a band of the well scrubs: a padding side or pair, or a gap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scrubbed {
-    /// The padding sides (top, right, bottom, left indices) the band writes.
-    Padding(&'static [usize]),
+    /// The padding band of side `band` (top, right, bottom, left indices), which
+    /// sets the drag's direction, and the sides it writes: itself, or its pair.
+    Padding {
+        band: usize,
+        writes: &'static [usize],
+    },
     /// `column-gap` when true, else `row-gap`.
     Gap(bool),
 }
@@ -841,7 +845,10 @@ impl MastikApp {
             let value = flex.padding[side];
             let vertical = side == TOP || side == BOTTOM;
             out.push(self.band(subjects, slots, name, value, shown, hit, true, vertical));
-            what.push(Scrubbed::Padding(sides));
+            what.push(Scrubbed::Padding {
+                band: side,
+                writes: sides,
+            });
         }
         let row = flex.direction.is_row();
         for (gaps, is_item) in [(&pic.item_gaps, true), (&pic.line_gaps, false)] {
@@ -935,7 +942,7 @@ impl MastikApp {
         };
         let (column, row) = first.gaps();
         let start = match what {
-            Scrubbed::Padding(sides) => first.padding()[sides[0]],
+            Scrubbed::Padding { band, .. } => first.padding()[band],
             Scrubbed::Gap(true) => column,
             Scrubbed::Gap(false) => row,
         };
@@ -946,7 +953,8 @@ impl MastikApp {
                 .input(|i| Some(i.pointer.interact_pos()? - i.pointer.press_origin()?))
                 .unwrap_or_default();
             let along = match what {
-                Scrubbed::Padding(sides) => match sides[0] {
+                // Inward from the grabbed band, whichever of a pair it is.
+                Scrubbed::Padding { band, .. } => match band {
                     0 => moved.y,
                     1 => -moved.x,
                     2 => -moved.y,
@@ -965,8 +973,8 @@ impl MastikApp {
                 .unwrap_or(start)
         };
         let tx = self.display_tx(subjects, |d| match what {
-            Scrubbed::Padding(sides) => {
-                for s in sides {
+            Scrubbed::Padding { writes, .. } => {
+                for s in writes {
                     d.padding_mut()[*s] = v;
                 }
             }
@@ -976,7 +984,7 @@ impl MastikApp {
             }
         });
         let (label, glyph) = match what {
-            Scrubbed::Padding(_) => ("Padding", icon::SIDES_SEPARATE),
+            Scrubbed::Padding { .. } => ("Padding", icon::SIDES_SEPARATE),
             Scrubbed::Gap(true) => ("Gap", icon::ARROWS_OUT_LINE_HORIZONTAL),
             Scrubbed::Gap(false) => ("Gap", icon::ARROWS_OUT_LINE_VERTICAL),
         };
@@ -1143,10 +1151,32 @@ fn item_readout(
         true => ("width", "row", "narrow"),
         false => ("height", "column", "short"),
     };
-    let along = if me.grown(row) {
+    // A px max it is laid at: what stops its growing.
+    let max = match if row { item.max_width } else { item.max_height } {
+        Dimension::Px(m) => Some(m).filter(|m| (me.now(row) - m).abs() < 0.5),
+        _ => None,
+    };
+    // Free space is shared per line: under wrap, only the kids across from it.
+    let wraps = !matches!(flex.wrap, mastik_core::container::FlexWrap::NoWrap);
+    let on_its_line = |k: &LaidKid| {
+        let (a, b) = match row {
+            true => ((k.rect.y0, k.rect.y1), (me.rect.y0, me.rect.y1)),
+            false => ((k.rect.x0, k.rect.x1), (me.rect.x0, me.rect.x1)),
+        };
+        !wraps || (a.0 < b.1 - 0.5 && b.0 < a.1 - 0.5)
+    };
+    let along = if me.grown(row)
+        && let Some(m) = max
+    {
+        format!(
+            "{} to start, then grows until its max {free} of {}",
+            px(me.base),
+            px(m)
+        )
+    } else if me.grown(row) {
         let others: Vec<&LaidKid> = kids
             .iter()
-            .filter(|k| k.id != me.id && k.grown(row))
+            .filter(|k| k.id != me.id && k.grown(row) && on_its_line(k))
             .collect();
         let all = me.grow + others.iter().map(|k| k.grow).sum::<f64>();
         let against = match others.as_slice() {
@@ -1166,6 +1196,14 @@ fn item_readout(
                 share_words(me.grow / all)
             ),
         }
+    } else if item.grow > 0.0
+        && let Some(m) = max
+    {
+        format!(
+            "{}, and may grow, but its max {free} of {} holds it",
+            px(me.now(row)),
+            px(m)
+        )
     } else if me.squeezed(row) {
         format!(
             "{} wanted, squeezed to {} because it may shrink and the {line} is too {short}",
@@ -1242,7 +1280,11 @@ impl MastikApp {
             format!("{} items. Drawn lit where each sits.", subjects.len())
         } else {
             match laid.iter().find(|k| k.id == subjects[0]) {
-                Some(me) => item_readout(me, &laid, &items[0], flex, &name),
+                // Its limits as laid, so a bound max reads at its number.
+                Some(me) => {
+                    let item = doc.limits_drawn_in(doc.variables(), subjects[0], items[0]);
+                    item_readout(me, &laid, &item, flex, &name)
+                }
                 None => format!("{}: not laid out yet.", name(subjects[0])),
             }
         };
@@ -1262,7 +1304,12 @@ impl MastikApp {
             .filter(|id| self.out_of_flow(**id).is_none())
             .filter_map(|id| {
                 let node = doc.get(*id)?;
-                let item = self.session.display_node(*id)?.item();
+                // As laid: a bound limit at its variable's number, not its 0.
+                let item = doc.limits_drawn_in(
+                    doc.variables(),
+                    *id,
+                    self.session.display_node(*id)?.item(),
+                );
                 let local = self.session.preview_local_box(*id)?;
                 let t = self.session.preview_local_transform(*id)?;
                 let rect = t.transform_rect_bbox(local) - frame.origin().to_vec2();
@@ -1555,6 +1602,49 @@ mod tests {
             ),
             "Label: 160 wanted, squeezed to 76 because it may shrink and the row is too \
              narrow. Centred across, from the container."
+        );
+    }
+
+    /// The readout names a px max that holds a grower, and under wrap counts only
+    /// the growers on its own line.
+    /// flip: `item_readout` without its `max` arm → fails at "until its max";
+    /// counting growers on every line → fails at "its line alone".
+    #[test]
+    fn the_item_readout_minds_a_max_and_its_line() {
+        let name = |id: NodeId| ["", "Search", "Main", "Label"][id.seq as usize].to_owned();
+        let flex = Flex::default();
+        let capped = LayoutItem {
+            grow: 1.0,
+            max_width: Dimension::Px(100.0),
+            ..LayoutItem::default()
+        };
+        let grew = [kid(1, 0.0, 100.0, 40.0, 1.0)];
+        assert!(
+            item_readout(&grew[0], &grew, &capped, &flex, &name)
+                .starts_with("Search: 40 to start, then grows until its max width of 100."),
+            "until its max"
+        );
+        let held = [kid(1, 0.0, 100.0, 100.0, 1.0)];
+        assert!(
+            item_readout(&held[0], &held, &capped, &flex, &name)
+                .starts_with("Search: 100, and may grow, but its max width of 100 holds it"),
+            "held by it"
+        );
+        let wrapped = Flex {
+            wrap: mastik_core::container::FlexWrap::Wrap,
+            ..Flex::default()
+        };
+        let mut second = kid(2, 0.0, 200.0, 150.0, 1.0);
+        second.rect = mastik_core::kurbo::Rect::new(0.0, 50.0, 200.0, 90.0);
+        let lines = [kid(1, 0.0, 200.0, 150.0, 1.0), second];
+        let grows = LayoutItem {
+            grow: 1.0,
+            ..LayoutItem::default()
+        };
+        assert!(
+            item_readout(&lines[0], &lines, &grows, &wrapped, &name)
+                .contains("then takes all the free width"),
+            "its line alone"
         );
     }
 

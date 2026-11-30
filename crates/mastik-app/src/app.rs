@@ -200,9 +200,10 @@ impl ClipStamp {
 /// `Default`, so a new field is covered by `cancel_gesture`'s gate automatically. A
 /// value in flight carries its subject, so it never lands on a moved selection.
 ///
-/// Clearing is not blanket: `cancel_gesture` drops only `grid_scrub`, `grid_paint`
-/// and `backdrop_paint`;
-/// the other owners read `gesture_cancelled` so they can restore something.
+/// `cancel_gesture` restores or drops each holder it knows, the grid and backdrop
+/// ones because the canvas reads them before the panels run; `export_scrub` and
+/// `guide_position_drag` are dropped by their owners, which read
+/// `gesture_cancelled`. A new holder needs its arm there.
 #[derive(Default, PartialEq)]
 pub(crate) struct InFlight {
     /// The typographic spans as they were when the field scrub began: what a
@@ -278,6 +279,15 @@ pub(crate) struct InFlight {
     /// field holds its own target: a per-frame step from the committed document would
     /// commit only the last (zero) step on release.
     pub(crate) guide_position_drag: Option<(mastik_core::GuideAxis, f64)>,
+    /// A grid track edge the Container card's map is dragging. Here rather than in
+    /// egui's memory, so a release the edge never saw cannot hand its sizes to the
+    /// next drag.
+    pub(crate) track_edge: Option<EdgeDrag>,
+    /// The cell an Item card placement drag began on, and its subject.
+    pub(crate) grid_place: Option<(NodeId, (usize, usize))>,
+    /// The width a *Widths* fold breakpoint is being scrubbed to: the main, the
+    /// mode, the width.
+    pub(crate) breakpoint_draft: Option<(NodeId, mastik_core::ModeId, f64)>,
 }
 
 impl InFlight {
@@ -286,6 +296,20 @@ impl InFlight {
     pub(crate) fn any(&self) -> bool {
         *self != Self::default()
     }
+}
+
+/// A grid track edge being dragged on the Container card's map
+/// ([`InFlight::track_edge`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EdgeDrag {
+    /// The frame, rows (or columns), and the edge's index among its chips.
+    pub(crate) edge: (NodeId, bool, usize),
+    /// The pair of px sizes the drag began from.
+    pub(crate) start: (f64, f64),
+    /// Px per map point, fixed at the press.
+    pub(crate) scale: f64,
+    /// The pair as the drag has it now.
+    pub(crate) now: (f64, f64),
 }
 
 #[cfg(test)]
@@ -439,6 +463,36 @@ mod in_flight_tests {
                 "guide_position_drag",
                 InFlight {
                     guide_position_drag: Some((mastik_core::GuideAxis::Vertical, 100.0)),
+                    ..Default::default()
+                },
+            ),
+            (
+                "track_edge",
+                InFlight {
+                    track_edge: Some(EdgeDrag {
+                        edge: (id, false, 0),
+                        start: (100.0, 200.0),
+                        scale: 1.0,
+                        now: (100.0, 200.0),
+                    }),
+                    ..Default::default()
+                },
+            ),
+            (
+                "grid_place",
+                InFlight {
+                    grid_place: Some((id, (0, 0))),
+                    ..Default::default()
+                },
+            ),
+            (
+                "breakpoint_draft",
+                InFlight {
+                    breakpoint_draft: Some((
+                        id,
+                        mastik_core::IdSource::new(0x1235).mint_mode(),
+                        900.0,
+                    )),
                     ..Default::default()
                 },
             ),
@@ -1217,8 +1271,6 @@ pub struct MastikApp {
     /// collection: open unless here.
     pub(crate) widths_folded:
         std::collections::HashSet<(NodeId, mastik_core::variable::CollectionId)>,
-    /// A width being dragged in a *Widths* fold, committed when the drag ends.
-    pub(crate) query_draft: Option<(NodeId, mastik_core::ModeId, f64)>,
     /// A style slot card's `⋯` menu.
     pub(crate) style_menu: Option<crate::panels::styles::StyleMenu>,
     /// *Apply style…*'s picker.
@@ -2145,7 +2197,6 @@ impl MastikApp {
             field_menu: None,
             mode_menu: None,
             widths_folded: Default::default(),
-            query_draft: None,
             style_menu: None,
             style_picker: None,
             style_naming: None,
@@ -3526,6 +3577,10 @@ impl MastikApp {
         self.in_flight.retouch_scrub = None;
         self.in_flight.vision_scrub = None;
         self.in_flight.track_drag = None;
+        // Released where their panel was not drawn: nothing of theirs lands later.
+        self.in_flight.track_edge = None;
+        self.in_flight.grid_place = None;
+        self.in_flight.breakpoint_draft = None;
         // A live scrub whose field was not drawn on its release frame keeps the
         // steps it made; a stale record would take back a later gesture's.
         self.proto.live_scrub = None;
@@ -3649,6 +3704,13 @@ impl MastikApp {
         {
             settings.restore(scrubbed);
         }
+        // And the library Settings card's, which the live-gesture Escape reaches
+        // behind the dashboard.
+        if let Some(n) = self.in_flight.library_scrub.take()
+            && let Some(d) = &mut self.library_settings
+        {
+            d.restore(n);
+        }
         // And a Settings colour the picker was dragging.
         if let Some((which, colour)) = self.in_flight.pref_colour_scrub.take() {
             self.write_pref_colour(which, &mastik_core::Brush::Solid(colour));
@@ -3719,6 +3781,11 @@ impl MastikApp {
         self.in_flight.grid_scrub = None;
         self.in_flight.grid_paint = None;
         self.in_flight.backdrop_paint = None;
+        // The grid map's edge and placement drags and a breakpoint scrub: with
+        // these gone their panels commit nothing on the release.
+        self.in_flight.track_edge = None;
+        self.in_flight.grid_place = None;
+        self.in_flight.breakpoint_draft = None;
         // A pending opacity digit is a gesture too, or its deadline would land it.
         self.opacity_entry = None;
         // The picker's OKLCH ask goes back with the colour it was asking for.

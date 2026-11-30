@@ -2481,7 +2481,15 @@ impl MastikApp {
             .get(subjects[0])
             .and_then(|n| n.parent())
             .and_then(|p| self.content_extent(p, horizontal));
-        let px = |get: fn(&LayoutItem) -> Dimension| match shared(items, get)? {
+        // The limits as laid: a bound one at its variable's number, not the 0
+        // its literal holds.
+        let doc = &self.session.doc;
+        let items: Vec<LayoutItem> = subjects
+            .iter()
+            .zip(items)
+            .map(|(id, i)| doc.limits_drawn_in(doc.variables(), *id, *i))
+            .collect();
+        let px = |get: fn(&LayoutItem) -> Dimension| match shared(&items, get)? {
             Dimension::Px(v) => Some(v),
             Dimension::Percent(p) => extent.map(|e| p * e / 100.0),
             Dimension::Auto | Dimension::FitContent => None,
@@ -5534,6 +5542,28 @@ mod tests {
         assert_eq!(p.app.session.history.undo_depth(), depth + 1, "one step");
     }
 
+    /// The right band of a paired padding scrubs by its own side: dragged right,
+    /// out of the well, the pair shrinks.
+    ///
+    /// flip: `scrub_band` reading the direction from the pair's first side →
+    /// fails at *"the pair shrank"* (it grows to 40).
+    #[test]
+    fn the_wells_right_band_scrubs_outward_as_a_shrink() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let (well, dots) = well_dots(&mut p);
+        let at = egui::pos2(well.right() - 3.0, (dots[0].y + dots[3].y) / 2.0);
+        assert!(
+            dots.iter().all(|d| d.distance(at) > 12.0),
+            "clear of the dots"
+        );
+        p.scrub(at);
+        let pad = flex_of(&p.app, frame_id).padding;
+        assert_eq!((pad[3], pad[1]), (0.0, 0.0), "the pair shrank: {pad:?}");
+    }
+
     /// Over a dot that sits on a padding band, the pointer is the dot's: no resize
     /// cursor, though the band's resize cursor shows just clear of it.
     ///
@@ -6618,6 +6648,94 @@ mod tests {
         assert_eq!(columns_css(&p.app, frame_id), "100px 1fr", "nothing moved");
     }
 
+    /// While an edge between two px tracks is dragged the map's tracks follow the
+    /// preview, so the second chip moves with the edge; let go where the edge was
+    /// not drawn, the drag's start is not kept for the next one.
+    ///
+    /// flip: `track_map_rows` laying the map from the stored document → fails at
+    /// *"the chip follows"*; `end_released_gestures` leaving `track_edge` →
+    /// fails at *"nothing held"*.
+    #[test]
+    fn an_edge_drag_moves_the_map_and_holds_nothing_past_its_release() {
+        let s = grid_scene();
+        let (frame_id, a) = (s.frame, s.a);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let mut g = grid_of(&p.app, frame_id);
+        g.columns = mastik_core::container::parse_tracks("100px 200px 1fr").unwrap();
+        p.app
+            .session
+            .commit(Transaction(vec![Operation::SetDisplay {
+                id: frame_id,
+                display: Some(Display::Grid(g)),
+            }]));
+        let [b0, fr] = [p.run("200"), p.run("1fr")];
+        let edge = (0..=(fr.x - b0.x) as i32)
+            .map(|dx| b0 - egui::vec2(dx as f32, 0.0))
+            .find(|at| {
+                p.frame(vec![egui::Event::PointerMoved(*at)]);
+                let out = p.frame(vec![egui::Event::PointerMoved(*at)]);
+                out.platform_output.cursor_icon == egui::CursorIcon::ResizeHorizontal
+            })
+            .expect("an edge left of 200px");
+        p.drag(edge, edge + egui::vec2(20.0, 0.0), false);
+        let held = p.app.in_flight.track_edge.expect("the fixture: dragging");
+        let second = p.run(&num_word(held.now.1));
+        assert!(second.x > b0.x + 3.0, "the chip follows: {second:?} {b0:?}");
+        // Let go with the frame no longer selected: the edge never sees it.
+        p.app.session.selection.set(vec![a]);
+        p.frame(vec![press(edge + egui::vec2(20.0, 0.0), false)]);
+        p.app.end_released_gestures();
+        assert_eq!(p.app.in_flight.track_edge, None, "nothing held");
+    }
+
+    /// A chip's number as it reads: whole where it is.
+    fn num_word(v: f64) -> String {
+        let s = format!("{v:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+
+    /// Escape during the Item card's placement drag cancels the placement and
+    /// leaves the selection.
+    ///
+    /// flip: `cancel_gesture`'s gate blind to `grid_place` (the anchor outside
+    /// `InFlight`) → fails at *"still selected"*. Dropping only its clear in
+    /// `cancel_gesture` does not bite: the release finds no drag left to place.
+    #[test]
+    fn escape_mid_placement_cancels_only_the_placement() {
+        let s = grid_scene();
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        p.app.session.selection.set(vec![a]);
+        let ones = p.runs("1");
+        let col1 = *ones.iter().min_by(|x, y| x.y.total_cmp(&y.y)).unwrap();
+        let row1 = *ones.iter().min_by(|x, y| x.x.total_cmp(&y.x)).unwrap();
+        let col2 = p
+            .runs("2")
+            .into_iter()
+            .min_by(|x, y| x.y.total_cmp(&y.y))
+            .unwrap();
+        let (from, to) = (egui::pos2(col1.x, row1.y), egui::pos2(col2.x, row1.y));
+        let before = *p.app.session.doc.get(a).unwrap().item();
+        let depth = p.app.session.history.undo_depth();
+        p.drag(from, to, false);
+        assert!(p.app.in_flight.grid_place.is_some(), "the fixture: placing");
+        // egui drops a drag on Escape before the app reads its keys.
+        let ctx = p.ctx.clone();
+        ctx.stop_dragging();
+        p.app.escape(&ctx);
+        assert_eq!(p.app.session.selection.ids(), &[a], "still selected");
+        p.frame(vec![press(to, false)]);
+        p.app.end_released_gestures();
+        p.frame(Vec::new());
+        assert_eq!(
+            *p.app.session.doc.get(a).unwrap().item(),
+            before,
+            "not placed"
+        );
+        assert_eq!(p.app.session.history.undo_depth(), depth, "no step");
+    }
+
     /// A right-click mid-drag (`cancel_gesture`) drops the carried chip and the
     /// release then moves nothing, as on the Fill and Stroke rows.
     ///
@@ -6844,6 +6962,35 @@ mod tests {
         });
         assert!(held, "held, in the warning ink");
         assert_eq!(p.runs("300").len(), 2, "the max's label and its field");
+    }
+
+    /// A min bound to a variable is drawn on the rail at the variable's number,
+    /// holding the layer in the warning ink, not at its literal 0.
+    ///
+    /// flip: `limit_rail` reading the items as written → fails at *"held at the
+    /// bound min"*.
+    #[test]
+    fn a_bound_limit_draws_at_its_variables_number() {
+        use crate::panels::binding::FieldKey;
+        let mut s = scene();
+        set_item(&mut s.app, s.a, |i| i.min_width = Dimension::Px(70.0));
+        let key = FieldKey::Limit { id: s.a, slot: 0 };
+        let value = s.app.field_value(key).expect("a value");
+        s.app.extract_field(key, value);
+        assert!(s.app.field_var(key).is_some(), "the fixture: bound");
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        p.ctx
+            .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+        p.app.session.selection.set(vec![a]);
+        let shapes = p.shapes();
+        let held = shapes.iter().any(|cs| match &cs.shape {
+            egui::epaint::Shape::Text(t) => {
+                t.galley.text() == "70 now" && t.fallback_color == color::warn()
+            }
+            _ => false,
+        });
+        assert!(held, "held at the bound min");
     }
 
     /// A receipt over two items held at opposite ends (`start` and `end`) names both
