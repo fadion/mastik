@@ -264,3 +264,240 @@ fn an_export_strips_the_fill_of_a_frame_it_tiles() {
         "the source's fill: {ops:?}"
     );
 }
+
+/// `svg` drawn by resvg: each pixel's RGBA at a point.
+fn drawn(svg: &str) -> impl Fn(usize, usize) -> [u8; 4] {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default())
+        .expect("the writer's SVG parses");
+    let size = tree.size().to_int_size();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    let w = size.width() as usize;
+    let data = pixmap.data().to_vec();
+    move |x, y| {
+        let i = (y * w + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    }
+}
+
+/// A pattern's opacity fades every tile, as a gradient's does.
+/// flip: `paint_attr`'s pattern arm without its opacity → fails at "half".
+#[test]
+fn a_patterns_opacity_fades_its_tiles() {
+    let (doc, res, target) = doc(|p| {
+        p.gap = Vec2::new(10.0, 0.0);
+        p.opacity = 0.5;
+    });
+    let alpha = alpha_in_svg(&doc, &res, target);
+    let a = alpha(5, 5);
+    assert!((118..=138).contains(&a), "half: {a}");
+    assert_eq!(alpha(15, 5), 0, "the gap");
+}
+
+/// A scaled pattern from an origin off the corner lays tiles twice the
+/// source's size, starting there and stepping by the scaled tile and gap.
+#[test]
+fn a_scaled_pattern_starts_at_its_origin() {
+    let (doc, res, target) = doc(|p| {
+        p.gap = Vec2::new(10.0, 0.0);
+        p.scale = 2.0;
+        p.origin = mastik_core::kurbo::Point::new(5.0, 5.0);
+    });
+    let alpha = alpha_in_svg(&doc, &res, target);
+    assert_eq!(alpha(2, 10), 0, "the gap before the origin");
+    assert!(alpha(7, 10) > 240, "the first tile from the origin");
+    assert!(alpha(23, 10) > 240, "twice the source's width");
+    assert_eq!(alpha(30, 10), 0, "the gap after it");
+    assert!(alpha(37, 10) > 240, "the next tile, a scaled step on");
+}
+
+/// The fixture's pattern paint, read back off its target.
+fn the_pattern(doc: &Document, target: NodeId) -> PatternPaint {
+    match doc.get(target).unwrap().paint().fills[0].brush.literal() {
+        Some(Brush::Pattern(p)) => p.clone(),
+        _ => panic!("the fixture's pattern"),
+    }
+}
+
+/// A pattern on a stroke tiles the stroke's ink only.
+#[test]
+fn a_pattern_on_a_stroke_tiles_its_ink() {
+    let (mut doc, _, target) = doc(|_| {});
+    let p = the_pattern(&doc, target);
+    doc.apply(&Transaction(vec![
+        Operation::SetFills {
+            id: target,
+            fills: keyed_by_position([]),
+        },
+        Operation::SetStrokes {
+            id: target,
+            strokes: keyed_by_position([mastik_core::Stroke {
+                brush: Brush::Pattern(p).into(),
+                width: 8.0,
+                align: mastik_core::StrokeAlign::Inside,
+                ..mastik_core::Stroke::default()
+            }]),
+        },
+    ]))
+    .expect("the stroke");
+    let res = Resolved::rebuild(&doc);
+    let alpha = alpha_in_svg(&doc, &res, target);
+    assert!(alpha(2, 30) > 240, "the ring");
+    assert_eq!(alpha(50, 30), 0, "inside the ring");
+}
+
+/// A pattern whose source is gone writes no pattern and names none.
+#[test]
+fn a_gone_source_writes_no_pattern() {
+    let (mut doc, _, target) = doc(|_| {});
+    let p = the_pattern(&doc, target);
+    doc.apply(&Transaction(vec![Operation::DeleteNode { id: p.source }]))
+        .expect("the source goes");
+    let res = Resolved::rebuild(&doc);
+    let svg = mastik_export::svg::svg_of(&doc, &res, &[target]);
+    assert!(!svg.contains("<pattern id=\"pat-"), "{svg}");
+    assert!(!svg.contains("url(#pat-"), "{svg}");
+}
+
+/// A source with a shadow, drawn beside a layer tiling it inside a frame off
+/// the origin, keeps its own filter's region where it is drawn.
+/// flip: `collect_defs` writing the source's filter while collecting it for
+/// the layer tiling it → fails at "the source in its place".
+#[test]
+fn a_source_beside_its_tiler_keeps_its_effect() {
+    let mut ids = IdSource::new(7);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let (frame, tiler, source) = (ids.mint(), ids.mint(), ids.mint());
+    let fill = |b: Brush| {
+        keyed_by_position([Fill {
+            brush: b.into(),
+            visible: true,
+        }])
+    };
+    let shadow = mastik_core::Shadow {
+        offset: Vec2::new(4.0, 0.0),
+        blur: 0.0,
+        spread: 0.0,
+        color: Color::from_rgba8(0, 0, 0, 255),
+        blend: mastik_core::BlendMode::Normal,
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 50.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((400.0, 200.0))),
+            name: None,
+        },
+        Operation::CreateNode {
+            id: tiler,
+            parent: frame,
+            index: 0,
+            kind: rect(20.0, 20.0),
+            transform: None,
+            name: None,
+        },
+        Operation::CreateNode {
+            id: source,
+            parent: frame,
+            index: 1,
+            kind: rect(10.0, 10.0),
+            transform: Some(Affine::translate((60.0, 10.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: source,
+            fills: fill(Brush::Solid(Color::from_rgba8(20, 60, 230, 255))),
+        },
+        Operation::SetEffects {
+            id: source,
+            effects: keyed_by_position([mastik_core::Effect::new(
+                mastik_core::EffectKind::DropShadow(shadow),
+            )]),
+        },
+        Operation::SetFills {
+            id: tiler,
+            fills: fill(Brush::Pattern(PatternPaint::new(source))),
+        },
+    ]))
+    .expect("the fixture builds");
+    let res = Resolved::rebuild(&doc);
+    let view = mastik_core::kurbo::Rect::new(400.0, 200.0, 500.0, 250.0);
+    let out =
+        mastik_export::svg::svg_region(&doc, &res, &[frame], view, mastik_core::ExportText::Live);
+    let at = drawn(&out.svg);
+    let [_, _, b, a] = at(65, 15);
+    assert!(
+        a > 240 && b > 200,
+        "the source in its place: {:?}",
+        at(65, 15)
+    );
+    assert!(at(72, 15)[3] > 240, "its shadow beside it");
+    assert!(at(5, 5)[3] > 240, "the tiler's tile");
+}
+
+/// A mesh on a stroke pads past the shape's box as the canvas does: the
+/// stroke's outer half on the left is the left edge's colour, not the right's.
+/// flip: `collect_defs`'s mesh arm framing the box without the stroke's pad →
+/// fails at "red past the left edge".
+#[test]
+fn a_mesh_stroke_pads_past_the_box() {
+    use mastik_core::mesh::MeshGradient;
+    let mut ids = IdSource::new(8);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let shape = ids.mint();
+    let mut mesh = MeshGradient::grid(2, 2, |u, _| match u > 0.5 {
+        false => Color::from_rgb8(255, 0, 0),
+        true => Color::from_rgb8(0, 0, 255),
+    });
+    mesh.smooth = false;
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: shape,
+            parent: page,
+            index: 0,
+            kind: rect(100.0, 100.0),
+            transform: Some(Affine::translate((20.0, 20.0))),
+            name: None,
+        },
+        Operation::SetStrokes {
+            id: shape,
+            strokes: keyed_by_position([mastik_core::Stroke {
+                brush: Brush::Mesh(mesh).into(),
+                width: 8.0,
+                align: mastik_core::StrokeAlign::Outside,
+                ..mastik_core::Stroke::default()
+            }]),
+        },
+    ]))
+    .expect("the fixture builds");
+    let res = Resolved::rebuild(&doc);
+    let view = mastik_core::kurbo::Rect::new(0.0, 0.0, 140.0, 140.0);
+    let out =
+        mastik_export::svg::svg_region(&doc, &res, &[shape], view, mastik_core::ExportText::Live);
+    let at = drawn(&out.svg);
+    let left = at(16, 70);
+    assert!(left[3] > 240, "the stroke is inked: {left:?}");
+    assert!(
+        left[0] > 150 && left[2] < 100,
+        "red past the left edge: {left:?}"
+    );
+    let right = at(124, 70);
+    assert!(
+        right[2] > 150 && right[0] < 100,
+        "blue past the right: {right:?}"
+    );
+}

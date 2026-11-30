@@ -5288,6 +5288,38 @@ fn a_lines_heads_export_as_markers() {
     );
 }
 
+/// A progressive blur on a horizontal line, whose ramp's ends land on one
+/// point of its flat box, is written even at its start radius, as the canvas
+/// draws it. flip: `effect_def` drawing a collapsed ramp in steps → fails at
+/// "one even blur".
+#[test]
+fn a_collapsed_ramp_blurs_evenly_at_its_start() {
+    use mastik_core::{BlurRamp, Effect, EffectKind, NodeKind};
+    let mut f = common::fixture();
+    let line = f
+        .doc
+        .node_ids()
+        .find(|id| matches!(f.doc.get(*id).unwrap().kind(), NodeKind::Line { .. }))
+        .expect("the fixture's line");
+    f.doc
+        .apply(&Transaction(vec![Operation::SetEffects {
+            id: line,
+            effects: keyed_by_position([Effect::new(EffectKind::LayerBlur {
+                radius: 12.0,
+                ramp: Some(BlurRamp::down(0.0)),
+            })]),
+        }]))
+        .expect("a progressive blur");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = svg_of(&f.doc, &f.res, &[line]);
+    let even = format!("stdDeviation=\"{}\"", mastik_core::effect::deviation(12.0));
+    assert!(
+        !out.contains("<feImage") && out.matches("<feGaussianBlur").count() == 1,
+        "one even blur: {out}"
+    );
+    assert!(out.contains(&even), "at the start radius: {out}");
+}
+
 /// A stroke whose ends wear different caps, and one whose width runs by a
 /// profile, have no `stroke-linecap` or SVG stroke to say them: each is written
 /// as its ink, a filled path, and reported.

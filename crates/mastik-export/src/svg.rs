@@ -693,6 +693,14 @@ fn offset_in(space: Affine, offset: Vec2) -> Vec2 {
 /// How many blurred copies [`ramp_graph`] draws a progressive blur from.
 const RAMP_COPIES: usize = 3;
 
+/// Whether a ramp laid on the box runs anywhere: its ends apart, by the
+/// tolerance `BlurRamp::radius_at` and the renderers read a ramp with, under
+/// which every place is at the start.
+fn ramp_runs(ramp: &mastik_core::BlurRamp) -> bool {
+    let len2 = (ramp.to - ramp.from).hypot2();
+    len2 > 1e-24 && len2.is_finite()
+}
+
 /// A progressive layer blur as SVG can draw it, writing `result`: the layer
 /// blurred at [`RAMP_COPIES`] radii from the start to the end, each kept where a
 /// gradient mask says it is the nearest step, and the copies added up. SVG has
@@ -842,10 +850,13 @@ fn effect_def(name: &str, effects: &[Keyed<Effect>], region: Rect, space: Affine
                 );
                 graphic = r;
             }
+            // A ramp whose ends coincide is even at its start, as the renderers
+            // read it, where a degenerate gradient would weigh every copy by its
+            // last stop.
             EffectKind::LayerBlur {
                 radius,
                 ramp: Some(ramp),
-            } if e.kind.is_progressive() => {
+            } if e.kind.is_progressive() && ramp_runs(ramp) => {
                 ramp_graph(&mut out, &graphic, *radius, ramp, region, space, &r);
                 graphic = r;
             }
@@ -1206,7 +1217,14 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
         true => Affine::IDENTITY,
         false => transform,
     };
-    if mastik_render::effects::any_ink(&effects)
+    // A pattern's source collected from the layer tiling it is under no tile's
+    // scope and not where its own drawing sits: its tiles collect their
+    // filters again in `fill_patterns`, and its own drawing in the walk that
+    // reaches it, so a filter here would be the wrong region kept under the
+    // name the right one needs.
+    let unplaced = !defs.tiling.is_empty() && defs.fx_scope.borrow().is_empty();
+    if !unplaced
+        && mastik_render::effects::any_ink(&effects)
         && let Some(region) = effect_region(res, id, space, &effects)
     {
         let name = defs.fx_id(id);
@@ -1337,11 +1355,12 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     defs.tiling.pop();
                 }
             }
-            // The mesh's picture, as an image fill's `<pattern>` over the frame.
+            // The mesh's picture, as an image fill's `<pattern>` over the frame
+            // grown by a stroke's outer reach.
             Brush::Mesh(m) => {
                 if let Some(frame) = paint_frame(node, res, id) {
                     let name = image_id(id, slot);
-                    let body = mesh_def(&name, m, mastik_core::mesh::framing(frame).transform);
+                    let body = mesh_def(&name, m, frame, pad);
                     defs.add(name, body);
                 }
             }
@@ -1474,17 +1493,21 @@ fn image_def(
     )
 }
 
-/// A mesh's definition: its picture ([`crate::mesh::png`]) in a one-unit
-/// `<pattern>` that `unit_to_local` stretches over the frame, faded by the mesh's
-/// opacity.
-fn mesh_def(name: &str, m: &mastik_core::mesh::MeshGradient, unit_to_local: Affine) -> String {
+/// A mesh's definition: its picture ([`crate::mesh::padded_data_url`]) in a
+/// one-unit `<pattern>` stretched over the frame grown by `pad`, faded by the
+/// mesh's opacity. An SVG pattern tiles where the canvas pads, so a stroke's
+/// ink past the frame is given the edge colours rather than the far side's.
+fn mesh_def(name: &str, m: &mastik_core::mesh::MeshGradient, frame: Rect, pad: f64) -> String {
+    let (href, covered) = crate::mesh::padded_data_url(m, frame, pad);
     format!(
         "    <pattern id=\"{name}\" patternUnits=\"userSpaceOnUse\" \
          width=\"1\" height=\"1\"{t}>\n      \
          <image href=\"{href}\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" \
          preserveAspectRatio=\"none\"{op}/>\n    </pattern>\n",
-        t = matrix_attr("patternTransform", unit_to_local),
-        href = crate::mesh::data_url(m, unit_to_local),
+        t = matrix_attr(
+            "patternTransform",
+            mastik_core::mesh::framing(covered).transform
+        ),
         op = opacity_attr(m.opacity),
     )
 }
