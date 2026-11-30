@@ -393,8 +393,8 @@ fn outlining_keeps_live_brush_links() {
     assert_eq!(link_of(&f, rect_path).of, outlined, "the rect's own link");
 }
 
-/// A brush can't be drawn along a path it brushes, nor sit in an instance; a
-/// bake's mask and layout refusals do not hold for a live link.
+/// A brush can't be drawn along a path it brushes; relinking the same pair is
+/// no loop.
 #[test]
 fn a_looping_link_is_refused() {
     let mut f = Fixture::new();

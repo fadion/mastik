@@ -305,7 +305,8 @@ fn cubic(seg: PathSeg) -> CubicBez {
     }
 }
 
-/// `path`'s subpaths as runs, dropping segments with no length.
+/// `path`'s subpaths as runs, dropping segments with no length: those whose
+/// every point sits on the first.
 pub(crate) fn runs(path: &BezPath) -> Vec<Run> {
     crate::geometry::subpaths(path)
         .into_iter()
@@ -314,7 +315,7 @@ pub(crate) fn runs(path: &BezPath) -> Vec<Run> {
             let segs: Vec<CubicBez> = sub
                 .segments()
                 .map(cubic)
-                .filter(|c| c.p0.distance(c.p3) > 1e-9 || c.p0.distance(c.p1) > 1e-9)
+                .filter(|c| [c.p1, c.p2, c.p3].iter().any(|p| c.p0.distance(*p) > 1e-9))
                 .collect();
             (!segs.is_empty()).then_some(Run { segs, closed })
         })
@@ -517,13 +518,16 @@ impl<'a> Bend<'a> {
     }
 }
 
-/// `c` cut wherever its `x` crosses one of `breaks`.
+/// `c` cut wherever its `x` crosses one of `breaks`, which are sorted: only those
+/// within its control points' `x` range can cross it, so only those are solved.
 fn cut_at_breaks(c: CubicBez, breaks: &[f64]) -> Vec<CubicBez> {
     let (p0, p1, p2, p3) = (c.p0.x, c.p1.x, c.p2.x, c.p3.x);
+    let (lo, hi) = (p0.min(p1).min(p2).min(p3), p0.max(p1).max(p2).max(p3));
+    let near = &breaks[breaks.partition_point(|x| *x < lo)..breaks.partition_point(|x| *x <= hi)];
     let a = p3 - 3.0 * p2 + 3.0 * p1 - p0;
     let b = 3.0 * (p2 - 2.0 * p1 + p0);
     let cc = 3.0 * (p1 - p0);
-    let mut ts: Vec<f64> = breaks
+    let mut ts: Vec<f64> = near
         .iter()
         .flat_map(|x| kurbo::common::solve_cubic(p0 - x, cc, b, a))
         .filter(|t| t.is_finite() && *t > 1e-9 && *t < 1.0 - 1e-9)

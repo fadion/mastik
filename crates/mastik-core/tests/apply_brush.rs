@@ -250,3 +250,225 @@ fn a_locked_path_is_refused() {
         Err(Refusal::Locked)
     );
 }
+
+/// A bake owes its group what a live link does not: a mask or a path in an auto
+/// layout is refused a bake and takes a link, and a path inside a boolean takes
+/// neither.
+/// flip: either `bake &&` guard in `path_refusal` dropped → fails at that row's
+/// live link; inverted → fails at "the fixture takes both".
+#[test]
+fn a_mask_and_a_layout_refuse_a_bake_but_not_a_live_link() {
+    let refusals = |f: &Fixture| {
+        let res = Resolved::rebuild(&f.doc);
+        (
+            apply_brush::refusal(&f.doc, &res, f.path, f.leaf),
+            mastik_core::live_brush::refusal(&f.doc, &res, f.path, f.leaf),
+        )
+    };
+    let f = Fixture::new();
+    assert_eq!(refusals(&f), (None, None), "the fixture takes both");
+
+    let mut f = Fixture::new();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetMask {
+            id: f.path,
+            mask: true,
+        }]))
+        .unwrap();
+    assert_eq!(refusals(&f), (Some(Refusal::Mask), None), "a mask");
+
+    let mut f = Fixture::new();
+    let flex = Some(mastik_core::container::Display::Flex(Default::default()));
+    f.doc
+        .apply(&Transaction(vec![Operation::SetDisplay {
+            id: f.frame,
+            display: flex,
+        }]))
+        .unwrap();
+    assert_eq!(refusals(&f), (Some(Refusal::Layout), None), "a layout");
+
+    let mut f = Fixture::new();
+    let boolean = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: boolean,
+                parent: f.frame,
+                index: 0,
+                kind: NodeKind::Boolean {
+                    op: mastik_core::node::BoolOp::Union,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::Reparent {
+                id: f.path,
+                new_parent: boolean,
+                index: 0,
+            },
+        ]))
+        .unwrap();
+    let inside = Some(Refusal::Inside);
+    assert_eq!(refusals(&f), (inside, inside), "in a boolean");
+}
+
+/// A spike whose anchor's only handle leaves it has length: as a brush it is not
+/// flat, and as a path it has a length to run along.
+/// flip: `runs` keeping a segment only when `p3` or `p1` leaves `p0` → fails at
+/// "as a brush".
+#[test]
+fn a_spike_with_one_handle_out_has_length() {
+    let mut f = Fixture::new();
+    let mut spike = BezPath::new();
+    spike.move_to((0.0, 0.0));
+    spike.curve_to((0.0, 0.0), (100.0, 100.0), (0.0, 0.0));
+    spike.close_path();
+    let kind = |path: BezPath| NodeKind::Path {
+        path,
+        corner_radii: Vec::new(),
+        corner_smoothing: 0.0,
+        mirror: Default::default(),
+    };
+    let (brush, track) = (f.ids.mint(), f.ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: brush,
+                parent: f.frame,
+                index: 0,
+                kind: kind(spike.clone()),
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: track,
+                parent: f.frame,
+                index: 0,
+                kind: kind(spike),
+                transform: None,
+                name: None,
+            },
+        ]))
+        .unwrap();
+    let res = Resolved::rebuild(&f.doc);
+    assert_eq!(
+        apply_brush::refusal(&f.doc, &res, f.path, brush),
+        None,
+        "as a brush"
+    );
+    assert_eq!(
+        apply_brush::path_refusal(&f.doc, &res, track, true),
+        None,
+        "as a path"
+    );
+}
+
+/// The fixture with its frame scaled by 2, *Leaf* by 3, and *Leaf* given a
+/// 2-wide stroke and `gradient` as its fill.
+fn scaled(gradient: &mastik_core::peniko::Gradient) -> Fixture {
+    let mut f = Fixture::new();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTransform {
+                id: f.frame,
+                transform: Affine::translate((50.0, 30.0)) * Affine::scale(2.0),
+            },
+            Operation::SetTransform {
+                id: f.leaf,
+                transform: Affine::translate((100.0, 250.0)) * Affine::scale(3.0),
+            },
+            Operation::SetFills {
+                id: f.leaf,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Gradient(gradient.clone().into()).into(),
+                    visible: true,
+                }]),
+            },
+            Operation::SetStrokes {
+                id: f.leaf,
+                strokes: keyed_by_position([mastik_core::Stroke {
+                    width: 2.0,
+                    ..mastik_core::Stroke::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+    f
+}
+
+/// An art bake carries the brush's stroke width through the frame's scale (2)
+/// and the brush's own (3), and lays its gradient over the bend's box; the live
+/// ink carries both by the same factor and map.
+/// flip: `build`'s carry without `unit` → fails at "art's width"; `ink`'s
+/// `widths` as 1 → fails at "the live ink's width"; `build` without `box_onto` →
+/// fails at "the live ink carries the gradient as the bake does".
+#[test]
+fn a_bake_and_live_ink_carry_the_brushs_stroke_and_gradient() {
+    use mastik_core::kurbo::{Point, Shape};
+    use mastik_core::peniko::{Gradient, GradientKind};
+    let own_gradient = Gradient::new_linear((0.0, 10.0), (80.0, 10.0));
+    let mut f = scaled(&own_gradient);
+    let res = Resolved::rebuild(&f.doc);
+    let art = Mode::Art(Art::DEFAULT);
+    let ink = apply_brush::ink(
+        res.world_transform(f.path).unwrap(),
+        &res.local_path(&f.doc, f.path).unwrap(),
+        res.world_transform(f.leaf).unwrap(),
+        &res.local_path(&f.doc, f.leaf).unwrap(),
+        art,
+    )
+    .unwrap();
+    // 3 × 2 for the brush's world, ÷ 2 into the path's space.
+    assert!((ink.widths - 3.0).abs() < 1e-9, "the live ink's width");
+
+    let group = f.apply(art, false).unwrap();
+    let made = f.doc.get(group).unwrap().children()[0];
+    let node = f.doc.get(made).unwrap();
+    let width = node.paint().strokes[0].width;
+    assert!((width - 6.0).abs() < 1e-9, "art's width: {width}");
+    let Some(Brush::Gradient(g)) = node.paint().fills[0].brush.literal() else {
+        panic!("a gradient");
+    };
+    let (GradientKind::Linear(line), GradientKind::Linear(own)) =
+        (g.gradient.kind, own_gradient.kind)
+    else {
+        panic!("linear");
+    };
+    let (start, end) = (g.transform * line.start, g.transform * line.end);
+    for (baked, own) in [(start, own.start), (end, own.end)] {
+        assert!(
+            baked.distance(ink.gradients * own) < 1e-6,
+            "the live ink carries the gradient as the bake does"
+        );
+    }
+    let bend = Resolved::rebuild(&f.doc)
+        .local_path(&f.doc, made)
+        .unwrap()
+        .bounding_box();
+    assert!(
+        start.distance(Point::new(bend.x0, bend.center().y)) < 0.5
+            && end.distance(Point::new(bend.x1, bend.center().y)) < 0.5,
+        "the gradient spans the bend: {start:?} → {end:?} over {bend:?}"
+    );
+}
+
+/// A scatter copy's stroke is carried by the frame's and the brush's scales and
+/// the scatter's size.
+/// flip: `build`'s carry without `unit` → fails at the assert.
+#[test]
+fn a_scatter_copy_carries_the_brushs_stroke_by_its_size() {
+    let mut f = scaled(&mastik_core::peniko::Gradient::new_linear(
+        (0.0, 0.0),
+        (1.0, 0.0),
+    ));
+    let sc = Scatter {
+        size: 0.5,
+        size_varies: 0.0,
+        ..Scatter::DEFAULT
+    };
+    let group = f.apply(Mode::Scatter(sc), false).unwrap();
+    let made = f.doc.get(group).unwrap().children()[0];
+    // 2 wide × (3 × 2 × 0.5) for the copy's world, ÷ 2 into the frame's space.
+    let width = f.doc.get(made).unwrap().paint().strokes[0].width;
+    assert!((width - 3.0).abs() < 1e-9, "{width}");
+}

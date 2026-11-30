@@ -542,7 +542,10 @@ fn window(all: &[Station], a: f64, b: f64) -> Vec<Station> {
         }
     };
     let mut out = Vec::new();
-    for w in all.windows(2) {
+    // The stations ascend, so the walk starts at the last one before `a`: a dash
+    // costs its own stations, not every one before it.
+    let from = all.partition_point(|st| st.s < a).saturating_sub(1);
+    for w in all[from..].windows(2) {
         let (x, y) = (&w[0], &w[1]);
         if y.s < a || x.s > b {
             continue;
