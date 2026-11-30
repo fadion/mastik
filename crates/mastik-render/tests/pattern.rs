@@ -517,12 +517,12 @@ impl mastik_render::scene::ScenePainter for Counting {
     fn pop_layer(&mut self) {}
 }
 
-/// A pattern inside a pattern shares one budget of tiles a build, so a
-/// thousand tiles of a source that tiles a thousand dots of its own draws at
-/// most `MAX_TILES` dots, not a million.
+/// A pattern inside a pattern is bounded by the tiles the two make together,
+/// so a thousand tiles of a source that tiles 900 dots of its own draw the
+/// cards' masks and none of the dots, not a million.
 /// flip: `Tiles::draw` without the nested budget → fails at "bounded".
 #[test]
-fn nested_patterns_share_one_tile_budget() {
+fn nested_patterns_are_bounded_together() {
     let (mut doc, target, dot) = sized(true, (1000.0, 1000.0), (1.0, 1.0));
     let mut ids = IdSource::new(4);
     let card = ids.mint();
@@ -553,6 +553,69 @@ fn nested_patterns_share_one_tile_budget() {
     let ov = mastik_render::RenderOverrides::default();
     mastik_render::scene::build(&doc, &res, &vp, &ov, doc.first_page(), &mut count);
     let cap = mastik_core::pattern::MAX_TILES;
-    assert!(count.fills > 900, "the dots draw: {}", count.fills);
-    assert!(count.fills <= 4 * cap, "bounded: {} fills", count.fills);
+    assert!(count.fills > 900, "the cards draw: {}", count.fills);
+    assert!(count.fills <= cap, "bounded: {} fills", count.fills);
+}
+
+/// A nested fill is cut by its own count, not by what the build drew before
+/// it or what the view shows: two copies of a card whose dots fit the cap
+/// alone but not twice draw alike, and a view of one copy draws it as the
+/// whole frame does. Two copies of a smaller card both draw their dots.
+///
+/// flip: `Tiles::draw` counting a fill's tiles over its cover cut to the view
+/// → fails at "a view of one copy alike"; mapping a tile's view back without
+/// `Walk::tile` → fails at "both dotted" (the nested fill culled away).
+#[test]
+fn every_copy_of_a_nested_fill_draws_alike() {
+    // A frame `2w` × 40 tiled by a hidden `w` × 40 card, itself tiled by a
+    // hidden 1 × 1 blue dot: `w` × 40 dots a card.
+    let render_at = |w: f64, view: Rect| {
+        let (mut doc, frame, dot) = sized(true, (2.0 * w, 40.0), (1.0, 1.0));
+        let card = IdSource::new(4).mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: card,
+                parent: doc.first_page(),
+                index: 2,
+                kind: rect((w, 40.0)),
+                transform: Some(Affine::translate((800.0, 800.0))),
+                name: None,
+            },
+            Operation::SetVisible {
+                id: card,
+                visible: false,
+            },
+        ]))
+        .expect("the card");
+        patterned(&mut doc, card, PatternPaint::new(dot));
+        patterned(&mut doc, frame, PatternPaint::new(card));
+        let res = Resolved::rebuild(&doc);
+        let vp = Viewport {
+            view,
+            pixel_size: (view.width() as u32, view.height() as u32),
+        };
+        let px = VelloCpuRenderer::new()
+            .render_to_rgba(&doc, &res, &vp, &ImageStore::new(), doc.first_page())
+            .0;
+        let width = view.width() as usize;
+        move |x: f64, y: usize| {
+            let i = (y * width + (x - view.x0) as usize) * 4;
+            [px[i], px[i + 1], px[i + 2], px[i + 3]]
+        }
+    };
+    // 2,560 dots a card: under the cap alone, past it for two.
+    let whole = render_at(64.0, Rect::new(0.0, 0.0, 128.0, 40.0));
+    assert_eq!(whole(10.0, 20), whole(100.0, 20), "both copies alike");
+    let right = render_at(64.0, Rect::new(64.0, 0.0, 128.0, 40.0));
+    assert_eq!(
+        right(100.0, 20),
+        whole(100.0, 20),
+        "a view of one copy alike"
+    );
+    // 1,600 dots a card, 3,200 for both: under the cap, so both are dotted.
+    let small = render_at(40.0, Rect::new(0.0, 0.0, 80.0, 40.0));
+    assert!(
+        is_blue(small(10.0, 20)) && is_blue(small(60.0, 20)),
+        "both dotted"
+    );
 }

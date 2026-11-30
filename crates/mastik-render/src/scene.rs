@@ -445,12 +445,10 @@ struct Shared {
     /// for every measure and shadow pass enclosing it, which doubled per level.
     drawn: std::cell::RefCell<rustc_hash::FxHashMap<MeasureKey, Option<Rect>>>,
     /// The pattern sources whose tiles are being drawn, outermost first, so a
-    /// pattern that reaches itself stops rather than recursing.
-    patterns: std::cell::RefCell<Vec<NodeId>>,
-    /// Tiles drawn inside another pattern's tiles this build. `MAX_TILES`
-    /// bounds one fill; a pattern inside a pattern would multiply it, so
-    /// nested fills share one such budget and draw nothing past it.
-    nested_tiles: std::cell::Cell<usize>,
+    /// pattern that reaches itself stops rather than recursing; each with the
+    /// tiles it and the fills round it make together over their whole covers
+    /// (see [`Tiles::draw`]).
+    patterns: std::cell::RefCell<Vec<(NodeId, usize)>>,
 }
 
 /// A container, its world transform, the transform strokes are flattened
@@ -1878,6 +1876,12 @@ impl Tiles<'_, '_> {
     /// `p`'s tiles over `cover`, a box in the space `world` maps to the world,
     /// unclipped: the caller masks them with the ink they fill. Only the tiles
     /// the view can show are drawn, so a fill zoomed into draws a screenful.
+    ///
+    /// `MAX_TILES` bounds one fill, and a pattern inside a pattern would
+    /// multiply it: a nested fill draws nothing when its tiles over its whole
+    /// cover, times those of every fill it is drawn inside, pass it. Neither
+    /// the view nor the order of the walk moves that count, so every copy of a
+    /// nested fill draws or none does, on the canvas as in an export.
     fn draw<P: ScenePainter>(
         &self,
         painter: &mut P,
@@ -1891,14 +1895,24 @@ impl Tiles<'_, '_> {
         };
         {
             let stack = self.walk.shared.patterns.borrow();
-            if stack.contains(&p.source) || stack.len() >= MAX_PATTERN_DEPTH {
+            if stack.iter().any(|(s, _)| *s == p.source) || stack.len() >= MAX_PATTERN_DEPTH {
                 return;
             }
         }
         if !mastik_core::build::affine_is_invertible(world) {
             return;
         }
-        let cover = match self.view {
+        let whole = cover;
+        // The view as the page sees it: inside a tile it arrives in the tiled
+        // source's own world, where that walk culls, while `world` and the
+        // tiles here land on the page.
+        let to_page = self.walk.tile.get();
+        let page_view: Option<Vec<Rect>> = (self.view).map(|view| {
+            (view.iter())
+                .map(|v| to_page.transform_rect_bbox(*v))
+                .collect()
+        });
+        let cover = match &page_view {
             Some(view) => {
                 let back = world.inverse();
                 match view
@@ -1937,13 +1951,14 @@ impl Tiles<'_, '_> {
         let Some(places) = p.places(source_box.size(), reach, cover) else {
             return;
         };
-        let shared = &self.walk.shared;
-        if !shared.patterns.borrow().is_empty() {
-            let total = shared.nested_tiles.get() + places.len();
-            if total > mastik_core::pattern::MAX_TILES {
-                return;
-            }
-            shared.nested_tiles.set(total);
+        let own = match self.view {
+            None => places.len(),
+            Some(_) => (p.places(source_box.size(), reach, whole)).map_or(usize::MAX, |w| w.len()),
+        };
+        let outer = self.walk.shared.patterns.borrow().last().map(|(_, n)| *n);
+        let made = outer.map_or(own, |n| n.saturating_mul(own));
+        if outer.is_some() && made > mastik_core::pattern::MAX_TILES {
+            return;
         }
         let walk = Walk {
             origins: &[],
@@ -1961,13 +1976,17 @@ impl Tiles<'_, '_> {
             f64::INFINITY,
             f64::INFINITY,
         )];
-        self.walk.shared.patterns.borrow_mut().push(p.source);
+        self.walk
+            .shared
+            .patterns
+            .borrow_mut()
+            .push((p.source, made));
         for at in places {
             let onto = world * p.tile_map(source_box, at);
             walk.tile.set(onto);
             // The view as the source's own world sees it, so the walk culls the
             // source where it really is against what this tile shows.
-            let view: Vec<Rect> = match self.view {
+            let view: Vec<Rect> = match &page_view {
                 Some(view) => {
                     let back = onto.inverse();
                     view.iter().map(|v| back.transform_rect_bbox(*v)).collect()
