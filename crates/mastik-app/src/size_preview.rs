@@ -77,6 +77,9 @@ struct Shown {
     textures: Vec<Vec<egui::TextureHandle>>,
 }
 
+/// The document and its resolution, copied once for the renders that share them.
+type Taken = std::sync::Arc<(Document, Resolved)>;
+
 /// The card's state between frames.
 #[derive(Default)]
 pub(crate) struct SizePreview {
@@ -98,7 +101,7 @@ pub(crate) struct SizePreview {
     /// The document and its resolution as the worker last took them, by
     /// [`Want::stamp`]: a live edit renders after every input, and a deep copy per
     /// render cost the UI thread milliseconds on a large page.
-    taken: Option<([u64; 2], std::sync::Arc<(Document, Resolved)>)>,
+    taken: Option<([u64; 2], Taken)>,
     /// The image store between renders.
     store: Option<ImageStore>,
     shown: Option<Shown>,
