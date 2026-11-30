@@ -54,6 +54,7 @@ pub mod image;
 pub mod io;
 pub mod item;
 mod keyed_archive;
+pub mod keying;
 pub mod kit;
 pub mod knife;
 pub mod layout;

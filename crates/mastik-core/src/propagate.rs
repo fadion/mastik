@@ -538,6 +538,11 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // old name follows it — and a binding that no longer fits goes.
     let settled = crate::variant::settle(doc, tx, ids);
     tx.0.extend(settled);
+    // A keyed opacity or fill colour edited moves its track with it, so the
+    // stored design stays the timeline at its design time — before the follows,
+    // so a main's settled track reaches its copies.
+    let keyed = crate::keying::settle(doc, tx);
+    tx.0.extend(keyed);
     // And last, what the edit owes the instances (§5.3d build step 3): a main's
     // change written onto every copy that still holds the main's old value —
     // after the passes above, so what they append to a main propagates too.
