@@ -2209,9 +2209,9 @@ const MIN_CROP: f64 = 1.0;
 /// The writes that make every layer and style showing the picture `from` show
 /// `to` instead, framing and adjustments kept: what *Reduce picture…* commits,
 /// since a reduce that left the other layers on the original would not make
-/// the file any smaller. A vendored main in the kit vault keeps `from`: only a
-/// kit verb edits it, and an instance's new picture then stands as an override
-/// a kit update keeps.
+/// the file any smaller. A vendored main in the kit vault and a kit's style keep
+/// `from`: only a kit verb edits them, and an instance's new picture then stands
+/// as an override a kit update keeps.
 ///
 /// `scale` is the old picture's width over the new one's. Every mode but Tile is
 /// framed in fractions of the picture, while `tile_scale` is units per source
@@ -2254,7 +2254,9 @@ pub fn repoint_image(
             ops.push(Operation::SetStrokes { id, strokes });
         }
     }
-    for style in doc.styles().iter() {
+    // A kit's style is the kit's, rewritten only by accepting an update, as a
+    // vault node is: its users outside the vault take the new picture as their own.
+    for style in doc.styles().iter().filter(|s| s.origin.is_none()) {
         let mut value = style.value.clone();
         let changed = match &mut value {
             crate::style::StyleValue::Fills(f) => f

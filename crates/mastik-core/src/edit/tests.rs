@@ -236,6 +236,56 @@ fn repoint_image_moves_every_layer_onto_the_new_picture() {
     assert_eq!(i.image.tile_scale, 1.0, "each tile the size it was drawn");
 }
 
+/// A style of the document's own showing the picture moves onto the new one; a
+/// kit's style keeps it, since only accepting a kit update rewrites it.
+/// flip: `repoint_image`'s style loop without its `origin` filter → fails at the
+/// assert.
+#[test]
+fn repoint_image_leaves_a_kits_style_alone() {
+    use crate::style::{Style, StyleOrigin, StyleValue};
+    let mut ids = crate::IdSource::new(0x2EA);
+    let mut doc = Document::new(ids.mint());
+    let (old, new) = (crate::ImageId("old".into()), crate::ImageId("new".into()));
+    let fills = || {
+        StyleValue::Fills(crate::keyed_by_position([crate::Fill {
+            brush: crate::image_brush(old.clone()).into(),
+            visible: true,
+        }]))
+    };
+    let (own, kits) = (ids.mint_style(), ids.mint_style());
+    let style = |id, name: &str, origin| Style {
+        id,
+        name: name.into(),
+        value: fills(),
+        origin,
+        forked: None,
+        description: String::new(),
+    };
+    let origin = StyleOrigin {
+        kit: "0".repeat(32),
+        style: kits,
+        version: 1,
+    };
+    doc.apply(&Transaction(vec![
+        Operation::AddStyle {
+            style: style(own, "Photo", None),
+        },
+        Operation::AddStyle {
+            style: style(kits, "Kit photo", Some(origin)),
+        },
+    ]))
+    .expect("two styles");
+    let ops = repoint_image(&doc, &old, &new, 1.0);
+    let restyled: Vec<_> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Operation::SetStyleValue { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(restyled, vec![own]);
+}
+
 /// Picking a shape takes the largest box of it inside the window and the picture,
 /// about the window's centre.
 #[test]
