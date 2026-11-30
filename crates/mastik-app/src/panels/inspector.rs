@@ -12324,9 +12324,18 @@ impl MastikApp {
                 Some(n) => n.effects().to_vec(),
                 None => return,
             };
+            // What the row draws, its bound numbers read, so turning even keeps
+            // the end that draws larger.
+            let drawn = self
+                .session
+                .doc
+                .resolved_effects(id, &effects)
+                .get(index)
+                .map(|e| e.value.clone());
             if let Some(entry) = effects.get_mut(index) {
                 if let Some(on) = progressive {
-                    entry.value = entry.value.with_progressive(on);
+                    let drawn = drawn.unwrap_or_else(|| entry.value.clone());
+                    entry.value = entry.value.with_progressive(on, &drawn);
                 }
                 if let Some(e) = ease
                     && let Some((_, Some(r))) = entry.kind.blur_mut()
@@ -12343,10 +12352,18 @@ impl MastikApp {
             };
             let before = effects.clone();
             if let Some(entry) = effects.get_mut(index) {
+                let shadow = |k: &EffectKind| {
+                    matches!(k, EffectKind::DropShadow(_) | EffectKind::InnerShadow(_))
+                };
+                // The spread slot is a shadow's spread but a progressive blur's end
+                // radius, so its binding stays only within one family.
+                let spread_kept = shadow(&entry.kind) == shadow(&kind);
                 entry.kind = entry.kind.retyped(&kind);
                 let numbers = entry.value.numbers();
                 for (slot, number) in numbers.iter().enumerate() {
-                    if number.is_none() {
+                    if number.is_none()
+                        || (slot == mastik_core::effect::EFFECT_SPREAD && !spread_kept)
+                    {
                         entry.vars[slot] = None;
                     }
                 }
@@ -20286,11 +20303,16 @@ mod effects_panel_tests {
     /// is absent rather than dimmed. Field prefixes are checked, not the title.
     #[test]
     fn each_kinds_popover_holds_that_kinds_numbers() {
-        let want: [(EffectKind, &[&str]); 7] = [
+        let want: [(EffectKind, &[&str]); 9] = [
             (
                 EffectKind::DropShadow(Default::default()),
                 &["X", "Y", "Blur", "Spread"],
             ),
+            (
+                EffectKind::Texture(Default::default()),
+                &["W", "H", "Amount", "Seed", "Detail"],
+            ),
+            (EffectKind::background_blur(6.0), &["Radius"]),
             (
                 EffectKind::InnerShadow(Default::default()),
                 &["X", "Y", "Blur", "Spread"],
@@ -20326,6 +20348,14 @@ mod effects_panel_tests {
                 &["Brightness", "Contrast", "Saturation", "Hue"],
             ),
         ];
+        // Every kind is here, so a new one cannot go unpinned.
+        let kinds = EffectKind::all_defaults();
+        assert!(
+            kinds
+                .iter()
+                .all(|k| want.iter().any(|(w, _)| w.same_kind(k))),
+            "a kind is missing from the list"
+        );
         // Every prefix any kind uses, so "absent" can be asserted.
         let all: Vec<&str> = want
             .iter()

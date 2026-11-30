@@ -470,20 +470,29 @@ impl Effect {
     }
 
     /// This effect with its blur made even or progressive
-    /// ([`EffectKind::with_progressive`]). Turning even drops the end radius's
-    /// binding, or moves it to the radius when the end's literal was the larger.
-    pub fn with_progressive(&self, on: bool) -> Self {
+    /// ([`EffectKind::with_progressive`]). Turning even keeps the end that draws
+    /// larger in `drawn` (this effect with its bindings resolved; a bound
+    /// number's literal is 0), with that end's binding, and drops the other's.
+    pub fn with_progressive(&self, on: bool, drawn: &Effect) -> Self {
         let mut out = Self {
             kind: self.kind.with_progressive(on),
             ..self.clone()
         };
-        if !on && let Some(r) = self.kind.ramp() {
-            if let Some(start) = self.numbers()[EFFECT_BLUR]
-                && r.end > start
-            {
-                out.vars[EFFECT_BLUR] = self.vars[EFFECT_SPREAD];
-            }
+        if !on && self.kind.ramp().is_some() {
+            let [_, _, start, end] = drawn.numbers();
+            let end_wins = end.unwrap_or(0.0) > start.unwrap_or(0.0);
+            let (slot, drawn_radius) = match end_wins {
+                true => (EFFECT_SPREAD, end),
+                false => (EFFECT_BLUR, start),
+            };
+            out.vars[EFFECT_BLUR] = self.vars[slot];
             out.vars[EFFECT_SPREAD] = None;
+            // A bound radius keeps its literal 0; an unbound one is what drew.
+            let literal = match out.vars[EFFECT_BLUR] {
+                Some(_) => 0.0,
+                None => drawn_radius.unwrap_or(0.0),
+            };
+            out.set_number(EFFECT_BLUR, literal);
         }
         out
     }
@@ -1547,7 +1556,7 @@ pub fn texture_reach(effects: &[Keyed<Effect>]) -> f64 {
 }
 
 /// [`stack_escape`] grown by how far a visible [`EffectKind::Sharpen`]'s blur,
-/// a [`EffectKind::Texture`]'s displacement, or a glass's blur and bend, reads
+/// a [`EffectKind::Texture`]'s displacement, or a glass's blur and bend or rim, reads
 /// past the pixel it draws: the escape an effect layer's **buffer** is clipped
 /// with ([`buffer_box_within`]), never the ink bounds.
 ///
@@ -1563,7 +1572,13 @@ pub fn buffer_escape(effects: &[Keyed<Effect>]) -> Insets {
         .filter_map(|e| match &e.kind {
             EffectKind::Sharpen { radius, .. } => Some(reach(*radius)),
             EffectKind::Texture(t) => Some(t.clamped().amount),
-            EffectKind::Glass(g) => Some(reach(g.blur) + g.depth.max(0.0)),
+            // The rim's edge field reads its width past the outline, which a
+            // buffer cut at the target would light along the cut.
+            EffectKind::Glass(g) => {
+                let backdrop = reach(g.blur) + g.depth.max(0.0);
+                let rim = if g.has_rim() { reach(g.rim.width) } else { 0.0 };
+                Some(backdrop.max(rim))
+            }
             _ => None,
         })
         .sum();
@@ -2000,6 +2015,22 @@ mod tests {
         );
     }
 
+    /// A glass whose rim reads farther than its blur and bend clips its buffer
+    /// with room for the rim, so a cut buffer draws no lit band along the cut.
+    /// flip: the Glass arm reading the blur and depth alone → fails at "the rim".
+    #[test]
+    fn a_glass_buffer_reads_as_far_as_its_rim() {
+        let mut g = Glass {
+            blur: 0.0,
+            depth: 0.0,
+            ..Default::default()
+        };
+        g.rim.width = 8.0;
+        let stack = crate::keyed_by_position([Effect::new(EffectKind::Glass(g))]);
+        let read = buffer_escape(&stack);
+        assert!(read.x0 >= reach(8.0) - 1e-9, "the rim: {read:?}");
+    }
+
     /// A sharpen saves under its own tag with both numbers, loads back equal, and
     /// the loader's clamp holds its amount to `0..=MAX_SHARPEN` and its radius to
     /// the blur cap.
@@ -2408,19 +2439,37 @@ mod tests {
     /// flip: `with_progressive` keeping the start radius → fails at the radius.
     #[test]
     fn turning_even_keeps_the_larger_radius() {
-        let var = crate::IdSource::new(7).mint_var();
-        let mut e = Effect::new(progressive(4.0, 30.0));
-        e.vars[EFFECT_SPREAD] = Some(var);
-        let even = e.with_progressive(false);
+        let unbound = Effect::new(progressive(4.0, 30.0));
+        let even = unbound.with_progressive(false, &unbound);
         assert_eq!(even.kind, EffectKind::layer_blur(30.0), "the radius");
+        let back = even.with_progressive(true, &even);
+        assert_eq!(back.kind, progressive(30.0, 0.0));
+
+        // Bound as `bind_effect_ops` binds: the literal is 0, the drawn end 30.
+        let var = crate::IdSource::new(7).mint_var();
+        let mut e = Effect::new(progressive(10.0, 0.0));
+        e.vars[EFFECT_SPREAD] = Some(var);
+        let drawn = Effect::new(progressive(10.0, 30.0));
+        let even = e.with_progressive(false, &drawn);
         assert_eq!(
             even.vars[EFFECT_BLUR],
             Some(var),
             "the end's binding moves over"
         );
         assert_eq!(even.vars[EFFECT_SPREAD], None);
-        let back = even.with_progressive(true);
-        assert_eq!(back.kind, progressive(30.0, 0.0));
+        assert_eq!(even.kind, EffectKind::layer_blur(0.0), "its literal 0");
+
+        // A bound start that draws larger keeps its binding.
+        let mut e = Effect::new(progressive(0.0, 10.0));
+        e.vars[EFFECT_BLUR] = Some(var);
+        let drawn = Effect::new(progressive(30.0, 10.0));
+        let even = e.with_progressive(false, &drawn);
+        assert_eq!(
+            even.vars[EFFECT_BLUR],
+            Some(var),
+            "the start's binding stays"
+        );
+        assert_eq!(even.kind, EffectKind::layer_blur(0.0));
     }
 
     /// The end radius is the spread slot's number, written within a blur's range.

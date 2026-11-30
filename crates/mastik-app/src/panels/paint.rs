@@ -1000,17 +1000,15 @@ pub const SEE_THROUGH_ALPHA: f32 = 0.2;
 /// One visible solid opaque fill drops to [`SEE_THROUGH_ALPHA`]; no fill gains
 /// white at that alpha. A styled, bound, gradient, image, hidden or second fill
 /// is the user's choice and stays, as does a text's (its fill is its glyphs) and
-/// a line's (it has no inside).
+/// an open outline's — a line, spiral, arc or open path — which has no inside.
 pub fn see_through_fills(
     node: &mastik_core::Node,
     mint: impl FnOnce() -> mastik_core::ItemId,
 ) -> Option<Vec<mastik_core::Keyed<mastik_core::Fill>>> {
     let kind = node.kind();
     if !kind.takes_paint()
-        || matches!(
-            kind,
-            mastik_core::NodeKind::Text { .. } | mastik_core::NodeKind::Line { .. }
-        )
+        || matches!(kind, mastik_core::NodeKind::Text { .. })
+        || !mastik_core::geometry::stroke_align_applies(kind)
         || node.styles().fills.is_some()
     {
         return None;
@@ -2568,5 +2566,10 @@ mod see_through_tests {
             end: mastik_core::kurbo::Point::new(10.0, 0.0),
         };
         assert_eq!(thinned(line, vec![]), None, "a line");
+        let arc = NodeKind::Arc {
+            end: mastik_core::kurbo::Point::new(40.0, 0.0),
+            sweep: 1.0,
+        };
+        assert_eq!(thinned(arc, vec![]), None, "an arc");
     }
 }
