@@ -226,6 +226,27 @@ fn a_hidden_brush_gives_back_the_strokes() {
     f.agrees();
 }
 
+/// A link draws in place of the strokes only shown and naming a layer the
+/// document holds outside the vault: the one test the committed walk and a
+/// preview both ask.
+/// flip: `BrushLink::shows_in` without its `contains` → fails at "a brush the
+/// document lost".
+#[test]
+fn a_link_shows_only_shown_and_to_a_held_brush() {
+    let f = Fixture::new();
+    let link = BrushLink::new(f.leaf, Mode::Art(Art::DEFAULT));
+    assert!(link.shows_in(&f.doc), "a shown link to a held brush");
+    let hidden = BrushLink {
+        visible: false,
+        ..link
+    };
+    assert!(!hidden.shows_in(&f.doc), "a hidden link");
+    let mut gone = f.doc.clone();
+    gone.apply(&Transaction(vec![Operation::DeleteNode { id: f.leaf }]))
+        .unwrap();
+    assert!(!link.shows_in(&gone), "a brush the document lost");
+}
+
 /// A click on the brush's ink picks the path layer, never the brush.
 #[test]
 fn a_click_on_the_ink_picks_the_brushed_layer() {

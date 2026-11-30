@@ -318,21 +318,18 @@ impl RenderOverrides {
             if !written && !link.as_ref().is_some_and(reached) {
                 continue;
             }
-            // As `live_brush::hides_strokes`: a shown link to a layer the
-            // document holds takes the strokes' place, drawing or not.
-            let drawn = link
-                .filter(|l| l.visible && doc.contains(l.of) && !doc.in_vault(l.of))
-                .map(|l| PreviewBrush {
-                    of: l.of,
-                    ink: mastik_core::live_brush::ink_with(
-                        doc,
-                        user,
-                        l,
-                        &|n| self.world_transform(doc, res, n),
-                        &|n| self.drawn_path(doc, res, n),
-                    )
-                    .map(Arc::new),
-                });
+            // A link that shows takes the strokes' place, drawing or not.
+            let drawn = link.filter(|l| l.shows_in(doc)).map(|l| PreviewBrush {
+                of: l.of,
+                ink: mastik_core::live_brush::ink_with(
+                    doc,
+                    user,
+                    l,
+                    &|n| self.world_transform(doc, res, n),
+                    &|n| self.drawn_path(doc, res, n),
+                )
+                .map(Arc::new),
+            });
             self.brushes.insert(user, drawn);
             self.moved.insert(user);
         }
@@ -368,13 +365,14 @@ impl RenderOverrides {
             .copied()
     }
 
-    /// The nodes this preview patches, reorders or hangs a ghost off — the roots
-    /// of what it changes, without the descendants a move carries along.
+    /// The nodes this preview patches, reorders, rebrushes or hangs a ghost off —
+    /// the roots of what it changes, without the descendants a move carries along.
     pub fn patched(&self) -> impl Iterator<Item = NodeId> + '_ {
         let ghosts = self.ghosts.iter().chain(self.chrome.iter().map(|(_, g)| g));
         self.nodes
             .keys()
             .chain(self.order.keys())
+            .chain(self.brushes.keys())
             .chain(ghosts.map(|g| &g.parent))
             .copied()
     }

@@ -242,3 +242,59 @@ fn a_brush_that_draws_nothing_keeps_the_strokes_hidden_in_a_preview() {
         "the preview keeps the strokes hidden"
     );
 }
+
+/// A brushed layer inside a group whose committed ink lies outside the view
+/// draws when a preview of its brush grows the ink into the view, as the
+/// commit does: the group is not culled on its committed bounds.
+/// flip: `RenderOverrides::patched` without the rebrushed layers → fails at
+/// "the grown copies draw".
+#[test]
+fn a_group_is_not_culled_when_a_preview_grows_its_brush_ink() {
+    let (mut doc, path, leaf) = fixture();
+    let root = doc.first_page();
+    let group = IdSource::new(0xBA).mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: group,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        Operation::Reparent {
+            id: path,
+            new_parent: group,
+            index: 0,
+        },
+        link(path, leaf),
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let vp = Viewport {
+        view: Rect::new(-50.0, 190.0, 550.0, 790.0),
+        pixel_size: (600, 600),
+    };
+    let ink = res.ink_bounds(group).expect("the group has ink");
+    assert!(
+        ink.y1 < vp.view.y0,
+        "fixture: the group starts out of view: {ink:?}"
+    );
+    let count = |doc: &Document, res: &Resolved, ov: &RenderOverrides| {
+        let mut c = Counter::default();
+        scene::build(doc, res, &vp, ov, doc.first_page(), &mut c);
+        c.green
+    };
+    let tx = Transaction(vec![Operation::SetGeometry {
+        id: leaf,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(40.0, 300.0)),
+    }]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    let seen = count(&doc, &res, &ov);
+    let mut committed = doc.clone();
+    committed.apply(&tx).unwrap();
+    let res2 = Resolved::rebuild(&committed);
+    let want = count(&committed, &res2, &RenderOverrides::default());
+    assert!(want > 1, "fixture: the committed copies reach the view");
+    assert_eq!(seen, want, "the grown copies draw");
+}

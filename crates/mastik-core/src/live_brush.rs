@@ -31,6 +31,14 @@ impl BrushLink {
             visible: true,
         }
     }
+
+    /// Whether this link draws in place of its layer's strokes in `doc`: shown,
+    /// and naming a layer the document holds outside the vault. The committed
+    /// walk ([`hides_strokes`]) and a preview's both ask it, so a layer cannot
+    /// change look on release.
+    pub fn shows_in(&self, doc: &Document) -> bool {
+        self.visible && doc.contains(self.of) && !doc.in_vault(self.of)
+    }
 }
 
 /// Whether a layer of `kind` has an outline a brush can run along.
@@ -113,13 +121,13 @@ fn loops(doc: &Document, path: NodeId, brush: NodeId) -> bool {
     false
 }
 
-/// Whether `id`'s strokes give way to its brush: its link is shown and names a
-/// layer the document holds. A brush that draws no ink (flat, or no longer a
-/// shape) still takes the strokes' place, so the layer shows it is broken.
+/// Whether `id`'s strokes give way to its brush ([`BrushLink::shows_in`]). A
+/// brush that draws no ink (flat, or no longer a shape) still takes the strokes'
+/// place, so the layer shows it is broken.
 pub fn hides_strokes(doc: &Document, id: NodeId) -> bool {
     doc.get(id)
         .and_then(|n| n.brush())
-        .is_some_and(|l| l.visible && doc.contains(l.of) && !doc.in_vault(l.of))
+        .is_some_and(|l| l.shows_in(doc))
 }
 
 /// What `id`'s live brush draws, from `world` and `local_path` (the answers of
@@ -132,7 +140,7 @@ pub fn ink_with(
     world: &dyn Fn(NodeId) -> Option<Affine>,
     local_path: &dyn Fn(NodeId) -> Option<BezPath>,
 ) -> Option<Ink> {
-    if !link.visible || link.of == id || !doc.contains(link.of) || doc.in_vault(link.of) {
+    if !link.shows_in(doc) || link.of == id {
         return None;
     }
     let brush = doc.get(link.of)?;
