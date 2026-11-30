@@ -571,6 +571,75 @@ fn a_list_read_with_its_main_fills_its_rows() {
     assert_eq!(badges(&doc, new_list), [true, false, true]);
 }
 
+/// A tree whose main lists its properties in another order fills each new
+/// property from its own column: the fills follow the properties by name.
+/// flip: `list_fills_onto_new_props` pairing by position alone → fails at
+/// "each from its own column".
+#[test]
+fn a_reordered_main_fills_each_property_from_its_column() {
+    let (mut doc, mut ids, page) = blank();
+    let frame = serde_json::to_value(NodeKind::Artboard {
+        size: Size::new(800.0, 400.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    })
+    .unwrap();
+    let board = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame, "name": "Board" }),
+    )[0];
+    let (_, inst) = row_component(&mut doc, &mut ids, board);
+    let set = data(&mut ids, &[("Linen", "yes"), ("Wool", "no"), ("Tote", "1")]);
+    let res = Resolved::rebuild(&doc);
+    let (tx, _) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).unwrap();
+    let mut history = History::default();
+    commit(&mut history, &mut doc, &mut ids, tx);
+
+    let mut read = verbs::tree(&doc, board).expect("the board");
+    fn reverse_props(v: &mut Value) -> bool {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::Array(p)) = m.get_mut("props")
+                    && p.len() > 1
+                {
+                    p.reverse();
+                    return true;
+                }
+                m.values_mut().any(reverse_props)
+            }
+            Value::Array(a) => a.iter_mut().any(reverse_props),
+            _ => false,
+        }
+    }
+    assert!(
+        reverse_props(&mut read),
+        "the fixture: a main with properties"
+    );
+    let made = edit(
+        &mut history,
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(), "tree": read }),
+    );
+    let new_list = doc
+        .get(made[0])
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| doc.get(*c).unwrap().list().is_some())
+        .expect("a list in the new board");
+    assert_eq!(
+        titles(&doc, new_list),
+        ["Linen", "Wool", "Tote"],
+        "each from its own column"
+    );
+    assert_eq!(badges(&doc, new_list), [true, false, true]);
+}
+
 /// A verb naming a layer inside a list's copy is refused, pointing at the
 /// template; the same verb on the template's layer runs.
 /// flip: `verbs::call` skipping `refuse_list_copies` → fails at "refused".

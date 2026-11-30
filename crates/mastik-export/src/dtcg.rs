@@ -488,29 +488,28 @@ impl Writer<'_> {
         let mut modes = Map::new();
         for m in self.modes_of(v) {
             if let Some(c) = v.cells.get(&m) {
-                let value = match c {
-                    Cell::Alias(to) => match self.t.get(*to) {
-                        // Named with its collection where that is another.
-                        Some(target) => {
-                            let theirs = self.t.collection_of(*to).map(|c| c.id);
-                            let mine = self.t.collection_of(v.id).map(|c| c.id);
-                            match theirs.filter(|c| Some(*c) != mine) {
-                                Some(c) => json!({
-                                    "alias": target.name,
-                                    "collection": self.t.collection(c).map(|c| c.name.clone()),
-                                }),
-                                None => json!({ "alias": target.name }),
-                            }
+                // Another variable by name, with its collection where that is
+                // another: `alias` for an alias, `not` for an opposite, which
+                // the import reads back as one.
+                let named = |key: &str, to: VarId| match self.t.get(to) {
+                    Some(target) => {
+                        let theirs = self.t.collection_of(to).map(|c| c.id);
+                        let mine = self.t.collection_of(v.id).map(|c| c.id);
+                        match theirs.filter(|c| Some(*c) != mine) {
+                            Some(c) => json!({
+                                key: target.name,
+                                "collection": self.t.collection(c).map(|c| c.name.clone()),
+                            }),
+                            None => json!({ key: target.name }),
                         }
-                        None => Json::Null,
-                    },
+                    }
+                    None => Json::Null,
+                };
+                let value = match c {
+                    Cell::Alias(to) => named("alias", *to),
+                    Cell::Not(to) => named("not", *to),
                     Cell::Boolean(b) => Json::Bool(*b),
                     Cell::String(s) => Json::String(s.clone()),
-                    // Written as the value it comes to, as its `$value` is.
-                    Cell::Not(_) => match self.t.resolve(v.id, m) {
-                        Some(variable::Value::Boolean(b)) => Json::Bool(b),
-                        _ => Json::Null,
-                    },
                     _ => Json::Null,
                 };
                 modes.insert(self.mode_keys[&m].clone(), value);

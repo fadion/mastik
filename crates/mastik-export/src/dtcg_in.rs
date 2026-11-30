@@ -136,12 +136,14 @@ enum Body {
 
 /// A value as the file wrote it: a literal, a `{reference}` to another token's
 /// path, or (for the export's strings and booleans) another variable by name —
-/// and by its collection's name when that is another.
+/// and by its collection's name when that is another — or a boolean's
+/// opposite of one so named.
 #[derive(Clone, Debug, PartialEq)]
 enum V {
     Lit(Cell),
     Ref(Vec<String>),
     Named(Option<String>, String),
+    NamedNot(Option<String>, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -583,13 +585,17 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
                 let read = match (cell, kind) {
                     (J::Str(s), VarKind::String) => V::Lit(Cell::String(s.clone())),
                     (J::Bool(b), VarKind::Boolean) => V::Lit(Cell::Boolean(*b)),
-                    (c, _) => match c.get("alias").and_then(J::str) {
-                        Some(to) => V::Named(
-                            c.get("collection").and_then(J::str).map(str::to_string),
-                            to.to_string(),
-                        ),
-                        None => return refuse(&path, "a value of the wrong kind"),
-                    },
+                    (c, _) => {
+                        let collection = c.get("collection").and_then(J::str).map(str::to_string);
+                        let not = c.get("not").and_then(J::str);
+                        match (c.get("alias").and_then(J::str), not, kind) {
+                            (Some(to), None, _) => V::Named(collection, to.to_string()),
+                            (None, Some(to), VarKind::Boolean) => {
+                                V::NamedNot(collection, to.to_string())
+                            }
+                            _ => return refuse(&path, "a value of the wrong kind"),
+                        }
+                    }
                 };
                 values.push((mode, read));
             }
@@ -1336,6 +1342,9 @@ pub fn review(
                 V::Named(c, name) => {
                     Cell::Alias(named(&tk.path, tk.collection, c.as_deref(), name, *kind)?)
                 }
+                V::NamedNot(c, name) => {
+                    Cell::Not(named(&tk.path, tk.collection, c.as_deref(), name, *kind)?)
+                }
             })
         };
         let fallback = values.first().map(|(_, v)| v);
@@ -1370,7 +1379,7 @@ pub fn review(
                 cells.insert(*m, cell);
             }
         }
-        if cells.values().any(|c| *c == Cell::Alias(tg.id)) {
+        if cells.values().any(|c| c.target() == Some(tg.id)) {
             return refuse(&tk.path, "the token refers to itself");
         }
         let name = match held {
@@ -1771,7 +1780,9 @@ impl Ctx<'_> {
                     );
                 }
             },
-            V::Named(..) => return refuse(path, "a style cannot read a string variable"),
+            V::Named(..) | V::NamedNot(..) => {
+                return refuse(path, "a style cannot read a string variable");
+            }
         };
         let mut at = start;
         for _ in 0..64 {
@@ -2466,23 +2477,11 @@ impl Review {
             let (who, reads): (String, Vec<VarId>) = match op {
                 Operation::AddVariable { var } | Operation::SetVariable { var } => (
                     token_path(&var.name).join("."),
-                    var.cells
-                        .values()
-                        .filter_map(|c| match c {
-                            Cell::Alias(to) => Some(*to),
-                            _ => None,
-                        })
-                        .collect(),
+                    var.cells.values().filter_map(Cell::target).collect(),
                 ),
                 Operation::AddMode { cells, .. } => (
                     String::new(),
-                    cells
-                        .iter()
-                        .filter_map(|(_, c)| match c {
-                            Cell::Alias(to) => Some(*to),
-                            _ => None,
-                        })
-                        .collect(),
+                    cells.iter().filter_map(|(_, c)| c.target()).collect(),
                 ),
                 Operation::AddStyle { style: s } => {
                     (token_path(&s.name).join("."), style_vars(&s.value))

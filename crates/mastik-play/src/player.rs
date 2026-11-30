@@ -1160,25 +1160,59 @@ impl Player {
         if self.doc.variables().kind_of(var) != Some(kind_of(&value)) {
             return;
         }
-        let before = self.doc.resolve_var(self.screen, var);
+        let was = self.reading(var);
         self.values.insert(var, value.clone());
         self.apply_values();
-        if before.as_ref() != Some(&value) {
-            self.changed(var);
-        }
+        self.changed_since(was);
     }
 
     /// Put `var`'s play value back to `was` (none: its modes'), as a hover's end
     /// does.
     pub(crate) fn restore_value(&mut self, var: VarId, was: Option<Value>) {
-        let before = self.doc.resolve_var(self.screen, var);
+        let before = self.reading(var);
         match was {
             Some(v) => self.values.insert(var, v),
             None => self.values.remove(&var),
         };
         self.apply_values();
-        if self.doc.resolve_var(self.screen, var) != before {
-            self.changed(var);
+        self.changed_since(before);
+    }
+
+    /// `var` and every variable reading it through aliases and opposites, each
+    /// with what it reads now: what [`Self::changed_since`] compares against
+    /// once a play value is written.
+    fn reading(&self, var: VarId) -> Vec<(VarId, Option<Value>)> {
+        self.readers(var)
+            .into_iter()
+            .map(|v| (v, self.doc.resolve_var(self.screen, v)))
+            .collect()
+    }
+
+    /// `var` and every variable whose cells reach it through aliases and
+    /// opposites, in any mode, `var` first.
+    pub(crate) fn readers(&self, var: VarId) -> Vec<VarId> {
+        let t = self.doc.variables();
+        let mut out = vec![var];
+        let mut i = 0;
+        while i < out.len() {
+            let at = out[i];
+            for v in t.iter() {
+                if !out.contains(&v.id) && v.cells.values().any(|c| c.target() == Some(at)) {
+                    out.push(v.id);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// [`Self::changed`] for each of `was` that reads otherwise now: a toggle
+    /// of a boolean reaches its opposite's inputs, lists and reactions too.
+    fn changed_since(&mut self, was: Vec<(VarId, Option<Value>)>) {
+        for (v, before) in was {
+            if self.doc.resolve_var(self.screen, v) != before {
+                self.changed(v);
+            }
         }
     }
 

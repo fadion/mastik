@@ -9042,7 +9042,10 @@ fn mint_tree(ids: &mut IdSource, tree: &Tree, out: &mut Vec<NodeId>, minted: &mu
 /// Move each list fill in `late` naming a property of a main the tree also
 /// holds onto that property's new item id: the tree writes properties without
 /// theirs, so the new main mints fresh ones, matched to the read main's by
-/// position. A fill naming a main outside the tree keeps its id.
+/// name (unique within a main), and by position only for one whose name the
+/// read main lacks, so a tree that drops, reorders or adds a property fills
+/// each from its own column. A fill naming a main outside the tree keeps its
+/// id.
 fn list_fills_onto_new_props(doc: &Document, minted: &Minted, late: &mut Late) {
     use crate::item::ItemId;
     let mut moved: rustc_hash::FxHashMap<ItemId, ItemId> = Default::default();
@@ -9052,8 +9055,33 @@ fn list_fills_onto_new_props(doc: &Document, minted: &Minted, late: &mut Late) {
             Operation::SetProperties { id, props } if id == new => Some(props),
             _ => None,
         });
-        for (o, n) in old.props().iter().zip(made.into_iter().flatten()) {
-            moved.insert(o.id, n.id);
+        let olds = old.props();
+        let mut used = vec![false; olds.len()];
+        let named = |name: &str| {
+            let mut hits = olds.iter().enumerate().filter(|(_, o)| o.name == name);
+            match (hits.next(), hits.next()) {
+                (Some((i, _)), None) => Some(i),
+                _ => None,
+            }
+        };
+        let made: Vec<_> = made.into_iter().flatten().collect();
+        let mut by_name = vec![None; made.len()];
+        for (k, n) in made.iter().enumerate() {
+            if let Some(i) = named(&n.name).filter(|i| !used[*i]) {
+                used[i] = true;
+                by_name[k] = Some(i);
+            }
+        }
+        for (k, n) in made.iter().enumerate() {
+            let at = by_name[k].or_else(|| {
+                (k < olds.len() && !used[k]).then(|| {
+                    used[k] = true;
+                    k
+                })
+            });
+            if let Some(i) = at {
+                moved.insert(olds[i].id, n.id);
+            }
         }
     }
     for op in late.iter_mut() {

@@ -233,6 +233,70 @@ fn the_documents_own_export_reads_back_as_no_change() {
     assert_eq!(r.columns, ["Light", "Dark"]);
 }
 
+/// A boolean's opposite is exported as one and read back as one: the own
+/// export changes nothing, and the opposite still flips with its target.
+/// flip: `loose_variable` writing an opposite as the value it comes to →
+/// fails at "no change".
+#[test]
+fn an_opposite_reads_back_as_an_opposite() {
+    let mut d = doc();
+    let (on, off) = (d.ids.mint_var(), d.ids.mint_var());
+    let (light, dark) = (d.light, d.dark);
+    let both = |c: Cell| vec![(light, c.clone()), (dark, c)];
+    d.doc
+        .apply(&Transaction(vec![
+            add_var(on, "on", VarKind::Boolean, both(Cell::Boolean(true))),
+            add_var(off, "off", VarKind::Boolean, both(Cell::Not(on))),
+        ]))
+        .unwrap();
+    let v = exported(&d);
+    let r = reviewed(&mut d, &v);
+    assert!(r.rows.is_empty(), "no change: {:?}", names(&r));
+    let mut changed = v.clone();
+    let ext = &mut changed["$extensions"]["io.github.fadion.mastik"]["variables"];
+    assert_eq!(
+        ext["off"]["modes"]["Light"],
+        json!({ "not": "on" }),
+        "{ext}"
+    );
+    ext["on"]["modes"]["Light"] = json!(false);
+    let r = reviewed(&mut d, &changed);
+    assert_eq!(names(&r), [("on".to_string(), Change::Changed)]);
+    apply(&mut d, &r, &[]);
+    let off_cell = d.doc.variables().get(off).unwrap().cells[&d.light].clone();
+    assert_eq!(off_cell, Cell::Not(on), "still an opposite");
+}
+
+/// A variable ticked for removal that an opposite still reads is refused with
+/// the sentence that says so, as for an alias.
+/// flip: `Review::ops` collecting alias targets alone → fails at "named".
+#[test]
+fn removing_what_an_opposite_reads_is_refused_by_name() {
+    let mut d = doc();
+    let (on, off) = (d.ids.mint_var(), d.ids.mint_var());
+    let (light, dark) = (d.light, d.dark);
+    let both = |c: Cell| vec![(light, c.clone()), (dark, c)];
+    d.doc
+        .apply(&Transaction(vec![
+            add_var(on, "on", VarKind::Boolean, both(Cell::Boolean(true))),
+            add_var(off, "off", VarKind::Boolean, both(Cell::Not(on))),
+        ]))
+        .unwrap();
+    let mut v = exported(&d);
+    let ext = &mut v["$extensions"]["io.github.fadion.mastik"]["variables"];
+    ext.as_object_mut().unwrap().remove("on");
+    ext["off"]["modes"].as_object_mut().unwrap().remove("Light");
+    ext["off"]["modes"]["Dark"] = json!(true);
+    let r = reviewed(&mut d, &v);
+    let ticked: Vec<bool> = r
+        .rows
+        .iter()
+        .map(|row| row.ticked || row.name == "on")
+        .collect();
+    let err = r.ops(&d.doc, &ticked).expect_err("refused");
+    assert!(err.contains("ticked for removal"), "named: {err}");
+}
+
 /// A token renamed in code is a rename, matched by the id the export wrote:
 /// the variable keeps its id, so the alias and the corners still read it.
 #[test]

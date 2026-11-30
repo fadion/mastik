@@ -8143,6 +8143,7 @@ mod tests {
     /// the first free *Flow n*; a starting mode picks one the start frame does
     /// not read now.
     /// flip: `flow_value_read` without `v.id != var` → fails at "not itself";
+    /// reading `not` as a plain alias → fails at "an opposite";
     /// without `is_finite` → fails at "inf"; `mode_not_read` taking the mode
     /// read now → fails at "the other mode".
     #[test]
@@ -8151,7 +8152,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut f = fixture(&ctx);
         let [light, dark] = [(); 2].map(|_| f.app.session.ids.mint_mode());
-        let [count, total, on, label, brand] = [(); 5].map(|_| f.app.session.ids.mint_var());
+        let [count, total, on, label, brand, off] = [(); 6].map(|_| f.app.session.ids.mint_var());
         let var = |id, name: &str, kind, cell: Cell| Operation::AddVariable {
             var: Variable {
                 id,
@@ -8179,6 +8180,7 @@ mod tests {
             var(count, "count", VarKind::Number, Cell::Number(1.0)),
             var(total, "total", VarKind::Number, Cell::Number(2.0)),
             var(on, "on", VarKind::Boolean, Cell::Boolean(false)),
+            var(off, "off", VarKind::Boolean, Cell::Boolean(true)),
             var(label, "label", VarKind::String, Cell::String("a".into())),
             var(
                 brand,
@@ -8196,6 +8198,8 @@ mod tests {
         assert_eq!(read(count, "{on}"), None, "not another kind");
         assert_eq!(read(on, "true"), Some(Cell::Boolean(true)));
         assert_eq!(read(on, "True"), None, "exactly true");
+        assert_eq!(read(off, "not {on}"), Some(Cell::Not(on)), "an opposite");
+        assert_eq!(read(count, "not {total}"), None, "only a boolean's");
         assert_eq!(
             read(label, " x "),
             Some(Cell::String(" x ".into())),

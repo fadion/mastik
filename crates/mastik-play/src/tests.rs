@@ -3784,6 +3784,79 @@ fn a_click_goes_to_the_deepest_and_a_held_one_is_not_lost() {
     assert_eq!(number(&p, n), 0.0, "no long press after a drag");
 }
 
+/// Toggling a boolean reaches its opposite: the opposite reads the other way,
+/// and a *variable changes* reaction on the opposite fires.
+///
+/// flip: `set_play` reporting the toggled variable alone → fails at "the
+/// opposite's reaction".
+#[test]
+fn a_toggle_reaches_its_opposites_reactions() {
+    let (mut fx, a, card, _) = one_card();
+    let on = fx.var("on", VarKind::Boolean, Cell::Boolean(true));
+    let off = fx.var("off", VarKind::Boolean, Cell::Not(on));
+    let fired = fx.var("fired", VarKind::Number, Cell::Number(0.0));
+    fx.on(
+        a,
+        Trigger::VariableChanges { var: off },
+        vec![add(fired, 1.0)],
+    );
+    fx.on(
+        card,
+        Trigger::Click,
+        vec![Action::SetVariable {
+            var: on,
+            change: VarChange::Toggle,
+        }],
+    );
+    let mut p = fx.play(a);
+    assert_eq!(
+        p.doc.resolve_var(p.screen(), off),
+        Some(Value::Boolean(false))
+    );
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(
+        p.doc.resolve_var(p.screen(), off),
+        Some(Value::Boolean(true))
+    );
+    assert_eq!(number(&p, fired), 1.0, "the opposite's reaction");
+}
+
+/// A flow starting a boolean at another's opposite starts it negated.
+///
+/// flip: `Player::new` reading a start value's opposite as its target → fails
+/// at "negated".
+#[test]
+fn a_flow_starts_a_value_at_an_opposite() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let on = fx.var("on", VarKind::Boolean, Cell::Boolean(true));
+    let off = fx.var("off", VarKind::Boolean, Cell::Boolean(true));
+    let flow = fx.ids.mint_item();
+    let page = fx.page;
+    let mut flows = fx.doc.page(page).unwrap().flows.clone();
+    flows.push(Keyed::new(
+        flow,
+        Flow {
+            name: "Off".into(),
+            start: a,
+            modes: Vec::new(),
+            values: vec![(off, Cell::Not(on))],
+        },
+    ));
+    fx.apply(vec![Operation::SetFlows { id: page, flows }]);
+    let p = Player::new(
+        &fx.doc,
+        Start::Flow(mastik_core::prototype::FlowRef { page, flow }),
+        PLAYER,
+    )
+    .unwrap();
+    assert_eq!(
+        p.doc.resolve_var(a, off),
+        Some(Value::Boolean(false)),
+        "negated"
+    );
+}
+
 /// Two *variable changes* reactions that set each other's variable stop at the
 /// depth limit with one `Loop` notice, and play goes on.
 ///
