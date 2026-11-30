@@ -23,11 +23,29 @@ pub mod html;
 mod image;
 mod jsx;
 mod merge;
+mod motion;
 pub mod react;
 mod states;
 mod tokens;
 pub mod vue;
 mod walk;
+
+/// How a code export is written, past its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// Whether a timeline's animations sit inside `@media
+    /// (prefers-reduced-motion: no-preference)`, so a visitor who asks for
+    /// less motion sees the design at rest. On by default.
+    pub reduced_motion_wrap: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            reduced_motion_wrap: true,
+        }
+    }
+}
 
 /// What a code export is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,10 +67,22 @@ impl Target {
         }
     }
 
-    /// `origins` written as this target, in the order given (later on top).
+    /// `origins` written as this target, in the order given (later on top),
+    /// with the default [`Options`].
     pub fn export(self, doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExport {
+        self.export_with(doc, res, origins, &Options::default())
+    }
+
+    /// [`Self::export`] with `options`.
+    pub fn export_with(
+        self,
+        doc: &Document,
+        res: &Resolved,
+        origins: &[NodeId],
+        options: &Options,
+    ) -> CodeExport {
         let mut out = match self {
-            Target::Html => html::html_of(doc, res, origins),
+            Target::Html => html::html_of_with(doc, res, origins, options),
             Target::React => react::react_of(doc, res, origins),
             Target::Vue => vue::vue_of(doc, res, origins),
         };
@@ -150,6 +180,13 @@ pub fn css_of(doc: &Document, res: &Resolved, ids: &[NodeId]) -> String {
     out
 }
 
+/// Why code export cannot give layer `id` an element of its own to animate —
+/// it is a mask, or an ancestor is written as one SVG or PNG picture — worded
+/// to follow "Not keyable: ". `None` when it can.
+pub fn motion_blocker(doc: &Document, res: &Resolved, id: NodeId) -> Option<String> {
+    walk::motion_blocker(doc, res, id)
+}
+
 /// One file of a code export, at its path inside the export's folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeFile {
@@ -177,6 +214,9 @@ pub struct CodeExport {
     /// element HTML refuses where the layer now sits, or a layer drawn as a
     /// picture.
     pub elements: Vec<String>,
+    /// What each screen's timeline was written as, and what of it was
+    /// sampled, approximated or left out, and why.
+    pub motion: Vec<String>,
 }
 
 impl CodeExport {
@@ -207,9 +247,23 @@ pub(crate) struct Report {
     inlined: Vec<String>,
     states: Vec<String>,
     elements: Vec<String>,
+    motion: Vec<String>,
 }
 
 impl Report {
+    /// What a timeline was written as, or what of it was not.
+    pub(crate) fn motion(&mut self, what: impl Into<String>) {
+        let what = what.into();
+        if !self.motion.contains(&what) {
+            self.motion.push(what);
+        }
+    }
+
+    /// `lines` ahead of the motion already reported.
+    pub(crate) fn lead_motion(&mut self, lines: Vec<String>) {
+        self.motion.splice(0..0, lines);
+    }
+
     /// A layer is written as another element than it sets.
     pub(crate) fn element(&mut self, what: impl Into<String>) {
         let what = what.into();
@@ -250,13 +304,14 @@ impl Report {
         }
     }
 
-    /// The report as `report.txt` holds it: the interaction states written, then
-    /// one line per entry under a heading, or a single line saying there is
-    /// nothing to report.
+    /// The report as `report.txt` holds it: the interaction states and the
+    /// motion written, then one line per entry under a heading, or a single
+    /// line saying there is nothing to report.
     pub(crate) fn text(&self) -> String {
         let mut out = String::new();
         for (heading, lines) in [
             ("Interaction states:", &self.states),
+            ("Motion:", &self.motion),
             ("Drawn differently from the canvas:", &self.approximated),
             (
                 "Drawn right, with fixed positions or as a picture:",
@@ -290,14 +345,15 @@ impl Report {
     }
 
     /// The report's lists, for [`CodeExport`]: approximated, positioned,
-    /// inlined, states and elements.
-    pub(crate) fn into_lists(self) -> [Vec<String>; 5] {
+    /// inlined, states, elements and motion.
+    pub(crate) fn into_lists(self) -> [Vec<String>; 6] {
         [
             self.approximated,
             self.positioned,
             self.inlined,
             self.states,
             self.elements,
+            self.motion,
         ]
     }
 }
@@ -336,7 +392,7 @@ pub(crate) fn finish(mut files: Vec<CodeFile>, page: walk::Page) -> CodeExport {
         path: "report.txt".into(),
         bytes: page.report.text().into_bytes(),
     });
-    let [approximated, positioned, inlined, states, elements] = page.report.into_lists();
+    let [approximated, positioned, inlined, states, elements, motion] = page.report.into_lists();
     CodeExport {
         files,
         approximated,
@@ -344,6 +400,7 @@ pub(crate) fn finish(mut files: Vec<CodeFile>, page: walk::Page) -> CodeExport {
         inlined,
         states,
         elements,
+        motion,
     }
 }
 

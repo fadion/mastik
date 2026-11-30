@@ -104,7 +104,8 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
   keep their own keys, and nothing collides with the walk's centring `translate`.
   - A keyed element's static transform splits: rotation and scale into `rotate` and `scale`, skew
     and flip into `transform`, and the pivot into `transform-origin`.
-  - Tracks sharing one CSS property (two shadows) merge, sampled.
+  - Tracks sharing one CSS property (two shadows) merge, sampled; lands with shadows in slice 3,
+    since each of a layer's fill tracks feeds its own property.
 - **The clock is custom properties on the use** (`--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`,
   `--m-fill`), which reaches through React modules and Vue scoped styles. An instance root
   keyed by both owners reads `--p-*` and `--m-*`.
@@ -116,8 +117,6 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
     reported.
 - **A layer with an opacity or visibility track is always written.** Everything sits inside
   `@media (prefers-reduced-motion: no-preference)` (an option drops it; the player previews it).
-- **The fidelity check runs with `--force-prefers-reduced-motion`.** `report.txt` gains a *Motion:*
-  list.
 - **The player and the static writers.** The player evaluates tracks as closed functions of its
   tick, applied as patches like scrolling, so takes replay them and a live re-clone carries
   clocks by id. SVG, PDF and PNG draw the design.

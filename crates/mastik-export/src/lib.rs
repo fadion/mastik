@@ -65,6 +65,7 @@ pub mod svg;
 pub mod video;
 pub mod webp;
 
+pub use code::motion_blocker;
 pub use plan::{PlanOptions, PlannedFile, plan};
 pub use snapshot::{Snapshot, snapshot};
 

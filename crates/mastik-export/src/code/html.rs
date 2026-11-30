@@ -3,12 +3,24 @@
 //! components — an instance is written out as its layers.
 
 use super::dom::{self, Arg, Child, Element, Show, Syntax, When};
-use super::{BASE_CSS, CodeExport, CodeFile, walk};
+use super::{BASE_CSS, CodeExport, CodeFile, Options, motion, walk};
 use mastik_core::{Document, NodeId, Resolved};
 use std::collections::HashMap;
 
-/// `origins` as a page, in the order given (later on top).
+/// `origins` as a page, in the order given (later on top), with the default
+/// [`Options`].
 pub fn html_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExport {
+    html_of_with(doc, res, origins, &Options::default())
+}
+
+/// [`html_of`] with `options`. A screen's timeline plays on load, its rules
+/// after the page's.
+pub fn html_of_with(
+    doc: &Document,
+    res: &Resolved,
+    origins: &[NodeId],
+    options: &Options,
+) -> CodeExport {
     let page = walk::page(doc, res, origins, false);
     let mut styles = BASE_CSS.to_string();
     let roots: Vec<Element> = std::iter::once(&page.root)
@@ -18,6 +30,7 @@ pub fn html_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExport
     for root in &roots {
         root.css(&mut styles);
     }
+    styles.push_str(&motion::stylesheet(&roots, options.reduced_motion_wrap));
     files_of(page, roots, styles)
 }
 

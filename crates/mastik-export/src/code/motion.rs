@@ -1,0 +1,834 @@
+//! A screen's keyframe timeline as CSS (`docs/design/motion.md`, *Export*).
+//!
+//! Each track animates a registered custom property of its own (`--m-x`,
+//! `--m-op`, …) through one `@keyframes` spanning the timeline, so x and y keep
+//! their own keys and nothing collides with the static styles the walk writes.
+//! The animation's timing is `linear`; each segment's ease sits on the keyframe
+//! it starts from, a spring as a sampled `linear()`. Values come from
+//! `mastik_play::motion`, the evaluator the canvas and the player share.
+
+use super::css::{self, px};
+use super::dom::Element;
+use crate::svg::fmt;
+use mastik_core::kurbo::{Affine, Point, Vec2};
+use mastik_core::motion::{
+    Clock, Direction, Ease, Ends, Jump, Key, Property, Repeat, Track, Value,
+};
+use mastik_core::prototype::Easing;
+use mastik_core::{Document, ItemId, Keyed, Node, NodeId, component};
+use mastik_play::motion::{sample, segment_progress, settle_ms};
+use std::fmt::Write as _;
+
+/// One frame at 60 fps, the grid keys snap to and the step a sampled stretch
+/// takes.
+const FRAME_MS: f64 = 1000.0 / 60.0;
+
+/// The most stops a spring's `linear()` is given, however long it settles.
+const MAX_STOPS: usize = 120;
+
+/// The custom properties a layer's fill tracks animate, one per fill track, in
+/// track order. `--m-fill` is the clock's fill mode, so colours take another name.
+const COLOR_PROPS: [&str; 8] = [
+    "--m-color",
+    "--m-color-2",
+    "--m-color-3",
+    "--m-color-4",
+    "--m-color-5",
+    "--m-color-6",
+    "--m-color-7",
+    "--m-color-8",
+];
+
+/// What an element plays: its timeline's length and clock, and one animation
+/// per track.
+#[derive(Debug, Clone)]
+pub(crate) struct Motion {
+    pub length_ms: u32,
+    pub clock: Clock,
+    pub anims: Vec<Anim>,
+}
+
+/// One track as one `@keyframes`, named by the element's class and `suffix`.
+#[derive(Debug, Clone)]
+pub(crate) struct Anim {
+    pub suffix: &'static str,
+    /// The registered custom property it animates.
+    pub property: &'static str,
+    /// The keyframe blocks, each on its own line.
+    pub frames: String,
+}
+
+/// The tracks of a layer that play on a screen's timeline, and why any others
+/// are left out.
+pub(super) struct Scope<'a> {
+    pub screen: Option<NodeId>,
+    pub tracks: Vec<&'a Keyed<Track>>,
+    pub left_out: Option<String>,
+}
+
+/// Which of `node`'s tracks belong to a screen's timeline: its nearest owner, a
+/// top-level frame. Tracks that play on a main's timeline (inside an instance,
+/// or under a component) are left out with the reason.
+pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
+    let id = node.id();
+    let mut out = Scope {
+        screen: None,
+        tracks: Vec::new(),
+        left_out: None,
+    };
+    if node.tracks().is_empty() {
+        return out;
+    }
+    let inside = component::instance_root(doc, id);
+    // An instance root's own tracks are its main's; those the timeline around
+    // it wrote are marked `by_parent`. Anything deeper is the main's.
+    let (start, theirs): (_, fn(&&Keyed<Track>) -> bool) = match inside {
+        Some(root) if root == id => (node.parent(), |t| !t.by_parent),
+        Some(_) => (None, |_| true),
+        None => (Some(id), |_| false),
+    };
+    const MAINS: &str =
+        "its keys play on its component's timeline, which code export does not write yet";
+    if node.tracks().iter().any(|t| theirs(&t)) {
+        out.left_out = Some(MAINS.into());
+    }
+    let mine: Vec<&Keyed<Track>> = node.tracks().iter().filter(|t| !theirs(t)).collect();
+    if mine.is_empty() {
+        return out;
+    }
+    let mut at = start;
+    while let Some(n) = at.and_then(|a| doc.get(a)) {
+        if n.component() {
+            out.left_out = Some(MAINS.into());
+            return out;
+        }
+        if mastik_core::query::is_page_frame(doc, n.id()) {
+            out.screen = Some(n.id());
+            out.tracks = mine;
+            return out;
+        }
+        at = n.parent();
+    }
+    out.left_out = Some("it sits in no frame on its page, so no timeline plays its keys".into());
+    out
+}
+
+/// The custom property each of `tracks`' fill tracks animates, by fill item, for
+/// the fills `node` still has. A track whose fill is gone gets none.
+pub(super) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, &'static str)> {
+    let mut out = Vec::new();
+    for t in tracks {
+        let Property::Fill(item) = t.property else {
+            continue;
+        };
+        if !node.paint().fills.iter().any(|f| f.id == item) {
+            continue;
+        }
+        let Some(name) = COLOR_PROPS.get(out.len()) else {
+            break;
+        };
+        out.push((item, *name));
+    }
+    out
+}
+
+/// The custom property and keyframe suffix `property` animates; a fill's comes
+/// from [`fill_props`].
+pub(super) fn custom_property(property: Property) -> Option<&'static str> {
+    Some(match property {
+        Property::X => "--m-x",
+        Property::Y => "--m-y",
+        Property::Rotation => "--m-r",
+        Property::ScaleX => "--m-sx",
+        Property::ScaleY => "--m-sy",
+        Property::Opacity => "--m-op",
+        Property::Fill(_) => return None,
+    })
+}
+
+/// How the report names a track's property.
+pub(super) fn property_word(property: Property) -> &'static str {
+    match property {
+        Property::X => "x",
+        Property::Y => "y",
+        Property::Rotation => "rotation",
+        Property::ScaleX => "scale x",
+        Property::ScaleY => "scale y",
+        Property::Opacity => "opacity",
+        Property::Fill(_) => "fill colour",
+    }
+}
+
+/// `@property`'s `syntax` and `initial-value` for one of the custom properties.
+fn registration(property: &str) -> (&'static str, &'static str) {
+    match property {
+        "--m-x" | "--m-y" => ("<length>", "0px"),
+        "--m-r" => ("<angle>", "0deg"),
+        "--m-sx" | "--m-sy" | "--m-op" => ("<number>", "1"),
+        _ => ("<color>", "transparent"),
+    }
+}
+
+/// A key's value as the custom property takes it: px offsets, degrees with the
+/// turns kept, factors, opacity 0–1, and a colour in sRGB.
+fn css_value(property: Property, value: Value) -> String {
+    match (property, value) {
+        (_, Value::Color(c)) => css::color(c, 1.0),
+        (Property::X | Property::Y, Value::Number(v)) => px(v),
+        (Property::Rotation, Value::Number(v)) => format!("{}deg", fmt(v)),
+        (_, Value::Number(v)) => fmt(v),
+    }
+}
+
+/// `v` with at most `places` decimals, trailing zeros trimmed.
+fn num(v: f64, places: usize) -> String {
+    let s = format!("{v:.places$}");
+    let s = match s.contains('.') {
+        true => s.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => s,
+    };
+    if s == "-0" { "0".into() } else { s }
+}
+
+/// A time on a timeline of `length` ms as a keyframe selector.
+fn pct(ms: f64, length: f64) -> String {
+    format!("{}%", num(ms / length * 100.0, 4))
+}
+
+/// A curve or `steps()` ease as `animation-timing-function` writes it; `None`
+/// for `linear`, the animation's own, and for a spring, written by [`spring`].
+fn timing(ease: &Ease) -> Option<String> {
+    match *ease {
+        Ease::Curve(Easing::Linear) | Ease::Spring { .. } => None,
+        Ease::Curve(Easing::Ease) => Some("ease".into()),
+        Ease::Curve(Easing::EaseIn) => Some("ease-in".into()),
+        Ease::Curve(Easing::EaseOut) => Some("ease-out".into()),
+        Ease::Curve(Easing::EaseInOut) => Some("ease-in-out".into()),
+        Ease::Curve(Easing::Cubic([a, b, c, d])) => Some(format!(
+            "cubic-bezier({}, {}, {}, {})",
+            num(a, 4),
+            num(b, 4),
+            num(c, 4),
+            num(d, 4)
+        )),
+        Ease::Steps { count, jump } => Some(format!(
+            "steps({count}, {})",
+            match jump {
+                Jump::Start => "jump-start",
+                Jump::End => "jump-end",
+                Jump::None => "jump-none",
+                Jump::Both => "jump-both",
+            }
+        )),
+    }
+}
+
+/// A spring segment `span` ms long (its settle time, or less when the next key
+/// cuts it) as `linear()`, sampled every frame from the shared evaluator, and
+/// how many stops it took. A colour never overshoots, as the evaluator mixes it.
+fn spring(ease: &Ease, span: f64, gap: f64, colour: bool) -> (String, usize) {
+    // `n` intervals, so `n + 1` stops.
+    let n = ((span / FRAME_MS).ceil() as usize).clamp(2, MAX_STOPS - 1);
+    let stops: Vec<String> = (0..=n)
+        .map(|i| {
+            let p = segment_progress(ease, span * i as f64 / n as f64, gap);
+            num(if colour { p.clamp(0.0, 1.0) } else { p }, 4)
+        })
+        .collect();
+    (format!("linear({})", stops.join(", ")), n + 1)
+}
+
+/// One keyframe block.
+struct Stop {
+    at: Vec<String>,
+    value: String,
+    timing: Option<String>,
+}
+
+/// `track` as the keyframe blocks of a timeline `length_ms` long animating
+/// `property`, and what the report should say of it. Keys past the length never
+/// play: a segment running past the end is sampled every frame up to it.
+pub(super) fn keyframes(
+    track: &Track,
+    property: &str,
+    length_ms: u32,
+    notes: &mut Vec<String>,
+) -> String {
+    let length = f64::from(length_ms.max(1));
+    let value = |v: Value| css_value(track.property, v);
+    let colour = track.property.is_colour();
+    let keys = &track.keys;
+    let mut stops = Vec::new();
+    let past = keys.iter().filter(|k| k.ms > length_ms).count();
+    if past > 0 {
+        notes.push(match past {
+            1 => "1 key past the timeline's end never plays".into(),
+            n => format!("{n} keys past the timeline's end never play"),
+        });
+    }
+    let playing = keys.len() - past;
+    if playing == 0 {
+        stops.push(Stop {
+            at: vec!["0%".into(), "100%".into()],
+            value: value(sample(track, length)),
+            timing: None,
+        });
+    }
+    for (i, a) in keys[..playing].iter().enumerate() {
+        let mut at = Vec::new();
+        if i == 0 && a.ms > 0 {
+            at.push("0%".to_string());
+        }
+        at.push(pct(f64::from(a.ms), length));
+        let next: Option<&Key> = keys.get(i + 1);
+        match next {
+            None => {
+                if a.ms < length_ms {
+                    at.push("100%".into());
+                }
+                stops.push(Stop {
+                    at,
+                    value: value(a.value),
+                    timing: None,
+                });
+            }
+            Some(b) if b.ms > length_ms => {
+                stops.push(Stop {
+                    at,
+                    value: value(a.value),
+                    timing: None,
+                });
+                let mut t = f64::from(a.ms) + FRAME_MS;
+                while t < length - 1e-6 {
+                    stops.push(Stop {
+                        at: vec![pct(t, length)],
+                        value: value(sample(track, t)),
+                        timing: None,
+                    });
+                    t += FRAME_MS;
+                }
+                stops.push(Stop {
+                    at: vec!["100%".into()],
+                    value: value(sample(track, length)),
+                    timing: None,
+                });
+                notes.push(
+                    "its last segment runs past the timeline's end, sampled at 60 fps up to it"
+                        .into(),
+                );
+            }
+            Some(b) => {
+                let gap = f64::from(b.ms - a.ms);
+                match settle_ms(&a.ease) {
+                    Some(settle) => {
+                        let span = settle.min(gap);
+                        let (linear, count) = spring(&a.ease, span, gap, colour);
+                        stops.push(Stop {
+                            at,
+                            value: value(a.value),
+                            timing: Some(linear),
+                        });
+                        if settle < gap {
+                            stops.push(Stop {
+                                at: vec![pct(f64::from(a.ms) + settle, length)],
+                                value: value(b.value),
+                                timing: None,
+                            });
+                        }
+                        let cut = match settle > gap {
+                            true => ", cut at the next key before it settles",
+                            false => "",
+                        };
+                        notes.push(format!(
+                            "spring at {} ms written as linear() with {count} stops{cut}",
+                            a.ms
+                        ));
+                    }
+                    None => stops.push(Stop {
+                        at,
+                        value: value(a.value),
+                        timing: timing(&a.ease),
+                    }),
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    for s in stops {
+        let _ = write!(out, "  {} {{ {property}: {};", s.at.join(", "), s.value);
+        if let Some(t) = s.timing {
+            let _ = write!(out, " animation-timing-function: {t};");
+        }
+        out.push_str(" }\n");
+    }
+    out
+}
+
+/// A keyed element's transform split the way the custom properties compose with
+/// it: CSS's `translate`, then `rotate` and `scale` about `origin`, then the
+/// static `transform` (`rest`, skew and flip), as `motion::compose` orders them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Split {
+    /// `transform-origin`, from the element's top-left: the layer's pivot.
+    pub origin: Point,
+    /// Added to `translate`, so moving the origin to the pivot leaves the
+    /// design where it was.
+    pub shift: Vec2,
+    /// The design's rotation, in degrees.
+    pub degrees: f64,
+    pub rest: Affine,
+}
+
+/// The split of a box the walk placed with linear transform `linear` turning
+/// about `center`, its top-left at `top_left`, all in the layer's own space.
+pub(super) fn split_box(linear: Affine, center: Point, top_left: Point, pivot: Point) -> Split {
+    let angle = mastik_core::build::Orientation::of(linear).angle;
+    let off = pivot - center;
+    Split {
+        origin: (pivot - top_left).to_point(),
+        shift: (linear * off.to_point()).to_vec2() - off,
+        degrees: angle.to_degrees(),
+        rest: Affine::rotate(-angle) * linear,
+    }
+}
+
+/// The split of a picture drawn by `to_parent` (its own pixels into the parent
+/// element, its origin at its top-left) whose pixels map into the layer's space
+/// by `to_layer`.
+pub(super) fn split_picture(to_parent: Affine, to_layer: Affine, pivot: Point) -> Split {
+    let at = to_layer.inverse() * pivot;
+    let local = to_parent * to_layer.inverse();
+    let angle = mastik_core::build::Orientation::of(local).angle;
+    Split {
+        origin: at,
+        shift: (to_parent * at) - at,
+        degrees: angle.to_degrees(),
+        rest: Affine::rotate(-angle) * css::linear(to_parent),
+    }
+}
+
+/// One axis of `translate`: the terms the walk wrote, the split's shift and
+/// the track's custom property, summed.
+fn axis(existing: Option<&str>, shift: f64, var: Option<&str>) -> String {
+    let mut terms: Vec<String> = Vec::new();
+    if let Some(e) = existing.filter(|e| *e != "0") {
+        terms.push(e.to_string());
+    }
+    let s = px(shift);
+    if s != "0" {
+        terms.push(s);
+    }
+    if let Some(v) = var {
+        terms.push(format!("var({v}, 0px)"));
+    }
+    match terms.len() {
+        0 => "0".into(),
+        1 => terms.remove(0),
+        _ => format!("calc({})", terms.join(" + ")),
+    }
+}
+
+/// Writes `el`'s transform for its tracks: the split (when rotation or scale is
+/// keyed) into `transform-origin`, `rotate`, `scale` and what is left in
+/// `transform`, and every offset into `translate`.
+pub(super) fn write_transform(
+    el: &mut Element,
+    split: Option<Split>,
+    has: impl Fn(Property) -> bool,
+) {
+    let shift = split.map_or(Vec2::ZERO, |s| s.shift);
+    if let Some(s) = split {
+        el.set(
+            "transform-origin",
+            format!("{} {}", px(s.origin.x), px(s.origin.y)),
+        );
+        let deg = fmt(s.degrees);
+        let rotate = match (has(Property::Rotation), deg.as_str()) {
+            (true, "0") => Some("var(--m-r, 0deg)".to_string()),
+            (true, d) => Some(format!("calc({d}deg + var(--m-r, 0deg))")),
+            (false, "0") => None,
+            (false, d) => Some(format!("{d}deg")),
+        };
+        if let Some(r) = rotate {
+            el.set("rotate", r);
+        }
+        if has(Property::ScaleX) || has(Property::ScaleY) {
+            let f = |p, v| {
+                if has(p) {
+                    format!("var({v}, 1)")
+                } else {
+                    "1".into()
+                }
+            };
+            el.set(
+                "scale",
+                format!(
+                    "{} {}",
+                    f(Property::ScaleX, "--m-sx"),
+                    f(Property::ScaleY, "--m-sy")
+                ),
+            );
+        }
+        el.style.retain(|(p, _)| *p != "transform");
+        // Taking a rotation off leaves rounding behind, which is no skew or flip.
+        let plain = s
+            .rest
+            .as_coeffs()
+            .iter()
+            .zip(Affine::IDENTITY.as_coeffs())
+            .all(|(a, b)| (a - b).abs() < 1e-9);
+        if let Some(m) = css::matrix(s.rest).filter(|_| !plain) {
+            el.set("transform", m);
+        }
+    }
+    let existing = el
+        .style
+        .iter()
+        .find(|(p, _)| *p == "translate")
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    let mut parts = existing.split_whitespace();
+    let (ex, ey) = (parts.next(), parts.next());
+    let x = axis(ex, shift.x, has(Property::X).then_some("--m-x"));
+    let y = axis(ey, shift.y, has(Property::Y).then_some("--m-y"));
+    if x != "0" || y != "0" {
+        el.set("translate", format!("{x} {y}"));
+    } else {
+        el.style.retain(|(p, _)| *p != "translate");
+    }
+}
+
+/// The `animation-*` values of `clock`, each reading the clock's custom
+/// property on the use (`--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`,
+/// `--m-fill`) with the timeline's own as the fallback.
+fn clock_decls(m: &Motion) -> [(&'static str, String); 6] {
+    let c = &m.clock;
+    let iter = match c.repeat {
+        Repeat::Once | Repeat::Hold => "1".to_string(),
+        Repeat::Times(n) => n.max(1).to_string(),
+        Repeat::Forever => "infinite".into(),
+    };
+    let dir = match c.direction {
+        Direction::Normal => "normal",
+        Direction::Reverse => "reverse",
+        Direction::Alternate => "alternate",
+        Direction::AlternateReverse => "alternate-reverse",
+    };
+    let fill = match c.ends {
+        Ends::Design => "none",
+        Ends::First => "backwards",
+        Ends::Last => "forwards",
+        Ends::Both => "both",
+    };
+    let speed = if c.speed.is_finite() && c.speed > 0.0 {
+        c.speed
+    } else {
+        1.0
+    };
+    [
+        (
+            "animation-duration",
+            format!("calc({}ms / var(--m-speed, {}))", m.length_ms, fmt(speed)),
+        ),
+        ("animation-timing-function", "linear".into()),
+        (
+            "animation-delay",
+            format!("var(--m-delay, {}ms)", c.delay_ms),
+        ),
+        (
+            "animation-iteration-count",
+            format!("var(--m-iter, {iter})"),
+        ),
+        ("animation-direction", format!("var(--m-dir, {dir})")),
+        ("animation-fill-mode", format!("var(--m-fill, {fill})")),
+    ]
+}
+
+/// The motion of every element under `roots`: the custom properties
+/// registered, each element's animations (inside `@media
+/// (prefers-reduced-motion: no-preference)` when `wrap`), then the keyframes.
+/// Empty when nothing under them moves.
+pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap: bool) -> String {
+    // Each moving element's class, the selector its rule uses, and its motion.
+    let mut moving: Vec<(String, String, Motion)> = Vec::new();
+    for root in roots {
+        root.each(&mut |e| {
+            if let Some(m) = &e.motion {
+                let selector = match e.instance.is_some() {
+                    true => format!(".{0}.{0}", e.class),
+                    false => format!(".{}", e.class),
+                };
+                moving.push((e.class.clone(), selector, (**m).clone()));
+            }
+        });
+    }
+    if moving.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut registered: Vec<&str> = Vec::new();
+    for (_, _, m) in &moving {
+        for a in &m.anims {
+            if !registered.contains(&a.property) {
+                registered.push(a.property);
+            }
+        }
+    }
+    for p in &registered {
+        let (syntax, initial) = registration(p);
+        let _ = writeln!(
+            out,
+            "@property {p} {{\n  syntax: '{syntax}';\n  inherits: false;\n  initial-value: {initial};\n}}"
+        );
+    }
+    let indent = if wrap { "  " } else { "" };
+    if wrap {
+        out.push_str("@media (prefers-reduced-motion: no-preference) {\n");
+    }
+    for (class, selector, m) in &moving {
+        let names: Vec<String> = m
+            .anims
+            .iter()
+            .map(|a| format!("{class}-{}", a.suffix))
+            .collect();
+        let _ = writeln!(out, "{indent}{selector} {{");
+        let _ = writeln!(out, "{indent}  animation-name: {};", names.join(", "));
+        for (p, v) in clock_decls(m) {
+            let _ = writeln!(out, "{indent}  {p}: {v};");
+        }
+        let _ = writeln!(out, "{indent}}}");
+    }
+    if wrap {
+        out.push_str("}\n");
+    }
+    for (class, _, m) in &moving {
+        for a in &m.anims {
+            let _ = write!(out, "@keyframes {class}-{} {{\n{}}}\n", a.suffix, a.frames);
+        }
+    }
+    out
+}
+
+/// The keyframe suffix for a custom property: the name less its `--m-`.
+pub(super) fn suffix(property: &'static str) -> &'static str {
+    property.trim_start_matches("--m-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mastik_core::build::skew_x;
+    use mastik_core::motion::{Pose, compose};
+
+    /// Where CSS puts the element point `u`: placed at `at`, then `translate`,
+    /// `rotate` and `scale` about the origin, then `transform`, the pose's
+    /// offsets added as the custom properties add them.
+    fn css_point(at: Vec2, s: &Split, pose: &Pose, u: Point) -> Point {
+        let o = s.origin.to_vec2();
+        let m = Affine::translate(at + o + s.shift + pose.offset)
+            * Affine::rotate((s.degrees + pose.rotation).to_radians())
+            * Affine::scale_non_uniform(pose.scale.x, pose.scale.y)
+            * s.rest
+            * Affine::translate(-o);
+        m * u
+    }
+
+    fn turned() -> (Affine, Point, Pose) {
+        let design =
+            Affine::translate((120.0, 64.0)) * Affine::rotate(0.4) * skew_x(0.3) * Affine::FLIP_X;
+        let pose = Pose {
+            offset: Vec2::new(7.0, -3.0),
+            rotation: 385.0,
+            scale: Vec2::new(1.5, 0.8),
+            ..Pose::default()
+        };
+        (design, Point::new(10.0, 30.0), pose)
+    }
+
+    /// A box turned about its centre, split about the pivot, lands every point
+    /// where `motion::compose` puts it, for a box whose corner is not the origin.
+    ///
+    /// flip: `split_box`'s shift as `off - linear * off` → fails at the
+    /// composed point.
+    #[test]
+    fn a_split_box_composes_as_the_evaluator_does() {
+        let (design, pivot, pose) = turned();
+        for bx in [
+            mastik_core::kurbo::Rect::new(0.0, 0.0, 80.0, 40.0),
+            mastik_core::kurbo::Rect::new(-10.0, -5.0, 70.0, 35.0),
+        ] {
+            let (center, top_left) = (bx.center(), bx.origin());
+            // The walk's placement: turned about the centre, it draws the design.
+            let at = (design * center).to_vec2() - (center - top_left);
+            let s = split_box(css::linear(design), center, top_left, pivot);
+            for p in [
+                Point::new(0.0, 0.0),
+                Point::new(80.0, 40.0),
+                Point::new(13.0, -7.0),
+            ] {
+                let want = compose(design, pivot, &pose) * p;
+                let got = css_point(at, &s, &pose, p - top_left.to_vec2());
+                assert!(
+                    (want - got).hypot() < 1e-9,
+                    "the composed point: {want:?} {got:?}"
+                );
+                // At rest the split draws the design.
+                let rest = css_point(at, &s, &Pose::default(), p - top_left.to_vec2());
+                assert!((design * p - rest).hypot() < 1e-9);
+            }
+        }
+    }
+
+    /// A picture placed by a whole matrix, split about the pivot, composes as
+    /// the evaluator does.
+    ///
+    /// flip: `split_picture`'s origin as the pivot itself, not taken into the
+    /// picture's pixels → fails at the composed point.
+    #[test]
+    fn a_split_picture_composes_as_the_evaluator_does() {
+        let (design, pivot, pose) = turned();
+        let to_layer = Affine::translate((-5.0, -2.0)) * Affine::rotate(-0.2);
+        let s = split_picture(design * to_layer, to_layer, pivot);
+        for p in [
+            Point::new(0.0, 0.0),
+            Point::new(80.0, 40.0),
+            Point::new(13.0, -7.0),
+        ] {
+            let want = compose(design, pivot, &pose) * p;
+            let got = css_point(Vec2::ZERO, &s, &pose, to_layer.inverse() * p);
+            assert!(
+                (want - got).hypot() < 1e-9,
+                "the composed point: {want:?} {got:?}"
+            );
+        }
+    }
+
+    fn track(property: Property, keys: &[(u32, Value, Ease)]) -> Track {
+        Track {
+            property,
+            keys: keys
+                .iter()
+                .map(|&(ms, value, ease)| Key { ms, value, ease })
+                .collect(),
+            by_parent: false,
+        }
+    }
+
+    /// Keys land at their time over the length, held from 0% to the first and
+    /// from the last to 100%; each segment's ease sits on the keyframe it starts.
+    ///
+    /// flip: `keyframes` leaving out the leading `0%` → fails at "held from 0%".
+    #[test]
+    fn keys_span_the_timeline_with_their_eases() {
+        let n = Value::Number;
+        let t = track(
+            Property::Y,
+            &[
+                (200, n(-80.0), Ease::Curve(Easing::EaseOut)),
+                (
+                    1000,
+                    n(0.0),
+                    Ease::Steps {
+                        count: 4,
+                        jump: Jump::Start,
+                    },
+                ),
+                (1600, n(12.5), Ease::default()),
+            ],
+        );
+        let mut notes = Vec::new();
+        let f = keyframes(&t, "--m-y", 2400, &mut notes);
+        assert!(
+            f.contains("  0%, 8.3333% { --m-y: -80px; animation-timing-function: ease-out; }"),
+            "held from 0%: {f}"
+        );
+        assert!(
+            f.contains("  41.6667% { --m-y: 0; animation-timing-function: steps(4, jump-start); }"),
+            "{f}"
+        );
+        assert!(f.contains("  66.6667%, 100% { --m-y: 12.5px; }"), "{f}");
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    /// A spring is a sampled `linear()` from the evaluator: one that settles
+    /// before the next key reaches its value at its settle time; one the next
+    /// key cuts ends short of 1 and is reported.
+    ///
+    /// flip: `spring` sampling over the gap instead of `span` → fails at "the
+    /// evaluator's progress one stop in".
+    #[test]
+    fn a_spring_is_a_sampled_linear_cut_at_the_next_key() {
+        let spring = Ease::Spring {
+            mass: 1.0,
+            stiffness: 170.0,
+            damping: 26.0,
+        };
+        let settle = settle_ms(&spring).unwrap();
+        let n = Value::Number;
+        let long = track(
+            Property::X,
+            &[(0, n(0.0), spring), (4000, n(100.0), spring)],
+        );
+        let mut notes = Vec::new();
+        let f = keyframes(&long, "--m-x", 4000, &mut notes);
+        let line = f.lines().next().unwrap();
+        assert!(line.contains("linear(0, "), "{f}");
+        assert!(line.ends_with(", 1); }"), "ends settled: {f}");
+        // Stops are even over the settle time, each the evaluator's progress.
+        let inner = &line[line.find("linear(").unwrap() + 7..line.rfind(')').unwrap()];
+        let stops: Vec<&str> = inner.split(", ").collect();
+        let at = settle / (stops.len() - 1) as f64;
+        assert_eq!(
+            stops[1],
+            num(segment_progress(&spring, at, 4000.0), 4),
+            "the evaluator's progress one stop in: {f}"
+        );
+        assert!(
+            f.contains(&format!("  {} {{ --m-x: 100px; }}", pct(settle, 4000.0))),
+            "reaches its value at its settle time: {f}"
+        );
+        assert!(
+            notes[0].starts_with("spring at 0 ms written as linear() with "),
+            "{notes:?}"
+        );
+
+        let cut = track(Property::X, &[(0, n(0.0), spring), (100, n(100.0), spring)]);
+        let mut notes = Vec::new();
+        let f = keyframes(&cut, "--m-x", 1000, &mut notes);
+        let first = f.lines().next().unwrap();
+        assert!(!first.ends_with(", 1); }"), "cut short of 1: {f}");
+        assert!(
+            notes[0].ends_with("cut at the next key before it settles"),
+            "{notes:?}"
+        );
+    }
+
+    /// Keys past the length never play: the segment running past it is sampled
+    /// up to the end, and the report says so.
+    ///
+    /// flip: `keyframes` never taking its past-the-end arm → fails at "the value
+    /// at the end".
+    #[test]
+    fn keys_past_the_end_are_sampled_up_to_it() {
+        let n = Value::Number;
+        let t = track(
+            Property::Opacity,
+            &[
+                (0, n(0.0), Ease::Curve(Easing::Linear)),
+                (2000, n(1.0), Ease::default()),
+            ],
+        );
+        let mut notes = Vec::new();
+        let f = keyframes(&t, "--m-op", 1000, &mut notes);
+        assert!(
+            f.contains("  100% { --m-op: 0.5; }"),
+            "the value at the end: {f}"
+        );
+        assert!(
+            !f.contains("--m-op: 1;"),
+            "the key past the end never plays: {f}"
+        );
+        assert_eq!(notes[0], "1 key past the timeline's end never plays");
+        assert!(notes[1].contains("sampled at 60 fps"), "{notes:?}");
+    }
+}
