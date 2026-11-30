@@ -835,3 +835,29 @@ fn a_glass_goes_out_as_its_background_blur_and_is_reported() {
         "the glass's blur as Sketch's background blur"
     );
 }
+
+/// A texture has no Sketch form: it is left out and the report says so.
+/// flip: the `Texture` arm in `sketch`'s effects reporting nothing → fails at
+/// the assert.
+#[test]
+fn a_texture_is_left_out_and_reported() {
+    let mut f = fixture();
+    let glow = named(&f.doc, "Glow");
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetEffects {
+                id: glow,
+                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                    mastik_core::EffectKind::Texture(mastik_core::noise::Texture::default()),
+                )]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    assert!(
+        out.approximated.iter().any(|s| s == "Texture, left out"),
+        "{:?}",
+        out.approximated
+    );
+}

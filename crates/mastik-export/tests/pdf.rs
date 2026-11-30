@@ -199,23 +199,43 @@ fn an_effect_is_reported_as_pixels() {
 }
 
 /// A texture's raster in the PDF is not the canvas's, and the report says so; a
-/// shadow alone does not carry the note.
-/// flip: `approximations` without the texture note → fails at "texture".
+/// texture of no amount beside a shadow, and a shadow alone, do not carry the
+/// note.
+/// flip: `approximations` without the texture note → fails at "a texture";
+/// without `has_ink` → fails at "no amount"; noting every visible effect →
+/// fails at "a shadow".
 #[test]
 fn a_texture_is_reported_as_torn_differently() {
     const NOTE: &str = "a texture, its edge torn differently from the canvas";
-    let mut f = common::fixture();
-    f.doc
-        .apply(&Transaction(vec![Operation::SetEffects {
-            id: f.rect,
-            effects: keyed_by_position([Effect::new(EffectKind::Texture(
-                mastik_core::Texture::default(),
-            ))]),
-        }]))
-        .expect("a texture");
-    f.res = Resolved::rebuild(&f.doc);
-    let notes = approximated(&f.doc, &f.res, &[f.rect], ExportText::Live);
-    assert!(notes.iter().any(|s| s == NOTE), "texture: {notes:?}");
+    let texture = |amount| {
+        Effect::new(EffectKind::Texture(mastik_core::Texture {
+            amount,
+            ..mastik_core::Texture::default()
+        }))
+    };
+    let shadow = || Effect::new(EffectKind::DropShadow(mastik_core::Shadow::default()));
+    // The shadow beside the empty texture gives the layer ink, so the texture's
+    // own test is what keeps the note off.
+    for (effects, noted, case) in [
+        (
+            vec![texture(mastik_core::Texture::default().amount)],
+            true,
+            "a texture",
+        ),
+        (vec![texture(0.0), shadow()], false, "no amount"),
+        (vec![shadow()], false, "a shadow"),
+    ] {
+        let mut f = common::fixture();
+        f.doc
+            .apply(&Transaction(vec![Operation::SetEffects {
+                id: f.rect,
+                effects: keyed_by_position(effects),
+            }]))
+            .expect("the effect");
+        f.res = Resolved::rebuild(&f.doc);
+        let notes = approximated(&f.doc, &f.res, &[f.rect], ExportText::Live);
+        assert_eq!(notes.iter().any(|s| s == NOTE), noted, "{case}: {notes:?}");
+    }
 }
 
 /// An inverted alpha mask goes to pixels and says so; an inverted shape mask is

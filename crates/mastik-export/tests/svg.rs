@@ -1,6 +1,7 @@
 //! SVG export: completeness (every node kind appears) and well-formedness.
 
 mod common;
+mod rich;
 
 use mastik_core::kurbo::Vec2;
 use mastik_core::{
@@ -5696,6 +5697,84 @@ fn a_moving_gif_exports_its_poster_as_png() {
         frame_of("pix-anim-f1"),
         [0, 0, 255, 255],
         "the chosen poster"
+    );
+}
+
+/// An embedded video exports as a PNG of its poster, decoded at its moment, one
+/// payload per moment, with no adjustment filter, and the export is reported
+/// as stilled; the video itself never lands in the file.
+///
+/// flip: `collect_defs` without its `_ if video` arm → fails at "no video in a
+/// still"; one payload per video rather than per moment → fails at the
+/// `pix-v-t3000` lookup.
+#[test]
+fn a_video_exports_its_poster_as_png() {
+    use base64::Engine as _;
+    use mastik_core::{Fill, ImageBrush, ImageRef};
+    let mut f = rich::video_board(0.0);
+    let board = rich::named(&f.doc, "Board");
+    let at = |poster: f64| {
+        mastik_core::Brush::Image(ImageBrush {
+            image: ImageRef {
+                poster,
+                adjust: mastik_core::ImageAdjust {
+                    exposure: 0.5,
+                    ..Default::default()
+                },
+                ..ImageRef::new(mastik_core::ImageId("v".into()))
+            },
+            sampler: Default::default(),
+        })
+    };
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: board,
+            fills: keyed_by_position([0.0, 3.0].map(|poster| Fill {
+                brush: at(poster).into(),
+                visible: true,
+            })),
+        }]))
+        .expect("two posters of the video");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = mastik_export::svg::svg_of_reported(&f.doc, &f.res, &[board]);
+    assert!(
+        !out.svg.contains("data:video/mp4"),
+        "no video in a still:\n{}",
+        out.svg
+    );
+    assert!(
+        !out.svg.contains("<filter id=\"adj-"),
+        "no adjustment filter"
+    );
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == mastik_export::svg::STILLED),
+        "{:?}",
+        out.approximated
+    );
+    let png_of = |payload: &str| {
+        let at = out
+            .svg
+            .find(&format!(r#"id="{payload}" href="data:image/png;base64,"#))
+            .unwrap_or_else(|| panic!("{payload} as a PNG:\n{}", out.svg));
+        let b64 = out.svg[at..]
+            .split("base64,")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .unwrap();
+        base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap()
+    };
+    let seconds = rich::VIDEO_SECONDS;
+    assert!(
+        rich::centre_is(&png_of("pix-v-t0"), seconds[0]),
+        "the first second"
+    );
+    assert!(
+        rich::centre_is(&png_of("pix-v-t3000"), seconds[3]),
+        "the third second"
     );
 }
 

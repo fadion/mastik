@@ -5481,6 +5481,37 @@ fn a_glass_makes_its_layer_a_picture() {
     assert!(!css.contains("backdrop-filter"), "{css}");
 }
 
+/// A texture tears the outline, which CSS cannot: the layer is a picture, which
+/// draws it exactly, and the report's positioned list says why; a texture of no
+/// amount leaves it plain CSS.
+///
+/// flip: `walk`'s blocker answering nothing for a texture → fails at "a
+/// texture"; without `has_ink` → fails at "no amount".
+#[test]
+fn a_texture_makes_its_layer_a_picture() {
+    for (amount, pictured, case) in [(4.0, true, "a texture"), (0.0, false, "no amount")] {
+        let mut d = Doc::new();
+        let f = d.frame(None, 0.0, 0.0, 100.0, 100.0, "Board");
+        let r = d.rect(f, 20.0, 20.0, 60.0, 60.0, 0.0);
+        d.fill(r, solid(40, 90, 200, 255));
+        d.effects(
+            r,
+            vec![EffectKind::Texture(mastik_core::Texture {
+                amount,
+                ..mastik_core::Texture::default()
+            })],
+        );
+        let (doc, res) = d.done();
+        let out = html_of(&doc, &res, &[f]);
+        assert_eq!(
+            out.positioned.iter().any(|s| s.contains("a texture")),
+            pictured,
+            "{case}: {:?}",
+            out.positioned
+        );
+    }
+}
+
 /// A progressive blur, either kind, has no CSS form: the layer is a picture,
 /// and the report says why.
 /// flip: dropping `picture_reason`'s progressive check → fails at the

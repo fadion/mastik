@@ -1694,6 +1694,79 @@ mod tests {
         );
     }
 
+    /// A progressive blur's effect spec says where it runs (`end`, `angle`) past
+    /// its start radius, and a glass and a texture say their own numbers.
+    ///
+    /// flip: dropping `spec["angle"]` → fails at the blur; the glass arm
+    /// without its `rim` → fails at the glass; the texture's `amount` as its
+    /// size → fails at the texture.
+    #[test]
+    fn design_context_says_a_progressive_blur_a_glass_and_a_texture() {
+        let ramped = EffectKind::BackgroundBlur {
+            radius: 24.0,
+            ramp: Some(mastik_core::BlurRamp::down(0.0)),
+        };
+        let glass = mastik_core::Glass::default();
+        let texture = mastik_core::Texture::default();
+        let (s, _) = with(json!({
+            "kind": frame(400.0, 200.0), "name": "Page", "fills": fill(255, 255, 255),
+            "children": [
+                {
+                    "kind": rect(100.0, 100.0, 0.0), "fills": fill(9, 9, 9),
+                    "effects": [Effect::new(ramped)],
+                },
+                {
+                    "kind": rect(100.0, 100.0, 0.0), "transform": at(150.0, 0.0),
+                    "fills": fill(9, 9, 9),
+                    "effects": [Effect::new(EffectKind::Glass(glass.clone()))],
+                },
+                {
+                    "kind": rect(100.0, 100.0, 0.0), "transform": at(300.0, 0.0),
+                    "fills": fill(9, 9, 9),
+                    "effects": [Effect::new(EffectKind::Texture(texture))],
+                },
+            ],
+        }));
+        let out = design_context(&s, &json!({})).unwrap();
+        let spec = |kind: &str| {
+            let mut v = out["shadows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["kind"] == json!(kind))
+                .unwrap_or_else(|| panic!("no {kind} in {out}"))
+                .clone();
+            v.as_object_mut().unwrap().remove("count");
+            v
+        };
+        assert_eq!(
+            spec("background_blur"),
+            json!({ "kind": "background_blur", "blur": 24.0, "end": 0.0, "angle": 90.0 }),
+            "the blur"
+        );
+        assert_eq!(
+            spec("glass"),
+            json!({
+                "kind": "glass",
+                "blur": r2(glass.blur),
+                "frost": r2(glass.frost),
+                "bend": r2(glass.bend),
+                "depth": r2(glass.depth),
+                "rim": hex(glass.rim.color),
+            }),
+            "the glass"
+        );
+        assert_eq!(
+            spec("texture"),
+            json!({
+                "kind": "texture",
+                "size": [r2(texture.size[0]), r2(texture.size[1])],
+                "amount": r2(texture.amount),
+            }),
+            "the texture"
+        );
+    }
+
     /// `check_layout` finds each lint once on a card built to show it, and
     /// nothing on the layers placed well; a plain shape the card crops ("Bleed")
     /// is a decoration, not a clipped layer.

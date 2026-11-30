@@ -1,9 +1,88 @@
 //! Snapshot projection: schema completeness, serde round-trip, determinism.
 
 mod common;
+mod rich;
 
 use mastik_core::keyed_by_position;
 use mastik_export::snapshot::{Geometry, PaintSummary, Snapshot, snapshot};
+
+/// The `moving` summary of the first fill of the layer named `name`.
+fn moving_of(f: &rich::Fixture, name: &str) -> Option<mastik_export::snapshot::MovingSummary> {
+    let id = rich::named(&f.doc, name);
+    let snap = snapshot(&f.doc, &f.res);
+    let n = snap.nodes.iter().find(|n| n.id == wire(id)).unwrap();
+    match &n.fills[0].paint {
+        PaintSummary::Image { moving, .. } => moving.clone(),
+        other => panic!("not a picture: {other:?}"),
+    }
+}
+
+/// A GIF's and a video's `moving` say their kind, frames, loop length and
+/// poster; a one-frame GIF and a still have none.
+///
+/// flip: `moving` always `None` → fails at "a GIF moves"; `kind` always `gif`
+/// → fails at "a video"; `frames` and `length` swapped → fails at "a GIF
+/// moves".
+#[test]
+fn a_moving_picture_says_how_it_moves() {
+    use mastik_export::snapshot::MovingSummary;
+    let gif = rich::gif_board(0.1);
+    assert_eq!(
+        moving_of(&gif, "Board"),
+        Some(MovingSummary {
+            kind: "gif".into(),
+            frames: 2,
+            length: 0.2,
+            poster: 0.1,
+        }),
+        "a GIF moves"
+    );
+    let video = rich::video_board(2.0);
+    assert_eq!(
+        moving_of(&video, "Board"),
+        Some(MovingSummary {
+            kind: "video".into(),
+            frames: 4,
+            length: 4.0,
+            poster: 2.0,
+        }),
+        "a video"
+    );
+
+    // The GIF's bytes swapped for a one-frame GIF, then a PNG.
+    let mut still = rich::gif_board(0.0);
+    let id = mastik_core::ImageId("g".into());
+    let one_frame = {
+        let mut gif = Vec::new();
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+        let f = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 255, 0, 255]));
+        enc.encode_frame(image::Frame::new(f)).unwrap();
+        drop(enc);
+        gif
+    };
+    let png = mastik_export::png::encode_rgba8(&[0, 255, 0, 255].repeat(4), 2, 2);
+    for (bytes, format) in [
+        (one_frame, mastik_core::ImageFormat::Gif),
+        (png, mastik_core::ImageFormat::Png),
+    ] {
+        still
+            .doc
+            .apply(&mastik_core::Transaction(vec![
+                mastik_core::Operation::RemoveImage { id: id.clone() },
+                mastik_core::Operation::AddImage {
+                    id: id.clone(),
+                    entry: mastik_core::ImageEntry {
+                        source: mastik_core::ImageSource::Embedded(bytes.into()),
+                        format,
+                        width: 2,
+                        height: 2,
+                    },
+                },
+            ]))
+            .expect("the picture swapped");
+        assert_eq!(moving_of(&still, "Board"), None, "{format:?} is still");
+    }
+}
 
 #[test]
 fn snapshot_covers_tree_and_kinds() {
