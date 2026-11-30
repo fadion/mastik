@@ -109,12 +109,7 @@ pub fn named_marks(chart: &Chart) -> Option<Vec<(String, BrushSource)>> {
 /// Whether a column or bar chart colours its bars by category: asked to, with
 /// one series shown.
 pub fn by_category(chart: &Chart) -> bool {
-    let shown = chart
-        .mapping
-        .series
-        .iter()
-        .filter(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible))
-        .count();
+    let shown = chart.shown_series().count();
     chart.options.by_category
         && shown == 1
         && matches!(chart.kind, super::ChartKind::Column | super::ChartKind::Bar)
@@ -141,12 +136,8 @@ fn mark_places(chart: &Chart) -> Option<Vec<(String, usize)>> {
             return Some(nodes.map(|(i, (n, _))| (n, i)).collect());
         }
         super::ChartKind::Pie => {
-            // The first visible series, as the generator reads it.
-            let first = m
-                .series
-                .iter()
-                .find(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible));
-            let Some(vc) = at(first.copied()) else {
+            // The first series drawn, as the generator reads it.
+            let Some(vc) = at(chart.shown_series().next()) else {
                 return Some(out);
             };
             for (i, r) in rows().enumerate() {
@@ -352,6 +343,19 @@ pub fn bound_variables(chart: &Chart) -> Option<Vec<crate::VarId>> {
 mod tests {
     use super::*;
     use crate::chart::ChartKind;
+
+    /// A mapped column the table no longer holds draws nothing, so it does not
+    /// count against a one-series chart coloured by category.
+    /// flip: `by_category` counting mapped series by their style alone → fails
+    /// at "one series drawn".
+    #[test]
+    fn a_mapped_column_the_table_lacks_is_no_series_shown() {
+        let mut chart = Chart::sample(ChartKind::Column);
+        chart.mapping.series.truncate(1);
+        chart.mapping.series.push(ColumnId(u32::MAX));
+        chart.options.by_category = true;
+        assert!(by_category(&chart), "one series drawn");
+    }
 
     /// A series with no style reads the palette at its place; a written one reads
     /// back; a palette pick puts it back on the palette.

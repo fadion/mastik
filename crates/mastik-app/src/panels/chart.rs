@@ -5983,19 +5983,7 @@ fn auto_extent(chart: &Chart, value: bool) -> (f64, f64) {
             t.rows.iter().map(|r| chart::parse_number(&r[i])).collect()
         })
     };
-    let shown: Vec<chart::ColumnId> = chart
-        .mapping
-        .series
-        .iter()
-        .copied()
-        .filter(|c| {
-            chart
-                .series
-                .iter()
-                .find(|s| s.column == *c)
-                .is_none_or(|s| s.visible)
-        })
-        .collect();
+    let shown: Vec<chart::ColumnId> = chart.shown_series().collect();
     let o = &chart.options;
     let stacking = match chart.kind {
         ChartKind::Column | ChartKind::Bar => o.bars.stacking,
@@ -7293,8 +7281,9 @@ mod tests {
 
     /// Marks offers the chart's spacing, order, stroke and ground, and Labels
     /// its totals and role rows, a column chart keeping *Label line ends*
-    /// shown, disabled.
-    /// flip: `chart_plot_rows` leaving out the spacing line → fails at "padding".
+    /// shown, disabled, and *Stack totals* disabled until its bars stack.
+    /// flip: `chart_plot_rows` leaving out the spacing line → fails at "padding";
+    /// the *Label line ends* row given `Ok(())` → fails at "line ends disabled".
     #[test]
     fn the_card_offers_the_rows_the_model_has() {
         let ctx = egui::Context::default();
@@ -7322,14 +7311,29 @@ mod tests {
         for row in ["Stack totals", "Label line ends", "BY ROLE", "Axis titles"] {
             assert!(drawn(&out, row), "{row}");
         }
-        let chart = chart_at(&app, app.session.selection.ids()[0]);
-        assert!(line_ends_live(chart.kind).is_err(), "line ends disabled");
-        assert!(
-            totals_live(chart.options.bars.stacking).is_err(),
-            "totals disabled"
-        );
-        assert!(line_ends_live(ChartKind::Line).is_ok());
-        assert!(totals_live(chart::Stacking::Stacked).is_ok());
+        // Disabled is told by the row's look against the same row live, each
+        // past the inspector's fade-in so both are drawn at rest.
+        let at_rest = |app: &mut MastikApp| {
+            let mut out = Vec::new();
+            for _ in 0..40 {
+                out = shapes(&ctx, app);
+            }
+            out
+        };
+        let out = at_rest(&mut app);
+        let ends = text_look(&out, "Label line ends");
+        let totals = text_look(&out, "Stack totals");
+        let (mut line, _) = charted(&ctx, ChartKind::Line);
+        line.chart_tab = ChartTab::Labels;
+        let live_ends = text_look(&at_rest(&mut line), "Label line ends");
+        assert!(live_ends.is_some(), "the fixture: a line chart's row");
+        assert_ne!(ends, live_ends, "line ends disabled");
+        let id = app.session.selection.ids()[0];
+        let mut stacked = chart_at(&app, id);
+        stacked.options.bars.stacking = chart::Stacking::Stacked;
+        app.chart_commit(id, "Stack", stacked);
+        let live_totals = text_look(&at_rest(&mut app), "Stack totals");
+        assert_ne!(totals, live_totals, "totals disabled");
     }
 
     /// The chart frame's background as one solid colour, for a test.
