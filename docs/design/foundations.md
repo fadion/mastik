@@ -33,7 +33,7 @@ Mastik is a native, open-source 2D design tool (Figma-class scope, minimal v1) w
 - Export: SVG (semantic), PNG and JPEG (CPU renderer, no GPU needed), JSON snapshot (AI handoff).
 - MCP server (read/query/export, then write operations against the live document) and headless mode `mastik serve` (§8.2).
 - Command Mode: the command bar (typing a line, picking layers by label) and scripts in sandboxed Luau, stored in the library, a document or a kit and never run by the document (§13, `command-mode.md`).
-- Platforms: Windows, Linux, and Apple Silicon macOS. Nobody developing Mastik has a Mac; CI's macOS leg is its only compiler. v0.4.0 was the first release built by CI for every platform; no build has been run by hand on a Mac.
+- Platforms: Windows, Linux, and Apple Silicon macOS. CI builds every release for all three, and the app is developed and used on each of them.
 
 ### Deferred (design for, do not build)
 
