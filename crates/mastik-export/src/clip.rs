@@ -11,7 +11,7 @@ use openh264::decoder::{DecodeOptions, DecodedYUV, Decoder, DecoderConfig, Flush
 use openh264::encoder::{BitRate, EncoderConfig, FrameRate, RateControlMode, UsageType};
 use openh264::formats::{RgbaSliceU8, YUVBuffer, YUVSource};
 use std::borrow::Cow;
-use std::io::{Cursor, Read, Seek};
+use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -83,7 +83,8 @@ pub struct Preset {
 
 impl Preset {
     /// A picture fill's clip: 1080p at 30 fps around 3.5 Mbps. One IDR a
-    /// second keeps a seek or the loop's wrap to at most a second of decoding.
+    /// second keeps a seek or the loop's wrap in a re-encoded clip to at most
+    /// a second of decoding; a kept source may run two between sync samples.
     pub const DESIGN: Preset = Preset {
         max_side: 1920,
         max_fps: 30,
@@ -185,21 +186,21 @@ impl Preset {
     /// What `bytes` hold, refused when they are past this preset's size or
     /// length or are not an H.264 MP4.
     pub fn probe(&self, bytes: &[u8]) -> Result<Probe, ClipError> {
-        self.read(bytes).map(|(_, index)| index.probe())
+        self.read(bytes).map(|index| index.probe())
     }
 
-    /// `bytes` read and indexed, refused as [`Preset::probe`] refuses them.
-    fn read<'a>(&self, bytes: &'a [u8]) -> Result<Indexed<'a>, ClipError> {
+    /// `bytes` indexed, refused as [`Preset::probe`] refuses them.
+    fn read(&self, bytes: &[u8]) -> Result<Index, ClipError> {
         let len = bytes.len() as u64;
         if len > self.max_bytes {
             return Err(ClipError::TooLarge { bytes: len });
         }
-        let (reader, index) = Source::read(Cursor::new(bytes), bytes)?;
+        let index = Source::read(bytes, self.max_seconds)?;
         let seconds = index.duration_s();
         if seconds > self.max_seconds + 1e-6 {
             return Err(ClipError::TooLong { seconds });
         }
-        Ok((reader, index))
+        Ok(index)
     }
 
     /// `bytes` as a clip within this preset: the source's own bytes when it
@@ -212,7 +213,7 @@ impl Preset {
         progress: &dyn Fn(f32),
         cancel: &AtomicBool,
     ) -> Result<Prepared, ClipError> {
-        let (mut reader, index) = self.read(bytes)?;
+        let index = self.read(bytes)?;
         let probe = index.probe();
         let n = index.samples.len();
         let report = |i: usize| progress(i as f32 / n.max(1) as f32);
@@ -221,7 +222,7 @@ impl Preset {
             let mut size = None;
             let mut frames = 0;
             let mut stream = Stream::new(&index, 0)?;
-            stream.run(&mut reader, &index, &mut |yuv, _| {
+            stream.run(bytes, &index, &mut |yuv, _| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(ClipError::Cancelled);
                 }
@@ -248,18 +249,19 @@ impl Preset {
                 });
             }
         }
-        self.reencode(&mut reader, &index, &report, cancel)
+        self.reencode(bytes, &index, &report, cancel)
             .inspect(|_| progress(1.0))
     }
 
     /// Whether a source of `probe` keeps to this preset as it is: no audio,
-    /// no turn, frames in display order, small enough, no faster than
-    /// `max_fps`, a sync sample first and at least every `max_key_gap`, and no
-    /// more bits a second than `max_bitrate`.
+    /// no turn, square pixels, frames in display order, small enough, no
+    /// faster than `max_fps`, a sync sample first and at least every
+    /// `max_key_gap`, and no more bits a second than `max_bitrate`.
     fn keeps(&self, probe: &Probe, index: &Index) -> bool {
         let slots = index.kept(self.max_fps);
         !probe.audio
             && index.turns == 0
+            && index.square()
             && !probe.reordered
             && probe.width.max(probe.height) <= self.max_side
             && slots.iter().all(|k| *k)
@@ -268,11 +270,12 @@ impl Preset {
             && probe.bitrate <= self.max_bitrate
     }
 
-    /// Every kept frame of the source decoded, turned upright, scaled to fit
-    /// `max_side` and encoded again at the source's own times.
-    fn reencode<R: Read + Seek>(
+    /// Every kept frame of the source decoded, turned upright, resampled to
+    /// square pixels, scaled to fit `max_side` and encoded again at the
+    /// source's own times.
+    fn reencode(
         &self,
-        reader: &mut Mp4Reader<R>,
+        file: &[u8],
         index: &Index,
         report: &dyn Fn(usize),
         cancel: &AtomicBool,
@@ -286,7 +289,7 @@ impl Preset {
         let mut rgba = Vec::new();
         let mut done = 0;
         let mut stream = Stream::new(index, 0)?;
-        stream.run(reader, index, &mut |yuv, p| {
+        stream.run(file, index, &mut |yuv, p| {
             if cancel.load(Ordering::Relaxed) {
                 return Err(ClipError::Cancelled);
             }
@@ -296,7 +299,9 @@ impl Preset {
                 return Ok(true);
             }
             let dims = yuv.dimensions();
-            let source = turned((dims.0 as u32, dims.1 as u32), index.turns);
+            let coded = (dims.0 as u32, dims.1 as u32);
+            let upright = turned(coded, index.turns);
+            let source = turned(index.shown(coded), index.turns);
             let out = match &mut writer {
                 Some(w) => w,
                 None => {
@@ -311,16 +316,16 @@ impl Preset {
             let window = (start as f64 / ticks_per_key) as u64;
             let key = last_key != Some(window);
             last_key = Some(window);
-            let pushed = match source == out.size() && index.turns == 0 {
+            let pushed = match upright == out.size() && index.turns == 0 {
                 true => out.push(yuv, start, key),
                 false => {
                     rgba.resize(dims.0 * dims.1 * 4, 0);
                     yuv.write_rgba8(&mut rgba);
-                    let upright = turn(&rgba, dims, index.turns);
-                    let from = (source.0 as usize, source.1 as usize);
-                    let scaled = match source == out.size() {
-                        true => upright,
-                        false => Cow::Owned(resize(&upright, from, out.size())),
+                    let turned = turn(&rgba, dims, index.turns);
+                    let from = (upright.0 as usize, upright.1 as usize);
+                    let scaled = match upright == out.size() {
+                        true => turned,
+                        false => Cow::Owned(resize(&turned, from, out.size())),
                     };
                     let size = (out.size().0 as usize, out.size().1 as usize);
                     out.push(
@@ -418,7 +423,7 @@ fn resize(rgba: &[u8], from: (usize, usize), to: (u32, u32)) -> Vec<u8> {
 /// A clip being played: its container, its index, the decoder where it has
 /// got to, and the last picture it showed.
 pub struct Clip {
-    reader: Mp4Reader<Cursor<Arc<[u8]>>>,
+    bytes: Arc<[u8]>,
     index: Index,
     stream: Option<Stream>,
     shown: Option<usize>,
@@ -430,9 +435,9 @@ impl Clip {
     /// The clip in `bytes`, its first frame decoded to learn its size.
     pub fn open(bytes: impl Into<Arc<[u8]>>) -> Result<Clip, ClipError> {
         let bytes: Arc<[u8]> = bytes.into();
-        let (reader, index) = Source::read(Cursor::new(Arc::clone(&bytes)), &bytes)?;
+        let index = Source::read(&bytes, f64::INFINITY)?;
         let mut clip = Clip {
-            reader,
+            bytes,
             index,
             stream: None,
             shown: None,
@@ -492,7 +497,7 @@ impl Clip {
         };
         let (size, rgba, shown) = (&mut self.size, &mut self.rgba, &mut self.shown);
         let turns = self.index.turns;
-        stream.run(&mut self.reader, &self.index, &mut |yuv, at| {
+        stream.run(&self.bytes, &self.index, &mut |yuv, at| {
             if at < p {
                 return Ok(true);
             }
@@ -521,30 +526,32 @@ impl Clip {
     }
 }
 
-/// A source's container and its video track's index.
-type Indexed<'a> = (Mp4Reader<Cursor<&'a [u8]>>, Index);
-
 /// The container read and indexed, behind a guard: the `mp4` crate can panic
 /// on a malformed file, and an import must refuse one rather than crash.
 struct Source;
 
 impl Source {
-    fn read<R: Read + Seek>(reader: R, file: &[u8]) -> Result<(Mp4Reader<R>, Index), ClipError> {
+    /// The index of `file`, refused as too long once its time table passes
+    /// `max_seconds`, before a sample is laid out.
+    fn read(file: &[u8], max_seconds: f64) -> Result<Index, ClipError> {
         let size = file.len() as u64;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut reader =
-                Mp4Reader::read_header(reader, size).map_err(|_| ClipError::NotH264Mp4)?;
-            let index = Index::read(&mut reader, file)?;
-            Ok((reader, index))
+            let reader = Mp4Reader::read_header(Cursor::new(file), size)
+                .map_err(|_| ClipError::NotH264Mp4)?;
+            Index::read(&reader, file, max_seconds)
         }))
         .unwrap_or(Err(ClipError::NotH264Mp4))
     }
 }
 
+/// The most samples a video track is indexed for: a thousand a second for
+/// [`MAX_SECONDS`]. The bound comes before any allocation sized by the file's
+/// own count, which a crafted `stsz` can set to four billion.
+const MAX_SAMPLES: u64 = 1000 * MAX_SECONDS as u64;
+
 /// A video track's samples: where each sits in time and which are sync
 /// samples, and what the decoder needs before the first.
 struct Index {
-    track: u32,
     timescale: u32,
     /// Bytes in each NAL unit's length prefix.
     length_size: usize,
@@ -554,6 +561,8 @@ struct Index {
     /// Per sample in decode order: its display time in ticks from the first
     /// frame, and whether it is a sync sample.
     samples: Vec<(u64, bool)>,
+    /// Per sample in decode order: its byte range in the file, inside it.
+    spans: Vec<std::ops::Range<usize>>,
     /// Each sample's place in display order.
     rank: Vec<usize>,
     /// The display times in display order.
@@ -567,25 +576,38 @@ struct Index {
     /// Clockwise quarter turns the track header's matrix shows the frames at:
     /// a phone's portrait clip is stored landscape and turned once.
     turns: u8,
+    /// The sample entry's pixel aspect, horizontal to vertical spacing:
+    /// `(1, 1)` for square pixels or no `pasp`.
+    aspect: (u32, u32),
     audio: bool,
     sample_bytes: u64,
 }
 
 impl Index {
-    fn read<R: Read + Seek>(reader: &mut Mp4Reader<R>, file: &[u8]) -> Result<Index, ClipError> {
+    /// The video track's index, laid out from the sample tables alone: no
+    /// payload is read, every sample's bytes must lie inside `file`, and the
+    /// count is bounded by [`MAX_SAMPLES`] and the time table by
+    /// `max_seconds` before anything is sized by them.
+    fn read<R>(reader: &Mp4Reader<R>, file: &[u8], max_seconds: f64) -> Result<Index, ClipError> {
+        // The crate places every sample of a fragment at one offset, so a
+        // fragmented file would decode the wrong bytes.
+        if !reader.moofs.is_empty() {
+            return Err(ClipError::NotH264Mp4);
+        }
         let entries = sample_entries(file);
         let audio = (reader.moov.traks.iter()).any(|t| &t.mdia.hdlr.handler_type.value == b"soun");
-        let (trak, avcc) = reader
+        let (trak, entry) = reader
             .moov
             .traks
             .iter()
             .zip(&entries)
-            .find_map(|(t, (kind, avcc))| {
-                (&t.mdia.hdlr.handler_type.value == b"vide" && matches!(kind, b"avc1" | b"avc3"))
-                    .then_some((t, *avcc))
+            .find_map(|(t, e)| {
+                (&t.mdia.hdlr.handler_type.value == b"vide" && matches!(&e.kind, b"avc1" | b"avc3"))
+                    .then_some((t, e))
             })
             .ok_or(ClipError::NotH264Mp4)?;
-        let (track, timescale) = (trak.tkhd.track_id, trak.mdia.mdhd.timescale);
+        let avcc = entry.avcc;
+        let timescale = trak.mdia.mdhd.timescale;
         let header_size = (
             u32::from(trak.tkhd.width.value()),
             u32::from(trak.tkhd.height.value()),
@@ -599,23 +621,58 @@ impl Index {
             Some(c) => avc_config(c).ok_or(ClipError::NotH264Mp4)?,
             None => (4, Vec::new()),
         };
-        let count = reader
-            .sample_count(track)
-            .map_err(|_| ClipError::NotH264Mp4)?;
+        let stbl = &trak.mdia.minf.stbl;
+        let count = stbl.stsz.sample_count as usize;
         if count == 0 {
             return Err(ClipError::Decode("no frames".into()));
         }
-        let mut raw = Vec::with_capacity(count as usize);
-        let mut sample_bytes = 0;
-        for id in 1..=count {
-            let s = reader
-                .read_sample(track, id)
-                .map_err(|e| ClipError::Decode(e.to_string()))?
-                .ok_or_else(|| ClipError::Decode(format!("sample {id} missing")))?;
-            sample_bytes += s.bytes.len() as u64;
-            let pts = s.start_time as i64 + i64::from(s.rendering_offset);
-            raw.push((pts, u64::from(s.duration), s.is_sync));
+        let mut left = count as u64;
+        let mut listed = 0u64;
+        for e in &stbl.stts.entries {
+            let n = u64::from(e.sample_count).min(left);
+            listed = listed.saturating_add(n * u64::from(e.sample_delta));
+            left -= n;
         }
+        let seconds = listed as f64 / f64::from(timescale);
+        if seconds > max_seconds + 1.0 {
+            return Err(ClipError::TooLong { seconds });
+        }
+        if count as u64 > MAX_SAMPLES {
+            return Err(ClipError::Decode(format!("{count} frames")));
+        }
+        let chunks: Vec<u64> = match (&stbl.stco, &stbl.co64) {
+            (Some(c), _) => c.entries.iter().map(|&o| u64::from(o)).collect(),
+            (None, Some(c)) => c.entries.clone(),
+            (None, None) => return Err(ClipError::NotH264Mp4),
+        };
+        let runs: Vec<(u32, u32)> = (stbl.stsc.entries.iter())
+            .map(|e| (e.first_chunk, e.samples_per_chunk))
+            .collect();
+        let stsz = &stbl.stsz;
+        let size = |i: usize| match stsz.sample_size {
+            0 => stsz.sample_sizes.get(i).copied(),
+            s => Some(s),
+        };
+        let spans = sample_spans(&chunks, &runs, &size, count, file.len())?;
+        let sample_bytes = spans.iter().map(|s| s.len() as u64).sum();
+        let deltas: Vec<(u32, u32)> = (stbl.stts.entries.iter())
+            .map(|e| (e.sample_count, e.sample_delta))
+            .collect();
+        let offsets: Vec<(u32, i32)> = (stbl.ctts.iter().flat_map(|c| &c.entries))
+            .map(|e| (e.sample_count, e.sample_offset))
+            .collect();
+        let times = sample_times(&deltas, &offsets, count)?;
+        let syncs = stbl.stss.as_ref().map(|s| &s.entries);
+        let raw: Vec<(i64, u64, bool)> = (times.into_iter().enumerate())
+            .map(|(i, (pts, duration))| {
+                let id = i as u32 + 1;
+                (
+                    pts,
+                    duration,
+                    syncs.is_none_or(|s| s.binary_search(&id).is_ok()),
+                )
+            })
+            .collect();
         let first = raw.iter().map(|s| s.0).min().unwrap_or(0);
         let end = raw
             .iter()
@@ -632,20 +689,35 @@ impl Index {
         let times = order.iter().map(|&i| samples[i].0).collect();
         let syncs = (0..samples.len()).filter(|&i| samples[i].1).collect();
         Ok(Index {
-            track,
             timescale,
             length_size,
             params,
             samples,
+            spans,
             rank,
             times,
             syncs,
             end: end.max(1),
             header_size,
             turns,
+            aspect: entry.aspect,
             audio,
             sample_bytes,
         })
+    }
+
+    /// Whether the frames' pixels are square, so their decoded size is the
+    /// size they show at.
+    fn square(&self) -> bool {
+        self.aspect.0 == self.aspect.1
+    }
+
+    /// A decoded frame's `size` as it shows, its pixel aspect applied to the
+    /// width.
+    fn shown(&self, size: (u32, u32)) -> (u32, u32) {
+        let (h, v) = (u64::from(self.aspect.0), u64::from(self.aspect.1));
+        let w = (u64::from(size.0) * h + v / 2) / v;
+        (u32::try_from(w).unwrap_or(u32::MAX).max(1), size.1)
     }
 
     fn duration_s(&self) -> f64 {
@@ -722,22 +794,16 @@ impl Index {
 
     /// Sample `i` (decode order) in Annex B, the parameter sets before a sync
     /// sample so decoding can start there.
-    fn annex_b<R: Read + Seek>(
-        &self,
-        reader: &mut Mp4Reader<R>,
-        i: usize,
-        out: &mut Vec<u8>,
-    ) -> Result<(), ClipError> {
+    fn annex_b(&self, file: &[u8], i: usize, out: &mut Vec<u8>) -> Result<(), ClipError> {
         let bad = |m: &str| ClipError::Decode(format!("sample {}: {m}", i + 1));
-        let s = reader
-            .read_sample(self.track, i as u32 + 1)
-            .map_err(|e| bad(&e.to_string()))?
+        let bytes = (self.spans.get(i).cloned())
+            .and_then(|s| file.get(s))
             .ok_or_else(|| bad("missing"))?;
         out.clear();
         if self.samples[i].1 {
             out.extend_from_slice(&self.params);
         }
-        let mut rest = &s.bytes[..];
+        let mut rest = bytes;
         while !rest.is_empty() {
             let (len, body) = rest
                 .split_at_checked(self.length_size)
@@ -782,16 +848,16 @@ impl Stream {
     /// Feed samples on, handing each picture and its place in display order
     /// to `each` until it answers `false`, then the last pictures held once
     /// the samples run out.
-    fn run<R: Read + Seek>(
+    fn run(
         &mut self,
-        reader: &mut Mp4Reader<R>,
+        file: &[u8],
         index: &Index,
         each: &mut dyn FnMut(&DecodedYUV<'_>, usize) -> Result<bool, ClipError>,
     ) -> Result<(), ClipError> {
         let decode = |e: openh264::Error| ClipError::Decode(e.to_string());
         let mut packet = Vec::new();
         while self.next < index.samples.len() {
-            index.annex_b(reader, self.next, &mut packet)?;
+            index.annex_b(file, self.next, &mut packet)?;
             self.next += 1;
             self.fed += 1;
             if let Some(yuv) = self.decoder.decode(&packet).map_err(decode)? {
@@ -819,10 +885,99 @@ impl Stream {
     }
 }
 
-/// Each `trak`'s first sample entry in file order: its type and, for an AVC
-/// entry, the body of its `avcC`. The `mp4` crate reads only `avc1`'s, so the
-/// boxes are walked here for `avc3` too.
-fn sample_entries(file: &[u8]) -> Vec<([u8; 4], Option<&[u8]>)> {
+/// Each sample's byte range in decode order, from the chunk offsets, the
+/// sample-to-chunk `runs` (first chunk, samples a chunk) and each sample's
+/// `size`, refused when one passes `len`.
+fn sample_spans(
+    chunks: &[u64],
+    runs: &[(u32, u32)],
+    size: &dyn Fn(usize) -> Option<u32>,
+    count: usize,
+    len: usize,
+) -> Result<Vec<std::ops::Range<usize>>, ClipError> {
+    let mut spans = Vec::with_capacity(count);
+    for (k, &(first, per_chunk)) in runs.iter().enumerate() {
+        let last =
+            (runs.get(k + 1)).map_or(chunks.len() as u64, |n| u64::from(n.0).saturating_sub(1));
+        for chunk in u64::from(first)..=last {
+            let Some(&start) = chunk.checked_sub(1).and_then(|c| chunks.get(c as usize)) else {
+                break;
+            };
+            let mut at = start;
+            for _ in 0..per_chunk {
+                if spans.len() == count {
+                    return Ok(spans);
+                }
+                let i = spans.len();
+                let bad = |m: &str| ClipError::Decode(format!("sample {}: {m}", i + 1));
+                let n = size(i).ok_or_else(|| bad("no size"))?;
+                let end = at.saturating_add(u64::from(n));
+                if end > len as u64 {
+                    return Err(bad("past the end of the file"));
+                }
+                spans.push(at as usize..end as usize);
+                at = end;
+            }
+        }
+    }
+    match spans.len() == count {
+        true => Ok(spans),
+        false => Err(ClipError::Decode(format!(
+            "sample {} missing",
+            spans.len() + 1
+        ))),
+    }
+}
+
+/// Each sample's presentation time and duration in ticks, decode order: the
+/// decode times from the `stts` runs (count, delta), shifted by the `ctts`
+/// runs (count, offset).
+fn sample_times(
+    deltas: &[(u32, u32)],
+    offsets: &[(u32, i32)],
+    count: usize,
+) -> Result<Vec<(i64, u64)>, ClipError> {
+    let mut times = Vec::with_capacity(count);
+    let mut at = 0u64;
+    'runs: for &(n, delta) in deltas {
+        for _ in 0..n {
+            if times.len() == count {
+                break 'runs;
+            }
+            times.push((at as i64, u64::from(delta)));
+            at += u64::from(delta);
+        }
+    }
+    if times.len() < count {
+        return Err(ClipError::Decode(format!(
+            "sample {} missing",
+            times.len() + 1
+        )));
+    }
+    let mut i = 0;
+    'offsets: for &(n, offset) in offsets {
+        for _ in 0..n {
+            let Some(t) = times.get_mut(i) else {
+                break 'offsets;
+            };
+            t.0 += i64::from(offset);
+            i += 1;
+        }
+    }
+    Ok(times)
+}
+
+/// A track's first sample entry: its type, for an AVC entry the body of its
+/// `avcC`, and its pixel aspect from `pasp`.
+struct Entry<'a> {
+    kind: [u8; 4],
+    avcc: Option<&'a [u8]>,
+    aspect: (u32, u32),
+}
+
+/// Each `trak`'s first sample entry in file order. The `mp4` crate reads only
+/// `avc1`'s, so the boxes are walked here for `avc3` too.
+fn sample_entries(file: &[u8]) -> Vec<Entry<'_>> {
     fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
         boxes(data).find(|b| &b.0 == kind).map(|b| b.1)
     }
@@ -840,11 +995,29 @@ fn sample_entries(file: &[u8]) -> Vec<([u8; 4], Option<&[u8]>)> {
             .and_then(|b| child(b, b"stsd"))
             .and_then(|b| b.get(8..))
             .and_then(|b| boxes(b).next());
-        out.push(match entry {
-            // A visual sample entry's own fields take 78 bytes before its
-            // child boxes.
-            Some((kind, body)) => (kind, body.get(78..).and_then(|b| child(b, b"avcC"))),
-            None => ([0; 4], None),
+        let Some((kind, body)) = entry else {
+            out.push(Entry {
+                kind: [0; 4],
+                avcc: None,
+                aspect: (1, 1),
+            });
+            continue;
+        };
+        // A visual sample entry's own fields take 78 bytes before its child
+        // boxes.
+        let children = body.get(78..).unwrap_or_default();
+        let word = |b: &[u8], at: usize| {
+            let w: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
+            Some(u32::from_be_bytes(w))
+        };
+        let aspect = child(children, b"pasp")
+            .and_then(|p| Some((word(p, 0)?, word(p, 4)?)))
+            .filter(|&(h, v)| h > 0 && v > 0)
+            .unwrap_or((1, 1));
+        out.push(Entry {
+            kind,
+            avcc: child(children, b"avcC"),
+            aspect,
         });
     }
     out
@@ -1083,7 +1256,7 @@ pub(crate) mod tests {
         let heard = heard.into_inner();
         assert!(heard.windows(2).all(|w| w[0] <= w[1]) && heard.last() == Some(&1.0));
         assert!(heard.len() >= 60, "often enough for a pill");
-        let (_, index) = Source::read(Cursor::new(&p.bytes[..]), &p.bytes).unwrap();
+        let index = Source::read(&p.bytes, f64::INFINITY).unwrap();
         // The encoder may add one at a cut in the picture, as here.
         let keys: Vec<u64> = index.syncs.iter().map(|&s| index.samples[s].0).collect();
         assert!(
@@ -1204,7 +1377,6 @@ pub(crate) mod tests {
     fn even_index(timescale: u32, step: u64, frames: usize) -> Index {
         let samples: Vec<(u64, bool)> = (0..frames as u64).map(|i| (i * step, true)).collect();
         Index {
-            track: 1,
             timescale,
             length_size: 4,
             params: Vec::new(),
@@ -1212,9 +1384,11 @@ pub(crate) mod tests {
             rank: (0..frames).collect(),
             syncs: (0..frames).collect(),
             samples,
+            spans: Vec::new(),
             end: frames as u64 * step,
             header_size: (2, 2),
             turns: 0,
+            aspect: (1, 1),
             audio: false,
             sample_bytes: 0,
         }
@@ -1331,6 +1505,139 @@ pub(crate) mod tests {
         assert!(index.kept(30).iter().all(|k| *k), "jitter keeps all");
         let fast = even_index(60, 1, 8).kept(30);
         assert_eq!(fast, [true, false, true, false, true, false, true, false]);
+    }
+
+    /// The body of the first box `kind` in `data`.
+    fn find<'a>(data: &'a [u8], kind: &[u8; 4]) -> &'a [u8] {
+        boxes(data).find(|b| &b.0 == kind).unwrap().1
+    }
+
+    /// Where the body of the first video track's sample-table box `kind`
+    /// starts in `file`.
+    fn table_at(file: &[u8], kind: &[u8; 4]) -> usize {
+        let moov = find(file, b"moov");
+        let trak = find(moov, b"trak");
+        let stbl = find(find(find(trak, b"mdia"), b"minf"), b"stbl");
+        find(stbl, kind).as_ptr() as usize - file.as_ptr() as usize
+    }
+
+    /// The index laid out from the tables places, times and marks each
+    /// sample as the `mp4` crate's own reader does, interleaved with audio
+    /// too.
+    #[test]
+    fn the_index_matches_the_crates_own_sample_reads() {
+        for file in [
+            fixture((64, 48), 30, 30, 7),
+            with_audio(&fixture((64, 48), 30, 30, 10)),
+        ] {
+            let index = Source::read(&file, f64::INFINITY).unwrap();
+            let mut r = Mp4Reader::read_header(Cursor::new(&file), file.len() as u64).unwrap();
+            let track = (r.tracks().values())
+                .find(|t| t.track_type().ok() == Some(mp4::TrackType::Video))
+                .unwrap()
+                .track_id();
+            let mut read = Vec::new();
+            for id in 1..=r.sample_count(track).unwrap() {
+                read.push(r.read_sample(track, id).unwrap().unwrap());
+            }
+            let first = (read.iter())
+                .map(|s| s.start_time as i64 + i64::from(s.rendering_offset))
+                .min()
+                .unwrap();
+            assert_eq!(index.samples.len(), read.len());
+            for (i, s) in read.iter().enumerate() {
+                let pts = s.start_time as i64 + i64::from(s.rendering_offset) - first;
+                assert_eq!(index.samples[i], (pts as u64, s.is_sync), "sample {i}");
+                assert_eq!(&file[index.spans[i].clone()], &s.bytes[..], "sample {i}");
+            }
+        }
+    }
+
+    /// A sample table claiming four billion samples, one sample past the
+    /// file, or a run past the length cap is refused from the tables, before
+    /// anything is sized by it.
+    ///
+    /// flip: `Index::read` without the `MAX_SAMPLES` bound → fails at "too
+    /// many", the count reaching the reserve; `sample_spans` without the
+    /// file-length check → fails at "past the file".
+    #[test]
+    fn a_crafted_sample_table_is_refused_unread() {
+        let source = fixture((64, 48), 30, 30, 30);
+        let stsz = table_at(&source, b"stsz");
+        let stts = table_at(&source, b"stts");
+        let set = |file: &mut Vec<u8>, at: usize, v: u32| {
+            file[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        };
+        // stsz: version and flags, then the constant size and the count.
+        let mut many = source.clone();
+        set(&mut many, stsz + 4, 1);
+        set(&mut many, stsz + 8, u32::MAX);
+        let got = probe(&many);
+        assert!(
+            matches!(&got, Err(ClipError::Decode(m)) if m.contains("frames")),
+            "too many: {got:?}"
+        );
+        assert!(Clip::open(&many[..]).is_err());
+        let mut huge = source.clone();
+        set(&mut huge, stsz + 4, u32::MAX);
+        let got = probe(&huge);
+        assert!(
+            matches!(&got, Err(ClipError::Decode(m)) if m.contains("past the end")),
+            "past the file: {got:?}"
+        );
+        // stts: version and flags, the entry count, then each run's count
+        // and delta.
+        let mut long = many.clone();
+        set(&mut long, stts + 8, u32::MAX);
+        let got = probe(&long);
+        assert!(matches!(got, Err(ClipError::TooLong { .. })), "{got:?}");
+    }
+
+    /// `file` with a `pasp` of `h:v` added to its video sample entry. The
+    /// writer puts `moov` after `mdat`, so no chunk offset moves.
+    fn with_pasp(mut file: Vec<u8>, h: u32, v: u32) -> Vec<u8> {
+        let (heads, end) = {
+            let at = |b: &[u8]| b.as_ptr() as usize - file.as_ptr() as usize;
+            let moov = find(&file, b"moov");
+            assert!(at(moov) > at(find(&file, b"mdat")), "moov last");
+            let trak = find(moov, b"trak");
+            let mdia = find(trak, b"mdia");
+            let minf = find(mdia, b"minf");
+            let stbl = find(minf, b"stbl");
+            let stsd = find(stbl, b"stsd");
+            let avc1 = boxes(&stsd[8..]).next().unwrap().1;
+            let heads = [moov, trak, mdia, minf, stbl, stsd, avc1].map(|b| at(b) - 8);
+            (heads, at(avc1) + avc1.len())
+        };
+        let mut pasp = 16u32.to_be_bytes().to_vec();
+        pasp.extend_from_slice(b"pasp");
+        pasp.extend_from_slice(&h.to_be_bytes());
+        pasp.extend_from_slice(&v.to_be_bytes());
+        file.splice(end..end, pasp);
+        for at in heads {
+            let size = u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+            file[at..at + 4].copy_from_slice(&(size + 16).to_be_bytes());
+        }
+        file
+    }
+
+    /// A source with non-square pixels is never kept: it is re-encoded at
+    /// the width its pixel aspect shows it at. Square pixels named by a
+    /// `pasp` are kept.
+    ///
+    /// flip: `Index::square` answering true → fails at "re-encoded";
+    /// `Index::shown` ignoring the aspect → fails at "shown wide".
+    #[test]
+    fn non_square_pixels_land_at_their_shown_width() {
+        let source = with_pasp(fixture((64, 48), 30, 6, 30), 4, 3);
+        let p = prepared(&Preset::DESIGN, &source);
+        assert!(p.reencoded, "re-encoded");
+        assert_eq!((p.width, p.height), (86, 48), "shown wide");
+        let mut clip = Clip::open(p.bytes).unwrap();
+        assert_eq!(which(clip.frame_at(2.5 / 30.0).unwrap(), (86, 48)), 2);
+        let square = with_pasp(fixture((64, 48), 30, 6, 30), 1, 1);
+        let p = prepared(&Preset::DESIGN, &square);
+        assert!(!p.reencoded && p.bytes == square, "square is kept");
     }
 
     /// A clip can move to a worker thread.
