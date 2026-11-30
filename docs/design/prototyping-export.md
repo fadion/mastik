@@ -218,7 +218,9 @@ canvas, the drawing and the page around them.
   a Blob URL) at load, and one for a video first asked for later, appended to the page, since
   some browsers decode nothing off it. A video plays only while on show: it starts when the
   store first asks a frame of it and pauses once the store has asked none for 500 ms (the store
-  asks at its own pace, not every refresh). A `play()` the browser refuses before the visitor
+  asks at its own pace, not every refresh), and every video pauses when the frame loop stops,
+  since it stops only once nothing on show moves and no later frame would find one at rest
+  (`restVideos`). A `play()` the browser refuses before the visitor
   has acted is tried again on the next `pointerdown` or `keydown`. After a `rebase`, a video
   whose id left `videos()` has its element removed and its Blob URL revoked.
   Before each `player.frame` the script copies the current frame of each video the store asked a frame of

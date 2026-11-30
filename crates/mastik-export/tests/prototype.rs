@@ -773,7 +773,9 @@ fn a_tap_commits_the_open_composition_first() {
 /// The page's `<video>`s play only while on show, a refused start is tried
 /// again on a press or key, and a rebase lets go of the videos it removed.
 /// Only the page's text is checked; the playing is a browser's.
-/// flip: the rebase without `dropVideos()` after it → fails at "after a rebase".
+/// flip: the rebase without `dropVideos()` after it → fails at "after a rebase";
+/// `frame` stopping the loop without `restVideos()` → fails at "paused where
+/// the loop stops".
 #[test]
 fn the_page_plays_a_video_only_while_on_show() {
     let mut f = fixture();
@@ -795,6 +797,16 @@ fn the_page_plays_a_video_only_while_on_show() {
     for part in ["startVideo(e)", "e.v.pause()"] {
         assert!(bring.contains(part), "on show only, {part}");
     }
+    // The loop's stop leaves no video playing: no later frame would pause it.
+    let frame = &html[html.find("function frame(").expect("frame")..];
+    let frame = &frame[..frame.find("\n    }").expect("its end")];
+    assert!(
+        frame.contains("else { last = null; restVideos(); }"),
+        "paused where the loop stops: {frame}"
+    );
+    let rest = &html[html.find("function restVideos(").expect("restVideos")..];
+    let rest = &rest[..rest.find("\n    }").expect("its end")];
+    assert!(rest.contains("e.v.pause()"), "every video: {rest}");
     for kind in ["pointerdown", "keydown"] {
         assert!(
             html.contains(&format!("addEventListener(\"{kind}\", retryVideos, true)")),

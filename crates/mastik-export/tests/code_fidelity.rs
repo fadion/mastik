@@ -4952,6 +4952,56 @@ fn a_video_fill_plays_in_a_video_element() {
     );
 }
 
+/// A video-filled rect's inside stroke is drawn over its `<video>`, on a last
+/// child, as the canvas strokes over the fill; the rect's own outline, which
+/// the positioned `<video>` would cover, is left off.
+///
+/// flip: `Walk::paint` deciding the outline's place by children alone → fails
+/// at "a stroke after the video".
+#[test]
+fn a_video_fills_stroke_draws_over_the_video() {
+    use mastik_core::{ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
+    let clip = mastik_export::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let mut d = Doc::new();
+    let id = ImageId("hero".into());
+    d.apply(vec![Operation::AddImage {
+        id: id.clone(),
+        entry: ImageEntry {
+            source: ImageSource::Embedded(clip.into()),
+            format: ImageFormat::Mp4,
+            width: 32,
+            height: 24,
+        },
+    }]);
+    let f = d.frame(None, 0.0, 0.0, 300.0, 200.0, "Board");
+    let shape = d.rect(f, 10.0, 10.0, 200.0, 100.0, 0.0);
+    d.fills(
+        shape,
+        vec![Brush::Image(ImageBrush {
+            image: ImageRef::new(id),
+            sampler: Default::default(),
+        })],
+    );
+    d.stroke(shape, 4.0, StrokeAlign::Inside, StrokeSides::All);
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, &[f]);
+    let html = export
+        .files
+        .iter()
+        .find(|f| f.path.ends_with(".html"))
+        .map(|f| String::from_utf8(f.bytes.clone()).unwrap())
+        .expect("a page");
+    let video = html.find("<video").expect("a video element");
+    let after = &html[video..];
+    assert!(
+        after.contains("stroke\""),
+        "a stroke after the video: {html}"
+    );
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    assert_eq!(css.matches("outline: 4px solid").count(), 1, "{css}");
+    assert!(css.contains("outline-offset: -4px"), "{css}");
+}
+
 /// A video on a path, drawn as inline SVG, links the frame at its poster, one
 /// file per poster, and is reported as standing at it.
 ///

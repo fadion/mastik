@@ -1735,12 +1735,12 @@ impl Walk<'_> {
                 corner_smoothing,
             } => {
                 self.border_radius(&mut el, node, *size, *corner_radii, *corner_smoothing);
-                self.paint(&mut el, node, *size);
+                over_children = self.paint(&mut el, node, *size);
                 under_children = self.video_fill(&el, node, *size);
             }
             NodeKind::Ellipse { size, .. } => {
                 el.set("border-radius", "50%");
-                self.paint(&mut el, node, *size);
+                over_children = self.paint(&mut el, node, *size);
                 under_children = self.video_fill(&el, node, *size);
             }
             NodeKind::Artboard {
@@ -2356,8 +2356,10 @@ impl Walk<'_> {
             };
             // The canvas strokes a frame over its children, which paint over the
             // frame's own outline: the part inside the box goes on a last child,
-            // the part outside stays on a clipping frame, which would clip it.
-            let (own, over) = match (node.children().is_empty(), node.clip(), s.align) {
+            // the part outside stays on a clipping frame, which would clip it. A
+            // video fill's `<video>` is such a child, on a rect or an ellipse too.
+            let bare = node.children().is_empty() && !self.plays_video(node, size);
+            let (own, over) = match (bare, node.clip(), s.align) {
                 (true, ..) => (Some((1.0, offset)), None),
                 (false, true, StrokeAlign::Outside) => (Some((1.0, 0.0)), None),
                 (false, true, StrokeAlign::Center) => (Some((0.5, 0.0)), Some((0.5, -0.5))),
@@ -2419,6 +2421,23 @@ impl Walk<'_> {
                 }
             }
             None
+        }
+    }
+
+    /// Whether [`Self::video_fill`] lays a `<video>` in `node`: its top visible
+    /// fill is a video that plays as one.
+    fn plays_video(&self, node: &Node, size: Size) -> bool {
+        let paint = mastik_core::paint_box::node_paint(self.doc, self.res, node.id())
+            .unwrap_or_else(|| self.doc.resolved_paint(node.id(), node.paint()));
+        let top = (paint.fills.iter().zip(&node.paint().fills))
+            .filter(|(f, _)| f.visible)
+            .map(|(_, s)| s)
+            .next_back();
+        match top.map(|s| &s.brush) {
+            Some(BrushSource::Literal(Brush::Image(img))) => {
+                matches!(image::video(self.doc, img, size), Some(Ok(_)))
+            }
+            _ => false,
         }
     }
 
@@ -3656,23 +3675,32 @@ fn holds_marked_set(doc: &Document, origins: &[NodeId]) -> bool {
         .any(marked)
 }
 
-/// `svg` with each def id a layer of `drawn` named (`grad-<node>-…`, `fx-<node>`)
-/// renamed for the picture's content: the layer's place in `drawn` and a hash of
-/// the markup so renamed. The same picture drawn by another layer writes the same
-/// ids, so the two pair; a different one gets ids of its own, since inline SVGs
-/// on one page share one id space.
+/// `svg` with each def id that names a layer (`grad-<node>-…`, `fx-<node>`)
+/// renamed for the picture's content: the layer's place (in `drawn`, then any
+/// other layer an id names, as a baked live brush's copies, in the order they
+/// appear) and a hash of the markup so renamed. The same picture drawn by
+/// another layer writes the same ids, so the two pair; a different one gets ids
+/// of its own, since inline SVGs on one page share one id space.
 fn content_ids(svg: &str, drawn: &[NodeId]) -> String {
+    let mut tokens: Vec<String> = (drawn.iter())
+        .map(|n| n.to_wire().replace(':', "_"))
+        .collect();
+    for token in id_tokens(svg) {
+        if !tokens.contains(&token) {
+            tokens.push(token);
+        }
+    }
     // An id names its layer as `-<token>` followed by `-`, `"` or `)`.
     let rename = |text: &str, from: &dyn Fn(usize) -> String, to: &dyn Fn(usize) -> String| {
         let mut out = text.to_string();
-        for i in 0..drawn.len() {
+        for i in 0..tokens.len() {
             for end in ['-', '"', ')'] {
                 out = out.replace(&format!("-{}{end}", from(i)), &format!("-{}{end}", to(i)));
             }
         }
         out
     };
-    let wire = |i: usize| drawn[i].to_wire().replace(':', "_");
+    let wire = |i: usize| tokens[i].clone();
     let place = |i: usize| format!("p{i}");
     let canonical = rename(svg, &wire, &place);
     // FNV-1a, spelled out so an export's ids never change with the toolchain.
@@ -3680,6 +3708,29 @@ fn content_ids(svg: &str, drawn: &[NodeId]) -> String {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     });
     rename(&canonical, &place, &|i| format!("{h:08x}_{i}"))
+}
+
+/// Every layer token (a node's wire form, `<actor hex>_<seq>`) the `id="…"`
+/// attributes of `svg` name, in the order they first appear.
+fn id_tokens(svg: &str) -> Vec<String> {
+    let layer = |s: &str| {
+        s.split_once('_').is_some_and(|(a, q)| {
+            !a.is_empty()
+                && !q.is_empty()
+                && a.bytes().all(|b| b.is_ascii_hexdigit())
+                && q.bytes().all(|b| b.is_ascii_digit())
+        })
+    };
+    let mut out: Vec<String> = Vec::new();
+    let values = (svg.split("id=\"").skip(1)).filter_map(|s| s.split('"').next());
+    for value in values {
+        for part in value.split('-').skip(1) {
+            if layer(part) && !out.iter().any(|t| t == part) {
+                out.push(part.to_string());
+            }
+        }
+    }
+    out
 }
 
 /// A marked set's root written as its element: a `<button type="button">`
@@ -4439,6 +4490,43 @@ mod tests {
                 .to_string()
         };
         assert_ne!(id(&one), id(&other), "ids of its own: {one} / {other}");
+        assert!(
+            one.contains(&format!("url(#{})", id(&one))),
+            "refs follow: {one}"
+        );
+    }
+
+    /// Ids naming a layer outside `drawn`, as a baked live brush's copies,
+    /// which every picture mints alike, follow the content too: two different
+    /// pictures keep ids of their own.
+    ///
+    /// flip: `content_ids` renaming only the layers of `drawn` → fails at
+    /// "the copy's ids renamed".
+    #[test]
+    fn a_baked_copys_ids_follow_its_content() {
+        let svg = |fill: &str| {
+            format!(
+                "<svg><defs><linearGradient id=\"grad-b45eed_2-fill-0\">{fill}</linearGradient>\
+                 </defs><rect fill=\"url(#grad-b45eed_2-fill-0)\"/></svg>"
+            )
+        };
+        let (a, b) = (
+            NodeId::from_wire("1:5").unwrap(),
+            NodeId::from_wire("1:9").unwrap(),
+        );
+        let one = content_ids(&svg("red"), &[a]);
+        let two = content_ids(&svg("blue"), &[b]);
+        assert!(!one.contains("b45eed_2"), "the copy's ids renamed: {one}");
+        let id = |s: &str| {
+            s.split("id=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert_ne!(id(&one), id(&two), "ids of its own: {one} / {two}");
         assert!(
             one.contains(&format!("url(#{})", id(&one))),
             "refs follow: {one}"

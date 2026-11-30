@@ -1068,7 +1068,12 @@ const BOOT: &str = r##"(async () => {
       const p = player.frame(ms, stage.clientWidth, stage.clientHeight, devicePixelRatio);
       place(p);
       drawHints(p[10]);
-      if (p[9]) { last = t; wake(); } else last = null;
+      if (p[9]) { last = t; wake(); } else { last = null; restVideos(); }
+    }
+    // The loop stops only once nothing on show moves, so no video is on show
+    // then: each is paused now, as no later frame comes to find it at rest.
+    function restVideos() {
+      for (const e of videos.values()) if (!e.v.paused) e.v.pause();
     }
     function place(p) {
       const [, sw, sh, x, y, w, h, b, r] = p;
