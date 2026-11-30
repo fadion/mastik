@@ -201,9 +201,50 @@ struct Entry {
     /// Whether `motion` has been decided from the bytes: an adopted decode
     /// carries only the first frame.
     frames_read: bool,
+    /// A moving GIF a store that does not play holds by its first frame alone
+    /// ([`ImageStore::playing`]); `motion` is then `None`.
+    later: Option<Later>,
     /// A video's feed, when the picture is one; `data` is the newest frame it
     /// handed over.
     video: Option<Video>,
+}
+
+/// A moving GIF's bytes, its frames decoded the first time a poster past the
+/// first frame is drawn.
+struct Later {
+    bytes: Arc<[u8]>,
+    frames: std::sync::OnceLock<Option<Arc<Motion>>>,
+}
+
+impl Entry {
+    /// Whether the picture moves, whether or not its frames are decoded.
+    fn moving(&self) -> bool {
+        self.motion.is_some() || self.later.is_some()
+    }
+
+    /// The frames moment `t` is drawn from: `motion`, or a held GIF's frames,
+    /// decoded here unless `t` is the first frame's. `None` draws `data`.
+    fn frames_at(&self, t: f64) -> Option<&Arc<Motion>> {
+        if let Some(m) = &self.motion {
+            return Some(m);
+        }
+        let later = self.later.as_ref().filter(|_| t != 0.0)?;
+        let decode = || decode_frames(&later.bytes, ImageFormat::Gif).map(Arc::new);
+        later.frames.get_or_init(decode).as_ref()
+    }
+
+    /// The frames decoded so far, without decoding any.
+    fn decoded(&self) -> Option<&Arc<Motion>> {
+        let later = || self.later.as_ref()?.frames.get()?.as_ref();
+        self.motion.as_ref().or_else(later)
+    }
+
+    /// The bytes held: the counted decode and any held GIF's frames decoded
+    /// since.
+    fn held(&self) -> usize {
+        let later = self.later.as_ref().and_then(|l| l.frames.get()?.as_ref());
+        self.bytes + later.map_or(0, |m| m.bytes())
+    }
 }
 
 /// A video the store plays through the codec it was lent.
@@ -298,6 +339,15 @@ impl Motion {
 
 /// The most videos' poster frames kept at once, beyond each one's first frame.
 const VIDEO_POSTERS: usize = 16;
+
+/// The frames a held video is counted at against the budget: its first, the
+/// one playing, and the buffer its feed's decoder writes into.
+const VIDEO_FRAMES_HELD: usize = 3;
+
+/// The most videos the document no longer carries that a store keeps, however
+/// far under budget: each holds a decoder and its thread, which the budget's
+/// bytes do not weigh.
+const STALE_VIDEOS: usize = 2;
 
 /// The shortest a GIF frame shows, in seconds: a delay of 10 ms or less reads
 /// as 100 ms, as browsers draw it, so a GIF written with no delay plays here at
@@ -465,6 +515,11 @@ pub struct ImageStore {
     /// Off by default, so an export never silently writes a downsampled
     /// photograph; only [`Self::interactive`] opts in.
     previews: bool,
+    /// Whether a moving GIF's frames are all decoded as it is read: the
+    /// canvas's store ([`Self::playing`]) and any store once its clock runs.
+    /// Otherwise it is held by its first frame ([`Entry::later`]), since a
+    /// still drawing shows one poster.
+    plays: bool,
     clock: u64,
     /// The integer factor every picture is shrunk by before the GPU sees it, so
     /// the page's pictures fit vello's atlas (§15 D745).
@@ -547,7 +602,8 @@ impl ImageStore {
     }
 
     /// [`Self::new`], plus permission to answer a *fresh* adjustment with a
-    /// reduced picture until it has stood still for [`SETTLED_FRAMES`] frames.
+    /// reduced picture until it has stood still for [`SETTLED_FRAMES`] frames,
+    /// and [`Self::playing`].
     ///
     /// For the canvas alone. The caller owes a repaint while [`Self::wants_frame`]
     /// is true, or the last frame of a scrub stays soft.
@@ -556,6 +612,16 @@ impl ImageStore {
             previews: true,
             ..Self::new()
         }
+        .playing()
+    }
+
+    /// This store decoding every frame of a moving GIF as it reads it, for a
+    /// caller that reads [`Self::motion`] before its clock runs, as the canvas
+    /// does. A store does so anyway from the first [`Self::set_time`] that
+    /// starts its clock.
+    pub fn playing(mut self) -> Self {
+        self.plays = true;
+        self
     }
 
     /// Whether a derived buffer for `r` is held, without building one as
@@ -582,6 +648,7 @@ impl ImageStore {
             budget,
             derived_budget: ADJUSTED_BYTES,
             previews: false,
+            plays: false,
             clock: 0,
             // "No reduction" until a `prepare` has seen what the document holds.
             atlas_factor: 1,
@@ -750,11 +817,12 @@ impl ImageStore {
         self.entries.insert(
             id.clone(),
             Entry {
-                bytes: first.data.data().len(),
+                bytes: VIDEO_FRAMES_HELD * first.data.data().len(),
                 data: first,
                 touched: clock,
                 motion: None,
                 frames_read: true,
+                later: None,
                 video: Some(video),
             },
         );
@@ -851,6 +919,19 @@ impl ImageStore {
     pub fn set_time(&mut self, time: Option<f64>) {
         let was_running = self.time.is_some();
         self.time = time.filter(|t| t.is_finite());
+        if self.time.is_some() && !self.plays {
+            self.plays = true;
+            for e in self.entries.values_mut() {
+                let Some(later) = e.later.take() else {
+                    continue;
+                };
+                let decode = || decode_frames(&later.bytes, ImageFormat::Gif).map(Arc::new);
+                if let Some(m) = later.frames.into_inner().unwrap_or_else(decode) {
+                    Self::read_motion(e, m);
+                    self.generation += 1;
+                }
+            }
+        }
         // A video on show swaps between its feed's frame and its poster when the
         // clock starts or stops.
         let toggled = was_running != self.time.is_some();
@@ -956,7 +1037,7 @@ impl ImageStore {
             };
             match entry.format.is_video() {
                 true => self.ensure_video(id, bytes),
-                false => self.ensure(id, bytes, entry.format),
+                false => self.ensure(id, bytes, Some(bytes), entry.format),
             }
         }
         // After the walk, which marks the opens the document still carries.
@@ -1197,7 +1278,7 @@ impl ImageStore {
             .chain(
                 sources
                     .values()
-                    .filter_map(|e| e.motion.as_ref())
+                    .filter_map(|e| e.decoded())
                     .flat_map(|m| m.frames.iter().map(|f| f.data.id())),
             )
             .chain(cache.entries.values().map(|d| d.data.data.id()))
@@ -1237,12 +1318,18 @@ impl ImageStore {
     pub fn pixels(&self, r: &ImageRef) -> Option<Pixels> {
         let base = self.entries.get(&r.id)?;
         // A moving picture takes no adjustments: its frame is drawn as decoded.
-        if let Some(m) = &base.motion {
+        if let Some(m) = base.frames_at(self.moment(&r.id, r.poster)) {
             let i = self.frame_of(r, m);
             let mut shown = self.shown_moving.lock().unwrap_or_else(|e| e.into_inner());
             shown.insert((r.id.clone(), r.poster.to_bits()), i);
             return Some(Pixels {
                 data: m.frames[i].clone(),
+                to_source: Affine::IDENTITY,
+            });
+        }
+        if base.later.is_some() {
+            return Some(Pixels {
+                data: base.data.clone(),
                 to_source: Affine::IDENTITY,
             });
         }
@@ -1331,7 +1418,7 @@ impl ImageStore {
         let base = self.entries.get(&r.id)?;
         // A moving picture's thumbnail is its poster, never the frame playing.
         let poster = (base.video.as_ref()).and_then(|v| self.video_poster(&r.id, v, r.poster));
-        let (frame, source) = match (&base.motion, &poster) {
+        let (frame, source) = match (base.frames_at(r.poster), &poster) {
             (Some(m), _) => {
                 let i = m.index_at(r.poster);
                 (i, &m.frames[i])
@@ -1354,7 +1441,7 @@ impl ImageStore {
                 }
             }
         };
-        if base.motion.is_some() || base.video.is_some() {
+        if base.moving() || base.video.is_some() {
             return square_of(&small, r, edge);
         }
         // The lock is released before the sampling, the one part that is not a
@@ -1377,7 +1464,7 @@ impl ImageStore {
         bytes: &[u8],
         format: ImageFormat,
     ) -> Result<(u32, u32), DecodeError> {
-        self.ensure(id, bytes, format);
+        self.ensure(id, bytes, None, format);
         match self.entries.get(id) {
             Some(e) => Ok((e.data.width, e.data.height)),
             None => Err(self.failed.get(id).cloned().unwrap_or(DecodeError::Corrupt)),
@@ -1409,6 +1496,7 @@ impl ImageStore {
                 touched: clock,
                 motion: Some(motion),
                 frames_read: true,
+                later: None,
                 video: None,
             },
         );
@@ -1433,6 +1521,7 @@ impl ImageStore {
                 touched: self.clock,
                 motion: None,
                 frames_read: false,
+                later: None,
                 video: None,
             },
         );
@@ -1467,57 +1556,70 @@ impl ImageStore {
         self.generation += 1;
     }
 
-    fn ensure(&mut self, id: &ImageId, bytes: &[u8], format: ImageFormat) {
-        if let Some(entry) = self.entries.get_mut(id) {
-            entry.touched = self.clock;
-            if !entry.frames_read {
-                entry.frames_read = true;
-                if let Some(m) = decode_frames(bytes, format) {
-                    entry.bytes = m.bytes();
-                    entry.data = m.frames[0].clone();
-                    entry.motion = Some(Arc::new(m));
-                    self.generation += 1;
+    /// Decode `bytes` under `id` unless held, and read a moving GIF's frames as
+    /// [`Self::playing`] says. `shared` is `bytes` when the caller holds them
+    /// shared, which a held GIF keeps rather than a copy.
+    fn ensure(
+        &mut self,
+        id: &ImageId,
+        bytes: &[u8],
+        shared: Option<&Arc<[u8]>>,
+        format: ImageFormat,
+    ) {
+        if !self.entries.contains_key(id) {
+            if self.failed.contains_key(id) {
+                return;
+            }
+            match decode(bytes, format) {
+                Ok(data) => self.adopt(id, data),
+                Err(e) => {
+                    self.failed.insert(id.clone(), e);
+                    return;
                 }
             }
+        }
+        let plays = self.plays;
+        let Some(entry) = self.entries.get_mut(id) else {
+            return;
+        };
+        entry.touched = self.clock;
+        if entry.frames_read {
             return;
         }
-        if self.failed.contains_key(id) {
+        entry.frames_read = true;
+        if !plays {
+            let plays_at_all = format == ImageFormat::Gif && gif_timing(bytes).is_some();
+            entry.later = plays_at_all.then(|| Later {
+                bytes: shared.map_or_else(|| Arc::from(bytes), Arc::clone),
+                frames: Default::default(),
+            });
             return;
         }
-        match decode(bytes, format) {
-            Ok(data) => {
-                let motion = decode_frames(bytes, format).map(Arc::new);
-                let bytes = motion
-                    .as_ref()
-                    .map_or_else(|| data.data.data().len(), |m| m.bytes());
-                // The first frame is shared, not held twice.
-                let data = motion.as_ref().map_or(data, |m| m.frames[0].clone());
-                self.entries.insert(
-                    id.clone(),
-                    Entry {
-                        data,
-                        bytes,
-                        touched: self.clock,
-                        motion,
-                        frames_read: true,
-                        video: None,
-                    },
-                );
-                self.generation += 1;
-            }
-            Err(e) => {
-                self.failed.insert(id.clone(), e);
-            }
+        if let Some(m) = decode_frames(bytes, format) {
+            Self::read_motion(entry, Arc::new(m));
+            self.generation += 1;
         }
     }
 
+    /// `entry` drawn from `motion`'s frames, its first frame shared rather than
+    /// held twice.
+    fn read_motion(entry: &mut Entry, motion: Arc<Motion>) {
+        entry.bytes = motion.bytes();
+        entry.data = motion.frames[0].clone();
+        entry.motion = Some(motion);
+        entry.later = None;
+    }
+
     /// Drop entries nothing saw this pass, oldest first, until the held bytes are
-    /// back under budget.
+    /// back under budget and no more than [`STALE_VIDEOS`] stale videos are left.
     ///
     /// Oldest-first rather than largest-first: the biggest stale image is as
     /// likely as any to be the one an undo brings back.
     fn evict_stale(&mut self, now: u64) {
-        if self.bytes_held() <= self.budget {
+        let stale_video = |e: &Entry| e.touched < now && e.video.is_some();
+        let mut videos = self.entries.values().filter(|e| stale_video(e)).count();
+        let mut held = self.bytes_held();
+        if held <= self.budget && videos <= STALE_VIDEOS {
             return;
         }
         let mut stale: Vec<(u64, ImageId)> = self
@@ -1527,13 +1629,14 @@ impl ImageStore {
             .map(|(id, e)| (e.touched, id.clone()))
             .collect();
         stale.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let mut held = self.bytes_held();
         for (_, id) in stale {
-            if held <= self.budget {
-                break;
+            let video = self.entries[&id].video.is_some();
+            if held <= self.budget && !(video && videos > STALE_VIDEOS) {
+                continue;
             }
             if let Some(e) = self.entries.remove(&id) {
-                held -= e.bytes;
+                held -= e.held();
+                videos -= usize::from(video);
                 self.generation += 1;
             }
             self.failed.remove(&id);
@@ -1556,7 +1659,7 @@ impl ImageStore {
     }
 
     pub fn bytes_held(&self) -> usize {
-        self.entries.values().map(|e| e.bytes).sum()
+        self.entries.values().map(Entry::held).sum()
     }
 
     pub fn len(&self) -> usize {
@@ -1709,19 +1812,19 @@ pub fn moves(bytes: &[u8], format: ImageFormat) -> bool {
 }
 /// Every frame of a GIF that moves ([`gif_timing`]), composited at its size,
 /// or `None` for a picture that does not, which shows its first frame as a
-/// still. The frames stop at the count [`gif_timing`] gave.
+/// still. The frames are the count and length [`gif_timing`] gave.
 pub fn decode_frames(bytes: &[u8], format: ImageFormat) -> Option<Motion> {
     use image::AnimationDecoder;
     if format != ImageFormat::Gif {
         return None;
     }
-    let (count, _) = gif_timing(bytes)?;
+    let (count, length) = gif_timing(bytes)?;
     let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let (mut frames, mut starts, mut at) = (Vec::new(), Vec::new(), 0.0);
     let mut held = 0u64;
     for frame in decoder.into_frames().take(count) {
         // A frame whose blocks read whole but whose pixels do not decode ends
-        // the GIF there; fewer than two left, it is a still after all.
+        // the decoding there; the last frame that did stands for the rest.
         let Ok(frame) = frame else { break };
         let (numer, denom) = frame.delay().numer_denom_ms();
         let ms = f64::from(numer) / f64::from(denom.max(1));
@@ -1747,6 +1850,17 @@ pub fn decode_frames(bytes: &[u8], format: ImageFormat) -> Option<Motion> {
             width,
             height,
         });
+    }
+    let last = frames.last()?.clone();
+    let missing = count.saturating_sub(frames.len());
+    if missing > 0 {
+        // The headers give only the whole length, which the frames left share.
+        let each = (length - at).max(0.0) / missing as f64;
+        for _ in 0..missing {
+            starts.push(at);
+            at += each;
+            frames.push(last.clone());
+        }
     }
     (frames.len() > 1).then_some(Motion {
         frames,
@@ -3816,7 +3930,7 @@ mod tests {
     /// "the length counts the floor"; `moment` ignoring `held` → fails at "held".
     #[test]
     fn a_gif_plays_on_the_clock_and_stops_at_its_poster() {
-        let mut store = ImageStore::new();
+        let mut store = ImageStore::new().playing();
         store.prepare(&three());
         let m = store.motion(&id("g")).expect("the GIF moves").clone();
         assert_eq!(m.frame_count(), 3);
@@ -3888,12 +4002,12 @@ mod tests {
     fn an_adopted_gif_reads_its_frames_and_a_one_frame_gif_is_still() {
         let doc = three();
         let bytes = doc.images().next().unwrap().1.bytes().unwrap().to_vec();
-        let mut store = ImageStore::new();
+        let mut store = ImageStore::new().playing();
         store.adopt(&id("g"), decode(&bytes, ImageFormat::Gif).unwrap());
         assert!(store.motion(&id("g")).is_none());
         store.prepare(&doc);
         assert!(store.motion(&id("g")).is_some(), "adopted, then read whole");
-        let mut still = ImageStore::new();
+        let mut still = ImageStore::new().playing();
         still.prepare(&gif_doc(gif(&[(RED, 100)])));
         assert!(still.motion(&id("g")).is_none(), "one frame");
     }
@@ -3913,6 +4027,92 @@ mod tests {
         };
         let t = store.thumbnail(&r, 2).unwrap();
         assert_eq!(&t.data.data()[..4], &GREEN, "the poster's frame");
+    }
+
+    /// A store whose clock never runs (every export's) holds a moving GIF's
+    /// first frame alone and decodes the rest only when a poster past it is
+    /// drawn; its clock starting reads them all. A moving GIF takes no
+    /// adjustment there either.
+    ///
+    /// flip: `ensure` decoding every frame whatever the store plays → fails at
+    /// "one frame held"; `set_time` not reading the frames → fails at "the clock
+    /// reads the frames".
+    #[test]
+    fn a_still_store_decodes_a_gifs_later_frames_only_when_drawn() {
+        let one = 2 * 2 * 4;
+        let mut store = ImageStore::new();
+        store.prepare(&three());
+        assert_eq!(store.bytes_held(), one, "one frame held");
+        assert!(store.motion(&id("g")).is_none());
+        let at = |store: &ImageStore, poster: f64| {
+            let r = ImageRef {
+                poster,
+                ..ImageRef::new(id("g"))
+            };
+            first_pixel(&store.pixels(&r).unwrap())
+        };
+        let mut warm = ImageRef::new(id("g"));
+        warm.adjust.exposure = 1.0;
+        assert_eq!(
+            first_pixel(&store.pixels(&warm).unwrap()),
+            RED,
+            "unadjusted"
+        );
+        assert_eq!(at(&store, 0.0), RED);
+        assert_eq!(store.bytes_held(), one, "the first poster decodes nothing");
+        assert_eq!(at(&store, 0.15), GREEN, "a later poster");
+        assert_eq!(store.bytes_held(), one + 3 * one, "its frames, once drawn");
+        store.set_time(Some(0.35));
+        assert!(
+            store.motion(&id("g")).is_some(),
+            "the clock reads the frames"
+        );
+        assert_eq!(at(&store, 0.0), BLUE, "the clock plays it");
+
+        let mut store = ImageStore::new();
+        store.prepare(&three());
+        store.set_time(Some(0.35));
+        assert_eq!(at(&store, 0.0), BLUE, "the clock plays it");
+    }
+
+    /// A GIF whose later frame reads whole but does not decode keeps the count
+    /// and length its headers give, the last frame that decoded standing in
+    /// for the rest, so the store plays what `gif_timing` (and every door
+    /// asking it) says it plays.
+    ///
+    /// flip: `decode_frames` stopping at the bad frame → fails at "every
+    /// frame the headers count".
+    #[test]
+    fn a_gif_frame_that_does_not_decode_holds_the_frame_before() {
+        let mut bytes = gif(&[(RED, 100), (GREEN, 100), (BLUE, 100), (RED, 100)]);
+        // The third frame's image data filled with codes its table never made.
+        let mut descriptors = (0..bytes.len() - 2)
+            .filter(|&p| bytes[p] == 0x21 && bytes[p + 1] == 0xF9)
+            .map(|p| p + 8);
+        let third = descriptors.nth(2).expect("four frames");
+        assert_eq!(bytes[third], 0x2C, "fixture: an image descriptor");
+        let packed = bytes[third + 9];
+        let table = match packed & 0x80 {
+            0 => 0,
+            _ => 3 << ((packed & 0x07) + 1),
+        };
+        let block = third + 10 + table + 1;
+        let len = usize::from(bytes[block]);
+        for b in &mut bytes[block + 1..block + 1 + len] {
+            *b = 0xFF;
+        }
+        let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&bytes)).unwrap();
+        use image::AnimationDecoder;
+        assert!(
+            decoder.into_frames().any(|f| f.is_err()),
+            "fixture: a frame that does not decode"
+        );
+        let (count, length) = gif_timing(&bytes).expect("its headers read whole");
+        assert_eq!(count, 4);
+        let m = decode_frames(&bytes, ImageFormat::Gif).expect("it moves");
+        assert_eq!(m.frame_count(), count, "every frame the headers count");
+        assert!((m.length() - length).abs() < 1e-9, "over the same length");
+        assert_eq!(&m.frame(2).unwrap().data.data()[..4], &GREEN);
     }
 
     /// Every drawing reader agrees whether a GIF plays: a GIF whose last frame
@@ -4270,5 +4470,45 @@ mod tests {
         assert!(store.opening.is_empty(), "let go");
         release();
         wait(&rx);
+    }
+
+    /// A video is counted at the frames it holds, and the store keeps no more
+    /// than `STALE_VIDEOS` videos the document dropped, each holding a decoder
+    /// and its thread, however far under budget it is.
+    ///
+    /// flip: `evict_stale` without its stale-video cap → fails at "stale videos
+    /// let go".
+    #[test]
+    fn a_store_lets_go_of_videos_the_document_dropped_past_a_few() {
+        let videos = |n: usize| {
+            let mut source = mastik_core::IdSource::new(3);
+            let mut doc = mastik_core::Document::new(source.mint());
+            let op = mastik_core::Operation::AddImage {
+                id: id(&format!("v{n}")),
+                entry: mastik_core::ImageEntry {
+                    source: CoreSource::Embedded(vec![0u8; 8].into()),
+                    format: ImageFormat::Mp4,
+                    width: 2,
+                    height: 2,
+                },
+            };
+            doc.apply(&mastik_core::Transaction(vec![op])).unwrap();
+            doc
+        };
+        let mut store = ImageStore::new().with_video(Arc::new(FakeCodec));
+        store.prepare(&videos(0));
+        assert_eq!(store.bytes_held(), VIDEO_FRAMES_HELD * 2 * 2 * 4);
+        for n in 1..6 {
+            store.prepare(&videos(n));
+        }
+        assert!(
+            store.bytes_held() < store.budget,
+            "fixture: far under budget"
+        );
+        let held = store.entries.values().filter(|e| e.video.is_some()).count();
+        assert_eq!(held, STALE_VIDEOS + 1, "stale videos let go");
+        assert!(store.video(&id("v5")).is_some(), "the one on show stays");
+        assert!(store.video(&id("v4")).is_some(), "the newest stale stays");
+        assert!(store.video(&id("v0")).is_none(), "the oldest goes first");
     }
 }
