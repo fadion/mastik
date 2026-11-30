@@ -355,7 +355,8 @@ struct Station {
 }
 
 /// The ink `laid` lays along `path`, its chords within `tol` of the true edges:
-/// pieces each wound positive, one band piece between each two stations, a join
+/// pieces each wound positive, a fan of four triangles between each two stations
+/// (so a bend tighter than the width cannot cancel itself), a join
 /// at every corner and a cap at every open end, to fill non-zero.
 pub fn ink(path: &BezPath, laid: &Laid<'_>, tol: f64) -> BezPath {
     let mut out = BezPath::new();
@@ -575,10 +576,14 @@ fn lay_run(
         }
         let (yl, yr) = sides(y.s);
         let (nx, ny) = (normal(x.dir), normal(y.dir));
-        piece(
-            out,
-            &[x.p + nx * xl, y.p + ny * yl, y.p - ny * yr, x.p - nx * xr],
-        );
+        // A fan of triangles from `x.p` rather than one quad: in a bend tighter
+        // than a side, that side's corners cross the centre of curvature and the
+        // quad turns into a bow-tie whose lobes cancel under non-zero, leaving a
+        // hole. A triangle cannot cross itself.
+        let (xl, yl, yr, xr) = (x.p + nx * xl, y.p + ny * yl, y.p - ny * yr, x.p - nx * xr);
+        for t in [[x.p, xl, yl], [x.p, yl, y.p], [x.p, y.p, yr], [x.p, yr, xr]] {
+            piece(out, &t);
+        }
     }
     if whole {
         join(out, last.p, last.dir, first.dir, sides(last.s), laid, tol);
@@ -797,6 +802,31 @@ mod tests {
         }
         assert_eq!(Preset::TaperBoth.profile().at(0.5), (1.0, 1.0));
         assert_eq!(Preset::TaperBoth.profile().at(0.0), (0.0, 0.0));
+    }
+
+    /// A profiled stroke wider than a circle's radius fills the centre, as the
+    /// even stroke does, and a closed curve is laid whole.
+    /// flip: `lay_run` laying each band as one quad → fails at "the centre".
+    #[test]
+    fn a_stroke_wider_than_its_bend_leaves_no_hole() {
+        let even = WidthProfile {
+            points: vec![WidthPoint {
+                t: 0.0,
+                left: 1.0,
+                right: 1.0,
+            }],
+        };
+        let circle = kurbo::Circle::new((0.0, 0.0), 5.0).to_path(0.01);
+        let laid = Laid {
+            width: 20.0,
+            ..laid(&even, &[])
+        };
+        let ink = ink(&circle, &laid, 0.01);
+        for p in [(0.0, 0.0), (2.0, 1.0), (-3.0, -2.0)] {
+            assert_ne!(ink.winding(Point::new(p.0, p.1)), 0, "the centre at {p:?}");
+        }
+        assert_ne!(ink.winding(Point::new(14.0, 0.0)), 0, "the outer band");
+        assert_eq!(ink.winding(Point::new(16.0, 0.0)), 0, "nothing past it");
     }
 
     /// An even profile lays a butt stroke's band exactly; a taper to nothing at
