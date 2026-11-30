@@ -1438,6 +1438,56 @@ fn fade_runs_from_the_value_to_the_baseline() {
     );
 }
 
+/// A waterfall whose increase colour is bound draws its increases flat and says
+/// so once, naming the step kind, however many increases it has.
+/// flip: `waterfall` passing the step's own name to `fade_last` → fails at the
+/// count.
+#[test]
+fn a_waterfalls_bound_step_colour_is_said_once() {
+    let mut chart = Chart::sample(ChartKind::Waterfall);
+    chart.options.fade.on = true;
+    let mut ids = crate::IdSource::new(1);
+    chart.options.waterfall.increase = Some(crate::variable::BrushSource::Bound {
+        var: ids.mint_var(),
+        alpha: 1.0,
+    });
+    let g = draw(&chart);
+    let notes: Vec<&String> = g
+        .left_out
+        .iter()
+        .filter(|l| l.starts_with("Fades need an unbound colour"))
+        .collect();
+    assert_eq!(
+        notes,
+        ["Fades need an unbound colour: Increase draws flat"],
+        "{:?}",
+        g.left_out
+    );
+}
+
+/// A radar's value below the axis's start is said by its table row, counted as
+/// a row with no category's note counts it.
+/// flip: `radar` numbering by the category's place → fails at the assert.
+#[test]
+fn a_radar_names_a_low_value_by_its_table_row() {
+    let mut chart = Chart::sample(ChartKind::Radar);
+    let col = chart.mapping.series[0];
+    let at = chart.table.index_of(col).unwrap();
+    let name = chart.table.columns[at].name.clone();
+    chart.table.rows[0][0] = String::new();
+    chart.table.rows[2][at] = "2".into();
+    chart.options.value_axis.range = Some((10.0, 1000.0));
+    let g = draw(&chart);
+    assert!(g.left_out.iter().any(|l| l == "Row 1: no category"));
+    assert!(
+        g.left_out
+            .iter()
+            .any(|l| *l == format!("{name}, row 3: below the axis's start")),
+        "{:?}",
+        g.left_out
+    );
+}
+
 /// A radar draws a spoke per category, rings at the ticks and a closed shape
 /// per series, in a square; fewer than three categories draw nothing and say
 /// so. flip: `radar` skipping the series shapes → fails at "a shape".
@@ -1551,6 +1601,59 @@ fn a_highlight_mutes_the_others() {
         .find(|p| p.name.ends_with("Jan"))
         .unwrap();
     assert_ne!(jan.fills[0].brush, muted, "a stale name greys out nothing");
+}
+
+/// A highlighted line series moves over the muted ones with everything under
+/// it, the others keeping their order, and no part is lost or doubled.
+/// flip: `apply_highlight` putting the lit series first → fails at "over the
+/// muted".
+#[test]
+fn a_lit_series_draws_over_the_muted_ones() {
+    use crate::chart::Highlighted;
+    let mut chart = Chart::sample(ChartKind::Line);
+    chart.options.values.position = ValuePosition::Outside;
+    let plain = draw(&chart);
+    let names: Vec<String> = chart
+        .mapping
+        .series
+        .iter()
+        .map(|c| {
+            chart.table.columns[chart.table.index_of(*c).unwrap()]
+                .name
+                .clone()
+        })
+        .collect();
+    assert!(names.len() >= 3, "the fixture has three series");
+    chart.highlight.target = Highlighted::Series(vec![names[0].clone()]);
+    chart.highlight.values_only = false;
+    let lit = draw(&chart);
+    let keys = |g: &Generated| {
+        let mut k: Vec<PartKey> = g.parts.iter().map(|p| p.key).collect();
+        k.sort();
+        k
+    };
+    assert_eq!(keys(&lit), keys(&plain), "the same parts");
+    let frames = |g: &Generated| -> Vec<u32> {
+        g.parts
+            .iter()
+            .filter(|p| p.key.role == PartRole::Series && p.key.index == 0)
+            .map(|p| p.key.series)
+            .collect()
+    };
+    let (before, after) = (frames(&plain), frames(&lit));
+    let first = chart.mapping.series[0].0;
+    let rest: Vec<u32> = before.iter().copied().filter(|s| *s != first).collect();
+    assert_eq!(after, [rest, vec![first]].concat(), "over the muted");
+    // Every part still follows its parent.
+    for (i, p) in lit.parts.iter().enumerate() {
+        if let Some(parent) = p.parent {
+            assert!(
+                lit.parts[..i].iter().any(|q| q.key == parent),
+                "{:?} before its parent",
+                p.key
+            );
+        }
+    }
 }
 
 /// A waterfall's final total switched off stays off through a save and through

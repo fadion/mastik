@@ -569,7 +569,8 @@ it applies to; switching kind keeps the others' values.
     when negative), a waterfall step's from its far end to its near one; an area's runs in the plot's space from the area's edge farthest from the
     baseline to the baseline (zero clamped to the plot). A bound colour has no stop to give, so
     it draws flat, said once per series on the left-out line (*Fades need an unbound colour:
-    ‹series› draws flat*; `generate::fade_last`). Legend swatches stay solid. No preset owns it.
+    ‹series› draws flat*; `generate::fade_last`), on a waterfall once per step kind, whose colour
+    it is (*Increase draws flat*). Legend swatches stay solid. No preset owns it.
   - *Radar*: grid (Polygon, Circle), *Spokes*, start angle, and from the Lines options the
     width, points and area opacity, and the per-series dash.
 - **Axes** (not Pie or Sankey): per axis, *Show*, its line (off by default on the value axis, whose

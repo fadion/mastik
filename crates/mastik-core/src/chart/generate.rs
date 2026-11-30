@@ -372,15 +372,15 @@ pub fn generate_on(
     let mut entries: Vec<Entry> = match (&slices, &clouds) {
         // A waterfall's colours belong to the step, not the series.
         _ if chart.kind == ChartKind::Waterfall => [
-            (super::Step::Increase, "Increase"),
-            (super::Step::Decrease, "Decrease"),
-            (super::Step::Total, "Total"),
+            super::Step::Increase,
+            super::Step::Decrease,
+            super::Step::Total,
         ]
         .into_iter()
         .enumerate()
-        .map(|(i, (step, name))| Entry {
+        .map(|(i, step)| Entry {
             series: i as u32,
-            name: name.into(),
+            name: step_word(step).into(),
             fill: step_fill(chart, step),
             dash: super::Dash::Solid,
         })
@@ -703,13 +703,16 @@ fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
         super::Others::Muted => muted.clone(),
         super::Others::Faded => tinted(b, super::FADED),
     };
-    let mut drop = Vec::new();
+    // Dropped in one pass, and the lit series moved in one, below: the scrub
+    // preview regenerates a chart every frame, and a part at a time is
+    // quadratic in a chart at the mark cap.
+    let mut keep = vec![true; parts.len()];
     for (i, p) in parts.iter_mut().enumerate() {
         if lit(&p.key) != Some(false) {
             continue;
         }
         match p.key.role {
-            PartRole::ValueLabel | PartRole::Total if h.values_only => drop.push(i),
+            PartRole::ValueLabel | PartRole::Total if h.values_only => keep[i] = false,
             PartRole::ValueLabel | PartRole::Total => {}
             PartRole::CategoryLabel => {
                 for f in &mut p.fills {
@@ -729,9 +732,8 @@ fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
             }
         }
     }
-    for i in drop.into_iter().rev() {
-        parts.remove(i);
-    }
+    let mut kept = keep.into_iter();
+    parts.retain(|_| kept.next().unwrap_or(true));
     // A muted series goes under the lit ones, keeping their order. Only the
     // kinds whose series overlap: a bar's series sit in slots of their own.
     let unlit_series = parts.iter().any(|p| {
@@ -749,38 +751,43 @@ fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
                 && p.key.index == 0
                 && by_series_name(series, series_of(p.key.series))
         };
-        // Each lit series' frame with everything under it, which follows it.
-        let mut lits: Vec<Part> = Vec::new();
+        // The end of the run under the part at `at`: everything after it whose
+        // parent is in the run, which follows it.
+        let run_end = |parts: &[Part], at: usize| {
+            let mut under: rustc_hash::FxHashSet<PartKey> = [parts[at].key].into_iter().collect();
+            let mut end = at + 1;
+            while end < parts.len() && parts[end].parent.is_some_and(|k| under.contains(&k)) {
+                under.insert(parts[end].key);
+                end += 1;
+            }
+            end
+        };
+        // Each lit series' frame with everything under it.
+        let mut moved = vec![false; parts.len()];
         let mut i = 0;
         while i < parts.len() {
-            if !lit_series(&parts[i]) {
+            if lit_series(&parts[i]) {
+                let end = run_end(parts, i);
+                moved[i..end].fill(true);
+                i = end;
+            } else {
                 i += 1;
-                continue;
             }
-            let mut under: Vec<PartKey> = vec![parts[i].key];
-            lits.push(parts.remove(i));
-            while i < parts.len() && parts[i].parent.is_some_and(|k| under.contains(&k)) {
-                under.push(parts[i].key);
-                lits.push(parts.remove(i));
+        }
+        let (mut lits, mut rest) = (Vec::new(), Vec::with_capacity(parts.len()));
+        for (p, m) in std::mem::take(parts).into_iter().zip(moved) {
+            match m {
+                true => lits.push(p),
+                false => rest.push(p),
             }
         }
         // After the last unlit series' subtree, so they draw over it.
-        let last = parts
+        let at = rest
             .iter()
-            .rposition(|p| p.key.role == PartRole::Series && p.key.index == 0);
-        if let Some(mut at) = last {
-            let mut under = vec![parts[at].key];
-            at += 1;
-            while at < parts.len() && parts[at].parent.is_some_and(|k| under.contains(&k)) {
-                under.push(parts[at].key);
-                at += 1;
-            }
-            for (k, p) in lits.into_iter().enumerate() {
-                parts.insert(at + k, p);
-            }
-        } else {
-            parts.extend(lits);
-        }
+            .rposition(|p| p.key.role == PartRole::Series && p.key.index == 0)
+            .map_or(rest.len(), |at| run_end(&rest, at));
+        rest.splice(at..at, lits);
+        *parts = rest;
     }
 }
 
@@ -1757,6 +1764,7 @@ fn radar(
     }
 
     // Each series a closed shape through its values, joined across a gap.
+    let rows = read_rows(chart);
     for s in &data.series {
         let series_key = key(PartRole::Series, s.column.0, 0);
         out.frame_pinned(
@@ -1772,8 +1780,9 @@ fn radar(
             .filter_map(|c| {
                 let v = s.values[c]?;
                 if v < t.min {
+                    let row = rows.get(c).map_or(c, |r| *r) + 1;
                     out.left_out
-                        .push(format!("{}, row {}: below the axis's start", s.name, c + 1));
+                        .push(format!("{}, row {row}: below the axis's start", s.name));
                 }
                 Some((c, at(c, radius(v))))
             })
@@ -1950,6 +1959,16 @@ fn step_fill(chart: &Chart, step: super::Step) -> BrushSource {
             chart.drawn_dark(),
         )))
     })
+}
+
+/// A waterfall step kind's name, as the legend shows it: the colours belong to
+/// the kind, so what is said of a colour names the kind.
+fn step_word(step: super::Step) -> &'static str {
+    match step {
+        super::Step::Increase => "Increase",
+        super::Step::Decrease => "Decrease",
+        super::Step::Total => "Total",
+    }
 }
 
 /// One waterfall bar: its name, its kind, where it runs from and to, and the
@@ -2148,7 +2167,7 @@ fn waterfall(
             (false, true) => (Point::ZERO, Point::new(0.0, h)),
             (false, false) => (Point::new(0.0, h), Point::ZERO),
         };
-        fade_last(out, o, full, faint, &s.name);
+        fade_last(out, o, full, faint, step_word(s.step));
         boxes.push(bx);
     }
     // Connectors: from each bar's end across to the next bar, at that end.
@@ -4498,6 +4517,16 @@ fn named_fill(chart: &Chart, name: &str) -> Option<BrushSource> {
         .and_then(|s| s.fill.clone())
 }
 
+/// The table row each category [`read`] keeps was read from, in order: the rows
+/// with a category. A note about a category's value names its row by this.
+fn read_rows(chart: &Chart) -> Vec<usize> {
+    let t = &chart.table;
+    let cat = chart.mapping.category.and_then(|c| t.index_of(c));
+    (0..t.rows.len())
+        .filter(|r| cat.is_none_or(|c| !t.rows[*r][c].trim().is_empty()))
+        .collect()
+}
+
 /// A scatter's series: X read off the category column as numbers (a row whose
 /// X is not a number left out and said), Y off each series column, or off the
 /// first split by the group column; a bubble's size off the size column, a row
@@ -4506,13 +4535,7 @@ fn scatter_clouds(chart: &Chart, data: &mut Data) -> Vec<Cloud> {
     let t = &chart.table;
     let m = &chart.mapping;
     let xs: Vec<Option<f64>> = data.categories.iter().map(|c| parse_number(c)).collect();
-    let rows: Vec<usize> = {
-        // The table's rows that survived `read` (an empty X), in order.
-        let cat = m.category.and_then(|c| t.index_of(c));
-        (0..t.rows.len())
-            .filter(|r| cat.is_none_or(|c| !t.rows[*r][c].trim().is_empty()))
-            .collect()
-    };
+    let rows = read_rows(chart);
     let mut left = Vec::new();
     for (i, x) in xs.iter().enumerate() {
         if x.is_none() {
