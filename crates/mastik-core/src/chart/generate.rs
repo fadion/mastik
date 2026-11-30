@@ -214,11 +214,10 @@ fn read(chart: &Chart) -> Data {
     }
     let mut series = Vec::new();
     for (n, &col) in chart.mapping.series.iter().enumerate() {
-        let Some(at) = t.index_of(col) else { continue };
-        let style = chart.series.iter().find(|s| s.column == col);
-        if style.is_some_and(|s| !s.visible) {
+        let Some(at) = t.index_of(col).filter(|_| chart.draws_series(col)) else {
             continue;
-        }
+        };
+        let style = chart.series.iter().find(|s| s.column == col);
         let name = t.columns[at].name.clone();
         let mut values = Vec::with_capacity(rows.len());
         for (i, _) in &rows {
@@ -490,13 +489,7 @@ pub fn generate_on(
     );
 
     // The legend first: its size decides the body's.
-    // A *Line* swatch draws a line only where the series are lines.
-    let swatch = match o.legend.swatch {
-        super::Swatch::Line if !matches!(chart.kind, ChartKind::Line | ChartKind::Area) => {
-            super::Swatch::Square
-        }
-        s => s,
-    };
+    let swatch = chart.drawn_swatch();
     let legend = legend_at.map(|at| legend_items(&entries, swatch, &text, at, inner));
     let legend_box = legend.as_ref().map_or(Size::ZERO, |l| l.size);
     let body = if row {

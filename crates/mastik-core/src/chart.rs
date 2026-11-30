@@ -1805,6 +1805,36 @@ pub enum ChartRule {
 }
 
 impl Chart {
+    /// Whether the mapped series `col` draws: its column is in the table and
+    /// its style has not hidden it. The generator's `read` and the card's
+    /// gates ask this one question.
+    pub fn draws_series(&self, col: ColumnId) -> bool {
+        self.table.index_of(col).is_some()
+            && !self.series.iter().any(|s| s.column == col && !s.visible)
+    }
+
+    /// The mapped series that draw, in mapping order.
+    pub fn shown_series(&self) -> impl Iterator<Item = ColumnId> + '_ {
+        self.mapping
+            .series
+            .iter()
+            .copied()
+            .filter(|c| self.draws_series(*c))
+    }
+
+    /// The legend swatch drawn: a *Line* swatch draws a line only where the
+    /// series are lines, and a square elsewhere.
+    pub fn drawn_swatch(&self) -> Swatch {
+        match self.options.legend.swatch {
+            Swatch::Line if !matches!(self.kind, ChartKind::Line | ChartKind::Area) => {
+                Swatch::Square
+            }
+            s => s,
+        }
+    }
+}
+
+impl Chart {
     /// The highlight's names and the references in shape: names within the
     /// cell limit, at most [`MAX_REFERENCES`] references with distinct ids,
     /// every number finite and every width in range.

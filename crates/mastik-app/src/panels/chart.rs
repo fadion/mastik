@@ -123,6 +123,24 @@ fn paint_theme_cell(p: &egui::Painter, cell: egui::Rect, theme: chart::Theme) {
     }
 }
 
+/// Whether *Stack totals* is live on a column or bar chart stacked `stacking`,
+/// or why not.
+fn totals_live(stacking: chart::Stacking) -> Result<(), &'static str> {
+    match stacking {
+        chart::Stacking::Stacked => Ok(()),
+        chart::Stacking::Percent => Err("Every stack of a 100% chart totals 100%"),
+        chart::Stacking::Apart => Err("Only stacked bars have a total"),
+    }
+}
+
+/// Whether *Label line ends* is live on a chart of `kind`, or why not.
+fn line_ends_live(kind: ChartKind) -> Result<(), &'static str> {
+    match kind {
+        ChartKind::Line | ChartKind::Area => Ok(()),
+        _ => Err("Only lines and areas end where a label can sit"),
+    }
+}
+
 /// The head picture's readout: what the chart is and what it reads, then its
 /// preset (or *Custom*) and how it is dressed.
 fn readout(chart: &Chart) -> String {
@@ -168,12 +186,7 @@ fn readout(chart: &Chart) -> String {
     };
     let rows = chart.table.rows.len();
     let n = chart.mapping.series.len();
-    let shown = chart
-        .mapping
-        .series
-        .iter()
-        .filter(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible))
-        .count();
+    let shown = chart.shown_series().count();
     let reads = match chart.kind {
         ChartKind::Pie => ui::count_as(
             chart::named_marks(chart).map_or(rows, |m| m.len()),
@@ -182,6 +195,13 @@ fn readout(chart: &Chart) -> String {
         ),
         ChartKind::Sankey => ui::count_as(rows, "flow", "flows"),
         ChartKind::Scatter => ui::count_as(rows, "point", "points"),
+        // A waterfall steps through its first series only.
+        ChartKind::Waterfall => format!(
+            "{} of {} over {}",
+            shown.min(1),
+            ui::count_as(n, "series", "series"),
+            ui::count_as(rows, "row", "rows")
+        ),
         _ => format!(
             "{shown} of {} over {}",
             ui::count_as(n, "series", "series"),
@@ -1501,6 +1521,39 @@ impl MastikApp {
         self.chart_block(ui, "Text", |app, ui| app.chart_text_rows(ui, id, chart));
     }
 
+    /// Whether `test` holds for any chart the card writes: `chart`, as shown, or
+    /// one of [`MastikApp::chart_others`]. A pick one of them would refuse is
+    /// refused for all, so a control is disabled when any of them refuses it.
+    fn any_card_chart(&self, chart: &Chart, test: impl Fn(&Chart) -> bool) -> bool {
+        test(chart)
+            || self.chart_others.iter().any(|o| {
+                self.session
+                    .doc
+                    .get(*o)
+                    .and_then(|n| n.chart())
+                    .is_some_and(&test)
+            })
+    }
+
+    /// Whether a column or bar chart the card writes draws lollipops, which
+    /// keeps the stacking cells off.
+    fn card_lollipops(&self, chart: &Chart) -> bool {
+        matches!(chart.kind, ChartKind::Column | ChartKind::Bar)
+            && self.any_card_chart(chart, |c| {
+                matches!(c.kind, ChartKind::Column | ChartKind::Bar)
+                    && c.options.bars.shape == chart::BarShape::Lollipops
+            })
+    }
+
+    /// Whether a column or bar chart the card writes stacks, which keeps the
+    /// *Lollipops* cell off.
+    fn card_stacks(&self, chart: &Chart) -> bool {
+        self.any_card_chart(chart, |c| {
+            matches!(c.kind, ChartKind::Column | ChartKind::Bar)
+                && c.options.bars.stacking != chart::Stacking::Apart
+        })
+    }
+
     /// Whether the card's charts take their look from a chart style it is not
     /// editing: the look's rows outside the capsule (the palette) are shown
     /// disabled then.
@@ -1519,7 +1572,7 @@ impl MastikApp {
     /// stacked chart.
     fn chart_bar_shape_row(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, width: f32) {
         // One reason on both controls: lollipops don't stack.
-        let stacked = chart.options.bars.stacking != chart::Stacking::Apart;
+        let stacked = self.card_stacks(chart);
         self.chart_drawn_of(
             ui,
             id,
@@ -1561,13 +1614,9 @@ impl MastikApp {
             return;
         }
         let by = if chart.options.bars.stacking == chart::Stacking::Apart {
-            let first = chart
-                .mapping
-                .series
-                .iter()
-                .find(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible));
+            let first = chart.shown_series().next();
             let name = first
-                .and_then(|c| chart.table.column(*c))
+                .and_then(|c| chart.table.column(c))
                 .map_or("the first series", |c| c.name.as_str());
             format!("By {name}, the first series shown")
         } else {
@@ -2121,8 +2170,7 @@ impl MastikApp {
 
     /// The kind's variants, drawn, as square cells.
     fn chart_variant_cells(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        let lollipops = matches!(chart.kind, ChartKind::Column | ChartKind::Bar)
-            && chart.options.bars.shape == chart::BarShape::Lollipops;
+        let lollipops = self.card_lollipops(chart);
         if let Some((names, at)) = variants(chart) {
             // A variant that is a look (a line's curve, a donut, a filled radar)
             // belongs to a chart style: held while one styles the chart, as the
@@ -3042,12 +3090,7 @@ impl MastikApp {
             });
         }
         if matches!(chart.kind, ChartKind::Column | ChartKind::Bar) {
-            let shown = chart
-                .mapping
-                .series
-                .iter()
-                .filter(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible))
-                .count();
+            let shown = chart.shown_series().count();
             let live = if shown == 1 {
                 Ok(())
             } else {
@@ -3312,13 +3355,7 @@ impl MastikApp {
                 |c, v| c.options.bars.head_style = v,
             );
         });
-        let many = chart
-            .mapping
-            .series
-            .iter()
-            .filter(|c| !chart.series.iter().any(|s| s.column == **c && !s.visible))
-            .count()
-            > 1;
+        let many = chart.shown_series().count() > 1;
         let on = chart.options.bars.connect;
         self.chart_switch_if(
             ui,
@@ -5523,11 +5560,7 @@ impl MastikApp {
             );
         }
         if matches!(chart.kind, ChartKind::Column | ChartKind::Bar) {
-            let live = match chart.options.bars.stacking {
-                chart::Stacking::Stacked => Ok(()),
-                chart::Stacking::Percent => Err("Every stack of a 100% chart totals 100%"),
-                chart::Stacking::Apart => Err("Only stacked bars have a total"),
-            };
+            let live = totals_live(chart.options.bars.stacking);
             let on = chart.options.values.totals;
             self.chart_switch_if(ui, live, id, chart, "Stack totals", on, |c, on| {
                 c.options.values.totals = on;
@@ -5542,6 +5575,9 @@ impl MastikApp {
                     || v.position == ValuePosition::End
                     || (v.position == ValuePosition::Outside
                         && chart.options.bars.stacking != chart::Stacking::Apart)
+            }
+            ChartKind::Waterfall => {
+                matches!(v.position, ValuePosition::Inside | ValuePosition::End)
             }
             _ => false,
         };
@@ -5617,11 +5653,7 @@ impl MastikApp {
         let ends = chart.options.legend.line_ends;
         self.chart_switch_if(
             ui,
-            if lined {
-                Ok(())
-            } else {
-                Err("Only lines and areas end where a label can sit")
-            },
+            line_ends_live(chart.kind),
             id,
             chart,
             "Label line ends",
@@ -5676,7 +5708,7 @@ impl MastikApp {
                     w,
                     "Legend swatch",
                     shapes,
-                    chart.options.legend.swatch,
+                    chart.drawn_swatch(),
                     |_| None,
                     |c, v| c.options.legend.swatch = v,
                 );
@@ -7275,6 +7307,14 @@ mod tests {
         for row in ["Stack totals", "Label line ends", "BY ROLE", "Axis titles"] {
             assert!(drawn(&out, row), "{row}");
         }
+        let chart = chart_at(&app, app.session.selection.ids()[0]);
+        assert!(line_ends_live(chart.kind).is_err(), "line ends disabled");
+        assert!(
+            totals_live(chart.options.bars.stacking).is_err(),
+            "totals disabled"
+        );
+        assert!(line_ends_live(ChartKind::Line).is_ok());
+        assert!(totals_live(chart::Stacking::Stacked).is_ok());
     }
 
     /// The chart frame's background as one solid colour, for a test.
@@ -7503,9 +7543,95 @@ mod tests {
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         app.chart_tab = ChartTab::References;
         app.open_reference = Some((id, 1));
+        let at = egui::pos2(400.0, 100.0);
+        let ink = PaintSlot::Chart(ChartColour::Ink);
+        app.picker = Some(crate::panels::picker::Picker::new(id, ink, at));
         app.open_chart_tab(ChartTab::Marks);
         assert_eq!(app.chart_tab, ChartTab::Marks);
         assert_eq!(app.open_reference, None, "the popover closes");
+        assert!(app.picker.is_none(), "the chart's picker closes");
+        app.picker = Some(crate::panels::picker::Picker::new(
+            id,
+            PaintSlot::Fill(0),
+            at,
+        ));
+        app.open_chart_tab(ChartTab::Labels);
+        assert!(app.picker.is_some(), "a fill's picker stays");
+    }
+
+    /// Over a selection of a bars chart and a lollipops chart, the stacking
+    /// cells are off whichever chart the card shows, and over a grouped and a
+    /// stacked chart *Lollipops* is: a pick one chart refuses fails for all.
+    /// flip: `card_lollipops` reading only the shown chart → fails at "stacking
+    /// off".
+    #[test]
+    fn a_mixed_selection_offers_only_what_every_chart_takes() {
+        let ctx = egui::Context::default();
+        let (mut app, a) = charted(&ctx, ChartKind::Column);
+        let (b, page) = (app.session.ids.mint(), app.session.doc.first_page());
+        let mut lollipops = Chart::sample(ChartKind::Column);
+        lollipops.options.bars.shape = chart::BarShape::Lollipops;
+        let tx = mastik_core::edit::create_chart(
+            b,
+            page,
+            0,
+            Affine::IDENTITY,
+            kurbo::Point::new(0.0, 0.0),
+            kurbo::Point::new(480.0, 280.0),
+            Some(mastik_core::peniko::Color::WHITE),
+            lollipops,
+        );
+        assert!(app.session.commit(tx));
+        app.chart_others = vec![b];
+        let shown = chart_at(&app, a);
+        assert_eq!(shown.options.bars.shape, chart::BarShape::Bars, "fixture");
+        assert!(app.card_lollipops(&shown), "stacking off");
+        assert!(!app.card_stacks(&shown), "both grouped: lollipops live");
+        let mut stacked = chart_at(&app, b);
+        stacked.options.bars.shape = chart::BarShape::Bars;
+        stacked.options.bars.stacking = chart::Stacking::Stacked;
+        assert!(app.session.commit(Transaction(vec![Operation::SetChart {
+            id: b,
+            chart: Some(Box::new(stacked)),
+        }])));
+        assert!(app.card_stacks(&shown), "lollipops off");
+        assert!(!app.card_lollipops(&shown), "no lollipops: stacking live");
+    }
+
+    /// A waterfall reads the one series it steps through, offers *Inside ink*
+    /// while its labels sit on the steps, and a stored *Line* swatch off lines
+    /// lights the *Square* the legend draws.
+    /// flip: `readout` counting a waterfall's every series → fails at "1 of";
+    /// `chart_value_rows` without the waterfall's arm → fails at "inside ink".
+    #[test]
+    fn a_waterfall_reads_and_inks_what_it_draws() {
+        let column = Chart::sample(ChartKind::Column);
+        assert!(column.shown_series().count() >= 2, "fixture: two series");
+        let fall = column.with_kind(ChartKind::Waterfall);
+        let n = fall.mapping.series.len();
+        let reads = readout(&fall);
+        assert!(
+            reads.contains(&format!("1 of {n} series")),
+            "1 of {n}: {reads}"
+        );
+        let ctx = egui::Context::default();
+        let (mut app, id) = charted(&ctx, ChartKind::Waterfall);
+        let mut chart = chart_at(&app, id);
+        chart.options.values.position = ValuePosition::Inside;
+        assert!(app.session.commit(Transaction(vec![Operation::SetChart {
+            id,
+            chart: Some(Box::new(chart)),
+        }])));
+        app.chart_tab = ChartTab::Labels;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(drawn(&out, "INSIDE INK"), "inside ink");
+        let lined = Chart::sample(ChartKind::Line);
+        assert_eq!(lined.options.legend.swatch, chart::Swatch::Line, "fixture");
+        let turned = lined.with_kind(ChartKind::Column);
+        assert_eq!(turned.drawn_swatch(), chart::Swatch::Square, "Square lit");
     }
 
     /// The head picture lights what the open tab edits: Marks draws the bars

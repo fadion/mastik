@@ -588,8 +588,8 @@ it applies to; switching kind keeps the others' values.
 - **Values** (value labels): Off, Inside, Outside, End; a label that does not fit inside its mark
   is not drawn. Pie labels: the value, the percentage or the category, inside or outside with a
   leader line. A scatter and a radar draw no value labels. *Inside ink* (`Values::inside_ink`, *Auto* or
-  *Text*): under *Auto* a label inside its mark (a bar's at Inside or End, a stack segment's, a
-  pie label on its slice) is written in the ground's brush when the ground contrasts more with
+  *Text*): under *Auto* a label inside its mark (a bar's or a waterfall step's at Inside or End, a
+  stack segment's, a pie label on its slice) is written in the ground's brush when the ground contrasts more with
   the mark than the value role's ink does. A mode switch that recolours only a bound mark does
   not regenerate, so that choice is remade at the next regeneration. *Stack totals*
   (`Values::totals`) on stacked, not 100%, columns and bars.
@@ -788,7 +788,8 @@ preset cells and a tab strip — and the open tab's rows follow it, then **Flatt
     ground, since such a background is no choice of the person's; one they chose stays. *Auto*
     leaves the background alone.
 - **The readout** (`ui::readout_line`), two lines: what the chart is and what it reads
-  (*Grouped columns · 3 of 3 series over 6 rows*, *Donut · 5 slices*), then its preset or
+  (*Grouped columns · 3 of 3 series over 6 rows*, *Donut · 5 slices*; a waterfall, which steps
+  through its first series, reads *1 of N series*), then its preset or
   *Custom* and how it is dressed (*Custom: no legend, values outside, dashed grid, drawn dark*).
 - **Presets** — the preset cells in a row, each a drawing of its preset for the chart's kind
   (`panels/chart_picture.rs`) on a 44 × 32 grid, not the chart shrunk: few, thick marks that
@@ -985,14 +986,16 @@ on the card, disabled with its reason.
     *A radar draws no value labels*. Columns and bars have *Stack totals*, disabled with *Every
     stack of a 100% chart totals 100%* or *Only stacked bars have a total*. *Inside ink*
     (`ui::labelled` over *Auto* / *Text*) shows only while some label can sit inside its mark: a
-    bar label Inside or End, or Outside on a stack, or a pie label on its slice. Then *Format*.
+    bar or waterfall label Inside or End, or a bar's Outside on a stack, or a pie label on its
+    slice. Then *Format*.
   - *Legend*: *Legend position* as five drawn cells (*No legend*, *Top*, *Bottom*, *Left*,
     *Right*) and, while it shows, *Legend alignment* drawn (*Start*, *Centre*, *End*), turned
     upright for a side legend. *Label line ends*, disabled off lines and areas with *Only lines
     and areas end where a label can sit*, with *Line end label* (*Name* / *Name, value*) and
     *Line end ink* (*Series* / *Text*) under it while on; then, while the legend shows, a *With
     a legend box* eyebrow over *Legend swatch* drawn (*Square*, *Circle*, and *Line* on lines
-    and areas).
+    and areas), lighting the swatch drawn (`Chart::drawn_swatch`): a stored *Line* off lines lights
+    *Square*.
   - A Sankey has a *Nodes* block in their place: *Node labels* (*Name* / *Both* / *Off*).
   - *Text*: the family (the Type card's family dropdown, `family_dropdown`; empty is the
     document's default family and shows its name), *Text colour* (the ink, a series row's swatch
