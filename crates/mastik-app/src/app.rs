@@ -7036,6 +7036,7 @@ impl MastikApp {
     /// the last copy.
     pub(crate) fn go_to_dashboard(&mut self) {
         self.finish_text_first();
+        self.end_trial_outline();
         if self.session.is_dirty() && self.session.path.is_some() {
             self.save_file(false);
         }

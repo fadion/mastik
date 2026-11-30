@@ -440,6 +440,8 @@ impl MastikApp {
         self.finish_text_first();
         let ctx = self.egui_ctx.clone();
         self.cancel_gesture(&ctx);
+        // Before the save, which would write an untouched trial outline.
+        self.end_trial_outline();
         if self.session.is_dirty() && self.session.path.is_some() {
             self.save_file(false);
         }
@@ -503,6 +505,8 @@ impl MastikApp {
         self.reset_transient_state();
         self.entered_group = None;
         self.points.clear();
+        // Its ids and revision are this document's.
+        self.trial_outline = None;
         self.clones = None;
         self.renaming_layer = None;
         self.inspector_hold = None;

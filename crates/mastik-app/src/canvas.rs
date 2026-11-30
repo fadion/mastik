@@ -3514,6 +3514,12 @@ impl MastikApp {
         if self.tool == Tool::Node && self.session.selection.ids() == [t.path] {
             return;
         }
+        self.end_trial_outline();
+    }
+
+    /// End the trial outline now, taking the outline back if nothing was edited:
+    /// for a document leaving the fields, which must not save or park the trial.
+    pub(crate) fn end_trial_outline(&mut self) {
         let Some(t) = self.trial_outline.take() else {
             return;
         };
@@ -22012,6 +22018,44 @@ mod frame_menu_door_tests {
         assert_eq!(app.session.selection.ids(), [rect], "the rect selected");
         assert!(!app.session.history.can_redo(), "no redo left behind");
         assert!(!app.session.is_dirty(), "no unsaved mark");
+    }
+
+    /// A trial outline saved before it is taken back leaves the document unsaved,
+    /// since the file holds the outline.
+    /// flip: `rewind` restoring the mark's unsaved flag alone → fails at "unsaved".
+    #[test]
+    fn a_trial_outline_taken_back_after_a_save_stays_unsaved() {
+        let (mut app, rect) = app_with_a_rect();
+        app.double_click_pick(Some(rect), Point::new(20.0, 20.0));
+        app.session.mark_saved(std::path::PathBuf::from("x.mastik"));
+        assert!(!app.session.is_dirty(), "the fixture saved the outline");
+        app.choose_tool(Tool::Select);
+        app.settle_trial_outline();
+        assert!(
+            matches!(
+                app.session.doc.get(rect).map(|n| n.kind()),
+                Some(NodeKind::Rect { .. })
+            ),
+            "the rect again"
+        );
+        assert!(app.session.is_dirty(), "unsaved");
+    }
+
+    /// Leaving for the library takes an untouched trial outline back first.
+    /// flip: `go_to_dashboard` without `end_trial_outline` → fails at "the rect again".
+    #[test]
+    fn leaving_the_document_takes_a_trial_outline_back() {
+        let (mut app, rect) = app_with_a_rect();
+        app.double_click_pick(Some(rect), Point::new(20.0, 20.0));
+        app.go_to_dashboard();
+        assert!(
+            matches!(
+                app.session.doc.get(rect).map(|n| n.kind()),
+                Some(NodeKind::Rect { .. })
+            ),
+            "the rect again"
+        );
+        assert!(app.trial_outline.is_none(), "the trial over");
     }
 
     /// A trial outline whose path was edited stays a path, edit and all, when

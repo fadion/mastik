@@ -729,12 +729,13 @@ pub struct FlexReceipt {
 }
 
 /// Where a document stood ([`EditorSession::mark`]): its revision, the history
-/// step it was at, and whether it had unsaved edits.
+/// step it was at, whether it had unsaved edits, and which step was on disk.
 pub struct Mark {
     revision: u64,
     step: Option<u64>,
     depth: usize,
     dirty: bool,
+    saved_step: Option<Option<u64>>,
 }
 
 /// What the last few document changes did to the drawing, so the canvas can redraw
@@ -2231,6 +2232,7 @@ impl EditorSession {
             step: self.history.current(),
             depth: self.history.undo_depth(),
             dirty: self.dirty,
+            saved_step: self.saved_step,
         }
     }
 
@@ -2238,7 +2240,8 @@ impl EditorSession {
     /// stands on the same step again: a refused agent call took back every step
     /// it made, so the document is the one `mark` saw, and a reader keyed on the
     /// revision must not see it move. The ink of the steps taken back is dropped,
-    /// since no canvas drew them. Answers whether it rewound.
+    /// since no canvas drew them. A save since the mark wrote a step taken back,
+    /// so the document then stays unsaved. Answers whether it rewound.
     pub fn rewind(&mut self, mark: &Mark) -> bool {
         let here = (self.history.current(), self.history.undo_depth());
         if self.revision == mark.revision || here != (mark.step, mark.depth) {
@@ -2246,7 +2249,7 @@ impl EditorSession {
         }
         self.ink.forget_since(mark.revision);
         self.revision = mark.revision;
-        self.dirty = mark.dirty;
+        self.dirty = mark.dirty || self.saved_step != mark.saved_step || self.saving.is_some();
         true
     }
 
