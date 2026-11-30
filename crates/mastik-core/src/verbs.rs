@@ -8700,6 +8700,11 @@ fn chart_names_known(
         ChartKind::Sankey => "Sankey".to_string(),
         k => k.label().to_lowercase(),
     };
+    // A highlight the chart already holds is written back as it stands, though its
+    // kind no longer lights it: a kind switch keeps the highlight.
+    if chart.highlight.target == *held {
+        return Ok(());
+    }
     match &chart.highlight.target {
         Highlighted::Categories(_) if !by_categories => {
             return Err(a.invalid(

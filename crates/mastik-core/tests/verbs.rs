@@ -4936,6 +4936,88 @@ fn a_chart_value_written_back_keeps_a_stale_highlight() {
     assert!(!verbs::chart_whole(&doc, c, &bare).unwrap().is_empty());
 }
 
+/// A file whose chart's plot fill is a mesh short of its counts opens with the
+/// mesh repaired, so the chart's next regeneration is not refused.
+/// flip: `into_node` without the chart brushes' `repair_mesh` → fails at "the
+/// loaded mesh is drawable".
+#[test]
+fn a_short_mesh_in_a_charts_series_opens_repaired() {
+    use mastik_core::Brush;
+    let (mut doc, mut ids, page) = blank();
+    let c = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "column" }),
+    )[0];
+    let mut chart = chart_of(&doc, c);
+    let mesh = mastik_core::mesh::MeshGradient::grid(3, 3, |_, _| {
+        mastik_core::peniko::Color::from_rgb8(9, 8, 7)
+    });
+    chart.options.plot.fill = Some(Brush::Mesh(mesh).into());
+    put_chart(&mut doc, c, chart);
+    let mut value: Value = serde_json::from_slice(&mastik_core::io::save(&doc).unwrap()).unwrap();
+    fn shorten(v: &mut Value, cut: &mut usize) {
+        match v {
+            Value::Object(map) => {
+                if let Some(Value::Array(points)) = map.get_mut("points") {
+                    points.truncate(2);
+                    *cut += 1;
+                }
+                map.values_mut().for_each(|v| shorten(v, cut));
+            }
+            Value::Array(list) => list.iter_mut().for_each(|v| shorten(v, cut)),
+            _ => {}
+        }
+    }
+    let mut cut = 0;
+    shorten(&mut value["nodes"], &mut cut);
+    assert!(cut >= 1, "the fixture holds the mesh");
+    let loaded = mastik_core::io::load(&serde_json::to_vec(&value).unwrap()).expect("it opens");
+    let fill = chart_of(&loaded, c).options.plot.fill.clone();
+    let Some(Brush::Mesh(m)) = fill.as_ref().and_then(|f| f.literal()) else {
+        panic!("the mesh fill survives: {fill:?}");
+    };
+    assert!(m.is_valid(), "the loaded mesh is drawable");
+}
+
+/// A column chart's series highlight, kept through a switch to a pie, writes back
+/// as it stands; a new series highlight on the pie is still refused.
+/// flip: `chart_names_known` refusing the kind before the held exemption → fails
+/// at "a kept highlight".
+#[test]
+fn a_chart_value_written_back_keeps_a_highlight_its_kind_does_not_light() {
+    use mastik_core::chart::{ChartKind, Highlighted};
+    let (mut doc, mut ids, page) = blank();
+    let c = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "column" }),
+    )[0];
+    let mut pie = chart_of(&doc, c);
+    let series = pie
+        .table
+        .column(pie.mapping.series[0])
+        .unwrap()
+        .name
+        .clone();
+    pie.highlight.target = Highlighted::Series(vec![series]);
+    pie.kind = ChartKind::Pie;
+    put_chart(&mut doc, c, pie);
+    let value = verbs::chart_value(&doc, c).unwrap();
+    let ops = verbs::chart_whole(&doc, c, &value).expect("a kept highlight");
+    assert!(ops.is_empty(), "nothing changes: {ops:?}");
+    let mut other = value.clone();
+    let mut h = chart_of(&doc, c).highlight;
+    h.target = Highlighted::Series(vec!["Nothing".into()]);
+    other["highlight"] = serde_json::to_value(&h).unwrap();
+    assert!(
+        verbs::chart_whole(&doc, c, &other).is_err(),
+        "a new one refused"
+    );
+}
+
 /// `v` with every null left out, as a script's table holds it (Lua has no nil
 /// value in a table).
 fn as_a_script_holds_it(v: &Value) -> Value {

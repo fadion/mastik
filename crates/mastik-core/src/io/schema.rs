@@ -665,8 +665,11 @@ impl NodeDto {
             .blend
             .filter(|b| b.allowed_on(&self.kind))
             .unwrap_or_else(|| BlendMode::default_for(&self.kind));
-        let chart = self.chart;
-        if let Some(c) = &chart {
+        let mut chart = self.chart;
+        if let Some(c) = &mut chart {
+            // Repaired as a layer's mesh is, or a regeneration writing these onto
+            // the parts would be refused.
+            c.brushes_mut().for_each(|b| b.repair_mesh());
             c.validate()
                 .map_err(|e| IoError::Integrity(format!("node {id:?}: {e}")))?;
         }
@@ -1159,6 +1162,9 @@ impl DocumentDto {
                 }
                 crate::style::StyleValue::Strokes(v) => {
                     v.iter_mut().for_each(|f| f.value.brush.repair_mesh());
+                }
+                crate::style::StyleValue::Chart(o) => {
+                    o.brushes_mut().for_each(|b| b.repair_mesh());
                 }
                 _ => {}
             }
