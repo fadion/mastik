@@ -558,6 +558,13 @@ pub struct EditorSession {
     /// the document's session, so each tab has its own, and remembered by the
     /// library beside the camera (`LocalIndex::prototype_mode`), never in the file.
     pub prototype_mode: bool,
+    /// Motion mode's state for this document (`crate::motion`): the scope, the
+    /// playhead and the panel's switches. Kept with the session, never saved.
+    pub(crate) motion: crate::motion::Motion,
+    /// The playhead's render layer, beneath every preview: what
+    /// `motion::playhead_ops` posed, kept so a preview composes over it and a
+    /// cleared one falls back to it.
+    playhead: Option<Transaction>,
     /// The file backing this document, if it has been saved or opened.
     pub path: Option<PathBuf>,
     /// [`Self::path`] as this session last read or wrote it (`library::disk`).
@@ -942,6 +949,8 @@ impl EditorSession {
             first_visit: false,
             home_pending: false,
             prototype_mode: false,
+            motion: Default::default(),
+            playhead: None,
             path,
             disk: None,
             clash: Clash::Clear,
@@ -1387,7 +1396,7 @@ impl EditorSession {
         self.overrides = RenderOverrides::from_transaction_following(
             &self.doc,
             &self.resolved,
-            tx,
+            &self.under_playhead(tx, true),
             &follows,
             None,
         )
@@ -1552,7 +1561,7 @@ impl EditorSession {
         self.overrides = RenderOverrides::from_transaction_following(
             &self.doc,
             &self.resolved,
-            tx,
+            &self.under_playhead(tx, false),
             &follows,
             shaped,
         )
@@ -1567,6 +1576,122 @@ impl EditorSession {
         // it; the valve re-installs its own next frame, and `true` here would leave
         // a phantom gesture for `cancel_gesture` to unwind.
         self.preview_holds_gesture = false;
+    }
+
+    /// `tx` laid over the playhead's layer. In Motion mode a gesture's edit is
+    /// drawn as its commit will key it (`motion::preview_ops`); a text session's
+    /// is drawn as it stands.
+    fn under_playhead(&self, tx: &Transaction, gesture: bool) -> Transaction {
+        let mut ops = self
+            .playhead
+            .as_ref()
+            .map(|p| p.0.clone())
+            .unwrap_or_default();
+        match crate::motion::Ctx::of(&self.doc, &self.motion).filter(|_| gesture) {
+            Some(cx) => ops.extend(crate::motion::preview_ops(&self.doc, &self.resolved, tx, cx).0),
+            None => ops.extend(tx.0.iter().cloned()),
+        }
+        Transaction(ops)
+    }
+
+    /// `id`'s world transform as the playhead's layer draws it, any gesture's
+    /// preview left out: each ancestor's posed local transform, or its own.
+    fn playhead_world(&self, id: NodeId) -> Option<Affine> {
+        let posed = |n: NodeId| {
+            self.playhead.as_ref().and_then(|tx| {
+                tx.0.iter().find_map(|op| match op {
+                    Operation::SetTransform { id, transform } if *id == n => Some(*transform),
+                    _ => None,
+                })
+            })
+        };
+        let mut world = Affine::IDENTITY;
+        let mut at = Some(id);
+        while let Some(n) = at.and_then(|a| self.doc.get(a)) {
+            world = posed(n.id()).unwrap_or_else(|| n.transform()) * world;
+            at = n.parent();
+        }
+        Some(world)
+    }
+
+    /// A world placement the inspector asks for `id`, which reads the layer as
+    /// the playhead draws it, carried onto the committed layer: the commit door's
+    /// rewrite reads every transform edit as a change to the committed layer.
+    /// The placement itself outside Motion mode or for a layer the playhead
+    /// leaves alone.
+    pub(crate) fn unposed_world(&self, id: NodeId, world: Affine) -> Affine {
+        let chain: Vec<NodeId> =
+            std::iter::successors(Some(id), |a| self.doc.get(*a).and_then(|n| n.parent()))
+                .collect();
+        let posed = self.playhead.as_ref().is_some_and(|tx| {
+            tx.0.iter()
+                .any(|op| matches!(op, Operation::SetTransform { id: p, .. } if chain.contains(p)))
+        });
+        match (
+            posed,
+            self.playhead_world(id),
+            self.resolved.world_transform(id),
+        ) {
+            (true, Some(drawn), Some(committed)) => world * drawn.inverse() * committed,
+            _ => world,
+        }
+    }
+
+    /// The layers the playhead's layer moves, in paint order.
+    pub(crate) fn posed(&self) -> Vec<NodeId> {
+        self.playhead
+            .as_ref()
+            .map(|tx| {
+                tx.0.iter()
+                    .filter_map(|op| match op {
+                        Operation::SetTransform { id, .. } => Some(*id),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The overrides the playhead's layer draws on its own.
+    fn playhead_overrides(&self) -> RenderOverrides {
+        match &self.playhead {
+            Some(tx) => RenderOverrides::from_transaction_following(
+                &self.doc,
+                &self.resolved,
+                tx,
+                &Transaction::default(),
+                None,
+            )
+            .unwrap_or_default(),
+            None => RenderOverrides::default(),
+        }
+    }
+
+    /// Pose the scope's layers at the playhead again, after the playhead, the
+    /// scope or the document moved. A live gesture keeps its preview until its
+    /// next frame lays it over the new layer.
+    pub(crate) fn refresh_playhead(&mut self) {
+        let ops = self
+            .motion
+            .at()
+            .map(|(owner, _)| {
+                crate::motion::playhead_ops(&self.doc, &self.resolved, owner, self.motion.playhead)
+            })
+            .filter(|tx| !tx.0.is_empty());
+        if ops == self.playhead {
+            return;
+        }
+        self.playhead = ops;
+        if self.preview_holds_gesture {
+            return;
+        }
+        match self.session_preview.clone() {
+            Some(session) => self.set_session_preview(&session, None),
+            None => {
+                self.overrides = self.playhead_overrides();
+                self.drawn = next_revision();
+            }
+        }
     }
 
     /// [`Self::clear_preview`] for a **cancelled gesture**, which must spare a live
@@ -1604,7 +1729,7 @@ impl EditorSession {
     /// `adopt_document`, `fonts_changed` and the end of a canvas drag.
     /// [`Self::clear_gesture_preview`] is the one that spares the session.
     pub fn clear_preview(&mut self) {
-        self.overrides = RenderOverrides::default();
+        self.overrides = self.playhead_overrides();
         self.drawn = next_revision();
         self.session_preview = None;
         self.preview_holds_gesture = false;
@@ -1858,6 +1983,23 @@ impl EditorSession {
         // Cleared first, so a commit that empties, changes nothing or fails
         // never hands the caller the one before it's detaches.
         self.last_detached = Default::default();
+        // **In Motion mode an edit at the playhead is a key edit** where its
+        // property is keyed — first, so every pass below reads the design it
+        // really changes, and the step is named for the keys.
+        let tx = match crate::motion::Ctx::of(&self.doc, &self.motion) {
+            Some(cx) => {
+                let rw = crate::motion::rewrite(&self.doc, &self.resolved, &mut self.ids, tx, cx);
+                if let Some(name) = crate::motion::step_name(&self.doc, &rw.keyed) {
+                    let origin = self
+                        .naming
+                        .take()
+                        .map_or(mastik_core::Origin::User, |(_, _, o)| o);
+                    self.naming = Some((name, crate::theme::icon::KEYFRAME, origin));
+                }
+                rw.tx
+            }
+            None => tx,
+        };
         // From the edit as the door asked it, before the passes below add what it
         // owes: the step names what the user touched, not every copy that followed.
         let note = self.note_for(&tx);

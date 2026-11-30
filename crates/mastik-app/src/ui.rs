@@ -2661,6 +2661,29 @@ pub fn reset_push_menu(resp: &egui::Response, reset: &str, push: &str) -> Option
     picked
 }
 
+/// The right-click menu of a field with no prefix to key from (a fill's hex):
+/// one row, *Add key at 1.00 s* or *Remove key at 1.00 s*. Whether it was picked.
+pub fn key_menu(resp: &egui::Response, label: &str) -> bool {
+    let mut picked = false;
+    egui::Popup::context_menu(resp).show(|ui| {
+        popup_rows(ui);
+        let w = ui
+            .painter()
+            .layout_no_wrap(
+                label.to_string(),
+                egui::FontId::proportional(SMALL_PT),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x;
+        ui.set_width((8.0 + 22.0 + w + 16.0).ceil());
+        if menu_item(ui, icon::KEYFRAME, label, MENU_ROW_H).clicked() {
+            picked = true;
+        }
+    });
+    picked
+}
+
 /// [`reset_push_menu`] for a field's override mark: *Reset to main* and *Push to
 /// main*. Whether either was picked — the mark's hit, a push already requested.
 fn mark_menu(resp: &egui::Response) -> bool {
@@ -5761,12 +5784,81 @@ pub fn value_field_unit_marked<N: egui::emath::Numeric>(
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, Option<egui::Response>, bool) {
     let mut v = value.to_f64();
-    let out = value_field_f64_marked(ui, size, prefix, suffix, None, mark, &mut v, scrub, build);
+    let (resp, unit, reset, _) = value_field_f64_marked(
+        ui, size, prefix, suffix, None, mark, None, &mut v, scrub, build,
+    );
     // Only on a real change, so an `f32` field keeps no round-trip error.
     if v != value.to_f64() {
         *value = N::from_f64(v);
     }
-    out
+    (resp, unit, reset)
+}
+
+/// A field's key state in Motion mode, drawn in its prefix slot. A keyable field
+/// gives the slot to the key: a click with no drag toggles it, a drag still
+/// scrubs, and an override's ↺ moves to the right-click menu.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyMark<'a> {
+    /// Keyable, with no track: on hover the prefix becomes a hollow diamond.
+    Free,
+    /// Keyed: the field tinted, its label in the accent, a small diamond where
+    /// an override's dot goes, filled while a key sits at the playhead.
+    Keyed { at_key: bool },
+    /// Not keyable: the prefix stays, and its tooltip says why.
+    Refused(&'a str),
+}
+
+/// What a [`value_field_keyed`]'s prefix slot was asked to do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotAct {
+    /// The override's ↺: its click, or the right-click menu's reset.
+    pub reset: bool,
+    /// The key: add one at the playhead, or remove the one there.
+    pub key: bool,
+}
+
+/// [`value_field_unit_marked`] with a key state ([`KeyMark`]) as well as an
+/// override mark, for a field that may be keyed in Motion mode.
+#[allow(clippy::too_many_arguments)]
+pub fn value_field_keyed<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    key: Option<KeyMark<'_>>,
+    mark: Option<FieldMark<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, SlotAct) {
+    let mut v = value.to_f64();
+    let (resp, _, reset, key) = value_field_f64_marked(
+        ui, size, prefix, suffix, None, mark, key, &mut v, scrub, build,
+    );
+    if v != value.to_f64() {
+        *value = N::from_f64(v);
+    }
+    (resp, SlotAct { reset, key })
+}
+
+/// A key's small diamond, where an override's [`override_dot`] goes: filled at
+/// a key, hollow between keys.
+pub fn key_dot(p: &egui::Painter, at: egui::Pos2, filled: bool, ink: egui::Color32) {
+    diamond(p, at, 2.75, filled, ink);
+}
+
+/// A diamond `r` from its centre to each point, filled or drawn as a 1-pt line.
+pub fn diamond(p: &egui::Painter, at: egui::Pos2, r: f32, filled: bool, ink: egui::Color32) {
+    let pts = vec![
+        at + egui::vec2(0.0, -r),
+        at + egui::vec2(r, 0.0),
+        at + egui::vec2(0.0, r),
+        at + egui::vec2(-r, 0.0),
+    ];
+    match filled {
+        true => p.add(egui::Shape::convex_polygon(pts, ink, egui::Stroke::NONE)),
+        false => p.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.0, ink))),
+    };
 }
 
 /// The alpha of the accent a [`value_field_metered`] bar is painted in: 16%, a
@@ -5918,8 +6010,9 @@ pub fn value_field_marked(
     scrub: Scrub,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, bool) {
-    let (resp, _, reset) =
-        value_field_f64_marked(ui, size, prefix, None, None, mark, value, scrub, build);
+    let (resp, _, reset, _) = value_field_f64_marked(
+        ui, size, prefix, None, None, mark, None, value, scrub, build,
+    );
     (resp, reset)
 }
 
@@ -6063,8 +6156,9 @@ fn value_field_f64(
     scrub: Scrub,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, Option<egui::Response>) {
-    let (resp, unit, _) =
-        value_field_f64_marked(ui, size, prefix, suffix, meter, mark, value, scrub, build);
+    let (resp, unit, _, _) = value_field_f64_marked(
+        ui, size, prefix, suffix, meter, mark, None, value, scrub, build,
+    );
     (resp, unit)
 }
 
@@ -6078,11 +6172,15 @@ fn value_field_f64_marked(
     suffix: Option<Suffix<'_>>,
     meter: Option<Meter>,
     mark: Option<FieldMark<'_>>,
+    key: Option<KeyMark<'_>>,
     value: &mut f64,
     scrub: Scrub,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
-) -> (egui::Response, Option<egui::Response>, bool) {
+) -> (egui::Response, Option<egui::Response>, bool, bool) {
     let mut reset = false;
+    let mut keyed = false;
+    // A keyable field gives its slot to the key; a refused one keeps its prefix.
+    let slot_key = key.filter(|k| !matches!(k, KeyMark::Refused(_)));
     let scope = ui.scope(|ui| {
         field_row(ui, size, |ui| {
             // Two flat slots rather than one `Shape::Vec`, which would hide the bar
@@ -6204,28 +6302,45 @@ fn value_field_f64_marked(
             // one, ahead of the number, so the keyboard can reset it too. It stays
             // one while focused, or the reset would drop the focus with the mark.
             let keyboard = ui.memory(|m| m.has_focus(strip_id));
+            let pressable = mark.is_some() || slot_key.is_some();
             let lead_resp = ui.interact(
                 strip,
                 strip_id,
-                match mark.is_some() || keyboard {
+                match pressable || keyboard {
                     true => egui::Sense::CLICK | egui::Sense::DRAG | egui::Sense::FOCUSABLE,
                     false => egui::Sense::CLICK | egui::Sense::DRAG,
                 },
             );
-            // The plain arrow while the slot is a marked field's ↺, unless dragging.
-            let cursor = match mark {
-                Some(_) if !lead_resp.dragged() => egui::CursorIcon::Default,
+            // The plain arrow while the slot is a ↺ or a key, unless dragging.
+            let cursor = match pressable {
+                true if !lead_resp.dragged() => egui::CursorIcon::Default,
                 _ => egui::CursorIcon::ResizeHorizontal,
             };
             let lead_resp = lead_resp.on_hover_cursor(cursor);
-            let lead_resp = match mark {
-                Some(m) => {
+            let lead_resp = match (slot_key, mark, key) {
+                // The key has the click; an override's ↺ is the right-click menu's.
+                (Some(k), m, _) => {
+                    if lead_resp.clicked() {
+                        keyed = true;
+                    }
+                    if m.is_some() && mark_menu(&lead_resp) {
+                        reset = true;
+                    }
+                    lead_resp.on_hover_text(match k {
+                        KeyMark::Keyed { at_key: true } => "Remove the key at the playhead",
+                        _ => "Add a key at the playhead",
+                    })
+                }
+                (None, Some(m), _) => {
                     if lead_resp.clicked() || mark_menu(&lead_resp) {
                         reset = true;
                     }
                     lead_resp.on_hover_text(m.tip)
                 }
-                None => lead_resp,
+                (None, None, Some(KeyMark::Refused(why))) => {
+                    lead_resp.on_hover_text(format!("Not keyable: {why}"))
+                }
+                _ => lead_resp,
             };
             let mut nudged = false;
             if lead_resp.dragged() {
@@ -6291,24 +6406,63 @@ fn value_field_f64_marked(
             }
             // Painted after the value, so a selection block cannot land on the label.
             let at = egui::pos2(strip.left(), prefix_top(&lead, resp.rect.center().y));
-            match mark {
-                None => {
-                    ui.painter().galley(at, lead, theme::text::faint());
-                }
-                // The box, not the number's rect, which a long number runs past.
-                Some(_) if reset_focused || ui.rect_contains_pointer(strip.union(digits)) => {
-                    ui.painter().text(
-                        strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
-                        egui::Align2::CENTER_CENTER,
-                        icon::ARROW_COUNTER_CLOCKWISE,
-                        theme::icon_font(12.0),
-                        theme::text::strong(),
+            let hovered = reset_focused || ui.rect_contains_pointer(strip.union(digits));
+            if let Some(k) = slot_key {
+                let ink = match k {
+                    KeyMark::Keyed { .. } => theme::color::accent_200(),
+                    _ => theme::text::faint(),
+                };
+                if let KeyMark::Keyed { .. } = k {
+                    // The tint: the whole field, under its hairline.
+                    let wash = egui::Rect::from_min_size(
+                        strip.min - egui::vec2(FIELD_PAD_X, 0.0),
+                        egui::vec2(full + FIELD_PAD_X * 2.0, inner_h),
                     );
+                    ui.painter()
+                        .rect_filled(wash, 5, theme::color::accent_a(18));
                 }
-                Some(_) => {
-                    let w = lead.size().x;
-                    ui.painter().galley(at, lead, theme::text::strong());
-                    override_dot(ui.painter(), at + egui::vec2(w + 1.5, 3.0));
+                let centre = strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0);
+                match (k, hovered) {
+                    // The button: hollow to add a key, filled to remove the one here.
+                    (_, true) => diamond(
+                        ui.painter(),
+                        centre,
+                        4.5,
+                        k == KeyMark::Keyed { at_key: true },
+                        match k {
+                            KeyMark::Keyed { .. } => ink,
+                            _ => theme::text::strong(),
+                        },
+                    ),
+                    (KeyMark::Keyed { at_key }, false) => {
+                        let w = lead.size().x;
+                        ui.painter().galley(at, lead, ink);
+                        key_dot(ui.painter(), at + egui::vec2(w + 3.0, 3.5), at_key, ink);
+                    }
+                    _ => {
+                        ui.painter().galley(at, lead, theme::text::faint());
+                    }
+                }
+            } else {
+                match mark {
+                    None => {
+                        ui.painter().galley(at, lead, theme::text::faint());
+                    }
+                    // The box, not the number's rect, which a long number runs past.
+                    Some(_) if reset_focused || ui.rect_contains_pointer(strip.union(digits)) => {
+                        ui.painter().text(
+                            strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
+                            egui::Align2::CENTER_CENTER,
+                            icon::ARROW_COUNTER_CLOCKWISE,
+                            theme::icon_font(12.0),
+                            theme::text::strong(),
+                        );
+                    }
+                    Some(_) => {
+                        let w = lead.size().x;
+                        ui.painter().galley(at, lead, theme::text::strong());
+                        override_dot(ui.painter(), at + egui::vec2(w + 1.5, 3.0));
+                    }
                 }
             }
 
@@ -6362,7 +6516,7 @@ fn value_field_f64_marked(
     // The row paints the typing edge (`framed_row`): the number's focus only, as a
     // focused ↺ is keyboard focus, which the ring shows.
     let (resp, unit) = scope.inner;
-    (resp, unit, reset)
+    (resp, unit, reset, keyed)
 }
 
 /// The right edge of the content box the unit sits against; `ui.cursor()` has

@@ -147,6 +147,7 @@ mod mesh_handles;
 mod meter;
 mod minimap;
 mod mirror;
+mod motion;
 mod navigate;
 mod one_window;
 #[cfg(target_os = "macos")]

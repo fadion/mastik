@@ -28,6 +28,7 @@ use eframe::egui;
 use mastik_core::Brush;
 use mastik_core::build::{Axis, Edge};
 use mastik_core::kurbo::{Affine, Cap, Join, Point, Rect, RoundedRectRadii, Size, Vec2};
+use mastik_core::motion::Property as MotionProperty;
 use mastik_core::style::StyleSlot;
 use mastik_core::{
     Adjustment, BlendMode, DashStyle, Effect, EffectKind, Fill, GeometryPatch, GridAlign, GridAxis,
@@ -1115,6 +1116,10 @@ impl MastikApp {
             self.inspector_points(ui, id);
             return;
         }
+        // Motion mode adds the Key card over the layer's own while keys are picked.
+        if self.motion_mode() && !self.session.motion.selected.is_empty() {
+            self.key_card(ui);
+        }
         match self.session.selection.len() {
             0 => self.inspector_empty(ui),
             1 => {
@@ -1811,10 +1816,13 @@ impl MastikApp {
                             Axis::Y => origin.y,
                         };
                         let mut v = was;
-                        let resp = value_field(
+                        let (resp, _) = ui::value_field_keyed(
                             ui,
                             row,
                             Prefix::Text(label),
+                            None,
+                            app.not_keyable("CSS cannot animate a path's points everywhere"),
+                            None,
                             &mut v,
                             Scrub::whole(0.5),
                             |d| d.custom_formatter(ui::number(2)),
@@ -4813,17 +4821,23 @@ impl MastikApp {
             // Inert for an in-flow item, whose container places it.
             let xy = ui::disable_unless(ui, !laid_out, |ui| ui.horizontal(|ui| {
                 let mut x = shown.x;
-                let (rx, reset_x) = ui::value_field_marked(
+                let key_x = app.key_mark(id, MotionProperty::X);
+                let (rx, act_x) = ui::value_field_keyed(
                     ui,
                     row,
                     Prefix::Text("X"),
+                    None,
+                    key_x,
                     marks.x.as_ref().map(Mark::field),
                     &mut x,
                     Scrub::whole(0.5),
                     |d| d.custom_formatter(ui::number(2)),
                 );
-                if let (true, Some(m)) = (reset_x, &marks.x) {
+                if let (true, Some(m)) = (act_x.reset, &marks.x) {
                     app.commit_reset(m.tx.clone());
+                }
+                if act_x.key {
+                    app.motion_toggle_key(id, MotionProperty::X);
                 }
                 // A world-space nudge, so the corner lands on the typed number whatever the basis.
                 let tx = app.place_at(
@@ -4835,17 +4849,23 @@ impl MastikApp {
                     app.reveal_selection();
                 }
                 let mut y = shown.y;
-                let (ry, reset_y) = ui::value_field_marked(
+                let key_y = app.key_mark(id, MotionProperty::Y);
+                let (ry, act_y) = ui::value_field_keyed(
                     ui,
                     row,
                     Prefix::Text("Y"),
+                    None,
+                    key_y,
                     marks.y.as_ref().map(Mark::field),
                     &mut y,
                     Scrub::whole(0.5),
                     |d| d.custom_formatter(ui::number(2)),
                 );
-                if let (true, Some(m)) = (reset_y, &marks.y) {
+                if let (true, Some(m)) = (act_y.reset, &marks.y) {
                     app.commit_reset(m.tx.clone());
+                }
+                if act_y.key {
+                    app.motion_toggle_key(id, MotionProperty::Y);
                 }
                 let ty = app.place_at(
                     id,
@@ -5151,21 +5171,27 @@ impl MastikApp {
                 let scrub_id = egui::Id::new(("rotation-scrub", id));
                 let latch: Option<AngleScrub> = ui.data(|d| d.get_temp(scrub_id));
                 let mut angle_deg = latch.map_or(at_rest, |l| l.shown);
-                let (ra, reset_r) = ui::value_field_marked(
+                let key_r = app.key_mark(id, MotionProperty::Rotation);
+                let (ra, act_r) = ui::value_field_keyed(
                     ui,
                     row,
                     Prefix::Icon(icon::ROTATION),
+                    None,
+                    key_r,
                     marks.r.as_ref().map(Mark::field),
                     &mut angle_deg,
                     Scrub::whole(0.5),
                     |d| d.suffix("°").custom_formatter(ui::number(2)),
                 );
-                let ra = match marks.r {
-                    None => ra.on_hover_text("Rotate about the transform origin"),
-                    Some(_) => ra,
+                let ra = match (&marks.r, key_r) {
+                    (None, None) => ra.on_hover_text("Rotate about the transform origin"),
+                    _ => ra,
                 };
-                if let (true, Some(m)) = (reset_r, &marks.r) {
+                if let (true, Some(m)) = (act_r.reset, &marks.r) {
                     app.commit_reset(m.tx.clone());
+                }
+                if act_r.key {
+                    app.motion_toggle_key(id, MotionProperty::Rotation);
                 }
                 let (base, from) = AngleScrub::reference(latch, at_rest, Affine::new(world));
                 let tr = app.place_at(
@@ -5213,11 +5239,74 @@ impl MastikApp {
                 app.named_valve("Skew", icon::SKEW, &rs, ts);
             });
             Self::quarters_row(app, ui, TurnScope::Node(id));
+            app.motion_scale_row(ui, id, row);
         });
         if toggled {
             self.show_pivot = !self.show_pivot;
         }
     }
+
+    /// Motion mode's *Scale*: the layer's scale at the playhead, x and y keyed
+    /// together. Absent outside Motion mode and for a layer off the timeline; at
+    /// the design time it is disabled, the design's scale being its size.
+    fn motion_scale_row(&mut self, ui: &mut egui::Ui, id: NodeId, row: egui::Vec2) {
+        let Some(key) = self.key_mark(id, MotionProperty::ScaleX) else {
+            return;
+        };
+        let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
+            return;
+        };
+        let at_design = cx.at == cx.design_ms;
+        let refused = matches!(key, ui::KeyMark::Refused(_));
+        let now = crate::motion::value_at(
+            &self.session.doc,
+            id,
+            MotionProperty::ScaleX,
+            f64::from(cx.at),
+        )
+        .and_then(|v| v.number())
+        .unwrap_or(1.0);
+        let mut pct = now * 100.0;
+        let field = ui::disable_unless(ui, !at_design && !refused, |ui| {
+            ui::value_field_keyed(
+                ui,
+                row,
+                Prefix::Icon(icon::RESIZE),
+                None,
+                Some(key),
+                None,
+                &mut pct,
+                Scrub::whole(0.5).range(1.0..=10_000.0),
+                |d| d.suffix("%").custom_formatter(ui::number(2)),
+            )
+        });
+        let (resp, act) = field.inner;
+        let resp = match at_design {
+            true => resp.on_disabled_hover_text(
+                "At the design time a layer's scale is its size: resize it, or move the playhead",
+            ),
+            false => {
+                resp.on_hover_text("Scale at the playhead — type, strokes and radii grow with it")
+            }
+        };
+        if at_design || refused {
+            return;
+        }
+        if act.key {
+            self.motion_toggle_key(id, MotionProperty::ScaleX);
+            return;
+        }
+        let tx = crate::motion::scale_keys(
+            &self.session.doc,
+            &self.session.resolved,
+            &mut self.session.ids,
+            cx,
+            id,
+            (pct / 100.0).max(0.01),
+        );
+        self.named_valve("Key scale", icon::KEYFRAME, &resp, tx);
+    }
+
     /// Turn `id` a whole quarter about its transform origin, read from the
     /// committed tree like `tools::rotate_node`'s world transform.
     fn rotate_quarter(&mut self, id: NodeId, angle: f64) {
@@ -5525,18 +5614,26 @@ impl MastikApp {
             return;
         }
         let mut pct = opacity0 * 100.0;
-        let (ro, _, hit) = ui::value_field_unit_marked(
+        let key_mark = self.key_mark(id, MotionProperty::Opacity);
+        let (ro, act) = ui::value_field_keyed(
             ui,
             egui::vec2(fw, 28.0),
             Prefix::Icon(icon::CHECKERBOARD),
             None,
+            key_mark,
             mark.as_ref().map(Mark::field),
             &mut pct,
             Scrub::whole(0.5).range(0.0..=100.0),
             |d| d.suffix("%").max_decimals(0),
         );
-        let ro = tip_unless_marked(ro, mark, "Opacity");
-        self.reset_marked(hit, mark);
+        let ro = match key_mark {
+            None => tip_unless_marked(ro, mark, "Opacity"),
+            Some(_) => ro,
+        };
+        self.reset_marked(act.reset, mark);
+        if act.key {
+            self.motion_toggle_key(id, MotionProperty::Opacity);
+        }
         self.named_valve(
             "Opacity",
             icon::CHECKERBOARD,
@@ -10772,6 +10869,10 @@ impl MastikApp {
         let at = super::binding::refused(table, VarKind::Color, &text).map(|r| r.1);
         super::binding::underline_refusal(ui, &out, at);
         let resp = out.response;
+        // A fill's colour has no prefix to key from: its hex's right-click does.
+        if let PaintSlot::Fill(i) = slot {
+            self.fill_key_menu(&resp, id, i);
+        }
         if retyped && !resp.has_focus() && editing {
             resp.request_focus();
         }
@@ -13535,6 +13636,9 @@ impl MastikApp {
     /// A transaction putting `id` at `world`, projected back to the local
     /// transform the model actually stores (§5.7a).
     fn place_at(&self, id: NodeId, world: Affine) -> Transaction {
+        // The card reads the layer as the playhead draws it; the edit is the
+        // committed layer's.
+        let world = self.session.unposed_world(id, world);
         build::place_at_world(&self.session.doc, &self.session.resolved, id, world)
             .unwrap_or_default()
     }

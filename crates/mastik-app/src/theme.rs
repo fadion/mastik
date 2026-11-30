@@ -1381,6 +1381,15 @@ pub mod icon {
     pub const ROWS_OFFSET: &str = "\u{f0a4}";
     /// *Retouch picture…* and its step: two crossed bandages, a spot fixed.
     pub const BANDAIDS: &str = "\u{f0a5}";
+    /// *Motion mode*'s top-bar switch: a key on a timeline's lane. Not
+    /// [`KEYFRAME`], one key.
+    pub const MOTION: &str = "\u{f0b0}";
+    /// A key on a timeline: key undo steps, *Add key* and the Key card. A diamond
+    /// with a filled one inside, so it never reads as [`DIAMOND`]'s operand.
+    pub const KEYFRAME: &str = "\u{f0b1}";
+    /// The timeline's *Loop*: a closed run with its arrowhead. Not
+    /// [`ARROWS_CLOCKWISE`], which reverses.
+    pub const LOOP: &str = "\u{f0b2}";
     /// The **glass** effect's row glyph: a rounded pane with a highlight arc in
     /// its top-left corner. Not [`SQUARE_DOTS`], the background blur it extends.
     pub const GLASS: &str = "\u{f099}";
@@ -1707,6 +1716,9 @@ pub mod icon {
         ("paint-pattern", PAINT_PATTERN),
         ("rows-offset", ROWS_OFFSET),
         ("bandaids", BANDAIDS),
+        ("motion", MOTION),
+        ("keyframe", KEYFRAME),
+        ("loop", LOOP),
         ("table", TABLE),
         ("visual-centre", VISUAL_CENTRE),
         ("size-preview", SIZE_PREVIEW),

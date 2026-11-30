@@ -1310,7 +1310,8 @@ fn autopan_axis(p: f32, min: f32, max: f32) -> f32 {
 pub(crate) fn space_down(ui: &egui::Ui) -> bool {
     // Two reads, never nested: the context lock is not re-entrant.
     let control = ui.ctx().memory(|m| m.focused()).is_some();
-    !control && ui.input(|i| i.key_down(egui::Key::Space))
+    // `Shift+Space` plays Motion mode's timeline, so Space under Shift is no pan.
+    !control && ui.input(|i| i.key_down(egui::Key::Space) && !i.modifiers.shift)
 }
 
 /// The key holding the canvas's peek, from `was` and this frame's key events:
@@ -10216,13 +10217,40 @@ impl MastikApp {
 
     /// Every layer under `world`, topmost first ([`hit_test`]).
     fn hits_at(&self, world: Point) -> Vec<NodeId> {
-        hit_test(
+        let mut hits = hit_test(
             &self.session.resolved,
             &self.session.doc,
             self.session.page,
             world,
             self.pick_slop(),
-        )
+        );
+        // In Motion mode a layer the playhead moves is hit where it is drawn: one
+        // hit at its stored place (or a child's) is dropped, and one drawn here is
+        // put first.
+        let posed = self.session.posed();
+        if !posed.is_empty() {
+            let doc = &self.session.doc;
+            let moved_by = |id: NodeId| {
+                std::iter::successors(Some(id), |a| doc.get(*a).and_then(|n| n.parent()))
+                    .find(|a| posed.contains(a))
+            };
+            let drawn_here = |id: NodeId| {
+                let (Some(w), Some(b)) = (
+                    self.session.preview_world_transform(id),
+                    self.session.preview_local_box(id),
+                ) else {
+                    return false;
+                };
+                b.contains(w.inverse() * world)
+            };
+            hits.retain(|h| moved_by(*h).is_none_or(|_| drawn_here(*h)));
+            for id in posed.iter().rev() {
+                if !hits.contains(id) && drawn_here(*id) {
+                    hits.insert(0, *id);
+                }
+            }
+        }
+        hits
     }
 
     /// [`Self::pick_leaf`] over hits already taken.

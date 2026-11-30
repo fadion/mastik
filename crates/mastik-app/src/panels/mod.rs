@@ -19,6 +19,7 @@ mod image_curves;
 pub(crate) mod image_retouch;
 pub(crate) mod import_files;
 mod inspector;
+mod keys;
 pub(crate) mod layers;
 mod layout;
 mod list;

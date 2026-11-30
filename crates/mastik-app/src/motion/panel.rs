@@ -1,0 +1,1251 @@
+//! Motion mode in the editor: its top-bar switch, the timeline docked under the
+//! canvas, and the keys that drive it (`docs/design/motion.md`).
+//!
+//! The panel is the app's first bottom panel and spans the canvas only. Its
+//! header holds the timeline's settings; its rows nest as the layers pane's,
+//! each opening into one row per track; keys are diamonds and segments draw
+//! their ease. Everything it writes goes through the commit door, one step each.
+
+use super::{KeyRef, ResizeKeys};
+use crate::app::MastikApp;
+use crate::theme::{self, color, icon};
+use crate::ui;
+use mastik_core::keying;
+use mastik_core::motion::{Ease, Property, Repeat, Snap, Start, Timeline, Value};
+use mastik_core::{NodeId, Operation, Transaction};
+
+/// The panel's least height.
+pub(crate) const MIN_H: f32 = 160.0;
+/// The panel's height when first shown.
+const DEFAULT_H: f32 = 220.0;
+/// The names column, beside the lanes.
+const NAMES_W: f32 = 200.0;
+/// The time ruler over the lanes.
+const RULER_H: f32 = 20.0;
+/// How near a key the playhead snaps, in points.
+const SNAP_PX: f32 = 6.0;
+/// A key's diamond, centre to point.
+const KEY_R: f32 = 4.5;
+/// Indent per level of the rows' nesting, as the layers pane's.
+const INDENT: f32 = 12.0;
+
+/// What the lanes were asked this frame.
+enum LaneAct {
+    Scrub(f64),
+    Pick(KeyRef, bool),
+    Box(Vec<KeyRef>),
+    Drag(i64, bool),
+    Toggle(NodeId),
+    Key(NodeId, Property),
+    GoMain(NodeId),
+}
+
+/// The panel's drag in flight: keys taken by their diamond, moved by whole ms.
+#[derive(Clone, Debug)]
+pub(crate) struct KeyDrag {
+    from_x: f32,
+    delta: i64,
+    copy: bool,
+}
+
+/// A row of the lanes: a layer, or one of its tracks.
+#[derive(Clone, Copy)]
+enum Row {
+    Layer {
+        id: NodeId,
+        depth: usize,
+    },
+    /// A property of an opened layer, keyed or not: `track` is `None` until it is.
+    Track {
+        id: NodeId,
+        track: Option<mastik_core::ItemId>,
+        property: Property,
+        depth: usize,
+    },
+}
+
+impl MastikApp {
+    /// Whether the document in front is in Motion mode.
+    pub(crate) fn motion_mode(&self) -> bool {
+        self.session.motion.on
+    }
+
+    /// Turn Motion mode on or off. It and Prototype mode exclude each other:
+    /// Prototype mode swaps the inspector's cards, Motion mode only adds.
+    pub(crate) fn set_motion_mode(&mut self, on: bool) {
+        if self.motion_mode() == on {
+            return;
+        }
+        if on && self.prototype_mode() {
+            self.set_prototype_mode(false);
+        }
+        self.close_inspector_popovers();
+        let m = &mut self.session.motion;
+        m.on = on;
+        m.playing = None;
+        m.selected.clear();
+        m.focused = false;
+        if on {
+            self.follow_motion_scope();
+        }
+        self.session.refresh_playhead();
+        self.session.info(match on {
+            true => "Motion mode on",
+            false => "Motion mode off",
+        });
+    }
+
+    /// The scope follows the selection: the nearest owner above it, kept while
+    /// the selection has none.
+    fn follow_motion_scope(&mut self) {
+        let doc = &self.session.doc;
+        let owner = self
+            .session
+            .selection
+            .ids()
+            .iter()
+            .find_map(|id| keying::owner(doc, *id));
+        if let Some(o) = owner
+            && self.session.motion.scope != Some(o)
+        {
+            self.session.motion.scope = Some(o);
+            self.session.motion.selected.clear();
+            let len = f64::from(keying::timeline_of(doc, o).length_ms);
+            self.session.motion.playhead = self.session.motion.playhead.min(len);
+        }
+        // A scope deleted or moved off its page goes.
+        if let Some(s) = self.session.motion.scope
+            && !keying::is_owner(doc, s)
+        {
+            self.session.motion.scope = None;
+        }
+    }
+
+    /// Once a frame, before the canvas: the scope, the playing clock, Motion
+    /// mode's keys and the playhead's layer.
+    pub(crate) fn motion_tick(&mut self, ctx: &egui::Context) {
+        if !self.motion_mode() {
+            if self.session.motion.at().is_none() {
+                self.session.refresh_playhead();
+            }
+            return;
+        }
+        self.follow_motion_scope();
+        if let (Some((since, from)), Some(owner)) =
+            (self.session.motion.playing, self.session.motion.scope)
+        {
+            let t = keying::timeline_of(&self.session.doc, owner);
+            let len = f64::from(t.length_ms);
+            let mut at = from + since.elapsed().as_secs_f64() * 1000.0;
+            if at >= len {
+                match t.repeat {
+                    Repeat::Forever => at %= len.max(1.0),
+                    _ => {
+                        at = len;
+                        self.session.motion.playing = None;
+                    }
+                }
+            }
+            self.session.motion.playhead = at;
+            ctx.request_repaint();
+        }
+        self.motion_keys(ctx);
+        self.session.refresh_playhead();
+    }
+
+    /// Motion mode's keys, read ahead of the keymap and spent so the canvas never
+    /// also sees them: `F6`/`Shift+F6`, `,`/`.`, `[`/`]` and `Shift+Space`; with
+    /// the panel focused, `Home`/`End`, the arrows and `Delete`.
+    fn motion_keys(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() || self.session.motion.scope.is_none() {
+            return;
+        }
+        use egui::{Key, Modifiers};
+        let focused = self.session.motion.focused;
+        let pressed = |k: Key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, k));
+        if pressed(Key::F6, Modifiers::SHIFT) {
+            self.motion_clear_keys();
+        } else if pressed(Key::F6, Modifiers::NONE) {
+            self.motion_key_selection();
+        }
+        if pressed(Key::Space, Modifiers::SHIFT) {
+            self.motion_toggle_play();
+        }
+        if pressed(Key::Comma, Modifiers::NONE) {
+            self.motion_step(-1);
+        }
+        if pressed(Key::Period, Modifiers::NONE) {
+            self.motion_step(1);
+        }
+        if pressed(Key::OpenBracket, Modifiers::NONE) {
+            self.motion_jump(-1);
+        }
+        if pressed(Key::CloseBracket, Modifiers::NONE) {
+            self.motion_jump(1);
+        }
+        if !focused {
+            return;
+        }
+        if pressed(Key::Home, Modifiers::NONE) {
+            self.motion_seek(0.0);
+        }
+        if pressed(Key::End, Modifiers::NONE) {
+            let len = self.motion_timeline().map_or(0, |t| t.length_ms);
+            self.motion_seek(f64::from(len));
+        }
+        if !self.session.motion.selected.is_empty() {
+            for (key, frames) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
+                if pressed(key, Modifiers::SHIFT) {
+                    self.motion_nudge_keys(frames * 10);
+                }
+                if pressed(key, Modifiers::NONE) {
+                    self.motion_nudge_keys(frames);
+                }
+            }
+            if pressed(Key::Delete, Modifiers::NONE) || pressed(Key::Backspace, Modifiers::NONE) {
+                self.motion_clear_keys();
+            }
+        }
+    }
+
+    /// The scope's timeline settings, the default a first key makes when it has none.
+    fn motion_timeline(&self) -> Option<Timeline> {
+        let owner = self.session.motion.scope?;
+        Some(keying::timeline_of(&self.session.doc, owner))
+    }
+
+    /// Put the playhead at `ms`, stopping play.
+    pub(crate) fn motion_seek(&mut self, ms: f64) {
+        let len = self.motion_timeline().map_or(0, |t| t.length_ms);
+        self.session.motion.playing = None;
+        self.session.motion.playhead = ms.clamp(0.0, f64::from(len));
+    }
+
+    /// `,` and `.`: one frame back or forward on the fps grid (a millisecond with
+    /// snapping off).
+    pub(crate) fn motion_step(&mut self, frames: i32) {
+        let Some(t) = self.motion_timeline() else {
+            return;
+        };
+        let frame = t.snap.frame_ms().unwrap_or(1.0);
+        let at = self.session.motion.playhead;
+        let next = ((at / frame).round() + f64::from(frames)) * frame;
+        self.motion_seek(f64::from(t.snap.snap(next.max(0.0))));
+    }
+
+    /// `[` and `]`: the previous or next key on the scope's timeline.
+    pub(crate) fn motion_jump(&mut self, dir: i32) {
+        let Some(owner) = self.session.motion.scope else {
+            return;
+        };
+        let times = super::key_times(&self.session.doc, owner);
+        let at = self.session.motion.playhead.round() as u32;
+        let to = match dir < 0 {
+            true => times.iter().rev().find(|t| **t < at),
+            false => times.iter().find(|t| **t > at),
+        };
+        if let Some(t) = to {
+            self.motion_seek(f64::from(*t));
+        }
+    }
+
+    /// `Shift+Space`: play from the playhead, or stop; from the end, from the start.
+    pub(crate) fn motion_toggle_play(&mut self) {
+        let m = &mut self.session.motion;
+        if m.playing.take().is_some() {
+            return;
+        }
+        let len = self.motion_timeline().map_or(0, |t| t.length_ms);
+        let m = &mut self.session.motion;
+        if m.playhead >= f64::from(len) {
+            m.playhead = 0.0;
+        }
+        m.playing = Some((std::time::Instant::now(), m.playhead));
+    }
+
+    /// `F6`: key the selection's tracks at the playhead.
+    fn motion_key_selection(&mut self) {
+        let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
+            return;
+        };
+        let ids = self.session.selection.ids().to_vec();
+        let tx = super::key_tracks(&self.session.doc, &self.session.resolved, cx, &ids);
+        if tx.0.is_empty() {
+            self.session
+                .info("Nothing to key: the selection has no tracks — key one of its fields first");
+            return;
+        }
+        let name = self.keys_step_name(&tx);
+        self.session.name_step(name, icon::KEYFRAME);
+        self.commit_edit(tx);
+    }
+
+    /// `Shift+F6`: clear the keys picked in the panel, or the keys at the playhead
+    /// on the selection.
+    fn motion_clear_keys(&mut self) {
+        let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
+            return;
+        };
+        let doc = &self.session.doc;
+        let keys: Vec<KeyRef> = match self.session.motion.selected.is_empty() {
+            false => self.session.motion.selected.clone(),
+            true => self
+                .session
+                .selection
+                .ids()
+                .iter()
+                .filter_map(|id| doc.get(*id))
+                .flat_map(|n| {
+                    n.tracks()
+                        .iter()
+                        .filter(|t| t.key_at(cx.at).is_some())
+                        .map(|t| KeyRef {
+                            node: n.id(),
+                            track: t.id,
+                            ms: cx.at,
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect(),
+        };
+        if keys.is_empty() {
+            return;
+        }
+        let tx = super::clear_keys(doc, &self.session.resolved, &keys, cx.design_ms);
+        self.session.name_step("Clear keys", icon::KEYFRAME);
+        if self.commit_edit(tx) {
+            self.session.motion.selected.clear();
+        }
+    }
+
+    /// The arrows in the focused panel: the picked keys one frame (`Shift`: ten).
+    fn motion_nudge_keys(&mut self, frames: i64) {
+        let Some(t) = self.motion_timeline() else {
+            return;
+        };
+        let frame = t.snap.frame_ms().unwrap_or(1.0);
+        let delta = (frames as f64 * frame).round() as i64;
+        self.motion_move_keys(delta, false);
+    }
+
+    /// Move (or copy) the picked keys by `delta` ms, one step.
+    fn motion_move_keys(&mut self, delta: i64, copy: bool) {
+        let keys = self.session.motion.selected.clone();
+        if keys.is_empty() || (delta == 0 && !copy) {
+            return;
+        }
+        let design_ms = self.motion_timeline().map_or(0, |t| t.design_ms);
+        let (tx, moved) = super::move_keys(
+            &self.session.doc,
+            &self.session.resolved,
+            &keys,
+            delta,
+            copy,
+            design_ms,
+        );
+        let n = keys.len();
+        self.session.name_step(
+            match (copy, n) {
+                (true, 1) => "Copy key".to_string(),
+                (true, n) => format!("Copy {n} keys"),
+                (false, 1) => "Move key".to_string(),
+                (false, n) => format!("Move {n} keys"),
+            },
+            icon::KEYFRAME,
+        );
+        if self.commit_edit(tx) {
+            self.session.motion.selected = moved;
+        }
+    }
+
+    /// A field's key: toggle `property`'s key on `id` at the playhead.
+    pub(crate) fn motion_toggle_key(&mut self, id: NodeId, property: Property) {
+        let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
+            return;
+        };
+        let had = super::track_of(&self.session.doc, id, property)
+            .is_some_and(|t| t.key_at(cx.at).is_some());
+        let Some(tx) = super::toggle_key(
+            &self.session.doc,
+            &self.session.resolved,
+            &mut self.session.ids,
+            cx,
+            id,
+            property,
+        ) else {
+            return;
+        };
+        let name = match had {
+            true => "Clear keys".to_string(),
+            false => self.keys_step_name(&tx),
+        };
+        self.session.name_step(name, icon::KEYFRAME);
+        self.commit_edit(tx);
+    }
+
+    /// A fill row's hex in Motion mode: its right-click keys the fill's colour at
+    /// the playhead, or removes the key there.
+    pub(crate) fn fill_key_menu(&mut self, resp: &egui::Response, id: NodeId, index: usize) {
+        let Some(item) = self
+            .session
+            .doc
+            .get(id)
+            .and_then(|n| n.paint().fills.get(index))
+            .map(|f| f.id)
+        else {
+            return;
+        };
+        let property = Property::Fill(item);
+        let at = self.session.motion.playhead;
+        let label = match self.key_mark(id, property) {
+            None | Some(ui::KeyMark::Refused(_)) => return,
+            Some(ui::KeyMark::Keyed { at_key: true }) => format!("Remove key at {}", seconds(at)),
+            Some(_) => format!("Add key at {}", seconds(at)),
+        };
+        if ui::key_menu(resp, &label) {
+            self.motion_toggle_key(id, property);
+        }
+    }
+
+    /// *Key Card x* for the tracks `tx` writes, as the commit door names it.
+    fn keys_step_name(&self, tx: &Transaction) -> String {
+        let doc = &self.session.doc;
+        let mut keyed: Vec<(NodeId, Property)> = Vec::new();
+        for op in &tx.0 {
+            let Operation::SetTracks { id, tracks } = op else {
+                continue;
+            };
+            let old = doc
+                .get(*id)
+                .map(|n| n.tracks().to_vec())
+                .unwrap_or_default();
+            for t in tracks {
+                if old.iter().all(|o| o.value != t.value) {
+                    keyed.push((*id, t.property));
+                }
+            }
+        }
+        super::step_name(doc, &keyed).unwrap_or_else(|| "Key".into())
+    }
+
+    /// A field's key state in Motion mode: `None` outside it, or for a layer off
+    /// the scope's timeline.
+    pub(crate) fn key_mark(&self, id: NodeId, property: Property) -> Option<ui::KeyMark<'static>> {
+        let (owner, at) = self.session.motion.at()?;
+        let doc = &self.session.doc;
+        match keying::keyable(doc, id, property) {
+            Err(why) => Some(ui::KeyMark::Refused(why.reason())),
+            Ok(o) if o != owner => None,
+            Ok(_) => Some(match super::track_of(doc, id, property) {
+                Some(t) => ui::KeyMark::Keyed {
+                    at_key: t.key_at(at).is_some(),
+                },
+                None => ui::KeyMark::Free,
+            }),
+        }
+    }
+
+    /// A field that no layer may key, in Motion mode: its reason, which the
+    /// prefix's tooltip gives after *Not keyable:*. `None` outside Motion mode.
+    pub(crate) fn not_keyable(&self, why: &'static str) -> Option<ui::KeyMark<'static>> {
+        self.motion_mode().then_some(ui::KeyMark::Refused(why))
+    }
+
+    /// The timeline, docked under the canvas while Motion mode is on. Drawn after
+    /// the side panels and before the canvas, so it spans the canvas alone and the
+    /// inspector's area ends above it.
+    pub(crate) fn timeline_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.motion_mode() {
+            return;
+        }
+        let shown = egui::Panel::bottom("timeline")
+            .default_size(DEFAULT_H)
+            .size_range(MIN_H..=f32::INFINITY)
+            .resizable(true)
+            .frame(ui::panel_frame(color::panel(), 0, 0))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.timeline_header(ui);
+                ui::card_rule(ui);
+                self.timeline_body(ui);
+            });
+        let rect = shown.response.rect;
+        // The panel holds the keyboard from a press in it until one outside.
+        let press = ui.ctx().input(|i| {
+            i.pointer
+                .any_pressed()
+                .then(|| i.pointer.interact_pos())
+                .flatten()
+        });
+        if let Some(p) = press {
+            self.session.motion.focused = rect.contains(p);
+        }
+    }
+
+    /// The header: breadcrumb, play, loop, the time, fps, design time, start,
+    /// Auto-key and what a resize keys.
+    fn timeline_header(&mut self, ui: &mut egui::Ui) {
+        let doc = &self.session.doc;
+        let scope = self.session.motion.scope;
+        let t = self.motion_timeline().unwrap_or_default();
+        let crumb = match scope.and_then(|s| doc.get(s)) {
+            None => "Select a layer in a frame or a main component".to_string(),
+            Some(owner) => {
+                let picked = self
+                    .session
+                    .selection
+                    .ids()
+                    .first()
+                    .filter(|id| **id != owner.id())
+                    .and_then(|id| doc.get(*id));
+                match picked {
+                    Some(p) => format!("{} › {}", owner.name(), p.name()),
+                    None => owner.name().to_string(),
+                }
+            }
+        };
+        let mut set: Option<Timeline> = None;
+        let mut design_to: Option<u32> = None;
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.add_space(ui::CARD_MARGIN_X);
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            ui.add_sized(
+                egui::vec2(NAMES_W - ui::CARD_MARGIN_X - ui::CARD_COL_GAP, ui::CONTROL_H),
+                egui::Label::new(
+                    egui::RichText::new(crumb)
+                        .size(ui::SMALL_PT)
+                        .color(theme::text::strong()),
+                )
+                .truncate(),
+            );
+            let live = scope.is_some();
+            let playing = self.session.motion.playing.is_some();
+            if ui::icon_button(
+                ui,
+                if playing { icon::PAUSE } else { icon::PLAY },
+                26.0,
+                16.0,
+                false,
+                live,
+            )
+            .on_hover_text(crate::input::keys(match playing {
+                true => "Pause (Shift+Space)",
+                false => "Play (Shift+Space)",
+            }))
+            .clicked()
+                && live
+            {
+                self.motion_toggle_play();
+            }
+            let looping = t.repeat == Repeat::Forever;
+            if ui::icon_button(ui, icon::LOOP, 26.0, 16.0, looping, live)
+                .on_hover_text(match looping {
+                    true => "Plays forever — click to play once",
+                    false => "Plays once — click to play forever",
+                })
+                .clicked()
+                && live
+            {
+                set = Some(Timeline {
+                    repeat: if looping { Repeat::Once } else { Repeat::Forever },
+                    ..t
+                });
+            }
+            // The playhead over the length; the length scrubs and types.
+            ui.label(
+                egui::RichText::new(format!("{} /", seconds(self.session.motion.playhead)))
+                    .size(ui::SMALL_PT)
+                    .monospace()
+                    .color(theme::text::muted()),
+            );
+            let mut len = f64::from(t.length_ms) / 1000.0;
+            let resp = ui::disable_unless(ui, live, |ui| {
+                ui::value_field_suffixed(
+                    ui,
+                    egui::vec2(84.0, ui::CONTROL_H),
+                    ui::Prefix::Label("Length"),
+                    Some(ui::Suffix {
+                        text: "s",
+                        clickable: false,
+                        tooltip: "",
+                    }),
+                    &mut len,
+                    ui::Scrub::fine(0.05, 2).range(0.001..=600.0),
+                    |d| d.custom_formatter(ui::number(2)),
+                )
+                .0
+                .on_hover_text("How long the timeline runs")
+            })
+            .inner;
+            let ms = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
+            if ms != t.length_ms && !resp.dragged() && !resp.has_focus() {
+                set = Some(Timeline {
+                    length_ms: ms,
+                    design_ms: t.design_ms.min(ms),
+                    ..t
+                });
+            }
+            let fps = match t.snap {
+                Snap::Fps60 => "60 fps",
+                Snap::Fps30 => "30 fps",
+                Snap::Off => "No snap",
+            };
+            ui::disable_unless(ui, live, |ui| {
+                ui::fitted_combo(ui, "motion-fps", 86.0, ui::combo_text(fps), fps, |ui| {
+                    ui::menu_rows(ui);
+                    for (s, l) in [(Snap::Fps60, "60 fps"), (Snap::Fps30, "30 fps"), (Snap::Off, "No snap")] {
+                        if ui.selectable_label(s == t.snap, l).clicked() && s != t.snap {
+                            set = Some(Timeline { snap: s, ..t });
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("The frame grid keys and the playhead snap to");
+            });
+            let design = match t.design_ms {
+                0 => "Design at the start".to_string(),
+                d if d == t.length_ms => "Design at the end".to_string(),
+                d => format!("Design at {}", seconds(f64::from(d))),
+            };
+            ui::disable_unless(ui, live, |ui| {
+                ui::fitted_combo(ui, "motion-design", 140.0, ui::combo_text(&design), &design, |ui| {
+                    ui::menu_rows(ui);
+                    let here = self.session.motion.playhead.round() as u32;
+                    for (ms, l) in [
+                        (0, "At the start".to_string()),
+                        (t.length_ms, "At the end".to_string()),
+                        (here, format!("At the playhead, {}", seconds(f64::from(here)))),
+                    ] {
+                        if ui.selectable_label(ms == t.design_ms, l).clicked() && ms != t.design_ms {
+                            design_to = Some(ms);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "The time the stored design shows: what PNG export and visitors who reduce motion see",
+                );
+            });
+            let start = match t.start {
+                Start::AfterTransition => "After the transition",
+                Start::WithTransition => "With the transition",
+            };
+            ui::disable_unless(ui, live, |ui| {
+                ui::fitted_combo(ui, "motion-start", 150.0, ui::combo_text(start), start, |ui| {
+                    ui::menu_rows(ui);
+                    for (s, l) in [
+                        (Start::AfterTransition, "After the transition"),
+                        (Start::WithTransition, "With the transition"),
+                    ] {
+                        if ui.selectable_label(s == t.start, l).clicked() && s != t.start {
+                            set = Some(Timeline { start: s, ..t });
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("When the timeline starts against the move that shows the screen");
+            });
+            let auto = self.session.motion.auto_key;
+            if ui::label_button(
+                ui,
+                "Auto-key",
+                egui::vec2(76.0, ui::CONTROL_H),
+                if auto { ui::FieldButton::Danger } else { ui::FieldButton::Off },
+            )
+            .on_hover_text(match auto {
+                true => "Auto-key is on: an edit of a property with no track makes one",
+                false => "Auto-key: an edit of a property with no track makes one at the playhead",
+            })
+            .clicked()
+            {
+                self.session.motion.auto_key = !auto;
+            }
+            let resize = self.session.motion.resize;
+            let pick = ui::segmented_tipped(
+                ui,
+                120.0,
+                ui::SEGMENT_CELL_H,
+                2,
+                usize::from(resize == ResizeKeys::Size),
+                |i| i == 0,
+                |i| match i {
+                    0 => "Resizing at the playhead keys scale",
+                    _ => "Size has no track yet: resizing keys scale",
+                },
+                |p, i, r, on| match i {
+                    0 => ui::segment_label(p, r, "Scale", on),
+                    _ => ui::segment_label_disabled(p, r, "Size"),
+                },
+            );
+            if pick == Some(0) {
+                self.session.motion.resize = ResizeKeys::Scale;
+            }
+        });
+        ui.add_space(6.0);
+        let Some(owner) = scope else { return };
+        if let Some(to) = design_to {
+            let tx = super::retime_design(&self.session.doc, &self.session.resolved, owner, to);
+            self.session.name_step("Move design time", icon::KEYFRAME);
+            self.commit_edit(tx);
+        } else if let Some(next) = set
+            && next.check().is_ok()
+        {
+            self.session.name_step("Change timeline", icon::KEYFRAME);
+            self.commit_edit(Transaction(vec![Operation::SetTimeline {
+                id: owner,
+                timeline: Some(next),
+            }]));
+        }
+    }
+
+    /// The names column and the lanes, under the header.
+    fn timeline_body(&mut self, ui: &mut egui::Ui) {
+        let Some(owner) = self.session.motion.scope else {
+            ui::empty_note(
+                ui,
+                "Select a layer in a top-level frame or a main component to see its timeline",
+            );
+            return;
+        };
+        let t = self.motion_timeline().unwrap_or_default();
+        let rows = self.timeline_rows(owner);
+        let area = ui.available_rect_before_wrap();
+        let lanes =
+            egui::Rect::from_min_max(egui::pos2(area.left() + NAMES_W, area.top()), area.max);
+        let ruler = egui::Rect::from_min_size(lanes.min, egui::vec2(lanes.width(), RULER_H));
+        let lane_w = (lanes.width() - 2.0 * KEY_R - ui::CARD_MARGIN_X).max(1.0);
+        let x0 = lanes.left() + KEY_R + 4.0;
+        let len = f64::from(t.length_ms.max(1));
+        let x_of = move |ms: f64| x0 + (ms / len) as f32 * lane_w;
+        let ms_of = move |x: f32| (f64::from((x - x0) / lane_w) * len).clamp(0.0, len);
+        let painter = ui.painter_at(area);
+
+        // The ruler: a tick per tenth, labelled at each second and at the end.
+        painter.rect_filled(ruler, 0, color::panel());
+        let step = nice_step(len);
+        let mut ms = 0.0;
+        while ms <= len + 0.5 {
+            let x = x_of(ms);
+            painter.line_segment(
+                [
+                    egui::pos2(x, ruler.bottom() - 5.0),
+                    egui::pos2(x, ruler.bottom()),
+                ],
+                egui::Stroke::new(1.0, color::divider()),
+            );
+            painter.text(
+                egui::pos2(x + 3.0, ruler.center().y - 2.0),
+                egui::Align2::LEFT_CENTER,
+                seconds(ms),
+                egui::FontId::monospace(ui::CAPTION_PT),
+                theme::text::faint(),
+            );
+            ms += step;
+        }
+
+        // Rows: names on the left, lanes on the right.
+        let row_h = ui::MENU_ROW_H;
+        let mut y = ruler.bottom();
+        let at = self.session.motion.playhead;
+        let mut act: Option<LaneAct> = None;
+        let mut key_rects: Vec<(egui::Rect, KeyRef)> = Vec::new();
+        let mut bars: Vec<(egui::Rect, NodeId)> = Vec::new();
+        let doc = &self.session.doc;
+        let picked = self.session.selection.ids().to_vec();
+        let selected_keys = self.session.motion.selected.clone();
+        for row in &rows {
+            if y > area.bottom() {
+                break;
+            }
+            let band = egui::Rect::from_min_size(
+                egui::pos2(area.left(), y),
+                egui::vec2(area.width(), row_h),
+            );
+            let (id, depth) = match *row {
+                Row::Layer { id, depth } | Row::Track { id, depth, .. } => (id, depth),
+            };
+            let Some(n) = doc.get(id) else { continue };
+            if let Row::Layer { .. } = row
+                && picked.contains(&id)
+            {
+                ui::list_row_ground(&painter, band, true, false);
+            }
+            let name_x = area.left() + ui::CARD_MARGIN_X + depth as f32 * INDENT;
+            match *row {
+                Row::Layer { id, .. } => {
+                    // Any layer opens, so a property with no track keys from its row.
+                    let has = keying::keyable(doc, id, Property::Opacity).is_ok()
+                        || !n.tracks().is_empty();
+                    if has {
+                        let open = self.session.motion.open.contains(&id);
+                        let caret = egui::Rect::from_center_size(
+                            egui::pos2(name_x - 6.0, band.center().y),
+                            egui::vec2(12.0, row_h),
+                        );
+                        painter.text(
+                            caret.center(),
+                            egui::Align2::CENTER_CENTER,
+                            if open {
+                                icon::CARET_DOWN
+                            } else {
+                                icon::CARET_RIGHT
+                            },
+                            theme::icon_font(11.0),
+                            theme::text::muted(),
+                        );
+                        if ui
+                            .interact(
+                                caret,
+                                ui.id().with(("motion-open", id)),
+                                egui::Sense::click(),
+                            )
+                            .clicked()
+                        {
+                            act = Some(LaneAct::Toggle(id));
+                        }
+                    }
+                    painter.text(
+                        egui::pos2(name_x + 4.0, band.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        n.name(),
+                        egui::FontId::proportional(ui::SMALL_PT),
+                        theme::text::strong(),
+                    );
+                    // The layer's summary: a diamond at each time any track keys.
+                    let bp = keying::by_parent(doc, id);
+                    let mut times: Vec<u32> = n
+                        .tracks()
+                        .iter()
+                        .filter(|t| t.by_parent == bp)
+                        .flat_map(|t| t.keys.iter().map(|k| k.ms))
+                        .collect();
+                    times.sort_unstable();
+                    times.dedup();
+                    for ms in times {
+                        let c = egui::pos2(x_of(f64::from(ms)), band.center().y);
+                        ui::diamond(&painter, c, KEY_R - 1.0, true, theme::text::muted());
+                    }
+                    // A nested instance plays its main's timeline on its own clock.
+                    if id != owner && mastik_core::component::instance_root(doc, id) == Some(id) {
+                        bars.extend(self.instance_bar(&painter, band, x0, lane_w, id));
+                    }
+                }
+                Row::Track {
+                    id,
+                    track,
+                    property,
+                    ..
+                } => {
+                    let tr = track.and_then(|t| n.tracks().iter().find(|x| x.id == t));
+                    let value = super::value_at(doc, id, property, at)
+                        .map(|v| value_text(property, v))
+                        .unwrap_or_default();
+                    painter.text(
+                        egui::pos2(name_x + 4.0, band.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        super::property_name(doc, id, property),
+                        egui::FontId::proportional(ui::SMALL_PT),
+                        match tr {
+                            Some(_) => color::accent_200(),
+                            None => theme::text::muted(),
+                        },
+                    );
+                    painter.text(
+                        egui::pos2(area.left() + NAMES_W - 26.0, band.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        value,
+                        egui::FontId::monospace(ui::CAPTION_PT),
+                        theme::text::muted(),
+                    );
+                    // The row's key, as a field's: hollow to add one at the
+                    // playhead, filled to remove the one there.
+                    let at_key = tr.is_some_and(|t| t.key_at(at.round() as u32).is_some());
+                    let button = egui::Rect::from_center_size(
+                        egui::pos2(area.left() + NAMES_W - 13.0, band.center().y),
+                        egui::vec2(18.0, row_h),
+                    );
+                    let hit = ui
+                        .interact(
+                            button,
+                            ui.id().with(("motion-row-key", id, property)),
+                            egui::Sense::click(),
+                        )
+                        .on_hover_text(match at_key {
+                            true => "Remove the key at the playhead",
+                            false => "Add a key at the playhead",
+                        });
+                    let ink = match (hit.hovered(), tr.is_some()) {
+                        (true, _) => theme::text::strong(),
+                        (false, true) => color::accent_200(),
+                        (false, false) => theme::text::faint(),
+                    };
+                    ui::diamond(&painter, button.center(), 4.0, at_key, ink);
+                    if hit.clicked() {
+                        act = Some(LaneAct::Key(id, property));
+                    }
+                    let Some(tr) = tr else {
+                        y += row_h;
+                        continue;
+                    };
+                    let track = tr.id;
+                    // Segments, each drawn as its ease: solid for a curve or steps,
+                    // dashed for a spring over its settle time, cut at the next key.
+                    let mid = band.center().y;
+                    for w in tr.keys.windows(2) {
+                        let (a, b) = (w[0], w[1]);
+                        let (xa, xb) = (x_of(f64::from(a.ms)), x_of(f64::from(b.ms)));
+                        let ink = color::text_a(70);
+                        match a.ease {
+                            Ease::Spring { .. } => {
+                                let settle = mastik_play::motion::settle_ms(&a.ease).unwrap_or(0.0);
+                                let end = (f64::from(a.ms) + settle).min(f64::from(b.ms));
+                                let xe = x_of(end);
+                                let dashes = egui::Shape::dashed_line(
+                                    &[egui::pos2(xa, mid), egui::pos2(xe, mid)],
+                                    egui::Stroke::new(1.0, ink),
+                                    3.0,
+                                    2.0,
+                                );
+                                painter.extend(dashes);
+                                if f64::from(a.ms) + settle > f64::from(b.ms) {
+                                    // Cut at the next key: a tick marks it.
+                                    painter.line_segment(
+                                        [
+                                            egui::pos2(xb - 3.0, mid - 4.0),
+                                            egui::pos2(xb - 3.0, mid + 4.0),
+                                        ],
+                                        egui::Stroke::new(1.0, color::warn()),
+                                    );
+                                }
+                            }
+                            Ease::Steps { .. } => {
+                                painter.line_segment(
+                                    [egui::pos2(xa, mid + 3.0), egui::pos2(xb, mid + 3.0)],
+                                    egui::Stroke::new(1.0, ink),
+                                );
+                            }
+                            Ease::Curve(_) => {
+                                painter.line_segment(
+                                    [egui::pos2(xa, mid), egui::pos2(xb, mid)],
+                                    egui::Stroke::new(1.0, ink),
+                                );
+                            }
+                        }
+                    }
+                    for k in &tr.keys {
+                        let past = k.ms > t.length_ms;
+                        let c = egui::pos2(x_of(f64::from(k.ms.min(t.length_ms))), mid);
+                        let key = KeyRef {
+                            node: id,
+                            track,
+                            ms: k.ms,
+                        };
+                        let on = selected_keys.contains(&key);
+                        let ink = match (past, on) {
+                            (true, _) => color::warn(),
+                            (_, true) => color::accent(),
+                            _ => theme::text::strong(),
+                        };
+                        ui::diamond(&painter, c, KEY_R, !past, ink);
+                        key_rects.push((
+                            egui::Rect::from_center_size(c, egui::vec2(KEY_R * 3.0, row_h)),
+                            key,
+                        ));
+                    }
+                }
+            }
+            y += row_h;
+        }
+
+        // The design time, and the end of the timeline.
+        let dx = x_of(f64::from(t.design_ms));
+        painter.line_segment(
+            [
+                egui::pos2(dx, ruler.bottom()),
+                egui::pos2(dx, area.bottom()),
+            ],
+            egui::Stroke::new(1.0, color::text_a(40)),
+        );
+        // The playhead, its head in the ruler.
+        let px = x_of(at);
+        painter.line_segment(
+            [egui::pos2(px, ruler.top()), egui::pos2(px, area.bottom())],
+            egui::Stroke::new(1.0, color::accent()),
+        );
+        ui::diamond(
+            &painter,
+            egui::pos2(px, ruler.top() + 6.0),
+            5.0,
+            true,
+            color::accent(),
+        );
+
+        // Input over the lanes: a key's press picks or drags it; elsewhere a click
+        // or drag scrubs, and Shift+drag draws a box of keys.
+        let resp = ui.interact(
+            lanes,
+            ui.id().with("motion-lanes"),
+            egui::Sense::click_and_drag(),
+        );
+        let shift = ui.input(|i| i.modifiers.shift);
+        let alt = ui.input(|i| i.modifiers.alt);
+        let pointer = resp.interact_pointer_pos();
+        let on_key = |p: egui::Pos2| {
+            key_rects
+                .iter()
+                .find(|(r, _)| r.contains(p))
+                .map(|(_, k)| *k)
+        };
+        let drag_id = ui.id().with("motion-key-drag");
+        let box_id = ui.id().with("motion-key-box");
+        // A double-click on an instance's bar goes to its main, whose keys these are.
+        if ui::double_clicked(ui, &resp)
+            && let Some(p) = pointer
+            && let Some((_, main)) = bars.iter().find(|(r, _)| r.contains(p))
+        {
+            act = Some(LaneAct::GoMain(*main));
+        }
+        if resp.drag_started()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            if let Some(k) = on_key(p) {
+                if !selected_keys.contains(&k) {
+                    act = Some(LaneAct::Pick(k, shift));
+                }
+                ui.data_mut(|d| {
+                    d.insert_temp(
+                        drag_id,
+                        KeyDrag {
+                            from_x: p.x,
+                            delta: 0,
+                            copy: alt,
+                        },
+                    );
+                });
+            } else if shift {
+                ui.data_mut(|d| d.insert_temp(box_id, p));
+            }
+        }
+        let dragging = ui.data(|d| d.get_temp::<KeyDrag>(drag_id));
+        let boxing = ui.data(|d| d.get_temp::<egui::Pos2>(box_id));
+        if let (Some(mut drag), Some(p)) = (dragging.clone(), pointer) {
+            let raw = ms_of(p.x) - ms_of(drag.from_x);
+            drag.delta = match t.snap.frame_ms() {
+                Some(f) => ((raw / f).round() * f).round() as i64,
+                None => raw.round() as i64,
+            };
+            ui.data_mut(|d| d.insert_temp(drag_id, drag.clone()));
+            // The keys' new places, as ghosts.
+            for (r, k) in &key_rects {
+                if selected_keys.contains(k) {
+                    let x = x_of((f64::from(k.ms) + drag.delta as f64).max(0.0));
+                    ui::diamond(
+                        &painter,
+                        egui::pos2(x, r.center().y),
+                        KEY_R,
+                        false,
+                        color::accent(),
+                    );
+                }
+            }
+        }
+        if let (Some(from), Some(p)) = (boxing, pointer) {
+            let r = egui::Rect::from_two_pos(from, p);
+            painter.rect_stroke(
+                r,
+                0,
+                egui::Stroke::new(1.0, color::accent()),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if resp.drag_stopped() {
+            if let Some(drag) = dragging {
+                ui.data_mut(|d| d.remove::<KeyDrag>(drag_id));
+                act = Some(LaneAct::Drag(drag.delta, drag.copy));
+            } else if let (Some(from), Some(p)) = (boxing, pointer) {
+                ui.data_mut(|d| d.remove::<egui::Pos2>(box_id));
+                let r = egui::Rect::from_two_pos(from, p);
+                let keys = key_rects
+                    .iter()
+                    .filter(|(kr, _)| r.contains(kr.center()))
+                    .map(|(_, k)| *k)
+                    .collect();
+                act = Some(LaneAct::Box(keys));
+            }
+        } else if dragging.is_none()
+            && boxing.is_none()
+            && (resp.clicked() || resp.dragged())
+            && let Some(p) = pointer
+        {
+            match (resp.clicked(), on_key(p)) {
+                (true, Some(k)) => act = Some(LaneAct::Pick(k, shift)),
+                _ => {
+                    // Snapped to a key within reach, else to the fps grid.
+                    let near = key_rects
+                        .iter()
+                        .map(|(r, k)| (r.center().x, k.ms))
+                        .filter(|(x, _)| (x - p.x).abs() <= SNAP_PX)
+                        .min_by(|a, b| (a.0 - p.x).abs().total_cmp(&(b.0 - p.x).abs()));
+                    let ms = match near {
+                        Some((_, ms)) => f64::from(ms),
+                        None => f64::from(t.snap.snap(ms_of(p.x))),
+                    };
+                    act = Some(LaneAct::Scrub(ms));
+                }
+            }
+        }
+        match act {
+            Some(LaneAct::Scrub(ms)) => {
+                self.motion_seek(ms);
+                if !shift {
+                    self.session.motion.selected.clear();
+                }
+            }
+            Some(LaneAct::Pick(k, add)) => {
+                let sel = &mut self.session.motion.selected;
+                match (add, sel.contains(&k)) {
+                    (true, true) => sel.retain(|x| *x != k),
+                    (true, false) => sel.push(k),
+                    (false, _) => *sel = vec![k],
+                }
+            }
+            Some(LaneAct::Box(keys)) => self.session.motion.selected = keys,
+            Some(LaneAct::Drag(delta, copy)) => self.motion_move_keys(delta, copy),
+            Some(LaneAct::Key(id, property)) => self.motion_toggle_key(id, property),
+            Some(LaneAct::GoMain(main)) => self.select_main(main),
+            Some(LaneAct::Toggle(id)) => {
+                let open = &mut self.session.motion.open;
+                match open.contains(&id) {
+                    true => open.retain(|x| *x != id),
+                    false => open.push(id),
+                }
+            }
+            None => {}
+        }
+        ui.allocate_rect(area, egui::Sense::hover());
+    }
+
+    /// A nested instance's bar: its main's timeline, which it plays on its own
+    /// clock, never its keys.
+    fn instance_bar(
+        &self,
+        painter: &egui::Painter,
+        band: egui::Rect,
+        x0: f32,
+        lane_w: f32,
+        id: NodeId,
+    ) -> Option<(egui::Rect, NodeId)> {
+        let doc = &self.session.doc;
+        let main = mastik_core::component::main_of(doc, id);
+        let main = main.filter(|m| keying::is_owner(doc, *m))?;
+        let has = super::members(doc, main)
+            .iter()
+            .any(|(m, _)| doc.get(*m).is_some_and(|n| !n.tracks().is_empty()));
+        if !has {
+            return None;
+        }
+        let mt = keying::timeline_of(doc, main);
+        let name = doc
+            .get(main)
+            .map(|n| n.name().to_string())
+            .unwrap_or_default();
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(x0, band.top() + 4.0),
+            egui::pos2(x0 + lane_w, band.bottom() - 4.0),
+        );
+        painter.rect_filled(bar, 3, color::accent_a(30));
+        let repeat = match mt.repeat {
+            Repeat::Forever => " · forever".to_string(),
+            Repeat::Times(n) => format!(" · {n} times"),
+            _ => String::new(),
+        };
+        painter.text(
+            bar.left_center() + egui::vec2(6.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            format!(
+                "plays {name} · {}{repeat}",
+                seconds(f64::from(mt.length_ms))
+            ),
+            egui::FontId::proportional(ui::CAPTION_PT),
+            theme::text::muted(),
+        );
+        Some((bar, main))
+    }
+
+    /// The rows the lanes show: every layer of the scope's timeline, nested, and
+    /// under each opened one a row per track.
+    fn timeline_rows(&self, owner: NodeId) -> Vec<Row> {
+        let doc = &self.session.doc;
+        let mut rows = Vec::new();
+        for (id, depth) in super::members(doc, owner) {
+            rows.push(Row::Layer { id, depth });
+            if !self.session.motion.open.contains(&id) {
+                continue;
+            }
+            // Every property the layer may key, its track's row or an empty one.
+            let tracks = super::own_tracks(doc, id);
+            let fills: Vec<Property> = doc
+                .get(id)
+                .map(|n| {
+                    n.paint()
+                        .fills
+                        .iter()
+                        .map(|f| Property::Fill(f.id))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut props = vec![
+                Property::X,
+                Property::Y,
+                Property::Rotation,
+                Property::ScaleX,
+                Property::ScaleY,
+                Property::Opacity,
+            ];
+            props.extend(fills);
+            for property in props {
+                let track = tracks.iter().find(|t| t.property == property).map(|t| t.id);
+                if track.is_none() && keying::keyable(doc, id, property).is_err() {
+                    continue;
+                }
+                rows.push(Row::Track {
+                    id,
+                    track,
+                    property,
+                    depth: depth + 1,
+                });
+            }
+        }
+        rows
+    }
+}
+
+/// A time as the panel writes it: seconds to two places.
+pub(crate) fn seconds(ms: f64) -> String {
+    format!("{:.2} s", ms / 1000.0)
+}
+
+/// A value as the inspector shows it: px, degrees, percent, or a colour's hex.
+fn value_text(p: Property, v: Value) -> String {
+    match (p, v) {
+        (Property::X | Property::Y, Value::Number(n)) => format!("{n:+.1}"),
+        (Property::Rotation, Value::Number(n)) => format!("{n:+.1}°"),
+        (Property::ScaleX | Property::ScaleY | Property::Opacity, Value::Number(n)) => {
+            format!("{:.0}%", n * 100.0)
+        }
+        (_, Value::Color(c)) => ui::hex_of(c),
+        _ => String::new(),
+    }
+}
+
+/// The ruler's step: a tenth, a quarter, a half, a second or more, so labels
+/// never crowd.
+fn nice_step(len: f64) -> f64 {
+    [
+        100.0, 250.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0, 30_000.0, 60_000.0,
+    ]
+    .into_iter()
+    .find(|s| len / s <= 12.0)
+    .unwrap_or(120_000.0)
+}

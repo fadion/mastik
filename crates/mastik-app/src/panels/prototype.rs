@@ -2314,6 +2314,11 @@ const SPRING_PRESETS: [(&str, Timing); 4] = [
 ];
 const DEFAULT_SPRING: usize = 1;
 
+/// The spring a timing switched to *Spring* starts as, on a link or a key.
+pub(crate) fn default_spring() -> Timing {
+    SPRING_PRESETS[DEFAULT_SPRING].1
+}
+
 const fn spring(mass: f64, stiffness: f64, damping: f64) -> Timing {
     Timing::Spring {
         mass,
@@ -3529,6 +3534,10 @@ impl MastikApp {
     /// remember it for the document. A view change: the file is untouched.
     pub(crate) fn set_prototype_mode(&mut self, on: bool) {
         if self.prototype_mode() != on {
+            // The two modes exclude each other.
+            if on && self.motion_mode() {
+                self.set_motion_mode(false);
+            }
             self.close_inspector_popovers();
             self.proto.capture = None;
             self.session.prototype_mode = on;
@@ -5859,7 +5868,7 @@ impl MastikApp {
                 });
             }
         }
-        if let Some(timing) = self.timing_fields(ui, salt, t.timing, w) {
+        if let Some(timing) = self.timing_fields(ui, salt, t.timing, w, false) {
             out = Some(Transition { timing, ..t });
         }
         out
@@ -5868,29 +5877,36 @@ impl MastikApp {
     /// A timing's rows: *Curve* or *Spring*, then a curve over a duration or a
     /// spring's three numbers, then the motion preview. Answers as
     /// [`Self::transition_fields`] does.
+    ///
+    /// For a key (`keys`) the Key card draws its own head, which adds *Steps*,
+    /// and a curve has no duration: a segment lasts until the next key.
     pub(crate) fn timing_fields(
         &mut self,
         ui: &mut egui::Ui,
         salt: impl std::hash::Hash + std::fmt::Debug + Copy,
         t: Timing,
         w: f32,
+        keys: bool,
     ) -> Option<Timing> {
         let h = ui::CONTROL_H;
         let mut out = None;
         let spring = matches!(t, Timing::Spring { .. });
-        let pick = ui::segmented_tipped(
-            ui,
-            w,
-            ui::SEGMENT_CELL_H,
-            2,
-            usize::from(spring),
-            |_| true,
-            |i| match i {
-                0 => "An easing curve over a duration",
-                _ => "A spring, which takes as long as it takes to settle",
-            },
-            |p, i, r, on| ui::segment_label(p, r, ["Curve", "Spring"][i], on),
-        );
+        let pick = match keys {
+            true => None,
+            false => ui::segmented_tipped(
+                ui,
+                w,
+                ui::SEGMENT_CELL_H,
+                2,
+                usize::from(spring),
+                |_| true,
+                |i| match i {
+                    0 => "An easing curve over a duration",
+                    _ => "A spring, which takes as long as it takes to settle",
+                },
+                |p, i, r, on| ui::segment_label(p, r, ["Curve", "Spring"][i], on),
+            ),
+        };
         match pick {
             Some(1) if !spring => out = Some(SPRING_PRESETS[DEFAULT_SPRING].1),
             Some(0) if spring => {
@@ -5911,7 +5927,8 @@ impl MastikApp {
                     let half = (w - COL) / 2.0;
                     let shown = easing_label(curve);
                     let face = ui::combo_text(shown);
-                    ui::fitted_combo(ui, ("curve", salt), half, face, shown, |ui| {
+                    let combo_w = if keys { w } else { half };
+                    ui::fitted_combo(ui, ("curve", salt), combo_w, face, shown, |ui| {
                         ui::menu_rows(ui);
                         for (e, l) in EASINGS {
                             let on = shown == l;
@@ -5920,6 +5937,9 @@ impl MastikApp {
                             }
                         }
                     });
+                    if keys {
+                        return;
+                    }
                     let rid = ui.id().with(("ms", salt));
                     let mut v = self
                         .proto
@@ -7029,7 +7049,7 @@ impl MastikApp {
             let still = f.range == FollowRange::Free && f.release == Release::Stays;
             ui::labelled(ui, "Settle", |ui| {
                 let fields = ui::disable_unless(ui, !still, |ui| {
-                    self.timing_fields(ui, ("settle", id), f.settle, w)
+                    self.timing_fields(ui, ("settle", id), f.settle, w, false)
                 });
                 if let Some(t) = fields.inner {
                     *next = Some((with(&|f| f.settle = t), "Dragging"));

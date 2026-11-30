@@ -154,6 +154,11 @@ impl Mark {
     }
 }
 
+/// Why a layout's gap and padding are never keyed, for their prefixes' tooltip
+/// in Motion mode.
+const SPACING_NOT_KEYABLE: &str =
+    "a layout's gap and padding move every layer in it; key those layers instead";
+
 const fn bar(x: f32, y: f32, w: f32, h: f32) -> Mark {
     Mark::Bar { x, y, w, h, a: 1.0 }
 }
@@ -1530,17 +1535,19 @@ impl MastikApp {
                     }
                     let mut v = shown.unwrap_or_else(|| get(first));
                     let start = v;
-                    let (resp, hit) = ui::value_field_marked(
+                    let (resp, act) = ui::value_field_keyed(
                         ui,
                         half,
                         Prefix::Icon(glyph),
+                        None,
+                        self.not_keyable(SPACING_NOT_KEYABLE),
                         mark.as_ref().map(OverrideMark::field),
                         &mut v,
                         Scrub::whole(0.5).range(0.0..=f64::MAX),
                         |d| mixed_if(d.custom_formatter(ui::number(2)), shown.is_none()),
                     );
                     let resp = super::inspector::tip_unless_marked(resp, &mark, word);
-                    self.reset_marked(hit, &mark);
+                    self.reset_marked(act.reset, &mark);
                     let tx = if !edited(&resp, v != start) {
                         Transaction(Vec::new())
                     } else {
@@ -1653,17 +1660,19 @@ impl MastikApp {
                 if self.bound_field_ui(ui, key, pair.x, &mark) {
                     continue;
                 }
-                let (resp, hit) = ui::value_field_marked(
+                let (resp, act) = ui::value_field_keyed(
                     ui,
                     pair,
                     Prefix::Icon(glyph),
+                    None,
+                    self.not_keyable(SPACING_NOT_KEYABLE),
                     mark.as_ref().map(OverrideMark::field),
                     &mut v,
                     Scrub::whole(0.5).range(0.0..=f64::MAX),
                     |d| mixed_if(d.custom_formatter(ui::number(2)), shown.is_none()),
                 );
                 let resp = super::inspector::tip_unless_marked(resp, &mark, word);
-                self.reset_marked(hit, &mark);
+                self.reset_marked(act.reset, &mark);
                 let tx = if !edited(&resp, v != start) {
                     Transaction(Vec::new())
                 } else {
@@ -1726,16 +1735,18 @@ impl MastikApp {
                     if self.bound_field_ui(ui, key, half.x, &mark) {
                         continue;
                     }
-                    let (resp, hit) = ui::value_field_marked(
+                    let (resp, act) = ui::value_field_keyed(
                         ui,
                         half,
                         Prefix::Icon(glyph),
+                        None,
+                        self.not_keyable(SPACING_NOT_KEYABLE),
                         mark.as_ref().map(OverrideMark::field),
                         &mut v,
                         Scrub::whole(0.5).range(0.0..=f64::MAX),
                         |d| mixed_if(d.custom_formatter(ui::number(2)), shown.is_none()),
                     );
-                    self.reset_marked(hit, &mark);
+                    self.reset_marked(act.reset, &mark);
                     let tx = if !edited(&resp, v != start) {
                         Transaction(Vec::new())
                     } else {

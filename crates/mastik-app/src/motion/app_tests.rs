@@ -1,0 +1,243 @@
+//! Motion mode in the app: its switch, the playhead's layer under the previews,
+//! keys from the fields and the panel, and the keys that step the playhead.
+
+use crate::app::MastikApp;
+use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+use mastik_core::motion::{Ease, Key, Property, Track, Value};
+use mastik_core::{Document, IdSource, Keyed, NodeId, NodeKind, Operation, Transaction};
+
+struct F {
+    ctx: egui::Context,
+    app: MastikApp,
+    screen: NodeId,
+    card: NodeId,
+}
+
+/// A headless app on a page holding a screen with a selected 100×50 card at
+/// (20, 30), whose x is keyed 0 → 40 over half a second.
+fn fixture() -> F {
+    let ctx = egui::Context::default();
+    crate::theme::install(&ctx);
+    let mut app = MastikApp::headless(&ctx);
+    let mut ids = IdSource::new(0x4E);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let (screen, card) = (ids.mint(), ids.mint());
+    let frame = |id, parent, size: Size, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size,
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let track = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::Curve(mastik_core::prototype::Easing::Linear),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(40.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    doc.apply(&Transaction(vec![
+        frame(screen, page, Size::new(400.0, 400.0), (0.0, 0.0), "Screen"),
+        frame(card, screen, Size::new(100.0, 50.0), (20.0, 30.0), "Card"),
+        Operation::SetTracks {
+            id: card,
+            tracks: vec![track],
+        },
+    ]))
+    .unwrap();
+    app.session.adopt_document(doc, None);
+    app.session.selection.set_one(card);
+    F {
+        ctx,
+        app,
+        screen,
+        card,
+    }
+}
+
+fn drawn_x(f: &F) -> f64 {
+    f.app
+        .session
+        .preview_world_transform(f.card)
+        .unwrap()
+        .translation()
+        .x
+}
+
+/// Motion mode's switch sits after undo and redo and before Prototype mode, and
+/// the two modes exclude each other.
+///
+/// flip: `set_motion_mode` leaving Prototype mode on → fails at "motion mode
+/// turns prototype mode off".
+#[test]
+fn motion_mode_follows_redo_and_excludes_prototype_mode() {
+    use crate::theme::icon;
+    let mut f = fixture();
+    let out = f.ctx.run_ui(Default::default(), |ui| f.app.top_bar(ui));
+    let x = |glyph: &str| {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == glyph => Some(t.pos.x),
+            _ => None,
+        })
+    };
+    let (redo, motion, proto) = (
+        x(icon::ARROW_U_UP_RIGHT).expect("redo"),
+        x(icon::MOTION).expect("the motion switch"),
+        x(icon::PROTOTYPE).expect("prototype mode"),
+    );
+    assert!(redo < motion && motion < proto, "{redo} {motion} {proto}");
+    f.app.set_prototype_mode(true);
+    f.app.set_motion_mode(true);
+    assert!(
+        !f.app.prototype_mode(),
+        "motion mode turns prototype mode off"
+    );
+    f.app.set_prototype_mode(true);
+    assert!(!f.app.motion_mode(), "prototype mode turns motion mode off");
+}
+
+/// With the playhead at the end, the card is drawn where its track puts it, and
+/// leaving Motion mode draws the design again.
+///
+/// flip: `clear_preview` dropping the playhead's layer → fails at "posed".
+#[test]
+fn the_playhead_draws_the_scope_and_leaving_drops_it() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    assert_eq!(
+        f.app.session.motion.scope,
+        Some(f.screen),
+        "the scope follows the selection"
+    );
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    assert!((drawn_x(&f) - 60.0).abs() < 1e-6, "posed: {}", drawn_x(&f));
+    f.app.set_motion_mode(false);
+    assert!((drawn_x(&f) - 20.0).abs() < 1e-6, "the design again");
+}
+
+/// A move committed at the playhead keys x there and names the step for it.
+///
+/// flip: `commit_inner` skipping `motion::rewrite` → fails at "keyed at the
+/// playhead".
+#[test]
+fn a_move_at_the_playhead_is_a_key_edit() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let design = f.app.session.doc.get(f.card).unwrap().transform();
+    f.app
+        .session
+        .name_step("Move", crate::theme::icon::ARROWS_OUT_CARDINAL);
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetTransform {
+        id: f.card,
+        transform: Affine::translate((5.0, 0.0)) * design,
+    }])));
+    let n = f.app.session.doc.get(f.card).unwrap();
+    let key = n.tracks()[0].key_at(500).unwrap().value.number().unwrap();
+    assert!((key - 45.0).abs() < 1e-6, "keyed at the playhead: {key}");
+    assert_eq!(n.transform(), design, "the design stays");
+    let step = f
+        .app
+        .session
+        .history
+        .done()
+        .last()
+        .map(|s| s.note.label.clone());
+    assert_eq!(step.as_deref(), Some("Key Card x"));
+}
+
+/// A field's key on a property with no track starts one: a key at the design
+/// time and one at the playhead, both with what it shows; a second click there
+/// removes the playhead's key.
+///
+/// flip: `toggle_key` adding only the playhead's key → fails at "two keys".
+#[test]
+fn a_field_key_starts_a_track_and_a_second_click_takes_the_key_off() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    f.app.motion_toggle_key(f.card, Property::Opacity);
+    let keys = |f: &F| {
+        f.app
+            .session
+            .doc
+            .get(f.card)
+            .unwrap()
+            .tracks()
+            .iter()
+            .find(|t| t.property == Property::Opacity)
+            .map(|t| t.keys.iter().map(|k| k.ms).collect::<Vec<_>>())
+    };
+    assert_eq!(keys(&f), Some(vec![0, 250]), "two keys");
+    f.app.motion_toggle_key(f.card, Property::Opacity);
+    assert_eq!(keys(&f), Some(vec![0]));
+    assert!(matches!(
+        f.app.key_mark(f.card, Property::Opacity),
+        Some(crate::ui::KeyMark::Keyed { at_key: false })
+    ));
+}
+
+/// `,` and `.` step a frame on the grid, `[` and `]` jump between keys.
+///
+/// flip: `motion_jump` searching forward for `[` → fails at "back to the start".
+#[test]
+fn the_playhead_steps_frames_and_jumps_keys() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(100.0);
+    f.app.motion_step(1);
+    assert_eq!(f.app.session.motion.playhead, 117.0, "one 60 fps frame on");
+    f.app.motion_jump(1);
+    assert_eq!(f.app.session.motion.playhead, 500.0);
+    f.app.motion_jump(-1);
+    assert_eq!(f.app.session.motion.playhead, 0.0, "back to the start");
+}
+
+/// Moving the design time to the end re-derives the design in one step: the
+/// card is stored where the timeline ends, its track zero there.
+///
+/// flip: `retime_design` writing the timeline alone → fails at "the design moved".
+#[test]
+fn moving_the_design_time_re_derives_the_design() {
+    let f = fixture();
+    let tx = super::retime_design(&f.app.session.doc, &f.app.session.resolved, f.screen, 500);
+    let mut doc = f.app.session.doc.clone();
+    doc.apply(&tx).unwrap();
+    let n = doc.get(f.card).unwrap();
+    assert!(
+        (n.transform().translation().x - 60.0).abs() < 1e-6,
+        "the design moved"
+    );
+    let keys: Vec<f64> = n.tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.value.number().unwrap())
+        .collect();
+    assert_eq!(keys, vec![-40.0, 0.0]);
+    assert_eq!(
+        doc.get(f.screen).unwrap().timeline().unwrap().design_ms,
+        500
+    );
+}

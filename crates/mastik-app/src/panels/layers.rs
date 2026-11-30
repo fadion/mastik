@@ -1900,8 +1900,15 @@ impl MastikApp {
             .get(&id)
             .copied()
             .unwrap_or(0);
+        // In Motion mode a layer the shown timeline animates carries a key.
+        let keyed = self.motion_mode()
+            && self.session.motion.scope.is_some()
+            && mastik_core::keying::owner(doc, id) == self.session.motion.scope
+            && !crate::motion::own_tracks(doc, id).is_empty();
         let badge = if node.mask() {
             Some(RowBadge::Icon(icon::MASK, BADGE_MASK))
+        } else if keyed {
+            Some(RowBadge::Icon(icon::KEYFRAME, BADGE_BASE))
         } else if let Some(n) = set_count {
             Some(RowBadge::Text(match n {
                 1 => "1 variant".to_string(),
@@ -1963,6 +1970,9 @@ impl MastikApp {
             }
             Some(RowBadge::Icon(g, _)) if *g == icon::DIAMOND => {
                 Some("The subtraction's base".into())
+            }
+            Some(RowBadge::Icon(g, _)) if *g == icon::KEYFRAME => {
+                Some("Animated on this timeline".into())
             }
             Some(RowBadge::Icon(g, _)) if *g == icon::FLIP_HORIZONTAL => {
                 Some("Mirrored path".into())

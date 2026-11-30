@@ -2840,6 +2840,13 @@ impl MastikApp {
         self.size_preview_ui(&ctx);
         self.contrast_tick(&ctx);
 
+        // Motion mode's scope, clock, keys and playhead, then its timeline under the
+        // canvas: after the side panels, so it spans the canvas alone.
+        self.motion_tick(&ctx);
+        if !self.focus && self.session.compare.is_none() {
+            self.timeline_panel(ui);
+        }
+
         // The canvas takes the remaining area; the inspector and picker float over it.
         let canvas = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(color::bg()))
@@ -8873,7 +8880,7 @@ impl MastikApp {
     /// The top bar, under the tab strip: breadcrumb, save dot, edit actions, zoom
     /// readout, the update chip and the Settings button. The library's tab is the way
     /// back, and the strip is the title bar.
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("topbar")
             .exact_size(TOP_BAR_H)
             .resizable(false)
@@ -8903,7 +8910,8 @@ impl MastikApp {
                     }
 
                     // Right cluster, reading the resource meter (when on) · undo/redo ·
-                    // | Prototype mode · Play | View · Snap · Tools | zoom · Settings;
+                    // | Motion mode | Prototype mode · Play | View · Snap · Tools | zoom ·
+                    // Settings;
                     // laid out `right_to_left`, so added in mirror order.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = TOP_GAP;
@@ -8946,6 +8954,19 @@ impl MastikApp {
                             .clicked()
                         {
                             self.set_prototype_mode(!proto);
+                        }
+                        top_rule(ui);
+                        // *Motion mode*, after undo and redo and ruled off from
+                        // Prototype mode and Play: it adds to the design workspace.
+                        let motion = self.motion_mode();
+                        if icon_button(ui, icon::MOTION, 26.0, 16.0, motion, true)
+                            .on_hover_text(match motion {
+                                true => "Leave motion mode",
+                                false => "Motion mode",
+                            })
+                            .clicked()
+                        {
+                            self.set_motion_mode(!motion);
                         }
                         top_rule(ui);
 
@@ -10883,7 +10904,7 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 36] = [
+        let panels: [(&str, &str); 37] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
@@ -10904,6 +10925,7 @@ mod tests {
             ("image_retouch.rs", include_str!("panels/image_retouch.rs")),
             ("import_files.rs", include_str!("panels/import_files.rs")),
             ("inspector.rs", include_str!("panels/inspector.rs")),
+            ("keys.rs", include_str!("panels/keys.rs")),
             (
                 "inspector/effect_tile.rs",
                 include_str!("panels/inspector/effect_tile.rs"),
