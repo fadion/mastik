@@ -35,7 +35,7 @@ fn doc(hidden: bool) -> (Document, NodeId, NodeId) {
     sized(hidden, (100.0, 60.0), (10.0, 10.0))
 }
 
-/// [`doc`] with the rect `target` and the square `source` in size.
+/// `doc` with the rect `target` and the square `source` in size.
 fn sized(hidden: bool, target: (f64, f64), source: (f64, f64)) -> (Document, NodeId, NodeId) {
     let (target_size, source_size) = (target, source);
     let mut ids = IdSource::new(3);
