@@ -301,3 +301,50 @@ fn a_scrolled_feed_draws_only_what_is_on_screen() {
         "only the rows on the screen"
     );
 }
+
+/// A screen keyed by its own timeline draws posed where the layer places it:
+/// scaled to half about its centre, its clip shrinking with it.
+/// flip: `play::build` ignoring the frame's own patch → fails at "outside the
+/// scaled screen".
+#[test]
+fn a_screen_posed_by_its_timeline_draws_posed() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let mut ids = IdSource::new(0x7E57);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    // Far from the page's origin, so the placement and the pose compose.
+    let screen = frame(&mut doc, &mut ids, page, 500.0, [255, 0, 0]);
+    let mut half = |property| {
+        Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: vec![Key {
+                    ms: 0,
+                    value: Value::Number(0.5),
+                    ease: Ease::default(),
+                }],
+                by_parent: false,
+            },
+        )
+    };
+    let tracks = vec![half(Property::ScaleX), half(Property::ScaleY)];
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: screen,
+        tracks,
+    }]))
+    .expect("tracks");
+    let p = Player::new(&doc, Start::Frame(screen), 0x91A7).expect("plays");
+    let (rgba, w, _) = VelloCpuRenderer::new().render_play_to_rgba(
+        p.document(),
+        p.resolved(),
+        &ImageStore::new(),
+        &p.scene(),
+        1.0,
+    );
+    let at = |x: u32, y: u32| rgba[((y * w + x) * 4) as usize..][..4].to_vec();
+    assert_eq!(at(50, 50), vec![255, 0, 0, 255], "the centre still drawn");
+    assert_eq!(at(10, 10)[3], 0, "outside the scaled screen");
+    assert_eq!(at(70, 70), vec![255, 0, 0, 255], "inside it");
+    assert_eq!(at(80, 50)[3], 0, "its right edge at 75");
+}

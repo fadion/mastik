@@ -71,6 +71,9 @@ pub enum Input {
     /// [`Player::set_play_size`] lays it out: what a take records of that call,
     /// so its replay lays each screen out as the run did.
     PlaySize(Option<Size>),
+    /// Timelines are held at their design from here on (`true`), as a browser
+    /// asked for reduced motion shows them, or play again.
+    ReduceMotion(bool),
 }
 
 /// A press in progress.
@@ -233,6 +236,10 @@ impl Player {
                 false
             }
             Input::PlaySize(size) => self.set_play_size(size),
+            Input::ReduceMotion(on) => {
+                let was = std::mem::replace(&mut self.timelines.reduce, on);
+                was != on
+            }
         };
         self.check_scrolls();
         used
@@ -343,6 +350,12 @@ impl Player {
                 m.inverse() * w
             }
             _ => w,
+        };
+        // So does a timeline's pose, about the layer's pivot.
+        let w = match self.motion_delta(id, shift) {
+            Some(m) if m.determinant().abs() < 1e-9 => return false,
+            Some(m) => m.inverse() * w,
+            None => w,
         };
         // A turned layer is hit in its box as drawn, not in the box around it.
         let inside = rect.is_some() && self.hits(id, w - shift) == Some(true);

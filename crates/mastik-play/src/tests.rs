@@ -1,5 +1,7 @@
 //! End-to-end play scenarios over small documents built here.
 
+mod timeline;
+
 use crate::{Input, Notice, Player, Start, Take};
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size, Vec2};
 use mastik_core::peniko::Color;

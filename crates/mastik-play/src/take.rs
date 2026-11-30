@@ -35,6 +35,7 @@ impl Player {
             inputs: vec![
                 (now, Input::PlaySize(self.play_size)),
                 (now, Input::Touch(self.touch)),
+                (now, Input::ReduceMotion(self.timelines.reduce)),
             ],
         });
     }
@@ -72,7 +73,10 @@ impl Replay {
         let mut next = 0;
         while let Some((at, input)) = take.inputs.get(next)
             && *at <= 0.0
-            && matches!(input, Input::PlaySize(_) | Input::Touch(_))
+            && matches!(
+                input,
+                Input::PlaySize(_) | Input::Touch(_) | Input::ReduceMotion(_)
+            )
         {
             player.input(input.clone());
             next += 1;

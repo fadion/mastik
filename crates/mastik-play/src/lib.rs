@@ -25,6 +25,7 @@ mod rows;
 mod scene;
 mod script;
 mod take;
+mod timeline;
 
 #[cfg(test)]
 mod tests;

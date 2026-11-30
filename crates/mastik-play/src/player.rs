@@ -262,6 +262,8 @@ pub struct Player {
     /// Milliseconds since play started.
     pub(crate) now: f64,
     pub(crate) anims: Anims,
+    /// The keyframe timelines: each shown owner's clock, kept by id.
+    pub(crate) timelines: crate::timeline::Timelines,
     pub(crate) notices: Vec<Notice>,
     pub(crate) noticed: FxHashSet<(NodeId, ItemId)>,
     pub(crate) log: Vec<String>,
@@ -327,6 +329,7 @@ impl Player {
             timed: false,
             now: 0.0,
             anims: Anims::default(),
+            timelines: Default::default(),
             notices: Vec::new(),
             noticed: FxHashSet::default(),
             log: Vec::new(),
@@ -377,14 +380,15 @@ impl Player {
     /// longer resolves, which a live edit prevents unless no frame is left.
     pub(crate) fn restarted(&mut self) -> bool {
         let actor = self.ids.actor();
-        let (size, touch) = (self.play_size, self.touch);
+        let (size, touch, reduce) = (self.play_size, self.touch, self.timelines.reduce);
         let Ok(fresh) = Player::new(&self.base, self.start, actor) else {
             return false;
         };
         *self = fresh;
         self.set_play_size(size);
-        // The pointer is the same hand after a restart.
+        // The pointer is the same hand, and motion as reduced, after a restart.
         self.touch = touch;
+        self.timelines.reduce = reduce;
         true
     }
 
@@ -487,23 +491,26 @@ impl Player {
     /// Whether anything will change without input: a transition, a timer, the
     /// hints' flash. A shell may stop ticking while this is false.
     pub fn is_moving(&self) -> bool {
+        let (playing, due) = self.timelines_due();
         !self.anims.is_empty()
             || !self.timers.is_empty()
             || self.flash.is_some()
             || self.gesture_due().is_some()
+            || playing
+            || due.is_some()
     }
 
-    /// Whether something changes every frame now: a transition or the hints'
-    /// flash. A shell draws continuously only while this is true.
+    /// Whether something changes every frame now: a transition, a timeline or
+    /// the hints' flash. A shell draws continuously only while this is true.
     pub fn is_animating(&self) -> bool {
-        !self.anims.is_empty() || self.flash.is_some()
+        !self.anims.is_empty() || self.flash.is_some() || self.timelines_due().0
     }
 
-    /// When, in play's clock (`now()`), the next timer or held gesture is due:
-    /// between them a shell need not draw until then.
+    /// When, in play's clock (`now()`), the next timer, held gesture or
+    /// timeline start is due: between them a shell need not draw until then.
     pub fn next_due(&self) -> Option<f64> {
         let timer = self.timers.iter().map(|t| t.due).min_by(f64::total_cmp);
-        [timer, self.gesture_due()]
+        [timer, self.gesture_due(), self.timelines_due().1]
             .into_iter()
             .flatten()
             .min_by(f64::total_cmp)
@@ -914,6 +921,7 @@ impl Player {
             })
             .collect();
         self.effects.sort();
+        self.find_tracks();
         let mut binds = Vec::new();
         for (id, input) in &self.inputs {
             let Some(n) = self.doc.get(*id) else { continue };
@@ -1087,6 +1095,7 @@ impl Player {
     /// A timer a list's new copy already started (`take_up_copies`, as play
     /// sets its starting modes) is not started twice.
     pub(crate) fn on_open(&mut self, frame: NodeId) {
+        self.start_timeline(frame);
         let nodes = subtree_nodes(&self.doc, &[frame]);
         let floor = if self.timed { MIN_LOOP_MS } else { 0.0 };
         let mut opens = Vec::new();
@@ -1112,9 +1121,10 @@ impl Player {
         }
     }
 
-    /// A frame has closed: its timers go.
+    /// A frame has closed: its timers go and its timeline stops.
     pub(crate) fn on_close(&mut self, frame: NodeId) {
         self.timers.retain(|t| t.frame != frame);
+        self.stop_timeline(frame);
     }
 
     /// `instance` has changed state: the timers its old state started go, and

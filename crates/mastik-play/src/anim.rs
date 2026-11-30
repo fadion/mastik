@@ -107,11 +107,11 @@ pub(crate) struct ScrollAnim {
 #[derive(Clone, Debug)]
 pub(crate) struct Look {
     /// Its transform relative to the animation's reference layer.
-    rel: Affine,
+    pub(crate) rel: Affine,
     size: Option<Size>,
-    opacity: f32,
+    pub(crate) opacity: f32,
     /// Its paint with literal brushes.
-    paint: Paint,
+    pub(crate) paint: Paint,
     radii: Option<RoundedRectRadii>,
     /// Its effects with literal numbers.
     effects: Vec<Keyed<Effect>>,
@@ -180,7 +180,7 @@ impl Smart {
                     parent: None,
                     parent_rel: Affine::IDENTITY,
                     root: true,
-                    from: p.look(a, a),
+                    from: p.look_drawn(a, a),
                     to: p.look(b, b),
                 });
                 pair.insert(a, b);
@@ -272,7 +272,7 @@ impl Smart {
         let reference = p.reference(instance);
         subtree_nodes(&p.doc, &[instance])
             .into_iter()
-            .map(|id| (id, p.look(reference, id)))
+            .map(|id| (id, p.look_drawn(reference, id)))
             .collect()
     }
 
@@ -313,11 +313,13 @@ impl Smart {
     }
 
     /// An unpaired layer's local transform shifted `k` spans along the slide,
-    /// or `None` when this smart animate fades instead.
-    fn slid(&self, p: &Player, id: NodeId, k: f64) -> Option<Affine> {
+    /// or `None` when this smart animate fades instead. It slides from where
+    /// it is drawn: `posed`, its timeline's, else where layout placed it.
+    fn slid(&self, p: &Player, id: NodeId, posed: Option<Affine>, k: f64) -> Option<Affine> {
         let (span, parents) = self.slide.as_ref()?;
         let parent = parents.get(&id).copied().unwrap_or(Affine::IDENTITY);
-        let local = p.res.used_local(&p.doc, id).unwrap_or(Affine::IDENTITY);
+        let local =
+            posed.unwrap_or_else(|| p.res.used_local(&p.doc, id).unwrap_or(Affine::IDENTITY));
         Some(parent.inverse() * Affine::translate(*span * k) * parent * local)
     }
 
@@ -401,11 +403,21 @@ impl Smart {
                 patch.effects = Some(effects);
             }
         }
+        // Unpaired layers fade or slide from how their timelines draw them.
+        let drawn = |out: &Patches, id: NodeId, n: &mastik_core::Node| {
+            let patch = out.map.get(&id);
+            let opacity = patch.and_then(|x| x.opacity);
+            (
+                patch.and_then(|x| x.transform),
+                opacity.unwrap_or_else(|| p.doc.drawn_opacity_of(n)),
+            )
+        };
         for id in &self.fade_in {
             if let Some(n) = p.doc.get(*id) {
-                match self.slid(p, *id, t - 1.0) {
+                let (posed, opacity) = drawn(out, *id, n);
+                match self.slid(p, *id, posed, t - 1.0) {
                     Some(at) => out.get(*id).transform = Some(at),
-                    None => out.get(*id).opacity = Some(p.doc.drawn_opacity_of(n) * fade),
+                    None => out.get(*id).opacity = Some(opacity * fade),
                 }
             }
         }
@@ -421,9 +433,10 @@ impl Smart {
         }
         for id in &self.fade_out {
             if let Some(n) = p.doc.get(*id) {
-                match self.slid(p, *id, t) {
+                let (posed, opacity) = drawn(out, *id, n);
+                match self.slid(p, *id, posed, t) {
                     Some(at) => out.get(*id).transform = Some(at),
-                    None => out.get(*id).opacity = Some(p.doc.drawn_opacity_of(n) * (1.0 - fade)),
+                    None => out.get(*id).opacity = Some(opacity * (1.0 - fade)),
                 }
             }
         }
@@ -435,12 +448,12 @@ impl Smart {
 
 /// The patches of one scene, by node.
 #[derive(Default)]
-struct Patches {
+pub(crate) struct Patches {
     map: FxHashMap<NodeId, Patch>,
 }
 
 impl Patches {
-    fn get(&mut self, node: NodeId) -> &mut Patch {
+    pub(crate) fn get(&mut self, node: NodeId) -> &mut Patch {
         self.map.entry(node).or_insert_with(|| Patch::new(node))
     }
 }
@@ -483,14 +496,15 @@ impl Player {
     }
 
     /// `id`'s transform measured from `reference`: [`Self::look`]'s place alone.
-    fn rel(&self, reference: NodeId, id: NodeId) -> Affine {
+    pub(crate) fn rel(&self, reference: NodeId, id: NodeId) -> Affine {
         let world = |x| self.res.world_transform(x).unwrap_or(Affine::IDENTITY);
         world(reference).inverse() * world(id)
     }
 
-    /// [`Self::look`] where `id` is drawn: moved by the scrolling frames above it.
+    /// [`Self::look`] where `id` is drawn: posed by its timeline and moved by
+    /// the scrolling frames above it.
     fn look_scrolled(&self, reference: NodeId, id: NodeId) -> Look {
-        let mut look = self.look(reference, id);
+        let mut look = self.look_drawn(reference, id);
         look.rel = Affine::translate(self.drawn_shift(id)) * look.rel;
         look
     }
@@ -573,11 +587,14 @@ impl Player {
             .closing
             .retain(|a| !done(a.start, &a.transition.timing));
         self.anims.states.retain(|a| !done(a.start, &a.timing));
+        self.drop_left_timelines();
     }
 
     /// What to draw now.
     pub fn scene(&self) -> Scene {
         let mut patches = Patches::default();
+        // Timelines first: a smart animate, a scroll and a drag draw over them.
+        self.motion_patches(&mut patches);
         let mut layers = Vec::new();
         let size = self.size(self.screen);
         let mut outgoing = None;
@@ -591,6 +608,11 @@ impl Player {
                     layers.swap(0, 1);
                 }
                 if let Some(smart) = &a.smart {
+                    // Smart animate morphs the stored designs and never reads
+                    // a track: its paired layers drop their poses.
+                    for tr in &smart.tracks {
+                        patches.map.remove(&tr.node);
+                    }
                     smart.patch_in(self, t, &mut patches);
                     // The outgoing frame draws over the end, its paired layers
                     // hidden and its own background blank.

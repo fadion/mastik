@@ -1,0 +1,471 @@
+//! Keyframe timelines in play: when a screen's timeline runs, what it draws,
+//! and what keeps or restarts its clock.
+
+use super::*;
+use mastik_core::motion::{
+    Ease, Key, Property, Start as Begin, Timeline, Track, Value as KeyValue,
+};
+use mastik_core::{Brush, Fill, variable::BrushSource};
+
+/// A key at `ms` holding `value`, eased linearly to the next.
+fn key(ms: u32, value: f64) -> Key {
+    Key {
+        ms,
+        value: KeyValue::Number(value),
+        ease: Ease::Curve(Easing::Linear),
+    }
+}
+
+/// Give `id` one track per `(property, keys)`, all its own.
+fn keyed(fx: &mut Fx, id: NodeId, tracks: Vec<(Property, Vec<Key>)>) {
+    let tracks = tracks
+        .into_iter()
+        .map(|(property, keys)| {
+            Keyed::new(
+                fx.ids.mint_item(),
+                Track {
+                    property,
+                    keys,
+                    by_parent: false,
+                },
+            )
+        })
+        .collect();
+    fx.apply(vec![Operation::SetTracks { id, tracks }]);
+}
+
+fn timeline(fx: &mut Fx, owner: NodeId, length_ms: u32, start: Begin) {
+    let timeline = Timeline {
+        length_ms,
+        start,
+        ..Timeline::default()
+    };
+    fx.apply(vec![Operation::SetTimeline {
+        id: owner,
+        timeline: Some(timeline),
+    }]);
+}
+
+/// Two screens: A's button (10,10 50×30) goes to B by `transition`, and B's
+/// *Title* (20,20 40×20) fades in from 0 and rises 20 px over B's 500 ms
+/// timeline, which starts as `start` says. A click on B outside the title
+/// goes back, instantly.
+fn entrance(transition: Transition, start: Begin) -> (Fx, NodeId, NodeId, NodeId) {
+    let (mut fx, a, b, _) = two_screens(transition);
+    let title = fx.rect(b, "Title", 20.0, 20.0, 40.0, 20.0);
+    keyed(
+        &mut fx,
+        title,
+        vec![
+            (Property::Opacity, vec![key(0, 0.0), key(500, 1.0)]),
+            (Property::Y, vec![key(0, 20.0), key(500, 0.0)]),
+        ],
+    );
+    timeline(&mut fx, b, 500, start);
+    fx.on(
+        b,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: a,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    (fx, a, b, title)
+}
+
+/// `id`'s patched opacity and offset from where layout placed it, this frame.
+fn drawn(p: &Player, id: NodeId) -> (Option<f32>, Option<Vec2>) {
+    let s = p.scene();
+    let patch = s.patches.iter().find(|x| x.node == id);
+    let placed = p.res.used_local(&p.doc, id).unwrap().translation();
+    (
+        patch.and_then(|x| x.opacity),
+        patch
+            .and_then(|x| x.transform)
+            .map(|t| t.translation() - placed),
+    )
+}
+
+fn close(a: Option<f32>, b: f32) -> bool {
+    a.is_some_and(|a| (a - b).abs() < 1e-4)
+}
+
+/// A screen's timeline waits for the transition that showed it, the screen
+/// holding the first key meanwhile, then plays and holds its last key.
+///
+/// flip: `Player::start_timeline` starting at `now` whatever the start →
+/// fails at "the first key during the push".
+#[test]
+fn a_timeline_starts_after_the_transition() {
+    let (fx, a, b, title) = entrance(linear(TransitionKind::Push, 300), Begin::AfterTransition);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(150.0);
+    let (o, at) = drawn(&p, title);
+    assert!(close(o, 0.0), "the first key during the push: {o:?}");
+    assert_eq!(at, Some(Vec2::new(0.0, 20.0)));
+    assert_eq!(p.next_due(), Some(300.0), "due as the push ends");
+    p.tick(150.0);
+    let (o, _) = drawn(&p, title);
+    assert!(close(o, 0.0), "still the first key as the push ends: {o:?}");
+    p.tick(250.0);
+    let (o, at) = drawn(&p, title);
+    assert!(close(o, 0.5), "half way: {o:?}");
+    assert_eq!(at, Some(Vec2::new(0.0, 10.0)));
+    assert!(p.is_animating(), "a playing timeline draws every frame");
+    p.tick(1000.0);
+    let (o, at) = drawn(&p, title);
+    assert!(close(o, 1.0), "the last key held: {o:?}");
+    assert_eq!(at, None, "no offset at the end");
+    assert!(!p.is_moving(), "a finished timeline is still");
+}
+
+/// *With the transition* overlaps the two.
+///
+/// flip: `Player::start_timeline` ignoring `Start::WithTransition` → fails at
+/// "moving during the push".
+#[test]
+fn a_timeline_with_the_transition_overlaps_it() {
+    let (fx, a, _, title) = entrance(linear(TransitionKind::Push, 300), Begin::WithTransition);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(150.0);
+    let (o, _) = drawn(&p, title);
+    assert!(close(o, 0.3), "moving during the push: {o:?}");
+}
+
+/// Leaving a screen stops its timeline, and coming back replays it from the
+/// start, as a page reload does.
+///
+/// flip: `Player::stop_timeline` not dropping a clock no transition draws →
+/// fails at "stopped and dropped".
+#[test]
+fn leaving_stops_a_timeline_and_coming_back_replays_it() {
+    let (fx, a, b, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(250.0);
+    assert!(close(drawn(&p, title).0, 0.5), "fixture: half way");
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), a, "fixture: back on A");
+    assert!(!p.timelines.clocks.contains_key(&b), "stopped and dropped");
+    p.tick(100.0);
+    click(&mut p, 20.0, 20.0);
+    let (o, _) = drawn(&p, title);
+    assert!(close(o, 0.0), "replayed from the start: {o:?}");
+    p.tick(100.0);
+    assert!(close(drawn(&p, title).0, 0.2));
+}
+
+/// A screen left by a transition holds the pose it had while it is drawn
+/// leaving, then its clock goes.
+///
+/// flip: `Player::stop_timeline` doing nothing → fails at "held while it
+/// leaves".
+#[test]
+fn a_screen_left_by_a_transition_holds_its_pose() {
+    let (mut fx, a, b, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    fx.on(
+        title,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: a,
+            transition: linear(TransitionKind::Dissolve, 200),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(250.0);
+    assert!(close(drawn(&p, title).0, 0.5), "fixture: half way");
+    // The title, half risen, takes the click where it is drawn.
+    click(&mut p, 30.0, 35.0);
+    assert_eq!(p.screen(), a, "fixture: left by the dissolve");
+    p.tick(100.0);
+    assert!(close(drawn(&p, title).0, 0.5), "held while it leaves");
+    p.tick(150.0);
+    assert!(
+        !p.timelines.clocks.contains_key(&b),
+        "gone once B is not drawn"
+    );
+}
+
+/// A live edit the copy refuses re-clones it, and the timeline's clock,
+/// kept by the owner's id, runs on undisturbed.
+///
+/// flip: `Player::reclone` clearing `timelines.clocks` → fails at "kept
+/// across the re-clone".
+#[test]
+fn a_re_clone_keeps_the_clock() {
+    let (mut fx, a, b, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    let doomed = fx.rect(b, "Doomed", 150.0, 5.0, 5.0, 5.0);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(250.0);
+    p.commit(Transaction(vec![Operation::DeleteNode { id: doomed }]))
+        .unwrap();
+    let tx = Transaction(vec![Operation::SetName {
+        id: doomed,
+        name: "Renamed".into(),
+    }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    assert_eq!(
+        p.doc.get(doomed).unwrap().name(),
+        "Renamed",
+        "fixture: re-cloned"
+    );
+    assert!(close(drawn(&p, title).0, 0.5), "kept across the re-clone");
+    p.tick(50.0);
+    assert!(close(drawn(&p, title).0, 0.6), "and still running");
+}
+
+/// Reduced motion draws the design and plays nothing; turned off, the
+/// timeline draws where its clock is.
+///
+/// flip: `Player::timeline_ms` ignoring `reduce` → fails at "the design".
+#[test]
+fn reduced_motion_draws_the_design() {
+    let (fx, a, _, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    let mut p = fx.play(a);
+    assert!(p.has_timelines(), "something for the switch to act on");
+    let (still, a2, _, _) = two_screens(Transition::INSTANT);
+    assert!(
+        !still.play(a2).has_timelines(),
+        "nothing in a still prototype"
+    );
+    assert!(p.input(Input::ReduceMotion(true)));
+    assert!(p.reduce_motion());
+    click(&mut p, 20.0, 20.0);
+    p.tick(100.0);
+    assert_eq!(drawn(&p, title), (None, None), "the design");
+    assert!(!p.is_animating() && !p.is_moving(), "nothing plays");
+    p.restart();
+    assert!(p.reduce_motion(), "kept across a restart");
+    click(&mut p, 20.0, 20.0);
+    p.tick(100.0);
+    p.input(Input::ReduceMotion(false));
+    assert!(close(drawn(&p, title).0, 0.2), "where its clock is");
+}
+
+/// A take replays a timeline: the same pose at the same time, reduced motion
+/// included.
+///
+/// flip: `Player::record` not recording `Input::ReduceMotion` → fails at
+/// "reduced in the replay".
+#[test]
+fn a_take_replays_a_timeline() {
+    let (fx, a, _, title) = entrance(
+        linear(TransitionKind::Dissolve, 100),
+        Begin::AfterTransition,
+    );
+    let mut p = fx.play(a);
+    p.input(Input::ReduceMotion(true));
+    p.record();
+    p.tick(10.0);
+    click(&mut p, 20.0, 20.0);
+    p.tick(20.0);
+    p.input(Input::ReduceMotion(false));
+    p.tick(237.0);
+    let want = drawn(&p, title);
+    // Started at 110 ms, once the dissolve after the click at 10 ms ended.
+    assert!(close(want.0, 0.314), "fixture: mid-timeline: {want:?}");
+    let take = p.stop_recording().unwrap();
+    let mut replay = crate::Replay::new(&fx.doc, take.clone(), PLAYER).unwrap();
+    assert!(replay.player().reduce_motion(), "reduced in the replay");
+    replay.finish();
+    assert_eq!(drawn(replay.player(), title), want, "the same pose");
+    // At another frame rate.
+    let mut replay = crate::Replay::new(&fx.doc, take, PLAYER).unwrap();
+    while replay.player().now() + 7.0 <= 267.0 {
+        replay.advance(7.0);
+    }
+    let left = 267.0 - replay.player().now();
+    replay.advance(left);
+    assert_eq!(drawn(replay.player(), title), want, "at 7 ms steps");
+}
+
+/// A key past the timeline's length never plays: the track holds its last
+/// key within the length rather than heading for it.
+///
+/// flip: `played` returning the tracks whole → fails at "held, not heading
+/// for the key past the length".
+#[test]
+fn keys_past_the_length_never_play() {
+    let (mut fx, a, _, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    keyed(
+        &mut fx,
+        title,
+        vec![(
+            Property::Opacity,
+            vec![key(0, 0.0), key(300, 1.0), key(1000, 0.0)],
+        )],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(400.0);
+    let (o, _) = drawn(&p, title);
+    assert!(
+        close(o, 1.0),
+        "held, not heading for the key past the length: {o:?}"
+    );
+}
+
+/// A fill track animates the fill it names, in sRGB; one naming a fill the
+/// layer no longer has is skipped.
+///
+/// flip: `Player::posed_paint` writing every fill → fails at "the other fill
+/// untouched".
+#[test]
+fn a_fill_track_colours_its_fill_and_a_gone_one_is_skipped() {
+    let (mut fx, a, _, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    let solid = |c| Fill {
+        brush: BrushSource::Literal(Brush::Solid(c)),
+        visible: true,
+    };
+    let (keyed_fill, other, gone) = (fx.ids.mint_item(), fx.ids.mint_item(), fx.ids.mint_item());
+    fx.apply(vec![Operation::SetFills {
+        id: title,
+        fills: vec![
+            Keyed::new(other, solid(Color::from_rgb8(0, 255, 0))),
+            Keyed::new(keyed_fill, solid(Color::from_rgb8(255, 0, 0))),
+        ],
+    }]);
+    let colour = |ms, c| Key {
+        ms,
+        value: KeyValue::Color(c),
+        ease: Ease::Curve(Easing::Linear),
+    };
+    let red = Color::from_rgb8(255, 0, 0);
+    let blue = Color::from_rgb8(0, 0, 255);
+    keyed(
+        &mut fx,
+        title,
+        vec![
+            (
+                Property::Fill(keyed_fill),
+                vec![colour(0, red), colour(500, blue)],
+            ),
+            (Property::Fill(gone), vec![colour(0, red), colour(500, red)]),
+        ],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(250.0);
+    let s = p.scene();
+    let paint = s
+        .patches
+        .iter()
+        .find(|x| x.node == title)
+        .and_then(|x| x.paint.clone())
+        .expect("painted");
+    let brush = |id| match &paint.fills.iter().find(|f| f.id == id).unwrap().brush {
+        BrushSource::Literal(Brush::Solid(c)) => c.to_rgba8(),
+        other => panic!("{other:?}"),
+    };
+    let mid = brush(keyed_fill);
+    assert!(
+        mid.r > 100 && mid.b > 100 && mid.g == 0,
+        "half way: {mid:?}"
+    );
+    assert_eq!(
+        brush(other),
+        Color::from_rgb8(0, 255, 0).to_rgba8(),
+        "the other fill untouched"
+    );
+    assert_eq!(paint.fills.len(), 2, "no fill added for the gone one");
+}
+
+/// A layer is hit where its timeline draws it.
+///
+/// flip: `Player::walk` skipping `motion_delta` → fails at "not hit where it
+/// is placed".
+#[test]
+fn a_posed_layer_is_hit_where_it_is_drawn() {
+    let (mut fx, a, b, button) = two_screens(Transition::INSTANT);
+    keyed(&mut fx, button, vec![(Property::X, vec![key(0, 100.0)])]);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), a, "not hit where it is placed");
+    click(&mut p, 120.0, 20.0);
+    assert_eq!(p.screen(), b, "hit where drawn");
+}
+
+/// Smart animate leaving mid-timeline morphs from the pose drawn then, to the
+/// stored design of the screen it shows.
+///
+/// flip: `Player::look_scrolled` reading `look` → fails at "from the drawn
+/// pose".
+#[test]
+fn smart_animate_morphs_from_the_drawn_pose() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let card_a = fx.rect(a, "Card", 0.0, 0.0, 20.0, 20.0);
+    let card_b = fx.rect(b, "Card", 100.0, 0.0, 20.0, 20.0);
+    keyed(
+        &mut fx,
+        card_a,
+        vec![(Property::X, vec![key(0, 0.0), key(1000, 100.0)])],
+    );
+    timeline(&mut fx, a, 1000, Begin::AfterTransition);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.tick(400.0);
+    // The card is drawn 40 px along; a click beside it takes the frame's.
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(50.0);
+    let s = p.scene();
+    let at = s
+        .patches
+        .iter()
+        .find(|x| x.node == card_b)
+        .and_then(|x| x.transform)
+        .map(|t| t.translation());
+    assert_eq!(at, Some(Vec2::new(70.0, 0.0)), "from the drawn pose");
+}
+
+/// An overlay's timeline starts after the overlay's own transition, and a
+/// track on the overlay frame itself patches the frame.
+///
+/// flip: `Player::start_timeline` reading only the screen's transition →
+/// fails at "waits for the overlay's".
+#[test]
+fn an_overlays_timeline_waits_for_its_transition() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let sheet = fx.frame("Sheet", 300.0, 100.0, 50.0);
+    let open = fx.rect(a, "Open", 10.0, 10.0, 50.0, 30.0);
+    fx.on(
+        open,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: sheet,
+            settings: OverlaySettings::default(),
+            transition: linear(TransitionKind::Dissolve, 200),
+        }],
+    );
+    keyed(
+        &mut fx,
+        sheet,
+        vec![(Property::Opacity, vec![key(0, 0.5), key(100, 1.0)])],
+    );
+    timeline(&mut fx, sheet, 100, Begin::AfterTransition);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.overlays(), vec![sheet], "fixture: open");
+    p.tick(250.0);
+    let (o, _) = drawn(&p, sheet);
+    assert!(close(o, 0.75), "waits for the overlay's: {o:?}");
+}
