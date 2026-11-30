@@ -18,10 +18,10 @@ use mastik_core::kurbo::{Affine, Size};
 use mastik_core::peniko::Color;
 use mastik_core::text::{self, TextParts};
 use mastik_core::{
-    AXES_DRIVEN_ELSEWHERE, BoxTrim, CharAttr, CharAttrKind, Document, FeatureSetting, IdSource,
-    JustifyLast, Length, LineStyle, ListMarker, NodeKind, OPSZ, Operation, Resolved, Tag,
-    TextAlign, TextCase, TextDirection, TextOverflow, TextSizing, TextStyle, Transaction, WrapMode,
-    character_variant, stylistic_set,
+    AXES_DRIVEN_ELSEWHERE, BoxTrim, CharAttr, Document, FeatureSetting, IdSource, JustifyLast,
+    Length, LineStyle, ListMarker, NodeKind, OPSZ, Operation, Resolved, Tag, TextAlign, TextCase,
+    TextDirection, TextOverflow, TextSizing, TextStyle, Transaction, WrapMode, character_variant,
+    stylistic_set,
 };
 use std::hash::{Hash, Hasher};
 
@@ -139,15 +139,14 @@ impl Spec {
 // --- which section is shown -------------------------------------------------
 
 /// Whether the section is drawn at all for this layer: a family without `opsz`
-/// has no *Optical size*, an unjustified paragraph no *Last line*.
+/// has no *Optical size*, an unjustified paragraph no *Last line*, a face without a
+/// feature no row for it.
 fn present(spec: Spec, s: &TypeSubject) -> bool {
-    let family = attr_family(s);
     match spec {
-        Spec::OpticalSize => text::family_axes(&family).iter().any(|a| a.tag == OPSZ),
-        Spec::Axes => text::family_axes(&family)
-            .iter()
-            .any(|a| own_axis(a.tag) && !a.hidden),
-        Spec::OpenType | Spec::Feature(_) => !text::family_features(&family).is_empty(),
+        Spec::OpticalSize => s.face_axes().iter().any(|a| a.tag == OPSZ),
+        Spec::Axes => s.face_axes().iter().any(|a| own_axis(a.tag) && !a.hidden),
+        Spec::OpenType => !s.face_features().is_empty(),
+        Spec::Feature(tag) => s.face_features().iter().any(|f| f.tag == tag),
         Spec::LastLine => s.paragraph.align == TextAlign::Justify,
         _ => true,
     }
@@ -160,8 +159,8 @@ fn own_axis(t: Tag) -> bool {
 
 /// Whether the section holds anything other than what new text is given.
 pub(super) fn unusual(spec: Spec, s: &TypeSubject) -> bool {
-    let fresh = crate::fonts::FontService::default_text_parts();
-    let style = char_style(s);
+    let fresh = crate::fonts::FontService::default_text_parts;
+    let style = s.char_style();
     let p = s.shown_paragraph();
     match spec {
         Spec::Colour => style.color.is_some(),
@@ -182,14 +181,14 @@ pub(super) fn unusual(spec: Spec, s: &TypeSubject) -> bool {
         Spec::List => p.marker.is_some(),
         Spec::LastLine => p.justify_last != JustifyLast::Start,
         Spec::Direction => p.direction != TextDirection::Auto,
-        Spec::Sizing => s.sizing.cell() != fresh.sizing.cell(),
-        Spec::Trim => s.block.trim != fresh.block.trim,
-        Spec::Overflow => s.block.overflow != fresh.block.overflow,
-        Spec::MaxLines => s.block.max_lines != fresh.block.max_lines,
-        Spec::Wrap => s.paragraph.wrap != fresh.paragraph.wrap,
-        Spec::WordBreak => s.paragraph.word_break != fresh.paragraph.word_break,
-        Spec::LongWords => s.paragraph.overflow_wrap != fresh.paragraph.overflow_wrap,
-        Spec::Margins => s.paragraph.optical_margins != fresh.paragraph.optical_margins,
+        Spec::Sizing => s.sizing.cell() != fresh().sizing.cell(),
+        Spec::Trim => s.block.trim != fresh().block.trim,
+        Spec::Overflow => s.block.overflow != fresh().block.overflow,
+        Spec::MaxLines => s.block.max_lines != fresh().block.max_lines,
+        Spec::Wrap => s.paragraph.wrap != fresh().paragraph.wrap,
+        Spec::WordBreak => s.paragraph.word_break != fresh().paragraph.word_break,
+        Spec::LongWords => s.paragraph.overflow_wrap != fresh().paragraph.overflow_wrap,
+        Spec::Margins => s.paragraph.optical_margins != fresh().paragraph.optical_margins,
     }
 }
 
@@ -218,7 +217,7 @@ pub(super) fn choose(
 
 /// A fingerprint of what one section shows, to tell an edit from an idle frame.
 fn print(spec: Spec, s: &TypeSubject) -> u64 {
-    let style = char_style(s);
+    let style = s.char_style();
     let p = s.shown_paragraph();
     let words = match spec {
         Spec::Colour => format!("{:?}", style.color),
@@ -332,7 +331,7 @@ impl Memory {
             .iter()
             .map(|t| (*t, print(*t, s)))
             .collect();
-        let features = char_style(s).features;
+        let features = s.char_style().features.clone();
         if fresh || m.subject != Some((s.id, tab)) {
             if fresh || m.subject.map(|(id, _)| id) != Some(s.id) {
                 m.last_edit = None;
@@ -346,7 +345,10 @@ impl Memory {
         m.subject = Some((s.id, tab));
         m.pass = pass;
         m.drawn.clear();
-        let shown = choose(m.hovered, m.last_edit, tab, opening(tab, s));
+        // A family changed under the popover can leave the last edit naming a
+        // section, or a feature, the layer no longer draws.
+        let drawn = |spec: Option<Spec>| spec.filter(|t| present(*t, s));
+        let shown = choose(drawn(m.hovered), drawn(m.last_edit), tab, opening(tab, s));
         m.shown = Some(shown);
         m.store(ctx);
         shown
@@ -402,22 +404,6 @@ impl Memory {
 }
 
 // --- what the subject shows ---------------------------------------------------
-
-fn attr_family(s: &TypeSubject) -> String {
-    match s.shown(CharAttrKind::Family) {
-        CharAttr::Family(f) => f,
-        _ => s.style.font_family.clone(),
-    }
-}
-
-/// The character style the range shows: every attribute as the controls read it.
-pub(super) fn char_style(s: &TypeSubject) -> TextStyle {
-    let mut style = s.style.clone();
-    for kind in CharAttrKind::ALL {
-        style.set(s.shown(kind));
-    }
-    style
-}
 
 /// The first line of `content`, cut at a word to about `max` characters, or the
 /// fallback words where there is nothing to set.
@@ -508,11 +494,9 @@ pub(super) fn with_feature(
 
 /// The feature an OpenType hover without a row draws: the first one the layer
 /// sets, else the first in the list's order that has a sample.
-fn default_feature(family: &str, style: &TextStyle) -> Option<Tag> {
-    let mut face: Vec<Tag> = text::family_features(family)
-        .iter()
-        .map(|f| f.tag)
-        .collect();
+fn default_feature(s: &TypeSubject) -> Option<Tag> {
+    let style = s.char_style();
+    let mut face: Vec<Tag> = s.face_features().iter().map(|f| f.tag).collect();
     face.sort_by_key(|t| (feature_rank(*t), t.to_string()));
     face.iter()
         .copied()
@@ -618,7 +602,7 @@ fn wrapped(style: TextStyle, content: &str) -> Piece {
 /// The engine's plan for `spec`, or `None` where the specimen is painted rather
 /// than set (the Paragraph tab's bars).
 pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
-    let style = char_style(s);
+    let style = s.char_style();
     let ink = color::text().to_srgba_unmultiplied();
     let mut labels = Vec::new();
     let mut halves = false;
@@ -647,7 +631,7 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![p]
         }
         Spec::Spacing => {
-            let mut st = inked(face_only(&style, 24.0), false);
+            let mut st = inked(face_only(style, 24.0), false);
             st.word_spacing = style.word_spacing;
             let mut p = piece(st.clone(), SPACING_SAMPLE, tile().shrink(16.0));
             p.parts.spans.set(
@@ -689,10 +673,9 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![piece(st, &layer_words(words, 14), tile().shrink(16.0))]
         }
         Spec::OpenType | Spec::Feature(_) => {
-            let family = attr_family(s);
             let tag = match spec {
                 Spec::Feature(t) => Some(t),
-                _ => default_feature(&family, &style),
+                _ => default_feature(s),
             };
             let Some((tag, (_, large))) = tag.and_then(|t| sample(t).map(|smp| (t, smp))) else {
                 let mut st = inked(style.clone(), false);
@@ -741,7 +724,7 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![piece(off, large, left), piece(on, large, right)]
         }
         Spec::Sizing => {
-            let mut st = face_only(&style, 18.0);
+            let mut st = face_only(style, 18.0);
             st.line_height = Some(Length::Em(1.25));
             let words = match s.sizing {
                 TextSizing::Auto => AUTO_WIDTH_SAMPLE,
@@ -758,7 +741,7 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![p]
         }
         Spec::Trim => {
-            let mut st = face_only(&style, 60.0);
+            let mut st = face_only(style, 60.0);
             st.line_height = match style.line_height {
                 Some(Length::Px(v)) => Some(Length::Em(v / style.font_size.max(1.0))),
                 other => other,
@@ -771,7 +754,7 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![p]
         }
         Spec::Overflow | Spec::MaxLines => {
-            let mut st = face_only(&style, 13.0);
+            let mut st = face_only(style, 13.0);
             st.line_height = Some(Length::Px(20.0));
             let at = egui::Rect::from_min_size(egui::pos2(24.0, 16.0), egui::vec2(200.0, 60.0));
             let mut p = piece(st, OVERFLOW_SAMPLE, at);
@@ -784,7 +767,7 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![p]
         }
         Spec::Wrap | Spec::WordBreak | Spec::LongWords => {
-            let mut st = face_only(&style, 13.0);
+            let mut st = face_only(style, 13.0);
             st.line_height = Some(Length::Px(18.0));
             let at = egui::Rect::from_min_size(egui::pos2(24.0, 14.0), egui::vec2(120.0, 100.0));
             let mut p = piece(st, WRAP_SAMPLE, at);
@@ -798,7 +781,7 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
             vec![p]
         }
         Spec::Margins => {
-            let mut st = face_only(&style, 17.0);
+            let mut st = face_only(style, 17.0);
             st.line_height = Some(Length::Em(1.4));
             let at = egui::Rect::from_min_size(egui::pos2(28.0, 22.0), egui::vec2(196.0, 90.0));
             let mut p = piece(st, MARGIN_SAMPLE, at);
@@ -819,9 +802,10 @@ pub(super) fn plan(spec: Spec, s: &TypeSubject, words: &str) -> Option<Plan> {
     })
 }
 
-/// The texture key for `plan` at `ppp`: changes with every value the drawing reads.
-pub(super) fn plan_key(plan: &Plan, ppp: f32) -> u64 {
-    hash_of(&(format!("{plan:?}"), ppp.to_bits()))
+/// The texture key for `plan` at `ppp`: changes with every value the drawing reads,
+/// and with `fonts`, which moves when a face it may be set in lands.
+pub(super) fn plan_key(plan: &Plan, ppp: f32, fonts: u64) -> u64 {
+    hash_of(&(format!("{plan:?}"), ppp.to_bits(), fonts))
 }
 
 /// Lay out `content` in `parts`, shrinking the type to `max_w` when asked.
@@ -968,13 +952,15 @@ pub(super) fn draw_row_sample(
 }
 
 /// The key of a row sample's texture: what [`draw_row_sample`] reads, the
-/// whole feature list drawn among it, so toggling another feature redraws it.
+/// whole feature list drawn among it, so toggling another feature redraws it, and
+/// `fonts`, which moves when its face lands.
 pub(super) fn row_sample_key(
     style: &TextStyle,
     content: &str,
     features: &[FeatureSetting],
     ink: [u8; 4],
     ppp: f32,
+    fonts: u64,
 ) -> u64 {
     hash_of(&(
         format!("{:?}", face_only(style, 0.0)),
@@ -982,6 +968,7 @@ pub(super) fn row_sample_key(
         format!("{features:?}"),
         ink,
         ppp.to_bits(),
+        fonts,
     ))
 }
 
@@ -1520,7 +1507,7 @@ mod tests {
             ss01,
             1,
         );
-        let key = |f: &[FeatureSetting]| row_sample_key(&style, "ag", f, [0; 4], 1.0);
+        let key = |f: &[FeatureSetting]| row_sample_key(&style, "ag", f, [0; 4], 1.0, 0);
         assert_ne!(key(&plain), key(&with_cv11), "another feature redraws it");
         assert_eq!(
             key(&plain),
@@ -1786,7 +1773,11 @@ mod tests {
         ]);
         let key = |id: NodeId, spec: Spec, ppp: f32| {
             let s = subject(&app, id);
-            plan_key(&plan(spec, &s, "hello").expect("an engine specimen"), ppp)
+            plan_key(
+                &plan(spec, &s, "hello").expect("an engine specimen"),
+                ppp,
+                0,
+            )
         };
         assert_eq!(
             key(ids[0], Spec::Trim, 2.0),
@@ -1912,6 +1903,67 @@ mod tests {
             Some(Spec::Margins),
             "the last edit"
         );
+    }
+
+    /// A last edit naming a section the layer's family does not draw (its
+    /// family changed under the popover) gives way to the opening, as a hover of
+    /// one would; one it draws is kept.
+    /// flip: `Memory::begin` choosing without `present` → fails at "a section
+    /// the family has not".
+    #[test]
+    fn a_last_edit_the_family_does_not_draw_is_passed_over() {
+        let (ctx, app, ids) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
+        let mut s = subject(&app, ids[0]);
+        s.style.font_family = "No Such Family".into();
+        let tab = TypeTab::Character;
+        let shown = |last_edit: Spec| {
+            Memory {
+                last_edit: Some(last_edit),
+                subject: Some((s.id, tab)),
+                pass: ctx.cumulative_pass_nr(),
+                ..Memory::default()
+            }
+            .store(&ctx);
+            Memory::begin(&ctx, &s, tab)
+        };
+        assert_eq!(shown(Spec::Case), Spec::Case, "a section it draws is kept");
+        assert_eq!(
+            shown(Spec::OpticalSize),
+            opening(tab, &s),
+            "a section the family has not"
+        );
+        assert_eq!(shown(Spec::Feature(tag("ss01"))), opening(tab, &s));
+    }
+
+    /// The specimen is drawn again when fonts land, which can change what it is
+    /// set in without changing what it shows.
+    /// flip: `type_specimen` keyed without `fonts` → fails at "a font landed".
+    #[test]
+    fn the_specimen_redraws_when_fonts_land() {
+        let (ctx, mut app, _) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
+        app.type_menu = Some(TypeTab::Character);
+        settle(&ctx, &mut app, Vec::new());
+        let key = |ctx: &egui::Context| {
+            ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::new("type-specimen-tile")))
+                .expect("the specimen drew")
+                .key
+        };
+        let drawn = key(&ctx);
+        settle(&ctx, &mut app, Vec::new());
+        assert_eq!(key(&ctx), drawn, "held while nothing changes");
+        app.session.fonts_changed();
+        settle(&ctx, &mut app, Vec::new());
+        assert_ne!(key(&ctx), drawn, "a font landed");
+    }
+
+    /// The subject works out its character style once, however often the
+    /// popover asks it in a frame.
+    #[test]
+    fn a_subject_derives_its_style_once() {
+        let (_ctx, app, ids) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
+        let s = subject(&app, ids[0]);
+        assert!(std::ptr::eq(s.char_style(), s.char_style()));
+        assert!(std::ptr::eq(s.face_features(), s.face_features()));
     }
 
     /// An OpenType row carries its before → after, set by the engine, and the

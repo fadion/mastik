@@ -123,9 +123,52 @@ pub(crate) struct TypeSubject {
     /// The node's text bindings: a whole-node write keeps the span lists against
     /// a bound default's literal, not what it draws (`variable::span_defaults`).
     pub text_vars: mastik_core::TextVars,
+    /// What the popover derives from the fields above, worked out on first ask:
+    /// a frame builds its subject afresh, and asks these many times.
+    pub derived: Derived,
+}
+
+/// [`TypeSubject`]'s derived values, each computed once.
+#[derive(Clone, Default)]
+pub(crate) struct Derived {
+    style: std::cell::OnceCell<TextStyle>,
+    axes: std::cell::OnceCell<Vec<text::FontAxis>>,
+    features: std::cell::OnceCell<Vec<text::FaceFeature>>,
 }
 
 impl TypeSubject {
+    /// The character style the range shows: every attribute as the controls
+    /// read it.
+    pub(crate) fn char_style(&self) -> &TextStyle {
+        self.derived.style.get_or_init(|| {
+            let mut style = self.style.clone();
+            for kind in CharAttrKind::ALL {
+                style.set(self.shown(kind));
+            }
+            style
+        })
+    }
+
+    /// The family the range shows.
+    fn shown_family(&self) -> String {
+        match self.shown(CharAttrKind::Family) {
+            CharAttr::Family(f) => f,
+            _ => self.style.font_family.clone(),
+        }
+    }
+
+    /// The axes of the family the range shows.
+    pub(crate) fn face_axes(&self) -> &[text::FontAxis] {
+        let axes = || text::family_axes(&self.shown_family());
+        self.derived.axes.get_or_init(axes)
+    }
+
+    /// The OpenType features of the family the range shows.
+    pub(crate) fn face_features(&self) -> &[text::FaceFeature] {
+        let features = || text::family_features(&self.shown_family());
+        self.derived.features.get_or_init(features)
+    }
+
     /// What the core text-styling builders read of this subject.
     fn styling(&self) -> build::TextStyling<'_> {
         build::TextStyling {
@@ -211,6 +254,7 @@ impl TypeSubject {
                 .get(id)
                 .map(|n| n.text_vars())
                 .unwrap_or_default(),
+            derived: Derived::default(),
         })
     }
 
@@ -2130,6 +2174,9 @@ impl MastikApp {
             - specimen::ADDED_H)
             .max(0.0);
         let shown = specimen::Memory::begin(&ctx, subject, tab);
+        // The specimen draws no picture: a font landing is all beside the
+        // document that moves it.
+        let fonts = self.session.shaped();
         let words = self
             .session
             .display_node(subject.id)
@@ -2160,7 +2207,7 @@ impl MastikApp {
                         }
                     });
                     // Pinned above the body, which scrolls under it.
-                    Self::type_specimen(ui, subject, &words, shown);
+                    Self::type_specimen(ui, subject, &words, shown, fonts);
                     // An explicit rect: a `ScrollArea` inside an `Area` sizes from the
                     // area's last-frame size, so the height would ratchet down per tab switch.
                     let body = egui::Rect::from_min_size(
@@ -2230,15 +2277,21 @@ impl MastikApp {
 
     /// The popover's pinned specimen of `spec`: set by the text engine into a
     /// texture redrawn only when what it shows changes, or for the Paragraph tab
-    /// painted as bars.
-    fn type_specimen(ui: &mut egui::Ui, subject: &TypeSubject, words: &str, spec: Spec) {
+    /// painted as bars. `fonts` moves when fonts land (`EditorSession::shaped`).
+    fn type_specimen(
+        ui: &mut egui::Ui,
+        subject: &TypeSubject,
+        words: &str,
+        spec: Spec,
+        fonts: u64,
+    ) {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
         let plan = specimen::plan(spec, subject, words);
         let id = egui::Id::new("type-specimen-tile");
         let mut marks = None;
         let image = plan.as_ref().map(|plan| {
-            let key = specimen::plan_key(plan, ppp);
+            let key = specimen::plan_key(plan, ppp, fonts);
             let image = ui::tile_image(&ctx, id, key, || {
                 let (rgba, m) = specimen::draw(plan, ppp);
                 marks = Some(m);
@@ -2295,16 +2348,15 @@ impl MastikApp {
             app.spacing_section(ui, subject);
         });
 
-        let family = attr!(subject, Family, Family);
-        let axes = text::family_axes(&family);
+        let axes = subject.face_axes();
         let coords = attr!(subject, Variations, Variations);
         held(self, ui, &|app, ui| {
-            app.optical_size_section(ui, subject, &axes, &coords);
+            app.optical_size_section(ui, subject, axes, &coords);
         });
         self.language_section(ui, subject);
         held(self, ui, &|app, ui| {
-            app.axes_section(ui, subject, &axes, &coords);
-            app.features_section(ui, subject, &text::family_features(&family));
+            app.axes_section(ui, subject, axes, &coords);
+            app.features_section(ui, subject, subject.face_features());
         });
     }
 
@@ -2962,6 +3014,7 @@ impl MastikApp {
         if available.is_empty() {
             return;
         }
+        let fonts = self.session.shaped();
         // `set` resolves at the first run, so a disagreeing tag draws
         // `ui::switch_row_mixed` and a toggle writes into each run (`write_feature_tag`).
         let set = attr!(subject, Features, Features);
@@ -3039,7 +3092,7 @@ impl MastikApp {
                             row.rect,
                             ui.clip_rect(),
                         );
-                        feature_row_sample(ui, slot, subject, *tag, &label.name);
+                        feature_row_sample(ui, slot, subject, *tag, &label.name, fonts);
                         // A mixed row has no position, so the tooltip says what a click does.
                         let row = if mixed {
                             row.on_hover_text(format!(
@@ -5791,13 +5844,15 @@ fn feature_label(f: &FaceFeature) -> FeatureLabel {
 
 /// A feature row's before → after in the layer's face, right-aligned in `slot`:
 /// the sample from `specimen::sample` set without the feature and with it. A tag
-/// with no sample shows the tag, unless the row's label already is it.
+/// with no sample shows the tag, unless the row's label already is it. `fonts`
+/// moves when fonts land (`EditorSession::shaped`).
 fn feature_row_sample(
     ui: &egui::Ui,
     slot: egui::Rect,
     subject: &TypeSubject,
     tag: Tag,
     name: &str,
+    fonts: u64,
 ) {
     if !ui.is_rect_visible(slot) {
         return;
@@ -5817,7 +5872,7 @@ fn feature_row_sample(
     };
     let ctx = ui.ctx();
     let ppp = ctx.pixels_per_point();
-    let style = specimen::char_style(subject);
+    let style = subject.char_style();
     let on = style
         .features
         .iter()
@@ -5826,10 +5881,10 @@ fn feature_row_sample(
     let ink = color_bytes(theme::text::muted());
     let side = |value: u16| {
         let features = specimen::with_feature(&style.features, tag, value);
-        let key = specimen::row_sample_key(&style, sample, &features, ink, ppp);
+        let key = specimen::row_sample_key(style, sample, &features, ink, ppp, fonts);
         let id = egui::Id::new(("type-feature-sample", tag, value));
         ui::tile_image(ctx, id, key, || {
-            specimen::draw_row_sample(&style, sample, features, FEATURE_SAMPLE_PX, ink, ppp)
+            specimen::draw_row_sample(style, sample, features, FEATURE_SAMPLE_PX, ink, ppp)
         })
     };
     let (off, after) = (side(0), side(on));
@@ -7537,6 +7592,7 @@ mod tests {
             para_partial: false,
             others: Vec::new(),
             text_vars: Default::default(),
+            derived: Default::default(),
         }
     }
 
