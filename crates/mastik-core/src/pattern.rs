@@ -205,6 +205,10 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// Every refusal. `every_refusal_is_listed` stops a new variant compiling
+    /// until it is here.
+    pub const ALL: [Refusal; 3] = [Refusal::PartOf, Refusal::Cycle, Refusal::Page];
+
     /// What the status line says on a refused pick.
     pub fn message(self) -> &'static str {
         match self {
@@ -339,6 +343,19 @@ pub fn orphaned(doc: &Document, deleted: &[NodeId]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Refusal::ALL` holds every variant: the match stops a new one compiling
+    /// until it is handled here.
+    #[test]
+    fn every_refusal_is_listed() {
+        for r in [Refusal::PartOf, Refusal::Cycle, Refusal::Page] {
+            match r {
+                Refusal::PartOf | Refusal::Cycle | Refusal::Page => {
+                    assert!(Refusal::ALL.contains(&r), "{r:?}");
+                }
+            }
+        }
+    }
 
     /// A grid's places cover a box edge to edge with no tile wholly outside it.
     #[test]

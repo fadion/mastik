@@ -8721,6 +8721,23 @@ pub(crate) fn status_hold(status: &crate::session::Status) -> std::time::Duratio
 /// The fade at the end of [`status_hold`].
 const STATUS_FADE: f32 = 0.3;
 
+impl MastikApp {
+    /// While a canvas pick waits, say `wait` again before it fades or once
+    /// another message has replaced it: the status line is all that says how to
+    /// get out. An error and the pick's own refusals, `kept`, stay up for their
+    /// hold.
+    pub(crate) fn keep_wait_status(&mut self, wait: &str, kept: &[&str]) {
+        let status = self.session.status();
+        let fading = status.at.elapsed() + std::time::Duration::from_secs(1) >= status_hold(status);
+        let other = status.text != wait
+            && status.kind != StatusKind::Error
+            && !kept.contains(&status.text.as_str());
+        if other || fading {
+            self.session.info(wait);
+        }
+    }
+}
+
 /// What a click on [`MastikApp::status_bar`]'s word asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StatusAct {

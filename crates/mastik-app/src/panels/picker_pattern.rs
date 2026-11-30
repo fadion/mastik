@@ -19,6 +19,31 @@ const SOURCE_LIST_H: f32 = 220.0;
 /// The longest side of a source's thumbnail, in pixels at 1×.
 const THUMB_PX: f32 = 96.0;
 
+/// The narrowest a tile is drawn in the preview, in points.
+const MIN_TILE_PT: f32 = 4.0;
+
+/// The most tiles the preview draws; past it, it says why it shows none.
+const MAX_PREVIEW_TILES: i32 = 4096;
+
+/// The scale the preview draws a tile of `size` stepping `step` at in a strip
+/// of `strip`: two rows and at least four across, but never a tile thinner
+/// than [`MIN_TILE_PT`], so a long thin source shows fewer rows rather than a
+/// grey wash of sub-pixel tiles.
+fn preview_scale(
+    strip: egui::Vec2,
+    size: mastik_core::kurbo::Size,
+    step: mastik_core::kurbo::Vec2,
+) -> f32 {
+    let k = (f64::from(strip.y) / (2.0 * step.y.max(size.height)))
+        .min(f64::from(strip.x) / (4.0 * step.x.max(size.width)))
+        .max(f64::from(MIN_TILE_PT) / size.width.min(size.height));
+    if k.is_finite() && k > 0.0 {
+        k as f32
+    } else {
+        1.0
+    }
+}
+
 /// A source's thumbnail as uploaded, with what it was drawn from.
 #[derive(Clone)]
 struct Thumb {
@@ -76,15 +101,19 @@ impl MastikApp {
             .find_map(|t| mastik_core::pattern::refusal(doc, *t, source))
     }
 
-    /// The source a pattern fill used most recently in this document that `node`
-    /// may tile, by the newest layer using it.
+    /// The source `node` starts on: the one the picker last tiled in this
+    /// document while a fill still tiles it, else one the document tiles,
+    /// either only where `node` may tile it.
     fn last_pattern_source(&self, node: NodeId) -> Option<NodeId> {
         let doc = &self.session.doc;
-        mastik_core::pattern::users(doc)
-            .into_iter()
-            .filter(|(s, _)| self.pattern_refusal(node, *s).is_none())
-            .max_by_key(|(_, users)| users.iter().max().copied())
-            .map(|(s, _)| s)
+        let tiled: Vec<NodeId> = mastik_core::pattern::users(doc)
+            .into_keys()
+            .filter(|s| self.pattern_refusal(node, *s).is_none())
+            .collect();
+        self.session
+            .last_pattern_source
+            .filter(|s| tiled.contains(s))
+            .or_else(|| tiled.iter().max().copied())
     }
 
     /// Make the slot a pattern of `source`: the pattern it holds with its source
@@ -111,6 +140,7 @@ impl MastikApp {
             p.pattern_wait = false;
             p.pattern_pick = false;
         }
+        self.session.last_pattern_source = Some(source);
         self.write_slot(node, slot, Brush::Pattern(next));
     }
 
@@ -174,19 +204,8 @@ impl MastikApp {
         if !self.pattern_picking() {
             return;
         }
-        let status = self.session.status();
-        let fading = status.at.elapsed() + std::time::Duration::from_secs(1)
-            >= crate::app::status_hold(status);
-        let refusal = [
-            mastik_core::pattern::Refusal::PartOf,
-            mastik_core::pattern::Refusal::Cycle,
-            mastik_core::pattern::Refusal::Page,
-        ]
-        .iter()
-        .any(|r| status.text == r.message());
-        if fading || (status.text != PICK_SOURCE_STATUS && !refusal) {
-            self.session.info(PICK_SOURCE_STATUS);
-        }
+        let refusals = mastik_core::pattern::Refusal::ALL.map(|r| r.message());
+        self.keep_wait_status(PICK_SOURCE_STATUS, &refusals);
     }
 
     /// The Pattern face, `h` tall so the picker keeps one height across faces.
@@ -347,13 +366,7 @@ impl MastikApp {
             // overlap is measured by the tile, so it never blows the tile up.
             let size = t.size * pat.scale;
             let step = pat.step(size);
-            let k = (f64::from(rect.height()) / (2.0 * step.y.max(size.height)))
-                .min(f64::from(rect.width()) / (4.0 * step.x.max(size.width)));
-            let k = if k.is_finite() && k > 0.0 {
-                k as f32
-            } else {
-                1.0
-            };
+            let k = preview_scale(rect.size(), size, step);
             let tile = egui::vec2(size.width as f32, size.height as f32) * k;
             let step = egui::vec2(step.x as f32, step.y as f32) * k;
             let shift = match pat.layout {
@@ -363,7 +376,15 @@ impl MastikApp {
             let tint = egui::Color32::WHITE.gamma_multiply(pat.opacity.clamp(0.0, 1.0));
             let rows = (rect.height() / step.y).ceil() as i32 + 1;
             let cols = (rect.width() / step.x).ceil() as i32 + 2;
-            if rows * cols <= 4096 {
+            if rows.saturating_mul(cols) > MAX_PREVIEW_TILES {
+                p.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Too dense to preview",
+                    egui::FontId::proportional(ui::SMALL_PT),
+                    theme::text::faint(),
+                );
+            } else {
                 for r in 0..rows {
                     let dx = if r % 2 == 1 { shift } else { 0.0 };
                     for c in -1..cols {
@@ -595,4 +616,71 @@ impl MastikApp {
 /// A slot as a hashable salt for the face's widget ids.
 fn slot_key(slot: PaintSlot) -> String {
     format!("{slot:?}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mastik_core::kurbo::{Size, Vec2};
+    use mastik_core::{Fill, NodeKind, Operation, Transaction, keyed_by_position};
+
+    /// A 1 × 300 bar's tile is drawn at least `MIN_TILE_PT` across, and few
+    /// enough to draw; an ordinary square still fits two rows.
+    /// flip: `preview_scale` without its lower bound → fails at "thin bar".
+    #[test]
+    fn the_preview_never_draws_a_sub_pixel_tile() {
+        let strip = egui::vec2(260.0, 74.0);
+        let bar = Size::new(1.0, 300.0);
+        let k = preview_scale(strip, bar, Vec2::new(1.0, 300.0));
+        assert!(k * 1.0 >= MIN_TILE_PT - 1e-4, "thin bar: {k}");
+        let cols = (strip.x / k).ceil() as i32 + 2;
+        let rows = (strip.y / (300.0 * k)).ceil() as i32 + 1;
+        assert!(rows * cols <= MAX_PREVIEW_TILES, "{rows} × {cols}");
+        let square = Size::new(50.0, 50.0);
+        let k = preview_scale(strip, square, Vec2::new(50.0, 50.0));
+        assert!((k * 50.0 - 37.0).abs() < 1e-3, "two rows: {}", k * 50.0);
+    }
+
+    /// The Pattern cell starts on the source the picker last tiled, though
+    /// another source's user has the higher id.
+    /// flip: `last_pattern_source` ignoring the session's last source → fails
+    /// at "the last tiled".
+    #[test]
+    fn the_pattern_cell_starts_on_the_last_source_tiled() {
+        let ctx = egui::Context::default();
+        let mut app = MastikApp::headless(&ctx);
+        let root = app.session.doc.first_page();
+        let [s2, s1, l2, l1, l3] = std::array::from_fn(|_| app.session.ids.mint());
+        let mut ops = Vec::new();
+        for (i, id) in [s2, s1, l2, l1, l3].into_iter().enumerate() {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: root,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetFills {
+                id,
+                fills: keyed_by_position([Fill {
+                    brush: mastik_core::peniko::Color::BLACK.into(),
+                    visible: true,
+                }]),
+            });
+        }
+        assert!(app.commit_edit(Transaction(ops)));
+        let solid = app.slot_brush(l1, PaintSlot::Fill(0)).expect("a fill");
+        app.write_pattern_source(l1, PaintSlot::Fill(0), &solid, s1);
+        app.write_pattern_source(l2, PaintSlot::Fill(0), &solid, s2);
+        assert!(
+            l1 > l2 && s1 > s2,
+            "fixture: the first source and its user rank higher"
+        );
+        assert_eq!(app.last_pattern_source(l3), Some(s2), "the last tiled");
+    }
 }

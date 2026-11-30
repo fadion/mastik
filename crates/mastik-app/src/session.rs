@@ -682,6 +682,9 @@ pub struct EditorSession {
     pub last_transform: Option<crate::again::Again>,
     /// *Repeat…* makes linked copies in this document rather than plain ones.
     pub repeat_linked: bool,
+    /// The source the picker's Pattern face last tiled, where the Pattern cell
+    /// starts next time; ids carry no recency of their own.
+    pub last_pattern_source: Option<NodeId>,
     /// The pen's and the pencil's mirror in this document (`crate::mirror`).
     pub mirror: crate::mirror::Mirror,
     status: Status,
@@ -968,6 +971,7 @@ impl EditorSession {
             last_detached: Default::default(),
             last_transform: None,
             repeat_linked: false,
+            last_pattern_source: None,
             mirror: Default::default(),
             status: Status::default(),
             status_pass: 0,

@@ -80,7 +80,8 @@ saying *This colour can't be a gradient or a pattern*. No cell is lit over a bin
 the paint (`paint::convert`: stops kept and geometry reframed on the box between gradients; a mesh is
 `paint::mesh_from`, a 2 × 2 of what the paint draws at the box's four corners, a radial read by true
 distance across its ellipse (`drawn_offset`), a solid's one colour, the mixing a gradient's own). Pattern instead starts on the last source the
-document tiled, or, with none, shows the Pattern face waiting for a source, its dropdown closed
+picker tiled in this document (`EditorSession::last_pattern_source`) while something still tiles it
+and it may be tiled here, else on a source the document tiles, or, with none, shows the Pattern face waiting for a source, its dropdown closed
 (`Picker::pattern_wait`) with the paint untouched; any other cell ends the wait. Noise is no face: it is an effect (effects.md,
 §5.3a), whose two colours are ordinary slots (`PaintSlot::Effect`).
 Each gradient face opens with its geometry row:

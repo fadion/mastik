@@ -784,15 +784,7 @@ impl MastikApp {
     /// replaced it, as *Blend shapes…*'s wait does, but leave a refused pick's
     /// sentence and an error up for their hold.
     fn keep_brush_pick_status(&mut self) {
-        let status = self.session.status();
-        let fading = status.at.elapsed() + std::time::Duration::from_secs(1)
-            >= crate::app::status_hold(status);
-        let other = status.text != PICK_STATUS
-            && status.text != Refusal::Same.says()
-            && status.kind != crate::session::StatusKind::Error;
-        if other || fading {
-            self.session.info(PICK_STATUS);
-        }
+        self.keep_wait_status(PICK_STATUS, &[Refusal::Same.says()]);
     }
 
     /// Draw the card when it is open, keep its preview up, and act on this

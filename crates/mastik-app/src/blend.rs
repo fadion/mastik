@@ -257,13 +257,7 @@ impl MastikApp {
     /// no other press, so the status line is all that says how to get out. An
     /// error is left up for its whole hold, so a failed save is read.
     fn keep_pick_status(&mut self) {
-        let status = self.session.status();
-        let fading = status.at.elapsed() + std::time::Duration::from_secs(1)
-            >= crate::app::status_hold(status);
-        let other = status.text != PICK_STATUS && status.kind != crate::session::StatusKind::Error;
-        if other || fading {
-            self.session.info(PICK_STATUS);
-        }
+        self.keep_wait_status(PICK_STATUS, &[]);
     }
 
     /// Draw the card when it is open, keep its preview up, and act on this
