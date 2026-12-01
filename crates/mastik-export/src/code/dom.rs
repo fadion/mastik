@@ -52,8 +52,13 @@ pub(crate) struct Element {
     /// The layer's annotation, written as a comment atop the element.
     pub note: Option<String>,
     /// What it plays on its screen's timeline, written by
-    /// `motion::stylesheet` after the page's rules.
+    /// `motion::stylesheet` after the page's rules. In a set's merged tree, the
+    /// first tree's drawing it.
     pub motion: Option<Box<super::motion::Motion>>,
+    /// In a set's merged tree, what the element plays under the variants whose
+    /// motion is not [`Self::motion`]: `None` plays nothing. Written under the
+    /// class the root wears for those variants.
+    pub motion_alts: Vec<(Vec<When>, Option<Box<super::motion::Motion>>)>,
 }
 
 /// A text style written as a global class, which every text using it wears.
@@ -112,6 +117,20 @@ pub(crate) struct StateStyle {
     pub root_class: usize,
     pub class: usize,
     pub style: Vec<(&'static str, String)>,
+    /// What the element plays in the state, where that is not what it plays
+    /// at rest: `Some(None)` plays nothing.
+    pub motion: Option<Option<Box<super::motion::Motion>>>,
+}
+
+/// One interaction state's rule over an element of a live root's tree: its
+/// selector, the classes it names and what it writes.
+pub(crate) struct StateRule<'a> {
+    pub selector: String,
+    pub root: &'a str,
+    pub class: &'a str,
+    /// The element is the root itself.
+    pub at_root: bool,
+    pub state: &'a StateStyle,
 }
 
 /// What a marked set's root is written with: the prop forcing a state, its
@@ -634,6 +653,22 @@ impl Element {
         std::iter::once(&self.class).chain(self.alts.iter().map(|a| &a.class))
     }
 
+    /// The class the element wears under the variant `when`.
+    pub fn class_under(&self, when: &When) -> &str {
+        self.alts
+            .iter()
+            .find(|a| a.when.contains(when))
+            .map_or(&self.class, |a| &a.class)
+    }
+
+    /// What the element plays under the variant `when`.
+    pub fn motion_under(&self, when: &When) -> Option<&super::motion::Motion> {
+        match self.motion_alts.iter().find(|(w, _)| w.contains(when)) {
+            Some((_, m)) => m.as_deref(),
+            None => self.motion.as_deref(),
+        }
+    }
+
     /// The opening tag; `void` closes it as an element with no content.
     fn open(&self, out: &mut String, syntax: Syntax, void: bool) {
         let _ = write!(out, "<{}", self.tag);
@@ -768,7 +803,24 @@ impl Element {
     /// stack — hover, focus, press, disabled — each live under its pseudo-class
     /// and forced by its value. Nothing for a root that is not [`Self::live`].
     pub fn states_css(&self, out: &mut String) {
-        let Some(live) = &self.live else { return };
+        for r in self.state_rules() {
+            if r.state.style.is_empty() {
+                continue;
+            }
+            let _ = writeln!(out, "{} {{", r.selector);
+            for (p, v) in &r.state.style {
+                let _ = writeln!(out, "  {p}: {v};");
+            }
+            out.push_str("}\n");
+        }
+    }
+
+    /// The interaction states' rules over this root's tree, in the order they
+    /// stack: each element's under its state's pseudo-class, and forced by its
+    /// value. Nothing for a root that is not [`Self::live`].
+    pub fn state_rules(&self) -> Vec<StateRule<'_>> {
+        let mut out = Vec::new();
+        let Some(live) = &self.live else { return out };
         let roots: Vec<&String> = self.classes().collect();
         for state in Interaction::ALL {
             self.each_with_depth(0, &mut |e, depth| {
@@ -782,23 +834,25 @@ impl Element {
                         0 => String::new(),
                         _ => format!(" .{class}"),
                     };
-                    let _ = writeln!(
-                        out,
-                        "{}{below},\n.{root}[data-state=\"{}\"]{below} {{",
-                        live.live_selector(state, root),
-                        css_string(&s.value)
-                    );
-                    for (p, v) in &s.style {
-                        let _ = writeln!(out, "  {p}: {v};");
-                    }
-                    out.push_str("}\n");
+                    out.push(StateRule {
+                        selector: format!(
+                            "{}{below},\n.{root}[data-state=\"{}\"]{below}",
+                            live.live_selector(state, root),
+                            css_string(&s.value)
+                        ),
+                        root: root.as_str(),
+                        class: class.as_str(),
+                        at_root: depth == 0,
+                        state: s,
+                    });
                 }
             });
         }
+        out
     }
 
     /// [`Self::each`], with each element's depth below this one.
-    fn each_with_depth(&self, depth: usize, f: &mut impl FnMut(&Element, usize)) {
+    fn each_with_depth<'a>(&'a self, depth: usize, f: &mut impl FnMut(&'a Element, usize)) {
         f(self, depth);
         for c in &self.children {
             if let Child::Element(e) = c {

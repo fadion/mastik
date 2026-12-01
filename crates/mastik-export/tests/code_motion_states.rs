@@ -1,0 +1,314 @@
+//! Code export of a component's timelines: each variant's in the component's
+//! own stylesheet, played on the clock its use sets, under the class or the
+//! state selector that shows the variant; the switches between variants as CSS
+//! transitions; and what plain HTML leaves out.
+
+use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+use mastik_core::motion::{Direction, Ease, Key, Property, Repeat, Timeline, Track, Value};
+use mastik_core::peniko::Color;
+use mastik_core::prototype::{
+    Action, Easing, Reaction, Timing, Transition, TransitionKind, Trigger,
+};
+use mastik_core::variant::{self, Interaction, VariantProp, VariantSet};
+use mastik_core::{
+    Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
+    keyed_by_position,
+};
+use mastik_export::code::{CodeExport, Target};
+
+fn frame(w: f64, h: f64) -> NodeKind {
+    NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    }
+}
+
+fn create(id: NodeId, parent: NodeId, kind: NodeKind, at: (f64, f64), name: &str) -> Operation {
+    Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind,
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    }
+}
+
+fn paint(id: NodeId, rgb: (u8, u8, u8)) -> Operation {
+    Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgba8(rgb.0, rgb.1, rgb.2, 255)).into(),
+            visible: true,
+        }]),
+    }
+}
+
+fn track(property: Property, keys: &[(u32, f64)]) -> Track {
+    Track {
+        property,
+        keys: keys
+            .iter()
+            .map(|&(ms, v)| Key {
+                ms,
+                value: Value::Number(v),
+                ease: Ease::Curve(Easing::Linear),
+            })
+            .collect(),
+        by_parent: false,
+    }
+}
+
+fn file(out: &CodeExport, path: &str) -> String {
+    let bytes = out.file(path).unwrap_or_else(|| {
+        let paths: Vec<&str> = out.files.iter().map(|f| f.path.as_str()).collect();
+        panic!("no {path} among {paths:?}")
+    });
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// A *Like button* set, *State* (Default, Hover, Liked), each variant a 40 px
+/// frame holding a *Heart*. Hover is tied to `:hover`, darkens the heart and
+/// bobs it on a 700 ms timeline, forever, alternating; Liked is a plain value,
+/// paints the frame pink and grows the heart on a 600 ms timeline. An instance
+/// of Default sits on the *Screen*, and a click on the screen changes its state
+/// to Liked with a 200 ms dissolve.
+struct Fixture {
+    doc: Document,
+    res: Resolved,
+    screen: NodeId,
+    inst: NodeId,
+    liked: NodeId,
+}
+
+fn fixture() -> Fixture {
+    let mut ids = IdSource::new(0x61);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let [set, rest, heart, screen] = [(); 4].map(|_| ids.mint());
+    doc.apply(&Transaction(vec![
+        create(screen, root, frame(200.0, 200.0), (700.0, 0.0), "Screen"),
+        create(set, root, frame(600.0, 600.0), (0.0, 0.0), "Like button"),
+        create(rest, set, frame(40.0, 40.0), (10.0, 10.0), "Default"),
+        create(heart, rest, frame(20.0, 20.0), (10.0, 10.0), "Heart"),
+        paint(rest, (240, 240, 240)),
+        paint(heart, (220, 30, 60)),
+        Operation::SetComponent {
+            id: rest,
+            component: true,
+        },
+        Operation::SetVariantSet {
+            id: set,
+            set: Some(VariantSet {
+                props: vec![VariantProp::new(
+                    "State",
+                    vec!["Default".into(), "Hover".into(), "Liked".into()],
+                )],
+            }),
+        },
+        Operation::SetVariant {
+            id: rest,
+            values: vec!["Default".into()],
+        },
+    ]))
+    .expect("a set of one variant");
+    let mut variants = Vec::new();
+    for value in ["Hover", "Liked"] {
+        let res = Resolved::rebuild(&doc);
+        let (tx, v) = variant::add_variant(&doc, &res, &mut ids, set, Some(rest)).unwrap();
+        doc.apply(&tx).unwrap();
+        doc.apply(&variant::set_values(&doc, v, vec![value.into()]).unwrap())
+            .unwrap();
+        variants.push(v);
+    }
+    let [hover, liked] = [variants[0], variants[1]];
+    let heart_of = |doc: &Document, v: NodeId| doc.get(v).unwrap().children()[0];
+    let (hover_heart, liked_heart) = (heart_of(&doc, hover), heart_of(&doc, liked));
+    doc.apply(&Transaction(vec![
+        paint(hover_heart, (160, 0, 30)),
+        Operation::SetTimeline {
+            id: hover,
+            timeline: Some(Timeline {
+                length_ms: 700,
+                repeat: Repeat::Forever,
+                direction: Direction::Alternate,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: hover_heart,
+            tracks: keyed_by_position([track(Property::Y, &[(0, 0.0), (700, -4.0)])]),
+        },
+        paint(liked, (255, 220, 230)),
+        Operation::SetTimeline {
+            id: liked,
+            timeline: Some(Timeline {
+                length_ms: 600,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: liked_heart,
+            tracks: keyed_by_position([track(Property::ScaleX, &[(0, 1.0), (600, 1.3)])]),
+        },
+    ]))
+    .unwrap();
+    let tie = variant::tie_state(&doc, set, 0, 1, Some(Interaction::Hover));
+    doc.apply(&tie.unwrap()).unwrap();
+    let (tx, inst) =
+        mastik_core::build::place_instance(&doc, &mut ids, rest, screen, None).unwrap();
+    doc.apply(&tx).unwrap();
+    // On the screen, since a reaction on the instance would be an override.
+    doc.apply(&Transaction(vec![Operation::SetReactions {
+        id: screen,
+        reactions: keyed_by_position([Reaction {
+            trigger: Trigger::Click,
+            actions: keyed_by_position([Action::ChangeState {
+                instance: inst,
+                to: liked,
+                transition: Transition {
+                    kind: TransitionKind::Dissolve,
+                    timing: Timing::Ease {
+                        curve: Easing::EaseOut,
+                        ms: 200,
+                    },
+                    ..Transition::default()
+                },
+            }]),
+        }]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    Fixture {
+        doc,
+        res,
+        screen,
+        inst,
+        liked,
+    }
+}
+
+/// The fixture is what it says: Hover is tied to `:hover`, Liked is not, and
+/// the instance on the screen shows Default.
+#[test]
+fn the_fixture_ties_hover_only() {
+    let f = fixture();
+    let set = variant::set_of(&f.doc, f.liked).unwrap();
+    let vs = f.doc.get(set).unwrap().set().unwrap();
+    assert_eq!(vs.props[0].state_of("Hover"), Some(Interaction::Hover));
+    assert_eq!(vs.props[0].state_of("Liked"), None);
+    assert!(f.doc.get(f.inst).unwrap().link().is_some());
+}
+
+/// The rule for `selector` in `css`, from its brace to the next closing one.
+fn rule<'a>(css: &'a str, selector: &str) -> &'a str {
+    let at = css
+        .find(&format!("{selector} {{"))
+        .unwrap_or_else(|| panic!("no rule {selector}: {css}"));
+    let end = css[at..].find('}').unwrap();
+    &css[at..at + end]
+}
+
+/// A component's file holds its own timelines: a plain variant's plays under
+/// the class its root wears for that variant, on the clock the use sets, whose
+/// settings that follow the timeline are `initial` so each variant falls back
+/// to its own.
+///
+/// flip: `Walk::animate` asking `instance_clock` for an inlined instance's
+/// clock (`uses` false) → fails at "follows each variant's timeline".
+#[test]
+fn a_variants_timeline_plays_under_its_class() {
+    let f = fixture();
+    let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
+    let css = file(&out, "components/LikeButton.module.css");
+    let liked = rule(&css, "  .liked .heart-2");
+    assert!(
+        liked.contains("animation-name: liked-heart-2-sx;"),
+        "{liked}"
+    );
+    assert!(
+        liked.contains("animation-duration: calc(600ms / var(--m-speed, 1));"),
+        "Liked's own length: {liked}"
+    );
+    assert!(
+        css.contains(
+            "@keyframes liked-heart-2-sx {\n  0% { --m-sx: 1; }\n  100% { --m-sx: 1.3; }\n}"
+        ),
+        "{css}"
+    );
+    assert!(css.contains("@property --m-sx {"), "{css}");
+    let app = file(&out, "App.module.css");
+    let use_rule = rule(&app, ".default.default");
+    assert!(
+        use_rule.contains("--m-iter: initial;"),
+        "follows each variant's timeline: {use_rule}"
+    );
+    assert!(use_rule.contains("--m-play: initial;"), "{use_rule}");
+    assert_eq!(
+        out.motion[0],
+        "main “Liked”: 1 track, written as 1 @keyframes, played on each use's clock"
+    );
+
+    // A setting of the instance's own is written as it is.
+    let mut doc = f.doc.clone();
+    doc.apply(&Transaction(vec![Operation::SetClock {
+        id: f.inst,
+        clock: mastik_core::motion::InstanceClock {
+            delay_ms: Some(270),
+            ..Default::default()
+        },
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::React.export(&doc, &res, &[f.screen]);
+    let app = file(&out, "App.module.css");
+    assert!(
+        rule(&app, ".default.default").contains("--m-delay: 270ms;"),
+        "{app}"
+    );
+}
+
+/// An interaction state's timeline plays under the selectors its state's
+/// rules use, live and forced, reading the use's clock; React's module and
+/// Vue's scoped style alike.
+///
+/// flip: `states::diff` recording no motion → fails finding the hover rule.
+#[test]
+fn a_states_timeline_plays_under_its_selectors() {
+    let f = fixture();
+    for (target, path) in [
+        (Target::React, "components/LikeButton.module.css"),
+        (Target::Vue, "components/LikeButton.vue"),
+    ] {
+        let out = target.export(&f.doc, &f.res, &[f.screen]);
+        let css = file(&out, path);
+        let hover = rule(
+            &css,
+            "  .default:hover:not([data-state]):not(:disabled) .heart,\n  \
+             .default[data-state=\"Hover\"] .heart",
+        );
+        assert!(
+            hover.contains("animation-name: default-hover-heart-y;"),
+            "{}: the hover rule plays: {css}",
+            target.label()
+        );
+        assert!(
+            hover.contains("animation-iteration-count: var(--m-iter, infinite);"),
+            "Hover's own repeat: {hover}"
+        );
+        assert!(
+            hover.contains("animation-direction: var(--m-dir, alternate);"),
+            "{hover}"
+        );
+        assert!(
+            css.contains(
+                "@keyframes default-hover-heart-y {\n  0% { --m-y: 0; }\n  100% { --m-y: -4px; }\n}"
+            ),
+            "{css}"
+        );
+        // Every animation rule sits inside the reduced-motion query.
+        let query = css.find("@media (prefers-reduced-motion").unwrap();
+        assert!(css.find("animation-name").unwrap() > query, "{css}");
+    }
+}

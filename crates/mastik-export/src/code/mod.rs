@@ -83,8 +83,8 @@ impl Target {
     ) -> CodeExport {
         let mut out = match self {
             Target::Html => html::html_of_with(doc, res, origins, options),
-            Target::React => react::react_of(doc, res, origins),
-            Target::Vue => vue::vue_of(doc, res, origins),
+            Target::React => react::react_of_with(doc, res, origins, options),
+            Target::Vue => vue::vue_of_with(doc, res, origins, options),
         };
         self.write_credits(&mut out, doc, origins);
         out
@@ -412,6 +412,17 @@ pub(crate) fn stylesheet(root: &dom::Element, up: &str) -> String {
     root.css(&mut css);
     root.states_css(&mut css);
     css.replace("url(\"assets/", &format!("url(\"{up}assets/"))
+}
+
+/// The rules of one file's trees, `roots`, then their motion: the keyframes and
+/// registered properties each component's file holds for itself.
+pub(crate) fn file_stylesheet(roots: &[&dom::Element], up: &str, options: &Options) -> String {
+    let mut css: String = roots.iter().map(|r| stylesheet(r, up)).collect();
+    css.push_str(&motion::stylesheet(
+        roots.iter().copied(),
+        options.reduced_motion_wrap,
+    ));
+    css
 }
 
 /// The stylesheet holding a class per text style the export uses. Every file

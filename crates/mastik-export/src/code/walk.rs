@@ -312,11 +312,10 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
                 c => format!(", {c} instance clocks"),
             };
             let what = format!("{tracks}{clocks}, written as {n} @keyframes");
-            Some(format!(
-                "{} {}: {what}, played on load",
-                kind_word(s),
-                label(s)
-            ))
+            Some(match s.component() {
+                true => format!("main {}: {what}, played on each use's clock", label(s)),
+                false => format!("{} {}: {what}, played on load", kind_word(s), label(s)),
+            })
         })
         .collect();
     walk.report.lead_motion(played);
@@ -381,6 +380,9 @@ struct Walk<'a> {
     /// Each screen whose timeline is written, with how many tracks it plays and
     /// how many instance clocks it sets.
     timelines: Vec<(NodeId, usize, usize)>,
+    /// The main whose tree is being written as a component: its tracks play
+    /// on its own timeline, on the clock its use sets.
+    shown: Option<NodeId>,
 }
 
 /// The components made so far.
@@ -466,6 +468,7 @@ impl<'a> Walk<'a> {
             window: None,
             placed: None,
             timelines: Vec::new(),
+            shown: None,
         }
     }
 }
@@ -662,9 +665,8 @@ impl Walk<'_> {
         el.key = Some(name_step(doc, node));
         el.lineage = Some((node.lineage(), node.lineage_recorded()));
         el.note = (!node.note().is_empty()).then(|| node.note().to_string());
-        match (placed, used_here) {
-            (Some(p), false) => self.animate(&mut el, node, p),
-            _ => self.no_motion(node),
+        if let Some(p) = placed {
+            self.animate(&mut el, node, p, used_here);
         }
         Some(el)
     }
@@ -672,14 +674,13 @@ impl Walk<'_> {
     /// Writes what `node` plays on its screen's timeline onto its element `el`,
     /// drawn as `placed`: the transform split for its offsets, its opacity and
     /// fill colours through their custom properties, and one animation per
-    /// track. React and Vue write no timeline yet, and say so once.
-    fn animate(&mut self, el: &mut Element, node: &Node, placed: Placed) {
+    /// track. A `used` instance is a component's use: its main's tracks on its
+    /// root are the component's, and a use wrapped in an element of its own
+    /// sets only the clock.
+    fn animate(&mut self, el: &mut Element, node: &Node, placed: Placed, used: bool) {
         use mastik_core::motion::Property;
-        if self.components.is_some() {
-            return self.no_motion(node);
-        }
         let doc = self.doc;
-        let scope = motion::scope(doc, node);
+        let scope = motion::scope(doc, node, self.shown);
         let who = format!("{} {}", kind_word(node), label(node));
         if let Some(why) = &scope.left_out {
             self.report.motion(format!("{who}: {why}"));
@@ -687,17 +688,32 @@ impl Walk<'_> {
         // An instance root sets the clock its inside plays its main's timeline on.
         let root = component::instance_root(doc, node.id()) == Some(node.id());
         let sets_clock = root
-            && motion::instance_clock(doc, node.id()).is_some_and(|decls| {
+            && motion::instance_clock(doc, node.id(), self.shown, used).is_some_and(|decls| {
                 for (p, v) in decls {
                     el.set(p, v);
                 }
                 true
             });
         if sets_clock {
-            let screen = self.screen_of(node.id());
+            let screen = self.counted(node.id());
             self.count(screen, 0, 1);
         }
         let Some(screen) = scope.screen else { return };
+        if used && (scope.screen == Some(node.id()) || el.instance.is_none()) {
+            // The use's placement wins over its root's own rule, so it carries
+            // the offsets the component's root animates.
+            let keyed = |p: Property| scope.tracks.iter().any(|t| t.property == p);
+            if scope.screen == Some(node.id()) && el.instance.is_some() {
+                motion::write_transform(el, None, keyed);
+            }
+            if el.instance.is_none() && scope.screen != Some(node.id()) {
+                self.report.motion(format!(
+                    "{who}: its use sits in an element setting its mode, so its own keys \
+                     are left out"
+                ));
+            }
+            return;
+        }
         let timeline = doc
             .get(scope.main.unwrap_or(screen))
             .and_then(Node::timeline)
@@ -740,11 +756,15 @@ impl Walk<'_> {
                     *name
                 }
                 Property::Opacity => {
-                    let design = el
-                        .style
-                        .iter()
-                        .find(|(p, _)| *p == "opacity")
-                        .map_or_else(|| "1".to_string(), |(_, v)| v.clone());
+                    // A use's opacity is its component root's, drawn there.
+                    let design = match used {
+                        true => fmt(f64::from(doc.drawn_opacity(node.id()).max(0.0))),
+                        false => el
+                            .style
+                            .iter()
+                            .find(|(p, _)| *p == "opacity")
+                            .map_or_else(|| "1".to_string(), |(_, v)| v.clone()),
+                    };
                     // A picture draws its opacity in; at 1 the track's values
                     // are the element's own.
                     if baked && doc.drawn_opacity(node.id()) < 1.0 {
@@ -803,11 +823,7 @@ impl Walk<'_> {
             });
             motion::write_transform(el, split, has);
         }
-        // An instance's tracks count toward the screen it sits on.
-        let counted = match scope.main {
-            Some(_) => self.screen_of(screen),
-            None => screen,
-        };
+        let counted = self.counted(screen);
         self.count(counted, anims.len(), 0);
         el.motion = Some(Box::new(motion::Motion {
             length_ms: timeline.length_ms,
@@ -828,8 +844,13 @@ impl Walk<'_> {
         }
     }
 
-    /// The top-level frame holding `id`, or `id` itself outside any.
-    fn screen_of(&self, id: NodeId) -> NodeId {
+    /// What the report counts a track or clock at `id` toward: the main being
+    /// written as a component, else the top-level frame holding `id`, or `id`
+    /// itself outside any.
+    fn counted(&self, id: NodeId) -> NodeId {
+        if let Some(main) = self.shown {
+            return main;
+        }
         let mut at = Some(id);
         while let Some(x) = at {
             if mastik_core::query::is_page_frame(self.doc, x) {
@@ -841,25 +862,12 @@ impl Walk<'_> {
     }
 
     /// The custom property each of `node`'s keyed fills is written through, by
-    /// fill item; none outside plain HTML or a screen's timeline.
+    /// fill item; none outside a timeline that plays.
     fn fill_vars(&self, node: &Node) -> Vec<(ItemId, &'static str)> {
-        if self.components.is_some() {
-            return Vec::new();
-        }
-        let scope = motion::scope(self.doc, node);
+        let scope = motion::scope(self.doc, node, self.shown);
         match scope.screen {
             Some(_) => motion::fill_props(node, &scope.tracks),
             None => Vec::new(),
-        }
-    }
-
-    /// Says, once, that React and Vue leave a keyed layer at its design.
-    fn no_motion(&mut self, node: &Node) {
-        if self.components.is_some() && !node.tracks().is_empty() {
-            self.report.motion(
-                "Timelines are written by the HTML export; React and Vue draw each layer at \
-                 its design time",
-            );
         }
     }
 
@@ -938,7 +946,10 @@ impl Walk<'_> {
                         }
                         O::SetText { .. } => props.contains(&(id, PropKind::Text)),
                         O::SetSwap { .. } => props.contains(&(id, PropKind::Swap)),
-                        O::SetGeometry { .. } | O::SetModes { .. } => id == at,
+                        // The use sets its clock and plays the timeline around
+                        // it; its main's own tracks the component plays.
+                        O::SetGeometry { .. } | O::SetModes { .. } | O::SetClock { .. } => id == at,
+                        O::SetTracks { .. } => id == at && self.plays_mains_tracks(at),
                         _ => false,
                     };
                     if !allowed {
@@ -952,6 +963,24 @@ impl Walk<'_> {
             }
             at = src;
         }
+    }
+
+    /// Whether the instance root `at` keys only what its main's root keys, apart
+    /// from its own tracks on the timeline around it.
+    fn plays_mains_tracks(&self, at: NodeId) -> bool {
+        let doc = self.doc;
+        let own = |id: NodeId| -> Vec<_> {
+            doc.get(id)
+                .map(|n| {
+                    n.tracks()
+                        .iter()
+                        .filter(|t| !t.by_parent)
+                        .map(|t| (**t).clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        component::main_of(doc, at).is_some_and(|m| own(m) == own(at))
     }
 
     /// Why no component can be made from `main`, or `None` when one can.
@@ -1379,7 +1408,7 @@ impl Walk<'_> {
         let kind = self.res.used_kind_of(node).clone();
         let mut el = Element::new("div", self.classes.mint(node.name(), kind.default_name()));
         let bx = self.box_rect(node);
-        self.place(&mut el, node, &kind, bx, place);
+        let placed = self.place(&mut el, node, &kind, bx, place);
         let mut args = Vec::new();
         match self.forwards.get(&node.id()).cloned() {
             // A shown slot passes on the main's own parameters, its value where
@@ -1419,6 +1448,8 @@ impl Walk<'_> {
             .iter()
             .copied()
             .filter(|m| !main_modes.contains(m));
+        // Set last: making a component argument walks other trees.
+        self.placed = Some(placed);
         match self.tokens.modes_attr(own) {
             Some(mode) => {
                 let mode = mode.to_string();
@@ -1620,6 +1651,7 @@ impl Walk<'_> {
         let outer_main = std::mem::replace(&mut self.main_written, false);
         let outer_bound = std::mem::replace(&mut self.bound, bound);
         let outer_forwards = std::mem::replace(&mut self.forwards, forwards);
+        let outer_shown = self.shown;
         let mut bodies = Vec::new();
         // The default's tree is walked first, so its classes take the plain
         // names, and moved last, where it is the fallback.
@@ -1633,6 +1665,7 @@ impl Walk<'_> {
             // what it is still bars what may sit inside it; any other element
             // is written here, as an unmarked root's is.
             self.main_written = false;
+            self.shown = Some(*t);
             let element = match &marked {
                 Some(_) => variant::root_element(doc, owner_id)
                     .element()
@@ -1641,6 +1674,9 @@ impl Walk<'_> {
             };
             self.inside.extend(element);
             let mut root = self.css_element(node, Place::Root);
+            if let Some(placed) = self.placed.take() {
+                self.animate(&mut root, node, placed, false);
+            }
             self.inside.clear();
             if let Some(e) = element.filter(|e| marked.is_none() || !e.interactive()) {
                 self.write_element(&mut root, node, e);
@@ -1681,6 +1717,7 @@ impl Walk<'_> {
         bodies.rotate_left(1);
         self.bound = outer_bound;
         self.forwards = outer_forwards;
+        self.shown = outer_shown;
         // Every tree's layers keyed as the default's counterparts.
         if let Some((last, others)) = bodies.split_last_mut() {
             for b in others {
@@ -1699,8 +1736,18 @@ impl Walk<'_> {
                 super::states::write(bodies, &m, &mut self.classes, &mut self.report)
             }
             None => {
+                let whens: Vec<When> = bodies.iter().map(|b| b.when.clone()).collect();
                 let bodies = bodies.into_iter().map(|b| (b.when, b.tree)).collect();
-                super::merge::merge(bodies).bodies
+                let merged = super::merge::merge(bodies);
+                let joined: Vec<When> = whens
+                    .into_iter()
+                    .filter(|w| !merged.apart.iter().any(|(a, _)| a == w))
+                    .collect();
+                let mut bodies = merged.bodies;
+                if let Some((_, one)) = bodies.last_mut() {
+                    motion::split_roots(one, &joined, &mut self.classes);
+                }
+                bodies
             }
         };
         if let Some(mut live) = live {
@@ -3691,18 +3738,16 @@ impl Walk<'_> {
             under.extend(n.children());
         }
         // The layers drawn into the picture are never walked, so their keys go.
-        if self.components.is_none() {
-            for at in drawn.iter().filter(|d| **d != id) {
-                let Some(n) = self.doc.get(*at) else { continue };
-                if motion::scope(self.doc, n).screen.is_some() {
-                    self.report.motion(format!(
-                        "{} {}: inside {} {}, drawn as a picture, so its keys are left out",
-                        kind_word(n),
-                        label(n),
-                        kind_word(node),
-                        label(node)
-                    ));
-                }
+        for at in drawn.iter().filter(|d| **d != id) {
+            let Some(n) = self.doc.get(*at) else { continue };
+            if motion::scope(self.doc, n, self.shown).screen.is_some() {
+                self.report.motion(format!(
+                    "{} {}: inside {} {}, drawn as a picture, so its keys are left out",
+                    kind_word(n),
+                    label(n),
+                    kind_word(node),
+                    label(node)
+                ));
             }
         }
         // In its own space, so the same picture in two variants writes the same

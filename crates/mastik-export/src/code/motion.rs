@@ -1,6 +1,9 @@
 //! A screen's keyframe timeline as CSS (`docs/design/motion.md`, *Export*), and
 //! the main's timeline each instance on it plays on its own clock, which the
-//! instance's rule sets as the `--m-*` properties its inside reads.
+//! instance's rule sets as the `--m-*` properties its inside reads. In React
+//! and Vue each component's file holds its variants' timelines, a variant's
+//! under the root class it wears there or under its interaction state's
+//! selectors, and the use sets the clock.
 //!
 //! Each track animates a registered custom property of its own (`--m-x`,
 //! `--m-op`, …) through one `@keyframes` spanning the timeline, so x and y keep
@@ -10,11 +13,11 @@
 //! `mastik_play::motion`, the evaluator the canvas and the player share.
 
 use super::css::{self, px};
-use super::dom::Element;
+use super::dom::{Alt, Child, Classes, Element, When};
 use crate::svg::fmt;
 use mastik_core::kurbo::{Affine, Point, Vec2};
 use mastik_core::motion::{
-    Clock, Direction, Ease, Ends, Jump, Key, Property, Repeat, Track, Value,
+    Clock, Direction, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
 };
 use mastik_core::prototype::Easing;
 use mastik_core::{Document, ItemId, Keyed, Node, NodeId, component};
@@ -43,7 +46,7 @@ const COLOR_PROPS: [&str; 8] = [
 
 /// What an element plays: its timeline's length and clock, and one animation
 /// per track.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Motion {
     pub length_ms: u32,
     pub clock: Clock,
@@ -66,7 +69,7 @@ pub(crate) enum Reads {
 }
 
 /// One track as one `@keyframes`, named by the element's class and `suffix`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Anim {
     pub suffix: &'static str,
     /// The registered custom property it animates.
@@ -90,8 +93,10 @@ pub(super) struct Scope<'a> {
 /// Which of `node`'s tracks play, and on which timeline. A layer inside an
 /// instance plays the main it shows; an instance root's `by_parent` tracks play
 /// on the timeline around it, and when it has both kinds its main's are left
-/// out. Tracks under a main on the page play nowhere and are left out.
-pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
+/// out. Tracks under a main on the page play nowhere and are left out, but for
+/// `shown`'s: the main written as a component, whose tree plays its own
+/// timeline on its use's clock.
+pub(super) fn scope<'a>(doc: &Document, node: &'a Node, shown: Option<NodeId>) -> Scope<'a> {
     let id = node.id();
     let mut out = Scope {
         screen: None,
@@ -109,7 +114,7 @@ pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
     };
     if let Some(root) = inside.filter(|_| around.is_empty()) {
         let main = component::main_of(doc, root);
-        if under_main(doc, root) || main.is_none() {
+        if under_main(doc, root, shown) || main.is_none() {
             out.left_out = Some(UNSHOWN.into());
             return out;
         }
@@ -136,12 +141,18 @@ pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
     let mut at = start;
     while let Some(n) = at.and_then(|a| doc.get(a)) {
         if n.component() {
+            if shown == Some(n.id()) {
+                out.screen = Some(n.id());
+                out.main = Some(n.id());
+                out.tracks = mine;
+                return out;
+            }
             out.left_out = Some(UNSHOWN.into());
             return out;
         }
         // A nested instance root's own tracks play on the instance around it.
         if n.link().is_some() && component::instance_root(doc, n.id()) == Some(n.id()) {
-            if under_main(doc, n.id()) {
+            if under_main(doc, n.id(), shown) {
                 out.left_out = Some(UNSHOWN.into());
                 return out;
             }
@@ -165,12 +176,13 @@ pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
 const UNSHOWN: &str = "its keys play on its component's timeline, which shows only through an \
                        instance on a screen";
 
-/// Whether `id` sits under a main component (itself not counted).
-fn under_main(doc: &Document, id: NodeId) -> bool {
+/// Whether `id` sits under a main component (itself not counted) other than
+/// `shown`, the main being written as a component.
+fn under_main(doc: &Document, id: NodeId, shown: Option<NodeId>) -> bool {
     let mut at = doc.get(id).and_then(|n| n.parent());
     while let Some(n) = at.and_then(|a| doc.get(a)) {
         if n.component() {
-            return true;
+            return shown != Some(n.id());
         }
         at = n.parent();
     }
@@ -180,10 +192,54 @@ fn under_main(doc: &Document, id: NodeId) -> bool {
 /// The clock an instance root sets on its element for the main timeline its
 /// inside plays: every `--m-*` property, resolved, so an instance nested in
 /// another never inherits the outer one's. `None` when nothing inside plays.
-pub(super) fn instance_clock(doc: &Document, root: NodeId) -> Option<Vec<(&'static str, String)>> {
+/// `shown` is the main being written as a component, as [`scope`] takes it.
+///
+/// A component's use (`uses`) may show any variant of its set, so it sets
+/// the clock when any variant plays, and a setting that follows the timeline
+/// is `initial`, which sends each variant's `var()` to its own timeline's
+/// fallback while still shutting out an outer use's value.
+pub(super) fn instance_clock(
+    doc: &Document,
+    root: NodeId,
+    shown: Option<NodeId>,
+    uses: bool,
+) -> Option<Vec<(&'static str, String)>> {
     let main = component::main_of(doc, root)?;
-    if under_main(doc, root) {
+    if under_main(doc, root, shown) {
         return None;
+    }
+    if uses {
+        let mains = match mastik_core::variant::set_of(doc, main) {
+            Some(set) => mastik_core::variant::variants(doc, set),
+            None => vec![main],
+        };
+        let keyed = mastik_core::build::subtree_nodes(doc, &mains)
+            .into_iter()
+            .filter_map(|x| doc.get(x))
+            .any(|n| !n.tracks().is_empty());
+        if !keyed {
+            return None;
+        }
+        let own = doc.get(root)?.clock();
+        let w = words(&own.over(&Timeline::default()));
+        let or_initial = |set: bool, v: String| if set { v } else { "initial".into() };
+        return Some(vec![
+            (
+                "--m-delay",
+                or_initial(
+                    own.delay_ms.is_some(),
+                    format!("{}ms", own.delay_ms.unwrap_or(0)),
+                ),
+            ),
+            ("--m-iter", or_initial(own.repeat.is_some(), w.iter)),
+            ("--m-dir", or_initial(own.direction.is_some(), w.dir.into())),
+            ("--m-speed", or_initial(own.speed.is_some(), fmt(w.speed))),
+            ("--m-fill", or_initial(own.ends.is_some(), w.fill.into())),
+            (
+                "--m-play",
+                or_initial(own.repeat == Some(Repeat::Hold), "paused".into()),
+            ),
+        ]);
     }
     // What plays on this clock: the root's main tracks unless it is keyed by
     // the timeline around it too (`scope` leaves those out), the layers inside
@@ -702,30 +758,153 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
     out
 }
 
+/// Give each variant of a set's merged tree `one` whose motion differs from
+/// another's wearing the same root class a root class of its own, so a rule
+/// naming the root's class reaches only the variants that play it. `joined` is
+/// every variant the merged tree draws.
+pub(super) fn split_roots(one: &mut Element, joined: &[When], classes: &mut Classes) {
+    let signature = |one: &Element, w: &When| {
+        let mut sig = Vec::new();
+        one.each(&mut |e| sig.push(format!("{:?}", e.motion_under(w))));
+        sig
+    };
+    // The variants by the root class they wear, in the order met.
+    let mut groups: Vec<(String, Vec<&When>)> = Vec::new();
+    for w in joined {
+        let class = one.class_under(w).to_string();
+        match groups.iter_mut().find(|(c, _)| *c == class) {
+            Some((_, g)) => g.push(w),
+            None => groups.push((class, vec![w])),
+        }
+    }
+    for (base, members) in groups {
+        // The default keeps the class, as it wears it with no condition.
+        let keeper = members.iter().position(|w| w.is_empty()).unwrap_or(0);
+        let kept = signature(one, members[keeper]);
+        let mut apart: Vec<(Vec<String>, Vec<When>)> = Vec::new();
+        for w in &members {
+            let sig = signature(one, w);
+            if sig == kept {
+                continue;
+            }
+            match apart.iter_mut().find(|(s, _)| *s == sig) {
+                Some((_, ws)) => ws.push((*w).clone()),
+                None => apart.push((sig, vec![(*w).clone()])),
+            }
+        }
+        for (_, whens) in apart {
+            let style = match one.alts.iter().position(|a| a.when.contains(&whens[0])) {
+                Some(i) => {
+                    one.alts[i].when.retain(|x| !whens.contains(x));
+                    one.alts[i].style.clone()
+                }
+                None => one.style.clone(),
+            };
+            let class = classes.mint(&base, "layer");
+            one.alts.push(Alt {
+                when: whens,
+                class,
+                style,
+            });
+        }
+    }
+}
+
+/// One animation rule: its selector, the base its keyframes are named from,
+/// and what it plays (`None`: nothing, over a rule another variant's wins).
+struct Rule {
+    selector: String,
+    name: String,
+    motion: Option<Motion>,
+}
+
+/// The rules of `el` and its subtree, under the tree's `root`, `depth` levels
+/// below it.
+fn rules_of(root: &Element, el: &Element, depth: usize, out: &mut Vec<Rule>) {
+    let own = |class: &str| match el.instance.is_some() {
+        true => format!(".{class}.{class}"),
+        false => format!(".{class}"),
+    };
+    if let Some(m) = &el.motion {
+        out.push(Rule {
+            selector: own(&el.class),
+            name: el.class.clone(),
+            motion: Some((**m).clone()),
+        });
+    }
+    for (whens, m) in &el.motion_alts {
+        let mut selectors: Vec<String> = Vec::new();
+        let mut name = String::new();
+        for w in whens {
+            let (r, e) = (root.class_under(w), el.class_under(w));
+            let (selector, n) = match depth {
+                0 => (own(r), r.to_string()),
+                _ => (format!(".{r} {}", own(e)), format!("{r}-{e}")),
+            };
+            if name.is_empty() {
+                name = n;
+            }
+            if !selectors.contains(&selector) {
+                selectors.push(selector);
+            }
+        }
+        out.push(Rule {
+            selector: selectors.join(",\n"),
+            name,
+            motion: m.as_deref().cloned(),
+        });
+    }
+    for c in &el.children {
+        if let Child::Element(e) = c {
+            rules_of(root, e, depth + 1, out);
+        }
+    }
+}
+
 /// The motion of every element under `roots`: the custom properties
 /// registered, each element's animations (inside `@media
 /// (prefers-reduced-motion: no-preference)` when `wrap`), then the keyframes.
 /// Empty when nothing under them moves.
 pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap: bool) -> String {
-    // Each moving element's class, the selector its rule uses, and its motion.
-    let mut moving: Vec<(String, String, Motion)> = Vec::new();
+    let mut rules: Vec<Rule> = Vec::new();
     for root in roots {
-        root.each(&mut |e| {
-            if let Some(m) = &e.motion {
-                let selector = match e.instance.is_some() {
-                    true => format!(".{0}.{0}", e.class),
-                    false => format!(".{}", e.class),
-                };
-                moving.push((e.class.clone(), selector, (**m).clone()));
-            }
-        });
+        rules_of(root, root, 0, &mut rules);
+        // An interaction state's timeline plays under the state's selector.
+        for r in root.state_rules() {
+            let Some(m) = &r.state.motion else { continue };
+            let state = super::dom::slug(&r.state.value);
+            rules.push(Rule {
+                selector: r.selector.clone(),
+                name: match r.at_root {
+                    true => format!("{}-{state}", r.root),
+                    false => format!("{}-{state}-{}", r.root, r.class),
+                },
+                motion: m.as_deref().cloned(),
+            });
+        }
     }
-    if moving.is_empty() {
+    if rules.iter().all(|r| r.motion.is_none()) {
         return String::new();
+    }
+    // Keyframe names are unique in the file: a name met twice takes a suffix.
+    let mut taken: Vec<String> = Vec::new();
+    for r in &mut rules {
+        let Some(m) = &r.motion else { continue };
+        let base = r.name.clone();
+        let mut n = 1;
+        while m
+            .anims
+            .iter()
+            .any(|a| taken.contains(&format!("{}-{}", r.name, a.suffix)))
+        {
+            n += 1;
+            r.name = format!("{base}-{n}");
+        }
+        taken.extend(m.anims.iter().map(|a| format!("{}-{}", r.name, a.suffix)));
     }
     let mut out = String::new();
     let mut registered: Vec<&str> = Vec::new();
-    for (_, _, m) in &moving {
+    for m in rules.iter().filter_map(|r| r.motion.as_ref()) {
         for a in &m.anims {
             if !registered.contains(&a.property) {
                 registered.push(a.property);
@@ -743,13 +922,18 @@ pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap:
     if wrap {
         out.push_str("@media (prefers-reduced-motion: no-preference) {\n");
     }
-    for (class, selector, m) in &moving {
+    for r in &rules {
+        let selector = r.selector.replace('\n', &format!("\n{indent}"));
+        let _ = writeln!(out, "{indent}{selector} {{");
+        let Some(m) = &r.motion else {
+            let _ = writeln!(out, "{indent}  animation-name: none;\n{indent}}}");
+            continue;
+        };
         let names: Vec<String> = m
             .anims
             .iter()
-            .map(|a| format!("{class}-{}", a.suffix))
+            .map(|a| format!("{}-{}", r.name, a.suffix))
             .collect();
-        let _ = writeln!(out, "{indent}{selector} {{");
         let _ = writeln!(out, "{indent}  animation-name: {};", names.join(", "));
         for (p, v) in clock_decls(m) {
             let _ = writeln!(out, "{indent}  {p}: {v};");
@@ -759,9 +943,14 @@ pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap:
     if wrap {
         out.push_str("}\n");
     }
-    for (class, _, m) in &moving {
+    for r in &rules {
+        let Some(m) = &r.motion else { continue };
         for a in &m.anims {
-            let _ = write!(out, "@keyframes {class}-{} {{\n{}}}\n", a.suffix, a.frames);
+            let _ = write!(
+                out,
+                "@keyframes {}-{} {{\n{}}}\n",
+                r.name, a.suffix, a.frames
+            );
         }
     }
     out
@@ -958,6 +1147,57 @@ mod tests {
         assert!(
             notes[0].ends_with("cut at the next key before it settles"),
             "{notes:?}"
+        );
+    }
+
+    /// Two variants wearing one root class but playing different timelines are
+    /// split, so the variant's rule names a root class only it wears; a variant
+    /// playing nothing where the first tree plays writes `animation-name: none`.
+    ///
+    /// flip: `split_roots` keeping every variant on its shared class → fails
+    /// at "a class of its own".
+    #[test]
+    fn variants_playing_apart_wear_root_classes_of_their_own() {
+        let when = |v: &str| vec![("state".to_string(), v.to_string())];
+        let motion = |ms| Motion {
+            length_ms: ms,
+            clock: Timeline::default().clock(),
+            anims: vec![Anim {
+                suffix: "y",
+                property: "--m-y",
+                frames: "  0%, 100% { --m-y: 0; }\n".into(),
+            }],
+            reads: Reads::Instance,
+        };
+        let mut dot = Element::new("div", "dot".into());
+        dot.motion = Some(Box::new(motion(500)));
+        dot.motion_alts = vec![
+            (vec![when("Busy")], Some(Box::new(motion(900)))),
+            (vec![when("Off")], None),
+        ];
+        let mut root = Element::new("div", "card".into());
+        root.children.push(Child::Element(Box::new(dot)));
+        let joined = [Vec::new(), when("Busy"), when("Off")];
+        let taken = ["card".to_string(), "dot".to_string()];
+        split_roots(&mut root, &joined, &mut Classes::reserving(&taken));
+        assert_eq!(
+            root.class_under(&when("Busy")),
+            "card-2",
+            "a class of its own"
+        );
+        assert_eq!(root.class_under(&when("Off")), "card-3");
+        assert_eq!(root.class_under(&Vec::new()), "card");
+        let css = stylesheet([&root], false);
+        assert!(css.contains(".dot {\n  animation-name: dot-y;"), "{css}");
+        assert!(
+            css.contains(
+                ".card-2 .dot {\n  animation-name: card-2-dot-y;\n  animation-duration: calc(900ms"
+            ),
+            "{css}"
+        );
+        assert!(
+            css.contains(".card-3 .dot {\n  animation-name: none;\n}"),
+            "{css}"
         );
     }
 

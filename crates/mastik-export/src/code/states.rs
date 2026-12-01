@@ -14,6 +14,7 @@
 use super::Report;
 use super::dom::{Alt, Child, Classes, Element, Show, StateStyle, When};
 use super::merge;
+use super::motion::Motion;
 use mastik_core::variant::Interaction;
 use std::collections::BTreeMap;
 
@@ -68,12 +69,18 @@ const PLACEMENT: &[&str] = &[
 /// Declarations, each on the element of the merged tree at its path.
 type Changes = Vec<(Vec<usize>, Vec<(&'static str, String)>)>;
 
-/// One state's declarations on one element of the merged tree, by its path.
+/// What a state plays on the element of the merged tree at its path, where
+/// that is not what rest plays.
+type Moves = Vec<(Vec<usize>, Option<Box<Motion>>)>;
+
+/// One state's declarations and motion on one element of the merged tree, by
+/// its path.
 struct Entry {
     state: Interaction,
     value: String,
     path: Vec<usize>,
     style: Vec<(&'static str, String)>,
+    motion: Option<Option<Box<Motion>>>,
 }
 
 /// `bodies`, the default's last and every tree paired (`merge::pair`), as the
@@ -158,12 +165,23 @@ pub(crate) fn write(
     for (s, r, state) in &passed {
         let value = s.values[m.at].clone();
         let mut found = Vec::new();
-        diff(&one, &s.tree, r, &mut Vec::new(), &mut found);
+        let mut moves = Vec::new();
+        diff(&one, &s.tree, r, &mut Vec::new(), &mut found, &mut moves);
         // The root always gets a focus rule, whatever else the state changes.
         if *state == Interaction::FocusVisible && !found.iter().any(|(p, _)| p.is_empty()) {
             found.insert(0, (Vec::new(), Vec::new()));
         }
+        // A state's motion goes under its selector even where nothing else changes.
+        for (path, _) in &moves {
+            if !found.iter().any(|(p, _)| p == path) {
+                found.push((path.clone(), Vec::new()));
+            }
+        }
         for (path, mut style) in found {
+            let motion = moves
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map(|(_, m)| m.clone());
             if path.is_empty() {
                 let moved: Vec<&str> = style
                     .iter()
@@ -184,7 +202,7 @@ pub(crate) fn write(
                     style.push(("outline", "none".into()));
                 }
             }
-            if !style.is_empty() {
+            if !style.is_empty() || motion.is_some() {
                 entries.push((
                     r.clone(),
                     Entry {
@@ -192,6 +210,7 @@ pub(crate) fn write(
                         value: value.clone(),
                         path,
                         style,
+                        motion,
                     },
                 ));
             }
@@ -199,6 +218,8 @@ pub(crate) fn write(
     }
 
     split_roots(&mut one, &joined, &entries, classes);
+    let whens: Vec<When> = joined.iter().map(|(w, _)| w.clone()).collect();
+    super::motion::split_roots(&mut one, &whens, classes);
     for (r, e) in entries {
         let root_class = class_under(&one, &r);
         let Some(el) = at_path(&mut one, &e.path) else {
@@ -211,6 +232,7 @@ pub(crate) fn write(
             root_class,
             class,
             style: e.style,
+            motion: e.motion,
         });
     }
 
@@ -449,8 +471,19 @@ fn rename(el: &mut Element, classes: &mut Classes) {
 
 /// What each element of `m` drawn under `r` needs to look as `s` does: the
 /// declarations that changed (one gone written `unset`, or for `display`
-/// `revert`), and `display: none` on a layer only rest draws.
-fn diff(m: &Element, s: &Element, r: &When, path: &mut Vec<usize>, out: &mut Changes) {
+/// `revert`), and `display: none` on a layer only rest draws; and into `moves`,
+/// each element whose motion in `s` is not what it plays under `r`.
+fn diff(
+    m: &Element,
+    s: &Element,
+    r: &When,
+    path: &mut Vec<usize>,
+    out: &mut Changes,
+    moves: &mut Moves,
+) {
+    if s.motion.as_deref() != m.motion_under(r) {
+        moves.push((path.clone(), s.motion.clone()));
+    }
     let mine = style_under(m, r);
     let mut style: Vec<(&'static str, String)> = Vec::new();
     for (p, v) in &s.style {
@@ -479,7 +512,7 @@ fn diff(m: &Element, s: &Element, r: &When, path: &mut Vec<usize>, out: &mut Cha
                 met.push(at);
                 if let Child::Element(y) = &m.children[at] {
                     path.push(at);
-                    diff(y, x, r, path, out);
+                    diff(y, x, r, path, out, moves);
                     path.pop();
                 }
             }
@@ -502,7 +535,7 @@ fn diff(m: &Element, s: &Element, r: &When, path: &mut Vec<usize>, out: &mut Cha
         for (i, c) in at.into_iter().zip(&s.children) {
             if let (Child::Element(y), Child::Element(x)) = (&m.children[i], c) {
                 path.push(i);
-                diff(y, x, r, path, out);
+                diff(y, x, r, path, out, moves);
                 path.pop();
             }
         }
@@ -555,7 +588,7 @@ fn split_roots(
         let mut sig: Vec<String> = entries
             .iter()
             .filter(|(r, _)| r == w)
-            .map(|(_, e)| format!("{:?} {:?} {:?}", e.state, e.path, e.style))
+            .map(|(_, e)| format!("{:?} {:?} {:?} {:?}", e.state, e.path, e.style, e.motion))
             .collect();
         sig.sort();
         sig

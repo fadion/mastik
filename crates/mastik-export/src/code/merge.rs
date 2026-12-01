@@ -170,6 +170,17 @@ fn merged(group: &[Member]) -> Result<Element, String> {
             }),
         }
     }
+    // Each tree's motion, grouped as the classes are; the first tree's leads.
+    for (when, e) in &group[1..] {
+        if e.motion == el.motion {
+            continue;
+        }
+        let when = (*when).expect("only the default leads").clone();
+        match el.motion_alts.iter_mut().find(|(_, m)| *m == e.motion) {
+            Some((w, _)) => w.push(when),
+            None => el.motion_alts.push((vec![when], e.motion.clone())),
+        }
+    }
     el.children = children(group)?;
     Ok(el)
 }

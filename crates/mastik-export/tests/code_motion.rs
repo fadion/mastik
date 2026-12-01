@@ -463,29 +463,31 @@ fn an_option_drops_the_reduced_motion_wrap() {
     assert_eq!(file(&same, "styles.css"), css);
 }
 
-/// React and Vue write no timeline yet: each keyed layer stays at its design
-/// and the report says so once.
+/// React and Vue play a screen's timeline as HTML does: the page's stylesheet
+/// (its CSS module, its scoped style) holds the same registered properties,
+/// rules and keyframes, inside the reduced-motion query, and the report leads
+/// with the same line.
 ///
-/// flip: `Walk::no_motion` saying nothing → fails at the report's line.
+/// flip: `file_stylesheet` leaving out `motion::stylesheet` → fails at "the
+/// card's keyframes".
 #[test]
-fn react_and_vue_draw_the_design_and_say_so() {
+fn react_and_vue_play_a_screens_timeline() {
     let f = fixture(true);
-    for target in [Target::React, Target::Vue] {
+    let html = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    for (target, path) in [(Target::React, "App.module.css"), (Target::Vue, "App.vue")] {
         let out = target.export(&f.doc, &f.res, &[f.board]);
-        assert_eq!(
-            out.motion,
-            vec![
-                "Timelines are written by the HTML export; React and Vue draw each layer at \
-                 its design time"
-                    .to_string()
-            ],
-            "{}",
+        let css = file(&out, path);
+        assert!(
+            css.contains("@keyframes card-x {"),
+            "{}: the card's keyframes: {css}",
             target.label()
         );
-        for file in &out.files {
-            let text = String::from_utf8_lossy(&file.bytes);
-            assert!(!text.contains("--m-"), "{}: {text}", file.path);
-        }
+        assert!(css.contains("@property --m-r {"), "{css}");
+        assert!(
+            css.contains("@media (prefers-reduced-motion: no-preference) {"),
+            "{css}"
+        );
+        assert_eq!(out.motion[0], html.motion[0], "{}", target.label());
     }
 }
 
