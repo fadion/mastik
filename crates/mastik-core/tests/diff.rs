@@ -873,3 +873,36 @@ fn motion_is_reported_per_layer_in_its_own_words() {
         ]
     );
 }
+
+/// An instance's clock reads setting by setting, one it leaves to the timeline
+/// as *the timeline's*.
+///
+/// flip: `motion_changes` not calling `clock_changes` → fails at "the clock".
+#[test]
+fn an_instance_clock_is_reported_setting_by_setting() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let f = fixture();
+    let instance = f.doc.get(f.copy).unwrap().parent().unwrap();
+    let b = edited(
+        &f,
+        vec![Operation::SetClock {
+            id: instance,
+            clock: InstanceClock {
+                delay_ms: Some(-400),
+                repeat: Some(Repeat::Hold),
+                ..InstanceClock::default()
+            },
+        }],
+    );
+    let d = diff(&f.doc, &b);
+    assert_eq!(
+        layer(&d, &["Button (instance)"])
+            .expect("the instance")
+            .changes,
+        [
+            change("motion clock delay", "the timeline's", "-400 ms"),
+            change("motion clock repeat", "the timeline's", "hold"),
+        ],
+        "the clock"
+    );
+}

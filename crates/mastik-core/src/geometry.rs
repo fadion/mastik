@@ -2254,6 +2254,7 @@ mod tests {
             play: Default::default(),
             tracks: Vec::new(),
             timeline: None,
+            clock: Default::default(),
             detached_from: None,
             brush: None,
             origin: None,

@@ -177,6 +177,9 @@ pub struct Node {
     /// frame or a main that has one. A copy never keeps it: an instance plays its
     /// main's.
     pub(crate) timeline: Option<crate::motion::Timeline>,
+    /// How this layer, an instance root, plays its main's timeline. Never drawn;
+    /// a copy follows its main's field by field.
+    pub(crate) clock: crate::motion::InstanceClock,
     /// The main component this layer was an instance of before it was detached
     /// (`crate::component::detach`), so a document can count its detached
     /// layers. Never drawn; a copy keeps it, and becoming an instance clears it.
@@ -566,6 +569,10 @@ impl Node {
     /// The settings of the timeline this layer owns, if it has one.
     pub fn timeline(&self) -> Option<&crate::motion::Timeline> {
         self.timeline.as_ref()
+    }
+    /// How this instance plays its main's timeline.
+    pub fn clock(&self) -> &crate::motion::InstanceClock {
+        &self.clock
     }
     /// The layout grids drawn over this layer, in the order the panel shows
     /// them (`crate::layout`).

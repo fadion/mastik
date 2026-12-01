@@ -106,6 +106,8 @@ fn mode(op: &Operation) -> Mode {
         | Operation::SetDisplay { .. }
         | Operation::SetLayoutItem { .. }
         | Operation::SetPlay { .. }
+        // An instance's clock, setting by setting.
+        | Operation::SetClock { .. }
         // Slot by slot, beside the text style's fields (`follow`).
         | Operation::SetTextVars { .. } => Mode::Fields,
         Operation::SetFills { .. }
@@ -1555,6 +1557,7 @@ pub(crate) fn untouched(
         tracks,
         // A main's own, never followed (`Operation::SetTimeline` skips).
         timeline: _,
+        clock,
         // Never on a copy: becoming one clears it.
         detached_from: _,
         brush,
@@ -1588,6 +1591,7 @@ pub(crate) fn untouched(
         && c.reactions == *reactions
         && c.play == *play
         && c.tracks == *tracks
+        && c.clock == *clock
         && c.grids == *grids
         && c.insets == *insets
         && c.display == *display
@@ -1748,6 +1752,11 @@ pub(crate) fn follow(
         (O::SetPlay { play: n, .. }, O::SetPlay { play: o, .. }, O::SetPlay { play: c, .. }) => {
             changed(c, fields(o, n, c)).map(|play| O::SetPlay { id: m, play })
         }
+        (
+            O::SetClock { clock: n, .. },
+            O::SetClock { clock: o, .. },
+            O::SetClock { clock: c, .. },
+        ) => changed(c, fields(o, n, c)).map(|clock| O::SetClock { id: m, clock }),
         (
             O::SetTracks { tracks: n, .. },
             O::SetTracks { tracks: o, .. },

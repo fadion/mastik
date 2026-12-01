@@ -328,3 +328,115 @@ fn a_duplicate_carries_the_timeline_and_tracks() {
     assert_eq!(copy_card.tracks(), tracks, "tracks carried");
     assert_eq!(copy_screen.timeline(), Some(&Timeline::default()));
 }
+
+/// An instance's clock: the door refuses a speed out of range and no passes,
+/// takes *Hold*, plays a timeline with every unset field the timeline's own,
+/// and round-trips through the file.
+///
+/// flip: `InstanceClock::over` ignoring `repeat` → fails at "the clock's repeat".
+#[test]
+fn an_instance_clock_plays_over_its_mains_timeline() {
+    use mastik_core::motion::{Direction, InstanceClock, Start};
+    let mut f = instance();
+    let bad = |clock| {
+        let mut doc = f.doc.clone();
+        doc.apply(&Transaction(vec![Operation::SetClock {
+            id: f.instance,
+            clock,
+        }]))
+    };
+    for clock in [
+        InstanceClock {
+            speed: Some(0.0),
+            ..InstanceClock::default()
+        },
+        InstanceClock {
+            repeat: Some(Repeat::Times(0)),
+            ..InstanceClock::default()
+        },
+    ] {
+        assert!(
+            matches!(bad(clock), Err(OpError::BadMotion(_))),
+            "{clock:?}"
+        );
+    }
+    let clock = InstanceClock {
+        delay_ms: Some(-400),
+        repeat: Some(Repeat::Hold),
+        speed: Some(2.0),
+        ..InstanceClock::default()
+    };
+    let id = f.instance;
+    commit(&mut f, Transaction(vec![Operation::SetClock { id, clock }]));
+    let timeline = Timeline {
+        direction: Direction::Alternate,
+        start: Start::WithTransition,
+        ..Timeline::default()
+    };
+    let played = clock.over(&timeline);
+    assert_eq!(played.repeat, Repeat::Hold, "the clock's repeat");
+    assert_eq!(played.delay_ms, -400);
+    assert_eq!(played.speed, 2.0);
+    assert_eq!(played.direction, Direction::Alternate, "the timeline's own");
+    assert_eq!(clock.start_over(&timeline), Start::WithTransition);
+    let back = round_trip(&f.doc);
+    assert_eq!(back.get(f.instance).unwrap().clock(), &clock, "round trip");
+}
+
+/// A nested instance's clock reaches its copies setting by setting: a copy that
+/// set its own repeat keeps it while it still follows the main's delay.
+///
+/// flip: `follow` writing the main's whole clock rather than its `fields` →
+/// fails at "the delay followed, the repeat kept".
+#[test]
+fn a_nested_instances_clock_follows_setting_by_setting() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = instance();
+    let page = f.doc.pages()[0].id;
+    // An outer main holding the instance, and an instance of that.
+    let outer = f.ids.mint();
+    let inner = f.instance;
+    commit(
+        &mut f,
+        Transaction(vec![
+            frame(outer, page, 0, "Outer"),
+            Operation::Reparent {
+                id: inner,
+                new_parent: outer,
+                index: 0,
+            },
+            Operation::SetComponent {
+                id: outer,
+                component: true,
+            },
+        ]),
+    );
+    let (tx, outer_copy) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, outer, page, None).expect("placed");
+    f.doc.apply(&tx).expect("instance");
+    let inner_copy = f.doc.get(outer_copy).unwrap().children()[0];
+    let clock = |delay, repeat| InstanceClock {
+        delay_ms: delay,
+        repeat,
+        ..InstanceClock::default()
+    };
+    commit(
+        &mut f,
+        Transaction(vec![Operation::SetClock {
+            id: inner_copy,
+            clock: clock(None, Some(Repeat::Forever)),
+        }]),
+    );
+    commit(
+        &mut f,
+        Transaction(vec![Operation::SetClock {
+            id: inner,
+            clock: clock(Some(200), None),
+        }]),
+    );
+    assert_eq!(
+        f.doc.get(inner_copy).unwrap().clock(),
+        &clock(Some(200), Some(Repeat::Forever)),
+        "the delay followed, the repeat kept"
+    );
+}

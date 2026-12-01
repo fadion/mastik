@@ -101,6 +101,7 @@ pub fn state_ops(node: &Node) -> Vec<Operation> {
         tracks,
         // A main's own; an instance plays its main's (`Node::make_copy_of`).
         timeline: _,
+        clock,
         // A vendored node's provenance (§15 D1012) — never on a copy, so never an
         // override.
         origin: _,
@@ -180,6 +181,7 @@ pub fn state_ops(node: &Node) -> Vec<Operation> {
             id,
             play: play.clone(),
         },
+        O::SetClock { id, clock: *clock },
         O::SetTracks {
             id,
             tracks: tracks.clone(),
@@ -561,6 +563,7 @@ fn compare(theirs: &Operation, cur: &Operation) -> Option<Override> {
         (O::SetDisplay { display: s, .. }, O::SetDisplay { display: c, .. }) => leaves(s, c),
         (O::SetLayoutItem { item: s, .. }, O::SetLayoutItem { item: c, .. }) => leaves(s, c),
         (O::SetPlay { play: s, .. }, O::SetPlay { play: c, .. }) => leaves(s, c),
+        (O::SetClock { clock: s, .. }, O::SetClock { clock: c, .. }) => leaves(s, c),
         _ => usize::from(theirs != cur),
     };
     (units > 0).then(|| Override {

@@ -1245,6 +1245,12 @@ fn carried_settings(node: &crate::Node, new: NodeId, to_frame: bool) -> Vec<Oper
             timeline: node.timeline().copied(),
         });
     }
+    if !node.clock().is_empty() {
+        ops.push(Operation::SetClock {
+            id: new,
+            clock: *node.clock(),
+        });
+    }
     ops.extend(carried_mask(node, new));
     ops
 }

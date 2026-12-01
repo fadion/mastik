@@ -1338,7 +1338,7 @@ fn card_of(op: &Operation) -> Option<&'static str> {
         O::SetReactions { .. } => Some("Interactions"),
         O::SetPlay { .. } => Some("Prototype"),
         // Motion mode's card; a timeline is the main's own, never a copy's field.
-        O::SetTracks { .. } => Some("Motion"),
+        O::SetTracks { .. } | O::SetClock { .. } => Some("Motion"),
         O::SetTimeline { .. } => None,
     }
 }

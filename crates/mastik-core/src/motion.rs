@@ -228,6 +228,8 @@ pub enum MotionError {
     BadLength,
     #[error("a timeline repeats at least once, and never holds a single frame")]
     BadRepeat,
+    #[error("an instance plays at a speed from 0.1× to 10×, with a delay of at most 10 minutes")]
+    BadClock,
 }
 
 /// Checks a layer's tracks as the door takes them: keys present, in strict time
@@ -428,6 +430,77 @@ pub struct Clock {
     /// Positive; 2 plays twice as fast.
     pub speed: f64,
     pub ends: Ends,
+}
+
+/// The slowest and fastest an instance may play its main's timeline.
+pub const SPEED_RANGE: std::ops::RangeInclusive<f64> = 0.1..=10.0;
+
+/// How an instance plays its main's timeline, whichever of its variants it
+/// shows: the instance's *Motion* card. Each field left `None` follows the
+/// timeline's own, as each `var(--m-*, …)` in code export falls back to it.
+/// Inert on a layer that is not an instance root.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct InstanceClock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Start>,
+    /// May be negative, to start part-way in; with *Hold*, the frame shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<i32>,
+    /// *Hold* is an instance's only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Direction>,
+    /// Within [`SPEED_RANGE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<Ends>,
+}
+
+impl InstanceClock {
+    /// Every field follows the timeline.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Checks a clock as the door takes it: a speed within [`SPEED_RANGE`], a
+    /// delay within a timeline's longest either way, and at least one pass.
+    pub fn check(&self) -> Result<(), MotionError> {
+        if self
+            .speed
+            .is_some_and(|s| !s.is_finite() || !SPEED_RANGE.contains(&s))
+        {
+            return Err(MotionError::BadClock);
+        }
+        if self
+            .delay_ms
+            .is_some_and(|d| d.unsigned_abs() > MAX_LENGTH_MS)
+        {
+            return Err(MotionError::BadClock);
+        }
+        match self.repeat {
+            Some(Repeat::Times(0)) => Err(MotionError::BadRepeat),
+            _ => Ok(()),
+        }
+    }
+
+    /// How `timeline` plays under this clock.
+    pub fn over(&self, timeline: &Timeline) -> Clock {
+        let own = timeline.clock();
+        Clock {
+            delay_ms: self.delay_ms.unwrap_or(own.delay_ms),
+            repeat: self.repeat.unwrap_or(own.repeat),
+            direction: self.direction.unwrap_or(own.direction),
+            speed: self.speed.unwrap_or(own.speed),
+            ends: self.ends.unwrap_or(own.ends),
+        }
+    }
+
+    /// When `timeline` starts under this clock.
+    pub fn start_over(&self, timeline: &Timeline) -> Start {
+        self.start.unwrap_or(timeline.start)
+    }
 }
 
 /// The animated state of one layer at one time, from one timeline or two.

@@ -285,7 +285,8 @@ pub struct NodeSnapshot {
     pub play: Option<serde_json::Value>,
     /// The layer's motion as the file stores it: `tracks` (each property's keys,
     /// offsets from the design for position, rotation and scale) and, on a
-    /// timeline's owner, `timeline`. Absent when it has neither.
+    /// timeline's owner, `timeline`; on an instance that sets any, its `clock`.
+    /// Absent when it has none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<serde_json::Value>,
 }
@@ -1208,6 +1209,9 @@ fn motion_value(node: &Node) -> Option<serde_json::Value> {
     }
     if let Some(t) = node.timeline() {
         out.insert("timeline".into(), serde_json::to_value(t).ok()?);
+    }
+    if !node.clock().is_empty() {
+        out.insert("clock".into(), serde_json::to_value(node.clock()).ok()?);
     }
     (!out.is_empty()).then_some(serde_json::Value::Object(out))
 }

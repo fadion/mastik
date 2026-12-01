@@ -1912,6 +1912,7 @@ impl RenderOverrides {
             // draws through its own layer.
             | Operation::SetTracks { .. }
             | Operation::SetTimeline { .. }
+            | Operation::SetClock { .. }
             | Operation::SetFillHiddenInExport { .. }
             | Operation::SetLayoutGrids { .. }
             // Being a main or linked draws nothing (`changes_ink` agrees), nor does a

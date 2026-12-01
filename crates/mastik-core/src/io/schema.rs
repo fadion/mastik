@@ -430,6 +430,13 @@ pub(crate) struct NodeDto {
     /// v23; dropped on load where the door would refuse it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<crate::motion::Timeline>,
+    /// How an instance plays its main's timeline, absent when it follows it. New
+    /// in v24; dropped on load where the door would refuse it.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::motion::InstanceClock::is_empty"
+    )]
+    pub clock: crate::motion::InstanceClock,
     /// The main a detached layer was an instance of, as a wire id, absent when
     /// none. New in v19. Not checked against the document: the main may since
     /// have been deleted, and the layer was still detached from it.
@@ -606,6 +613,7 @@ impl NodeDto {
             play: n.play.clone(),
             tracks: n.tracks.clone(),
             timeline: n.timeline,
+            clock: n.clock,
             detached_from: n.detached_from.map(NodeId::to_wire),
             brush: n.brush.map(|l| BrushLinkDto {
                 of: l.of.to_wire(),
@@ -810,6 +818,11 @@ impl NodeDto {
                 kept
             }),
             timeline: self.timeline.filter(|t| t.check().is_ok()),
+            clock: if self.clock.check().is_ok() {
+                self.clock
+            } else {
+                Default::default()
+            },
             detached_from,
             brush,
             origin: self

@@ -482,6 +482,7 @@ impl<'d> Differ<'d> {
             if let Some(map) = v.as_object_mut() {
                 map.remove("tracks");
                 map.remove("timeline");
+                map.remove("clock");
             }
             v
         };
@@ -990,7 +991,7 @@ fn transform_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
 /// property, said as its keys (`0 s: 0, 0.5 s: 40`) or, when only its eases
 /// differ, *ease changed*; a timeline's settings by name.
 fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
-    use crate::motion::{Direction, Repeat, Snap, Start, Timeline};
+    use crate::motion::{Snap, Timeline};
     let tracks = |n: &Node| -> Vec<(crate::ItemId, String, Option<String>)> {
         n.tracks()
             .iter()
@@ -1024,6 +1025,7 @@ fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
             out.push(Change::new(name.clone(), keys.clone(), None));
         }
     }
+    clock_changes(a.clock(), b.clock(), out);
     if a.timeline() == b.timeline() {
         return;
     }
@@ -1042,30 +1044,11 @@ fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
     said("length", p, q);
     let (p, q) = (secs(x.design_ms), secs(y.design_ms));
     said("design time", p, q);
-    let (p, q) = t(|t| match t.repeat {
-        Repeat::Once => "once".into(),
-        Repeat::Times(n) => format!("{n} times"),
-        Repeat::Forever => "forever".into(),
-        Repeat::Hold => "hold".into(),
-    });
+    let (p, q) = t(|t| repeat_word(t.repeat));
     said("repeat", p, q);
-    let (p, q) = t(|t| {
-        match t.direction {
-            Direction::Normal => "normal",
-            Direction::Reverse => "reverse",
-            Direction::Alternate => "alternate",
-            Direction::AlternateReverse => "alternate reverse",
-        }
-        .into()
-    });
+    let (p, q) = t(|t| direction_word(t.direction).into());
     said("direction", p, q);
-    let (p, q) = t(|t| {
-        match t.start {
-            Start::AfterTransition => "after the transition",
-            Start::WithTransition => "with the transition",
-        }
-        .into()
-    });
+    let (p, q) = t(|t| start_word(t.start).into());
     said("start", p, q);
     let (p, q) = t(|t| {
         match t.snap {
@@ -1076,6 +1059,97 @@ fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
         .into()
     });
     said("snap", p, q);
+}
+
+/// An instance's clock, setting by setting, as `motion clock …` lines; a
+/// setting that follows the timeline reads *the timeline's*.
+fn clock_changes(
+    a: &crate::motion::InstanceClock,
+    b: &crate::motion::InstanceClock,
+    out: &mut Vec<Change>,
+) {
+    use crate::motion::Ends;
+    fn or_own<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
+        v.map_or_else(|| "the timeline's".into(), f)
+    }
+    let ends = |e: Ends| {
+        match e {
+            Ends::Design => "design",
+            Ends::First => "first key",
+            Ends::Last => "last key",
+            Ends::Both => "both",
+        }
+        .to_string()
+    };
+    let lines = [
+        (
+            "start",
+            or_own(a.start, |s| start_word(s).into()),
+            or_own(b.start, |s| start_word(s).into()),
+        ),
+        (
+            "delay",
+            or_own(a.delay_ms, |d| format!("{d} ms")),
+            or_own(b.delay_ms, |d| format!("{d} ms")),
+        ),
+        (
+            "repeat",
+            or_own(a.repeat, repeat_word),
+            or_own(b.repeat, repeat_word),
+        ),
+        (
+            "direction",
+            or_own(a.direction, |d| direction_word(d).into()),
+            or_own(b.direction, |d| direction_word(d).into()),
+        ),
+        (
+            "speed",
+            or_own(a.speed, |s| format!("{}×", number(s))),
+            or_own(b.speed, |s| format!("{}×", number(s))),
+        ),
+        (
+            "before and after",
+            or_own(a.ends, ends),
+            or_own(b.ends, ends),
+        ),
+    ];
+    for (what, p, q) in lines {
+        if p != q {
+            out.push(Change::new(
+                format!("motion clock {what}"),
+                Some(p),
+                Some(q),
+            ));
+        }
+    }
+}
+
+fn repeat_word(r: crate::motion::Repeat) -> String {
+    use crate::motion::Repeat;
+    match r {
+        Repeat::Once => "once".into(),
+        Repeat::Times(n) => format!("{n} times"),
+        Repeat::Forever => "forever".into(),
+        Repeat::Hold => "hold".into(),
+    }
+}
+
+fn direction_word(d: crate::motion::Direction) -> &'static str {
+    use crate::motion::Direction;
+    match d {
+        Direction::Normal => "normal",
+        Direction::Reverse => "reverse",
+        Direction::Alternate => "alternate",
+        Direction::AlternateReverse => "alternate reverse",
+    }
+}
+
+fn start_word(s: crate::motion::Start) -> &'static str {
+    use crate::motion::Start;
+    match s {
+        Start::AfterTransition => "after the transition",
+        Start::WithTransition => "with the transition",
+    }
 }
 
 /// A track's property as the timeline's row names it: *x*, *scale y*, *fill 2*.

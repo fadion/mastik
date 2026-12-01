@@ -238,6 +238,12 @@ pub enum Operation {
         id: NodeId,
         timeline: Option<crate::motion::Timeline>,
     },
+    /// How an instance plays its main's timeline (`crate::motion::InstanceClock`).
+    /// Never drawn.
+    SetClock {
+        id: NodeId,
+        clock: crate::motion::InstanceClock,
+    },
     /// The columns and rows drawn over this layer (`crate::layout`), written whole.
     /// **Chrome, like the guide operations**: `false` to [`Self::changes_ink`].
     SetLayoutGrids {
@@ -787,6 +793,7 @@ impl Operation {
             | Operation::SetPlay { id, .. }
             | Operation::SetTracks { id, .. }
             | Operation::SetTimeline { id, .. }
+            | Operation::SetClock { id, .. }
             | Operation::SetCredit { id, .. }
             | Operation::SetElement { id, .. }
             | Operation::SetChart { id, .. }
@@ -933,6 +940,7 @@ impl Operation {
             | Operation::SetPlay { id, .. }
             | Operation::SetTracks { id, .. }
             | Operation::SetTimeline { id, .. }
+            | Operation::SetClock { id, .. }
             | Operation::SetCredit { id, .. }
             | Operation::SetElement { id, .. }
             | Operation::SetChart { id, .. }
@@ -1050,6 +1058,7 @@ impl Operation {
             // playhead's own layer draws a track.
             | Operation::SetTracks { .. }
             | Operation::SetTimeline { .. }
+            | Operation::SetClock { .. }
             // The canvas draws a frame's fills whether or not exports keep them.
             | Operation::SetFillHiddenInExport { .. }
             // A layout grid is drawn over a frame and is never in it.
@@ -1555,6 +1564,7 @@ impl Operation {
             Operation::SetTimeline { id, timeline } => {
                 node(id).is_some_and(|n| n.timeline() == timeline.as_ref())
             }
+            Operation::SetClock { id, clock } => node(id).is_some_and(|n| n.clock() == clock),
             Operation::SetLayoutGrids { id, grids } => node(id).is_some_and(|n| n.grids() == grids),
             Operation::SetInsets { id, insets } => node(id).is_some_and(|n| {
                 let mut stored = *insets;
@@ -2100,6 +2110,10 @@ mod changes_ink_tests {
             },
             Operation::SetTracks { id, tracks: vec![] },
             Operation::SetTimeline { id, timeline: None },
+            Operation::SetClock {
+                id,
+                clock: Default::default(),
+            },
             Operation::SetLayoutGrids { id, grids: vec![] },
             // Read by exports only; the canvas draws the fills either way.
             Operation::SetFillHiddenInExport { id, hidden: true },
@@ -2250,7 +2264,7 @@ mod changes_ink_tests {
                 source: "print(1)".into(),
             },
         ];
-        assert_eq!(invisible.len(), 58, "the whole false arm");
+        assert_eq!(invisible.len(), 59, "the whole false arm");
         for op in &invisible {
             assert!(
                 !op.changes_ink(),
