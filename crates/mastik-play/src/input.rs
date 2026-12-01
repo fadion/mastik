@@ -335,7 +335,7 @@ impl Player {
         let Some(n) = self.doc.get(id) else {
             return false;
         };
-        if !n.visible() {
+        if !self.shown_now(id).unwrap_or(n.visible()) {
             return false;
         }
         let rect = self.rect(id).map(|r| r + shift);

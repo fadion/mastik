@@ -316,8 +316,8 @@ fn keys_past_the_length_never_play() {
 /// A fill track animates the fill it names, in sRGB; one naming a fill the
 /// layer no longer has is skipped.
 ///
-/// flip: `Player::posed_paint` writing every fill → fails at "the other fill
-/// untouched".
+/// flip: `keying::value_ops` colouring the first fill whatever the track's
+/// item → fails at "half way".
 #[test]
 fn a_fill_track_colours_its_fill_and_a_gone_one_is_skipped() {
     let (mut fx, a, _, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
@@ -378,6 +378,87 @@ fn a_fill_track_colours_its_fill_and_a_gone_one_is_skipped() {
     assert_eq!(paint.fills.len(), 2, "no fill added for the gone one");
 }
 
+/// The rest of the keyable set plays: a stroke's width, a shadow's blur, the
+/// radius and the width land on the patch, and a visibility track shows a
+/// layer hidden in the design once its key turns it on, never before.
+///
+/// flip: `Player::posed` ignoring `SetVisible` → fails at "shown by its
+/// track"; ignoring `SetEffects` → fails at "shadowed".
+#[test]
+fn every_keyed_field_plays_and_a_visibility_track_shows_a_hidden_layer() {
+    use mastik_core::effect::{Effect, EffectKind, Shadow};
+    let (mut fx, a, _, title) = entrance(Transition::INSTANT, Begin::AfterTransition);
+    let (stroke, shadow) = (fx.ids.mint_item(), fx.ids.mint_item());
+    fx.apply(vec![
+        Operation::SetStrokes {
+            id: title,
+            strokes: vec![Keyed::new(
+                stroke,
+                mastik_core::node::Stroke {
+                    brush: Brush::Solid(Color::BLACK).into(),
+                    width: 2.0,
+                    ..Default::default()
+                },
+            )],
+        },
+        Operation::SetEffects {
+            id: title,
+            effects: vec![Keyed::new(
+                shadow,
+                Effect::new(EffectKind::DropShadow(Shadow::default())),
+            )],
+        },
+        Operation::SetVisible {
+            id: title,
+            visible: false,
+        },
+    ]);
+    keyed(
+        &mut fx,
+        title,
+        vec![
+            (
+                Property::StrokeWidth(stroke),
+                vec![key(0, 0.0), key(500, 10.0)],
+            ),
+            (
+                Property::ShadowBlur(shadow),
+                vec![key(0, 0.0), key(500, 20.0)],
+            ),
+            (Property::Radius, vec![key(0, 0.0), key(500, 10.0)]),
+            (Property::Width, vec![key(0, 40.0), key(500, 80.0)]),
+            (Property::Visible, vec![key(0, 0.0), key(200, 1.0)]),
+        ],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(100.0);
+    let patch = |p: &Player| p.scene().patches.into_iter().find(|x| x.node == title);
+    assert_ne!(
+        patch(&p).and_then(|x| x.visible),
+        Some(true),
+        "hidden before its key"
+    );
+    p.tick(150.0);
+    let at = patch(&p).expect("patched");
+    assert_eq!(at.visible, Some(true), "shown by its track");
+    let paint = at.paint.expect("stroked");
+    assert!(
+        (paint.strokes[0].width - 5.0).abs() < 1e-6,
+        "the stroke's width"
+    );
+    let blur = match &at.effects.expect("shadowed")[0].kind {
+        EffectKind::DropShadow(s) => s.blur,
+        other => panic!("{other:?}"),
+    };
+    assert!((blur - 10.0).abs() < 1e-6, "the shadow's blur");
+    assert!(
+        (at.radii.expect("rounded").top_left - 5.0).abs() < 1e-6,
+        "radius"
+    );
+    assert!((at.size.expect("sized").width - 60.0).abs() < 1e-6, "width");
+}
+
 /// A layer is hit where its timeline draws it.
 ///
 /// flip: `Player::walk` skipping `motion_delta` → fails at "not hit where it
@@ -391,6 +472,27 @@ fn a_posed_layer_is_hit_where_it_is_drawn() {
     assert_eq!(p.screen(), a, "not hit where it is placed");
     click(&mut p, 120.0, 20.0);
     assert_eq!(p.screen(), b, "hit where drawn");
+}
+
+/// A layer hidden in the design is hit once its visibility track shows it.
+///
+/// flip: `Player::walk` reading `Node::visible` alone → fails at "hit once
+/// shown".
+#[test]
+fn a_layer_its_track_shows_is_hit() {
+    let (mut fx, a, b, button) = two_screens(Transition::INSTANT);
+    fx.apply(vec![Operation::SetVisible {
+        id: button,
+        visible: false,
+    }]);
+    keyed(
+        &mut fx,
+        button,
+        vec![(Property::Visible, vec![key(0, 1.0)])],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), b, "hit once shown");
 }
 
 /// Smart animate leaving mid-timeline morphs from the pose drawn then, to the

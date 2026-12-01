@@ -108,13 +108,13 @@ pub(crate) struct ScrollAnim {
 pub(crate) struct Look {
     /// Its transform relative to the animation's reference layer.
     pub(crate) rel: Affine,
-    size: Option<Size>,
+    pub(crate) size: Option<Size>,
     pub(crate) opacity: f32,
     /// Its paint with literal brushes.
     pub(crate) paint: Paint,
-    radii: Option<RoundedRectRadii>,
+    pub(crate) radii: Option<RoundedRectRadii>,
     /// Its effects with literal numbers.
-    effects: Vec<Keyed<Effect>>,
+    pub(crate) effects: Vec<Keyed<Effect>>,
 }
 
 /// One paired layer: where it goes from and to.

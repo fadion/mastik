@@ -12,10 +12,10 @@
 use crate::anim::{Look, Patches};
 use crate::motion::{At, pose, timeline_at};
 use crate::player::Player;
-use mastik_core::kurbo::{Affine, Point};
+use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
 use mastik_core::motion::{Pose, Property, Repeat, Start, Timeline, Track, Value, compose};
-use mastik_core::variable::BrushSource;
-use mastik_core::{Brush, Keyed, NodeId, Paint, geometry, local_box};
+use mastik_core::op::{GeometryPatch, Operation};
+use mastik_core::{Effect, Keyed, NodeId, Paint, geometry, keying, local_box};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 
@@ -264,6 +264,18 @@ impl Player {
             .reduce(|a, b| a.combine(&b))
     }
 
+    /// Whether `id`'s visibility track shows it now; `None` when it has none
+    /// playing, so it is shown as designed.
+    pub(crate) fn shown_now(&self, id: NodeId) -> Option<bool> {
+        self.pose_now(id)?
+            .values
+            .iter()
+            .find_map(|(p, v)| match (p, v) {
+                (Property::Visible, Value::Number(v)) => Some(*v >= 0.5),
+                _ => None,
+            })
+    }
+
     /// `id`'s local transform under `pose`: about its pivot, over where layout
     /// placed it.
     fn posed_local(&self, id: NodeId, pose: &Pose) -> Option<Affine> {
@@ -299,8 +311,7 @@ impl Player {
     }
 
     /// Each played layer's pose as patches: its transform about its pivot, its
-    /// opacity and its keyed fill colours. A fill track whose fill is gone is
-    /// skipped.
+    /// opacity, and every keyed field it still has (`Posed`).
     pub(crate) fn motion_patches(&self, out: &mut Patches) {
         let mut ids: Vec<NodeId> = self.timelines.layers.keys().copied().collect();
         ids.sort();
@@ -308,7 +319,6 @@ impl Player {
             let Some(pose) = self.pose_now(id) else {
                 continue;
             };
-            let Some(n) = self.doc.get(id) else { continue };
             if !pose.transform_is_neutral()
                 && let Some(t) = self.posed_local(id, &pose)
             {
@@ -317,34 +327,57 @@ impl Player {
             if let Some(o) = pose.opacity {
                 out.get(id).opacity = Some(o as f32);
             }
-            if let Some(paint) = self.posed_paint(id, n.paint(), &pose) {
-                out.get(id).paint = Some(paint);
-            }
+            let posed = self.posed(id, &pose);
+            let patch = out.get(id);
+            patch.paint = posed.paint.or(patch.paint.take());
+            patch.effects = posed.effects.or(patch.effects.take());
+            patch.size = posed.size.or(patch.size);
+            patch.radii = posed.radii.or(patch.radii);
+            patch.visible = posed.visible.or(patch.visible);
         }
     }
 
-    /// `paint` resolved with `pose`'s fill colours over it; `None` when the
-    /// pose keys no fill the layer still has.
-    fn posed_paint(&self, id: NodeId, paint: &Paint, pose: &Pose) -> Option<Paint> {
-        if !pose
-            .values
-            .iter()
-            .any(|(p, _)| matches!(p, Property::Fill(_)))
-        {
-            return None;
+    /// `pose`'s absolute values over `id`'s fields as drawn (paint and effects
+    /// resolved, size and radii as laid out), written by the same
+    /// `keying::value_ops` the editor settles with. A field the pose leaves as
+    /// it is, or a track whose item is gone, stays `None`.
+    fn posed(&self, id: NodeId, pose: &Pose) -> Posed {
+        let mut out = Posed::default();
+        let (Some(n), Some(kind)) = (self.doc.get(id), self.res.used_kind(&self.doc, id)) else {
+            return out;
+        };
+        if pose.values.is_empty() {
+            return out;
         }
-        let mut paint = self.doc.resolved_paint(id, paint).into_owned();
-        let mut changed = false;
-        for (item, colour) in pose.values.iter().filter_map(|(p, v)| match (p, v) {
-            (Property::Fill(item), Value::Color(c)) => Some((item, c)),
-            _ => None,
-        }) {
-            if let Some(f) = paint.fills.iter_mut().find(|f| f.id == *item) {
-                f.value.brush = BrushSource::Literal(Brush::Solid(*colour));
-                changed = true;
+        let paint = self.doc.resolved_paint(id, n.paint()).into_owned();
+        let base = keying::Fields {
+            opacity: n.opacity(),
+            visible: n.visible(),
+            fills: paint.fills,
+            strokes: paint.strokes,
+            effects: self.doc.resolved_effects(id, n.effects()).into_owned(),
+            kind: kind.clone(),
+        };
+        let ops = keying::value_ops(id, &base, None, &pose.values);
+        let after = base.clone().with(id, &ops);
+        for op in &ops {
+            match op {
+                Operation::SetFills { .. } | Operation::SetStrokes { .. } => {
+                    out.paint = Some(Paint {
+                        fills: after.fills.clone(),
+                        strokes: after.strokes.clone(),
+                    });
+                }
+                Operation::SetEffects { .. } => out.effects = Some(after.effects.clone()),
+                Operation::SetGeometry { geometry, .. } => match geometry {
+                    GeometryPatch::Size(_) => out.size = after.kind.box_size(),
+                    _ => out.radii = after.kind.corner_radii(),
+                },
+                Operation::SetVisible { visible, .. } => out.visible = Some(*visible),
+                _ => {}
             }
         }
-        changed.then_some(paint)
+        out
     }
 
     /// [`Self::look`] as `id` is drawn now, its pose and the poses above it
@@ -353,16 +386,23 @@ impl Player {
         let mut look = self.look(reference, id);
         look.rel = self.drawn_rel(reference, id);
         if let Some(pose) = self.pose_now(id) {
+            let posed = self.posed(id, &pose);
+            match posed.visible {
+                Some(false) => look.opacity = 0.0,
+                Some(true) if look.opacity == 0.0 => {
+                    look.opacity = self.doc.get(id).map_or(1.0, |n| n.opacity());
+                }
+                _ => {}
+            }
             if let Some(o) = pose.opacity
                 && look.opacity > 0.0
             {
                 look.opacity = o as f32;
             }
-            if let Some(n) = self.doc.get(id)
-                && let Some(paint) = self.posed_paint(id, n.paint(), &pose)
-            {
-                look.paint = paint;
-            }
+            look.paint = posed.paint.unwrap_or(look.paint);
+            look.effects = posed.effects.unwrap_or(look.effects);
+            look.size = posed.size.or(look.size);
+            look.radii = posed.radii.or(look.radii);
         }
         look
     }
@@ -434,6 +474,17 @@ impl Player {
         }
         (playing, due)
     }
+}
+
+/// The fields a pose changes on one layer, each `None` where it keeps the
+/// layer's own.
+#[derive(Default)]
+struct Posed {
+    paint: Option<Paint>,
+    effects: Option<Vec<Keyed<Effect>>>,
+    size: Option<Size>,
+    radii: Option<RoundedRectRadii>,
+    visible: Option<bool>,
 }
 
 /// `tracks` with the keys past the timeline's `length` left out, since they

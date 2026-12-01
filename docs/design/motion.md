@@ -359,8 +359,10 @@ the exported page and a take's video (`play.md`).
 
 - **A pose is drawn, never committed.** Each frame evaluates every shown owner's tracks as a
   closed function of play's clock (`timeline_at` → `pose` → `motion::compose` about the pivot,
-  over where layout placed the layer) and draws them as `Scene` patches: transform, opacity and
-  keyed fill colours. They go down first, so smart animate, scroll and drag patches draw over
+  over where layout placed the layer) and draws them as `Scene` patches: transform, opacity, and
+  every other keyed field written by `keying::value_ops` over the layer's resolved paint and
+  effects and laid-out size and radii, the same writer the editor settles with (`Player::posed`):
+  fills, strokes, shadows, blurs, radius, size and visibility. They go down first, so smart animate, scroll and drag patches draw over
   them. The copy keeps the design, so a take replays a timeline as it replays everything else.
 - **Owners in play are top-level frames and instance roots** (`find_tracks`, run again by
   `prepare` after a live edit). A layer's owner is the nearest instance root at or above it, else
@@ -391,10 +393,11 @@ the exported page and a take's video (`play.md`).
   (`look_drawn`, which `capture_state` also reads for a change of state), so a screen left
   mid-timeline morphs from what was on screen. Unpaired layers fade or slide from their posed
   opacity and transform.
-- Keys past the timeline's length are left out before sampling; a fill track whose fill is gone
-  is skipped.
+- Keys past the timeline's length are left out before sampling; a track whose item (fill,
+  stroke, effect) is gone is skipped.
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
-  scroll effect.
+  scroll effect, and its visibility (`shown_now`): a layer its track shows is hit, one it hides
+  is not.
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
   nothing animating. A take records it at its start and whenever it is given, and `restart`
   keeps it. `Player::has_timelines` answers whether there is anything for it to hold. The app's
