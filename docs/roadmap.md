@@ -41,10 +41,6 @@ in slice order.
 - **In an instance's own view the root's around-side is not composed**: the rewrite keys the
   main's side as if the timeline around it showed nothing, since that timeline's time is unknown
   there.
-- **The canvas's resize handles sit on the committed box**, not the posed width, so with a Width
-  track off its design value the handles and the drawn layer disagree.
-- **Rotation with a keyed size turns about different pivots**: the playhead and the player rotate
-  about the design box's pivot, while CSS's `transform-origin` follows the animated box.
 - **Code export shows a child its own visibility track shows while an ancestor's track hides
   it**, since CSS draws a visible element inside a hidden one; reported, not fixed.
 

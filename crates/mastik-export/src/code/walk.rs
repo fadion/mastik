@@ -821,6 +821,22 @@ impl Walk<'_> {
             });
             motion::write_transform(el, split, has, around);
         }
+        // A static turn sits about CSS's default origin, the centre of the box
+        // as it animates; a keyed size turns it about the design box's centre,
+        // as the player does, so the box grows from its own top-left.
+        if !turns
+            && (any(Property::Width) || any(Property::Height))
+            && let Placed::Box {
+                linear,
+                center,
+                top_left,
+                ..
+            } = placed
+            && css::matrix(linear).is_some()
+        {
+            let at = center - top_left;
+            el.set("transform-origin", format!("{} {}", px(at.x), px(at.y)));
+        }
         let counted = self.counted(screen);
         self.count(counted, anims.len() + own_anims.len(), 0);
         let parent = motion::Motion {

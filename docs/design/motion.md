@@ -295,6 +295,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
     and flip left in `transform`, and a constant shift in `translate` so moving the origin to the
     pivot leaves the design in place. `split_box` and `split_picture`'s unit tests pin both
     against `compose`.
+  - A turned box whose size is keyed but whose turn is not gets `transform-origin` at its design
+    centre in px: CSS's default origin is the centre of the box as it animates, while the player
+    and the playhead turn about the design box, so the box grows from its own top-left.
   - Absolute properties set their design value on the element: `--m-op: 0.5; opacity:
     var(--m-op, 0.5)`, `--m-color: #ff0000; background: var(--m-color, #ff0000)`.
   - A layer with an opacity or visibility track is always written: the walk elides only hidden

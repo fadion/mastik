@@ -1502,6 +1502,39 @@ fn width_and_height_animate_through_registered_lengths() {
     );
 }
 
+/// A turned box whose size is keyed turns about its design centre in px, as
+/// the player does, not CSS's default centre of the box as it animates.
+///
+/// flip: `Walk::animate` leaving the origin to CSS → fails at "about the
+/// design centre".
+#[test]
+fn a_turned_box_with_a_keyed_size_turns_about_its_design_centre() {
+    let mut f = dressed();
+    let boxed = f
+        .doc
+        .get(f.board)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| f.doc.get(*c).unwrap().name() == "Box")
+        .expect("fixture: the box");
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTransform {
+            id: boxed,
+            transform: Affine::translate((20.0, 150.0)) * Affine::rotate(0.5),
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let b = rule(&file(&out, "styles.css"), ".box").to_string();
+    assert!(b.contains("transform: matrix("), "fixture: turned: {b}");
+    assert!(
+        b.contains("transform-origin: 25px 20px;"),
+        "about the design centre: {b}"
+    );
+}
+
 /// A layer hidden at its design time but keyed on visibility is still written,
 /// hidden; its track animates `visibility`'s two keywords, each keyframe
 /// stepping at its end. One hidden in a layout's flow is left out, since CSS

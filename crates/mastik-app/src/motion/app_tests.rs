@@ -135,6 +135,47 @@ fn the_playhead_draws_the_scope_and_leaving_drops_it() {
     assert!((drawn_x(&f) - 20.0).abs() < 1e-6, "the design again");
 }
 
+/// The selection's box, which the resize handles stand on, is the posed width
+/// at the playhead, not the committed one.
+///
+/// flip: `clear_preview` dropping the playhead's layer → fails at "the posed
+/// width".
+#[test]
+fn the_selection_box_follows_a_posed_width() {
+    let mut f = fixture();
+    let wide = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Width,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(100.0),
+                    ease: Ease::Curve(mastik_core::prototype::Easing::Linear),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(200.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    let mut tracks = f.app.session.doc.get(f.card).unwrap().tracks().to_vec();
+    tracks.push(wide);
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetTracks {
+        id: f.card,
+        tracks,
+    }])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let b = f.app.session.preview_local_box(f.card).unwrap();
+    assert!((b.width() - 200.0).abs() < 1e-6, "the posed width: {b:?}");
+}
+
 /// Snapping reads the playhead: a posed layer is a target where it is drawn,
 /// and a move snaps its box from there.
 ///
