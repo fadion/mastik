@@ -27,7 +27,8 @@ pub(crate) enum ResizeKeys {
     /// Scale factors, as CSS `scale` plays them: type, strokes and radii grow too.
     #[default]
     Scale,
-    /// The layer's size. Size has no track yet, so the switch is shown disabled.
+    /// The layer's width and height, as CSS `width` and `height` play them: the
+    /// box is laid out again, its type and strokes keeping their size.
     Size,
 }
 
@@ -60,6 +61,8 @@ pub(crate) struct Motion {
     pub focused: bool,
     /// Rows opened into one row per track.
     pub open: Vec<NodeId>,
+    /// The Key card's colour, as typed and not yet committed, for its first key.
+    pub colour_draft: Option<crate::ui::Draft<KeyRef>>,
     /// Code export's refusals for the selected layers (`mastik_export::motion_blocker`),
     /// worked out once per document revision since each asks the export's walk.
     pub blocked: (u64, Vec<(NodeId, Option<String>)>),
@@ -346,14 +349,174 @@ fn resized(doc: &Document, res: &Resolved, id: NodeId, tx: &Transaction) -> Opti
         .then_some((old, new))
 }
 
+/// What the rewrite took over from an edit of one layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Handled {
+    Transform,
+    /// A resize turned to scale: the box keeps its design size.
+    Size,
+    /// The absolute fields, written again as the design keeps them.
+    Fields,
+}
+
+/// The layer whose absolute fields `op` writes (`keying::Fields::with`'s
+/// operations): opacity, visibility, fills, strokes, effects, size or corners.
+fn field_op(op: &Operation) -> Option<NodeId> {
+    match op {
+        Operation::SetOpacity { id, .. }
+        | Operation::SetVisible { id, .. }
+        | Operation::SetFills { id, .. }
+        | Operation::SetStrokes { id, .. }
+        | Operation::SetEffects { id, .. }
+        | Operation::SetGeometry {
+            id,
+            geometry:
+                GeometryPatch::Size(_) | GeometryPatch::CornerRadii(_) | GeometryPatch::CornerRadius(_),
+        } => Some(*id),
+        _ => None,
+    }
+}
+
+fn is_size(op: &Operation) -> bool {
+    matches!(
+        op,
+        Operation::SetGeometry {
+            geometry: GeometryPatch::Size(_),
+            ..
+        }
+    )
+}
+
+/// Whether `n`'s fields take `op` in: a size needs a box of its own, a radius
+/// corners. An operation they do not take is never dropped for [`field_diff`]'s.
+fn folds(n: &mastik_core::Node, op: &Operation) -> bool {
+    match op {
+        Operation::SetGeometry {
+            geometry: GeometryPatch::Size(_),
+            ..
+        } => n.kind().box_size().is_some(),
+        Operation::SetGeometry { .. } => n.kind().corner_radii().is_some(),
+        _ => true,
+    }
+}
+
+/// The absolute properties of layer `id` that `ops` reach, over its fields
+/// after them: each fill's colour, each stroke's colour and width, each effect's
+/// shadow numbers and colour or blur radius, the radius, the size, opacity and
+/// visibility. A property of another kind than its item is skipped by
+/// `design_value`.
+fn written_properties(id: NodeId, ops: &[Operation], f: &keying::Fields) -> Vec<Property> {
+    let mut out = Vec::new();
+    for op in ops {
+        match op {
+            Operation::SetOpacity { id: i, .. } if *i == id => out.push(Property::Opacity),
+            Operation::SetVisible { id: i, .. } if *i == id => out.push(Property::Visible),
+            Operation::SetFills { id: i, .. } if *i == id => {
+                out.extend(f.fills.iter().map(|x| Property::Fill(x.id)));
+            }
+            Operation::SetStrokes { id: i, .. } if *i == id => {
+                for s in &f.strokes {
+                    out.extend([Property::StrokeColor(s.id), Property::StrokeWidth(s.id)]);
+                }
+            }
+            Operation::SetEffects { id: i, .. } if *i == id => {
+                for e in &f.effects {
+                    out.extend([
+                        Property::ShadowX(e.id),
+                        Property::ShadowY(e.id),
+                        Property::ShadowBlur(e.id),
+                        Property::ShadowSpread(e.id),
+                        Property::ShadowColor(e.id),
+                        Property::Blur(e.id),
+                    ]);
+                }
+            }
+            Operation::SetGeometry { id: i, geometry } if *i == id => match geometry {
+                GeometryPatch::Size(_) => out.extend([Property::Width, Property::Height]),
+                _ => out.push(Property::Radius),
+            },
+            _ => {}
+        }
+    }
+    let mut seen = Vec::new();
+    out.retain(|p| {
+        let first = !seen.contains(p);
+        seen.push(*p);
+        first
+    });
+    out
+}
+
+/// Whether `a` shows `b`: numbers within a millionth, colours exactly.
+fn same_value(a: Option<Value>, b: Value) -> bool {
+    match (a, b) {
+        (Some(Value::Number(x)), Value::Number(y)) => (x - y).abs() < 1e-6,
+        (a, b) => a == Some(b),
+    }
+}
+
+/// The operations that take layer `id`'s absolute fields from `from` to `to`.
+fn field_diff(id: NodeId, from: &keying::Fields, to: &keying::Fields) -> Vec<Operation> {
+    let mut ops = Vec::new();
+    if to.opacity != from.opacity {
+        ops.push(Operation::SetOpacity {
+            id,
+            opacity: to.opacity,
+        });
+    }
+    if to.visible != from.visible {
+        ops.push(Operation::SetVisible {
+            id,
+            visible: to.visible,
+        });
+    }
+    if to.fills != from.fills {
+        ops.push(Operation::SetFills {
+            id,
+            fills: to.fills.clone(),
+        });
+    }
+    if to.strokes != from.strokes {
+        ops.push(Operation::SetStrokes {
+            id,
+            strokes: to.strokes.clone(),
+        });
+    }
+    if to.effects != from.effects {
+        ops.push(Operation::SetEffects {
+            id,
+            effects: to.effects.clone(),
+        });
+    }
+    if let Some(s) = to.kind.box_size()
+        && from.kind.box_size() != Some(s)
+    {
+        ops.push(Operation::SetGeometry {
+            id,
+            geometry: GeometryPatch::Size(s),
+        });
+    }
+    if let Some(r) = to.kind.corner_radii()
+        && from.kind.corner_radii() != Some(r)
+    {
+        ops.push(Operation::SetGeometry {
+            id,
+            geometry: GeometryPatch::CornerRadii(r),
+        });
+    }
+    ops
+}
+
 /// Rewrite `tx`, an edit made at the playhead, so each keyed property of a layer
 /// on the scope's timeline changes its key there rather than the design.
 ///
 /// A transform edit is read as the change it makes to the committed layer,
 /// applied to the layer as drawn: the canvas's tools edit the committed layer.
-/// A property with no track (and no Auto-key) changes the design, as outside
-/// Motion mode; at the design time a keyed property's key and the design move
-/// together.
+/// An absolute field (opacity, a colour, a width, a shadow, a blur, the radius,
+/// the size, visibility) is compared with what the playhead draws and keyed
+/// where it differs. A property with no track (and no Auto-key) changes the
+/// design, as outside Motion mode; at the design time a keyed property's key
+/// and the design move together.
 pub(crate) fn rewrite(
     doc: &Document,
     res: &Resolved,
@@ -364,14 +527,11 @@ pub(crate) fn rewrite(
     let mut touched: Vec<NodeId> = Vec::new();
     for op in &tx.0 {
         let id = match op {
-            Operation::SetTransform { id, .. }
-            | Operation::SetOpacity { id, .. }
-            | Operation::SetFills { id, .. }
-            | Operation::SetGeometry {
-                id,
-                geometry: GeometryPatch::Size(_),
-            } => *id,
-            _ => continue,
+            Operation::SetTransform { id, .. } => *id,
+            op => match field_op(op) {
+                Some(id) => id,
+                None => continue,
+            },
         };
         if !touched.contains(&id) && on_scope(doc, id, cx.owner) {
             touched.push(id);
@@ -394,11 +554,9 @@ pub(crate) fn rewrite(
     let mut out: Vec<Operation> = Vec::new();
     let mut extra: Vec<Operation> = Vec::new();
     let mut keyed: Vec<(NodeId, Property)> = Vec::new();
-    let mut handled: Vec<(NodeId, u8)> = Vec::new();
-    const TRANSFORM: u8 = 0;
-    const KIND: u8 = 1;
-    const OPACITY: u8 = 2;
-    const FILLS: u8 = 3;
+    // Per layer: its transform rewritten, its resize turned to scale, its
+    // absolute fields rewritten.
+    let mut handled: Vec<(NodeId, Handled)> = Vec::new();
     for &id in &touched {
         let Some(n) = doc.get(id) else { continue };
         let bp = keying::by_parent_in(doc, id, cx.owner);
@@ -421,16 +579,26 @@ pub(crate) fn rewrite(
             _ => None,
         });
         let size = resized(doc, res, id, &tx);
+        let scale_keyed = has(&tracks, Property::ScaleX)
+            || has(&tracks, Property::ScaleY)
+            || may(Property::ScaleX);
+        let to_scale = size.filter(|_| cx.resize_scale && cx.at != cx.design_ms && scale_keyed);
+        // Otherwise a resize keys width and height where they have a track, or,
+        // with *Resizing keys · Size*, where Auto-key may make one.
+        let size_keys = size.is_some()
+            && to_scale.is_none()
+            && (has(&tracks, Property::Width)
+                || has(&tracks, Property::Height)
+                || (!cx.resize_scale && may(Property::Width)));
         if new_t.is_some() || size.is_some() {
             let design = n.transform();
             let pivot = keying::pivot_of(doc, res, id);
             let edited = new_t.unwrap_or(design);
             let delta = edited * design.inverse();
             let target = delta * mastik_core::motion::compose(design, pivot, &shown);
-            let scale_keyed = has(&tracks, Property::ScaleX)
-                || has(&tracks, Property::ScaleY)
-                || may(Property::ScaleX);
-            let to_scale = size.filter(|_| cx.resize_scale && cx.at != cx.design_ms && scale_keyed);
+            // Size keyed off the design time leaves the design's box, and its
+            // pivot, as they are.
+            let keeps_box = size_keys && cx.at != cx.design_ms;
             // The point the drawn layer turns about, after the edit.
             let (pp, ratio) = match (to_scale, size) {
                 (Some((o, nw)), _) => {
@@ -444,11 +612,11 @@ pub(crate) fn rewrite(
                     );
                     (p, r)
                 }
-                (None, Some((_, nw))) => (
+                (None, Some((_, nw))) if !keeps_box => (
                     mastik_core::geometry::pivot_point(n.pivot(), nw),
                     Vec2::new(1.0, 1.0),
                 ),
-                (None, None) => (pivot, Vec2::new(1.0, 1.0)),
+                (None, _) => (pivot, Vec2::new(1.0, 1.0)),
             };
             let angle_d = Orientation::of(design).angle;
             let [a, b, c, d, _, _] = design.as_coeffs();
@@ -515,99 +683,85 @@ pub(crate) fn rewrite(
                     transform: new_design,
                 });
             }
-            handled.push((id, TRANSFORM));
+            handled.push((id, Handled::Transform));
             if to_scale.is_some() {
-                handled.push((id, KIND));
+                handled.push((id, Handled::Size));
             }
         }
 
-        // Opacity, absolute.
-        if let Some(o) = tx.0.iter().rev().find_map(|op| match op {
-            Operation::SetOpacity { id: i, opacity } if *i == id => Some(*opacity),
-            _ => None,
-        }) {
-            // Compared with what is drawn, keyed as the scope's factor of it.
-            let was = shown.opacity.unwrap_or(f64::from(n.opacity()));
-            let v = f64::from(o);
-            let mine = match other.opacity {
-                Some(m) if m > 1e-9 => v / m,
-                _ => v,
-            };
-            if has(&tracks, Property::Opacity) || ((v - was).abs() > 1e-6 && may(Property::Opacity))
-            {
-                if (v - was).abs() > 1e-6 {
-                    set_key(
-                        &mut tracks,
-                        ids,
-                        (Property::Opacity, bp),
-                        (cx.at, Value::Number(mine.clamp(0.0, 1.0))),
-                        (cx.design_ms, Value::Number(f64::from(n.opacity()))),
-                    );
-                    changed_props.push(Property::Opacity);
-                }
-                let t = tracks
-                    .iter()
-                    .find(|t| t.property == Property::Opacity && t.by_parent == bp);
-                let design = t
-                    .and_then(|t| sample(t, f64::from(cx.design_ms)).number())
-                    .unwrap_or(f64::from(n.opacity()));
-                if (design - f64::from(n.opacity())).abs() > 1e-6 {
-                    extra.push(Operation::SetOpacity {
-                        id,
-                        opacity: design as f32,
-                    });
-                }
-                handled.push((id, OPACITY));
-            }
-        }
-
-        // Fill colours, absolute.
-        if let Some(fills) = tx.0.iter().rev().find_map(|op| match op {
-            Operation::SetFills { id: i, fills } if *i == id => Some(fills.clone()),
-            _ => None,
-        }) {
-            let mut design_fills = fills.clone();
+        // The absolute fields the edit writes: each compared with what is drawn
+        // and keyed where it differs, the design kept at its design-time value.
+        let ops: Vec<Operation> =
+            tx.0.iter()
+                .filter(|op| field_op(op) == Some(id))
+                .filter(|op| to_scale.is_none() || !is_size(op))
+                .cloned()
+                .collect();
+        if !ops.is_empty() {
+            let base = keying::Fields::of(n);
+            let edited = base.clone().with(id, &ops);
+            let mut opacity_design = None;
+            let mut design_values: Vec<(Property, Value)> = Vec::new();
             let mut any = false;
-            for f in fills.iter() {
-                let Some(c) = keying::solid(&fills, f.id) else {
+            for p in written_properties(id, &ops, &edited) {
+                let Some(v) = edited.design_value(p) else {
                     continue;
                 };
-                let p = Property::Fill(f.id);
-                let committed = keying::solid(&n.paint().fills, f.id);
-                let was = shown.fill(f.id).or(committed);
-                let differs = was != Some(c);
-                if !(has(&tracks, p) || (differs && may(p))) {
+                let committed = base.design_value(p);
+                let drawn = match p {
+                    Property::Opacity => shown.opacity.map(Value::Number),
+                    _ => shown.values.iter().find(|(q, _)| *q == p).map(|(_, v)| *v),
+                };
+                let differs = !same_value(drawn.or(committed), v);
+                let sized = matches!(p, Property::Width | Property::Height);
+                // A size the resize turned to scale, or left to the design.
+                if sized && !size_keys {
+                    continue;
+                }
+                // The other owner's own property, which this timeline may not key.
+                let theirs = !p.combines() && other.values.iter().any(|(q, _)| *q == p);
+                let new_track = differs && may(p) && !(sized && cx.resize_scale);
+                if theirs || !(has(&tracks, p) || new_track) {
                     continue;
                 }
                 if differs {
+                    // Keyed as the scope's factor of what the other owner draws.
+                    let mine = match (p, v, other.opacity) {
+                        (Property::Opacity, Value::Number(o), Some(m)) if m > 1e-9 => {
+                            Value::Number(o / m)
+                        }
+                        _ => v,
+                    };
+                    let mine = match (mine, p.range()) {
+                        (Value::Number(x), Some(r)) => Value::Number(x.clamp(*r.start(), *r.end())),
+                        (m, _) => m,
+                    };
                     set_key(
                         &mut tracks,
                         ids,
                         (p, bp),
-                        (cx.at, Value::Color(c)),
-                        (cx.design_ms, Value::Color(committed.unwrap_or(c))),
+                        (cx.at, mine),
+                        (cx.design_ms, committed.unwrap_or(v)),
                     );
                     changed_props.push(p);
                 }
-                let t = tracks.iter().find(|t| t.property == p && t.by_parent == bp);
-                let design = t
-                    .and_then(|t| sample(t, f64::from(cx.design_ms)).color())
-                    .or(committed);
-                if let (Some(design), Some(df)) =
-                    (design, design_fills.iter_mut().find(|d| d.id == f.id))
-                {
-                    df.brush = mastik_core::Brush::Solid(design).into();
+                let design = tracks
+                    .iter()
+                    .find(|t| t.property == p && t.by_parent == bp)
+                    .map(|t| sample(t, f64::from(cx.design_ms)))
+                    .or(committed)
+                    .unwrap_or(v);
+                match (p, design) {
+                    (Property::Opacity, Value::Number(o)) => opacity_design = Some(o),
+                    _ => design_values.push((p, design)),
                 }
                 any = true;
             }
             if any {
-                if design_fills != n.paint().fills {
-                    extra.push(Operation::SetFills {
-                        id,
-                        fills: design_fills,
-                    });
-                }
-                handled.push((id, FILLS));
+                let fix = keying::value_ops(id, &edited, opacity_design, &design_values);
+                let design = edited.clone().with(id, &fix);
+                extra.extend(field_diff(id, &base, &design));
+                handled.push((id, Handled::Fields));
             }
         }
 
@@ -621,20 +775,17 @@ pub(crate) fn rewrite(
         }
     }
     for op in tx.0 {
-        let kind = match &op {
-            Operation::SetTransform { id, .. } => Some((*id, TRANSFORM)),
-            Operation::SetGeometry {
-                id,
-                geometry: GeometryPatch::Size(_),
-            } => Some((*id, KIND)),
-            Operation::SetOpacity { id, .. } => Some((*id, OPACITY)),
-            Operation::SetFills { id, .. } => Some((*id, FILLS)),
-            _ => None,
+        let dropped = match &op {
+            Operation::SetTransform { id, .. } => handled.contains(&(*id, Handled::Transform)),
+            op => field_op(op).is_some_and(|id| {
+                (handled.contains(&(id, Handled::Fields))
+                    && doc.get(id).is_some_and(|n| folds(n, op)))
+                    || (is_size(op) && handled.contains(&(id, Handled::Size)))
+            }),
         };
-        if kind.is_some_and(|k| handled.contains(&k)) {
-            continue;
+        if !dropped {
+            out.push(op);
         }
-        out.push(op);
     }
     out.extend(extra);
     Rewritten {
@@ -659,15 +810,16 @@ pub(crate) fn preview_ops(
     for op in &rw.tx.0 {
         match op {
             Operation::SetTracks { id, .. } => posed.push(*id),
-            Operation::SetTransform { id, .. }
-            | Operation::SetOpacity { id, .. }
-            | Operation::SetFills { id, .. }
-                if on_scope(doc, *id, cx.owner) =>
-            {
-                posed.push(*id);
+            op => {
+                let id = match op {
+                    Operation::SetTransform { id, .. } => Some(*id),
+                    op => field_op(op),
+                };
+                if let Some(id) = id.filter(|id| on_scope(doc, *id, cx.owner)) {
+                    posed.push(id);
+                }
                 ops.push(op.clone());
             }
-            _ => ops.push(op.clone()),
         }
     }
     posed.sort();

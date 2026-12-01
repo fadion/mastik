@@ -10,6 +10,7 @@ use crate::motion::{self, KeyRef, panel::seconds};
 use crate::theme::{self, icon};
 use crate::ui::{self, Prefix, Scrub};
 use mastik_core::motion::{Ease, Jump, Property, Track, Value};
+use mastik_core::peniko::Color;
 use mastik_core::prototype::Timing;
 use mastik_core::{Keyed, NodeId, Transaction};
 
@@ -102,8 +103,9 @@ impl MastikApp {
 
     /// The picked keys' *Time* and *Value*: what they share, *Mixed* where they
     /// differ, as the inspector shows several layers. An edit gives every key the
-    /// value set. *Value* is offered only while every key's number has one unit;
-    /// one colour key shows its hex read-only.
+    /// value set. *Value* is a number while every key's has one unit and range, a
+    /// colour field while every key is a colour, and *Shown · Hidden* while every
+    /// key is a visibility.
     fn key_time_value(
         &mut self,
         ui: &mut egui::Ui,
@@ -120,16 +122,25 @@ impl MastikApp {
             .iter()
             .filter_map(|(k, t)| t.key_at(k.ms).map(|key| (key.value, t.property)))
             .collect();
+        // Opacity shares scale's unit but not its range; visibility is a choice.
         let numbers: Option<Vec<f64>> = values
             .iter()
             .map(|(v, p)| match v {
-                // Opacity shares scale's unit but not its range.
                 Value::Number(n)
                     if unit_of(*p) == unit_of(values[0].1)
-                        && (*p == Property::Opacity) == (values[0].1 == Property::Opacity) =>
+                        && p.range() == values[0].1.range()
+                        && !p.is_held() =>
                 {
                     Some(*n)
                 }
+                _ => None,
+            })
+            .collect();
+        let colours: Option<Vec<Color>> = values.iter().map(|(v, _)| v.color()).collect();
+        let visible: Option<Vec<bool>> = values
+            .iter()
+            .map(|(v, p)| match (p, v) {
+                (Property::Visible, Value::Number(n)) => Some(*n >= 0.5),
                 _ => None,
             })
             .collect();
@@ -202,31 +213,90 @@ impl MastikApp {
                         None => "The key's value",
                     });
                     let mut nv = shown / scale;
-                    if *p == Property::Opacity {
-                        nv = nv.clamp(0.0, 1.0);
+                    if let Some(r) = p.range() {
+                        nv = nv.clamp(*r.start(), *r.end());
                     }
                     if (nv - nums[0]).abs() > 1e-9 && !rv.dragged() && !rv.has_focus() {
                         out = Some(self.key_value_tx(&refs, Value::Number(nv), design_ms));
                         name = "Key value";
                     }
                 }
-                (None, Some((Value::Color(c), _))) if refs.len() == 1 => {
-                    ui.label(
-                        egui::RichText::new(ui::hex_of(*c))
-                            .size(ui::CONTROL_PT)
-                            .monospace()
-                            .color(theme::text::strong()),
-                    )
-                    .on_hover_text(
-                        "A colour key takes the fill's colour: edit the fill at this time",
-                    );
+                _ if colours.is_some() => {
+                    let cs = colours.as_deref().unwrap_or_default();
+                    if let Some(c) = self.key_colour_field(ui, half, first, cs) {
+                        out = Some(self.key_value_tx(&refs, Value::Color(c), design_ms));
+                        name = "Key value";
+                    }
                 }
-                _ => {}
+                _ => {
+                    if let Some(on) = visible.as_deref() {
+                        let at = match on.iter().all(|s| *s == on[0]) {
+                            true => usize::from(!on[0]),
+                            false => usize::MAX,
+                        };
+                        let pick = ui::segmented_tipped(
+                            ui,
+                            half,
+                            ui::SEGMENT_CELL_H,
+                            2,
+                            at,
+                            |_| true,
+                            |i| match i {
+                                0 => "The layer is shown from this key until the next",
+                                _ => "The layer is hidden from this key until the next",
+                            },
+                            |p, i, r, on| ui::segment_label(p, r, ["Shown", "Hidden"][i], on),
+                        );
+                        if let Some(i) = pick.filter(|i| *i != at) {
+                            let v = Value::Number(if i == 0 { 1.0 } else { 0.0 });
+                            out = Some(self.key_value_tx(&refs, v, design_ms));
+                            name = "Key value";
+                        }
+                    }
+                }
             }
         });
         if let Some(tx) = out {
             self.session.name_step(name, icon::KEYFRAME);
             self.commit_edit(tx);
+        }
+    }
+
+    /// The picked colour keys' *Value*, `w` wide: their shared colour, or *Mixed*,
+    /// typed as the inspector's hex is. A typed alpha sets the keys' alpha; a
+    /// colour without one keeps the first key's. Answers the colour to give
+    /// every key, on a committing defocus.
+    fn key_colour_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        w: f32,
+        first: KeyRef,
+        colours: &[Color],
+    ) -> Option<Color> {
+        let c0 = *colours.first()?;
+        let mixed = colours.iter().any(|c| *c != c0);
+        let ctx = ui.ctx().clone();
+        let mut text = match ui::Draft::live(&mut self.session.motion.colour_draft, &ctx, first) {
+            Some(d) => d.text.clone(),
+            None if mixed => ui::MIXED_WORD.to_string(),
+            None => ui::hex_of(c0),
+        };
+        let ink = match mixed {
+            true => egui::Color32::TRANSPARENT,
+            false => ui::color_to_egui(c0),
+        };
+        let resp = ui::colour_text_field(ui, egui::vec2(w, ui::CONTROL_H), &mut text, ink)
+            .on_hover_text("The key's colour: a hex, rgb(), hsl() or a colour's name");
+        let typed = ui::Draft::follow(&mut self.session.motion.colour_draft, &resp, first, &text)?;
+        match crate::colour_text::parse(&typed) {
+            Some(_) if !mixed && crate::colour_text::matches(&typed, c0) => None,
+            Some(t) => Some(t.color(c0.components[3])),
+            None => {
+                if let Some(why) = crate::colour_text::refusal(&typed) {
+                    self.session.info(why);
+                }
+                None
+            }
         }
     }
 

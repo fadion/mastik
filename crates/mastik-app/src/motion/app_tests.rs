@@ -295,6 +295,127 @@ fn moving_the_design_time_re_derives_the_design() {
     );
 }
 
+/// A stroke's weight edited at the playhead under Auto-key, through the commit
+/// door: the width is keyed there and drawn there, the design keeps its width,
+/// and the step names the track.
+///
+/// flip: `field_op` leaving out `SetStrokes` → fails at "the design keeps its
+/// width".
+#[test]
+fn a_stroke_weight_at_the_playhead_is_a_key_edit() {
+    let mut f = fixture();
+    let item = f.app.session.ids.mint_item();
+    let stroke = mastik_core::node::Stroke {
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+        width: 2.0,
+        ..Default::default()
+    };
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetStrokes {
+                id: f.card,
+                strokes: vec![Keyed::new(item, stroke)],
+            }]))
+    );
+    f.app.set_motion_mode(true);
+    f.app.session.motion.auto_key = true;
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let mut strokes = f
+        .app
+        .session
+        .doc
+        .get(f.card)
+        .unwrap()
+        .paint()
+        .strokes
+        .clone();
+    strokes[0].value.width = 8.0;
+    f.app
+        .session
+        .name_step("Stroke weight", crate::theme::icon::STROKE_WEIGHT);
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetStrokes {
+        id: f.card,
+        strokes,
+    }])));
+    let n = f.app.session.doc.get(f.card).unwrap();
+    assert_eq!(
+        n.paint().strokes[0].width,
+        2.0,
+        "the design keeps its width"
+    );
+    let t = n
+        .tracks()
+        .iter()
+        .find(|t| t.property == Property::StrokeWidth(item))
+        .expect("a width track");
+    assert_eq!(t.key_at(500).and_then(|k| k.value.number()), Some(8.0));
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let drawn = f
+        .app
+        .session
+        .display_node(f.card)
+        .map(|n| n.paint().strokes[0].width);
+    assert_eq!(drawn, Some(8.0), "drawn at the playhead");
+    let step = f
+        .app
+        .session
+        .history
+        .done()
+        .last()
+        .map(|s| s.note.label.clone());
+    assert_eq!(step.as_deref(), Some("Key Card stroke width"));
+}
+
+/// The header's *Resizing keys* reaches the commit door: under Auto-key a
+/// resize at the playhead keys scale with *Scale* and width with *Size*.
+///
+/// flip: `Ctx::of` reading every switch as *Scale* → fails at "Size keys the
+/// width".
+#[test]
+fn resizing_keys_picks_scale_or_size() {
+    let resize = |mode: super::ResizeKeys| {
+        let mut f = fixture();
+        f.app.set_motion_mode(true);
+        f.app.session.motion.auto_key = true;
+        f.app.session.motion.resize = mode;
+        f.app.motion_seek(250.0);
+        f.app.session.refresh_playhead();
+        let design = f.app.session.doc.get(f.card).unwrap().transform();
+        f.app
+            .session
+            .name_step("Resize", crate::theme::icon::ARROWS_OUT);
+        assert!(f.app.commit_edit(Transaction(vec![
+            Operation::SetGeometry {
+                id: f.card,
+                geometry: mastik_core::GeometryPatch::Size(Size::new(150.0, 50.0)),
+            },
+            Operation::SetTransform {
+                id: f.card,
+                transform: design,
+            },
+        ])));
+        let n = f.app.session.doc.get(f.card).unwrap();
+        assert_eq!(n.kind().box_size(), Some(Size::new(100.0, 50.0)));
+        let at = |p: Property| {
+            n.tracks()
+                .iter()
+                .find(|t| t.property == p)
+                .and_then(|t| t.key_at(250))
+                .and_then(|k| k.value.number())
+        };
+        (at(Property::ScaleX), at(Property::Width))
+    };
+    let (scale, width) = resize(super::ResizeKeys::Scale);
+    assert!(scale.is_some_and(|s| (s - 1.5).abs() < 1e-6), "{scale:?}");
+    assert_eq!(width, None, "Scale leaves the width alone");
+    let (scale, width) = resize(super::ResizeKeys::Size);
+    assert_eq!(width, Some(150.0), "Size keys the width");
+    assert_eq!(scale, None);
+}
+
 /// Scale's key keys x and y together, and takes both off together.
 ///
 /// flip: `toggle_key` keying the clicked property alone → fails at "y with it".

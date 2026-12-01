@@ -1533,12 +1533,13 @@ impl MastikApp {
         }
         let bound = self.field_var(key).is_some();
         let mut close = false;
-        // In Motion mode a fill's colour keys from here: it has no prefix to key from.
+        // In Motion mode a colour and the eye key from here: they have no prefix
+        // to key from.
         let keying = match key {
-            FieldKey::Paint {
-                id,
-                slot: super::paint::PaintSlot::Fill(i),
-            } if !bound => self.fill_key_row(id, i),
+            FieldKey::Paint { id, slot } if !bound => self.colour_key_row(id, slot),
+            FieldKey::Visible { id } if !bound => {
+                self.key_row(id, mastik_core::motion::Property::Visible)
+            }
             _ => None,
         };
         let rows = if bound { 3.0 } else { 2.0 } + if keying.is_some() { 1.0 } else { 0.0 };

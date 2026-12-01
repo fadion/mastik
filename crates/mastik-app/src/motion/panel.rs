@@ -419,16 +419,35 @@ impl MastikApp {
         self.commit_edit(tx);
     }
 
-    /// The fill hex's right-click row in Motion mode: the fill's colour keyed at
+    /// A colour hex's right-click row in Motion mode, for a fill's, a stroke's or
+    /// a shadow's colour, which have no prefix to key from: the colour keyed at
     /// the playhead (*Add key at 1.00 s*), or its key there removed. `None`
-    /// outside Motion mode or for a fill that may not be keyed.
-    pub(crate) fn fill_key_row(
+    /// outside Motion mode, for another slot, or for a colour that may not be
+    /// keyed.
+    pub(crate) fn colour_key_row(
         &self,
         id: NodeId,
-        index: usize,
+        slot: crate::panels::paint::PaintSlot,
     ) -> Option<(NodeId, Property, String)> {
-        let item = self.session.doc.get(id)?.paint().fills.get(index)?.id;
-        let property = Property::Fill(item);
+        use crate::panels::paint::PaintSlot;
+        let n = self.session.doc.get(id)?;
+        let property = match slot {
+            PaintSlot::Fill(i) => Property::Fill(n.paint().fills.get(i)?.id),
+            PaintSlot::Stroke(i) => Property::StrokeColor(n.paint().strokes.get(i)?.id),
+            PaintSlot::Effect(i, 0) => Property::ShadowColor(n.effects().get(i)?.id),
+            _ => return None,
+        };
+        self.key_row(id, property)
+    }
+
+    /// A field menu's first row in Motion mode for `property` of `id`: *Add key
+    /// at 1.00 s*, or *Remove key at 1.00 s* while a key sits at the playhead.
+    /// `None` outside Motion mode or for a property that may not be keyed.
+    pub(crate) fn key_row(
+        &self,
+        id: NodeId,
+        property: Property,
+    ) -> Option<(NodeId, Property, String)> {
         let at = self.session.motion.playhead;
         let label = match self.key_mark(id, property)? {
             ui::KeyMark::Refused(_) => return None,
@@ -732,18 +751,17 @@ impl MastikApp {
                 ui::SEGMENT_CELL_H,
                 2,
                 usize::from(resize == ResizeKeys::Size),
-                |i| i == 0,
+                |_| true,
                 |i| match i {
-                    0 => "Resizing at the playhead keys scale",
-                    _ => "Size has no track yet: resizing keys scale",
+                    0 => "Resizing at the playhead keys scale: type, strokes and corners grow with the layer",
+                    _ => "Resizing at the playhead keys width and height: the layer is laid out again at each size",
                 },
-                |p, i, r, on| match i {
-                    0 => ui::segment_label(p, r, "Scale", on),
-                    _ => ui::segment_label_disabled(p, r, "Size"),
-                },
+                |p, i, r, on| ui::segment_label(p, r, ["Scale", "Size"][i], on),
             );
-            if pick == Some(0) {
-                self.session.motion.resize = ResizeKeys::Scale;
+            match pick {
+                Some(0) => self.session.motion.resize = ResizeKeys::Scale,
+                Some(_) => self.session.motion.resize = ResizeKeys::Size,
+                None => {}
             }
         });
         ui.add_space(6.0);
@@ -925,8 +943,8 @@ impl MastikApp {
                         },
                     );
                     // An overridden track's mark, else an overridden instance
-                    // field's, as the field's beside its label: a dot, ↺ under the
-                    // pointer.
+                    // field's, as the field's beside its label: the shared item
+                    // slot, a dot with ↺ under the pointer, or the instance's own.
                     let reset = match (state, tr) {
                         (Some(ItemState::Overridden), Some(t)) => {
                             super::reset_track(doc, &self.session.resolved, owner, id, t.id)
@@ -934,52 +952,29 @@ impl MastikApp {
                         }
                         _ => self.track_reset(id, property),
                     };
-                    if inside && reset.is_none() && state == Some(ItemState::Local) {
-                        let slot = egui::Rect::from_center_size(
-                            egui::pos2(name_r.right() + 8.0, band.center().y),
-                            egui::vec2(14.0, row_h),
+                    let slot_state = match (&reset, state) {
+                        (Some(_), _) => Some(ItemState::Overridden),
+                        (None, Some(ItemState::Local)) if inside => Some(ItemState::Local),
+                        _ => None,
+                    };
+                    if let Some(slot_state) = slot_state {
+                        let slot = egui::Rect::from_min_size(
+                            egui::pos2(name_r.right() + 1.0, band.top()),
+                            egui::vec2(crate::panels::ITEM_SLOT_W, row_h),
                         );
-                        painter.text(
-                            slot.center(),
-                            egui::Align2::CENTER_CENTER,
-                            icon::INSTANCE_LOCAL,
-                            theme::icon_font(11.0),
-                            theme::text::muted(),
-                        );
-                        ui.interact(
-                            slot,
-                            ui.id().with(("motion-row-local", id, property)),
-                            egui::Sense::hover(),
-                        )
-                        .on_hover_text("This instance's own — not in the main");
-                    }
-                    if let Some((tip, tx)) = reset {
-                        let slot = egui::Rect::from_center_size(
-                            egui::pos2(name_r.right() + 8.0, band.center().y),
-                            egui::vec2(14.0, row_h),
-                        );
-                        let hit = ui
-                            .interact(
-                                slot,
-                                ui.id().with(("motion-row-reset", id, property)),
-                                egui::Sense::click(),
-                            )
-                            .on_hover_text(tip);
-                        match hit.hovered() {
-                            true => {
-                                painter.text(
-                                    slot.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    icon::ARROW_COUNTER_CLOCKWISE,
-                                    theme::icon_font(12.0),
-                                    theme::text::strong(),
-                                );
-                            }
-                            false => ui::override_dot(&painter, slot.center()),
-                        }
+                        let hot = ui.rect_contains_pointer(band);
+                        let tip = reset.as_ref().map_or("", |(tip, _)| tip.as_str());
                         // A push from the menu reaches the reset door as a request.
-                        let menu = ui::reset_push_menu(&hit, "Reset to main", "Push to main");
-                        if hit.clicked() || menu.is_some() {
+                        let asked = ui
+                            .scope_builder(
+                                egui::UiBuilder::new()
+                                    .id_salt(("motion-row-slot", id, property))
+                                    .max_rect(slot)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                                |ui| crate::panels::item_slot_menu_tipped(ui, slot_state, hot, tip),
+                            )
+                            .inner;
+                        if let (Some(_), Some((_, tx))) = (asked, reset) {
                             act = Some(LaneAct::Reset(tx));
                         }
                     }
@@ -1350,27 +1345,15 @@ impl MastikApp {
             if !self.session.motion.open.contains(&id) {
                 continue;
             }
-            // Every property the layer may key, its track's row or an empty one.
+            // Every property the layer may key, its track's row or an empty one,
+            // then any track whose field is gone, so it can still be cleared.
             let tracks = super::own_tracks(doc, owner, id);
-            let fills: Vec<Property> = doc
-                .get(id)
-                .map(|n| {
-                    n.paint()
-                        .fills
-                        .iter()
-                        .map(|f| Property::Fill(f.id))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let mut props = vec![
-                Property::X,
-                Property::Y,
-                Property::Rotation,
-                Property::ScaleX,
-                Property::ScaleY,
-                Property::Opacity,
-            ];
-            props.extend(fills);
+            let mut props = doc.get(id).map(row_properties).unwrap_or_default();
+            for t in &tracks {
+                if !props.contains(&t.property) {
+                    props.push(t.property);
+                }
+            }
             for property in props {
                 let track = tracks.iter().find(|t| t.property == property).map(|t| t.id);
                 if track.is_none() && keying::keyable(doc, id, property).is_err() {
@@ -1393,7 +1376,47 @@ pub(crate) fn seconds(ms: f64) -> String {
     format!("{:.2} s", ms / 1000.0)
 }
 
-/// A value as the inspector shows it: px, degrees, percent, or a colour's hex.
+/// The properties an opened layer row lists, in the inspector's order: the
+/// transform, the size, opacity and visibility, the radius, each fill, each
+/// stroke's colour and width, and each shadow's and blur's numbers.
+fn row_properties(n: &mastik_core::Node) -> Vec<Property> {
+    use mastik_core::effect::EffectKind;
+    let mut props = vec![
+        Property::X,
+        Property::Y,
+        Property::Rotation,
+        Property::ScaleX,
+        Property::ScaleY,
+        Property::Width,
+        Property::Height,
+        Property::Opacity,
+        Property::Visible,
+        Property::Radius,
+    ];
+    props.extend(n.paint().fills.iter().map(|f| Property::Fill(f.id)));
+    for s in &n.paint().strokes {
+        props.extend([Property::StrokeColor(s.id), Property::StrokeWidth(s.id)]);
+    }
+    for e in n.effects() {
+        match e.kind {
+            EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => props.extend([
+                Property::ShadowX(e.id),
+                Property::ShadowY(e.id),
+                Property::ShadowBlur(e.id),
+                Property::ShadowSpread(e.id),
+                Property::ShadowColor(e.id),
+            ]),
+            EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. } => {
+                props.push(Property::Blur(e.id));
+            }
+            _ => {}
+        }
+    }
+    props
+}
+
+/// A value as the inspector shows it: px, degrees, percent, a colour's hex, or
+/// whether the layer is shown.
 fn value_text(p: Property, v: Value) -> String {
     match (p, v) {
         (Property::X | Property::Y, Value::Number(n)) => format!("{n:+.1}"),
@@ -1401,8 +1424,12 @@ fn value_text(p: Property, v: Value) -> String {
         (Property::ScaleX | Property::ScaleY | Property::Opacity, Value::Number(n)) => {
             format!("{:.0}%", n * 100.0)
         }
+        (Property::Visible, Value::Number(n)) => match n >= 0.5 {
+            true => "shown".into(),
+            false => "hidden".into(),
+        },
+        (_, Value::Number(n)) => format!("{n:.1}"),
         (_, Value::Color(c)) => ui::hex_of(c),
-        _ => String::new(),
     }
 }
 

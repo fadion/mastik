@@ -5877,6 +5877,30 @@ pub fn value_field_keyed<N: egui::emath::Numeric>(
     (resp, SlotAct { reset, key })
 }
 
+/// [`value_field_keyed`] handing back the clickable unit's own response too, as
+/// [`value_field_unit`] does: a size field whose unit opens its modes.
+#[allow(clippy::too_many_arguments)]
+pub fn value_field_unit_keyed<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    key: Option<KeyMark<'_>>,
+    mark: Option<FieldMark<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, Option<egui::Response>, SlotAct) {
+    let mut v = value.to_f64();
+    let (resp, unit, reset, key) = value_field_f64_marked(
+        ui, size, prefix, suffix, None, mark, key, &mut v, scrub, build,
+    );
+    if v != value.to_f64() {
+        *value = N::from_f64(v);
+    }
+    (resp, unit, SlotAct { reset, key })
+}
+
 /// A key's small diamond, where an override's [`override_dot`] goes: filled at
 /// a key, hollow between keys.
 pub fn key_dot(p: &egui::Painter, at: egui::Pos2, filled: bool, ink: egui::Color32) {

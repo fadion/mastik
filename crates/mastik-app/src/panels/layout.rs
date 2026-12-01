@@ -702,6 +702,8 @@ pub(crate) struct SizeEdit {
     pub typed: Option<f64>,
     /// The override mark's ↺ was clicked.
     pub reset: bool,
+    /// The key in the prefix slot was clicked (Motion mode).
+    pub key: bool,
 }
 
 /// A value field whose unit is a **menu of sizing modes**.
@@ -721,7 +723,8 @@ pub(crate) struct SizeEdit {
 ///
 /// Typing or dragging writes the number in px, or in % while the mode is %.
 /// `mark` is an instance's override mark on the field, its ↺ answered as
-/// [`SizeEdit::reset`].
+/// [`SizeEdit::reset`]; `key` its key in Motion mode, answered as
+/// [`SizeEdit::key`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn size_field(
     ui: &mut egui::Ui,
@@ -732,6 +735,7 @@ pub(crate) fn size_field(
     under: f64,
     modes: &[SizeMode],
     mark: Option<ui::FieldMark<'_>>,
+    key: Option<ui::KeyMark<'_>>,
 ) -> SizeEdit {
     let mut v = number.unwrap_or(under);
     let start = v;
@@ -743,7 +747,7 @@ pub(crate) fn size_field(
         (None, Some(m @ (SizeMode::Auto | SizeMode::FitContent))) => Some(m.word()),
         _ => None,
     };
-    let (resp, unit, reset) = ui::value_field_unit_marked(
+    let (resp, unit, act) = ui::value_field_unit_keyed(
         ui,
         size,
         prefix,
@@ -756,6 +760,7 @@ pub(crate) fn size_field(
             clickable: modes.len() > 1,
             tooltip: "How this size is set",
         }),
+        key,
         mark,
         &mut v,
         if ratio {
@@ -805,7 +810,8 @@ pub(crate) fn size_field(
         resp,
         picked,
         typed,
-        reset,
+        reset: act.reset,
+        key: act.key,
     }
 }
 
@@ -2642,6 +2648,7 @@ impl MastikApp {
             drawn.unwrap_or(0.0),
             modes,
             mark.as_ref().map(OverrideMark::field),
+            None,
         );
         self.reset_marked(edit.reset, &mark);
         if let Some(key) = key {
