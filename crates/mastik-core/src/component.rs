@@ -713,6 +713,8 @@ pub fn relink_for_delete(doc: &Document, deleted: &[NodeId]) -> Vec<Operation> {
 /// inside it stays an instance of its own main: its links climb past this
 /// instance's main to the nested main's nodes ([`relink_past`]). Links to
 /// anything else are left alone. `None` when `root` is not an instance root.
+/// Its main's tracks are written on, retimed by its clock
+/// ([`crate::keying::detach_tracks`]).
 ///
 /// A swapped root is detached from what it shows: its members are copies of its
 /// swap's nodes, so those are the links cut, and its own link and swap both go. A
@@ -778,6 +780,8 @@ pub fn detach(doc: &Document, root: NodeId) -> Option<Transaction> {
         };
         ops.extend(crate::swap::land_ops_through(doc, n, to, met));
     }
+    // Its main's motion, which played on its clock, is written on.
+    ops.extend(crate::keying::detach_tracks(doc, root).0);
     Some(Transaction(ops))
 }
 

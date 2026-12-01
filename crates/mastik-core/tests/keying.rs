@@ -350,3 +350,65 @@ fn a_fill_edit_sets_the_design_time_key() {
     ]);
     assert!(keying::settle(&f.doc, &tx).is_empty());
 }
+
+/// Detaching an instance writes its main's tracks onto the timeline around it,
+/// each key retimed by the clock's delay and speed, and says it dropped the
+/// clock's repeat.
+///
+/// flip: `detach_tracks` keeping the keys' times → fails at "retimed".
+#[test]
+fn detaching_writes_the_mains_tracks_on_retimed_by_its_clock() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let mut f = fixture();
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let track = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Loader"),
+            node(dot, main, rect_kind(), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![track],
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetClock {
+            id: use_,
+            clock: InstanceClock {
+                delay_ms: Some(200),
+                speed: Some(2.0),
+                repeat: Some(Repeat::Forever),
+                ..InstanceClock::default()
+            },
+        }]))
+        .unwrap();
+    let inner = f.doc.get(use_).unwrap().children()[0];
+    let (_, dropped) = keying::detach_tracks(&f.doc, use_);
+    assert_eq!(dropped, vec!["its repeat".to_string()]);
+    let tx = mastik_core::component::detach(&f.doc, use_).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let times: Vec<u32> = f.doc.get(inner).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.ms)
+        .collect();
+    assert_eq!(times, vec![200, 450], "retimed");
+    assert_eq!(
+        keying::owner(&f.doc, inner),
+        Some(f.screen),
+        "the screen's now"
+    );
+    assert_eq!(
+        *f.doc.get(use_).unwrap().clock(),
+        InstanceClock::default(),
+        "the clock goes with the instance"
+    );
+}

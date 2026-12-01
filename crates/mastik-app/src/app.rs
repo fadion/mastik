@@ -4613,7 +4613,9 @@ impl MastikApp {
     }
 
     /// *Detach instance* (`Ctrl+Alt+B`): every instance the selection sits in becomes
-    /// ordinary layers that keep their look (`component::detach`). No toast.
+    /// ordinary layers that keep their look (`component::detach`). No toast; the
+    /// status line says what of its motion could not be carried onto the
+    /// timeline around it (`keying::detach_tracks`).
     pub(crate) fn detach_instances(&mut self) {
         let doc = &self.session.doc;
         let mut roots: Vec<NodeId> = self
@@ -4636,8 +4638,21 @@ impl MastikApp {
             .filter_map(|r| mastik_core::component::detach(doc, *r))
             .flat_map(|tx| tx.0)
             .collect();
+        let mut dropped: Vec<String> = Vec::new();
+        for r in &roots {
+            for d in mastik_core::keying::detach_tracks(doc, *r).1 {
+                if !dropped.contains(&d) {
+                    dropped.push(d);
+                }
+            }
+        }
         self.name_step_as(crate::menu::Item::DetachInstance);
-        self.session.commit(Transaction(ops));
+        if self.session.commit(Transaction(ops)) && !dropped.is_empty() {
+            self.session.info(format!(
+                "Detached; its motion plays without {}",
+                dropped.join(", ")
+            ));
+        }
     }
 
     /// *Go to main component*: select what the selected layer was copied from (the main
