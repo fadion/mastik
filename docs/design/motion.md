@@ -4,7 +4,9 @@ Keyframe timelines animate what happens *within* one screen or one variant once 
 screen settling in, a loader, a hovered icon nudging. Prototyping keeps the motion *between*
 them (`prototyping-model.md`). **Only what CSS `@keyframes` can play is keyable**, so the canvas,
 the player and code export play the same numbers and code export never needs a script. Core:
-`mastik_core::motion` (the data); `mastik_play::motion` (evaluation at a time).
+`mastik_core::motion` (the data), `mastik_core::keying` (owners, what may be keyed, the
+every-door pass); `mastik_play::motion` (evaluation at a time); the app's `motion/` and
+`panels/keys.rs` (the editor).
 
 Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 
@@ -15,8 +17,9 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **A timeline belongs to an owner**: a top-level frame, or a main (a plain component, or each
   variant of a set). Never a set, never a nested frame: a nested frame is never shown on its own,
   so it has no moment to start.
-- **A layer belongs to one timeline, its nearest owner.** The inside of a nested instance belongs
-  to that instance's main, never to the timeline around it.
+- **A layer belongs to one timeline, its nearest owner** (`keying::owner`). The inside of a nested
+  instance belongs to that instance's main, never to the timeline around it; the instance root
+  itself is keyed from the timeline around it (`keying::by_parent`).
 - **The owner stores the timeline's settings**, `Node::timeline: Option<Timeline>`, written by
   `SetTimeline`: `length_ms` (1 ms to 10 minutes, `motion::MAX_LENGTH_MS`), `design_ms` (within
   the length), the frame grid `snap` (60 fps, 30 fps or off), `repeat` (once, *n* times, forever),
@@ -53,15 +56,29 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **Never drawn.** `SetTracks` and `SetTimeline` answer `false` to `changes_ink`: the stored design
   is the timeline at its design time, and only the playhead's own layer draws a track.
 
+### What may be keyed
+
+`keying::keyable(doc, id, property)` answers the owner's id, or a `Refusal` whose `reason()` is
+the tooltip's text after *Not keyable:*: no owner, inside an instance, a mask, a chart part, a
+list copy, a field bound to a variable, a fill that is not solid, a fill that is gone. The editor
+adds code export's own refusal, `motion_blocker` (a layer inside a group written as one picture),
+asked once per revision for the selection (`Motion::blocked`). Fields that no layer may key carry
+their reason the same way (`MastikApp::not_keyable`): gap and padding (*a layout's gap and
+padding move every layer in it; key those layers instead*) and path points (*CSS cannot animate
+a path's points everywhere*).
+
 ### The design is the timeline at its design time
 
 - **The stored design is what the timeline shows at `design_ms`** (0 unless moved), so every
   reader that knows no time — layout, SVG and PNG export, search, the snapshot's values — stays
   correct unchanged. An offset track is zero there; an absolute track equals the stored value.
-- **Every door is to keep that true** (not built yet; `roadmap.md`, slice 1): a commit pass, in
-  `propagate::owed`'s order, runs whenever an op changes a keyed field. It shifts a numeric
-  track by the change, or sets a colour's design-time key. Offsets need nothing when the design
-  moves, so moving a keyed layer outside Motion mode carries its whole track.
+- **Every door keeps that true.** `keying::settle` runs in `propagate::owed` before the follows,
+  so a main's settled track reaches its copies. An edited opacity shifts its track by the change,
+  clamped to 0–1; an edited solid fill colour becomes its track's key at the design time, added
+  if none is there. Offsets need nothing when the design moves, so moving a keyed layer outside
+  Motion mode carries its whole track. A transaction that writes the layer's tracks or its
+  owner's timeline itself is skipped: it is the editor's key edit or re-derivation, which states
+  both sides already.
 - **Before a timeline starts its owner shows the first key**, so an entrance whose first key is
   hidden puts its design time at the settled end, which PNG export and reduced motion show.
 
@@ -161,8 +178,9 @@ timeline in CSS (`code::motion`, from `Walk::animate`).
   use is where an instance's clock will set them.
 - **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
   no-preference)`, after the `@property` rules and before the `@keyframes`.
-  `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap; no
-  UI sets it yet. The fidelity check runs Chrome with `--force-prefers-reduced-motion`, so its shot
+  `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap when
+  off; Settings › General › *Code export* › *Respect reduced motion* sets it
+  (`Prefs::code_motion_wrap`, on). The fidelity check runs Chrome with `--force-prefers-reduced-motion`, so its shot
   is the design at rest.
 - **React and Vue** write no timeline yet: each layer at its design, said once in the report.
 - **The report**: `report.txt`'s *Motion:* list (`CodeExport::motion`) opens with one line per
@@ -204,7 +222,130 @@ page and a take's video (`play.md`).
   scroll effect.
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
   nothing animating. A take records it at its start and whenever it is given, and `restart`
-  keeps it. `Player::has_timelines` answers whether there is anything for it to hold.
+  keeps it. `Player::has_timelines` answers whether there is anything for it to hold. The app's
+  player bar and the exported page's bar each carry a *Reduce motion* switch, starting from the
+  system's setting (`prototyping-player.md`, `prototyping-export.md`).
+
+## Editor
+
+### Motion mode
+
+- **Motion mode adds to design mode and replaces nothing**: the timeline panel, the Key card,
+  Transform's *Scale* and key marks on fields. Its top-bar switch (`icon::MOTION`) sits after
+  undo and redo with a rule each side, before Prototype mode and *Play*; it and Prototype mode
+  exclude each other, since Prototype mode swaps the inspector's cards.
+- **Its state is the session's, never saved** (`motion::Motion`): on, the scope, the playhead in
+  ms, playing, *Auto-key* (off at first), what a resize keys, the picked keys, the panel's focus
+  and the opened rows.
+- **The scope follows the selection**: the nearest owner of the first selected layer that has one,
+  kept while the selection has none, dropped once it stops being an owner.
+
+### The playhead
+
+- **The playhead is view state.** `motion::playhead_ops` poses every member of the scope at the
+  playhead, built without the follows a commit owes and never committed; a scrub is never an undo
+  step. `EditorSession::refresh_playhead` rebuilds it when the playhead, the scope or the document
+  moves.
+- **It is a standing preview under every gesture's.** `set_preview` and `set_session_preview`
+  lay their transaction over it (`under_playhead`), and `clear_preview` falls back to it
+  (`playhead_overrides`), so ending a gesture never drops the pose. A gesture's preview is drawn
+  as its commit will key it (`motion::preview_ops`: the rewrite below with throwaway ids, each
+  layer it keys drawn at the playhead under its new tracks); a text session's is drawn as it
+  stands.
+- **Hits follow the pose**: `canvas::hits_at` drops a hit at a posed layer's stored place and adds
+  one where it is drawn. The inspector reads the layer as drawn, and `place_at` carries a
+  placement onto the committed layer (`EditorSession::unposed_world`). Snapping still reads the
+  stored geometry.
+
+### The commit-door rewrite
+
+`motion::rewrite` runs first in `commit_inner` while Motion mode has a scope, so every pass after
+it reads the design it really changes. It takes the layers on the scope's timeline that the edit
+transforms, resizes, fades or refills, if they have tracks or *Auto-key* is on.
+
+- **An edit at the playhead is read as a change to the committed layer laid on the drawn one**:
+  the canvas's tools edit the committed layer. The result is decomposed into offset, rotation
+  (turns kept, the nearest turn to the track's) and scale about the pivot.
+- **A component with a track takes a key at the playhead**; one without changes the design, as
+  outside Motion mode, unless *Auto-key* is on, the playhead is off the design time and the
+  property is keyable. A new track's first key is the design's own at the design time.
+- **A resize keys scale** off the design time, on a layer with a scale track or under *Auto-key*,
+  and the box keeps its design size. The header's *Size* is shown disabled (*Size has no track
+  yet*). Opacity and solid fill colours key the same way, as absolute values.
+- **Then the offsets are re-zeroed at the design time**, the design moved by what they said there
+  (`normalize`, `settle_node`), so at the design time a key and the design move together.
+- The step is *Key Card x*, *Key Card* for several properties of one layer, or *Key 3 layers*,
+  under `icon::KEYFRAME`.
+
+### Key edits
+
+Each is one step, every layer it touches settled by `settle_node`.
+
+| Edit | Door | What it does |
+| --- | --- | --- |
+| `toggle_key` | a field's key, a track row's key, the fill hex's menu | No track: one keyed at the design time and the playhead with what shows now. A key at the playhead: removed. Otherwise one added there with the track's value |
+| `key_tracks` | `F6` | A key at the playhead on every track the selection has; with none, the status line says to key a field first |
+| `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
+| `move_keys` | a drag in the lanes, the arrows, the Key card's *Time* | Kept sorted and at 0 or later; a key landing on another replaces it; `Alt` copies |
+| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there |
+| `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |
+
+### The timeline panel
+
+- **The app's first bottom panel**, `egui::Panel::bottom("timeline")`, drawn after the side panels
+  so it spans the canvas only; the inspector floats over the canvas and so ends above it.
+  Resizable, at least `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare.
+- **The header**: breadcrumb (*owner › selected layer*), play / pause, *Loop* (the timeline's
+  repeat, once or forever), the playhead over *Length* in seconds, the fps snap (*60 fps*, *30
+  fps*, *No snap*), the design time (*At the start*, *At the end*, *At the playhead*), the start
+  (*After the transition*, *With the transition*), *Auto-key* (the Danger face while on) and
+  *Resizing keys* Scale · Size.
+- **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested
+  owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
+  shows a diamond at each time any of its tracks keys, and opens into one row per keyable
+  property: x, y, rotation, scale x and y, opacity, each fill. A tracked row's name is in the
+  accent, an untracked one faint; each has a key button (hollow adds at the playhead, filled
+  removes) and its value at the playhead.
+- **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
+  settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
+  at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
+  diamond head.
+- **The lanes**: a click or drag scrubs, snapping to a key within 6 px, else to the fps grid. A
+  press on a key picks it (`Shift` adds); dragging picked keys moves them; `Shift`+drag on empty
+  lane picks by box. A nested instance shows a read-only bar, *plays Main · 1.60 s · forever*,
+  and a double-click on it goes to its main.
+- **Play** runs the playhead in real time, as many passes as the timeline repeats (forever,
+  *n*, or once), then stops at the end.
+- **The keys** are in `shortcuts.md` §8e. They are read and spent before the keymap, so
+  `Delete`, the arrows and the brackets never also act on the layers.
+- In Motion mode a layers row whose layer the shown timeline animates wears `icon::KEYFRAME`,
+  *Animated on this timeline*.
+
+### Keys on fields
+
+- **A keyable field is `ui::value_field_keyed`** (`app-chrome.md`, *Shared rules*), given its
+  `KeyMark` by `MastikApp::key_mark`: none outside Motion mode or off the scope's timeline.
+  Transform's X, Y and rotation, opacity and Motion mode's *Scale* key; gap, padding and path
+  points carry their refusal. A fill's colour has no prefix, so its hex's field menu leads with
+  *Add key at 1.00 s* or *Remove key at 1.00 s* (`MastikApp::fill_key_row`). Linked scale x and y
+  key together.
+- **Transform's *Scale*** (Motion mode only, in the Transform card's last row) is the layer's
+  scale at the playhead, x and y together; at the design time it is disabled, *At the design time
+  a layer's scale is its size*.
+
+### The Key card
+
+Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head names one key
+(*Card x · 0.20 s → 1.00 s*) or counts several (*3 keys*).
+
+- **One key** shows *Time* (ms) and *Value* (px, °, %; a colour's hex read-only, since a colour
+  key takes the fill's colour at that time).
+- ***Ease to next key***: *Curve · Spring · Steps* (`ui::segmented_tipped`). Curve and Spring take
+  the prototype's rows (`timing_fields` with `keys: true`, which skips its own head and the
+  duration); a spring adds *Settles in N ms · locked*, its segment being its settle time; Steps is
+  a count and a jump. A new spring takes `panels::prototype::default_spring`.
+- **Several keys share the ease**: *Mixed* when they differ, a pick giving every key the same.
+  The last key notes it has no ease.
 
 ## Traps
 
@@ -212,6 +353,13 @@ page and a take's video (`play.md`).
   then `on_close`, then `on_open`). `stop_timeline` drops a clock no transition draws, so the
   other order drops the leaving frame's pose at once, and `on_open` reads the transition to time
   the new frame's start. Pinned by `a_screen_left_by_a_transition_holds_its_pose`.
+- **`clear_preview` falls back to the playhead's overrides, never to none**: every gesture ends in
+  it, so the plain reset would drop the pose until the playhead next moved. Pinned by
+  `the_playhead_draws_the_scope_and_leaving_drops_it`.
+- **`keying::settle` skips a layer whose tracks or owner's timeline the transaction writes.** The
+  editor's key edits and `retime_design` already set the design and the tracks together; settling
+  them again would shift an opacity track twice. `a_fill_edit_sets_the_design_time_key` pins the
+  skip.
 
 ## Save format
 

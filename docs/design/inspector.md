@@ -13,6 +13,9 @@ Colors and Missing fonts. The Type card is in `type-panel.md`.
   shows the Prototype cards instead, described in `prototyping-authoring.md`. The mode is
   remembered per document by the library, as its camera is, and survives a change of selection;
   each tab shows its own.
+- **Motion mode adds and replaces nothing** (`motion.md`, *Editor*): the Key card above the
+  layer's own cards while keys are picked in the timeline (`panels/keys.rs`), Transform's *Scale*
+  row, and key marks on the keyable fields (`ui::value_field_keyed`).
 - **Nothing selected:** the current page — a page card in the identity card's place (`page_header`: the page's name, renamed here as in the Pages section; *Page n of m*; its mode rows (`styles-variables.md`, *Frame mode rows*); the *Draft* switch; no eye or lock, a page not being a layer), then its Appearance card (the page's ground as drawn, the theme's canvas for a page with no colour of its own; picking writes `SetPageGround { ground: Some(..) }`, and the reset clears the page's own colour with `ground: None`, dead while it has none), then *Missing fonts* while the document has any.
 - **Single layer:** identity, *Frame templates* (frames only), Align, Transform, Position, Item, Container, *Layout grid*, Appearance, Type (text), Fill, Stroke, Effects, *Credit* (only on a layer carrying one), Export.
   - A group's or a frame's identity card carries a row under the boolean row: *Resize to fit content* (`build::fit_frame`) at its end, and a dropdown filling the rest. The button moves the frame to its children's union and gives it that size, every child left where it is drawn (a pinned child's insets re-derived by the commit's `keep_insets`; a slice lends no bounds). It is disabled, with the reason, on a group (which always fits), on a frame with a layout (which sizes itself through `fit-content`, so fitting it is a layout edit), on an empty frame and on one that already fits.
@@ -67,6 +70,14 @@ and `2x` buttons filling the row.
 - During a canvas Scale drag it reads `canvas::live_scale_pct`, the geometric mean of the previewed and committed factors, and commits nothing.
 - `0.5x`/`2x` are `ui::label_button` at `FieldButton::Off`, straight to `commit_edit`; never shown as selected.
 - **Named rows.** Because the row comes and goes, every row from it downwards is drawn through `inspector::transform_row` and identified by name; positional ids would renumber and lose half-typed `DragValue` state.
+
+**Motion mode's Scale** (`motion_scale_row`) is another thing: the layer's scale track at the
+playhead, shown last in the card for a layer on the scope's timeline. A `RESIZE`-prefixed
+percentage keys scale x and y together (`motion::scale_keys`, step *Key scale*), type, strokes
+and radii growing with it as CSS `scale` plays them. At the design time it is disabled, *At the
+design time a layer's scale is its size: resize it, or move the playhead*. X, Y and rotation
+read the layer as the playhead draws it and key through the commit door; their prefixes carry
+the key (`motion.md`, *Keys on fields*).
 
 **Rotation and skew** share a row at X/Y widths. Below, five equal buttons (`ui::field_button_sized`):
 turn 90° counter-clockwise, turn 90° clockwise, flip H, flip V, *Repeat…*. The last

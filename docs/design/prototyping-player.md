@@ -95,6 +95,13 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
   document's); the screen is laid out at the turned size, never a rotated picture. The button
   sits before *Open in a window*, lit while turned, tipped *Turn to landscape* / *Turn to
   portrait*, dimmed with *Pick a device to turn* on a page with none.
+- **Reduce motion**: the bar's `PAUSE` button before the turn button holds every timeline at its
+  design (`Input::ReduceMotion`, `motion.md` *Play*), lit while held, tipped *Reduce motion* /
+  *Play motion*, dimmed with *No timeline to hold* when nothing has a track play runs
+  (`Player::has_timelines`). It starts from the system's setting (`player::os_reduces_motion`:
+  macOS's `accessibilityDisplayShouldReduceMotion`, Windows' `SPI_GETCLIENTAREAANIMATION` off;
+  Linux has no one setting, so off there), and a fresh `Player` (a replay, the document read in
+  again) carries the run's setting.
 - **The size readout**: when the play size changes after play's first (a window resized under
   *Responsive*, a turn), the bar shows it in units, `874 × 402`, faint at
   `CAPTION_PT` before the turn button, for a second after the last change, then fading

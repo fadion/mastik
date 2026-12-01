@@ -39,7 +39,7 @@ Read the file for the exact wording before relying on one.
 | `text.md` | 5.4, 5.4a | The text node and fonts, spell check |
 | `images.md` | 5.5a | Images; the brush, pattern fills, gradient stops, ends and mixing, mesh gradients, moving pictures (GIF and video) |
 | `io.md` | 5.11, 5.11a | Save format, schema migration, clipboard envelope, the library block |
-| `motion.md` | — | Keyframe timelines: owners and their timeline settings, tracks and keys, eases, the design as the timeline at its design time, two owners on an instance root, track overrides, evaluation at a time, code export as CSS keyframes, screen timelines in the player, the save format |
+| `motion.md` | — | Keyframe timelines: owners and their timeline settings, tracks and keys, eases, what may be keyed, the design as the timeline at its design time and the every-door pass, two owners on an instance root, track overrides, evaluation at a time, code export as CSS keyframes, screen timelines in the player, the editor (Motion mode, the playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key card), the save format |
 | `prototyping-model.md` | — | The saved prototype: a layer's reactions and play settings, a page's flows, the export settings, their ops, dangling targets, instances and copies |
 | `play.md` | — | The play engine (`mastik-play`): the played copy and its door, play values, play state, the shell's contract, triggers, actions, inputs, scrolling, a layer that follows the drag, a scroll effect, motion, live update, takes; the expression language and its table reads; row actions on the played copy's tables |
 | **Render, export, MCP** | | |

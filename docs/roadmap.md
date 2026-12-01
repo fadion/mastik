@@ -12,52 +12,29 @@ true.
 Keyframe timelines for motion *within* a screen or a state: a screen settling in, a loader, a
 hovered icon nudging. Prototyping keeps the motion *between* them. The bound that decides
 everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
-and code export play the same numbers, and code export never needs a script. The model, its save format, the shared evaluator and a
-screen's timeline in the player are built (`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
+and code export play the same numbers, and code export never needs a script. The model, its save
+format, the shared evaluator, a screen's timeline in the player and in HTML code export, the
+every-door pass, the snapshot's `motion` and the editor for a screen's timeline (Motion mode, the
+playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key card) are built
+(`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
 
 **The model**, decided:
-- **Owners.** A timeline belongs to a top-level frame or a main: a plain component, or each variant
-  of a set. Never a set, never a nested frame. A layer belongs to one timeline, its nearest owner;
-  a nested instance's inside belongs to its main.
 - **Clocks.** An instance plays its main's timeline on its own clock (Flash's movie clip, never the
-  graphic symbol synced to its parent's frame), so tweens nest as components do.
-- **Tracks.** A track is one property of one layer: keys of time in ms (60 fps snap), value, and
-  the ease to the next key. It is stored on the layer (`Node::tracks`); the timeline's settings are
-  stored on the owner, and an instance's clock on the instance.
-- **Values.** Decomposed, never the `Affine`. Position, rotation (degrees, turns kept) and scale
-  are offsets from the design value; opacity and colours are absolute. Skew and flip are never
-  keyed. Transforms compose in CSS's order (translate, rotate, scale about the pivot, then the static
-  skew and flip), and the player follows it.
-- **The design is the timeline at its *design time*** (0 ms unless moved; "poster" already names a
-  moving picture's still). Readers that know no time stay correct.
-  - Every door keeps that true: a commit pass in `propagate::owed`'s order runs whenever any op
-    changes a keyed field. It shifts a numeric track by the change, or sets a colour's
-    design-time key.
-  - Before a timeline starts, its owner shows the first key. So an entrance whose first key is
-    hidden puts its design time at the settled end, which PNG export and reduced motion show.
-- **The playhead is view state.** It is a standing render layer of its own, beneath
-  `session_preview` and outside `preview_holds_gesture`, built per instance clock without
-  `propagate`'s follows. In Motion mode, hit tests, handles, snapping and fields read it, and one
-  commit-door rewrite turns an edit of a keyed property into a key edit (projecting the inspector's
-  world values onto local offsets). A scrub is never an undo step.
+  graphic symbol synced to its parent's frame), so tweens nest as components do. The clock is
+  stored on the instance. The playhead's layer is built per instance clock; today a nested
+  instance shows its main's design and a read-only bar in the timeline.
 - **Two owners on one element.** An instance root keyed by both its parent's timeline and its
-  main's adds their transforms and multiplies their opacities. Any other property may be keyed by
-  one of them only.
-- **Overrides.** A track is one field under the override rule; editing a keyed field on an
-  instance overrides its whole track.
+  main's adds their transforms and multiplies their opacities (`Pose::combine` is built; the
+  editor, the player and code export compose only the timeline around it).
 - **Lifecycles.**
-  - Reparenting keeps tracks, with keys past the new length marked.
-  - Duplicate and paste, within a document or across documents, carry tracks.
   - Detaching an instance writes its main's tracks on, retimed by delay and speed, and says what it
     dropped.
-  - Kit publish carries tracks; compare reports *Motion* per layer.
+  - Compare reports *Motion* per layer.
   - A motion path's reference follows the prototype rules for dangling targets.
-- **Not keyable**, each with its reason in the tooltip:
-  - masks, and layers inside groups written as SVG or PNG;
-  - chart parts, and list copies (a list frame gets *Stagger* instead);
-  - fields bound to a variable;
-  - path points, text, gradient stops, image framing, gap and padding, blend modes.
-- **The snapshot** gains `motion`, absent when empty, under its own `snapshot_version` bump.
+- **Not keyable, with the reason on every control.** Only value fields say *Not keyable: …* today
+  (`ui::KeyMark::Refused`); text, gradient stops, image framing and blend mode controls are not
+  value fields and say nothing in Motion mode. A list frame gets *Stagger* in place of keying its
+  copies.
 
 **When a timeline plays**, decided (a screen's in the player is built, `design/motion.md`, *Play*):
 - **There is no trigger setting.** Code export plays a screen's timeline on load. A variant's
@@ -67,61 +44,33 @@ screen's timeline in the player are built (`design/motion.md`); the rules below 
   holds the clock: start, delay, repeat (once, n, forever, hold), direction, speed, and before and
   after (design, first key, last key, both — the default).
 
-**The editor**, decided:
-- **Motion mode adds to design mode and replaces nothing.** It adds the timeline, the Motion cards,
-  a Transform *Scale* field, and key marks on fields. It and Prototype mode exclude each other; its
-  top-bar switch sits after undo and redo, ruled off from Prototype mode and Play.
-- **The timeline is the app's first bottom panel**, spanning the canvas, with the inspector's area
-  ending above it. It has a header (breadcrumb, play, loop, length, fps snap, design time, *After
-  the transition*, *Auto-key*, *Resizing keys: Scale · Size*), rows nested as layers, keys as
-  diamonds, segments showing their ease, and nested instances as clock bars.
-- **Keys on fields.** On hover in Motion mode, a keyable field's prefix shows a key diamond, and a
-  click with no drag on it toggles the key (`FieldMark`'s press); drag still scrubs. A keyed field
-  keeps its label, tinted, with a small diamond where the override dot goes, filled at a key. In
-  Motion mode an instance field's ↺ moves to the right-click menu and the track row. Fields
-  without a prefix key from the right-click menu, `F6`, or the panel.
-- **Resizing at the playhead keys scale.** The header switch makes it key size; `Alt` keeps
-  meaning resize about the centre.
-- **Eases.** `transition_fields`' timing rows split out as `timing_fields`, shared by both cards,
-  with `steps(n)` on keys only. A spring exports as `linear()` sampled from `motion::progress`;
-  its segment is its settle time, cut and marked at the next key or the end.
-- **Keys** (Motion mode only):
-  - `F6` / `Shift+F6` key and clear;
-  - `,` / `.` step a frame;
-  - `[` / `]` jump to the previous and next key (bare brackets are free; shifted comma and period
-    become `;` and `:` on German and Nordic layouts);
-  - `Shift+Space` plays, with `canvas::space_down` ignoring Space under Shift;
-  - `Home` / `End`, and arrows move keys, while the panel has focus.
+**The editor**, decided and still open:
+- **The instance's *Motion* card** in Motion mode, and nested instances' bars in the timeline as
+  their clocks (slice 2).
+- **An overridden instance field's ↺ in the track row** too, beside the prefix's right-click menu.
+- **Snapping reads the playhead**, as hits do: it still snaps to the stored geometry.
+- **The Key card edits time and value across several keys**; today several picked keys share only
+  the ease.
+- **Resizing keys size** through the header's *Scale · Size* switch, once size has a track
+  (slice 3); `Alt` keeps meaning resize about the centre.
 
-**Export**, decided:
-- **Tracks animate registered custom properties** (`@property --m-x`), one `@keyframes` per track
-  over the timeline's length, `linear` timing, and each segment's ease on its keyframe. So x and y
-  keep their own keys, and nothing collides with the walk's centring `translate`.
-  - A keyed element's static transform splits: rotation and scale into `rotate` and `scale`, skew
-    and flip into `transform`, and the pivot into `transform-origin`.
-  - Tracks sharing one CSS property (two shadows) merge, sampled; lands with shadows in slice 3,
-    since each of a layer's fill tracks feeds its own property.
-- **The clock is custom properties on the use** (`--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`,
-  `--m-fill`), which reaches through React modules and Vue scoped styles. An instance root
-  keyed by both owners reads `--p-*` and `--m-*`.
+**Export**, decided (a screen's timeline in HTML is built, `design/motion.md`, *Export*):
+- **Tracks sharing one CSS property** (two shadows) merge, sampled; lands with shadows in slice 3,
+  since each of a layer's fill tracks feeds its own property.
+- **An instance's clock is set on the use**: the clock's custom properties (`--m-delay`,
+  `--m-iter`, `--m-dir`, `--m-speed`, `--m-fill`) reach through React modules and Vue scoped
+  styles. An instance root keyed by both owners reads `--p-*` and `--m-*`.
 - **Where a variant's motion goes.** An interaction-state variant's motion goes under
   `code::states`' selectors. A *Change state* variant's plays under its prop's class in React and
   Vue, and is left out of plain HTML and reported.
   - Switches between merged elements become CSS `transition`, with discrete fades through
     `transition-behavior: allow-discrete` and `@starting-style`. Unmerged ones jump and are
     reported.
-- **A layer with an opacity or visibility track is always written.** Everything sits inside
-  `@media (prefers-reduced-motion: no-preference)` (an option drops it; the player previews it).
+- **A layer with a visibility track is always written**, as one with an opacity track is.
 
 **Slices**:
-1. **A screen's timeline.**
-   - Position, rotation, scale, opacity and fill colour.
-   - The panel, key marks and Auto-key.
-   - The playhead layer, tool evaluation and the commit-door rewrite.
-   - The every-door pass and the lifecycles.
-   - The snapshot bump.
-   - The players' *Reduce motion* switches (the page's bar, the app's bar), HTML code export, the
-     reduced-motion wrap and the report. Large.
+1. **A screen's timeline**, what is left: compare's *Motion*, the not-keyable reason on every
+   control, the Key card across several keys, snapping at the playhead. Small.
 2. **Component timelines.**
    - Variant timelines, instance clocks and the Motion card.
    - Two-owner composition and track overrides.

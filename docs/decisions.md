@@ -60,6 +60,8 @@ Decided non-goals are in `docs/non-goals.md`.
 - **D321** A locked group locks everything inside it, through one query, `query::is_effectively_locked`. A lock guards canvas accidents, not deliberate panel edits. **D746** Bulk selection never reaches a locked layer (`may_select_in_bulk`).
 - **A selection holding a locked layer is not dragged on the canvas**: no handle arms, no move starts, no spacing band is offered. The handles stay drawn and the size badge's padlock says why; the keyboard nudge does not ask.
 - **D113** A multi-selection can have a key layer (Alt+Shift+click). With none, align uses the union and boolean uses its own base operand.
+- **The playhead is a standing preview under every gesture's**, never committed and never an undo step: every preview is laid over it and clearing one falls back to it (`design/motion.md`, *The playhead*).
+- **In Motion mode an edit at the playhead is read as a change to the committed layer laid on the drawn one**, since the canvas's tools edit the committed layer; one rewrite at the top of the commit door turns it into keys where the property is keyed and a design change where it is not (`design/motion.md`, *The commit-door rewrite*).
 
 ## Layout
 

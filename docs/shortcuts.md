@@ -416,6 +416,28 @@ A layers row adds `→`/`←` (open, fold), `↑`/`↓` (the next row, past the 
 `Ctrl+Shift+H` / `Ctrl+Shift+L` for that row. `Space` is the focused control's, never the pan
 (`canvas::space_down`).
 
+### 8e. Motion mode's own keys
+
+Live only in Motion mode with a timeline in scope, and only while no text entry has the keyboard
+(`MastikApp::motion_keys`, `design/motion.md`). They are read before the keymap and each is
+consumed, so the keymap's layer actions never also read it.
+
+| Key | Action |
+|---|---|
+| `F6` | a key at the playhead on every track the selection has |
+| `Shift+F6` | clear the picked keys, or else the selection's keys at the playhead |
+| `,` / `.` | the playhead one frame back / forward on the fps grid (a millisecond with no snap) |
+| `[` / `]` | the playhead to the previous / next key. Bare brackets are otherwise the retouch brush's, live in its mode alone; shifted comma and period would not do, as they type `;` and `:` on German and Nordic layouts |
+| `Shift+Space` | play / pause. `canvas::space_down` ignores `Space` under `Shift`, so it never pans |
+
+While the timeline panel has focus (a press in it; a press outside gives it up):
+
+| Key | Action |
+|---|---|
+| `Home` / `End` | the playhead to the start / end |
+| `←` / `→` | the picked keys one frame earlier / later; `Shift`: ten frames |
+| `Delete` · `Backspace` | clear the picked keys |
+
 ## 9. Gesture modifiers
 
 Built: space+drag pan · `Shift` constrain / keep ratio · `Alt` duplicate-drag · `Alt` resize about
@@ -755,7 +777,8 @@ selects its layer, `Shift` + a label adds it; a label is two letters, the first 
   caller that never sees the row. The lasso has no row: `Q`, the palette and the rail's Select slot carry it. Align by visual
   centre has none either, and no chord: the Align card's head and the palette carry it. Prototype
   mode is the same: no row and no chord, since prototyping adds none; the top bar's button left of
-  *Play* and the palette's *Prototype mode* carry it. The curvature combs have no row either:
+  *Play* and the palette's *Prototype mode* carry it. Motion mode is not a `ViewSwitch`: its
+  top-bar button alone carries it (§8e for its keys). The curvature combs have no row either:
   `Alt+C`, the palette, the cheatsheet and the path bar's button carry them. A *Key…* trigger's
   capture field takes the next plain or `Shift`-ed key as the trigger, refuses a `Ctrl` or `Alt`
   chord and gives up on `Escape`.

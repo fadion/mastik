@@ -261,8 +261,10 @@ canvas, the drawing and the page around them.
   once.
 - **The player bar**, when the export shows it, runs along the foot: the flow's name (a list
   of the file's flows when it holds several, switching plays that flow from its start),
-  *Restart*, *Hotspots* when the export shows hotspot hints, *Inspect*, and *Fullscreen* when the
-  browser allows it (`document.fullscreenEnabled`), pressed while the page fills the screen.
+  *Restart*, *Hotspots* when the export shows hotspot hints, *Reduce motion* (`#motion-switch`,
+  shown only when the file has timelines, `aria-pressed` while every timeline is held at its
+  design, starting from the browser's `prefers-reduced-motion`), *Inspect*, and *Fullscreen* when
+  the browser allows it (`document.fullscreenEnabled`), pressed while the page fills the screen.
 - **While it opens**, the page shows its title over a loading bar: unpacking fills most of it,
   counted over the compressed stream as it is read, then the player, the fonts and the start.
 - **Fallen back to the CPU** unasked (no `?cpu`, not a mirrored page), the page says *Drawn

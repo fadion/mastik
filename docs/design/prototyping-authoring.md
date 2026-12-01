@@ -15,7 +15,8 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   while lit; a click calls `set_prototype_mode`, which says *Prototype mode on* / *off* on the
   status line. The palette's row flips it too. **No chord and no menu**: the keymap's chords are
   spent, and a prototyping chord would mean two things. Tools, selection and the layers panel are
-  unchanged, so a frame can be nudged without leaving the mode.
+  unchanged, so a frame can be nudged without leaving the mode. It and Motion mode exclude each
+  other: turning either on turns the other off (`motion.md`, *Editor*).
 - **The mode is the document's view, remembered as its camera is.** It lives on the document's
   session (`EditorSession::prototype_mode`), so each tab has its own, and the library's local
   index keeps the ids of documents left in it (`LocalIndex::prototype_mode`, beside `last_view`),
