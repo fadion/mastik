@@ -53,8 +53,27 @@ slice order.
   them, so an instance holding the *Change state* that switches it is written inline rather than
   as a use of its component. Outside motion, but a set with state transitions is where it bites.
 
+**Gaps in what is built**, found while building slice 2:
+- **A copy's overridden track drifts from a main's field edit.** The main's edit reaches the copy's
+  field by propagation, but `keying::settle` runs before the follows, so the copy's own track is
+  not shifted with it.
+- **In an instance's own view the root's around-side is not composed**: the rewrite keys the
+  main's side as if the timeline around it showed nothing, since that timeline's time is unknown
+  there.
+- **The track row's override slot is painted by hand** (`motion/panel.rs`), beside
+  `component::item_slot`'s, and its ↺ is no tab stop. Bring it onto the shared slot, as
+  `app-chrome.md` *Shared rules* asks.
+- **Core has no evaluator** (`sample` lives in `mastik_play::motion`), so core doors (MCP verbs,
+  detach) refuse or skip what needs a value at a time. Moving `sample` and `segment_progress`
+  into core would let them settle as the editor does.
+
 **Slices** (slices 1 and 2, a screen's timeline and component timelines, are built):
-3. **The rest of the keyable set.**
+3. **The rest of the keyable set.** Taken model-first: new `Property` variants (stroke colour and
+   width per stroke item, a linked radius, each shadow's x, y, blur, spread and colour, a blur's
+   radius, width and height, visibility as 0/1 held), their kinds and ranges in `motion::check`,
+   their refusals in `keying::keyable` (a bound field, a gradient stroke, split corners, a blur with
+   a ramp), the absolute ones in `keying::settle`, and a `Pose` that carries them. Then the
+   player, code export and the editor can go as separate lanes on their own crates.
    - Stroke colour and width (`outline-color` / `stroke`), radii, shadows and blur.
    - Size, through *Resizing keys*.
    - Visibility on `steps(1)`.
