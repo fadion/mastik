@@ -996,14 +996,15 @@ fn model_type(model: &str) -> Option<&'static str> {
     match model {
         "Steps" | "Region" | "Quad" | "[CharAttr]" | "[Effect]" | "[ExportSpec]" | "[Fill]"
         | "[Guide]" | "[Hex]" | "[LayoutGrid]" | "[Name]" | "[Node]" | "[ParaAttr]"
-        | "[Stroke]" | "[Reaction]" | "[Flow]" | "TableRows" | "[ColumnName]" | "[TableCell]"
-        | "[TableRow]" | "[RowNumber]" | "ListSort" | "[ChartReference]" => Some("array"),
+        | "[Stroke]" | "[Reaction]" | "[Flow]" | "[Key]" | "TableRows" | "[ColumnName]"
+        | "[TableCell]" | "[TableRow]" | "[RowNumber]" | "ListSort" | "[ChartReference]" => {
+            Some("array")
+        }
         "Props" | "Args" | "Tree" | "ChartMapping" | "ChartOptions" | "ChartColours"
         | "ChartSeries" | "ChartHighlight" | "KitModeMap" | "DtcgFile" | "BlockStyle"
         | "ParagraphStyle" | "TextStyle" | "LayoutItem" | "RepeatLine" | "RepeatGrid"
-        | "LayerPlay" | "PagePlay" | "TableColumns" | "ListFill" | "ListFilter" | "RowRange" => {
-            Some("object")
-        }
+        | "LayerPlay" | "PagePlay" | "Timeline" | "InstanceClock" | "TableColumns" | "ListFill"
+        | "ListFilter" | "RowRange" => Some("object"),
         _ => None,
     }
 }
@@ -1279,7 +1280,7 @@ mod tests {
     #[test]
     fn the_tool_list_stays_within_its_budget() {
         const CORE_BUDGET: usize = 29_000;
-        const ALL_BUDGET: usize = 131_700;
+        const ALL_BUDGET: usize = 135_000;
         let core = listed_bytes(crate::tools::CORE.iter());
         assert!(
             core <= CORE_BUDGET,

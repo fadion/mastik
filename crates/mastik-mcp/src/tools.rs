@@ -44,7 +44,7 @@ pub const PHASE_1: [&str; 34] = [
 ///
 /// `create_node`, `insert_subtree`, `duplicate` and `add_image` return the new
 /// ids: the handler minted them, so it knows them.
-pub const PHASE_2: [&str; 93] = [
+pub const PHASE_2: [&str; 96] = [
     "create_node",
     "create_text",
     "insert_subtree",
@@ -120,6 +120,9 @@ pub const PHASE_2: [&str; 93] = [
     "set_reactions",
     "copy_reactions",
     "set_play",
+    "set_timeline",
+    "set_track",
+    "set_instance_motion",
     "add_page",
     "duplicate_page",
     "delete_page",

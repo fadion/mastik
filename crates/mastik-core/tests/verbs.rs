@@ -9409,3 +9409,454 @@ fn transitions_read_back_as_they_are() {
         "the destination page's default"
     );
 }
+
+/// A page holding a screen (a top-level frame) with a red rectangle in it, a main
+/// component beside it, and an instance of that main on the screen; answers the
+/// screen, the rectangle, the main and the instance.
+fn motion_page(doc: &mut Document, ids: &mut IdSource, page: NodeId) -> [NodeId; 4] {
+    let screen = run(
+        doc,
+        ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(400.0, 300.0), "name": "Screen" }),
+    )[0];
+    let card = run(
+        doc,
+        ids,
+        "create_node",
+        json!({ "parent": screen.to_wire(), "kind": rect(40.0, 20.0), "name": "Card" }),
+    )[0];
+    run(
+        doc,
+        ids,
+        "set_fills",
+        json!({ "nodes": [card.to_wire()], "fills": ["#c80000"] }),
+    );
+    let (main, _) = main_component(doc, ids, page, "Button", 80.0);
+    let inst = run(
+        doc,
+        ids,
+        "create_instance",
+        json!({ "main": main.to_wire(), "parent": screen.to_wire() }),
+    )[0];
+    [screen, card, main, inst]
+}
+
+/// Whether `name` with `args` answers that it would change nothing.
+fn changes_nothing(doc: &Document, ids: &mut IdSource, name: &str, args: Value) -> bool {
+    matches!(answer(doc, ids, name, args), Err(VerbError::Nothing(_)))
+}
+
+/// `set_timeline` writes an owner's settings in part over its own, a `null`
+/// setting back to a new timeline's, and `timeline: null` clears them; it refuses
+/// a layer that owns none, naming where its motion is set, and the door's checks.
+///
+/// flip: `set_timeline` building from `Timeline::default()` rather than the
+/// owner's own → fails at "the length is kept".
+#[test]
+fn set_timeline_writes_an_owners_settings_and_refuses_a_non_owner() {
+    use mastik_core::motion::{Direction, Repeat};
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, _, inst] = motion_page(&mut doc, &mut ids, page);
+    let s = screen.to_wire();
+    let timeline = |doc: &Document| doc.get(screen).unwrap().timeline().copied();
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 1200, "repeat": 3 } }),
+    );
+    let t = timeline(&doc).expect("a timeline");
+    assert_eq!((t.length_ms, t.repeat), (1200, Repeat::Times(3)));
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "direction": "alternate", "repeat": null } }),
+    );
+    let t = timeline(&doc).unwrap();
+    assert_eq!(t.length_ms, 1200, "the length is kept");
+    assert_eq!(t.direction, Direction::Alternate, "its word put right");
+    assert_eq!(t.repeat, Repeat::Once, "null takes a new timeline's");
+    assert!(changes_nothing(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 1200 } }),
+    ));
+
+    let why = |doc: &Document, ids: &mut IdSource, args: Value| {
+        refused_why(doc, ids, "set_timeline", args)
+    };
+    let not = why(
+        &doc,
+        &mut ids,
+        json!({ "node": card.to_wire(), "timeline": {} }),
+    );
+    assert!(
+        not.contains("top-level frame or a main component") && not.contains(&s),
+        "names the timeline it is keyed on: {not}"
+    );
+    let not = why(
+        &doc,
+        &mut ids,
+        json!({ "node": inst.to_wire(), "timeline": {} }),
+    );
+    assert!(not.contains("set_instance_motion"), "{not}");
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": s, "timeline": { "length_ms": 0 } }),
+    );
+    assert!(
+        bad.contains("1 ms to 10 minutes"),
+        "Timeline::check's: {bad}"
+    );
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": s, "timeline": { "repeat": "Hold" } }),
+    );
+    assert!(bad.contains("never holds a single frame"), "{bad}");
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": s, "timeline": { "length": 900 } }),
+    );
+    assert!(bad.contains("no such field"), "{bad}");
+    let bad = why(&doc, &mut ids, json!({ "node": s }));
+    assert!(bad.contains("null to clear"), "{bad}");
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": null }),
+    );
+    assert_eq!(timeline(&doc), None, "cleared");
+}
+
+/// `set_track` writes one track whole, in the snapshot's shape and the short
+/// forms, keeps its id when written again, and removes it with `keys: null`; on
+/// an instance root it keys the timeline around it unless told otherwise.
+///
+/// flip: `set_track` minting a new id for a track it replaces → fails at "the
+/// same track".
+#[test]
+fn set_track_writes_and_removes_one_track() {
+    use mastik_core::motion::{Ease, Jump, Property, Value as Key};
+    use mastik_core::prototype::Easing;
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, _, inst] = motion_page(&mut doc, &mut ids, page);
+    let c = card.to_wire();
+    let tracks = |doc: &Document, id: NodeId| doc.get(id).unwrap().tracks().to_vec();
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "opacity", "keys": [
+            { "ms": 400, "value": 0.25, "ease": "Hold" },
+            { "ms": 0, "value": 1 },
+            { "ms": 900, "value": 0.5 },
+        ] }),
+    );
+    let t = &tracks(&doc, card)[0];
+    assert_eq!(t.property, Property::Opacity, "its word put right");
+    let ms: Vec<u32> = t.keys.iter().map(|k| k.ms).collect();
+    assert_eq!(ms, [0, 400, 900], "sorted by time");
+    assert_eq!(
+        t.keys[0].ease,
+        Ease::Curve(Easing::EaseOut),
+        "EaseOut unless given"
+    );
+    assert_eq!(
+        t.keys[1].ease,
+        Ease::Steps {
+            count: 1,
+            jump: Jump::End
+        }
+    );
+    let id = t.id;
+
+    // Written again in the snapshot's own shape.
+    let read = serde_json::to_value(&t.value.keys).unwrap();
+    let mut keys = read.clone();
+    keys[2]["value"] = json!({ "Number": 0.75 });
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "Opacity", "keys": keys }),
+    );
+    let t = &tracks(&doc, card)[0];
+    assert_eq!(
+        (t.id, t.keys[2].value),
+        (id, Key::Number(0.75)),
+        "the same track"
+    );
+
+    let fill = doc.get(card).unwrap().paint().fills[0].id.0.to_wire();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": { "Fill": fill }, "keys": [
+            { "ms": 0, "value": "#c80000", "ease": { "Cubic": [0.2, 0, 0, 1] } },
+            { "ms": 300, "value": { "Color": "#0000ff" } },
+        ] }),
+    );
+    let t = &tracks(&doc, card)[1];
+    assert!(matches!(t.property, Property::Fill(_)));
+    assert_eq!(
+        t.keys[0].ease,
+        Ease::Curve(Easing::Cubic([0.2, 0.0, 0.0, 1.0]))
+    );
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "Opacity", "keys": null }),
+    );
+    assert_eq!(tracks(&doc, card).len(), 1, "the opacity track removed");
+    assert!(changes_nothing(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "Opacity", "keys": null }),
+    ));
+
+    // An instance root is keyed on the screen around it.
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": inst.to_wire(), "property": "X", "keys": [
+            { "ms": 0, "value": 0 }, { "ms": 300, "value": 40 },
+        ] }),
+    );
+    assert!(tracks(&doc, inst)[0].by_parent, "the timeline around it");
+}
+
+/// `set_track` refuses what may not be keyed in `keyable`'s words, the door's
+/// `motion::check` errors, a track that would leave the stored design off its
+/// timeline at the design time, and `by_parent` off an instance root; a key past
+/// the length is written and said.
+///
+/// flip: `set_track` without its design-time check → `refused_why` panics at the
+/// entrance from -100.
+#[test]
+fn set_track_refuses_what_its_timeline_cannot_play() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, _, inst] = motion_page(&mut doc, &mut ids, page);
+    let c = card.to_wire();
+    let why =
+        |doc: &Document, ids: &mut IdSource, args: Value| refused_why(doc, ids, "set_track", args);
+    let fade = json!([{ "ms": 0, "value": 1 }, { "ms": 400, "value": 0 }]);
+
+    let inside = doc.get(inst).unwrap().children()[0];
+    let not = why(
+        &doc,
+        &mut ids,
+        json!({ "node": inside.to_wire(), "property": "Opacity", "keys": fade }),
+    );
+    assert!(
+        not.contains("Not keyable: its motion belongs to its main"),
+        "{not}"
+    );
+    let loose = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(10.0, 10.0) }),
+    )[0];
+    let not = why(
+        &doc,
+        &mut ids,
+        json!({ "node": loose.to_wire(), "property": "Opacity", "keys": fade }),
+    );
+    assert!(
+        not.contains("top-level frame or a main component have a timeline"),
+        "{not}"
+    );
+    let not = why(
+        &doc,
+        &mut ids,
+        json!({ "node": c, "property": { "Fill": "7e5b:999" }, "keys": fade }),
+    );
+    assert!(not.contains("the fill is gone"), "{not}");
+
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": c, "property": "Opacity", "keys": [
+            { "ms": 0, "value": 1 }, { "ms": 400, "value": 1.5 },
+        ] }),
+    );
+    assert!(bad.contains("outside 0–100%"), "motion::check's: {bad}");
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": c, "property": "X", "keys": [
+            { "ms": 0, "value": 0 }, { "ms": 0, "value": 5 },
+        ] }),
+    );
+    assert!(bad.contains("two share a time"), "{bad}");
+
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": c, "property": "X", "keys": [
+            { "ms": 0, "value": -100 }, { "ms": 400, "value": 0 },
+        ] }),
+    );
+    assert!(
+        bad.contains("at the design time, 0 ms") && bad.contains("design_ms"),
+        "{bad}"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "design_ms": 200 } }),
+    );
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": c, "property": "X", "keys": [
+            { "ms": 0, "value": 0 }, { "ms": 400, "value": 50 },
+        ] }),
+    );
+    assert!(bad.contains("falls between two x keys"), "{bad}");
+
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": c, "property": "X", "by_parent": true, "keys": fade }),
+    );
+    assert!(bad.contains("only an instance root"), "{bad}");
+
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "Opacity", "keys": [
+            { "ms": 200, "value": 1 }, { "ms": 1500, "value": 0 },
+        ] }),
+    )
+    .unwrap();
+    let said = done.said.unwrap_or_default();
+    assert!(
+        said.contains("1 key lies past the timeline's length, 1000 ms"),
+        "{said}"
+    );
+}
+
+/// `set_timeline` refuses to move the design time off a keyed layer's design,
+/// naming the layer, and moves it where every track agrees.
+///
+/// flip: `set_timeline` without `retime_breaks` → `refused_why` panics.
+#[test]
+fn set_timeline_keeps_every_keyed_layer_on_its_design() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, _, _] = motion_page(&mut doc, &mut ids, page);
+    let s = screen.to_wire();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "Y", "keys": [
+            { "ms": 0, "value": 0 }, { "ms": 600, "value": 30 },
+        ] }),
+    );
+    let why = refused_why(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "design_ms": 600 } }),
+    );
+    assert!(why.contains("“Card”") && why.contains("gives 30"), "{why}");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 2000, "design_ms": 0 } }),
+    );
+}
+
+/// `set_instance_motion` writes an instance's clock in part over its own, a
+/// `null` setting following the timeline's and `clock: null` every one; it
+/// refuses a layer that is no instance and the door's checks.
+///
+/// flip: `set_instance_motion` reading a left-out setting as `null` → fails at
+/// "the delay is kept".
+#[test]
+fn set_instance_motion_writes_an_instances_clock() {
+    use mastik_core::motion::Repeat;
+    let (mut doc, mut ids, page) = blank();
+    let [screen, _, _, inst] = motion_page(&mut doc, &mut ids, page);
+    let i = inst.to_wire();
+    let clock = |doc: &Document| *doc.get(inst).unwrap().clock();
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": i, "clock": { "delay_ms": -200, "repeat": "hold", "speed": 2 } }),
+    );
+    let c = clock(&doc);
+    assert_eq!(
+        (c.delay_ms, c.repeat, c.speed),
+        (Some(-200), Some(Repeat::Hold), Some(2.0))
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": i, "clock": { "speed": null } }),
+    );
+    let c = clock(&doc);
+    assert_eq!(c.speed, None, "null follows the timeline's");
+    assert_eq!(c.delay_ms, Some(-200), "the delay is kept");
+
+    let why = |doc: &Document, ids: &mut IdSource, args: Value| {
+        refused_why(doc, ids, "set_instance_motion", args)
+    };
+    let not = why(
+        &doc,
+        &mut ids,
+        json!({ "node": screen.to_wire(), "clock": {} }),
+    );
+    assert!(not.contains("not an instance"), "{not}");
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": i, "clock": { "speed": 20 } }),
+    );
+    assert!(bad.contains("0.1× to 10×"), "InstanceClock::check's: {bad}");
+    let bad = why(
+        &doc,
+        &mut ids,
+        json!({ "node": i, "clock": { "repeat": 0 } }),
+    );
+    assert!(bad.contains("repeats at least once"), "{bad}");
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": i, "clock": null }),
+    );
+    assert!(
+        clock(&doc).is_empty(),
+        "every setting back to the timeline's"
+    );
+    assert!(changes_nothing(
+        &doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": i, "clock": null }),
+    ));
+}

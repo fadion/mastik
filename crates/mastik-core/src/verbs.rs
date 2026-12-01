@@ -30,6 +30,7 @@ use rustc_hash::FxHashSet;
 use serde_json::{Map, Value};
 
 mod loose;
+mod motion;
 mod tables;
 
 pub use tables::{find_table, moved_onto, readers, readers_words};
@@ -590,6 +591,11 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
             settle::<crate::prototype::LayerPlay>(model, p).map(|_| v.clone())
         }
         "PlayExport" => reads!(crate::prototype::PlayExport),
+        // Patches over the owner's own, their nulls kept: the verb merges them.
+        "Timeline" => motion::timeline_patch(v),
+        "InstanceClock" => motion::clock_patch(v),
+        "[Key]" => motion::keys_in(v),
+        "TrackProperty" => motion::property_in(v),
         // A transition in part completed from a new page's, which is what the
         // verb reads too.
         "PagePlay" => {
@@ -1857,6 +1863,10 @@ pub fn example(model: &str) -> Option<Value> {
             "scaling": "Fit",
             "transition": { "kind": "Push", "direction": "Right" },
         }),
+        "Timeline" => motion::timeline_example(),
+        "InstanceClock" => motion::clock_example(),
+        "[Key]" => motion::keys_example(),
+        "TrackProperty" => serde_json::json!("Opacity"),
         "TableRows" => serde_json::json!([["Linen", "12"], ["Wool", "18"]]),
         "[ColumnName]" => serde_json::json!(["Name", "Price"]),
         "[TableCell]" => serde_json::json!([{ "row": 1, "column": "Price", "value": "14" }]),
@@ -1896,6 +1906,8 @@ pub fn more_examples(model: &str) -> Vec<Value> {
                   "rim": { "angle": 135, "width": 1, "color": "#ffffff99" } },
             ] }),
         ],
+        // A fill's colour, by the fill's item id as the snapshot's `fills` read it.
+        "TrackProperty" => vec![serde_json::json!({ "Fill": "7e5b:12" })],
         _ => Vec::new(),
     }
 }
@@ -7083,6 +7095,55 @@ pub static VERBS: &[Verb] = &[
                 .collect();
             Ok(Done::ops(ops))
         },
+    },
+    Verb {
+        name: "set_timeline",
+        doc: "Set the timeline a top-level frame or main component owns, as `motion.timeline` reads. A setting left out keeps its value, `null` takes a new timeline's; `timeline: null` clears them all",
+        params: &[
+            req("node", NODE, "the top-level frame or main component"),
+            opt(
+                "timeline",
+                ParamKind::Model("Timeline"),
+                "`length_ms`, `design_ms` (the time the stored design shows), `snap` (`Fps60`, `Fps30`, `Off`), `repeat` (`Once`, a count, `Forever`), `direction` (`Normal`, `Reverse`, `Alternate`, `AlternateReverse`), `start` (`AfterTransition`, `WithTransition`)",
+            ),
+        ],
+        run: motion::set_timeline,
+    },
+    Verb {
+        name: "set_track",
+        doc: "Write one property's track on a layer whole, as `motion.tracks` reads, or remove it with `keys: null`. It must show the layer's design at the design time",
+        params: &[
+            req("node", NODE, "the layer"),
+            req(
+                "property",
+                ParamKind::Model("TrackProperty"),
+                "`X`, `Y` (px offsets), `Rotation` (degree offset), `ScaleX`, `ScaleY` (factors), `Opacity` (0–1), or `{\"Fill\": <fill id>}`, a solid fill's colour",
+            ),
+            opt(
+                "keys",
+                ParamKind::Model("[Key]"),
+                "`ms`, `value` (a number, or `\"#rrggbb\"`) and `ease` to the next: a curve (`\"EaseOut\"`, the default; `{\"Cubic\": […]}`), `{\"Spring\": {…}}`, `{\"Steps\": {count, jump}}` or `\"Hold\"`",
+            ),
+            opt(
+                "by_parent",
+                BOOL,
+                "on an instance root: true (the default) keys the timeline around it, false its main's",
+            ),
+        ],
+        run: motion::set_track,
+    },
+    Verb {
+        name: "set_instance_motion",
+        doc: "Set how an instance plays its main component's timeline, as `motion.clock` reads. A setting left out keeps its value, `null` follows the timeline's; `clock: null` resets every one",
+        params: &[
+            req("node", NODE, "the instance"),
+            opt(
+                "clock",
+                ParamKind::Model("InstanceClock"),
+                "`start`, `repeat` (also `Hold`) and `direction` as a timeline's, `delay_ms` (negative starts part-way in; under `Hold`, the frame shown), `speed` (0.1 to 10), `ends` (`Design`, `First`, `Last`, `Both`)",
+            ),
+        ],
+        run: motion::set_instance_motion,
     },
     Verb {
         name: "add_image",
