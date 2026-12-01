@@ -135,12 +135,12 @@ fn a_layer_belongs_to_its_top_level_frame() {
 }
 
 /// An instance root is keyed from the timeline around it; what is inside it is
-/// its main's.
+/// its main's, keyed on the instance's view of that timeline as an override.
 ///
-/// flip: `owner` walking on through an instance → fails at "the inside is the
-/// main's".
+/// flip: `owner` walking on through an instance → fails at "the inside is not
+/// the screen's".
 #[test]
-fn an_instance_root_is_keyed_from_around_and_its_inside_is_not() {
+fn an_instance_root_is_keyed_from_around_and_its_inside_on_its_main() {
     let mut f = fixture();
     let (main, dot) = (f.ids.mint(), f.ids.mint());
     f.doc
@@ -168,10 +168,31 @@ fn an_instance_root_is_keyed_from_around_and_its_inside_is_not() {
         "the root plays around"
     );
     assert!(keying::by_parent(&f.doc, use_));
+    assert!(!keying::by_parent_in(&f.doc, use_, use_));
+    assert_eq!(
+        keying::owner(&f.doc, inner),
+        None,
+        "the inside is not the screen's"
+    );
     assert_eq!(
         keying::keyable(&f.doc, inner, Property::Opacity),
-        Err(Refusal::InsideInstance),
-        "the inside is the main's"
+        Ok(use_),
+        "the inside keys on the instance's view of its main's timeline"
+    );
+    assert!(keying::is_scope(&f.doc, use_));
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 2400,
+                ..Timeline::default()
+            }),
+        }]))
+        .unwrap();
+    assert_eq!(
+        keying::timeline_of(&f.doc, use_).length_ms,
+        2400,
+        "an instance plays its main's settings"
     );
 }
 

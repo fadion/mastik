@@ -5286,6 +5286,7 @@ impl MastikApp {
         let refused = matches!(key, ui::KeyMark::Refused(_));
         let now = crate::motion::value_at(
             &self.session.doc,
+            cx.owner,
             id,
             MotionProperty::ScaleX,
             f64::from(cx.at),

@@ -12,6 +12,7 @@ use crate::theme::{self, color, icon};
 use crate::ui;
 use mastik_core::keying;
 use mastik_core::motion::{Ease, Property, Repeat, Snap, Start, Timeline, Value};
+use mastik_core::reset::ItemState;
 use mastik_core::{NodeId, Operation, Transaction};
 
 /// The panel's least height.
@@ -97,8 +98,8 @@ impl MastikApp {
         });
     }
 
-    /// The scope follows the selection: the nearest owner above it, kept while
-    /// the selection has none.
+    /// The scope follows the selection: the nearest owner above it, or the
+    /// instance whose inside it is, kept while the selection has none.
     fn follow_motion_scope(&mut self) {
         let doc = &self.session.doc;
         let owner = self
@@ -106,7 +107,7 @@ impl MastikApp {
             .selection
             .ids()
             .iter()
-            .find_map(|id| keying::owner(doc, *id));
+            .find_map(|id| keying::scope_of(doc, *id).filter(|s| keying::is_scope(doc, *s)));
         if let Some(o) = owner
             && self.session.motion.scope != Some(o)
         {
@@ -117,7 +118,7 @@ impl MastikApp {
         }
         // A scope deleted or moved off its page goes.
         if let Some(s) = self.session.motion.scope
-            && !keying::is_owner(doc, s)
+            && !keying::is_scope(doc, s)
         {
             self.session.motion.scope = None;
         }
@@ -398,7 +399,7 @@ impl MastikApp {
         let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
             return;
         };
-        let had = super::track_of(&self.session.doc, id, property)
+        let had = super::track_of(&self.session.doc, cx.owner, id, property)
             .is_some_and(|t| t.key_at(cx.at).is_some());
         let Some(tx) = super::toggle_key(
             &self.session.doc,
@@ -474,9 +475,9 @@ impl MastikApp {
             .and_then(|(_, why)| why.as_deref());
         match keying::keyable(doc, id, property) {
             Err(why) => Some(ui::KeyMark::Refused(why.reason())),
-            Ok(o) if o != owner => None,
+            Ok(o) if o != owner && id != owner => None,
             Ok(_) if export.is_some() => export.map(ui::KeyMark::Refused),
-            Ok(_) => Some(match super::track_of(doc, id, property) {
+            Ok(_) => Some(match super::track_of(doc, owner, id, property) {
                 Some(t) => ui::KeyMark::Keyed {
                     at_key: t.key_at(at).is_some(),
                 },
@@ -549,6 +550,17 @@ impl MastikApp {
                 }
             }
         };
+        // An instance's scope shows its main's timeline: the settings are the main's.
+        let theirs = scope
+            .filter(|s| !keying::is_owner(doc, *s))
+            .and_then(|s| mastik_core::component::main_of(doc, s))
+            .and_then(|m| doc.get(m))
+            .map(|m| {
+                format!(
+                    "The timeline's settings are {}'s; set how this instance plays it on its Motion card",
+                    m.name()
+                )
+            });
         let mut set: Option<Timeline> = None;
         let mut design_to: Option<u32> = None;
         ui.add_space(6.0);
@@ -583,14 +595,17 @@ impl MastikApp {
             {
                 self.motion_toggle_play();
             }
+            let editable = live && theirs.is_none();
+            let why = theirs.as_deref().unwrap_or_default();
             let looping = t.repeat == Repeat::Forever;
-            if ui::icon_button(ui, icon::LOOP, 26.0, 16.0, looping, live)
+            if ui::icon_button(ui, icon::LOOP, 26.0, 16.0, looping, editable)
                 .on_hover_text(match looping {
                     true => "Plays forever — click to play once",
                     false => "Plays once — click to play forever",
                 })
+                .on_disabled_hover_text(why)
                 .clicked()
-                && live
+                && editable
             {
                 set = Some(Timeline {
                     repeat: if looping { Repeat::Once } else { Repeat::Forever },
@@ -605,7 +620,7 @@ impl MastikApp {
                     .color(theme::text::muted()),
             );
             let mut len = f64::from(t.length_ms) / 1000.0;
-            let resp = ui::disable_unless(ui, live, |ui| {
+            let resp = ui::disable_unless(ui, editable, |ui| {
                 ui::value_field_suffixed(
                     ui,
                     egui::vec2(84.0, ui::CONTROL_H),
@@ -621,6 +636,7 @@ impl MastikApp {
                 )
                 .0
                 .on_hover_text("How long the timeline runs")
+                .on_disabled_hover_text(why)
             })
             .inner;
             let ms = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
@@ -636,7 +652,7 @@ impl MastikApp {
                 Snap::Fps30 => "30 fps",
                 Snap::Off => "No snap",
             };
-            ui::disable_unless(ui, live, |ui| {
+            ui::disable_unless(ui, editable, |ui| {
                 ui::fitted_combo(ui, "motion-fps", 86.0, ui::combo_text(fps), fps, |ui| {
                     ui::menu_rows(ui);
                     for (s, l) in [(Snap::Fps60, "60 fps"), (Snap::Fps30, "30 fps"), (Snap::Off, "No snap")] {
@@ -646,14 +662,15 @@ impl MastikApp {
                     }
                 })
                 .response
-                .on_hover_text("The frame grid keys and the playhead snap to");
+                .on_hover_text("The frame grid keys and the playhead snap to")
+                .on_disabled_hover_text(why);
             });
             let design = match t.design_ms {
                 0 => "Design at the start".to_string(),
                 d if d == t.length_ms => "Design at the end".to_string(),
                 d => format!("Design at {}", seconds(f64::from(d))),
             };
-            ui::disable_unless(ui, live, |ui| {
+            ui::disable_unless(ui, editable, |ui| {
                 ui::fitted_combo(ui, "motion-design", 140.0, ui::combo_text(&design), &design, |ui| {
                     ui::menu_rows(ui);
                     let here = self.session.motion.playhead.round() as u32;
@@ -670,13 +687,14 @@ impl MastikApp {
                 .response
                 .on_hover_text(
                     "The time the stored design shows: what PNG export and visitors who reduce motion see",
-                );
+                )
+                .on_disabled_hover_text(why);
             });
             let start = match t.start {
                 Start::AfterTransition => "After the transition",
                 Start::WithTransition => "With the transition",
             };
-            ui::disable_unless(ui, live, |ui| {
+            ui::disable_unless(ui, editable, |ui| {
                 ui::fitted_combo(ui, "motion-start", 150.0, ui::combo_text(start), start, |ui| {
                     ui::menu_rows(ui);
                     for (s, l) in [
@@ -689,7 +707,8 @@ impl MastikApp {
                     }
                 })
                 .response
-                .on_hover_text("When the timeline starts against the move that shows the screen");
+                .on_hover_text("When the timeline starts against the move that shows the screen")
+                .on_disabled_hover_text(why);
             });
             let auto = self.session.motion.auto_key;
             if ui::label_button(
@@ -728,7 +747,9 @@ impl MastikApp {
             }
         });
         ui.add_space(6.0);
-        let Some(owner) = scope else { return };
+        let Some(owner) = scope.filter(|_| theirs.is_none()) else {
+            return;
+        };
         if let Some(to) = design_to {
             let tx = super::retime_design(&self.session.doc, &self.session.resolved, owner, to);
             self.session.name_step("Move design time", icon::KEYFRAME);
@@ -754,6 +775,8 @@ impl MastikApp {
             return;
         };
         let t = self.motion_timeline().unwrap_or_default();
+        // An instance's view of its main's timeline: its tracks follow the main's.
+        let inside = !keying::is_owner(&self.session.doc, owner);
         let rows = self.timeline_rows(owner);
         let area = ui.available_rect_before_wrap();
         let lanes =
@@ -858,7 +881,7 @@ impl MastikApp {
                         theme::text::strong(),
                     );
                     // The layer's summary: a diamond at each time any track keys.
-                    let bp = keying::by_parent(doc, id);
+                    let bp = keying::by_parent_in(doc, id, owner);
                     let mut times: Vec<u32> = n
                         .tracks()
                         .iter()
@@ -883,22 +906,54 @@ impl MastikApp {
                     ..
                 } => {
                     let tr = track.and_then(|t| n.tracks().iter().find(|x| x.id == t));
-                    let value = super::value_at(doc, id, property, at)
+                    let value = super::value_at(doc, owner, id, property, at)
                         .map(|v| value_text(property, v))
                         .unwrap_or_default();
+                    // On a copy, a track follows its main's, overrides it, or is
+                    // the instance's own.
+                    let state = tr.and_then(|t| super::track_state(doc, id, t.id));
                     let name_r = painter.text(
                         egui::pos2(name_x + 4.0, band.center().y),
                         egui::Align2::LEFT_CENTER,
                         super::property_name(doc, id, property),
                         egui::FontId::proportional(ui::SMALL_PT),
-                        match tr {
-                            Some(_) => color::accent_200(),
-                            None => theme::text::muted(),
+                        match (tr, state) {
+                            (Some(_), Some(ItemState::Follows)) => theme::text::muted(),
+                            (Some(_), _) => color::accent_200(),
+                            (None, _) if inside => theme::text::faint(),
+                            (None, _) => theme::text::muted(),
                         },
                     );
-                    // An overridden instance field's mark, as the field's beside
-                    // its label: a dot, ↺ under the pointer.
-                    if let Some((tip, tx)) = self.track_reset(id, property) {
+                    // An overridden track's mark, else an overridden instance
+                    // field's, as the field's beside its label: a dot, ↺ under the
+                    // pointer.
+                    let reset = match (state, tr) {
+                        (Some(ItemState::Overridden), Some(t)) => {
+                            super::reset_track(doc, &self.session.resolved, owner, id, t.id)
+                                .map(|tx| ("Track overridden — reset to main".to_string(), tx))
+                        }
+                        _ => self.track_reset(id, property),
+                    };
+                    if inside && reset.is_none() && state == Some(ItemState::Local) {
+                        let slot = egui::Rect::from_center_size(
+                            egui::pos2(name_r.right() + 8.0, band.center().y),
+                            egui::vec2(14.0, row_h),
+                        );
+                        painter.text(
+                            slot.center(),
+                            egui::Align2::CENTER_CENTER,
+                            icon::INSTANCE_LOCAL,
+                            theme::icon_font(11.0),
+                            theme::text::muted(),
+                        );
+                        ui.interact(
+                            slot,
+                            ui.id().with(("motion-row-local", id, property)),
+                            egui::Sense::hover(),
+                        )
+                        .on_hover_text("This instance's own — not in the main");
+                    }
+                    if let Some((tip, tx)) = reset {
                         let slot = egui::Rect::from_center_size(
                             egui::pos2(name_r.right() + 8.0, band.center().y),
                             egui::vec2(14.0, row_h),
@@ -1296,7 +1351,7 @@ impl MastikApp {
                 continue;
             }
             // Every property the layer may key, its track's row or an empty one.
-            let tracks = super::own_tracks(doc, id);
+            let tracks = super::own_tracks(doc, owner, id);
             let fills: Vec<Property> = doc
                 .get(id)
                 .map(|n| {

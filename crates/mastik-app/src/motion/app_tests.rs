@@ -353,3 +353,176 @@ fn an_instance_gets_the_motion_card() {
     assert!(shown.iter().any(|t| t == "shown · 1.00 s"), "{shown:?}");
     assert!(shown.iter().any(|t| t == "Delay"), "{shown:?}");
 }
+
+/// Selecting a layer inside an instance scopes the panel to the instance, on
+/// its main's timeline; a move at the playhead there overrides the copy's whole
+/// track and leaves the main's, and the track's reset puts the main's back.
+///
+/// flip: `keyable` refusing a layer inside an instance → fails at "keyed on the
+/// copy"; `reset_track` returning the copy's own tracks → fails at "follows
+/// again".
+#[test]
+fn a_key_inside_an_instance_overrides_its_track_and_resets() {
+    use mastik_core::reset::ItemState;
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let main = f.screen;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: main,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let copy = f.app.session.doc.get(instance).unwrap().children()[0];
+    let item = f.app.session.doc.get(copy).unwrap().tracks()[0].id;
+    let state = |f: &F| crate::motion::track_state(&f.app.session.doc, copy, item);
+    assert_eq!(
+        state(&f),
+        Some(ItemState::Follows),
+        "the copy follows at first"
+    );
+    f.app.session.selection.set_one(copy);
+    f.app.set_motion_mode(true);
+    assert_eq!(
+        f.app.session.motion.scope,
+        Some(instance),
+        "the instance's view"
+    );
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let design = f.app.session.doc.get(copy).unwrap().transform();
+    f.app
+        .session
+        .name_step("Move", crate::theme::icon::ARROWS_OUT_CARDINAL);
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetTransform {
+        id: copy,
+        transform: Affine::translate((5.0, 0.0)) * design,
+    }])));
+    let at_500 = |f: &F, id: NodeId| {
+        f.app.session.doc.get(id).unwrap().tracks()[0]
+            .key_at(500)
+            .and_then(|k| k.value.number())
+    };
+    assert_eq!(at_500(&f, copy), Some(45.0), "keyed on the copy");
+    assert_eq!(at_500(&f, f.card), Some(40.0), "the main's track stays");
+    assert_eq!(state(&f), Some(ItemState::Overridden));
+    let tx = crate::motion::reset_track(
+        &f.app.session.doc,
+        &f.app.session.resolved,
+        instance,
+        copy,
+        item,
+    )
+    .unwrap();
+    f.app.commit_reset(tx);
+    assert_eq!(state(&f), Some(ItemState::Follows), "follows again");
+}
+
+/// An instance root keyed by both owners is drawn with its main's pose too, and
+/// a move at the playhead keys only what the screen's side must add.
+///
+/// flip: `rewrite` reading the offset without taking the other owner's off →
+/// fails at "the screen's side keys the move alone".
+#[test]
+fn a_move_of_an_instance_keyed_by_both_owners_keys_its_own_side() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let dot = f.app.session.ids.mint();
+    let mut ids = IdSource::new(0x77);
+    let track = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::Curve(mastik_core::prototype::Easing::Linear),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(40.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::CreateNode {
+            id: dot,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(10.0, 10.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((600.0, 0.0))),
+            name: Some("Dot".into()),
+        },
+        Operation::SetComponent {
+            id: dot,
+            component: true,
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![track],
+        },
+    ])));
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        dot,
+        f.screen,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    f.app.session.selection.set_one(instance);
+    f.app.set_motion_mode(true);
+    assert_eq!(f.app.session.motion.scope, Some(f.screen));
+    f.app.session.motion.auto_key = true;
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let design = f.app.session.doc.get(instance).unwrap().transform();
+    let drawn = |f: &F| {
+        f.app
+            .session
+            .preview_world_transform(instance)
+            .unwrap()
+            .translation()
+            .x
+    };
+    let before = drawn(&f);
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetTransform {
+        id: instance,
+        transform: Affine::translate((5.0, 0.0)) * design,
+    }])));
+    let n = f.app.session.doc.get(instance).unwrap();
+    let mine = n
+        .tracks()
+        .iter()
+        .find(|t| t.by_parent && t.property == Property::X)
+        .and_then(|t| t.key_at(500))
+        .and_then(|k| k.value.number());
+    assert_eq!(mine, Some(5.0), "the screen's side keys the move alone");
+    f.app.session.refresh_playhead();
+    assert!(
+        (drawn(&f) - before - 5.0).abs() < 1e-6,
+        "drawn where the move put it: {} → {}",
+        before,
+        drawn(&f)
+    );
+}

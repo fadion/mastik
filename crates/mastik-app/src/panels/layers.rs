@@ -1902,9 +1902,10 @@ impl MastikApp {
             .unwrap_or(0);
         // In Motion mode a layer the shown timeline animates carries a key.
         let keyed = self.motion_mode()
-            && self.session.motion.scope.is_some()
-            && mastik_core::keying::owner(doc, id) == self.session.motion.scope
-            && !crate::motion::own_tracks(doc, id).is_empty();
+            && self.session.motion.scope.is_some_and(|s| {
+                crate::motion::on_scope(doc, id, s)
+                    && !crate::motion::own_tracks(doc, s, id).is_empty()
+            });
         let badge = if node.mask() {
             Some(RowBadge::Icon(icon::MASK, BADGE_MASK))
         } else if keyed {

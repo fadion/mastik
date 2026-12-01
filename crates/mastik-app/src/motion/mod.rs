@@ -104,9 +104,9 @@ pub(crate) fn members(doc: &Document, owner: NodeId) -> Vec<(NodeId, usize)> {
     out
 }
 
-/// The tracks on `id` that play on the timeline around it.
-pub(crate) fn own_tracks(doc: &Document, id: NodeId) -> Vec<Keyed<Track>> {
-    let bp = keying::by_parent(doc, id);
+/// The tracks on `id` that play on `scope`'s timeline.
+pub(crate) fn own_tracks(doc: &Document, scope: NodeId, id: NodeId) -> Vec<Keyed<Track>> {
+    let bp = keying::by_parent_in(doc, id, scope);
     doc.get(id)
         .map(|n| {
             n.tracks()
@@ -118,6 +118,42 @@ pub(crate) fn own_tracks(doc: &Document, id: NodeId) -> Vec<Keyed<Track>> {
         .unwrap_or_default()
 }
 
+/// What track `item` on the copy `id` is to its main's: following it,
+/// overriding it, or the instance's own. `None` on a layer that is no copy.
+pub(crate) fn track_state(
+    doc: &Document,
+    id: NodeId,
+    item: ItemId,
+) -> Option<mastik_core::reset::ItemState> {
+    let src = doc.get(mastik_core::reset::source_of(doc, id)?)?;
+    let cur = doc.get(id)?.tracks();
+    let at = cur.iter().position(|t| t.id == item)?;
+    mastik_core::reset::item_states(src.tracks(), cur)
+        .get(at)
+        .copied()
+}
+
+/// The copy `id`'s track `item` put back as its main has it, settled on
+/// `scope`'s timeline so the fields it keys show the main's design again.
+pub(crate) fn reset_track(
+    doc: &Document,
+    res: &Resolved,
+    scope: NodeId,
+    id: NodeId,
+    item: ItemId,
+) -> Option<Transaction> {
+    let src = doc.get(mastik_core::reset::source_of(doc, id)?)?;
+    let tracks = mastik_core::reset::reset_item(src.tracks(), doc.get(id)?.tracks(), item);
+    let design_ms = keying::timeline_of(doc, scope).design_ms;
+    Some(Transaction(settle_node(doc, res, id, tracks, design_ms)))
+}
+
+/// Whether `id` keys on `scope`'s timeline: a member of an owner's, of an
+/// instance's view of its main's, or the scope itself.
+pub(crate) fn on_scope(doc: &Document, id: NodeId, scope: NodeId) -> bool {
+    id == scope || keying::scope_of(doc, id) == Some(scope)
+}
+
 /// The pivot `id` turns about, in its own space.
 fn pivot_of(doc: &Document, res: &Resolved, id: NodeId) -> Point {
     let local = mastik_core::local_box(doc, res, id).unwrap_or(Rect::ZERO);
@@ -125,18 +161,33 @@ fn pivot_of(doc: &Document, res: &Resolved, id: NodeId) -> Point {
     mastik_core::geometry::pivot_point(pivot, local)
 }
 
-/// The operations that draw `id` as `tracks` pose it at `ms` over `design`.
+/// The operations that draw `id` as `tracks` pose it at `ms` on `scope`'s
+/// timeline over `design`.
 fn drawn(
     doc: &Document,
     res: &Resolved,
-    id: NodeId,
+    (scope, id): (NodeId, NodeId),
     design: Affine,
     tracks: &[Keyed<Track>],
     fills: &[Keyed<mastik_core::node::Fill>],
     ms: f64,
 ) -> Vec<Operation> {
-    let bp = keying::by_parent(doc, id);
-    pose_ops(doc, res, id, design, &pose(tracks, bp, ms), fills)
+    let bp = keying::by_parent_in(doc, id, scope);
+    let p = pose(tracks, bp, ms).combine(&other_pose(doc, scope, id, ms));
+    pose_ops(doc, res, id, design, &p, fills)
+}
+
+/// What an instance root's other owner adds to its pose at `ms` on `scope`'s
+/// timeline: its main's tracks on its own clock, as the playhead draws them.
+/// Neutral for every layer but an instance root keyed from around.
+fn other_pose(doc: &Document, scope: NodeId, id: NodeId, ms: f64) -> Pose {
+    if !keying::by_parent_in(doc, id, scope) {
+        return Pose::default();
+    }
+    match (doc.get(id), instance_ms(doc, id, ms)) {
+        (Some(n), Some(t)) => pose(n.tracks(), false, t),
+        _ => Pose::default(),
+    }
 }
 
 /// The operations that draw `id` under `p` over `design`.
@@ -198,7 +249,10 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
             nested.push(id);
         }
         if !n.tracks().is_empty() {
-            add(id, pose(n.tracks(), keying::by_parent(doc, id), ms));
+            add(
+                id,
+                pose(n.tracks(), keying::by_parent_in(doc, id, owner), ms),
+            );
         }
     }
     // Each instance's inside, and the instances inside it, on their own clocks.
@@ -387,7 +441,7 @@ pub(crate) fn rewrite(
             } => *id,
             _ => continue,
         };
-        if !touched.contains(&id) && keying::owner(doc, id) == Some(cx.owner) {
+        if !touched.contains(&id) && on_scope(doc, id, cx.owner) {
             touched.push(id);
         }
     }
@@ -415,10 +469,14 @@ pub(crate) fn rewrite(
     const FILLS: u8 = 3;
     for &id in &touched {
         let Some(n) = doc.get(id) else { continue };
-        let bp = keying::by_parent(doc, id);
+        let bp = keying::by_parent_in(doc, id, cx.owner);
         let all = n.tracks().to_vec();
         let mut tracks = all.clone();
         let old = pose(&tracks, bp, at);
+        // An instance root keyed by both owners is drawn with its main's pose
+        // too; the edit is read off what is drawn and keyed on the scope's side.
+        let other = other_pose(doc, cx.owner, id, at);
+        let shown = old.combine(&other);
         let has = |tracks: &[Keyed<Track>], p: Property| {
             tracks.iter().any(|t| t.property == p && t.by_parent == bp)
         };
@@ -436,7 +494,7 @@ pub(crate) fn rewrite(
             let pivot = pivot_of(doc, res, id);
             let edited = new_t.unwrap_or(design);
             let delta = edited * design.inverse();
-            let target = delta * mastik_core::motion::compose(design, pivot, &old);
+            let target = delta * mastik_core::motion::compose(design, pivot, &shown);
             let scale_keyed = has(&tracks, Property::ScaleX)
                 || has(&tracks, Property::ScaleY)
                 || may(Property::ScaleX);
@@ -475,8 +533,14 @@ pub(crate) fn rewrite(
             };
             let q = target * pp;
             let anchor = design * if to_scale.is_some() { pivot } else { pp };
-            let off = q - anchor;
-            let rot = nearest_turn((theta - angle_d).to_degrees(), old.rotation);
+            // What is drawn, less the other owner's part: offsets and turns add,
+            // scales multiply (`Pose::combine`).
+            let off = q - anchor - other.offset;
+            let rot = nearest_turn(
+                (theta - angle_d).to_degrees() - other.rotation,
+                old.rotation,
+            );
+            let (sa, sd) = (sa / other.scale.x.max(1e-9), sd / other.scale.y.max(1e-9));
             for (p, v, was) in [
                 (Property::X, off.x, old.offset.x),
                 (Property::Y, off.y, old.offset.y),
@@ -499,7 +563,7 @@ pub(crate) fn rewrite(
             }
             normalize(&mut tracks, cx.design_ms);
             // The design that draws `target` under the final pose.
-            let fin = pose(&tracks, bp, at);
+            let fin = pose(&tracks, bp, at).combine(&other);
             // A resize turned to scale keeps the design's box, and its pivot.
             let new_pivot = if to_scale.is_some() { pivot } else { pp };
             let angle_new = theta - fin.rotation.to_radians();
@@ -530,8 +594,13 @@ pub(crate) fn rewrite(
             Operation::SetOpacity { id: i, opacity } if *i == id => Some(*opacity),
             _ => None,
         }) {
-            let was = old.opacity.unwrap_or(f64::from(n.opacity()));
+            // Compared with what is drawn, keyed as the scope's factor of it.
+            let was = shown.opacity.unwrap_or(f64::from(n.opacity()));
             let v = f64::from(o);
+            let mine = match other.opacity {
+                Some(m) if m > 1e-9 => v / m,
+                _ => v,
+            };
             if has(&tracks, Property::Opacity) || ((v - was).abs() > 1e-6 && may(Property::Opacity))
             {
                 if (v - was).abs() > 1e-6 {
@@ -539,7 +608,7 @@ pub(crate) fn rewrite(
                         &mut tracks,
                         ids,
                         (Property::Opacity, bp),
-                        (cx.at, Value::Number(v.clamp(0.0, 1.0))),
+                        (cx.at, Value::Number(mine.clamp(0.0, 1.0))),
                         (cx.design_ms, Value::Number(f64::from(n.opacity()))),
                     );
                     changed_props.push(Property::Opacity);
@@ -573,7 +642,7 @@ pub(crate) fn rewrite(
                 };
                 let p = Property::Fill(f.id);
                 let committed = keying::solid(&n.paint().fills, f.id);
-                let was = old
+                let was = shown
                     .fills
                     .iter()
                     .find(|(i, _)| *i == f.id)
@@ -666,7 +735,7 @@ pub(crate) fn preview_ops(
             Operation::SetTransform { id, .. }
             | Operation::SetOpacity { id, .. }
             | Operation::SetFills { id, .. }
-                if keying::owner(doc, *id) == Some(cx.owner) =>
+                if on_scope(doc, *id, cx.owner) =>
             {
                 posed.push(*id);
                 ops.push(op.clone());
@@ -711,7 +780,7 @@ pub(crate) fn preview_ops(
         ops.extend(drawn(
             doc,
             res,
-            id,
+            (cx.owner, id),
             design,
             &tracks,
             &fills,
@@ -764,11 +833,17 @@ pub(crate) fn property_name(doc: &Document, id: NodeId, p: Property) -> String {
     }
 }
 
-/// What `property` of `id` shows at `ms`: its track's value, or the design's
-/// own (`None` for a fill that is not solid).
-pub(crate) fn value_at(doc: &Document, id: NodeId, property: Property, ms: f64) -> Option<Value> {
+/// What `property` of `id` shows at `ms` on `scope`'s timeline: its track's
+/// value, or the design's own (`None` for a fill that is not solid).
+pub(crate) fn value_at(
+    doc: &Document,
+    scope: NodeId,
+    id: NodeId,
+    property: Property,
+    ms: f64,
+) -> Option<Value> {
     let n = doc.get(id)?;
-    let bp = keying::by_parent(doc, id);
+    let bp = keying::by_parent_in(doc, id, scope);
     if let Some(t) = n
         .tracks()
         .iter()
@@ -783,9 +858,14 @@ pub(crate) fn value_at(doc: &Document, id: NodeId, property: Property, ms: f64) 
     })
 }
 
-/// The track of `property` on `id` that plays on the timeline around it.
-pub(crate) fn track_of(doc: &Document, id: NodeId, property: Property) -> Option<Keyed<Track>> {
-    let bp = keying::by_parent(doc, id);
+/// The track of `property` on `id` that plays on `scope`'s timeline.
+pub(crate) fn track_of(
+    doc: &Document,
+    scope: NodeId,
+    id: NodeId,
+    property: Property,
+) -> Option<Keyed<Track>> {
+    let bp = keying::by_parent_in(doc, id, scope);
     doc.get(id)?
         .tracks()
         .iter()
@@ -869,7 +949,7 @@ pub(crate) fn toggle_key(
 ) -> Option<Transaction> {
     keying::keyable(doc, id, property).ok()?;
     let n = doc.get(id)?;
-    let bp = keying::by_parent(doc, id);
+    let bp = keying::by_parent_in(doc, id, cx.owner);
     let mut tracks = n.tracks().to_vec();
     // A linked pair keys together, as it edits together; the one clicked decides.
     let pair: &[Property] = match property {
@@ -881,7 +961,7 @@ pub(crate) fn toggle_key(
         .find(|t| t.property == property && t.by_parent == bp)
         .is_some_and(|t| t.key_at(cx.at).is_some());
     for &p in pair {
-        let now = value_at(doc, id, p, f64::from(cx.at))?;
+        let now = value_at(doc, cx.owner, id, p, f64::from(cx.at))?;
         match tracks
             .iter_mut()
             .position(|t| t.property == p && t.by_parent == bp)
@@ -890,7 +970,7 @@ pub(crate) fn toggle_key(
             Some(i) => tracks[i].value = keying::with_key(&tracks[i].value, cx.at, now),
             None if removing => {}
             None => {
-                let design = value_at(doc, id, p, f64::from(cx.design_ms))?;
+                let design = value_at(doc, cx.owner, id, p, f64::from(cx.design_ms))?;
                 set_key(
                     &mut tracks,
                     ids,
@@ -917,7 +997,7 @@ pub(crate) fn scale_keys(
     let Some(n) = doc.get(id) else {
         return Transaction::default();
     };
-    let bp = keying::by_parent(doc, id);
+    let bp = keying::by_parent_in(doc, id, cx.owner);
     let mut tracks = n.tracks().to_vec();
     for p in [Property::ScaleX, Property::ScaleY] {
         set_key(
@@ -936,11 +1016,11 @@ pub(crate) fn scale_keys(
 pub(crate) fn key_tracks(doc: &Document, res: &Resolved, cx: Ctx, ids: &[NodeId]) -> Transaction {
     let mut ops = Vec::new();
     for &id in ids {
-        if keying::owner(doc, id) != Some(cx.owner) {
+        if !on_scope(doc, id, cx.owner) {
             continue;
         }
         let Some(n) = doc.get(id) else { continue };
-        let bp = keying::by_parent(doc, id);
+        let bp = keying::by_parent_in(doc, id, cx.owner);
         let mut tracks = n.tracks().to_vec();
         for t in tracks.iter_mut().filter(|t| t.by_parent == bp) {
             if t.key_at(cx.at).is_none() {
@@ -1105,7 +1185,7 @@ pub(crate) fn key_times(doc: &Document, owner: NodeId) -> Vec<u32> {
         .into_iter()
         .filter_map(|(id, _)| doc.get(id))
         .flat_map(|n| {
-            let bp = keying::by_parent(doc, n.id());
+            let bp = keying::by_parent_in(doc, n.id(), owner);
             n.tracks()
                 .iter()
                 .filter(move |t| t.by_parent == bp)
