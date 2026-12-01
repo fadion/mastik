@@ -6,7 +6,9 @@ them (`prototyping-model.md`). **Only what CSS `@keyframes` can play is keyable*
 the player and code export play the same numbers and code export never needs a script. Core:
 `mastik_core::motion` (the data), `mastik_core::keying` (owners, what may be keyed, the
 every-door pass); `mastik_play::motion` (evaluation at a time); the app's `motion/`,
-`panels/keys.rs` and `panels/clock.rs` (the editor).
+`panels/keys.rs` and `panels/clock.rs` (the editor). An agent writes motion through the MCP
+verbs `set_timeline`, `set_track` and `set_instance_motion` (core `verbs/motion.rs`; `mcp.md`,
+*Motion*).
 
 Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 
@@ -74,9 +76,12 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 
 ### What may be keyed
 
-`keying::keyable(doc, id, property)` answers the owner's id, or a `Refusal` whose `reason()` is
-the tooltip's text after *Not keyable:*: no owner, inside an instance, a mask, a chart part, a
-list copy, a field bound to a variable, a fill that is not solid, a fill that is gone. The editor
+`keying::keyable(doc, id, property)` answers the scope the key goes on (`keying::scope_of`), or a
+`Refusal` whose `reason()` is the tooltip's text after *Not keyable:*: no owner, a mask, a chart
+part, a list copy, a field bound to a variable, a fill that is not solid, a fill that is gone. The
+scope is the layer's owner, else the instance whose inside it is (`keying::inside_of`), which
+plays its main's timeline: a layer inside an instance keys an override of its main's track. The
+editor
 adds code export's own refusal, `motion_blocker` (a layer inside a group written as one picture),
 asked once per revision for the selection (`Motion::blocked`). Fields that no layer may key carry
 their reason the same way (`MastikApp::not_keyable`): gap and padding (*a layout's gap and
@@ -99,8 +104,10 @@ fields:
   reader that knows no time — layout, SVG and PNG export, search, the snapshot's values — stays
   correct unchanged. An offset track is zero there; an absolute track equals the stored value.
 - **Every door keeps that true.** `keying::settle` runs in `propagate::owed` before the follows,
-  so a main's settled track reaches its copies. An edited opacity shifts its track by the change,
-  clamped to 0–1; an edited solid fill colour becomes its track's key at the design time, added
+  so a main's settled track reaches its copies. A layer inside an instance settles against its
+  main's timeline (`keying::timeline_of` of an instance root is its shown main's), so an edit of a
+  copy's keyed opacity shifts the copy's own track, overriding it. An edited opacity shifts its
+  track by the change, clamped to 0–1; an edited solid fill colour becomes its track's key at the design time, added
   if none is there. Offsets need nothing when the design moves, so moving a keyed layer outside
   Motion mode carries its whole track. A transaction that writes the layer's tracks or its
   owner's timeline itself is skipped: it is the editor's key edit or re-derivation, which states
@@ -114,6 +121,8 @@ An instance root can be keyed both by its main's timeline (tracks that reach it 
 root) and by the timeline around it (tracks written on the instance itself, `by_parent: true`).
 Their transforms add, scales and opacities multiply (`Pose::combine`). Any other property may be
 keyed by one of them only, which `motion::check` refuses otherwise (`MotionError::TwoOwners`).
+The player, the playhead, the commit-door rewrite, a gesture's preview and code export all
+compose both, but for a React or Vue use (*Two owners in code*).
 
 ### Instances and overrides
 
@@ -126,6 +135,14 @@ keyed by one of them only, which `motion::check` refuses otherwise (`MotionError
 - **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
   a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
   it too; the inspector names its override *Motion* (`card_of`).
+- **Detaching an instance writes its main's motion on** (`component::detach` through
+  `keying::detach_tracks`). The main's tracks that played on the instance's clock move onto the
+  timeline around it, each key at `delay + ms / speed`; the root's own `by_parent` tracks keep
+  their times and stop being by_parent; the clock is cleared. A nested instance's main side is
+  untouched, since it still plays its own main's timeline. What cannot be carried is named on the
+  status line (*Detached; its motion plays without …*): its repeat, its direction, a negative
+  delay (taken as 0), and a root property both owners key, whose main's track goes. The detached
+  design is not re-settled at the new timeline's design time: core has no evaluator.
 
 ## Evaluation
 
@@ -148,18 +165,19 @@ checks all call it, so they agree.
 ## Export
 
 SVG, PDF and PNG draw the stored design; tracks change none of their bytes
-(`code_motion.rs`, `the_static_writers_draw_the_design`). HTML code export plays each screen's
-timeline, and each instance's main's on the instance's clock, in CSS (`code::motion`, from
-`Walk::animate`).
+(`code_motion.rs`, `the_static_writers_draw_the_design`). Code export (HTML, React and Vue)
+plays each screen's timeline, and each instance's main's on the instance's clock, in CSS
+(`code::motion`, from `Walk::animate`).
 
 - **Which tracks play** (`motion::scope`). A layer inside an instance on a screen plays the
   timeline of the main the instance shows (`component::main_of`) on the instance's clock. Other
   tracks play on their nearest top-level frame (`query::is_page_frame`), and an instance root's
-  `by_parent` tracks on the timeline around it. An instance root keyed by both has the one around
-  it written and its main's keys left out. Tracks under a main on the page play nowhere (*its keys
-  play on its component's timeline, which shows only through an instance on a screen*). A track
-  whose fill is gone is skipped, and a layer's fill tracks past eight are left out. Each of these
-  is reported. A timeline failing `check` plays `Timeline::default()`.
+  `by_parent` tracks on the timeline around it; a root keyed by both plays both (*Two owners in
+  code* below). Tracks under a main on the page play nowhere (*its keys play on its component's
+  timeline, which shows only through an instance on a screen*), but for the main written as a
+  React or Vue component. A track whose fill is gone is skipped, and a layer's fill tracks past
+  eight are left out. Each of these is reported. A timeline failing `check` plays
+  `Timeline::default()`.
 - **`motion_blocker`** (`mastik_export::motion_blocker`) says why code export cannot give a
   layer an element of its own to animate: it is a mask, or an ancestor is written as one picture
   (the walk's own `css_blocker`). A layer drawn as a picture of its own is not blocked. Its
@@ -213,18 +231,75 @@ timeline, and each instance's main's on the instance's clock, in CSS (`code::mot
   main's timeline (`instance_clock`: `--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`, `--m-fill`,
   and `--m-play: paused` for *Hold*), whenever anything inside it plays, so a nested instance
   never inherits an outer one's. An instance root that sets them and is itself animated by the
-  timeline around it writes that animation's clock literally (`Reads::Fixed`), never reading its
-  own `--m-*`.
+  timeline around it never reads its own `--m-*`: animated by a screen, it writes that clock as
+  fixed values (`Reads::Fixed`); animated by an instance's timeline, it reads `--p-delay`,
+  `--p-iter`, `--p-dir`, `--p-speed`, `--p-fill` and `--p-play` (`Reads::Parent`), which its
+  parent element sets as `var(--m-*, <the timeline's own>)` (`parent_clock`).
 - **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
   no-preference)`, after the `@property` rules and before the `@keyframes`.
   `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap when
   off; Settings › General › *Code export* › *Respect reduced motion* sets it
   (`Prefs::code_motion_wrap`, on). The fidelity check runs Chrome with `--force-prefers-reduced-motion`, so its shot
   is the design at rest.
-- **React and Vue** write no timeline yet: each layer at its design, said once in the report.
 - **The report**: `report.txt`'s *Motion:* list (`CodeExport::motion`) opens with one line per
-  screen (*frame “Landing”: 1 track, 1 instance clock, written as 1 @keyframes, played on load*),
-  then each layer's sampled, cut, approximated or left-out tracks and why.
+  screen (*frame “Landing”: 1 track, 1 instance clock, written as 1 @keyframes, played on load*)
+  and per main written as a component (*main “Liked”: 1 track, written as 1 @keyframes, played on
+  each use's clock*), then each layer's sampled, cut, approximated or left-out tracks and why.
+
+### React and Vue
+
+- **Each component's CSS module or scoped style holds its own** `@property` rules, animation rules
+  (inside the reduced-motion wrap) and `@keyframes` (`react_of_with` and `vue_of_with` take
+  `Options`). The main written as a component plays its own timeline on its use's clock
+  (`Reads::Instance`). Keyframe names are unique in the file.
+- **A use sets the clock whenever any variant of its set has tracks**, since it may show any of
+  them. A setting the instance leaves to the timeline is written `initial`: each variant's `var()`
+  falls back to its own timeline's, and an outer use's value is still shut out. A use's placement
+  rule carries the `--m-x` and `--m-y` its root animates in its `translate`.
+- **An instance with only its own clock and `by_parent` tracks stays a component use**:
+  `why_inline` does not count either as an override.
+
+### Variants and states
+
+- **A merged set collects each variant's motion per element** (`Element::motion_alts`). A
+  variant's timeline plays under `.<variant root class> .<element>`; a variant playing nothing
+  where another does writes `animation-name: none`. `motion::split_roots` gives a variant its own
+  root class when it shares one with a variant that plays differently.
+- **An interaction state's timeline plays under the selectors `code::states` writes**, live and
+  forced (`Element::state_rules` the one source), reading the use's clock, inside the wrap.
+  `states::diff` records an element whose motion differs from rest's.
+- **Plain HTML has no script to switch a variant**: a variant with a timeline reached only by
+  *Change state* is left out and reported (*Like button: Liked is reached only by Change state;
+  its timeline is left out of plain HTML*, `motion::unswitched`).
+
+### State transitions
+
+- **A set's timing is the first non-instant *Change state* into one of its variants**, by holder
+  id (`motion::state_transition`); others with other timing are reported. With no such *Change
+  state* there is no transition. Interaction states get none, as the player switches them at once.
+- **`transition` lists the properties its variants set differently**, never custom properties,
+  `animation*`, `display` or a property a timeline drives. A spring is its settle time and a
+  sampled `linear()`. It also animates a hover change to the same property, a known
+  approximation.
+- **A layer only some variants draw fades in** from `@starting-style { opacity: 0 }` with
+  `transition-behavior: allow-discrete`. There is no exit fade: React and Vue unmount it. A switch
+  to a variant keeping a tree of its own jumps and is reported.
+- **The switched-to variant's timeline waits** `calc(<transition>ms + var(--m-delay, 0ms))` unless
+  its start is *with the transition*. The default variant and interaction-state variants never
+  wait.
+
+### Two owners in code
+
+- **The timeline around an instance root animates registered `--p-x`, `--p-y`, `--p-r`,
+  `--p-sx`, `--p-sy` and `--p-op`; its main's animates `--m-*` on the root's clock.** Both go in
+  one rule with parallel `animation-*` lists. Offsets and turns add in `calc`, scales multiply;
+  with both keying opacity and D the design's,
+  `--p-op: D; --m-op: 1; opacity: calc(var(--p-op, D) * var(--m-op, 1))`.
+- **Left out and reported**: two owners on a React or Vue use (the use is one DOM element), a
+  `by_parent` fill track on a use, and a use wrapped in a mode element (only its clock is set).
+- **Known approximations**: with both owners keying opacity, while only the main's plays the
+  element shows D × its value; a rotation track on a main's root composes approximately on a
+  rotated use.
 
 ## Play
 
@@ -287,8 +362,10 @@ the exported page and a take's video (`play.md`).
 - **Its state is the session's, never saved** (`motion::Motion`): on, the scope, the playhead in
   ms, playing, *Auto-key* (off at first), what a resize keys, the picked keys, the panel's focus
   and the opened rows.
-- **The scope follows the selection**: the nearest owner of the first selected layer that has one,
-  kept while the selection has none, dropped once it stops being an owner.
+- **The scope follows the selection**: the scope of the first selected layer that has one
+  (`keying::scope_of`, `is_scope`), kept while the selection has none, dropped once it stops being
+  one. For a layer inside an instance it is that instance, and the panel shows the instance's view
+  of its main's timeline (`keying::timeline_of` answers the main's settings).
 
 ### The playhead
 
@@ -315,7 +392,9 @@ the exported page and a take's video (`play.md`).
 
 `motion::rewrite` runs first in `commit_inner` while Motion mode has a scope, so every pass after
 it reads the design it really changes. It takes the layers on the scope's timeline that the edit
-transforms, resizes, fades or refills, if they have tracks or *Auto-key* is on.
+transforms, resizes, fades or refills, if they have tracks or *Auto-key* is on. An agent's edit
+over MCP (`Origin::Mcp`) is never rewritten: it names its keys itself (`set_track`), and the
+person's playhead is not its.
 
 - **An edit at the playhead is read as a change to the committed layer laid on the drawn one**:
   the canvas's tools edit the committed layer. The result is decomposed into offset, rotation
@@ -326,6 +405,11 @@ transforms, resizes, fades or refills, if they have tracks or *Auto-key* is on.
 - **A resize keys scale** off the design time, on a layer with a scale track or under *Auto-key*,
   and the box keeps its design size. The header's *Size* is shown disabled (*Size has no track
   yet*). Opacity and solid fill colours key the same way, as absolute values.
+- **An instance root keyed by both owners is drawn with its main's pose on its clock**
+  (`other_pose`, as the playhead draws it), in the rewrite and in a gesture's preview alike. The
+  edit is read off what is drawn and keys only the scope's side: offsets and turns less the
+  other's, scales and opacity divided by the other's. In the instance's own view the root's
+  around-side is not composed, since the around timeline's time is unknown there.
 - **Then the offsets are re-zeroed at the design time**, the design moved by what they said there
   (`normalize`, `settle_node`), so at the design time a key and the design move together.
 - The step is *Key Card x*, *Key Card* for several properties of one layer, or *Key 3 layers*,
@@ -354,19 +438,28 @@ Each is one step, every layer it touches settled by `settle_node`.
   repeat, once or forever), the playhead over *Length* in seconds, the fps snap (*60 fps*, *30
   fps*, *No snap*), the design time (*At the start*, *At the end*, *At the playhead*), the start
   (*After the transition*, *With the transition*), *Auto-key* (the Danger face while on) and
-  *Resizing keys* Scale · Size.
+  *Resizing keys* Scale · Size. In an instance's scope the timeline's settings (loop, length,
+  fps, design time, start) are disabled, *The timeline's settings are <Main>'s; set how this
+  instance plays it on its Motion card*.
 - **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested
   owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
   property: x, y, rotation, scale x and y, opacity, each fill. A tracked row's name is in the
-  accent, an untracked one faint; each has a key button (hollow adds at the playhead, filled
-  removes) and its value at the playhead.
-- **An overridden instance field's ↺ is in its track row too**, since in Motion mode the field's
-  prefix is its key: an x, y, rotation or opacity row whose field an instance overrides shows the
-  override dot after its name, ↺ under the pointer with the field's tooltip; a click resets
-  the field to the main, and a right-click offers *Reset to main* and *Push to main*
-  (`ui::reset_push_menu`; `MastikApp::track_reset`, `commit_reset`). Scale and fill rows carry
-  none, as their fields have no ↺ of their own.
+  accent and an untracked one muted (faint in an instance's scope); each has a key button (hollow
+  adds at the playhead, filled removes) and its value at the playhead.
+- **A track on a copy says what it is to its main's** (`motion::track_state`). Following the
+  main's, its name is muted. Overridden, it is in the accent with the override dot after its
+  name, ↺ under the pointer (*Track overridden — reset to main*); a click resets it and a
+  right-click offers *Reset to main* and *Push to main* (`ui::reset_push_menu`). The reset,
+  `motion::reset_track`, puts back the main's track (`reset::reset_item`) settled by `settle_node`,
+  so the fields it keys show the main's design. In an instance's scope the instance's own track
+  wears `icon::INSTANCE_LOCAL`, *This instance's own — not in the main*. Editing any key of a
+  copy's track overrides the whole track.
+- **An overridden instance field's ↺ is in its track row too**, when the track has no override
+  mark of its own, since in Motion mode the field's prefix is its key: an x, y, rotation or
+  opacity row whose field an instance overrides shows the override dot, ↺ with the field's
+  tooltip, and the same click and menu (`MastikApp::track_reset`, `commit_reset`). Scale and
+  fill rows carry none, as their fields have no ↺ of their own.
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
   at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
@@ -448,8 +541,9 @@ delay*, …).
   editor's key edits and `retime_design` already set the design and the tracks together; settling
   them again would shift an opacity track twice. `a_fill_edit_sets_the_design_time_key` pins the
   skip.
-- **An instance root writes every `--m-*`, even those at the timeline's own, and its own
-  animation on the timeline around it reads none.** Custom properties inherit, so a nested
+- **An instance root writes every `--m-*`, even those at the timeline's own (a React or Vue use
+  as `initial`), and its own animation on the timeline around it reads none.** Custom properties
+  inherit, so a nested
   instance left to its fallbacks would play an outer instance's clock, and a root reading its
   `--m-*` would play its inside's. No test pins either.
 
