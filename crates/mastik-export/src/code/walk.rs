@@ -596,11 +596,22 @@ impl Walk<'_> {
         let shown_var = node
             .visible_var()
             .filter(|v| shown_by.is_none() && tokens::varies(doc, *v));
+        // A layer a visibility track shows is written hidden at its design time.
+        let keyed_hidden = !doc.shown(id) && self.plays_visibility(node);
         // A slice is an export region, never part of the page's code.
         if node.mask()
             || matches!(node.kind(), NodeKind::Slice { .. })
-            || (shown_by.is_none() && shown_var.is_none() && !doc.shown(id))
+            || (shown_by.is_none() && shown_var.is_none() && !doc.shown(id) && !keyed_hidden)
         {
+            return None;
+        }
+        if keyed_hidden && let Some(why) = self.hidden_unwritable(node, place) {
+            self.report.motion(format!(
+                "{} {}: its visibility track is left out, since it is hidden at its design \
+                 time {why}",
+                kind_word(node),
+                label(node)
+            ));
             return None;
         }
         let mut used = None;
@@ -686,9 +697,9 @@ impl Walk<'_> {
     }
 
     /// Writes what `node` plays on its screen's timeline onto its element `el`,
-    /// drawn as `placed`: the transform split for its offsets, its opacity and
-    /// fill colours through their custom properties, and one animation per
-    /// track. A `used` instance is a component's use: its main's tracks on its
+    /// drawn as `placed`: the transform split for its offsets, every absolute
+    /// field through its custom property, and one animation per track. A
+    /// `used` instance is a component's use: its main's tracks on its
     /// root are the component's, and a use wrapped in an element of its own
     /// sets only the clock.
     fn animate(&mut self, el: &mut Element, node: &Node, placed: Placed, used: bool) {
@@ -859,14 +870,14 @@ impl Walk<'_> {
         use mastik_core::motion::Property;
         let doc = self.doc;
         let who = format!("{} {}", kind_word(node), label(node));
-        let fills = motion::fill_props(node, tracks);
+        let values = self.value_vars(node);
         let mut anims = Vec::new();
         let mut kept: Vec<Property> = Vec::new();
         for t in tracks {
             let word = motion::property_word(t.property);
             let custom = match t.property {
                 Property::Fill(item) => {
-                    let Some((_, name)) = fills.iter().find(|(f, _)| *f == item) else {
+                    let Some((_, name)) = values.iter().find(|(p, _)| *p == t.property) else {
                         let why = match node.paint().fills.iter().any(|f| f.id == item) {
                             true => {
                                 "is past the eight fill colours code export writes per layer, \
@@ -915,20 +926,20 @@ impl Walk<'_> {
                     el.set("opacity", format!("var({name}, {design})"));
                     name
                 }
-                p => {
+                p if p.combines() => {
                     let name = match around {
                         true => motion::parent_property(p),
                         false => motion::custom_property(p),
                     };
-                    let Some(name) = name else {
-                        self.report.motion(format!(
-                            "{who}: its {word} track is not written by code export yet, so it \
-                             is left out"
-                        ));
-                        continue;
-                    };
-                    name
+                    name.expect("a property both owners may key has both custom properties")
                 }
+                p => match self.value_through(el, node, p, &values, baked) {
+                    Ok(name) => name,
+                    Err(why) => {
+                        self.report.motion(format!("{who}: its {word} track {why}"));
+                        continue;
+                    }
+                },
             };
             let mut notes = Vec::new();
             let frames = motion::keyframes(t, custom, timeline.length_ms, &mut notes);
@@ -943,6 +954,161 @@ impl Walk<'_> {
             });
         }
         (anims, kept)
+    }
+
+    /// The custom property `property`'s track on `node` animates, once `el`
+    /// draws the field through it beside its design value: corners, size and
+    /// visibility are written through it here, the paint's and effects' fields
+    /// by `paint` and `effects`. `Err` ends the report's sentence on why not.
+    fn value_through(
+        &mut self,
+        el: &mut Element,
+        node: &Node,
+        property: mastik_core::motion::Property,
+        values: &[(mastik_core::motion::Property, &'static str)],
+        baked: bool,
+    ) -> Result<&'static str, String> {
+        use mastik_core::motion::Property as P;
+        let doc = self.doc;
+        let stroke = matches!(property, P::StrokeColor(_) | P::StrokeWidth(_));
+        let (field, drawn) = match property {
+            _ if stroke => (
+                "a stroke",
+                "that stroke is not drawn as a plain CSS outline or border here",
+            ),
+            P::Blur(_) => ("a blur", "that blur is not drawn as an even CSS blur here"),
+            _ => (
+                "a shadow",
+                "that shadow is not drawn as a CSS drop-shadow() here",
+            ),
+        };
+        if let Some(item) = property.item() {
+            let there = match stroke {
+                true => node.paint().strokes.iter().any(|s| s.id == item),
+                false => node.effects().iter().any(|e| e.id == item),
+            };
+            if !there {
+                return Err(format!("names {field} that is gone, so it is skipped"));
+            }
+        }
+        if matches!(property, P::ShadowSpread(_)) {
+            return Err("is left out, since CSS's drop-shadow() has no spread".into());
+        }
+        if baked && property != P::Visible {
+            return Err("is left out, since the layer is drawn as a picture here".into());
+        }
+        let left_out = |why: &str| Err(format!("is left out, since {why}"));
+        let Some(name) = values.iter().find(|(p, _)| *p == property).map(|(_, n)| *n) else {
+            return left_out(drawn);
+        };
+        let plain = |v: &str| {
+            v == "0"
+                || v.strip_suffix("px")
+                    .is_some_and(|n| n.parse::<f64>().is_ok())
+        };
+        let style = |el: &Element, p: &str| {
+            el.style
+                .iter()
+                .find(|(q, _)| *q == p)
+                .map(|(_, v)| v.clone())
+        };
+        match property {
+            P::Radius => {
+                let design = match style(el, "border-radius") {
+                    _ if !matches!(
+                        node.kind(),
+                        NodeKind::Rect { .. } | NodeKind::Artboard { .. }
+                    ) =>
+                    {
+                        return left_out("it has no corners here");
+                    }
+                    None => "0".to_string(),
+                    Some(v) if plain(&v) => v,
+                    Some(_) => return left_out("its corners are not written as one radius here"),
+                };
+                el.set(name, design.clone());
+                el.set("border-radius", format!("var({name}, {design})"));
+            }
+            P::Width | P::Height => {
+                let (prop, min) = match property {
+                    P::Width => ("width", "min-width"),
+                    _ => ("height", "min-height"),
+                };
+                let Some(design) = style(el, prop).filter(|v| plain(v)) else {
+                    return Err(format!(
+                        "is left out, since its {prop} is not written in pixels here"
+                    ));
+                };
+                let through = format!("var({name}, {design})");
+                // A shape in a layout keeps its own size as its least.
+                if style(el, min).as_deref() == Some(design.as_str()) {
+                    el.set(min, through.clone());
+                }
+                el.set(name, design);
+                el.set(prop, through);
+            }
+            P::Visible => {
+                let design = match doc.shown(node.id()) {
+                    true => "visible",
+                    false => "hidden",
+                };
+                el.set(name, design);
+                el.set("visibility", format!("var({name}, {design})"));
+                // CSS draws a visible element inside a hidden one.
+                let mut at = node.parent().and_then(|p| doc.get(p));
+                while let Some(n) = at {
+                    if n.tracks().iter().any(|t| t.property == P::Visible) {
+                        self.report.motion(format!(
+                            "{} {}: shown by its visibility track, it shows in CSS while {} {} \
+                             around it is hidden",
+                            kind_word(node),
+                            label(node),
+                            kind_word(n),
+                            label(n)
+                        ));
+                        break;
+                    }
+                    at = n.parent().and_then(|p| doc.get(p));
+                }
+            }
+            _ => {}
+        }
+        match el.style.iter().any(|(p, _)| *p == name) {
+            true => Ok(name),
+            false => left_out(drawn),
+        }
+    }
+
+    /// Whether a timeline plays a visibility track on `node`.
+    fn plays_visibility(&self, node: &Node) -> bool {
+        let scope = motion::scope(self.doc, node, self.shown);
+        scope.screen.is_some()
+            && scope
+                .tracks
+                .iter()
+                .chain(&scope.own)
+                .any(|t| t.property == mastik_core::motion::Property::Visible)
+    }
+
+    /// Why a layer hidden at its design time cannot be written hidden for its
+    /// visibility track to show, or `None`: a layout's flow would make room for
+    /// it, a picture of a hidden layer draws nothing, and a component's use is
+    /// drawn by the component, which is not hidden.
+    fn hidden_unwritable(&self, node: &Node, place: Place) -> Option<&'static str> {
+        let id = node.id();
+        if matches!(place, Place::Flow { .. }) {
+            return Some("in a layout's flow, where CSS would keep its room");
+        }
+        let used = self.components.is_some()
+            && node.link().is_some()
+            && component::instance_root(self.doc, id) == Some(id)
+            && self.why_inline(id).is_none();
+        if used {
+            return Some("as a component's use, which keeps the component's own visibility");
+        }
+        self.css_blocker(node)
+            .is_some()
+            .then_some("and drawn as a picture, which draws nothing while hidden")
     }
 
     /// Adds `tracks` and `clocks` to what `screen`'s report line counts.
@@ -973,12 +1139,16 @@ impl Walk<'_> {
         id
     }
 
-    /// The custom property each of `node`'s keyed fills is written through, by
-    /// fill item; none outside a timeline that plays.
-    fn fill_vars(&self, node: &Node) -> Vec<(ItemId, &'static str)> {
+    /// The custom property each of `node`'s keyed absolute fields but opacity is
+    /// written through ([`motion::value_props`]), over the tracks of both owners;
+    /// none outside a timeline that plays.
+    fn value_vars(&self, node: &Node) -> Vec<(mastik_core::motion::Property, &'static str)> {
         let scope = motion::scope(self.doc, node, self.shown);
         match scope.screen {
-            Some(_) => motion::fill_props(node, &scope.tracks),
+            Some(_) => {
+                let all: Vec<_> = scope.tracks.iter().chain(&scope.own).copied().collect();
+                motion::value_props(node, &all)
+            }
             None => Vec::new(),
         }
     }
@@ -2817,16 +2987,18 @@ impl Walk<'_> {
         let stored = node.paint();
         let mut pixelated = false;
         let mut pictured = false;
-        // A keyed colour is written through its custom property, its design
-        // value set beside it.
-        let keyed = self.fill_vars(node);
+        // A keyed colour or width is written through its custom property, its
+        // design value set beside it.
+        use mastik_core::motion::Property as Animated;
+        let keyed = self.value_vars(node);
+        let var_of = |p: Animated| keyed.iter().find(|(q, _)| *q == p).map(|(_, n)| *n);
         let mut designs = Vec::new();
-        let mut through = |id: ItemId, colour: String| match keyed.iter().find(|(f, _)| *f == id) {
-            Some((_, name)) => {
-                designs.push((*name, colour.clone()));
-                format!("var({name}, {colour})")
+        let mut through = |p: Animated, value: String| match var_of(p) {
+            Some(name) => {
+                designs.push((name, value.clone()));
+                format!("var({name}, {value})")
             }
-            None => colour,
+            None => value,
         };
         // Each layer with whether it is a lone colour, which only a stack needs
         // written as a one-colour gradient.
@@ -2837,9 +3009,10 @@ impl Walk<'_> {
             .filter(|(f, _)| f.visible)
             .rev()
             .filter_map(|(f, s)| match &s.brush {
-                BrushSource::Bound { var, alpha } => {
-                    Some((through(s.id, self.tokens.color(*var, *alpha)), true))
-                }
+                BrushSource::Bound { var, alpha } => Some((
+                    through(Animated::Fill(s.id), self.tokens.color(*var, *alpha)),
+                    true,
+                )),
                 BrushSource::Literal(Brush::Image(img)) => {
                     let layer = image::layer(self.doc, img, size).ok()?;
                     if !self.assets.iter().any(|(p, _)| *p == layer.path)
@@ -2852,7 +3025,9 @@ impl Walk<'_> {
                     Some((layer.css, false))
                 }
                 BrushSource::Literal(_) => match f.brush.drawn() {
-                    Brush::Solid(c) => Some((through(s.id, css::color(*c, 1.0)), true)),
+                    Brush::Solid(c) => {
+                        Some((through(Animated::Fill(s.id), css::color(*c, 1.0)), true))
+                    }
                     drawn => {
                         if let Brush::Mesh(_) = drawn {
                             self.report.approximate(format!(
@@ -2898,12 +3073,34 @@ impl Walk<'_> {
                 let Brush::Solid(c) = s.brush.drawn() else {
                     return None;
                 };
-                css::color(*c, 1.0)
+                let c = css::color(*c, 1.0);
+                match var_of(Animated::StrokeColor(raw.id)) {
+                    Some(name) => {
+                        el.set(name, c.clone());
+                        format!("var({name}, {c})")
+                    }
+                    None => c,
+                }
             }
         };
+        // A keyed width is written through its property unless a variable binds it.
+        let keyed_width = var_of(Animated::StrokeWidth(raw.id)).filter(|_| raw.width_var.is_none());
         let sides = mastik_core::geometry::effective_sides(kind, s);
         if sides.is_all() {
-            let bound = raw.width_var.map(|var| self.tokens.px_floored(var));
+            let bound = match (raw.width_var, keyed_width) {
+                (Some(var), _) => Some(self.tokens.px_floored(var)),
+                (None, Some(name)) => {
+                    el.set(name, px(s.width));
+                    Some(format!("var({name}, {})", px(s.width)))
+                }
+                (None, None) => None,
+            };
+            // A stroke drawn over the children reads the frame's animated values.
+            let inherited: Vec<&'static str> = keyed
+                .iter()
+                .map(|(_, n)| *n)
+                .filter(|n| n.starts_with("--m-stroke") && el.style.iter().any(|(p, _)| p == n))
+                .collect();
             // `k` times the stroke's width.
             let times = |k: f64| match &bound {
                 Some(w) if k == 1.0 => w.clone(),
@@ -2950,6 +3147,9 @@ impl Walk<'_> {
                 ] {
                     e.set(p, v);
                 }
+                for name in &inherited {
+                    e.set(name, "inherit");
+                }
                 outline(&mut e, over);
                 // No layer's name path: a merged set matches it as its own.
                 e.key = Some((String::new(), usize::MAX));
@@ -2965,9 +3165,12 @@ impl Walk<'_> {
             let [t, r, b, l] = side_widths(sides, s.width);
             // A bound width is every drawn side's, but for custom widths, which
             // carry their own numbers.
-            let bound = raw
-                .width_var
-                .filter(|_| !matches!(sides, StrokeSides::Custom { .. }));
+            let even = !matches!(sides, StrokeSides::Custom { .. });
+            let bound = raw.width_var.filter(|_| even);
+            let keyed_width = keyed_width.filter(|_| even);
+            if let Some(name) = keyed_width {
+                el.set(name, px(s.width));
+            }
             for (w, prop) in [
                 (t, "border-top"),
                 (r, "border-right"),
@@ -2975,9 +3178,10 @@ impl Walk<'_> {
                 (l, "border-left"),
             ] {
                 if w > 0.0 {
-                    let width = match bound {
-                        Some(var) => self.tokens.px_floored(var),
-                        None => px(w),
+                    let width = match (bound, keyed_width) {
+                        (Some(var), _) => self.tokens.px_floored(var),
+                        (None, Some(name)) => format!("var({name}, {})", px(w)),
+                        (None, None) => px(w),
                     };
                     el.set(prop, format!("{width} solid {c}"));
                 }
@@ -3159,60 +3363,82 @@ impl Walk<'_> {
 
     /// The effect stack as `filter`: blurs first, the one drop shadow after, as
     /// the model casts shadows from the blurred layer.
+    /// A keyed number or colour reads its custom property, the design value set
+    /// beside it; a blur's radius is halved into CSS's deviation in `calc()`.
     fn effects(&mut self, el: &mut Element, node: &Node) {
+        use mastik_core::motion::Property as Animated;
         let effects = self.doc.resolved_effects(node.id(), node.effects());
         // Resolved for the numbers, stored for the bindings, item for item.
         let both: Vec<_> = effects
             .iter()
             .zip(node.effects())
             .filter(|(e, _)| e.visible)
-            .map(|(e, s)| (e.kind.clone(), s.vars))
+            .map(|(e, s)| (e.kind.clone(), s.vars, s.id))
             .collect();
+        let keyed = self.value_vars(node);
+        let mut designs: Vec<(&'static str, String)> = Vec::new();
+        let mut through = |p: Animated, value: String| match keyed.iter().find(|(q, _)| *q == p) {
+            Some((_, name)) => {
+                designs.push((name, value.clone()));
+                format!("var({name}, {value})")
+            }
+            None => value,
+        };
+        let half = fmt(mastik_core::effect::BLUR_DEVIATION);
+        // A radius as CSS's blur takes it: its deviation, or the keyed radius
+        // `written` through its property, halved.
+        let deviation = |written: String, radius: f64| match written.starts_with("var(") {
+            true => format!("calc({written} * {half})"),
+            false => px(mastik_core::effect::deviation(radius)),
+        };
         let mut parts = Vec::new();
-        for (kind, vars) in &both {
+        for (kind, vars, id) in &both {
             if let EffectKind::LayerBlur { radius, .. } = kind {
                 let blur = match vars[EFFECT_BLUR] {
                     Some(v) => format!("calc({} * 0.5)", self.tokens.px_floored(v)),
-                    None => px(mastik_core::effect::deviation(*radius)),
+                    None => deviation(through(Animated::Blur(*id), px(*radius)), *radius),
                 };
                 parts.push(format!("blur({blur})"));
             }
         }
-        for (kind, vars) in &both {
+        for (kind, vars, id) in &both {
             if let EffectKind::DropShadow(s) = kind {
                 let x = match vars[EFFECT_X] {
                     Some(v) => self.tokens.px(v),
-                    None => px(s.offset.x),
+                    None => through(Animated::ShadowX(*id), px(s.offset.x)),
                 };
                 let y = match vars[EFFECT_Y] {
                     Some(v) => self.tokens.px(v),
-                    None => px(s.offset.y),
+                    None => through(Animated::ShadowY(*id), px(s.offset.y)),
                 };
                 let blur = match vars[EFFECT_BLUR] {
                     Some(v) => format!("calc({} * 0.5)", self.tokens.px_floored(v)),
-                    None => px(mastik_core::effect::deviation(s.blur)),
+                    None => deviation(through(Animated::ShadowBlur(*id), px(s.blur)), s.blur),
                 };
-                parts.push(format!(
-                    "drop-shadow({x} {y} {blur} {})",
-                    css::color(s.color, 1.0)
-                ));
+                let colour = through(Animated::ShadowColor(*id), css::color(s.color, 1.0));
+                parts.push(format!("drop-shadow({x} {y} {blur} {colour})"));
             }
         }
         if !parts.is_empty() {
             el.set("filter", parts.join(" "));
         }
-        let backdrop: Vec<String> = both
-            .iter()
-            .filter_map(|(kind, vars)| match kind {
-                EffectKind::BackgroundBlur { radius, .. } => Some(match vars[EFFECT_BLUR] {
+        let mut backdrop: Vec<String> = Vec::new();
+        for (kind, vars, id) in &both {
+            if let EffectKind::BackgroundBlur { radius, .. } = kind {
+                backdrop.push(match vars[EFFECT_BLUR] {
                     Some(v) => format!("blur(calc({} * 0.5))", self.tokens.px_floored(v)),
-                    None => format!("blur({})", px(mastik_core::effect::deviation(*radius))),
-                }),
-                _ => None,
-            })
-            .collect();
+                    None => format!(
+                        "blur({})",
+                        deviation(through(Animated::Blur(*id), px(*radius)), *radius)
+                    ),
+                });
+            }
+        }
         if !backdrop.is_empty() {
             el.set("backdrop-filter", backdrop.join(" "));
+        }
+        for (name, value) in designs {
+            el.set(name, value);
         }
     }
 
@@ -3342,7 +3568,11 @@ impl Walk<'_> {
         };
         match colour {
             // A keyed colour is written through its custom property.
-            Some((c, id)) => match self.fill_vars(node).into_iter().find(|(f, _)| *f == id) {
+            Some((c, id)) => match self
+                .value_vars(node)
+                .into_iter()
+                .find(|(p, _)| *p == mastik_core::motion::Property::Fill(id))
+            {
                 Some((_, name)) => {
                     el.set(name, c.clone());
                     el.set("color", format!("var({name}, {c})"));
