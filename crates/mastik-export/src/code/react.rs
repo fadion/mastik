@@ -9,16 +9,28 @@
 //! takes a `className`, which its user places it with. `base.css` holds the page
 //! reset every file imports, and `tokens.css` the variables.
 
-use super::dom::{Arg, Syntax, condition};
+use super::dom::{Arg, Element, Syntax, condition};
 use super::jsx::{asset_binding, js_string};
 use super::walk::{self, Component, Ty};
-use super::{BASE_CSS, CodeExport, CodeFile};
+use super::{BASE_CSS, CodeExport, CodeFile, Options};
 use mastik_core::{Document, NodeId, Resolved};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-/// `origins` as `App`, in the order given (later on top).
+/// `origins` as `App`, in the order given (later on top), with the default
+/// [`Options`].
 pub fn react_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExport {
+    react_of_with(doc, res, origins, &Options::default())
+}
+
+/// [`react_of`] with `options`. Each file's CSS module holds the keyframes and
+/// registered properties of the timelines its trees play.
+pub fn react_of_with(
+    doc: &Document,
+    res: &Resolved,
+    origins: &[NodeId],
+    options: &Options,
+) -> CodeExport {
     let page = walk::page(doc, res, origins, true);
     let tokens = page.tokens.is_some();
     let app = Component::page(page.root.clone());
@@ -30,7 +42,7 @@ pub fn react_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExpor
         },
         CodeFile {
             path: "App.module.css".into(),
-            bytes: super::stylesheet(&page.root, "./").into_bytes(),
+            bytes: super::file_stylesheet(&[&page.root], "./", options).into_bytes(),
         },
         CodeFile {
             path: "base.css".into(),
@@ -45,7 +57,7 @@ pub fn react_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExpor
         });
         files.push(CodeFile {
             path: format!("{name}.module.css"),
-            bytes: super::stylesheet(root, "./").into_bytes(),
+            bytes: super::file_stylesheet(&[root], "./", options).into_bytes(),
         });
     }
     for c in &page.components {
@@ -55,11 +67,8 @@ pub fn react_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExpor
         });
     }
     for c in &page.components {
-        let css: String = c
-            .bodies
-            .iter()
-            .map(|(_, root)| super::stylesheet(root, &super::up(&c.dir)))
-            .collect();
+        let roots: Vec<&Element> = c.bodies.iter().map(|(_, root)| root).collect();
+        let css = super::file_stylesheet(&roots, &super::up(&c.dir), options);
         files.push(CodeFile {
             path: format!("{}/{}.module.css", c.dir, c.name),
             bytes: css.into_bytes(),

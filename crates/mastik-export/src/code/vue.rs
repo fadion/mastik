@@ -13,13 +13,25 @@
 use super::dom::{Arg, Child, Element, Syntax, condition, escape};
 use super::jsx::js_string;
 use super::walk::{self, Component, Ty};
-use super::{BASE_CSS, CodeExport, CodeFile};
+use super::{BASE_CSS, CodeExport, CodeFile, Options};
 use mastik_core::{Document, NodeId, Resolved};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
-/// `origins` as `App`, in the order given (later on top).
+/// `origins` as `App`, in the order given (later on top), with the default
+/// [`Options`].
 pub fn vue_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExport {
+    vue_of_with(doc, res, origins, &Options::default())
+}
+
+/// [`vue_of`] with `options`. Each file's scoped style holds the keyframes and
+/// registered properties of the timelines its trees play.
+pub fn vue_of_with(
+    doc: &Document,
+    res: &Resolved,
+    origins: &[NodeId],
+    options: &Options,
+) -> CodeExport {
     let page = walk::page(doc, res, origins, true);
     let tokens = page.tokens.is_some();
     let pages: Vec<Component> = std::iter::once(Component::page(page.root.clone()))
@@ -97,7 +109,7 @@ pub fn vue_of(doc: &Document, res: &Resolved, origins: &[NodeId]) -> CodeExport 
         };
         files.push(CodeFile {
             path,
-            bytes: sfc(c, bodies, tokens, &dirs).into_bytes(),
+            bytes: sfc(c, bodies, tokens, &dirs, options).into_bytes(),
         });
         if i == 0 {
             files.push(CodeFile {
@@ -167,6 +179,7 @@ fn sfc(
     mut bodies: Vec<Element>,
     tokens: bool,
     dirs: &HashMap<&str, &str>,
+    options: &Options,
 ) -> String {
     let up = &super::up(&c.dir);
     let (uses, _) = super::references(bodies.iter());
@@ -236,9 +249,8 @@ fn sfc(
         body.markup(&mut out, 1, Syntax::Vue);
     }
     out.push_str("</template>\n\n<style scoped>\n");
-    for body in &bodies {
-        out.push_str(&super::stylesheet(body, up));
-    }
+    let roots: Vec<&Element> = bodies.iter().collect();
+    out.push_str(&super::file_stylesheet(&roots, up, options));
     out.push_str("</style>\n");
     out
 }

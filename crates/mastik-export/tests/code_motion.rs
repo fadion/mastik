@@ -463,29 +463,31 @@ fn an_option_drops_the_reduced_motion_wrap() {
     assert_eq!(file(&same, "styles.css"), css);
 }
 
-/// React and Vue write no timeline yet: each keyed layer stays at its design
-/// and the report says so once.
+/// React and Vue play a screen's timeline as HTML does: the page's stylesheet
+/// (its CSS module, its scoped style) holds the same registered properties,
+/// rules and keyframes, inside the reduced-motion query, and the report leads
+/// with the same line.
 ///
-/// flip: `Walk::no_motion` saying nothing → fails at the report's line.
+/// flip: `file_stylesheet` leaving out `motion::stylesheet` → fails at "the
+/// card's keyframes".
 #[test]
-fn react_and_vue_draw_the_design_and_say_so() {
+fn react_and_vue_play_a_screens_timeline() {
     let f = fixture(true);
-    for target in [Target::React, Target::Vue] {
+    let html = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    for (target, path) in [(Target::React, "App.module.css"), (Target::Vue, "App.vue")] {
         let out = target.export(&f.doc, &f.res, &[f.board]);
-        assert_eq!(
-            out.motion,
-            vec![
-                "Timelines are written by the HTML export; React and Vue draw each layer at \
-                 its design time"
-                    .to_string()
-            ],
-            "{}",
+        let css = file(&out, path);
+        assert!(
+            css.contains("@keyframes card-x {"),
+            "{}: the card's keyframes: {css}",
             target.label()
         );
-        for file in &out.files {
-            let text = String::from_utf8_lossy(&file.bytes);
-            assert!(!text.contains("--m-"), "{}: {text}", file.path);
-        }
+        assert!(css.contains("@property --m-r {"), "{css}");
+        assert!(
+            css.contains("@media (prefers-reduced-motion: no-preference) {"),
+            "{css}"
+        );
+        assert_eq!(out.motion[0], html.motion[0], "{}", target.label());
     }
 }
 
@@ -781,5 +783,233 @@ fn a_nested_instance_plays_on_the_instance_around_it() {
     assert!(
         css.contains("--m-delay: 0ms;"),
         "the row sets its clock: {css}"
+    );
+}
+
+/// A nested instance that sets its own clock, since its inside plays, and is
+/// keyed by the instance around it reads that instance's clock as `--p-*`,
+/// which its parent element passes down from the `--m-*` there.
+///
+/// flip: `Walk::animate` reading a clock-setting root's timeline around it as
+/// `Reads::Instance` → fails at "the row's timeline".
+#[test]
+fn a_nested_root_setting_its_clock_reads_the_one_around_it() {
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x44);
+    let page = f.doc.first_page();
+    let frame = |id, parent, index, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Artboard {
+            size: Size::new(40.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let keys = [
+        (0, Value::Number(0.0), Ease::default()),
+        (1000, Value::Number(20.0), Ease::default()),
+    ];
+    let (inner, pip, outer) = (ids.mint(), ids.mint(), ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            frame(inner, page, 1, (600.0, 0.0), "Dot"),
+            frame(pip, inner, 0, (0.0, 0.0), "Pip"),
+            Operation::SetComponent {
+                id: inner,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: pip,
+                tracks: keyed_by_position([track(Property::Y, &keys)]),
+            },
+            frame(outer, page, 2, (700.0, 0.0), "Row"),
+            Operation::SetComponent {
+                id: outer,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: outer,
+                timeline: Some(Timeline {
+                    length_ms: 2000,
+                    ..Timeline::default()
+                }),
+            },
+        ]))
+        .unwrap();
+    let (tx, nested) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, inner, outer, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut keyed = track(Property::X, &keys);
+    keyed.by_parent = true;
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: nested,
+            tracks: keyed_by_position([keyed]),
+        }]))
+        .unwrap();
+    let (tx, _) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, outer, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let dot = rule(&css, "  .dot");
+    assert!(
+        dot.contains("animation-duration: calc(2000ms / var(--p-speed, 1));"),
+        "the row's timeline: {dot}"
+    );
+    assert!(
+        dot.contains("animation-delay: var(--p-delay, 0ms);"),
+        "{dot}"
+    );
+    assert!(
+        dot.contains("animation-play-state: var(--p-play, running);"),
+        "{dot}"
+    );
+    let row = rule(&css, ".row");
+    assert!(
+        row.contains("--p-delay: var(--m-delay, 0ms);"),
+        "the row's clock, passed down: {row}"
+    );
+    assert!(row.contains("--m-delay: 0ms;"), "{row}");
+    assert!(
+        rule(&css, ".dot").contains("--m-delay: 0ms;"),
+        "the dot sets its own: {css}"
+    );
+}
+
+/// A main with its root keyed on its own timeline, beside the screen, and its
+/// instance on the screen keyed by the screen's timeline too: x and opacity
+/// by both owners.
+fn two_owners() -> Fixture {
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x43);
+    let page = f.doc.first_page();
+    let main = ids.mint();
+    let keys = |a: f64, b: f64| {
+        [
+            (0, Value::Number(a), Ease::default()),
+            (800, Value::Number(b), Ease::default()),
+        ]
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Loader".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    length_ms: 1600,
+                    repeat: Repeat::Forever,
+                    ..Timeline::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: main,
+                tracks: keyed_by_position([
+                    track(Property::X, &keys(0.0, 20.0)),
+                    track(Property::Opacity, &keys(1.0, 0.5)),
+                ]),
+            },
+        ]))
+        .unwrap();
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, main, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut tracks: Vec<Track> = f
+        .doc
+        .get(instance)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| (**t).clone())
+        .collect();
+    assert_eq!(tracks.len(), 2, "the copy follows its main's tracks");
+    for (p, a, b) in [(Property::X, 0.0, -10.0), (Property::Opacity, 1.0, 0.0)] {
+        let mut t = track(p, &keys(a, b));
+        t.by_parent = true;
+        tracks.push(t);
+    }
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: instance,
+            tracks: keyed_by_position(tracks),
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    f
+}
+
+/// An instance root keyed by both owners plays both: the timeline around it
+/// animates `--p-*` on the screen's clock, its main's `--m-*` on its own, one
+/// value per animation in each list; offsets add and opacities multiply.
+///
+/// flip: `motion::scope` leaving the main's tracks out of a root keyed by both
+/// → fails at "both play".
+#[test]
+fn an_instance_root_keyed_by_both_owners_plays_both() {
+    let f = two_owners();
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let anim = rule(&css, "  .loader");
+    assert!(
+        anim.contains("animation-name: loader-x, loader-op, loader-p-x, loader-p-op;"),
+        "both play: {css}"
+    );
+    assert!(
+        anim.contains(
+            "animation-duration: calc(1600ms / var(--m-speed, 1)), \
+             calc(1600ms / var(--m-speed, 1)), 1000ms, 1000ms;"
+        ),
+        "{anim}"
+    );
+    assert!(
+        anim.contains(
+            "animation-iteration-count: var(--m-iter, infinite), var(--m-iter, infinite), 1, 1;"
+        ),
+        "{anim}"
+    );
+    let own = rule(&css, ".loader");
+    assert!(
+        own.contains("var(--p-x, 0px) + var(--m-x, 0px))"),
+        "offsets add: {own}"
+    );
+    assert!(
+        own.contains("opacity: calc(var(--p-op, 1) * var(--m-op, 1));"),
+        "opacities multiply: {own}"
+    );
+    assert!(css.contains("@property --p-x {"), "{css}");
+    assert!(css.contains("@keyframes loader-p-x {"), "{css}");
+    assert!(
+        !out.motion.iter().any(|m| m.contains("left out")),
+        "{:?}",
+        out.motion
+    );
+    // A component's use is its root's element, whose own rule the use's wins.
+    let out = Target::React.export(&f.doc, &f.res, &[f.board]);
+    assert!(
+        out.motion.iter().any(|m| m
+            == "frame “Loader”: its use and its component's root are one element, so the \
+                timeline around it is written and its main's keys on the root are left out"),
+        "{:?}",
+        out.motion
     );
 }
