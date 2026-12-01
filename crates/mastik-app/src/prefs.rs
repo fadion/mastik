@@ -576,6 +576,10 @@ pub struct Prefs {
     /// Underline misspelled words while editing text, and offer corrections in
     /// the text menu (`crate::spell`). On; the checker is the OS's and offline.
     pub spell_check: bool,
+    /// Code export plays a screen's timeline only for visitors who have not asked
+    /// for reduced motion (`code::Options::reduced_motion_wrap`). On; off writes
+    /// the animations for everyone.
+    pub code_motion_wrap: bool,
     /// How wide the layers panel is, in points (`panels::layers::MIN_W ..= MAX_W`).
     ///
     /// A preference: how much room a tree needs is a fact about the monitor and
@@ -764,6 +768,7 @@ impl Default for Prefs {
             default_font: "Inter".into(),
             default_text_size: Self::TEXT_SIZE_DEFAULT,
             spell_check: true,
+            code_motion_wrap: true,
             // An `f32`'s own default of 0.0 would clamp the panel to `MIN_W` on
             // every upgraded install.
             layers_width: crate::panels::layers::DEFAULT_W,

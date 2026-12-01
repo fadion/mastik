@@ -160,6 +160,7 @@ pub(crate) struct Settings {
     default_font: String,
     default_text_size: f64,
     spell_check: bool,
+    code_motion_wrap: bool,
     web_fonts: bool,
     icon_sets: Vec<String>,
     photo_services: Vec<String>,
@@ -189,6 +190,7 @@ impl Settings {
             default_font: prefs.default_font.clone(),
             default_text_size: prefs.default_text_size(),
             spell_check: prefs.spell_check,
+            code_motion_wrap: prefs.code_motion_wrap,
             web_fonts: prefs.web_fonts,
             icon_sets: prefs.assets.icon_sets.clone(),
             photo_services: prefs.assets.photo_services.clone(),
@@ -242,6 +244,7 @@ impl Settings {
             default_font,
             default_text_size,
             spell_check,
+            code_motion_wrap,
             web_fonts,
             icon_sets,
             photo_services,
@@ -254,7 +257,8 @@ impl Settings {
             *theme != saved.theme
                 || *tree_guides != saved.tree_guides
                 || *collapse_groups_on_open != saved.collapse_groups_on_open
-                || *resource_meter != saved.resource_meter,
+                || *resource_meter != saved.resource_meter
+                || *code_motion_wrap != saved.code_motion_wrap,
             *library != saved.library,
             *nudge != saved.nudge || *canvas != saved.canvas,
             *default_font != saved.default_font
@@ -283,6 +287,7 @@ impl Settings {
         prefs.default_font.clone_from(&self.default_font);
         prefs.default_text_size = self.default_text_size;
         prefs.spell_check = self.spell_check;
+        prefs.code_motion_wrap = self.code_motion_wrap;
         prefs.web_fonts = self.web_fonts;
         prefs.assets.icon_sets.clone_from(&self.icon_sets);
         prefs.assets.photo_services.clone_from(&self.photo_services);
@@ -589,6 +594,21 @@ impl MastikApp {
                     .clicked()
                 {
                     draft.resource_meter = !draft.resource_meter;
+                }
+                section(ui, "Code export");
+                if ui::switch_row(
+                    ui,
+                    "Respect reduced motion",
+                    draft.code_motion_wrap,
+                    SWITCH_H,
+                )
+                .on_hover_text(
+                    "Play a screen's timeline only for visitors who have not asked their \
+                         system for reduced motion; they see the design at rest",
+                )
+                .clicked()
+                {
+                    draft.code_motion_wrap = !draft.code_motion_wrap;
                 }
                 false
             }
@@ -2860,6 +2880,7 @@ mod tests {
                 default_font: "Inter".into(),
                 default_text_size: 24.0,
                 spell_check: true,
+                code_motion_wrap: true,
                 web_fonts: true,
                 icon_sets: Vec::new(),
                 photo_services: Vec::new(),
@@ -2896,6 +2917,7 @@ mod tests {
             default_font: "Roboto".into(),
             default_text_size: 18.0,
             spell_check: false,
+            code_motion_wrap: false,
             web_fonts: false,
             icon_sets: vec!["lucide".into()],
             photo_services: vec!["openverse".into()],

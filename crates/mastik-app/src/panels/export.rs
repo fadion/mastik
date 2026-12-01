@@ -3284,9 +3284,12 @@ impl MastikApp {
         let label = path
             .file_name()
             .map_or_else(|| "code".into(), |n| n.to_string_lossy().into_owned());
+        let options = mastik_export::code::Options {
+            reduced_motion_wrap: self.prefs.code_motion_wrap,
+        };
         self.spawn_export(label, move |cancel| Delivered {
             asker,
-            ..write_code(&doc, &resolved, &subjects, target, &path, cancel)
+            ..write_code(&doc, &resolved, &subjects, target, &options, &path, cancel)
         });
     }
 
@@ -3586,6 +3589,7 @@ fn write_code(
     resolved: &mastik_core::Resolved,
     subjects: &[NodeId],
     target: mastik_export::code::Target,
+    options: &mastik_export::code::Options,
     path: &std::path::Path,
     cancel: &ExportFlags,
 ) -> Delivered {
@@ -3594,7 +3598,7 @@ fn write_code(
     }
     // A kit's components are laid out again on this thread, in the document's faces.
     mastik_core::text::register_font_data(&resolved.text_fonts());
-    let export = target.export(doc, resolved, subjects);
+    let export = target.export_with(doc, resolved, subjects, options);
     if !cancel.begin_write() {
         return Delivered::cancelled();
     }
@@ -6066,6 +6070,7 @@ mod code_export_tests {
             &app.session.resolved,
             &subjects,
             Target::React,
+            &Default::default(),
             &zip,
             &ExportFlags::default(),
         );
@@ -6083,6 +6088,7 @@ mod code_export_tests {
             &app.session.resolved,
             &subjects,
             Target::React,
+            &Default::default(),
             &early,
             &flags,
         );
