@@ -1010,7 +1010,7 @@ pub(super) fn item_slot(
     state: mastik_core::reset::ItemState,
     hot: bool,
 ) -> bool {
-    item_slot_response(ui, state, hot).is_some_and(|r| r.clicked())
+    item_slot_response(ui, state, hot, "Reset to main").is_some_and(|r| r.clicked())
 }
 
 /// [`item_slot`] whose overridden item also offers its push on a right-click
@@ -1021,7 +1021,18 @@ pub(super) fn item_slot_menu(
     state: mastik_core::reset::ItemState,
     hot: bool,
 ) -> Option<ui::ResetOrPush> {
-    let resp = item_slot_response(ui, state, hot)?;
+    item_slot_menu_tipped(ui, state, hot, "Reset to main")
+}
+
+/// [`item_slot_menu`] whose ↺ says `tip`: the timeline's track rows, where it
+/// names what differs (the track, or the field it keys).
+pub(crate) fn item_slot_menu_tipped(
+    ui: &mut egui::Ui,
+    state: mastik_core::reset::ItemState,
+    hot: bool,
+    tip: &str,
+) -> Option<ui::ResetOrPush> {
+    let resp = item_slot_response(ui, state, hot, tip)?;
     let menu = ui::reset_push_menu(&resp, "Reset to main", "Push to main");
     match resp.clicked() {
         true => Some(ui::ResetOrPush::Reset),
@@ -1031,13 +1042,15 @@ pub(super) fn item_slot_menu(
 
 /// The width of a list item's override slot (`item_slot_menu`), which a row
 /// keeps clear at its end beside its own controls.
-pub(super) const ITEM_SLOT_W: f32 = 14.0;
+pub(crate) const ITEM_SLOT_W: f32 = 14.0;
 
-/// The slot's painting; answers the ↺'s response on an overridden item.
+/// The slot's painting; answers the ↺'s response on an overridden item, which
+/// says `tip`.
 fn item_slot_response(
     ui: &mut egui::Ui,
     state: mastik_core::reset::ItemState,
     hot: bool,
+    tip: &str,
 ) -> Option<egui::Response> {
     use mastik_core::reset::ItemState;
     // Still a stop while it holds the focus, so a reset from the keys leaves the
@@ -1075,7 +1088,7 @@ fn item_slot_response(
                 theme::icon_font(12.0),
                 theme::text::strong(),
             );
-            Some(resp.on_hover_text("Reset to main"))
+            Some(resp.on_hover_text(tip))
         }
         ItemState::Overridden => {
             ui::override_dot(p, rect.center());

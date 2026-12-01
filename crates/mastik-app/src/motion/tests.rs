@@ -255,6 +255,308 @@ fn a_resize_at_the_playhead_keys_scale() {
     );
 }
 
+/// The card given a 2-pt stroke and a drop shadow blurred 4, answering their
+/// item ids.
+fn dress(f: &mut F) -> (ItemId, ItemId) {
+    use mastik_core::effect::{Effect, EffectKind, Shadow};
+    let (s, e, card) = (f.ids.mint_item(), f.ids.mint_item(), f.card);
+    apply(
+        f,
+        Transaction(vec![
+            Operation::SetStrokes {
+                id: card,
+                strokes: vec![Keyed::new(
+                    s,
+                    mastik_core::node::Stroke {
+                        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                        width: 2.0,
+                        ..Default::default()
+                    },
+                )],
+            },
+            Operation::SetEffects {
+                id: card,
+                effects: vec![Keyed::new(
+                    e,
+                    Effect::new(EffectKind::DropShadow(Shadow {
+                        blur: 4.0,
+                        ..Shadow::default()
+                    })),
+                )],
+            },
+        ]),
+    );
+    (s, e)
+}
+
+/// The card's first stroke's width.
+fn stroke_width(f: &F) -> f64 {
+    f.doc.get(f.card).unwrap().paint().strokes[0].width
+}
+
+/// The card's first effect, a shadow.
+fn shadow(f: &F) -> mastik_core::effect::Shadow {
+    match &f.doc.get(f.card).unwrap().effects()[0].kind {
+        mastik_core::effect::EffectKind::DropShadow(s) => s.clone(),
+        k => panic!("a shadow: {k:?}"),
+    }
+}
+
+/// An inspector's edit at the playhead writes the whole list as drawn: a keyed
+/// stroke width takes a key there and the design keeps its width; with Auto-key
+/// a shadow's blur starts a track, its design keeping its blur.
+///
+/// flip: `written_properties` skipping `SetStrokes` → fails at "keyed at the
+/// playhead".
+#[test]
+fn an_edit_of_a_stroke_or_shadow_at_the_playhead_keys_it_and_keeps_the_design() {
+    let mut f = fixture();
+    let (s, e) = dress(&mut f);
+    let t = numbers(
+        &mut f.ids,
+        Property::StrokeWidth(s),
+        &[(0, 2.0), (500, 6.0)],
+    );
+    track(&mut f, t);
+    // The weight field over the drawn 6, typed to 10.
+    let mut strokes = f.doc.get(f.card).unwrap().paint().strokes.clone();
+    strokes[0].value.width = 10.0;
+    let (card, at) = (f.card, cx(&f, 500, false));
+    let keyed = edit(
+        &mut f,
+        Transaction(vec![Operation::SetStrokes { id: card, strokes }]),
+        at,
+    );
+    assert_eq!(
+        key(&f, Property::StrokeWidth(s), 500),
+        Some(10.0),
+        "keyed at the playhead"
+    );
+    assert_eq!(stroke_width(&f), 2.0, "the design keeps its width");
+    assert_eq!(keyed, vec![(card, Property::StrokeWidth(s))]);
+
+    // With Auto-key, a blur with no track starts one.
+    let mut effects = f.doc.get(card).unwrap().effects().to_vec();
+    if let mastik_core::effect::EffectKind::DropShadow(sh) = &mut effects[0].value.kind {
+        sh.blur = 12.0;
+    }
+    let at = cx(&f, 500, true);
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetEffects { id: card, effects }]),
+        at,
+    );
+    assert_eq!(key(&f, Property::ShadowBlur(e), 0), Some(4.0));
+    assert_eq!(key(&f, Property::ShadowBlur(e), 500), Some(12.0));
+    assert_eq!(shadow(&f).blur, 4.0, "the design keeps its blur");
+    assert_eq!(
+        stroke_width(&f),
+        2.0,
+        "the keyed width is untouched by an effects edit"
+    );
+}
+
+/// At the design time an edit of a keyed absolute field moves its key there
+/// and the design together; its other keys stay.
+///
+/// flip: `rewrite` writing the edited value back as the design without keying
+/// it (the `differs` arm skipped) → fails at "the key moves with the design".
+#[test]
+fn an_edit_of_a_keyed_radius_at_the_design_time_moves_its_key_with_the_design() {
+    let mut f = fixture();
+    let t = numbers(&mut f.ids, Property::Radius, &[(0, 8.0), (500, 20.0)]);
+    let card = f.card;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetGeometry {
+            id: card,
+            geometry: GeometryPatch::CornerRadius(8.0),
+        }]),
+    );
+    track(&mut f, t);
+    let at = cx(&f, 0, false);
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetGeometry {
+            id: card,
+            geometry: GeometryPatch::CornerRadius(12.0),
+        }]),
+        at,
+    );
+    assert_eq!(
+        key(&f, Property::Radius, 0),
+        Some(12.0),
+        "the key moves with the design"
+    );
+    assert_eq!(key(&f, Property::Radius, 500), Some(20.0));
+    let r = f.doc.get(card).unwrap().kind().corner_radii().unwrap();
+    assert_eq!(r.top_left, 12.0, "the design takes the edit");
+}
+
+/// Hiding a layer at the playhead with Auto-key keys visibility, shown at the
+/// design time and hidden there, and the design stays shown.
+///
+/// flip: `field_op` leaving out `SetVisible` → fails at "the design stays
+/// shown".
+#[test]
+fn hiding_a_layer_at_the_playhead_keys_its_visibility() {
+    let mut f = fixture();
+    let (card, at) = (f.card, cx(&f, 300, true));
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetVisible {
+            id: card,
+            visible: false,
+        }]),
+        at,
+    );
+    assert!(f.doc.get(card).unwrap().visible(), "the design stays shown");
+    assert_eq!(key(&f, Property::Visible, 0), Some(1.0));
+    assert_eq!(key(&f, Property::Visible, 300), Some(0.0));
+}
+
+/// With *Resizing keys · Size* a resize from the left edge at the playhead keys
+/// width and the move that holds the right edge, and the design keeps its box.
+/// The height, which did not change, gets no track.
+///
+/// flip: `size_keys` ignoring *Size* under Auto-key → fails at "the design keeps
+/// its width".
+#[test]
+fn resizing_keys_size_keys_width_and_height() {
+    let mut f = fixture();
+    let design = f.doc.get(f.card).unwrap().transform();
+    let at = Ctx {
+        resize_scale: false,
+        ..cx(&f, 500, true)
+    };
+    let card = f.card;
+    edit(
+        &mut f,
+        Transaction(vec![
+            Operation::SetGeometry {
+                id: card,
+                geometry: GeometryPatch::Size(Size::new(200.0, 50.0)),
+            },
+            Operation::SetTransform {
+                id: card,
+                transform: Affine::translate((-100.0, 0.0)) * design,
+            },
+        ]),
+        at,
+    );
+    let n = f.doc.get(card).unwrap();
+    assert_eq!(
+        n.kind().box_size(),
+        Some(Size::new(100.0, 50.0)),
+        "the design keeps its width"
+    );
+    assert_eq!(n.transform(), design, "and its place");
+    assert_eq!(key(&f, Property::Width, 0), Some(100.0));
+    assert_eq!(key(&f, Property::Width, 500), Some(200.0));
+    assert_eq!(key(&f, Property::X, 500), Some(-100.0));
+    assert_eq!(
+        key(&f, Property::Height, 500),
+        None,
+        "the height is untouched"
+    );
+    assert_eq!(key(&f, Property::ScaleX, 500), None, "nothing keys scale");
+}
+
+/// A gesture's preview at the playhead draws a keyed field as the playhead
+/// does, even when the edit changes only another field of the same list.
+///
+/// flip: `preview_ops` posing only transform, opacity and fill edits → fails at
+/// "the blur is drawn at the playhead".
+#[test]
+fn a_preview_of_an_effects_edit_keeps_the_keyed_blur_drawn() {
+    let mut f = fixture();
+    let (_, e) = dress(&mut f);
+    let t = numbers(
+        &mut f.ids,
+        Property::ShadowBlur(e),
+        &[(0, 4.0), (500, 16.0)],
+    );
+    track(&mut f, t);
+    // The spread field over the drawn list: the blur as the playhead draws it.
+    let mut effects = f.doc.get(f.card).unwrap().effects().to_vec();
+    if let mastik_core::effect::EffectKind::DropShadow(sh) = &mut effects[0].value.kind {
+        sh.blur = 16.0;
+        sh.spread = 3.0;
+    }
+    let card = f.card;
+    let tx = Transaction(vec![Operation::SetEffects { id: card, effects }]);
+    let ops = preview_ops(&f.doc, &f.res, &tx, cx(&f, 500, false));
+    let last = ops.0.iter().rev().find_map(|op| match op {
+        Operation::SetEffects { id, effects } if *id == card => Some(effects.clone()),
+        _ => None,
+    });
+    let Some(mastik_core::effect::EffectKind::DropShadow(sh)) =
+        last.as_ref().map(|l| l[0].value.kind.clone())
+    else {
+        panic!("an effects write: {ops:?}");
+    };
+    assert_eq!(sh.blur, 16.0, "the blur is drawn at the playhead");
+    assert_eq!(sh.spread, 3.0, "with the edit");
+    // Committed, the spread is the design's and the blur keeps its design value.
+    let at = cx(&f, 500, false);
+    edit(&mut f, tx, at);
+    assert_eq!(shadow(&f).spread, 3.0);
+    assert_eq!(shadow(&f).blur, 4.0);
+}
+
+/// The playhead draws every absolute property its tracks key: a stroke's
+/// width, a shadow's blur and the layer's visibility.
+///
+/// flip: `keying::pose_ops` giving `value_ops` no values → fails at "the width
+/// is drawn".
+#[test]
+fn the_playhead_draws_widths_shadows_and_visibility() {
+    let mut f = fixture();
+    let (s, e) = dress(&mut f);
+    let card = f.card;
+    let tracks = vec![
+        numbers(
+            &mut f.ids,
+            Property::StrokeWidth(s),
+            &[(0, 2.0), (500, 6.0)],
+        ),
+        numbers(
+            &mut f.ids,
+            Property::ShadowBlur(e),
+            &[(0, 4.0), (500, 16.0)],
+        ),
+        numbers(&mut f.ids, Property::Visible, &[(0, 1.0), (500, 0.0)]),
+    ];
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks { id: card, tracks }]),
+    );
+    let ops = playhead_ops(&f.doc, &f.res, f.screen, 500.0);
+    let width = ops.0.iter().find_map(|op| match op {
+        Operation::SetStrokes { id, strokes } if *id == card => Some(strokes[0].width),
+        _ => None,
+    });
+    assert_eq!(width, Some(6.0), "the width is drawn: {ops:?}");
+    let blur = ops.0.iter().find_map(|op| match op {
+        Operation::SetEffects { id, effects } if *id == card => match &effects[0].kind {
+            mastik_core::effect::EffectKind::DropShadow(sh) => Some(sh.blur),
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(blur, Some(16.0), "the blur is drawn");
+    assert!(
+        ops.0
+            .iter()
+            .any(|op| matches!(op, Operation::SetVisible { id, visible: false } if *id == card)),
+        "hidden at the playhead"
+    );
+    assert!(
+        playhead_ops(&f.doc, &f.res, f.screen, 0.0).0.is_empty(),
+        "the design at the design time"
+    );
+}
+
 /// The playhead's layer draws a keyed layer where its track puts it, and
 /// nothing at the design time.
 ///
