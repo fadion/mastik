@@ -274,3 +274,47 @@ fn the_playhead_poses_the_scope() {
         "posed at the playhead: {transform:?}"
     );
 }
+
+/// The Key card's *Time* over keys at different times takes every one to the
+/// time set, and two picked keys of one track land as one.
+///
+/// flip: `set_key_times` shifting by the first key's delta → fails at "x at 800".
+#[test]
+fn set_key_times_takes_every_picked_key_to_one_time() {
+    let mut f = fixture();
+    let y = numbers(
+        &mut f.ids,
+        Property::Y,
+        &[(0, 0.0), (400, 50.0), (1000, 100.0)],
+    );
+    let x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (600, 10.0)]);
+    let (yid, xid, card) = (y.id, x.id, f.card);
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: card,
+            tracks: vec![y, x],
+        }]),
+    );
+    let r = |track, ms| KeyRef {
+        node: card,
+        track,
+        ms,
+    };
+    let (tx, moved) = set_key_times(&f.doc, &f.res, &[r(yid, 400), r(xid, 600)], 800, 0);
+    apply(&mut f, tx);
+    assert_eq!(key(&f, Property::Y, 800), Some(50.0), "y at 800");
+    assert_eq!(key(&f, Property::X, 800), Some(10.0), "x at 800");
+    assert_eq!(key(&f, Property::X, 600), None, "x left 600");
+    assert_eq!(moved, vec![r(yid, 800), r(xid, 800)]);
+
+    let (tx, moved) = set_key_times(&f.doc, &f.res, &[r(yid, 800), r(yid, 1000)], 1000, 0);
+    apply(&mut f, tx);
+    assert_eq!(moved, vec![r(yid, 1000)], "one key where two landed");
+    assert_eq!(key(&f, Property::Y, 800), None);
+    assert_eq!(
+        key(&f, Property::Y, 1000),
+        Some(100.0),
+        "the later key wins"
+    );
+}

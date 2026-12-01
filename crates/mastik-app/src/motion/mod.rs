@@ -946,6 +946,30 @@ pub(crate) fn move_keys(
     copy: bool,
     design_ms: u32,
 ) -> (Transaction, Vec<KeyRef>) {
+    shift_keys(doc, res, keys, copy, design_ms, |ms| i64::from(ms) + delta)
+}
+
+/// The keys `keys` all moved to `to` ms: the Key card's *Time* over keys that
+/// differ. Picked keys on one track land on one another, the last one winning.
+pub(crate) fn set_key_times(
+    doc: &Document,
+    res: &Resolved,
+    keys: &[KeyRef],
+    to: u32,
+    design_ms: u32,
+) -> (Transaction, Vec<KeyRef>) {
+    shift_keys(doc, res, keys, false, design_ms, |_| i64::from(to))
+}
+
+/// [`move_keys`] and [`set_key_times`]: each picked key taken to `to(its ms)`.
+fn shift_keys(
+    doc: &Document,
+    res: &Resolved,
+    keys: &[KeyRef],
+    copy: bool,
+    design_ms: u32,
+    to: impl Fn(u32) -> i64,
+) -> (Transaction, Vec<KeyRef>) {
     let mut ops = Vec::new();
     let mut moved = Vec::new();
     let mut nodes: Vec<NodeId> = keys.iter().map(|k| k.node).collect();
@@ -981,15 +1005,18 @@ pub(crate) fn move_keys(
                 });
             }
             for k in picked {
-                let ms = (i64::from(k.ms) + delta).clamp(0, i64::from(u32::MAX)) as u32;
+                let ms = to(k.ms).clamp(0, i64::from(u32::MAX)) as u32;
                 t.value.keys.retain(|o| o.ms != ms);
                 let at = t.keys.partition_point(|o| o.ms < ms);
                 t.value.keys.insert(at, Key { ms, ..k });
-                moved.push(KeyRef {
+                let r = KeyRef {
                     node: id,
                     track: item,
                     ms,
-                });
+                };
+                if !moved.contains(&r) {
+                    moved.push(r);
+                }
             }
         }
         ops.extend(settle_node(doc, res, id, tracks, design_ms));

@@ -2,8 +2,8 @@
 //! their value and the ease to the next key (`docs/design/motion.md`).
 //!
 //! The ease is the Prototype card's timing rows (`timing_fields`), with *Steps*
-//! added, which keys alone offer. Several keys picked share the ease; their own
-//! times and values are edited one key at a time.
+//! added, which keys alone offer. Several keys picked show what they share and
+//! *Mixed* for the rest; an edit gives every one of them the value set.
 
 use crate::app::MastikApp;
 use crate::motion::{self, KeyRef, panel::seconds};
@@ -72,9 +72,7 @@ impl MastikApp {
                     .size(ui::SMALL_PT)
                     .color(theme::text::muted()),
             );
-            if keys.len() == 1 {
-                app.key_time_value(ui, w, *first, track, cx.design_ms);
-            }
+            app.key_time_value(ui, w, &keys, cx.design_ms);
             // The ease: of each picked key that has a next one.
             let eased: Vec<(KeyRef, Ease)> = keys
                 .iter()
@@ -102,22 +100,46 @@ impl MastikApp {
         });
     }
 
-    /// A single key's *Time* and *Value*.
+    /// The picked keys' *Time* and *Value*: what they share, *Mixed* where they
+    /// differ, as the inspector shows several layers. An edit gives every key the
+    /// value set. *Value* is offered only while every key's number has one unit;
+    /// one colour key shows its hex read-only.
     fn key_time_value(
         &mut self,
         ui: &mut egui::Ui,
         w: f32,
-        k: KeyRef,
-        t: &Keyed<Track>,
+        keys: &[(KeyRef, Keyed<Track>)],
         design_ms: u32,
     ) {
         let half = (w - ui::CARD_COL_GAP) / 2.0;
-        let Some(key) = t.key_at(k.ms).copied() else {
-            return;
-        };
-        let mut ms = f64::from(k.ms);
+        let refs: Vec<KeyRef> = keys.iter().map(|(k, _)| *k).collect();
+        let first = refs[0];
+        let time_mixed = refs.iter().any(|k| k.ms != first.ms);
+        // Each key's value, with how its number is shown.
+        let values: Vec<(Value, Property)> = keys
+            .iter()
+            .filter_map(|(k, t)| t.key_at(k.ms).map(|key| (key.value, t.property)))
+            .collect();
+        let numbers: Option<Vec<f64>> = values
+            .iter()
+            .map(|(v, p)| match v {
+                // Opacity shares scale's unit but not its range.
+                Value::Number(n)
+                    if unit_of(*p) == unit_of(values[0].1)
+                        && (*p == Property::Opacity) == (values[0].1 == Property::Opacity) =>
+                {
+                    Some(*n)
+                }
+                _ => None,
+            })
+            .collect();
+        let mut ms = f64::from(first.ms);
         let mut out: Option<Transaction> = None;
-        let mut name = "Move key";
+        let mut name = if refs.len() == 1 {
+            "Move key"
+        } else {
+            "Move keys"
+        };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let rt = ui::value_field_suffixed(
@@ -131,27 +153,33 @@ impl MastikApp {
                 }),
                 &mut ms,
                 Scrub::whole(5.0).range(0.0..=600_000.0),
-                |d| d.custom_formatter(ui::number(0)),
+                move |d| match time_mixed {
+                    true => d.custom_formatter(|_, _| ui::MIXED_WORD.into()),
+                    false => d.custom_formatter(ui::number(0)),
+                },
             )
             .0
-            .on_hover_text("When the key sits on the timeline");
-            let to = ms.round().max(0.0) as i64;
-            if to != i64::from(k.ms) && !rt.dragged() && !rt.has_focus() {
-                let (tx, moved) = motion::move_keys(
+            .on_hover_text(match time_mixed {
+                true => "When the keys sit on the timeline: a time moves every one there",
+                false => "When the key sits on the timeline",
+            });
+            let to = ms.round().max(0.0) as u32;
+            if to != first.ms && !rt.dragged() && !rt.has_focus() {
+                let (tx, moved) = motion::set_key_times(
                     &self.session.doc,
                     &self.session.resolved,
-                    &[k],
-                    to - i64::from(k.ms),
-                    false,
+                    &refs,
+                    to,
                     design_ms,
                 );
                 out = Some(tx);
                 self.session.motion.selected = moved;
             }
-            match key.value {
-                Value::Number(v) => {
-                    let (scale, unit, digits) = unit_of(t.property);
-                    let mut shown = v * scale;
+            match (&numbers, values.first()) {
+                (Some(nums), Some((_, p))) => {
+                    let (scale, unit, digits) = unit_of(*p);
+                    let mixed = nums.iter().any(|n| (n - nums[0]).abs() > 1e-9);
+                    let mut shown = nums[0] * scale;
                     let rv = ui::value_field_suffixed(
                         ui,
                         egui::vec2(half, ui::CONTROL_H),
@@ -163,25 +191,28 @@ impl MastikApp {
                         }),
                         &mut shown,
                         Scrub::fine(if digits == 0 { 1.0 } else { 0.5 }, digits as u32),
-                        move |d| d.custom_formatter(ui::number(digits)),
+                        move |d| match mixed {
+                            true => d.custom_formatter(|_, _| ui::MIXED_WORD.into()),
+                            false => d.custom_formatter(ui::number(digits)),
+                        },
                     )
                     .0
-                    .on_hover_text(match t.property.neutral() {
+                    .on_hover_text(match p.neutral() {
                         Some(_) => "The key's offset from the design",
                         None => "The key's value",
                     });
                     let mut nv = shown / scale;
-                    if t.property == Property::Opacity {
+                    if *p == Property::Opacity {
                         nv = nv.clamp(0.0, 1.0);
                     }
-                    if (nv - v).abs() > 1e-9 && !rv.dragged() && !rv.has_focus() {
-                        out = Some(self.key_value_tx(k, Value::Number(nv), design_ms));
+                    if (nv - nums[0]).abs() > 1e-9 && !rv.dragged() && !rv.has_focus() {
+                        out = Some(self.key_value_tx(&refs, Value::Number(nv), design_ms));
                         name = "Key value";
                     }
                 }
-                Value::Color(c) => {
+                (None, Some((Value::Color(c), _))) if refs.len() == 1 => {
                     ui.label(
-                        egui::RichText::new(ui::hex_of(c))
+                        egui::RichText::new(ui::hex_of(*c))
                             .size(ui::CONTROL_PT)
                             .monospace()
                             .color(theme::text::strong()),
@@ -190,6 +221,7 @@ impl MastikApp {
                         "A colour key takes the fill's colour: edit the fill at this time",
                     );
                 }
+                _ => {}
             }
         });
         if let Some(tx) = out {
@@ -198,24 +230,38 @@ impl MastikApp {
         }
     }
 
-    /// The edit setting key `k`'s value to `v`.
-    fn key_value_tx(&self, k: KeyRef, v: Value, design_ms: u32) -> Transaction {
-        let Some(n) = self.session.doc.get(k.node) else {
-            return Transaction::default();
-        };
-        let mut tracks = n.tracks().to_vec();
-        if let Some(t) = tracks.iter_mut().find(|t| t.id == k.track)
-            && let Some(key) = t.value.keys.iter_mut().find(|x| x.ms == k.ms)
-        {
-            key.value = v;
+    /// The edit setting every key in `refs` to `v`.
+    fn key_value_tx(&self, refs: &[KeyRef], v: Value, design_ms: u32) -> Transaction {
+        let mut nodes: Vec<NodeId> = refs.iter().map(|k| k.node).collect();
+        nodes.sort();
+        nodes.dedup();
+        let mut ops = Vec::new();
+        for id in nodes {
+            let Some(n) = self.session.doc.get(id) else {
+                continue;
+            };
+            let mut tracks = n.tracks().to_vec();
+            for t in tracks.iter_mut() {
+                let item = t.id;
+                for key in t.value.keys.iter_mut() {
+                    if refs.contains(&KeyRef {
+                        node: id,
+                        track: item,
+                        ms: key.ms,
+                    }) {
+                        key.value = v;
+                    }
+                }
+            }
+            ops.extend(motion::settle_node(
+                &self.session.doc,
+                &self.session.resolved,
+                id,
+                tracks,
+                design_ms,
+            ));
         }
-        Transaction(motion::settle_node(
-            &self.session.doc,
-            &self.session.resolved,
-            k.node,
-            tracks,
-            design_ms,
-        ))
+        Transaction(ops)
     }
 
     /// *Curve*, *Spring* or *Steps*, and the rows of the one picked, written to
