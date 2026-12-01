@@ -11,7 +11,8 @@
 //! A number counts as changed at [`EPSILON`] or more, and a colour when its hex or
 //! alpha reads differently: below that is float noise, not an edit. A layer inside
 //! an instance is named under its instance, and a change it shares with the layer
-//! it was copied from is reported once, on that layer.
+//! it was copied from is reported once, on that layer. A layer's tracks and
+//! timeline are said in *motion* lines of their own rather than as saved fields.
 
 use crate::document::Document;
 use crate::id::NodeId;
@@ -475,10 +476,17 @@ impl<'d> Differ<'d> {
     fn fields(&self, na: &Node, nb: &Node, out: &mut Vec<Change>) {
         let null = Value::Null;
         let [sa, sb] = &self.nodes;
+        // Motion is said in its own lines (`motion_changes`), not as saved keys.
         let saved = |side: &'_ FxHashMap<String, Value>, n: &Node| {
-            side.get(&n.id().to_wire()).unwrap_or(&null).clone()
+            let mut v = side.get(&n.id().to_wire()).unwrap_or(&null).clone();
+            if let Some(map) = v.as_object_mut() {
+                map.remove("tracks");
+                map.remove("timeline");
+            }
+            v
         };
         self.compare(&[], "", &saved(sa, na), &saved(sb, nb), out);
+        motion_changes(na, nb, out);
     }
 
     /// The entries under `b_root` in `b`, top first as the Layers panel lists
@@ -976,6 +984,144 @@ fn transform_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
         };
         out.push(Change::new("skew", Some(m(ca)), Some(m(cb))));
     }
+}
+
+/// A layer's motion, each line's `what` starting *motion*: a track by its
+/// property, said as its keys (`0 s: 0, 0.5 s: 40`) or, when only its eases
+/// differ, *ease changed*; a timeline's settings by name.
+fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
+    use crate::motion::{Direction, Repeat, Snap, Start, Timeline};
+    let tracks = |n: &Node| -> Vec<(crate::ItemId, String, Option<String>)> {
+        n.tracks()
+            .iter()
+            .map(|t| {
+                let name = format!("motion {}", track_word(n, t.property));
+                (t.id, name, Some(track_keys(t)))
+            })
+            .collect()
+    };
+    let (ta, tb) = (tracks(a), tracks(b));
+    for (id, name, keys) in &tb {
+        match ta.iter().find(|(x, ..)| x == id) {
+            None => out.push(Change::new(name.clone(), None, keys.clone())),
+            Some((_, _, was)) if was != keys => {
+                out.push(Change::new(name.clone(), was.clone(), keys.clone()))
+            }
+            Some(_) => {
+                let eases = |n: &Node| -> Vec<crate::motion::Ease> {
+                    let t = n.tracks().iter().find(|t| t.id == *id);
+                    t.map(|t| t.keys.iter().map(|k| k.ease).collect())
+                        .unwrap_or_default()
+                };
+                if eases(a) != eases(b) {
+                    out.push(Change::new(format!("{name} ease changed"), None, None));
+                }
+            }
+        }
+    }
+    for (id, name, keys) in &ta {
+        if !tb.iter().any(|(x, ..)| x == id) {
+            out.push(Change::new(name.clone(), keys.clone(), None));
+        }
+    }
+    if a.timeline() == b.timeline() {
+        return;
+    }
+    let (x, y) = (
+        a.timeline().copied().unwrap_or_default(),
+        b.timeline().copied().unwrap_or_default(),
+    );
+    let secs = |ms: u32| format!("{} s", number(f64::from(ms) / 1000.0));
+    let mut said = |what: &str, p: String, q: String| {
+        if p != q {
+            out.push(Change::new(format!("motion {what}"), Some(p), Some(q)));
+        }
+    };
+    let t = |f: fn(&Timeline) -> String| (f(&x), f(&y));
+    let (p, q) = (secs(x.length_ms), secs(y.length_ms));
+    said("length", p, q);
+    let (p, q) = (secs(x.design_ms), secs(y.design_ms));
+    said("design time", p, q);
+    let (p, q) = t(|t| match t.repeat {
+        Repeat::Once => "once".into(),
+        Repeat::Times(n) => format!("{n} times"),
+        Repeat::Forever => "forever".into(),
+        Repeat::Hold => "hold".into(),
+    });
+    said("repeat", p, q);
+    let (p, q) = t(|t| {
+        match t.direction {
+            Direction::Normal => "normal",
+            Direction::Reverse => "reverse",
+            Direction::Alternate => "alternate",
+            Direction::AlternateReverse => "alternate reverse",
+        }
+        .into()
+    });
+    said("direction", p, q);
+    let (p, q) = t(|t| {
+        match t.start {
+            Start::AfterTransition => "after the transition",
+            Start::WithTransition => "with the transition",
+        }
+        .into()
+    });
+    said("start", p, q);
+    let (p, q) = t(|t| {
+        match t.snap {
+            Snap::Fps60 => "60 fps",
+            Snap::Fps30 => "30 fps",
+            Snap::Off => "no snap",
+        }
+        .into()
+    });
+    said("snap", p, q);
+}
+
+/// A track's property as the timeline's row names it: *x*, *scale y*, *fill 2*.
+fn track_word(n: &Node, p: crate::motion::Property) -> String {
+    use crate::motion::Property;
+    match p {
+        Property::X => "x".into(),
+        Property::Y => "y".into(),
+        Property::Rotation => "rotation".into(),
+        Property::ScaleX => "scale x".into(),
+        Property::ScaleY => "scale y".into(),
+        Property::Opacity => "opacity".into(),
+        Property::Fill(item) => {
+            let fills = &n.paint().fills;
+            match fills.iter().position(|f| f.id == item) {
+                Some(i) if fills.len() > 1 => format!("fill {}", i + 1),
+                _ => "fill".into(),
+            }
+        }
+    }
+}
+
+/// A track's keys as the inspector shows their values: px, degrees, percent,
+/// hex; cut past [`SHOWN_CHARS`].
+fn track_keys(t: &crate::motion::Track) -> String {
+    use crate::motion::{Property, Value as V};
+    let value = |v: V| match (t.property, v) {
+        (_, V::Color(c)) => {
+            let [r, g, b, a] = c.to_rgba8().to_u8_array();
+            match a {
+                255 => format!("#{r:02x}{g:02x}{b:02x}"),
+                _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+            }
+        }
+        (Property::Rotation, V::Number(n)) => format!("{}°", number(n)),
+        (Property::ScaleX | Property::ScaleY | Property::Opacity, V::Number(n)) => {
+            format!("{}%", number(n * 100.0))
+        }
+        (_, V::Number(n)) => number(n),
+    };
+    let keys: Vec<String> = t
+        .keys
+        .iter()
+        .map(|k| format!("{} s: {}", number(f64::from(k.ms) / 1000.0), value(k.value)))
+        .collect();
+    cut(&keys.join(", "))
 }
 
 /// The names from the top of `id`'s page (or the vault) down to `id`, an

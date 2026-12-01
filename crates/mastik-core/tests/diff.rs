@@ -788,3 +788,88 @@ fn a_raise_among_many_siblings_is_one_change() {
         )]
     );
 }
+
+/// A layer's motion reads as *motion* lines: a track as its keys in the
+/// inspector's units, an ease alone as changed, the timeline's settings by name;
+/// none of it as the saved form's fields.
+///
+/// flip: `fields` comparing the saved `tracks` too → fails at "the added tracks".
+#[test]
+fn motion_is_reported_per_layer_in_its_own_words() {
+    use mastik_core::motion::{Ease, Key, Property, Repeat, Timeline, Track, Value};
+    use mastik_core::prototype::Easing;
+    let mut f = fixture();
+    let track = |p, ease, keys: &[(u32, f64)]| Track {
+        property: p,
+        keys: keys
+            .iter()
+            .map(|&(ms, v)| Key {
+                ms,
+                value: Value::Number(v),
+                ease,
+            })
+            .collect(),
+        by_parent: false,
+    };
+    let (x, op) = (f.ids.mint_item(), f.ids.mint_item());
+    let tracks = |xs: &[(u32, f64)], ease| Operation::SetTracks {
+        id: f.bg,
+        tracks: vec![
+            mastik_core::Keyed::new(x, track(Property::X, Ease::default(), xs)),
+            mastik_core::Keyed::new(op, track(Property::Opacity, ease, &[(0, 0.0), (500, 1.0)])),
+        ],
+    };
+    let a = edited(&f, vec![tracks(&[(0, 0.0), (500, 40.0)], Ease::default())]);
+    let added = diff(&f.doc, &a);
+    let bg = layer(&added, &["Card", "Bg"]).expect("Bg");
+    assert_eq!(
+        bg.changes,
+        [
+            Change {
+                what: "motion x".into(),
+                before: None,
+                after: Some("0 s: 0, 0.5 s: 40".into()),
+            },
+            Change {
+                what: "motion opacity".into(),
+                before: None,
+                after: Some("0 s: 0%, 0.5 s: 100%".into()),
+            },
+        ],
+        "the added tracks"
+    );
+    let b = edited(
+        &f,
+        vec![
+            tracks(&[(0, 0.0), (600, 50.0)], Ease::Curve(Easing::Linear)),
+            Operation::SetTimeline {
+                id: f.card,
+                timeline: Some(Timeline {
+                    length_ms: 2000,
+                    repeat: Repeat::Forever,
+                    ..Timeline::default()
+                }),
+            },
+        ],
+    );
+    let d = diff(&a, &b);
+    assert_eq!(
+        layer(&d, &["Card", "Bg"]).expect("Bg").changes,
+        [
+            change("motion x", "0 s: 0, 0.5 s: 40", "0 s: 0, 0.6 s: 50"),
+            Change {
+                what: "motion opacity ease changed".into(),
+                before: None,
+                after: None,
+            },
+        ],
+        "the x track"
+    );
+    assert_eq!(
+        layer(&d, &["Card"]).expect("Card").changes,
+        [
+            change("motion length", "1 s", "2 s"),
+            change("motion repeat", "once", "forever"),
+        ]
+    );
+}
