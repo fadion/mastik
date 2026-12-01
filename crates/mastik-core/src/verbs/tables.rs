@@ -723,8 +723,8 @@ fn test_op(word: &str) -> Option<TestOp> {
 }
 
 /// `set_list`: the List card's fields of a list, any of them: the table it
-/// reads, which rows it draws, which column fills which property, its filter and
-/// its sort, columns named in the table it reads after the call.
+/// reads, which rows it draws, which column fills which property, its filter,
+/// its sort and its stagger, columns named in the table it reads after the call.
 pub(super) fn set_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let doc = ctx.doc;
     let given = a.layer(doc, "node")?;
@@ -739,12 +739,12 @@ pub(super) fn set_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
     let Some(now) = doc.get(id).and_then(|n| n.list()).cloned() else {
         return Err(a.invalid("node", "not a list"));
     };
-    if ["table", "rows", "fill", "filter", "sort"]
+    if ["table", "rows", "fill", "filter", "sort", "stagger_ms"]
         .iter()
         .all(|p| a.get(p).is_none())
     {
         return Err(VerbError::Nothing(
-            "`set_list` changes `table`, `rows`, `fill`, `filter` or `sort`",
+            "`set_list` changes `table`, `rows`, `fill`, `filter`, `sort` or `stagger_ms`",
         ));
     }
     let (mut next, set) = match a.get("table") {
@@ -828,6 +828,13 @@ pub(super) fn set_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
                 })
             })
             .collect::<Result<_, VerbError>>()?;
+    }
+    if let Some(ms) = a.number("stagger_ms") {
+        if !(0.0..=f64::from(list::MAX_STAGGER_MS)).contains(&ms) {
+            let why = format!("`stagger_ms` is 0 to {}", list::MAX_STAGGER_MS);
+            return Err(a.invalid("stagger_ms", why));
+        }
+        next.stagger_ms = ms.round() as u32;
     }
     next.validate(id).map_err(|rule| a.invalid("node", rule))?;
     // What it draws now, as `make_list` says it: a filter passing no row as the

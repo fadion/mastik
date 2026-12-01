@@ -206,10 +206,13 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
             nested.push(id);
         }
         if !n.tracks().is_empty() {
-            add(
-                id,
-                pose(n.tracks(), keying::by_parent_in(doc, id, owner), ms),
-            );
+            let by_parent = keying::by_parent_in(doc, id, owner);
+            // A list row takes the timeline around it late by its stagger.
+            let late = match by_parent {
+                true => mastik_core::list::stagger_of(doc, id),
+                false => 0.0,
+            };
+            add(id, pose(n.tracks(), by_parent, ms - late));
         }
     }
     // Each instance's inside, and the instances inside it, on their own clocks.
@@ -246,11 +249,13 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
 }
 
 /// Where `instance`'s clock stands on its main's timeline `elapsed` ms after it
-/// was shown; `None` while it draws its design.
+/// was shown, a list row's clock late by its stagger; `None` while it draws its
+/// design.
 pub(crate) fn instance_ms(doc: &Document, instance: NodeId, elapsed: f64) -> Option<f64> {
     let main = mastik_core::component::main_of(doc, instance)?;
     let timeline = keying::timeline_of(doc, main);
     let clock = doc.get(instance)?.clock().over(&timeline);
+    let elapsed = elapsed - mastik_core::list::stagger_of(doc, instance);
     match mastik_play::motion::timeline_at(&clock, f64::from(timeline.length_ms), elapsed) {
         mastik_play::motion::At::Ms(t) => Some(t),
         mastik_play::motion::At::Design => None,

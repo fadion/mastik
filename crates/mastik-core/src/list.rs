@@ -114,6 +114,8 @@ pub enum ListRule {
     BadCopies,
     /// More filter tests or sort columns than a list holds.
     BadFilter,
+    /// A stagger past [`MAX_STAGGER_MS`].
+    BadStagger,
 }
 
 impl std::fmt::Display for ListRule {
@@ -124,6 +126,7 @@ impl std::fmt::Display for ListRule {
             ListRule::NotAFrame => "a list sits only on a frame",
             ListRule::BadCopies => "a list names a copy twice, or its own frame as a copy",
             ListRule::BadFilter => "a list holds at most 8 filter tests and 2 sort columns",
+            ListRule::BadStagger => "a list's stagger is at most 1000 ms",
         })
     }
 }
@@ -187,9 +190,21 @@ pub struct List {
     /// The order the passing rows are drawn in; empty keeps the table's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sort: Vec<SortKey>,
+    /// How much later each row's motion starts than the row before it, ms: the
+    /// row at place `p` plays its timelines `p × stagger_ms` late
+    /// ([`stagger_of`]). At most [`MAX_STAGGER_MS`].
+    #[serde(default, skip_serializing_if = "is_zero_ms")]
+    pub stagger_ms: u32,
 }
 
+/// The longest [`List::stagger_ms`]: a second per row.
+pub const MAX_STAGGER_MS: u32 = 1_000;
+
 fn is_zero(v: &usize) -> bool {
+    *v == 0
+}
+
+fn is_zero_ms(v: &u32) -> bool {
     *v == 0
 }
 
@@ -587,6 +602,7 @@ impl List {
             opened: 0,
             filter: Filter::default(),
             sort: Vec::new(),
+            stagger_ms: 0,
         }
     }
 
@@ -610,6 +626,9 @@ impl List {
         }
         if self.filter.tests.len() > MAX_TESTS || self.sort.len() > MAX_SORT {
             return Err(ListRule::BadFilter);
+        }
+        if self.stagger_ms > MAX_STAGGER_MS {
+            return Err(ListRule::BadStagger);
         }
         Ok(())
     }
@@ -770,6 +789,18 @@ pub fn row_of(doc: &Document, id: NodeId) -> Option<(NodeId, usize)> {
     }
     let i = list.copies.iter().position(|c| *c == id)?;
     Some((parent, i + 1))
+}
+
+/// How late the row `id` plays its motion, ms: its place times its list's
+/// stagger when `id` is a list's template or copy, else 0. Both the tracks the
+/// row takes from the timeline around it and its own clock start that late.
+pub fn stagger_of(doc: &Document, id: NodeId) -> f64 {
+    row_of(doc, id)
+        .and_then(|(list, place)| {
+            let ms = doc.get(list)?.list()?.stagger_ms;
+            Some(place as f64 * f64::from(ms))
+        })
+        .unwrap_or(0.0)
 }
 
 /// The list row the layer `id` sits in — the list, its place among the drawn

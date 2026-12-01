@@ -414,6 +414,45 @@ impl MastikApp {
             }
             Rows::All => {}
         }
+        self.list_stagger_row(ui, id, now);
+    }
+
+    /// *Stagger*: how much later each row's motion starts than the row before
+    /// it. Disabled with its reason over a list drawing one row.
+    fn list_stagger_row(&mut self, ui: &mut egui::Ui, id: NodeId, now: &List) {
+        let one = now.rows.is_one_row();
+        let mut ms = f64::from(now.stagger_ms);
+        let resp = ui
+            .add_enabled_ui(!one, |ui| {
+                ui::value_field_suffixed(
+                    ui,
+                    egui::vec2(ui.available_width(), ui::CONTROL_H),
+                    Prefix::Label("Stagger"),
+                    Some(ui::Suffix {
+                        text: "ms",
+                        clickable: false,
+                        tooltip: "",
+                    }),
+                    &mut ms,
+                    Scrub::whole(5.0).range(0.0..=f64::from(list::MAX_STAGGER_MS)),
+                    |d| d.custom_formatter(ui::number(0)),
+                )
+                .0
+            })
+            .inner
+            .on_hover_text("How much later each row's motion starts than the row before it")
+            .on_disabled_hover_text("Only a list drawing several rows staggers them");
+        let next = (ms.round().clamp(0.0, f64::from(list::MAX_STAGGER_MS))) as u32;
+        if next != now.stagger_ms && !resp.dragged() && !resp.has_focus() {
+            self.list_commit(
+                id,
+                "List stagger",
+                List {
+                    stagger_ms: next,
+                    ..now.clone()
+                },
+            );
+        }
     }
 
     /// *Row*'s dropdown: the table's rows by number and first cell, as the

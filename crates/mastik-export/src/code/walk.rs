@@ -828,9 +828,13 @@ impl Walk<'_> {
             clock: timeline.clock(),
             anims,
             reads,
-            // Only the shown variant's own timeline waits for the switch.
+            // Only the shown variant's own timeline waits for the switch; a
+            // list row waits its stagger for the tracks it takes from around it.
             wait_ms: match scope.main.is_some() && scope.main == self.shown {
                 true => self.wait_ms,
+                false => 0,
+            } + match root && scope.screen != Some(node.id()) {
+                true => motion::stagger_ms(doc, node.id(), false) as u32,
                 false => 0,
             },
             beside: None,

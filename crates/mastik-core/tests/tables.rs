@@ -544,6 +544,23 @@ fn set_list_edits_the_list_card() {
         json!({ "node": l.to_wire(), "rows": { "row": 0 } }),
     );
     assert!(why.contains("rows count from 1"), "{why}");
+
+    // The stagger, alone, and refused past its bound.
+    run(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "set_list",
+        json!({ "node": l.to_wire(), "stagger_ms": 80 }),
+    );
+    assert_eq!(doc.get(l).unwrap().list().unwrap().stagger_ms, 80);
+    let why = refused(
+        &doc,
+        &mut ids,
+        "set_list",
+        json!({ "node": l.to_wire(), "stagger_ms": 5000 }),
+    );
+    assert!(why.contains("`stagger_ms` is 0 to 1000"), "{why}");
 }
 
 /// A chart reading a table other readers share refuses the bare `table` form,

@@ -22,12 +22,12 @@ main's timeline in the player, the playhead and plain HTML), component timelines
 view of its main's timeline with track overrides in the panel, two owners composed everywhere,
 detaching an instance, variant motion and state transitions in code, React and Vue), the rest of
 the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
-and the editor, with *Resizing keys · Size*), the draggable ease graph and the MCP verbs are
-built (`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
+and the editor, with *Resizing keys · Size*), a list's *Stagger*, the draggable ease graph and
+the MCP verbs are built (`design/motion.md`); the rules below go there as each part lands. Taken
+in slice order.
 
 **The model**, decided:
 - **A motion path's reference** follows the prototype rules for dangling targets (slice 3).
-- **A list frame gets *Stagger*** in place of keying its copies (slice 3).
 
 **Export**, decided (screen and component timelines in HTML, React and Vue are built,
 `design/motion.md`, *Export*):
@@ -52,7 +52,6 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
 3. **The rest of the keyable set**, what is left of it:
    - Motion along a path (`offset-path`, `offset-rotate: 0deg` unless it turns with it; refused
      with rotation or scale tracks).
-   - List *Stagger*. Medium.
 4. **Onion skin.**
 
 After the slices:

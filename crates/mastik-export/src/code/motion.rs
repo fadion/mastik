@@ -260,12 +260,13 @@ pub(super) fn instance_clock(
         let own = doc.get(root)?.clock();
         let w = words(&own.over(&Timeline::default()));
         let or_initial = |set: bool, v: String| if set { v } else { "initial".into() };
+        let late = stagger_ms(doc, root, own.repeat == Some(Repeat::Hold));
         return Some(vec![
             (
                 "--m-delay",
                 or_initial(
-                    own.delay_ms.is_some(),
-                    format!("{}ms", own.delay_ms.unwrap_or(0)),
+                    own.delay_ms.is_some() || late != 0,
+                    format!("{}ms", i64::from(own.delay_ms.unwrap_or(0)) + late),
                 ),
             ),
             ("--m-iter", or_initial(own.repeat.is_some(), w.iter)),
@@ -307,8 +308,9 @@ pub(super) fn instance_clock(
         .unwrap_or_default();
     let c = doc.get(root)?.clock().over(&timeline);
     let words = words(&c);
+    let late = stagger_ms(doc, root, c.repeat == Repeat::Hold);
     let mut out = vec![
-        ("--m-delay", format!("{}ms", c.delay_ms)),
+        ("--m-delay", format!("{}ms", i64::from(c.delay_ms) + late)),
         ("--m-iter", words.iter.to_string()),
         ("--m-dir", words.dir.to_string()),
         ("--m-speed", fmt(words.speed)),
@@ -318,6 +320,16 @@ pub(super) fn instance_clock(
         out.push(("--m-play", "paused".into()));
     }
     Some(out)
+}
+
+/// How late the list row `id` starts what it plays, ms (`list::stagger_of`):
+/// added to its delay, but never to a held clock's, whose negative delay picks
+/// the frame it shows.
+pub(super) fn stagger_ms(doc: &Document, id: NodeId, held: bool) -> i64 {
+    match held {
+        true => 0,
+        false => mastik_core::list::stagger_of(doc, id).round() as i64,
+    }
 }
 
 /// A clock's `animation-*` words.

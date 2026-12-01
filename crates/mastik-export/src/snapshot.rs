@@ -443,6 +443,10 @@ pub struct ListSummary {
     /// The columns its rows are sorted by, as `set_list`'s `sort` takes them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sort: Vec<ListSortSummary>,
+    /// How much later each row's motion starts than the row before, ms, as
+    /// `set_list`'s `stagger_ms` takes it; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stagger_ms: Option<u32>,
 }
 
 /// One filled property of a list.
@@ -1528,6 +1532,7 @@ fn list_summary(doc: &Document, id: NodeId, l: &mastik_core::list::List) -> List
                 descending: k.descending,
             })
             .collect(),
+        stagger_ms: (l.stagger_ms != 0).then_some(l.stagger_ms),
     }
 }
 

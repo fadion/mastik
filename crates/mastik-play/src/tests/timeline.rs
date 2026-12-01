@@ -719,3 +719,86 @@ fn a_change_of_state_starts_the_variants_timeline_after_the_morph() {
     let (o, _) = drawn(&p, instance);
     assert!(close(o, 0.5), "half way after the morph: {o:?}");
 }
+
+/// A list's stagger plays each row late by its place: the rows fading in from
+/// the screen's timeline stand at 0.5, 0.3 and 0.1 a quarter second in, and a
+/// row's own clock (its main nudging its inside) lags the same way.
+///
+/// flip: `pose_now` leaving out the row's own stagger → fails at "row 1
+/// behind"; leaving out the owner's → fails at "its inside lags too".
+#[test]
+fn a_lists_stagger_plays_each_row_late_by_its_place() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Source};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 200.0);
+    let main = fx.frame("Row", 600.0, 180.0, 30.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    let dot = fx.rect(main, "Dot", 0.0, 0.0, 10.0, 10.0);
+    keyed(
+        &mut fx,
+        dot,
+        vec![(Property::X, vec![key(0, 0.0), key(500, 50.0)])],
+    );
+    timeline(&mut fx, main, 500, Begin::AfterTransition);
+    let item = super::row_instance(&mut fx, main, a);
+    let fade = Keyed::new(
+        fx.ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: vec![key(0, 0.0), key(500, 1.0)],
+            by_parent: true,
+        },
+    );
+    fx.apply(vec![Operation::SetTracks {
+        id: item,
+        tracks: vec![fade],
+    }]);
+    timeline(&mut fx, a, 500, Begin::AfterTransition);
+    let set = DataSet {
+        id: fx.ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let l = super::listed(&mut fx, item, Source::New(set));
+    let staggered = List {
+        stagger_ms: 100,
+        ..fx.doc.get(l).unwrap().list().unwrap().clone()
+    };
+    fx.apply(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(staggered)),
+    }]);
+    mastik_core::list::regenerate_outside_history(&mut fx.doc, &[l]);
+    let rows: Vec<NodeId> = std::iter::once(item)
+        .chain(fx.doc.get(l).unwrap().list().unwrap().copies.clone())
+        .collect();
+    assert_eq!(rows.len(), 3, "fixture: three rows");
+
+    let mut p = fx.play(a);
+    p.tick(250.0);
+    let fades: Vec<Option<f32>> = rows.iter().map(|r| drawn(&p, *r).0).collect();
+    assert!(close(fades[0], 0.5), "the template on time: {fades:?}");
+    assert!(close(fades[1], 0.3), "row 1 behind: {fades:?}");
+    assert!(
+        close(fades[2], 0.1),
+        "row 2 a tenth of a second behind: {fades:?}"
+    );
+    let inside = |p: &Player, row: NodeId| {
+        let dot = p.doc.get(row).unwrap().children()[0];
+        drawn(p, dot).1.map(|v| v.x)
+    };
+    assert_eq!(inside(&p, rows[0]), Some(25.0), "the template's inside");
+    assert_eq!(inside(&p, rows[2]), Some(5.0), "its inside lags too");
+}

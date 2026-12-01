@@ -786,6 +786,122 @@ fn a_nested_instance_plays_on_the_instance_around_it() {
     );
 }
 
+/// A list's stagger delays each row by its place: the clock each row sets for
+/// its inside, and the fade it takes from the screen, start 0, 100 and 200 ms
+/// late.
+///
+/// flip: `instance_clock` leaving out `stagger_ms` → fails at "row 1's clock";
+/// `Walk::animate`'s wait leaving it out → fails at "row 1's fade".
+#[test]
+fn a_lists_stagger_delays_each_row() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Source};
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x46);
+    let page = f.doc.first_page();
+    let (main, dot) = (ids.mint(), ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(120.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Row".into()),
+            },
+            Operation::CreateNode {
+                id: dot,
+                parent: main,
+                index: 0,
+                kind: rect(10.0, 10.0),
+                transform: None,
+                name: Some("Dot".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: keyed_by_position([track(
+                    Property::X,
+                    &[
+                        (0, Value::Number(0.0), Ease::default()),
+                        (800, Value::Number(20.0), Ease::default()),
+                    ],
+                )]),
+            },
+        ]))
+        .unwrap();
+    let (tx, item) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, main, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut fade = track(
+        Property::Opacity,
+        &[
+            (0, Value::Number(0.0), Ease::default()),
+            (600, Value::Number(1.0), Ease::default()),
+        ],
+    );
+    fade.by_parent = true;
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: item,
+            tracks: keyed_by_position([fade]),
+        }]))
+        .unwrap();
+    let set = DataSet {
+        id: ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, l) = mastik_core::list::make(&f.doc, &res, &mut ids, item, Source::New(set)).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let staggered = List {
+        stagger_ms: 100,
+        ..f.doc.get(l).unwrap().list().unwrap().clone()
+    };
+    f.doc
+        .apply(&Transaction(vec![Operation::SetList {
+            id: l,
+            list: Some(Box::new(staggered)),
+        }]))
+        .unwrap();
+    mastik_core::list::regenerate_outside_history(&mut f.doc, &[l]);
+    assert_eq!(
+        f.doc.get(l).unwrap().list().unwrap().copies.len(),
+        2,
+        "fixture: three rows"
+    );
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    for (ms, row) in [(0, "the template's"), (100, "row 1's"), (200, "row 2's")] {
+        assert!(
+            css.contains(&format!("--m-delay: {ms}ms;")),
+            "{row} clock: {css}"
+        );
+        assert!(
+            css.contains(&format!("animation-delay: {ms}ms;")),
+            "{row} fade: {css}"
+        );
+    }
+}
+
 /// A nested instance that sets its own clock, since its inside plays, and is
 /// keyed by the instance around it reads that instance's clock as `--p-*`,
 /// which its parent element passes down from the `--m-*` there.

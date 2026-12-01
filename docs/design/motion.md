@@ -95,7 +95,8 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 
 `keying::keyable(doc, id, property)` answers the scope the key goes on (`keying::scope_of`), or a
 `Refusal` whose `reason()` is the tooltip's text after *Not keyable:*. The layer is refused for
-having no owner, being a mask, a chart part or a list copy; the field, per property:
+having no owner, being a mask, a chart part or a list copy (a list staggers its rows instead,
+*A list's stagger*); the field, per property:
 
 | Refusal | When |
 | --- | --- |
@@ -191,6 +192,19 @@ compose both, but for a React or Vue use (*Two owners in code*).
   then settled (`settle_node`) at the design time of the timeline it lands on, since its main's
   design time no longer applies: an offset re-zeroed there with the design moved by it, an
   absolute field set to its track's value there. A nested root settles its own side only.
+
+### A list's stagger
+
+- **A list row plays its motion late by its place times the list's stagger**
+  (`list::stagger_of`, `List::stagger_ms` in `lists.md`): the template is place 0, so it starts on
+  time, and each copy follows the one before by the stagger. Late are the `by_parent` tracks the
+  row takes from the timeline around it, and everything on the row's own clock: the layers inside
+  it and the `by_parent` tracks of the instances directly inside. A nested instance's own clock is
+  not staggered.
+- **A held clock is unmoved**: *Hold* shows the frame its negative delay picks, whatever the
+  elapsed time, so the stagger never shifts it.
+- **The player, the playhead and code export apply it alike** (*Play*, *The playhead*, *The
+  clock* under *Export*).
 
 ## Evaluation
 
@@ -306,7 +320,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   timeline plays on load. **An instance root sets every one**, resolved from its clock over its
   main's timeline (`instance_clock`: `--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`, `--m-fill`,
   and `--m-play: paused` for *Hold*), whenever anything inside it plays, so a nested instance
-  never inherits an outer one's. An instance root that sets them and is itself animated by the
+  never inherits an outer one's. A list row's `--m-delay` adds its stagger, except under *Hold*,
+  and its `by_parent` animations wait the stagger in their `animation-delay` (`Motion::wait_ms`;
+  *A list's stagger*). An instance root that sets them and is itself animated by the
   timeline around it never reads its own `--m-*`: animated by a screen, it writes that clock as
   fixed values (`Reads::Fixed`); animated by an instance's timeline, it reads `--p-delay`,
   `--p-iter`, `--p-dir`, `--p-speed`, `--p-fill` and `--p-play` (`Reads::Parent`), which its
@@ -396,7 +412,9 @@ the exported page and a take's video (`play.md`).
   its top-level frame (a screen or an overlay). An instance root plays the timeline of the main it
   shows (`component::main_of`) on its own clock (`InstanceClock::over`). Its `by_parent` tracks
   belong to the owner around it, and a root keyed by both takes both poses combined
-  (`Pose::combine`). A main's own layers on the page draw their design.
+  (`Pose::combine`). A main's own layers on the page draw their design. A list row's stagger is
+  taken off its owner clock's elapsed time (`timeline_ms`'s `late`): the owner's own, plus the
+  row's for its `by_parent` tracks (*A list's stagger*).
 - **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
   or a `rebase`, keeps them running. The re-clone cuts every move short, so a clock still waiting
   for one starts then. An owner an edit removed loses its clock. `timelines_due`
@@ -455,7 +473,8 @@ the exported page and a take's video (`play.md`).
 
 - **The playhead is view state.** `motion::playhead_ops` poses every member of the scope at the
   playhead, and each nested instance's inside on its own clock as if shown that many ms ago
-  (`instance_ms`), recursively, an instance root's two poses combined. It is built without the
+  (`instance_ms`), recursively, an instance root's two poses combined; a list row's own clock and
+  its `by_parent` tracks run its stagger behind the playhead. It is built without the
   follows a commit owes and never committed; a scrub is never an undo step. `EditorSession::refresh_playhead` rebuilds it when the playhead, the scope or the document
   moves.
 - **It is a standing preview under every gesture's.** `set_preview` and `set_session_preview`

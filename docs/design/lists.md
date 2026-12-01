@@ -43,8 +43,9 @@ template, the list's description, its data set or a variable its filter reads ch
 - **`Node::list: Option<Box<List>>`**, on a frame only, a flag on a frame as a chart is
   (`charts.md`, *A chart is a frame with a description*). `SetList` writes it whole (`None`
   detaches), refused off a frame (`ListRule::NotAFrame`) or with a copy named twice or the frame
-  named as its own copy (`ListRule::BadCopies`), or past the filter and sort limits
-  (`ListRule::BadFilter`). It keeps nothing of the description it replaces.
+  named as its own copy (`ListRule::BadCopies`), past the filter and sort limits
+  (`ListRule::BadFilter`) or past the stagger's (`ListRule::BadStagger`). It keeps nothing of the
+  description it replaces.
 - **`data`** — the data set it reads.
 - **`rows`** — `Rows::All` (every row, up to `MAX_DRAWN`), `Rows::First(n)`, `Rows::Row(n)`: one
   fixed row counted from 1, held by position and the same in play, the last row when `n` is past
@@ -62,6 +63,10 @@ template, the list's description, its data set or a variable its filter reads ch
 - **`copies`** — the copies the last regeneration made, in the order their rows are drawn; written only by
   `list::regenerate`.
 - **`opened`** — the row an `Opened` list shows: 0 in the document, set on the played copy.
+- **`stagger_ms`** — how much later each row's motion starts than the row before it, at most
+  `list::MAX_STAGGER_MS` (1000). The row at place `p`, the template 0, plays `p × stagger_ms` late
+  (`list::stagger_of`; `motion.md`, *A list's stagger*). Its copies take no keys, so this is how a
+  list's rows move one after another.
 - **The template is the frame's first child that is not a copy** (`list::template`). A copy and
   its place are found by `list::row_of`; the list, place and data row a layer sits in by
   `list::row_at`, walking up.
@@ -331,7 +336,10 @@ step.
   the data window that deletes rows and leaves another record on it is said under the dropdown
   (`ui::note_line`, the `INFO` glyph in `text::dim`): *Row 3 was Linen shirt before rows were
   deleted above it*, until the card shows another layer or a row is picked. *Opened* says *Shows the row opened in play, row 1 here*
-  (`ui::selection_note`). Undo step *List rows*.
+  (`ui::selection_note`). Undo step *List rows*. The fold ends with *Stagger*
+  (`list_stagger_row`), a full-width value field in ms scrubbing 0 to 1000, committed once the drag ends
+  or the field loses focus, undo step *List stagger*; it is disabled under a one-row mode, its tooltip *Only
+  a list drawing several rows staggers them*.
 - **Filter** (`MastikApp::card_fold_noted`, its head carrying the test count) — *All* / *Any*
   (`ui::segmented`, half width, shown with two tests or more); each test a column combo and a
   test-word combo side by side, half width each, then the value field, the Prototype card's
@@ -502,8 +510,9 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
 - **`make_list(node, table, fill?)`** is *Make a list from data* over a table there is: filled by
   name unless `fill` maps property names to column names. Answers the frame, and `said` *A list of
   N rows from People*, N the rows it draws.
-- **`set_list(node, table?, rows?, fill?, filter?, sort?)`** is the List card: `node` the list
-  frame or its template, `rows` `"all"`, `{first}`, `{row}` or `"opened"`, columns named in the
+- **`set_list(node, table?, rows?, fill?, filter?, sort?, stagger_ms?)`** is the List card: `node`
+  the list frame or its template, `rows` `"all"`, `{first}`, `{row}` or `"opened"`, `stagger_ms`
+  0 to 1000 (refused outside with *`stagger_ms` is 0 to 1000*), columns named in the
   table the list reads after the call, and a `{Variable}` in a filter value stored in the id form
   (`Expr::from_names`). `table` moves the list as the Data dropdown does. It answers `said` as
   `make_list` does, N the rows the list draws with the variables as they stand
@@ -587,10 +596,11 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
 `DocumentDto::data` (the data sets in order, skipped when none; a set's `pictures` skipped when
 empty) and `NodeDto::list` (skipped when none; `fill` and `copies` skipped when empty, `opened` at
 0, `filter` and `sort` when empty, a filter's `any` when false, a test's `value` when empty, a
-sort key's `descending` when false), in v21 (`io.md`, the ladder). `DataSet.pictures`,
-`PropKind::Image`, `Rows::Row`, `filter` and `sort` are additive in v21, with no version bump.
-The loader refuses a data set id twice or a data set `DataSet::validate` refuses, and drops a
-list off a frame, with bad copies, past the filter or sort limits, or standing where a list may
+sort key's `descending` when false, `stagger_ms` at 0), in v21 (`io.md`, the ladder).
+`DataSet.pictures`, `PropKind::Image`, `Rows::Row`, `filter`, `sort` and `stagger_ms` are
+additive in v21, with no version bump. The loader refuses a data set id twice or a data set
+`DataSet::validate` refuses, and drops a list off a frame, with bad copies, past the filter, sort
+or stagger limits, or standing where a list may
 not (*Where a list may stand*). A duplicated list's copies follow their new ids
 (`document::remap_subtree`); a copy not copied is dropped from `copies`.
 
@@ -598,6 +608,6 @@ not (*Where a list may stand*). A duplicated list's copies follow their new ids
 
 A list draws at most 200 rows, the template included (`list::MAX_DRAWN`). A data set holds the
 chart table's limits: 10,000 rows, 64 columns, 256 characters a cell. A filter holds at most 8
-tests and a sort 2 columns (*Filter and sort*). An empty table, or a filter no row passes,
+tests and a sort 2 columns (*Filter and sort*), and a stagger 1000 ms a row. An empty table, or a filter no row passes,
 deletes the copies and leaves the template showing its own values on the canvas; play hides it
 (*Play*).

@@ -231,16 +231,17 @@ impl Player {
         }
     }
 
-    /// Where `owner`'s timeline stands now, `None` while it draws its design:
-    /// not shown, reduced motion, or outside the run under its fill mode.
-    fn timeline_ms(&self, owner: NodeId) -> Option<(f64, f64)> {
+    /// Where `owner`'s timeline stands now for a layer playing it `late` ms
+    /// behind (a list row's stagger), `None` while it draws its design: not
+    /// shown, reduced motion, or outside the run under its fill mode.
+    fn timeline_ms(&self, owner: NodeId, late: f64) -> Option<(f64, f64)> {
         if self.timelines.reduce {
             return None;
         }
         let elapsed = match self.timelines.clocks.get(&owner)? {
             Clock::Running { start } => self.now - start,
             Clock::Left { elapsed } => *elapsed,
-        };
+        } - late;
         let (timeline, clock, _) = self.played_by(owner);
         let length = f64::from(timeline.length_ms);
         match timeline_at(&clock, length, elapsed) {
@@ -258,7 +259,11 @@ impl Player {
             .get(&id)?
             .iter()
             .filter_map(|(owner, by_parent)| {
-                let (ms, length) = self.timeline_ms(*owner)?;
+                // A list row plays late by its stagger: the tracks it takes from
+                // the timeline around it, and everything on its own clock.
+                let stagger = |x| mastik_core::list::stagger_of(&self.doc, x);
+                let late = stagger(*owner) + if *by_parent { stagger(id) } else { 0.0 };
+                let (ms, length) = self.timeline_ms(*owner, late)?;
                 Some(pose(&played(tracks, length), *by_parent, ms))
             })
             .reduce(|a, b| a.combine(&b))

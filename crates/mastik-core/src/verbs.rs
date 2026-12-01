@@ -7945,13 +7945,13 @@ pub static VERBS: &[Verb] = &[
     },
     Verb {
         name: "set_list",
-        doc: "Change a list's table, rows, fills, filter or sort, as the List card does; columns are named in the table it reads after the call",
+        doc: "Change a list's card fields; columns are named in the table it then reads",
         params: &[
             req("node", NODE, "the list's frame or its template"),
             opt(
                 "table",
                 TEXT,
-                "the table it reads, by id or name; each fill keeps the column of its name",
+                "the table it reads, by id or name; a fill keeps its column's name",
             ),
             opt(
                 "rows",
@@ -7966,12 +7966,17 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "filter",
                 ParamKind::Model("ListFilter"),
-                "tests on columns, all passing unless `any`; a value may read `{variable}`",
+                "column tests, all passing unless `any`; a value may read `{variable}`",
             ),
             opt(
                 "sort",
                 ParamKind::Model("ListSort"),
-                "the columns its rows are sorted by, at most two",
+                "the columns its rows sort by, at most two",
+            ),
+            opt(
+                "stagger_ms",
+                ParamKind::Number,
+                "row-to-row motion delay, ms",
             ),
         ],
         run: tables::set_list,
