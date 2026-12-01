@@ -469,3 +469,83 @@ fn an_overlays_timeline_waits_for_its_transition() {
     let (o, _) = drawn(&p, sheet);
     assert!(close(o, 0.75), "waits for the overlay's: {o:?}");
 }
+
+/// Hovering an instance shows its Hover variant, whose timeline the instance
+/// plays from the switch on its own clock, the delay it sets included; leaving
+/// to Rest, which has none, draws the design.
+///
+/// flip: `find_tracks` leaving copies inside an instance unplayed → fails at
+/// "the hover nudge plays".
+#[test]
+fn an_instance_plays_its_variants_timeline_on_its_own_clock() {
+    use mastik_core::motion::InstanceClock;
+    let (mut fx, a, instance, [_, hover, _]) = super::button_set();
+    keyed(
+        &mut fx,
+        hover,
+        vec![(Property::X, vec![key(0, 0.0), key(500, 20.0)])],
+    );
+    timeline(&mut fx, hover, 500, Begin::AfterTransition);
+    let mut p = fx.play(a);
+    p.input(Input::PointerMove(Point::new(20.0, 20.0)));
+    assert_eq!(
+        p.doc.get(instance).unwrap().link(),
+        Some(hover),
+        "fixture: hover"
+    );
+    p.tick(250.0);
+    let (_, at) = drawn(&p, instance);
+    assert_eq!(at, Some(Vec2::new(10.0, 0.0)), "the hover nudge plays");
+
+    // The instance's own delay holds the first key before it runs.
+    fx.apply(vec![Operation::SetClock {
+        id: instance,
+        clock: InstanceClock {
+            delay_ms: Some(200),
+            ..InstanceClock::default()
+        },
+    }]);
+    let mut p = fx.play(a);
+    p.input(Input::PointerMove(Point::new(20.0, 20.0)));
+    p.tick(250.0);
+    let (_, at) = drawn(&p, instance);
+    assert_eq!(at, Some(Vec2::new(2.0, 0.0)), "50 ms in after the delay");
+
+    p.input(Input::PointerMove(Point::new(150.0, 80.0)));
+    p.tick(16.0);
+    let (_, at) = drawn(&p, instance);
+    assert_eq!(at, None, "Rest draws its design");
+}
+
+/// *Change state* into a variant with a timeline starts it once the morph ends.
+///
+/// flip: `change_state` restarting the clock with no morph → fails at "waits for
+/// the morph".
+#[test]
+fn a_change_of_state_starts_the_variants_timeline_after_the_morph() {
+    let (mut fx, a, instance, [_, hover, _]) = super::button_set();
+    keyed(
+        &mut fx,
+        hover,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(100, 1.0)])],
+    );
+    timeline(&mut fx, hover, 100, Begin::AfterTransition);
+    let go = fx.rect(a, "Go", 150.0, 50.0, 40.0, 40.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::ChangeState {
+            instance,
+            to: hover,
+            transition: linear(TransitionKind::SmartAnimate, 200),
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 160.0, 60.0);
+    p.tick(100.0);
+    let (o, _) = drawn(&p, instance);
+    assert!(close(o, 0.0), "waits for the morph: {o:?}");
+    p.tick(150.0);
+    let (o, _) = drawn(&p, instance);
+    assert!(close(o, 0.5), "half way after the morph: {o:?}");
+}

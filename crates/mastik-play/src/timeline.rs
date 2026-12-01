@@ -6,6 +6,8 @@
 //! that showed it ends, unless its start is *with the transition*. Leaving stops
 //! it where it stands, and showing the screen again replays it from the start.
 //! Clocks are kept by owner id, so a re-clone of the copy keeps them running.
+//! Each instance is an owner too: it plays the timeline of the main it shows on
+//! its own clock, from when its frame is shown or it switches variant.
 
 use crate::anim::{Look, Patches};
 use crate::motion::{At, pose, timeline_at};
@@ -33,10 +35,10 @@ pub(crate) enum Clock {
 pub(crate) struct Timelines {
     /// Each shown (or leaving) owner's clock, by the owner's id.
     pub(crate) clocks: FxHashMap<NodeId, Clock>,
-    /// Each layer with tracks the player plays: the owner whose timeline they
-    /// belong to, and whether they are the tracks an instance root takes from
-    /// the timeline around it.
-    pub(crate) layers: FxHashMap<NodeId, (NodeId, bool)>,
+    /// Each layer with tracks the player plays: the owner of each timeline that
+    /// keys it, and whether those are the tracks an instance root takes from the
+    /// timeline around it. An instance root keyed by both has two.
+    pub(crate) layers: FxHashMap<NodeId, Vec<(NodeId, bool)>>,
     /// The person asked for reduced motion: every timeline shows the design.
     pub(crate) reduce: bool,
 }
@@ -54,50 +56,68 @@ impl Player {
         !self.timelines.layers.is_empty()
     }
 
-    /// Find the layers whose tracks play: each one's owner, a top-level frame.
-    /// A layer inside an instance or a main plays its main's timeline, which
-    /// play does not run yet, so it draws its design.
+    /// Find the layers whose tracks play, each with its owners: a top-level
+    /// frame, or the nearest instance root, which plays its main's timeline on
+    /// its own clock. An instance root's `by_parent` tracks belong to the
+    /// timeline around it. A main's own layers draw their design.
     pub(crate) fn find_tracks(&mut self) {
-        let mut layers = FxHashMap::default();
+        let mut layers: FxHashMap<NodeId, Vec<(NodeId, bool)>> = FxHashMap::default();
         for id in self.doc.node_ids() {
             let Some(n) = self.doc.get(id) else { continue };
             if n.tracks().is_empty() {
                 continue;
             }
-            // An instance root's own tracks are the ones the timeline around it
-            // gives it; any other layer's are its owner's.
-            let by_parent = n.link().is_some() && n.tracks().iter().any(|t| t.by_parent);
-            if n.link().is_some() && !by_parent {
-                continue;
-            }
-            let mut at = match by_parent {
-                true => n.parent(),
-                false => Some(id),
-            };
-            let owner = loop {
-                let Some(x) = at else { break None };
-                let Some(node) = self.doc.get(x) else {
-                    break None;
+            let root = self.is_instance_root(id);
+            for by_parent in [false, true] {
+                if !n.tracks().iter().any(|t| t.by_parent == by_parent) {
+                    continue;
+                }
+                // A `by_parent` track on anything but an instance root is never
+                // played; the door keeps such tracks off other layers.
+                if by_parent && !root {
+                    continue;
+                }
+                let from = match by_parent {
+                    true => n.parent(),
+                    false => Some(id),
                 };
-                if node.link().is_some() || node.component() {
-                    break None;
+                if let Some(owner) = from.and_then(|x| self.owner_from(x)) {
+                    layers.entry(id).or_default().push((owner, by_parent));
                 }
-                if node.parent().is_some() && self.doc.page_of(x) == node.parent() {
-                    break self.is_frame(x).then_some(x);
-                }
-                at = node.parent();
-            };
-            if let Some(owner) = owner {
-                layers.insert(id, (owner, by_parent));
             }
         }
         self.timelines.layers = layers;
     }
 
-    /// `frame` has been shown: its timeline starts from the beginning, once
-    /// the move showing it ends unless it starts with the transition.
+    /// The owner of the timeline `x` sits in: the nearest instance root at or
+    /// above it, else its top-level frame; `None` inside a main.
+    fn owner_from(&self, x: NodeId) -> Option<NodeId> {
+        let mut at = Some(x);
+        while let Some(x) = at {
+            let node = self.doc.get(x)?;
+            if self.is_instance_root(x) {
+                return Some(x);
+            }
+            if node.component() {
+                return None;
+            }
+            if node.parent().is_some() && self.doc.page_of(x) == node.parent() {
+                return self.is_frame(x).then_some(x);
+            }
+            at = node.parent();
+        }
+        None
+    }
+
+    fn is_instance_root(&self, id: NodeId) -> bool {
+        self.doc.get(id).is_some_and(|n| n.link().is_some())
+            && mastik_core::component::instance_root(&self.doc, id) == Some(id)
+    }
+
+    /// `frame` has been shown: its timeline, and every instance's in it, starts
+    /// from the beginning, once the move showing it ends unless it starts with
+    /// the transition.
     pub(crate) fn start_timeline(&mut self, frame: NodeId) {
-        let with = self.timeline_of(frame).start == Start::WithTransition;
         let screen = self.anims.screen.as_ref().filter(|a| a.to == frame);
         let overlay = self.anims.overlays.iter().find(|a| a.frame == frame);
         let timing = match (screen, overlay) {
@@ -105,21 +125,50 @@ impl Player {
             (None, Some(a)) => Some((a.start, a.transition.timing)),
             (None, None) => None,
         };
-        let start = match timing {
-            Some((from, t)) if !with => from + crate::motion::duration(&t),
-            _ => self.now,
-        };
-        self.timelines
-            .clocks
-            .insert(frame, Clock::Running { start });
+        let moved = timing.map(|(from, t)| from + crate::motion::duration(&t));
+        for owner in self.owners_in(frame) {
+            let start = match (self.played_by(owner).2, moved) {
+                (Start::AfterTransition, Some(end)) => end,
+                _ => self.now,
+            };
+            self.timelines
+                .clocks
+                .insert(owner, Clock::Running { start });
+        }
     }
 
-    /// `frame` has been left: its timeline stops, holding the pose it had
-    /// while a transition still draws it, and goes when none does.
+    /// `instance` has switched variant: its clock, and those of the instances
+    /// in it, start again — after `morph` when one shows the switch, unless
+    /// they start with it.
+    pub(crate) fn restart_instance(&mut self, instance: NodeId, morph: Option<f64>) {
+        self.find_tracks();
+        for owner in self.owners_in(instance) {
+            let start = match (self.played_by(owner).2, morph) {
+                (Start::AfterTransition, Some(ms)) => self.now + ms,
+                _ => self.now,
+            };
+            self.timelines
+                .clocks
+                .insert(owner, Clock::Running { start });
+        }
+    }
+
+    /// `root` if it owns a timeline, and every instance root under it.
+    fn owners_in(&self, root: NodeId) -> Vec<NodeId> {
+        mastik_core::build::subtree_nodes(&self.doc, &[root])
+            .into_iter()
+            .filter(|x| *x == root || self.is_instance_root(*x))
+            .collect()
+    }
+
+    /// `frame` has been left: its timeline and its instances' stop, holding
+    /// the pose they had while a transition still draws it, and go when none does.
     pub(crate) fn stop_timeline(&mut self, frame: NodeId) {
-        if let Some(Clock::Running { start }) = self.timelines.clocks.get(&frame).copied() {
-            let elapsed = self.now - start;
-            self.timelines.clocks.insert(frame, Clock::Left { elapsed });
+        for owner in self.owners_in(frame) {
+            if let Some(Clock::Running { start }) = self.timelines.clocks.get(&owner).copied() {
+                let elapsed = self.now - start;
+                self.timelines.clocks.insert(owner, Clock::Left { elapsed });
+            }
         }
         self.drop_left_timelines();
     }
@@ -130,22 +179,56 @@ impl Player {
         let mut drawn = self.shown();
         drawn.extend(self.anims.screen.as_ref().map(|a| a.from));
         drawn.extend(self.anims.closing.iter().map(|c| c.overlay.frame));
-        let doc = &self.doc;
-        self.timelines.clocks.retain(|owner, clock| {
-            doc.get(*owner).is_some()
-                && match clock {
-                    Clock::Running { .. } => true,
-                    Clock::Left { .. } => drawn.contains(owner),
-                }
-        });
+        let left: Vec<NodeId> = self
+            .timelines
+            .clocks
+            .iter()
+            .filter(|(owner, clock)| match clock {
+                _ if self.doc.get(**owner).is_none() => true,
+                Clock::Running { .. } => false,
+                Clock::Left { .. } => !self.top_frame(**owner).is_some_and(|f| drawn.contains(&f)),
+            })
+            .map(|(owner, _)| *owner)
+            .collect();
+        for owner in left {
+            self.timelines.clocks.remove(&owner);
+        }
     }
 
-    /// The timeline `owner` plays: its own, or the one a first key makes.
-    fn timeline_of(&self, owner: NodeId) -> Timeline {
-        self.doc
-            .get(owner)
-            .and_then(|n| n.timeline().copied())
-            .unwrap_or_default()
+    /// The top-level frame holding `id`, itself included.
+    fn top_frame(&self, id: NodeId) -> Option<NodeId> {
+        let mut at = Some(id);
+        while let Some(x) = at {
+            let node = self.doc.get(x)?;
+            if node.parent().is_some() && self.doc.page_of(x) == node.parent() {
+                return Some(x);
+            }
+            at = node.parent();
+        }
+        None
+    }
+
+    /// The timeline `owner` plays — a frame's own, an instance's main's, or the
+    /// one a first key makes — with the clock it plays on and when it starts.
+    fn played_by(&self, owner: NodeId) -> (Timeline, mastik_core::motion::Clock, Start) {
+        let own = |id: NodeId| {
+            self.doc
+                .get(id)
+                .and_then(|n| n.timeline().copied())
+                .unwrap_or_default()
+        };
+        match self.is_instance_root(owner) {
+            true => {
+                let main = mastik_core::component::main_of(&self.doc, owner).unwrap_or(owner);
+                let timeline = own(main);
+                let clock = self.doc.get(owner).map(|n| *n.clock()).unwrap_or_default();
+                (timeline, clock.over(&timeline), clock.start_over(&timeline))
+            }
+            false => {
+                let timeline = own(owner);
+                (timeline, timeline.clock(), timeline.start)
+            }
+        }
     }
 
     /// Where `owner`'s timeline stands now, `None` while it draws its design:
@@ -158,20 +241,27 @@ impl Player {
             Clock::Running { start } => self.now - start,
             Clock::Left { elapsed } => *elapsed,
         };
-        let timeline = self.timeline_of(owner);
+        let (timeline, clock, _) = self.played_by(owner);
         let length = f64::from(timeline.length_ms);
-        match timeline_at(&timeline.clock(), length, elapsed) {
+        match timeline_at(&clock, length, elapsed) {
             At::Design => None,
             At::Ms(ms) => Some((ms, length)),
         }
     }
 
-    /// The pose `id`'s tracks give it now, `None` when it draws its design.
+    /// The pose `id`'s tracks give it now, `None` when it draws its design: an
+    /// instance root keyed by both of its timelines takes both, combined.
     pub(crate) fn pose_now(&self, id: NodeId) -> Option<Pose> {
-        let (owner, by_parent) = *self.timelines.layers.get(&id)?;
-        let (ms, length) = self.timeline_ms(owner)?;
         let tracks = self.doc.get(id)?.tracks();
-        Some(pose(&played(tracks, length), by_parent, ms))
+        self.timelines
+            .layers
+            .get(&id)?
+            .iter()
+            .filter_map(|(owner, by_parent)| {
+                let (ms, length) = self.timeline_ms(*owner)?;
+                Some(pose(&played(tracks, length), *by_parent, ms))
+            })
+            .reduce(|a, b| a.combine(&b))
     }
 
     /// `id`'s local transform under `pose`: about its pivot, over where layout
@@ -306,18 +396,32 @@ impl Player {
             let Clock::Running { start } = *clock else {
                 continue;
             };
-            if !self.timelines.layers.values().any(|(o, _)| o == owner) {
+            if !self
+                .timelines
+                .layers
+                .values()
+                .any(|o| o.iter().any(|(o, _)| o == owner))
+            {
                 continue;
             }
-            let timeline = self.timeline_of(*owner);
-            let passes = match timeline.repeat {
+            let (timeline, clock, _) = self.played_by(*owner);
+            let passes = match clock.repeat {
                 Repeat::Times(n) => f64::from(n.max(1)),
                 Repeat::Forever => f64::INFINITY,
-                Repeat::Once | Repeat::Hold => 1.0,
+                // Held, one frame shows from the start: nothing to redraw.
+                Repeat::Hold => 0.0,
+                Repeat::Once => 1.0,
             };
-            if self.now < start {
-                due = Some(due.map_or(start, |d| d.min(start)));
-            } else if self.now < start + f64::from(timeline.length_ms) * passes {
+            let run = f64::from(timeline.length_ms) * passes / clock.speed;
+            let waits = f64::from(clock.delay_ms).max(0.0);
+            // A held clock changes once, when its delay runs out.
+            let next = match clock.repeat {
+                Repeat::Hold if self.now >= start => start + waits,
+                _ => start,
+            };
+            if self.now < next {
+                due = Some(due.map_or(next, |d| d.min(next)));
+            } else if clock.repeat != Repeat::Hold && self.now < start + waits + run {
                 playing = true;
             }
         }

@@ -1011,6 +1011,9 @@ impl Player {
                 start: self.now,
                 timing: transition.timing,
             });
+            // The new variant's timeline waits for the morph, as a screen's does.
+            let morph = crate::motion::duration(&transition.timing);
+            self.restart_instance(instance, Some(morph));
         }
     }
 
@@ -1027,6 +1030,7 @@ impl Player {
         if ok {
             self.states.insert(instance, to);
             self.rearm(instance);
+            self.restart_instance(instance, None);
         }
         ok
     }
