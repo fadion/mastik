@@ -189,6 +189,10 @@ const POSTER_CELL_INSET: f32 = 2.0;
 /// Why a layer's blend mode takes no track, after *Not keyable:*.
 const BLEND_NOT_KEYABLE: &str = "CSS switches a blend mode at once, never between two";
 
+/// Why a stroke drawn with a width per side takes no width track, after *Not keyable:*.
+const SIDES_NOT_KEYABLE: &str =
+    "the stroke has a width per side; give every side one width to key it";
+
 /// Why an image fill's framing takes no track, after *Not keyable:*.
 pub(crate) const FRAMING_NOT_KEYABLE: &str =
     "a fill keys only its solid colour, never an image's framing";
@@ -620,6 +624,30 @@ struct EffectRowOut {
     reset: bool,
     /// Its grip began a drag: the row is being carried to a new place in the stack.
     grabbed: bool,
+}
+/// The track an effect's number `slot` (an `EffectVars` place) keys: a shadow's
+/// x, y, blur and spread, or a layer or background blur's radius (a progressive
+/// blur's start and end both name it, so both carry its refusal). `None` for an
+/// effect no track reaches.
+fn effect_property(
+    kind: &EffectKind,
+    item: mastik_core::ItemId,
+    slot: usize,
+) -> Option<MotionProperty> {
+    use mastik_core::{EFFECT_BLUR, EFFECT_SPREAD, EFFECT_X, EFFECT_Y};
+    match kind {
+        EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => match slot {
+            EFFECT_X => Some(MotionProperty::ShadowX(item)),
+            EFFECT_Y => Some(MotionProperty::ShadowY(item)),
+            EFFECT_BLUR => Some(MotionProperty::ShadowBlur(item)),
+            EFFECT_SPREAD => Some(MotionProperty::ShadowSpread(item)),
+            _ => None,
+        },
+        EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. } => {
+            Some(MotionProperty::Blur(item))
+        }
+        _ => None,
+    }
 }
 /// The glyph an effect row wears; the kinds read as one set.
 pub(crate) fn effect_glyph(kind: &EffectKind) -> &'static str {
@@ -2096,8 +2124,17 @@ impl MastikApp {
                             let tip = super::binding::chip_tip(&self.session.doc, id, var);
                             resp.on_hover_text(format!("{tip}\nClick to toggle and detach"))
                         }
-                        None => icon_button(ui, eye, 22.0, 16.0, false, true)
-                            .on_hover_text("Toggle visibility"),
+                        // In Motion mode it keys from its menu, or says why not.
+                        None => {
+                            icon_button(ui, eye, 22.0, 16.0, false, true).on_hover_text(match self
+                                .key_mark(id, MotionProperty::Visible)
+                            {
+                                Some(ui::KeyMark::Refused(why)) => {
+                                    format!("Toggle visibility\nNot keyable: {why}")
+                                }
+                                _ => "Toggle visibility".to_string(),
+                            })
+                        }
                     };
                     if resp.clicked() {
                         // Detached in the edit itself, as the tooltip promises.
@@ -5033,6 +5070,10 @@ impl MastikApp {
                             continue;
                         }
                         let mut v = drawn;
+                        let property = match horizontal {
+                            true => MotionProperty::Width,
+                            false => MotionProperty::Height,
+                        };
                         let (resp, typed) = match (&size_menu, mode) {
                             (Some(m), Some((mode, pct))) => {
                                 let mark = if horizontal { &marks.w } else { &marks.h };
@@ -5046,8 +5087,12 @@ impl MastikApp {
                                     drawn,
                                     &m.modes,
                                     mark.as_ref().map(Mark::field),
+                                    app.key_mark(id, property),
                                 );
                                 app.reset_marked(e.reset, mark);
+                                if e.key {
+                                    app.motion_toggle_key(id, property);
+                                }
                                 if let Some(p) = e.picked {
                                     picks.push((horizontal, p));
                                 }
@@ -5058,17 +5103,22 @@ impl MastikApp {
                             }
                             _ => {
                                 let mark = if horizontal { &marks.w } else { &marks.h };
-                                let (r, reset) = ui::value_field_marked(
+                                let (r, act) = ui::value_field_keyed(
                                     ui,
                                     slot,
                                     Prefix::Text(letter),
+                                    None,
+                                    app.key_mark(id, property),
                                     mark.as_ref().map(Mark::field),
                                     &mut v,
                                     Scrub::whole(0.5).range(1.0..=f64::MAX),
                                     |d| d.custom_formatter(ui::number(2)),
                                 );
-                                if let (true, Some(m)) = (reset, mark) {
+                                if let (true, Some(m)) = (act.reset, mark) {
                                     app.commit_reset(m.tx.clone());
+                                }
+                                if act.key {
+                                    app.motion_toggle_key(id, property);
                                 }
                                 let moved = super::layout::edited(&r, v != drawn);
                                 (r, moved)
@@ -5893,16 +5943,21 @@ impl MastikApp {
                     let shared = uniform(corners);
                     let mut r = shared.unwrap_or_else(|| largest(corners));
                     let seed = r;
-                    let (rr, hit) = ui::value_field_marked(
+                    let (rr, act) = ui::value_field_keyed(
                         ui,
                         egui::vec2(fw, 28.0),
                         Prefix::Icon(icon::CORNERS_OUT),
+                        None,
+                        app.key_mark(id, MotionProperty::Radius),
                         marks.radius.as_ref().map(Mark::field),
                         &mut r,
                         Scrub::whole(0.5).range(0.0..=f64::MAX),
                         |d| d.custom_formatter(ui::number(2)),
                     );
-                    app.reset_marked(hit, &marks.radius);
+                    app.reset_marked(act.reset, &marks.radius);
+                    if act.key {
+                        app.motion_toggle_key(id, MotionProperty::Radius);
+                    }
                     // Seeded from one corner of a disagreeing set, it may not write
                     // until moved, or a bare click would flatten the other corners.
                     if shared.is_some() || r != seed {
@@ -5974,17 +6029,25 @@ impl MastikApp {
                                 continue;
                             }
                             let mut v = corner.get(&corners);
-                            let (resp, hit) = ui::value_field_marked(
+                            // One radius keys all four corners, never one of them.
+                            let split = mastik_core::keying::Refusal::SplitCorners.reason();
+                            let key_mark = app.not_keyable(split);
+                            let (resp, act) = ui::value_field_keyed(
                                 ui,
                                 egui::vec2(fw, 28.0),
                                 Prefix::Icon(glyph),
+                                None,
+                                key_mark,
                                 mark.as_ref().map(Mark::field),
                                 &mut v,
                                 Scrub::whole(0.5).range(0.0..=f64::MAX),
                                 |d| d.custom_formatter(ui::number(2)),
                             );
-                            let resp = tip_unless_marked(resp, mark, tip);
-                            app.reset_marked(hit, mark);
+                            let resp = match key_mark {
+                                None => tip_unless_marked(resp, mark, tip),
+                                Some(_) => resp,
+                            };
+                            app.reset_marked(act.reset, mark);
                             let mut next = corners;
                             corner.set(&mut next, v.max(0.0));
                             app.named_valve(
@@ -6117,17 +6180,28 @@ impl MastikApp {
             return;
         }
         let mut r = radius0;
-        let (rr, hit) = ui::value_field_marked(
+        // Refused in Motion mode: only four corners key a radius.
+        let key_mark = self.key_mark(id, MotionProperty::Radius);
+        let tipped = key_mark.is_none();
+        let (rr, act) = ui::value_field_keyed(
             ui,
             egui::vec2(fw, 28.0),
             Prefix::Icon(icon::CORNERS_OUT),
+            None,
+            key_mark,
             mark.as_ref().map(Mark::field),
             &mut r,
             Scrub::whole(0.5).range(0.0..=f64::MAX),
             |d| d.custom_formatter(ui::number(2)),
         );
-        let rr = tip_unless_marked(rr, mark, "Corner radius");
-        self.reset_marked(hit, mark);
+        let rr = match tipped {
+            true => tip_unless_marked(rr, mark, "Corner radius"),
+            false => rr,
+        };
+        self.reset_marked(act.reset, mark);
+        if act.key {
+            self.motion_toggle_key(id, MotionProperty::Radius);
+        }
         self.named_valve(
             "Corner radius",
             icon::CORNERS_OUT,
@@ -6904,15 +6978,38 @@ impl MastikApp {
                 };
                 if !key.is_some_and(|k| self.bound_field_ui(ui, k, field_w, &None)) {
                     let mut width = stroke.width;
-                    let rw = value_field(
+                    // Keyed on a layer's own stroke; per-side widths have no one width.
+                    let keyed = match (scope, self.session.doc.get(scope.anchor(self))) {
+                        (PaintScope::Node(id), Some(n)) => n.paint().strokes.get(index).map(|s| {
+                            let own = mastik_core::build::draws_own_sides(n.kind(), s);
+                            (id, MotionProperty::StrokeWidth(s.id), own)
+                        }),
+                        _ => None,
+                    };
+                    let key_mark = match keyed {
+                        Some((_, _, true)) => self.not_keyable(SIDES_NOT_KEYABLE),
+                        Some((id, p, false)) => self.key_mark(id, p),
+                        None => None,
+                    };
+                    let tipped = key_mark.is_none();
+                    let (rw, act) = ui::value_field_keyed(
                         ui,
                         egui::vec2(field_w, 28.0),
                         Prefix::Icon(icon::STROKE_WEIGHT),
+                        None,
+                        key_mark,
+                        None,
                         &mut width,
                         Scrub::whole(0.5).range(0.0..=ui::MAX_STROKE_WIDTH),
                         |d| d.custom_formatter(ui::number(2)),
-                    )
-                    .on_hover_text("Stroke weight");
+                    );
+                    let rw = match tipped {
+                        true => rw.on_hover_text("Stroke weight"),
+                        false => rw,
+                    };
+                    if let (true, Some((id, p, _))) = (act.key, keyed) {
+                        self.motion_toggle_key(id, p);
+                    }
                     if let Some(k) = key {
                         self.field_doors(ui, k, &rw);
                     }
@@ -11435,14 +11532,33 @@ impl MastikApp {
             })
             .unwrap_or(value);
         let mut v = drawn;
-        let resp = value_field(
+        // One layer's shadow numbers and blur radius key; a progressive blur's
+        // ends are refused with its radius.
+        let keyed = match subjects {
+            [id] => self
+                .session
+                .doc
+                .get(*id)
+                .and_then(|n| n.effects().get(index))
+                .and_then(|e| effect_property(&e.kind, e.id, slot))
+                .map(|p| (*id, p)),
+            _ => None,
+        };
+        let key_mark = keyed.and_then(|(id, p)| self.key_mark(id, p));
+        let (resp, act) = ui::value_field_keyed(
             ui,
             size,
             Prefix::Text(prefix),
+            None,
+            key_mark,
+            None,
             &mut v,
             Scrub::whole(0.5).range(range),
             |d| d.custom_formatter(ui::number(2)),
         );
+        if let (true, Some((id, p))) = (act.key, keyed) {
+            self.motion_toggle_key(id, p);
+        }
         // Unmoved from the committed number (not `drawn`, which on a release frame
         // is the preview) writes nothing, or every bound layer would detach. Moved,
         // a layer already drawing the number keeps its binding.
