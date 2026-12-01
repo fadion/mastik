@@ -10869,10 +10869,6 @@ impl MastikApp {
         let at = super::binding::refused(table, VarKind::Color, &text).map(|r| r.1);
         super::binding::underline_refusal(ui, &out, at);
         let resp = out.response;
-        // A fill's colour has no prefix to key from: its hex's right-click does.
-        if let PaintSlot::Fill(i) = slot {
-            self.fill_key_menu(&resp, id, i);
-        }
         if retyped && !resp.has_focus() && editing {
             resp.request_focus();
         }

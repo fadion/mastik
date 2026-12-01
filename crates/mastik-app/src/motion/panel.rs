@@ -131,6 +131,28 @@ impl MastikApp {
             return;
         }
         self.follow_motion_scope();
+        // Code export's refusals for the selection, once per revision.
+        let rev = self.session.revision();
+        let ids = self.session.selection.ids();
+        let m = &self.session.motion;
+        if m.blocked.0 != rev
+            || ids
+                .iter()
+                .any(|id| m.blocked.1.iter().all(|(n, _)| n != id))
+        {
+            let blocked = ids
+                .iter()
+                .map(|id| {
+                    let why = mastik_export::code::motion_blocker(
+                        &self.session.doc,
+                        &self.session.resolved,
+                        *id,
+                    );
+                    (*id, why)
+                })
+                .collect();
+            self.session.motion.blocked = (rev, blocked);
+        }
         if let (Some((since, from)), Some(owner)) =
             (self.session.motion.playing, self.session.motion.scope)
         {
@@ -138,9 +160,15 @@ impl MastikApp {
             let len = f64::from(t.length_ms);
             let mut at = from + since.elapsed().as_secs_f64() * 1000.0;
             if at >= len {
-                match t.repeat {
-                    Repeat::Forever => at %= len.max(1.0),
-                    _ => {
+                // Played as the timeline repeats: forever, n passes, or once.
+                let passes = match t.repeat {
+                    Repeat::Forever => f64::INFINITY,
+                    Repeat::Times(n) => f64::from(n.max(1)),
+                    Repeat::Once | Repeat::Hold => 1.0,
+                };
+                match at < len * passes {
+                    true => at %= len.max(1.0),
+                    false => {
                         at = len;
                         self.session.motion.playing = None;
                     }
@@ -149,14 +177,14 @@ impl MastikApp {
             self.session.motion.playhead = at;
             ctx.request_repaint();
         }
-        self.motion_keys(ctx);
         self.session.refresh_playhead();
     }
 
-    /// Motion mode's keys, read ahead of the keymap and spent so the canvas never
-    /// also sees them: `F6`/`Shift+F6`, `,`/`.`, `[`/`]` and `Shift+Space`; with
-    /// the panel focused, `Home`/`End`, the arrows and `Delete`.
-    fn motion_keys(&mut self, ctx: &egui::Context) {
+    /// Motion mode's keys, read ahead of the keymap (`frame_body`) and spent so
+    /// it never also sees them: `F6`/`Shift+F6`, `,`/`.`, `[`/`]` and
+    /// `Shift+Space`; with the panel focused, `Home`/`End` move the playhead and
+    /// the arrows and `Delete` act on the picked keys.
+    pub(crate) fn motion_keys(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() || self.session.motion.scope.is_none() {
             return;
         }
@@ -360,6 +388,11 @@ impl MastikApp {
 
     /// A field's key: toggle `property`'s key on `id` at the playhead.
     pub(crate) fn motion_toggle_key(&mut self, id: NodeId, property: Property) {
+        if let Some(ui::KeyMark::Refused(why)) = self.key_mark(id, property) {
+            let said = format!("Not keyable: {why}");
+            self.session.info(said);
+            return;
+        }
         let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
             return;
         };
@@ -383,28 +416,23 @@ impl MastikApp {
         self.commit_edit(tx);
     }
 
-    /// A fill row's hex in Motion mode: its right-click keys the fill's colour at
-    /// the playhead, or removes the key there.
-    pub(crate) fn fill_key_menu(&mut self, resp: &egui::Response, id: NodeId, index: usize) {
-        let Some(item) = self
-            .session
-            .doc
-            .get(id)
-            .and_then(|n| n.paint().fills.get(index))
-            .map(|f| f.id)
-        else {
-            return;
-        };
+    /// The fill hex's right-click row in Motion mode: the fill's colour keyed at
+    /// the playhead (*Add key at 1.00 s*), or its key there removed. `None`
+    /// outside Motion mode or for a fill that may not be keyed.
+    pub(crate) fn fill_key_row(
+        &self,
+        id: NodeId,
+        index: usize,
+    ) -> Option<(NodeId, Property, String)> {
+        let item = self.session.doc.get(id)?.paint().fills.get(index)?.id;
         let property = Property::Fill(item);
         let at = self.session.motion.playhead;
-        let label = match self.key_mark(id, property) {
-            None | Some(ui::KeyMark::Refused(_)) => return,
-            Some(ui::KeyMark::Keyed { at_key: true }) => format!("Remove key at {}", seconds(at)),
-            Some(_) => format!("Add key at {}", seconds(at)),
+        let label = match self.key_mark(id, property)? {
+            ui::KeyMark::Refused(_) => return None,
+            ui::KeyMark::Keyed { at_key: true } => format!("Remove key at {}", seconds(at)),
+            _ => format!("Add key at {}", seconds(at)),
         };
-        if ui::key_menu(resp, &label) {
-            self.motion_toggle_key(id, property);
-        }
+        Some((id, property, label))
     }
 
     /// *Key Card x* for the tracks `tx` writes, as the commit door names it.
@@ -430,12 +458,22 @@ impl MastikApp {
 
     /// A field's key state in Motion mode: `None` outside it, or for a layer off
     /// the scope's timeline.
-    pub(crate) fn key_mark(&self, id: NodeId, property: Property) -> Option<ui::KeyMark<'static>> {
+    pub(crate) fn key_mark(&self, id: NodeId, property: Property) -> Option<ui::KeyMark<'_>> {
         let (owner, at) = self.session.motion.at()?;
         let doc = &self.session.doc;
+        // Code export's own refusal: a layer it draws inside one picture.
+        let export = self
+            .session
+            .motion
+            .blocked
+            .1
+            .iter()
+            .find(|(n, _)| *n == id)
+            .and_then(|(_, why)| why.as_deref());
         match keying::keyable(doc, id, property) {
             Err(why) => Some(ui::KeyMark::Refused(why.reason())),
             Ok(o) if o != owner => None,
+            Ok(_) if export.is_some() => export.map(ui::KeyMark::Refused),
             Ok(_) => Some(match super::track_of(doc, id, property) {
                 Some(t) => ui::KeyMark::Keyed {
                     at_key: t.key_at(at).is_some(),
@@ -889,8 +927,9 @@ impl MastikApp {
                         continue;
                     };
                     let track = tr.id;
-                    // Segments, each drawn as its ease: solid for a curve or steps,
-                    // dashed for a spring over its settle time, cut at the next key.
+                    // Segments, each drawn as its ease: solid for a curve, a lower
+                    // line for steps, dashed for a spring over its settle time, cut
+                    // at the next key.
                     let mid = band.center().y;
                     for w in tr.keys.windows(2) {
                         let (a, b) = (w[0], w[1]);

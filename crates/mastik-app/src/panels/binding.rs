@@ -1533,7 +1533,15 @@ impl MastikApp {
         }
         let bound = self.field_var(key).is_some();
         let mut close = false;
-        let rows = if bound { 3.0 } else { 2.0 };
+        // In Motion mode a fill's colour keys from here: it has no prefix to key from.
+        let keying = match key {
+            FieldKey::Paint {
+                id,
+                slot: super::paint::PaintSlot::Fill(i),
+            } if !bound => self.fill_key_row(id, i),
+            _ => None,
+        };
+        let rows = if bound { 3.0 } else { 2.0 } + if keying.is_some() { 1.0 } else { 0.0 };
         let size = egui::vec2(220.0, rows * ui::MENU_ROW_H + 2.0 * ui::MENU_PAD);
         let pos = ui::menu_place(ctx, at, size);
         let mut act: Option<u8> = None;
@@ -1544,6 +1552,12 @@ impl MastikApp {
                 ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
                     ui.set_width(ui::menu_inner_w(220.0, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
+                    if let Some((_, _, label)) = &keying {
+                        let r = ui::MenuRow::new(icon::KEYFRAME, label);
+                        if ui::menu_row(ui, r, ui::MENU_ROW_H).clicked() {
+                            act = Some(3);
+                        }
+                    }
                     // The keyboard's twins only on a field the keyboard types into
                     // — not on the eye (§15 D1059).
                     let typed = key.typed();
@@ -1584,6 +1598,12 @@ impl MastikApp {
             Some(2) => {
                 close = true;
                 self.detach_field(key);
+            }
+            Some(3) => {
+                close = true;
+                if let Some((id, property, _)) = keying {
+                    self.motion_toggle_key(id, property);
+                }
             }
             _ => {}
         }

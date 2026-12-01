@@ -241,3 +241,29 @@ fn moving_the_design_time_re_derives_the_design() {
         500
     );
 }
+
+/// Scale's key keys x and y together, and takes both off together.
+///
+/// flip: `toggle_key` keying the clicked property alone → fails at "y with it".
+#[test]
+fn scale_keys_as_a_linked_pair() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    f.app.motion_toggle_key(f.card, Property::ScaleX);
+    let has = |f: &F, p: Property| {
+        f.app
+            .session
+            .doc
+            .get(f.card)
+            .unwrap()
+            .tracks()
+            .iter()
+            .any(|t| t.property == p && t.key_at(250).is_some())
+    };
+    assert!(has(&f, Property::ScaleX));
+    assert!(has(&f, Property::ScaleY), "y with it");
+    f.app.motion_toggle_key(f.card, Property::ScaleX);
+    assert!(!has(&f, Property::ScaleX) && !has(&f, Property::ScaleY));
+}

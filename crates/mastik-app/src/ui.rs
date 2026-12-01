@@ -2661,29 +2661,6 @@ pub fn reset_push_menu(resp: &egui::Response, reset: &str, push: &str) -> Option
     picked
 }
 
-/// The right-click menu of a field with no prefix to key from (a fill's hex):
-/// one row, *Add key at 1.00 s* or *Remove key at 1.00 s*. Whether it was picked.
-pub fn key_menu(resp: &egui::Response, label: &str) -> bool {
-    let mut picked = false;
-    egui::Popup::context_menu(resp).show(|ui| {
-        popup_rows(ui);
-        let w = ui
-            .painter()
-            .layout_no_wrap(
-                label.to_string(),
-                egui::FontId::proportional(SMALL_PT),
-                egui::Color32::WHITE,
-            )
-            .size()
-            .x;
-        ui.set_width((8.0 + 22.0 + w + 16.0).ceil());
-        if menu_item(ui, icon::KEYFRAME, label, MENU_ROW_H).clicked() {
-            picked = true;
-        }
-    });
-    picked
-}
-
 /// [`reset_push_menu`] for a field's override mark: *Reset to main* and *Push to
 /// main*. Whether either was picked — the mark's hit, a push already requested.
 fn mark_menu(resp: &egui::Response) -> bool {

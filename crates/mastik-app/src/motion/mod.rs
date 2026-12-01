@@ -60,6 +60,9 @@ pub(crate) struct Motion {
     pub focused: bool,
     /// Rows opened into one row per track.
     pub open: Vec<NodeId>,
+    /// Code export's refusals for the selected layers (`mastik_export::motion_blocker`),
+    /// worked out once per document revision since each asks the export's walk.
+    pub blocked: (u64, Vec<(NodeId, Option<String>)>),
 }
 
 impl Motion {
@@ -821,24 +824,34 @@ pub(crate) fn toggle_key(
     let n = doc.get(id)?;
     let bp = keying::by_parent(doc, id);
     let mut tracks = n.tracks().to_vec();
-    let now = value_at(doc, id, property, f64::from(cx.at))?;
-    match tracks
-        .iter_mut()
-        .position(|t| t.property == property && t.by_parent == bp)
-    {
-        Some(i) if tracks[i].key_at(cx.at).is_some() => {
-            tracks[i].value.keys.retain(|k| k.ms != cx.at);
-        }
-        Some(i) => tracks[i].value = keying::with_key(&tracks[i].value, cx.at, now),
-        None => {
-            let design = value_at(doc, id, property, f64::from(cx.design_ms))?;
-            set_key(
-                &mut tracks,
-                ids,
-                (property, bp),
-                (cx.at, now),
-                (cx.design_ms, design),
-            );
+    // A linked pair keys together, as it edits together; the one clicked decides.
+    let pair: &[Property] = match property {
+        Property::ScaleX | Property::ScaleY => &[Property::ScaleX, Property::ScaleY],
+        _ => std::slice::from_ref(&property),
+    };
+    let removing = tracks
+        .iter()
+        .find(|t| t.property == property && t.by_parent == bp)
+        .is_some_and(|t| t.key_at(cx.at).is_some());
+    for &p in pair {
+        let now = value_at(doc, id, p, f64::from(cx.at))?;
+        match tracks
+            .iter_mut()
+            .position(|t| t.property == p && t.by_parent == bp)
+        {
+            Some(i) if removing => tracks[i].value.keys.retain(|k| k.ms != cx.at),
+            Some(i) => tracks[i].value = keying::with_key(&tracks[i].value, cx.at, now),
+            None if removing => {}
+            None => {
+                let design = value_at(doc, id, p, f64::from(cx.design_ms))?;
+                set_key(
+                    &mut tracks,
+                    ids,
+                    (p, bp),
+                    (cx.at, now),
+                    (cx.design_ms, design),
+                );
+            }
         }
     }
     Some(Transaction(settle_node(doc, res, id, tracks, cx.design_ms)))
