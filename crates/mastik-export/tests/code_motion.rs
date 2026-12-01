@@ -1013,3 +1013,421 @@ fn an_instance_root_keyed_by_both_owners_plays_both() {
         out.motion
     );
 }
+
+/// A 1 s screen, “Stage”, keyed on the rest of the keyable set: a stroked
+/// frame with a child (stroke colour, stroke width, radius), a chip with a
+/// drop shadow and a layer blur (each shadow number, its colour and the
+/// blur), a pane with a background blur, a box resized, a layer hidden at its
+/// design time shown by its visibility track, and one hidden in a row's flow.
+fn dressed() -> Fixture {
+    use mastik_core::container::{Display, Flex};
+    use mastik_core::effect::{Effect, EffectKind, Shadow};
+    use mastik_core::kurbo::Vec2;
+    use mastik_core::node::Stroke;
+    let mut ids = IdSource::new(0x50);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, panel, inner, chip, pane, boxed, peek, row, tag] = [(); 9].map(|_| ids.mint());
+    let artboard = |w, h| NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let mut ops = vec![Operation::CreateNode {
+        id: board,
+        parent: page,
+        index: 0,
+        kind: artboard(400.0, 300.0),
+        transform: None,
+        name: Some("Stage".into()),
+    }];
+    for (id, parent, index, name, kind, at) in [
+        (
+            panel,
+            board,
+            0,
+            "Panel",
+            artboard(120.0, 80.0),
+            (20.0, 20.0),
+        ),
+        (inner, panel, 0, "Inner", rect(20.0, 20.0), (10.0, 10.0)),
+        (chip, board, 1, "Chip", rect(60.0, 30.0), (200.0, 20.0)),
+        (pane, board, 2, "Pane", rect(60.0, 30.0), (200.0, 100.0)),
+        (boxed, board, 3, "Box", rect(50.0, 40.0), (20.0, 150.0)),
+        (peek, board, 4, "Peek", rect(30.0, 30.0), (300.0, 150.0)),
+        (row, board, 5, "Row", artboard(200.0, 60.0), (100.0, 220.0)),
+        (tag, row, 0, "Tag", rect(20.0, 20.0), (0.0, 0.0)),
+    ] {
+        ops.push(Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind,
+            transform: Some(Affine::translate(at)),
+            name: Some(name.into()),
+        });
+        ops.push(Operation::SetFills {
+            id,
+            fills: keyed_by_position([solid(200, 200, 200)]),
+        });
+    }
+    let red = Color::from_rgba8(255, 0, 0, 255);
+    ops.push(Operation::SetStrokes {
+        id: panel,
+        strokes: keyed_by_position([Stroke {
+            brush: Brush::Solid(red).into(),
+            width: 2.0,
+            ..Stroke::default()
+        }]),
+    });
+    ops.push(Operation::SetEffects {
+        id: chip,
+        effects: keyed_by_position([
+            Effect::new(EffectKind::DropShadow(Shadow {
+                offset: Vec2::new(4.0, 6.0),
+                blur: 8.0,
+                color: Color::from_rgba8(0, 0, 0, 255),
+                ..Shadow::default()
+            })),
+            Effect::new(EffectKind::LayerBlur {
+                radius: 4.0,
+                ramp: None,
+            }),
+        ]),
+    });
+    ops.push(Operation::SetEffects {
+        id: pane,
+        effects: keyed_by_position([Effect::new(EffectKind::BackgroundBlur {
+            radius: 10.0,
+            ramp: None,
+        })]),
+    });
+    for id in [peek, tag] {
+        ops.push(Operation::SetVisible { id, visible: false });
+    }
+    ops.push(Operation::SetDisplay {
+        id: row,
+        display: Some(Display::Flex(Flex::default())),
+    });
+    ops.push(Operation::SetTimeline {
+        id: board,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            ..Timeline::default()
+        }),
+    });
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    let num = |p, a, b| track(p, &[(0, n(a), lin), (500, n(b), lin)]);
+    let item = ItemId::positional;
+    let blue = Value::Color(Color::from_rgba8(0, 0, 255, 255));
+    let shown = || {
+        track(
+            Property::Visible,
+            &[(0, n(0.0), lin), (400, n(1.0), lin), (800, n(0.0), lin)],
+        )
+    };
+    for (id, tracks) in [
+        (
+            panel,
+            vec![
+                track(
+                    Property::StrokeColor(item(0)),
+                    &[(0, Value::Color(red), lin), (500, blue, lin)],
+                ),
+                num(Property::StrokeWidth(item(0)), 2.0, 6.0),
+                num(Property::Radius, 0.0, 12.0),
+            ],
+        ),
+        (
+            chip,
+            vec![
+                num(Property::ShadowX(item(0)), 4.0, 0.0),
+                num(Property::ShadowY(item(0)), 6.0, 12.0),
+                num(Property::ShadowBlur(item(0)), 8.0, 20.0),
+                num(Property::ShadowSpread(item(0)), 0.0, 4.0),
+                track(
+                    Property::ShadowColor(item(0)),
+                    &[(0, Value::Color(red), lin), (500, blue, lin)],
+                ),
+                num(Property::Blur(item(1)), 4.0, 0.0),
+            ],
+        ),
+        (pane, vec![num(Property::Blur(item(0)), 10.0, 24.0)]),
+        (
+            boxed,
+            vec![
+                num(Property::Width, 50.0, 100.0),
+                num(Property::Height, 40.0, 10.0),
+            ],
+        ),
+        (peek, vec![shown()]),
+        (tag, vec![shown()]),
+    ] {
+        ops.push(Operation::SetTracks {
+            id,
+            tracks: keyed_by_position(tracks),
+        });
+    }
+    doc.apply(&Transaction(ops)).unwrap();
+    let res = Resolved::rebuild(&doc);
+    Fixture {
+        doc,
+        res,
+        board,
+        keyed: true,
+    }
+}
+
+/// The registration of `property` in `css`: its syntax.
+fn registered(css: &str, property: &str, syntax: &str) -> bool {
+    css.contains(&format!(
+        "@property {property} {{\n  syntax: '{syntax}';\n  inherits: false;"
+    ))
+}
+
+/// A stroke's colour and width and a frame's corners each animate a registered
+/// property the outline and `border-radius` read, the design beside them; the
+/// part of the stroke drawn over the children inherits the frame's values.
+///
+/// flip: `paint` leaving out the over-children stroke's `inherit` → fails at
+/// "reads the frame's animated values"; `value_through` refusing a radius where
+/// none is drawn → fails at "corners from 0 animate".
+#[test]
+fn strokes_and_corners_animate_through_registered_properties() {
+    let f = dressed();
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(registered(&css, "--m-stroke-color", "<color>"), "{css}");
+    assert!(registered(&css, "--m-stroke-width", "<length>"), "{css}");
+    assert!(
+        registered(&css, "--m-radius", "<length>"),
+        "corners from 0 animate: {css}"
+    );
+    assert!(
+        rule(&css, "  .panel")
+            .contains("animation-name: panel-stroke-color, panel-stroke-width, panel-radius;"),
+        "{css}"
+    );
+    assert!(
+        css.contains("@keyframes panel-stroke-color {\n  0% { --m-stroke-color: #ff0000; }\n  50%, 100% { --m-stroke-color: #0000ff; }\n}"),
+        "{css}"
+    );
+    assert!(
+        css.contains("@keyframes panel-stroke-width {\n  0% { --m-stroke-width: 2px; }\n  50%, 100% { --m-stroke-width: 6px; }\n}"),
+        "{css}"
+    );
+    let panel = rule(&css, ".panel");
+    assert!(panel.contains("--m-stroke-color: #ff0000;"), "{panel}");
+    assert!(panel.contains("--m-stroke-width: 2px;"), "{panel}");
+    assert!(
+        panel.contains(
+            "outline: calc(var(--m-stroke-width, 2px) * 0.5) solid var(--m-stroke-color, #ff0000);"
+        ),
+        "{panel}"
+    );
+    assert!(
+        panel.contains("--m-radius: 0;\n  border-radius: var(--m-radius, 0);"),
+        "the design's square corners: {panel}"
+    );
+    let over = rule(&css, ".panel-stroke");
+    assert!(
+        over.contains("--m-stroke-color: inherit;\n  --m-stroke-width: inherit;"),
+        "reads the frame's animated values: {over}"
+    );
+    assert!(
+        over.contains("outline-offset: calc(var(--m-stroke-width, 2px) * -0.5);"),
+        "{over}"
+    );
+}
+
+/// A drop shadow's offset, blur and colour and an even blur's radius each
+/// animate a registered property composed inside the one `filter` or
+/// `backdrop-filter`, a radius halved into CSS's deviation; a shadow's spread,
+/// which `drop-shadow()` lacks, is left out and reported.
+///
+/// flip: `effects` writing the shadow's blur as its deviation without its
+/// property → fails at `--m-shadow-blur`'s registration, the track left out.
+#[test]
+fn shadows_and_blurs_animate_through_registered_properties() {
+    let f = dressed();
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    for (p, syntax) in [
+        ("--m-shadow-x", "<length>"),
+        ("--m-shadow-y", "<length>"),
+        ("--m-shadow-blur", "<length>"),
+        ("--m-shadow-color", "<color>"),
+        ("--m-blur", "<length>"),
+    ] {
+        assert!(registered(&css, p, syntax), "{p}: {css}");
+    }
+    let chip = rule(&css, ".chip");
+    assert!(
+        chip.contains(
+            "filter: blur(calc(var(--m-blur, 4px) * 0.5)) drop-shadow(var(--m-shadow-x, 4px) \
+             var(--m-shadow-y, 6px) calc(var(--m-shadow-blur, 8px) * 0.5) \
+             var(--m-shadow-color, #000000));"
+        ),
+        "composed in one filter: {chip}"
+    );
+    for design in [
+        "--m-blur: 4px;",
+        "--m-shadow-x: 4px;",
+        "--m-shadow-y: 6px;",
+        "--m-shadow-blur: 8px;",
+        "--m-shadow-color: #000000;",
+    ] {
+        assert!(chip.contains(design), "{design}: {chip}");
+    }
+    assert!(
+        rule(&css, "  .chip").contains(
+            "animation-name: chip-shadow-x, chip-shadow-y, chip-shadow-blur, chip-shadow-color, \
+             chip-blur;"
+        ),
+        "{css}"
+    );
+    assert!(
+        css.contains("@keyframes chip-shadow-blur {\n  0% { --m-shadow-blur: 8px; }\n  50%, 100% { --m-shadow-blur: 20px; }\n}"),
+        "{css}"
+    );
+    let pane = rule(&css, ".pane");
+    assert!(
+        pane.contains("backdrop-filter: blur(calc(var(--m-blur, 10px) * 0.5));"),
+        "{pane}"
+    );
+    assert!(
+        css.contains("@keyframes pane-blur {\n  0% { --m-blur: 10px; }"),
+        "{css}"
+    );
+    assert!(
+        out.motion.iter().any(|m| m
+            == "layer “Chip”: its shadow spread track is left out, since CSS's drop-shadow() \
+                has no spread"),
+        "{:?}",
+        out.motion
+    );
+}
+
+/// A box's width and height animate registered lengths that its `width` and
+/// `height` read, the design beside them.
+///
+/// flip: `value_through` writing no size through its property → fails at
+/// `--m-w`'s registration, the track left out.
+#[test]
+fn width_and_height_animate_through_registered_lengths() {
+    let f = dressed();
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(registered(&css, "--m-w", "<length>"), "{css}");
+    assert!(registered(&css, "--m-h", "<length>"), "{css}");
+    let b = rule(&css, ".box");
+    assert!(
+        b.contains("width: var(--m-w, 50px);\n  height: var(--m-h, 40px);"),
+        "read through: {b}"
+    );
+    assert!(b.contains("--m-w: 50px;\n  --m-h: 40px;"), "{b}");
+    assert!(
+        css.contains("@keyframes box-w {\n  0% { --m-w: 50px; }\n  50%, 100% { --m-w: 100px; }\n}"),
+        "{css}"
+    );
+    assert!(
+        css.contains("@keyframes box-h {\n  0% { --m-h: 40px; }\n  50%, 100% { --m-h: 10px; }\n}"),
+        "{css}"
+    );
+}
+
+/// A layer hidden at its design time but keyed on visibility is still written,
+/// hidden; its track animates `visibility`'s two keywords, each keyframe
+/// stepping at its end. One hidden in a layout's flow is left out, since CSS
+/// would keep its room.
+///
+/// flip: `Walk::node` eliding every hidden layer → fails at "written";
+/// `keyframes` leaving a held track's eases alone → fails at "held".
+#[test]
+fn a_layer_with_a_visibility_track_is_written() {
+    let f = dressed();
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    assert!(
+        file(&out, "index.html").contains("class=\"peek\""),
+        "written"
+    );
+    let css = file(&out, "styles.css");
+    assert!(registered(&css, "--m-vis", "visible | hidden"), "{css}");
+    let peek = rule(&css, ".peek");
+    assert!(
+        peek.contains("--m-vis: hidden;\n  visibility: var(--m-vis, hidden);"),
+        "{peek}"
+    );
+    assert!(
+        css.contains(
+            "@keyframes peek-vis {\n  \
+             0% { --m-vis: hidden; animation-timing-function: steps(1, jump-end); }\n  \
+             40% { --m-vis: visible; animation-timing-function: steps(1, jump-end); }\n  \
+             80%, 100% { --m-vis: hidden; }\n}"
+        ),
+        "held: {css}"
+    );
+    assert!(!file(&out, "index.html").contains("class=\"tag\""));
+    assert!(
+        out.motion.iter().any(|m| m
+            == "layer “Tag”: its visibility track is left out, since it is hidden at its \
+                design time in a layout's flow, where CSS would keep its room"),
+        "{:?}",
+        out.motion
+    );
+    assert_eq!(
+        out.motion[0],
+        "frame “Stage”: 12 tracks, written as 12 @keyframes, played on load"
+    );
+}
+
+/// React and Vue carry the rest of the keyable set as HTML does, in each
+/// component's stylesheet.
+///
+/// flip: `effects` writing the shadow's colour without its property → fails at
+/// "the shadow's colour through its property", for React first.
+#[test]
+fn react_and_vue_play_the_rest_of_the_keyable_set() {
+    let f = dressed();
+    for (target, path) in [(Target::React, "App.module.css"), (Target::Vue, "App.vue")] {
+        let out = target.export(&f.doc, &f.res, &[f.board]);
+        let css = file(&out, path);
+        assert!(
+            css.contains("var(--m-shadow-color, #000000))"),
+            "{}: the shadow's colour through its property: {css}",
+            target.label()
+        );
+        assert!(registered(&css, "--m-shadow-color", "<color>"), "{css}");
+        assert!(css.contains("@keyframes chip-shadow-color {"), "{css}");
+        assert!(css.contains("visibility: var(--m-vis, hidden);"), "{css}");
+    }
+}
+
+/// In a browser asking for reduced motion, the page keyed on the rest of the
+/// keyable set draws its design: every `var()`'s fallback and design value is
+/// the field as stored, and the layer hidden at its design time stays hidden.
+/// Skipped without a browser, except on CI.
+///
+/// flip: `value_through` writing a visibility's design as `visible` → fails at
+/// "the design at rest".
+#[test]
+fn the_dressed_page_at_rest_is_the_design() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let f = dressed();
+    let dir = std::env::temp_dir().join(format!("mastik-code-dressed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let found = mastik_export::code::fidelity::check(&f.doc, &f.res, &[f.board], &browser, &dir)
+        .expect("the check runs");
+    assert!(found.holds(), "the design at rest: {found:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

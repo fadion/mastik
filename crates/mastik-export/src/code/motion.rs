@@ -44,6 +44,10 @@ const COLOR_PROPS: [&str; 8] = [
     "--m-color-8",
 ];
 
+/// The custom properties a layer's blur tracks animate, one per even layer or
+/// background blur, in track order.
+const BLUR_PROPS: [&str; 4] = ["--m-blur", "--m-blur-2", "--m-blur-3", "--m-blur-4"];
+
 /// What an element plays: its timeline's length and clock, and one animation
 /// per track.
 #[derive(Debug, Clone, PartialEq)]
@@ -370,6 +374,63 @@ pub(super) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, 
     out
 }
 
+/// The custom property each of `tracks`' absolute tracks but opacity animates,
+/// for a field `node` can draw through one: its fills ([`fill_props`]), its
+/// first drawn stroke's colour and width, its first drop shadow's offset, blur
+/// and colour, each even blur's radius, its corners, its size and its
+/// visibility. A track given none is left out; a shadow's spread always is.
+pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Property, &'static str)> {
+    use mastik_core::effect::EffectKind;
+    let mut out: Vec<(Property, &'static str)> = fill_props(node, tracks)
+        .into_iter()
+        .map(|(item, name)| (Property::Fill(item), name))
+        .collect();
+    let stroke = node
+        .paint()
+        .strokes
+        .iter()
+        .find(|s| s.visible && s.width > 0.0)
+        .map(|s| s.id);
+    let effects = node.effects();
+    let shadow = effects
+        .iter()
+        .find(|e| e.visible && matches!(e.kind, EffectKind::DropShadow(_)))
+        .map(|e| e.id);
+    let even_blur = |item: ItemId| {
+        effects.iter().any(|e| {
+            e.id == item
+                && e.visible
+                && matches!(
+                    e.kind,
+                    EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. }
+                )
+                && !e.kind.is_progressive()
+        })
+    };
+    let mut blurs = BLUR_PROPS.iter();
+    for t in tracks {
+        let name = match t.property {
+            Property::StrokeColor(i) if Some(i) == stroke => "--m-stroke-color",
+            Property::StrokeWidth(i) if Some(i) == stroke => "--m-stroke-width",
+            Property::ShadowX(i) if Some(i) == shadow => "--m-shadow-x",
+            Property::ShadowY(i) if Some(i) == shadow => "--m-shadow-y",
+            Property::ShadowBlur(i) if Some(i) == shadow => "--m-shadow-blur",
+            Property::ShadowColor(i) if Some(i) == shadow => "--m-shadow-color",
+            Property::Blur(i) if even_blur(i) => match blurs.next() {
+                Some(name) => name,
+                None => continue,
+            },
+            Property::Radius => "--m-radius",
+            Property::Width => "--m-w",
+            Property::Height => "--m-h",
+            Property::Visible => "--m-vis",
+            _ => continue,
+        };
+        out.push((t.property, name));
+    }
+    out
+}
+
 /// The custom property and keyframe suffix `property` animates; a fill's comes
 /// from [`fill_props`].
 pub(super) fn custom_property(property: Property) -> Option<&'static str> {
@@ -408,23 +469,30 @@ pub(super) fn property_word(property: Property) -> &'static str {
 }
 
 /// `@property`'s `syntax` and `initial-value` for one of the custom properties.
+/// Visibility's two keywords are not interpolable, so it switches at once.
 fn registration(property: &str) -> (&'static str, &'static str) {
     match property {
-        "--m-x" | "--m-y" | "--p-x" | "--p-y" => ("<length>", "0px"),
         "--m-r" | "--p-r" => ("<angle>", "0deg"),
         "--m-sx" | "--m-sy" | "--m-op" | "--p-sx" | "--p-sy" | "--p-op" => ("<number>", "1"),
-        _ => ("<color>", "transparent"),
+        "--m-vis" => ("visible | hidden", "visible"),
+        p if p.contains("color") => ("<color>", "transparent"),
+        _ => ("<length>", "0px"),
     }
 }
 
-/// A key's value as the custom property takes it: px offsets, degrees with the
-/// turns kept, factors, opacity 0–1, and a colour in sRGB.
+/// A key's value as the custom property takes it: degrees with the turns kept,
+/// factors, opacity 0–1, visibility as its keyword, a colour in sRGB, and
+/// every other number in px.
 fn css_value(property: Property, value: Value) -> String {
     match (property, value) {
         (_, Value::Color(c)) => css::color(c, 1.0),
-        (Property::X | Property::Y, Value::Number(v)) => px(v),
         (Property::Rotation, Value::Number(v)) => format!("{}deg", fmt(v)),
-        (_, Value::Number(v)) => fmt(v),
+        (Property::ScaleX | Property::ScaleY | Property::Opacity, Value::Number(v)) => fmt(v),
+        (Property::Visible, Value::Number(v)) => match v >= 0.5 {
+            true => "visible".into(),
+            false => "hidden".into(),
+        },
+        (_, Value::Number(v)) => px(v),
     }
 }
 
@@ -473,14 +541,16 @@ fn timing(ease: &Ease) -> Option<String> {
 
 /// A spring segment `span` ms long (its settle time, or less when the next key
 /// cuts it) as `linear()`, sampled every frame from the shared evaluator, and
-/// how many stops it took. A colour never overshoots, as the evaluator mixes it.
-fn spring(ease: &Ease, span: f64, gap: f64, colour: bool) -> (String, usize) {
+/// how many stops it took. Progress stays within `bounds`, where the evaluator
+/// clamps the value: 0–1 for a colour, which it mixes, and a bounded number's
+/// range carried into progress.
+fn spring(ease: &Ease, span: f64, gap: f64, bounds: Option<(f64, f64)>) -> (String, usize) {
     // `n` intervals, so `n + 1` stops.
     let n = ((span / FRAME_MS).ceil() as usize).clamp(2, MAX_STOPS - 1);
     let stops: Vec<String> = (0..=n)
         .map(|i| {
             let p = segment_progress(ease, span * i as f64 / n as f64, gap);
-            num(if colour { p.clamp(0.0, 1.0) } else { p }, 4)
+            num(bounds.map_or(p, |(lo, hi)| p.clamp(lo, hi)), 4)
         })
         .collect();
     (format!("linear({})", stops.join(", ")), n + 1)
@@ -495,7 +565,8 @@ struct Stop {
 
 /// `track` as the keyframe blocks of a timeline `length_ms` long animating
 /// `property`, and what the report should say of it. Keys past the length never
-/// play: a segment running past the end is sampled every frame up to it.
+/// play: a segment running past the end is sampled every frame up to it. A held
+/// property's keyframes all step at their end, whatever the keys' eases say.
 pub(super) fn keyframes(
     track: &Track,
     property: &str,
@@ -505,6 +576,7 @@ pub(super) fn keyframes(
     let length = f64::from(length_ms.max(1));
     let value = |v: Value| css_value(track.property, v);
     let colour = track.property.is_colour();
+    let held = track.property.is_held();
     let keys = &track.keys;
     let mut stops = Vec::new();
     let past = keys.iter().filter(|k| k.ms > length_ms).count();
@@ -567,10 +639,19 @@ pub(super) fn keyframes(
             }
             Some(b) => {
                 let gap = f64::from(b.ms - a.ms);
-                match settle_ms(&a.ease) {
+                // The evaluator clamps a bounded number; a colour mixes 0–1.
+                let bounds = match (track.property.range(), a.value, b.value) {
+                    _ if colour => Some((0.0, 1.0)),
+                    (Some(r), Value::Number(x), Value::Number(y)) if x != y => {
+                        let (lo, hi) = ((r.start() - x) / (y - x), (r.end() - x) / (y - x));
+                        Some((lo.min(hi), lo.max(hi)))
+                    }
+                    _ => None,
+                };
+                match settle_ms(&a.ease).filter(|_| !held) {
                     Some(settle) => {
                         let span = settle.min(gap);
-                        let (linear, count) = spring(&a.ease, span, gap, colour);
+                        let (linear, count) = spring(&a.ease, span, gap, bounds);
                         stops.push(Stop {
                             at,
                             value: value(a.value),
@@ -599,6 +680,11 @@ pub(super) fn keyframes(
                     }),
                 }
             }
+        }
+    }
+    if held && let Some((_, rest)) = stops.split_last_mut() {
+        for s in rest {
+            s.timing = Some("steps(1, jump-end)".into());
         }
     }
     let mut out = String::new();
@@ -952,10 +1038,7 @@ pub(super) fn transition_timing(timing: &Timing) -> (u32, String) {
                 damping,
             };
             let settle = settle_ms(&ease).unwrap_or(0.0);
-            (
-                settle.round() as u32,
-                spring(&ease, settle, settle, false).0,
-            )
+            (settle.round() as u32, spring(&ease, settle, settle, None).0)
         }
     }
 }
@@ -1505,5 +1588,43 @@ mod tests {
         );
         assert_eq!(notes[0], "1 key past the timeline's end never plays");
         assert!(notes[1].contains("sampled at 60 fps"), "{notes:?}");
+    }
+
+    /// A spring on a bounded number stops at its bound, as the evaluator clamps
+    /// it: a blur springing to 0 never asks CSS for a negative radius, which
+    /// would void the whole `filter`.
+    ///
+    /// flip: `keyframes` passing no bounds to `spring` → fails at "never past 0".
+    #[test]
+    fn a_spring_on_a_bounded_number_stops_at_its_bound() {
+        let bouncy = Ease::Spring {
+            mass: 1.0,
+            stiffness: 300.0,
+            damping: 8.0,
+        };
+        let n = Value::Number;
+        let item = ItemId::positional(0);
+        let t = track(
+            Property::Blur(item),
+            &[(0, n(8.0), bouncy), (2000, n(0.0), Ease::default())],
+        );
+        let mut notes = Vec::new();
+        let f = keyframes(&t, "--m-blur", 2000, &mut notes);
+        let line = f.lines().next().unwrap();
+        let inner = &line[line.find("linear(").unwrap() + 7..line.rfind(')').unwrap()];
+        let stops: Vec<f64> = inner.split(", ").map(|s| s.parse().unwrap()).collect();
+        assert!(stops.iter().all(|p| *p <= 1.0), "never past 0: {line}");
+        // The same spring on an offset overshoots, as the evaluator lets it.
+        let x = track(
+            Property::ShadowX(item),
+            &[(0, n(8.0), bouncy), (2000, n(0.0), Ease::default())],
+        );
+        let f = keyframes(&x, "--m-shadow-x", 2000, &mut notes);
+        let line = f.lines().next().unwrap();
+        let inner = &line[line.find("linear(").unwrap() + 7..line.rfind(')').unwrap()];
+        assert!(
+            inner.split(", ").any(|s| s.parse::<f64>().unwrap() > 1.0),
+            "the fixture overshoots: {line}"
+        );
     }
 }
