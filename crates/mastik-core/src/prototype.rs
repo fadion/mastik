@@ -722,6 +722,19 @@ impl Easing {
             _ => true,
         }
     }
+
+    /// The curve as `cubic-bezier(x1, y1, x2, y2)`: a named one's CSS control
+    /// points, linear's lying on its diagonal.
+    pub fn control_points(self) -> [f64; 4] {
+        match self {
+            Easing::Linear => [0.0, 0.0, 1.0, 1.0],
+            Easing::Ease => [0.25, 0.1, 0.25, 1.0],
+            Easing::EaseIn => [0.42, 0.0, 1.0, 1.0],
+            Easing::EaseOut => [0.0, 0.0, 0.58, 1.0],
+            Easing::EaseInOut => [0.42, 0.0, 0.58, 1.0],
+            Easing::Cubic(p) => p,
+        }
+    }
 }
 
 /// A layer's prototype settings that are not reactions. The frame's fields are
