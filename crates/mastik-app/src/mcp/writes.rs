@@ -125,15 +125,22 @@ fn made_key(verb: &str) -> &'static str {
     }
 }
 
-/// The undo step a table verb's edit is named, as the app's own door for the
+/// The undo step a table or motion verb's edit is named, as the app's own door for the
 /// same act names it, and its glyph; `None` names the step by the tool.
-fn step_name(tool: &str, tx: &mastik_core::Transaction) -> Option<(&'static str, &'static str)> {
+fn step_name(
+    doc: &mastik_core::Document,
+    tool: &str,
+    tx: &mastik_core::Transaction,
+) -> Option<(String, &'static str)> {
     use crate::theme::icon;
+    if let Some(name) = motion_step_name(doc, tool, tx) {
+        return Some((name, icon::KEYFRAME));
+    }
     let writes_table = || {
         tx.0.iter()
             .any(|op| matches!(op, mastik_core::Operation::SetDataSet { .. }))
     };
-    Some(match tool {
+    let (name, glyph) = match tool {
         "add_table" => ("New table", icon::PLUS),
         "edit_table" | "set_table" => ("Edit table", icon::TABLE),
         "set_chart_data" if writes_table() => ("Edit table", icon::TABLE),
@@ -142,7 +149,65 @@ fn step_name(tool: &str, tx: &mastik_core::Transaction) -> Option<(&'static str,
         "unlink_table" => ("Unlink data file", icon::LINK_SIMPLE),
         "make_list" => ("Make list", icon::TABLE),
         _ => return None,
-    })
+    };
+    Some((name.to_owned(), glyph))
+}
+
+/// A motion verb's step, as the timeline panel and the instance's *Motion* card
+/// name the same edit: *Change timeline*; *Key Card x*, or *Clear keys* for a
+/// track removed; one clock setting's *Change delay*, *Change motion* for
+/// several, *Reset motion* for none left.
+fn motion_step_name(
+    doc: &mastik_core::Document,
+    tool: &str,
+    tx: &mastik_core::Transaction,
+) -> Option<String> {
+    use mastik_core::Operation;
+    match tool {
+        "set_timeline" => Some("Change timeline".into()),
+        "set_track" => {
+            let mut keyed = Vec::new();
+            for op in &tx.0 {
+                let Operation::SetTracks { id, tracks } = op else {
+                    continue;
+                };
+                let old = doc.get(*id).map(|n| n.tracks()).unwrap_or_default();
+                keyed.extend(
+                    tracks
+                        .iter()
+                        .filter(|t| old.iter().all(|o| o.value != t.value))
+                        .map(|t| (*id, t.property)),
+                );
+            }
+            Some(crate::motion::step_name(doc, &keyed).unwrap_or_else(|| "Clear keys".into()))
+        }
+        "set_instance_motion" => {
+            let (id, clock) = tx.0.iter().find_map(|op| match op {
+                Operation::SetClock { id, clock } => Some((*id, *clock)),
+                _ => None,
+            })?;
+            let old = doc.get(id).map(|n| *n.clock()).unwrap_or_default();
+            if clock.is_empty() {
+                return Some("Reset motion".into());
+            }
+            let changed: Vec<&str> = [
+                (old.start != clock.start, "Change start"),
+                (old.delay_ms != clock.delay_ms, "Change delay"),
+                (old.repeat != clock.repeat, "Change repeat"),
+                (old.direction != clock.direction, "Change direction"),
+                (old.speed != clock.speed, "Change speed"),
+                (old.ends != clock.ends, "Change before and after"),
+            ]
+            .into_iter()
+            .filter_map(|(c, name)| c.then_some(name))
+            .collect();
+            Some(match changed.as_slice() {
+                [one] => (*one).into(),
+                _ => "Change motion".into(),
+            })
+        }
+        _ => None,
+    }
 }
 
 /// The name of the property `define_property` just made, whose id is `item`:
@@ -350,7 +415,7 @@ pub(super) fn refuse_kit_vault(s: &EditorSession, args: &Value) -> Result<(), St
 }
 
 /// Commit an agent's `tx` as one undo step named by `tool`, or by the app's
-/// name for a table verb's act, with the style browser's *Edit* set aside: an
+/// name for a table or motion verb's act, with the style browser's *Edit* set aside: an
 /// agent's edit means the same whatever is open.
 pub(super) fn commit(
     s: &mut EditorSession,
@@ -358,8 +423,8 @@ pub(super) fn commit(
     tool: &str,
     tx: mastik_core::Transaction,
 ) -> Result<(), String> {
-    match step_name(tool, &tx) {
-        Some((name, glyph)) => s.name_mcp_step_as(client, tool, name, glyph),
+    match step_name(&s.doc, tool, &tx) {
+        Some((name, glyph)) => s.name_mcp_step_as(client, tool, &name, glyph),
         None => s.name_mcp_step(client, tool, ""),
     }
     commit_named(s, tx)
@@ -825,5 +890,189 @@ mod tests {
         docs.session.style_edit = Some(style);
         rect(&mut engine, &mut docs, 1, "Chip");
         assert_eq!(docs.session.style_edit, Some(style));
+    }
+
+    /// The motion verbs write back what `get_node`'s `motion` reads, edited, and
+    /// each step takes the name the timeline panel or the *Motion* card gives
+    /// the same edit.
+    ///
+    /// flip: `motion_step_name` answering `None` for `set_track` → fails at
+    /// "Key Card opacity", the step named `set_track`.
+    #[test]
+    fn the_motion_verbs_write_back_what_get_node_reads() {
+        use crate::mcp::tests::screen;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let main = screen(&mut engine, &mut docs, 1, "Button");
+        let mut ok_call = |docs: &mut One, tool: &str, args: Value| {
+            let out = call(&mut engine, docs, 1, tool, args);
+            ok(&out).clone()
+        };
+        let step = |docs: &One| {
+            docs.session
+                .history
+                .done()
+                .last()
+                .unwrap()
+                .note
+                .label
+                .clone()
+        };
+        let motion =
+            |ok_call: &mut dyn FnMut(&mut One, &str, Value) -> Value, docs: &mut One, id: &str| {
+                ok_call(docs, "get_node", json!({ "id": id }))["nodes"][0]["motion"].clone()
+            };
+
+        let card = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": s, "kind": mastik_core::verbs::example("NodeKind").unwrap(), "name": "Card" }),
+        )["created"][0]
+            .clone();
+        ok_call(
+            &mut docs,
+            "set_fills",
+            json!({ "nodes": [card], "fills": ["#c80000"] }),
+        );
+
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": s, "timeline": { "length_ms": 1500, "repeat": "Forever" } }),
+        );
+        assert_eq!(step(&docs), "Change timeline");
+        let mut read = motion(&mut ok_call, &mut docs, s.as_str())["timeline"].clone();
+        assert_eq!(read, json!({ "length_ms": 1500, "repeat": "Forever" }));
+        read["length_ms"] = json!(2000);
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": s, "timeline": read }),
+        );
+        let again = motion(&mut ok_call, &mut docs, s.as_str())["timeline"].clone();
+        assert_eq!(again, read, "written back as read");
+
+        let card_id = card.as_str().unwrap();
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": card, "property": "Opacity", "keys": [
+                { "ms": 0, "value": 1 }, { "ms": 500, "value": 0.4 },
+            ] }),
+        );
+        assert_eq!(step(&docs), "Key Card opacity");
+        let mut track = motion(&mut ok_call, &mut docs, card_id)["tracks"][0].clone();
+        track["keys"][1]["value"] = json!({ "Number": 0.6 });
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": card, "property": track["property"], "keys": track["keys"] }),
+        );
+        let again = motion(&mut ok_call, &mut docs, card_id)["tracks"][0].clone();
+        assert_eq!(again, track, "written back as read, its id kept");
+
+        let fill =
+            ok_call(&mut docs, "get_node", json!({ "id": card }))["nodes"][0]["fills"][0]["id"]
+                .clone();
+        let colour = json!({ "Fill": fill });
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": card, "property": colour, "keys": [
+                { "ms": 0, "value": "#c80000" }, { "ms": 300, "value": "#2040ff" },
+            ] }),
+        );
+        assert_eq!(step(&docs), "Key Card fill");
+        let tracks = motion(&mut ok_call, &mut docs, card_id)["tracks"].clone();
+        assert_eq!(tracks[1]["property"], colour, "the fill by its item id");
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": card, "property": colour, "keys": null }),
+        );
+        assert_eq!(step(&docs), "Clear keys");
+
+        ok_call(&mut docs, "make_component", json!({ "nodes": [main] }));
+        let inst = ok_call(
+            &mut docs,
+            "create_instance",
+            json!({ "main": main, "parent": s }),
+        )["created"][0]
+            .clone();
+        let inst_id = inst.as_str().unwrap();
+        ok_call(
+            &mut docs,
+            "set_instance_motion",
+            json!({ "node": inst, "clock": { "delay_ms": 300 } }),
+        );
+        assert_eq!(step(&docs), "Change delay");
+        let mut clock = motion(&mut ok_call, &mut docs, inst_id)["clock"].clone();
+        assert_eq!(clock, json!({ "delay_ms": 300 }));
+        clock["speed"] = json!(2.0);
+        clock["repeat"] = json!("Hold");
+        ok_call(
+            &mut docs,
+            "set_instance_motion",
+            json!({ "node": inst, "clock": clock }),
+        );
+        assert_eq!(step(&docs), "Change motion");
+        let again = motion(&mut ok_call, &mut docs, inst_id)["clock"].clone();
+        assert_eq!(again, clock, "written back as read");
+        ok_call(
+            &mut docs,
+            "set_instance_motion",
+            json!({ "node": inst, "clock": null }),
+        );
+        assert_eq!(step(&docs), "Reset motion");
+    }
+
+    /// A motion verb's refusal reaches the agent as an error in the verb's own
+    /// words: `keyable`'s reason and the door's check.
+    ///
+    /// flip: `set_track` taking the owner without asking `keyable` → fails at
+    /// "set_track refused", the loose layer keyed.
+    #[test]
+    fn a_motion_refusal_is_reported() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let loose = rect(&mut engine, &mut docs, 1, "Loose");
+        let refused = |engine: &mut Engine, docs: &mut One, tool: &str, args: Value| {
+            let out = call(engine, docs, 1, tool, args);
+            assert!(out.is_error, "{tool} refused: {:?}", out.structured);
+            format!("{:?}", out.content)
+        };
+        let why = refused(
+            &mut engine,
+            &mut docs,
+            "set_track",
+            json!({ "node": loose, "property": "X", "keys": [{ "ms": 0, "value": 0 }] }),
+        );
+        assert!(
+            why.contains("Not keyable: only layers in a top-level frame or a main component"),
+            "{why}"
+        );
+        let why = refused(
+            &mut engine,
+            &mut docs,
+            "set_timeline",
+            json!({ "node": loose, "timeline": { "length_ms": 0 } }),
+        );
+        assert!(why.contains("only layers in a top-level frame"), "{why}");
+        let s = crate::mcp::tests::screen(&mut engine, &mut docs, 1, "Screen");
+        let why = refused(
+            &mut engine,
+            &mut docs,
+            "set_timeline",
+            json!({ "node": s, "timeline": { "length_ms": 0 } }),
+        );
+        assert!(why.contains("from 1 ms to 10 minutes"), "{why}");
+        let why = refused(
+            &mut engine,
+            &mut docs,
+            "set_instance_motion",
+            json!({ "node": s, "clock": { "speed": 2 } }),
+        );
+        assert!(why.contains("not an instance"), "{why}");
     }
 }
