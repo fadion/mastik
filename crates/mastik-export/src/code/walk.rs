@@ -391,6 +391,10 @@ struct Walk<'a> {
     /// How long the shown main's timeline waits for the transition a switch
     /// to it plays.
     wait_ms: u32,
+    /// Set by a child instance root that sets its own clock and is animated
+    /// by an instance's timeline around it: the clock of that timeline, which
+    /// the element being built passes down as `--p-*`.
+    parent_clock: Option<mastik_core::motion::Clock>,
 }
 
 /// The components made so far.
@@ -478,6 +482,7 @@ impl<'a> Walk<'a> {
             timelines: Vec::new(),
             shown: None,
             wait_ms: 0,
+            parent_clock: None,
         }
     }
 }
@@ -713,7 +718,7 @@ impl Walk<'_> {
             // the offsets the component's root animates.
             let keyed = |p: Property| scope.tracks.iter().any(|t| t.property == p);
             if scope.screen == Some(node.id()) && el.instance.is_some() {
-                motion::write_transform(el, None, keyed);
+                motion::write_transform(el, None, keyed, |_| false);
             }
             if el.instance.is_none() && scope.screen != Some(node.id()) {
                 self.report.motion(format!(
@@ -723,22 +728,141 @@ impl Walk<'_> {
             }
             return;
         }
-        let timeline = doc
-            .get(scope.main.unwrap_or(screen))
-            .and_then(Node::timeline)
-            .copied()
-            .filter(|t| t.check().is_ok())
-            .unwrap_or_default();
+        let timeline_of = |owner: NodeId| {
+            doc.get(owner)
+                .and_then(Node::timeline)
+                .copied()
+                .filter(|t| t.check().is_ok())
+                .unwrap_or_default()
+        };
+        let timeline = timeline_of(scope.main.unwrap_or(screen));
+        // A root setting its own clock reads the one around it otherwise: a
+        // screen's as written, an instance's through `--p-*` from its parent.
         let reads = match (scope.main, sets_clock) {
-            (Some(_), _) => motion::Reads::Instance,
+            (Some(_), true) => {
+                self.parent_clock = Some(timeline.clock());
+                motion::Reads::Parent
+            }
+            (Some(_), false) => motion::Reads::Instance,
             (None, true) => motion::Reads::Fixed,
             (None, false) => motion::Reads::Screen,
         };
         let baked = placed.baked();
-        let fills = motion::fill_props(node, &scope.tracks);
+        // Keyed by both owners: the timeline around it animates `--p-*`, its
+        // main's `--m-*`, which compose as `Pose::combine` does.
+        let both = !scope.own.is_empty() && !used;
+        let (anims, kept) = self.anims_of(el, node, &scope.tracks, &timeline, baked, both);
+        let (own_anims, own_kept) = match (both, scope.own_main) {
+            (true, Some(main)) => {
+                self.anims_of(el, node, &scope.own, &timeline_of(main), baked, false)
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
+        if used && !scope.own.is_empty() {
+            self.report.motion(format!(
+                "{who}: its use and its component's root are one element, so the timeline \
+                 around it is written and its main's keys on the root are left out"
+            ));
+        }
+        // An opacity both key multiplies: the design rides on the one around.
+        if kept.contains(&Property::Opacity) && own_kept.contains(&Property::Opacity) {
+            let design = el
+                .style
+                .iter()
+                .find(|(p, _)| *p == "--p-op")
+                .map_or_else(|| "1".to_string(), |(_, v)| v.clone());
+            el.set("--m-op", "1");
+            el.set(
+                "opacity",
+                format!("calc(var(--p-op, {design}) * var(--m-op, 1))"),
+            );
+        }
+        if anims.is_empty() && own_anims.is_empty() {
+            return;
+        }
+        let around = |p: Property| both && kept.contains(&p);
+        let has = |p: Property| own_kept.contains(&p) || (!both && kept.contains(&p));
+        let any = |p: Property| has(p) || around(p);
+        let turns = any(Property::Rotation) || any(Property::ScaleX) || any(Property::ScaleY);
+        if turns || any(Property::X) || any(Property::Y) {
+            let split = turns.then(|| {
+                let pivot = mastik_core::geometry::pivot_point(
+                    node.pivot(),
+                    mastik_core::query::local_box(doc, self.res, node.id()).unwrap_or(Rect::ZERO),
+                );
+                match placed {
+                    Placed::Box {
+                        linear,
+                        center,
+                        top_left,
+                        ..
+                    } => motion::split_box(linear, center, top_left, pivot),
+                    Placed::Picture {
+                        to_parent,
+                        to_layer,
+                    } => {
+                        // `translate` and the split carry the whole placement.
+                        el.set("left", "0");
+                        el.set("top", "0");
+                        motion::split_picture(to_parent, to_layer, pivot)
+                    }
+                }
+            });
+            motion::write_transform(el, split, has, around);
+        }
+        let counted = self.counted(screen);
+        self.count(counted, anims.len() + own_anims.len(), 0);
+        let parent = motion::Motion {
+            length_ms: timeline.length_ms,
+            clock: timeline.clock(),
+            anims,
+            reads,
+            // Only the shown variant's own timeline waits for the switch.
+            wait_ms: match scope.main.is_some() && scope.main == self.shown {
+                true => self.wait_ms,
+                false => 0,
+            },
+            beside: None,
+        };
+        el.motion = Some(Box::new(match scope.own_main.filter(|_| both) {
+            // Its main's timeline, on the clock it sets itself, with the one
+            // around it beside.
+            Some(main) => {
+                let own = timeline_of(main);
+                motion::Motion {
+                    length_ms: own.length_ms,
+                    clock: own.clock(),
+                    anims: own_anims,
+                    reads: motion::Reads::Instance,
+                    wait_ms: 0,
+                    beside: (!parent.anims.is_empty()).then(|| Box::new(parent)),
+                }
+            }
+            None => parent,
+        }));
+    }
+
+    /// One owner's `tracks` on `node`'s element `el` as animations over
+    /// `timeline`, each through its custom property, `--p-*` when `around` (the
+    /// timeline around a root keyed by both owners), with the design values
+    /// the static rule draws; and the properties kept. What cannot be written
+    /// is reported.
+    fn anims_of(
+        &mut self,
+        el: &mut Element,
+        node: &Node,
+        tracks: &[&mastik_core::Keyed<mastik_core::motion::Track>],
+        timeline: &mastik_core::motion::Timeline,
+        baked: bool,
+        around: bool,
+    ) -> (Vec<motion::Anim>, Vec<mastik_core::motion::Property>) {
+        use mastik_core::motion::Property;
+        let doc = self.doc;
+        let who = format!("{} {}", kind_word(node), label(node));
+        let fills = motion::fill_props(node, tracks);
         let mut anims = Vec::new();
         let mut kept: Vec<Property> = Vec::new();
-        for t in &scope.tracks {
+        for t in tracks {
             let word = motion::property_word(t.property);
             let custom = match t.property {
                 Property::Fill(item) => {
@@ -766,7 +890,7 @@ impl Walk<'_> {
                 }
                 Property::Opacity => {
                     // A use's opacity is its component root's, drawn there.
-                    let design = match used {
+                    let design = match el.instance.is_some() {
                         true => fmt(f64::from(doc.drawn_opacity(node.id()).max(0.0))),
                         false => el
                             .style
@@ -783,10 +907,15 @@ impl Walk<'_> {
                         ));
                         continue;
                     }
-                    el.set("--m-op", design.clone());
-                    el.set("opacity", format!("var(--m-op, {design})"));
-                    "--m-op"
+                    let name = match around {
+                        true => "--p-op",
+                        false => "--m-op",
+                    };
+                    el.set(name, design.clone());
+                    el.set("opacity", format!("var({name}, {design})"));
+                    name
                 }
+                p if around => motion::parent_property(p).expect("only a fill has none"),
                 p => motion::custom_property(p).expect("only a fill has none"),
             };
             let mut notes = Vec::new();
@@ -801,50 +930,7 @@ impl Walk<'_> {
                 frames,
             });
         }
-        if anims.is_empty() {
-            return;
-        }
-        let has = |p: Property| kept.contains(&p);
-        let turns = has(Property::Rotation) || has(Property::ScaleX) || has(Property::ScaleY);
-        if turns || has(Property::X) || has(Property::Y) {
-            let split = turns.then(|| {
-                let pivot = mastik_core::geometry::pivot_point(
-                    node.pivot(),
-                    mastik_core::query::local_box(doc, self.res, node.id()).unwrap_or(Rect::ZERO),
-                );
-                match placed {
-                    Placed::Box {
-                        linear,
-                        center,
-                        top_left,
-                        ..
-                    } => motion::split_box(linear, center, top_left, pivot),
-                    Placed::Picture {
-                        to_parent,
-                        to_layer,
-                    } => {
-                        // `translate` and the split carry the whole placement.
-                        el.set("left", "0");
-                        el.set("top", "0");
-                        motion::split_picture(to_parent, to_layer, pivot)
-                    }
-                }
-            });
-            motion::write_transform(el, split, has);
-        }
-        let counted = self.counted(screen);
-        self.count(counted, anims.len(), 0);
-        el.motion = Some(Box::new(motion::Motion {
-            length_ms: timeline.length_ms,
-            clock: timeline.clock(),
-            anims,
-            reads,
-            // Only the shown variant's own timeline waits for the switch.
-            wait_ms: match scope.main.is_some() && scope.main == self.shown {
-                true => self.wait_ms,
-                false => 0,
-            },
-        }));
+        (anims, kept)
     }
 
     /// Adds `tracks` and `clocks` to what `screen`'s report line counts.
@@ -2244,6 +2330,7 @@ impl Walk<'_> {
             }
             el.children.push(Child::Element(Box::new(e)));
         }
+        let outer_clock = self.parent_clock.take();
         for child in node.children() {
             let Some(c) = doc.get(*child) else { continue };
             let in_flow = lays_out && !c.insets().is_authored();
@@ -2264,6 +2351,13 @@ impl Walk<'_> {
             };
             if let Some(e) = self.node(*child, place) {
                 el.children.push(Child::Element(Box::new(e)));
+            }
+        }
+        // A child root that sets its own clock reads the instance clock around
+        // it from here, where `--m-*` are still the outer instance's.
+        if let Some(clock) = std::mem::replace(&mut self.parent_clock, outer_clock) {
+            for (p, v) in motion::parent_clock(&clock) {
+                el.set(p, v);
             }
         }
         if let Some(e) = over_children {
