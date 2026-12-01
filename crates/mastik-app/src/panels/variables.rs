@@ -8167,7 +8167,9 @@ mod tests {
 
         // Detached, the instance keeps its query and owns it: its menu can end it.
         assert!(!node_is_main(&app.session.doc, instance));
-        let detach = mastik_core::component::detach(&app.session.doc, instance).unwrap();
+        let detach =
+            mastik_core::component::detach(&app.session.doc, &app.session.resolved, instance)
+                .unwrap();
         assert!(app.commit_edit(detach));
         assert!(node_is_main(&app.session.doc, instance), "a detached copy");
 

@@ -4128,7 +4128,7 @@ pub static VERBS: &[Verb] = &[
             roots.dedup();
             let ops: Vec<Operation> = build::outermost(ctx.doc, &roots)
                 .iter()
-                .filter_map(|r| crate::component::detach(ctx.doc, *r))
+                .filter_map(|r| crate::component::detach(ctx.doc, ctx.res, *r))
                 .flat_map(|tx| tx.0)
                 .collect();
             if ops.is_empty() {

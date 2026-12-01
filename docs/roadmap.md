@@ -26,9 +26,6 @@ slice order.
 
 **The model**, decided:
 - **A motion path's reference** follows the prototype rules for dangling targets (slice 3).
-- **A detached design is re-settled at the new timeline's design time.** Detaching writes the
-  main's tracks on, retimed (`keying::detach_tracks`), but does not settle the layers they land on
-  (`keying::settle_node`), so the stored design can differ from its timeline at the design time.
 - **A list frame gets *Stagger*** in place of keying its copies (slice 3).
 
 **When a timeline plays** (built in the player, `design/motion.md`, *Play*), open to decide:

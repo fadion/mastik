@@ -812,7 +812,8 @@ fn detaching_the_outer_instance_keeps_the_swap_as_an_instance() {
     let mut f = fixture();
     f.swap_to(f.r, f.heart);
     let shape = f.kids(f.r)[0];
-    let tx = mastik_core::component::detach(&f.doc, f.b1).unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::component::detach(&f.doc, &res, f.b1).unwrap();
     f.commit(tx.0);
     assert_eq!(f.node(f.b1).link(), None);
     assert_eq!(f.node(f.r).link(), Some(f.heart));
@@ -826,7 +827,8 @@ fn detaching_the_swapped_copy_leaves_plain_layers() {
     let mut f = fixture();
     f.swap_to(f.r, f.heart);
     let shape = f.kids(f.r)[0];
-    let tx = mastik_core::component::detach(&f.doc, f.r).unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::component::detach(&f.doc, &res, f.r).unwrap();
     f.commit(tx.0);
     assert_eq!((f.node(f.r).link(), f.node(f.r).swap()), (None, None));
     assert_eq!(f.node(shape).link(), None);
@@ -1342,7 +1344,8 @@ fn detaching_an_outer_instance_keeps_a_swap_made_one_link_up() {
             ops.push(Operation::DeleteNode { id: card });
             f.commit(ops);
         } else {
-            let tx = mastik_core::component::detach(&f.doc, c1).unwrap();
+            let res = mastik_core::Resolved::rebuild(&f.doc);
+            let tx = mastik_core::component::detach(&f.doc, &res, c1).unwrap();
             f.commit(tx.0);
         }
         assert_eq!(
@@ -1447,7 +1450,8 @@ fn detaching_a_bound_slot_drops_its_binding() {
     )
     .expect("a swap property");
     f.commit(tx.0);
-    let tx = mastik_core::component::detach(&f.doc, f.n).unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::component::detach(&f.doc, &res, f.n).unwrap();
     f.commit(tx.0);
     assert_eq!(f.node(f.n).link(), None, "detached");
     let bound: Vec<NodeId> = f

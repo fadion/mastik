@@ -185,9 +185,10 @@ compose both, but for a React or Vue use (*Two owners in code*).
   their times and stop being by_parent; the clock is cleared. A nested instance's main side is
   untouched, since it still plays its own main's timeline. What cannot be carried is named on the
   status line (*Detached; its motion plays without …*): its repeat, its direction, a negative
-  delay (taken as 0), and a root property both owners key, whose main's track goes. The detached
-  design is not re-settled at the new timeline's design time, so it can differ from what its
-  timeline shows there.
+  delay (taken as 0), and a root property both owners key, whose main's track goes. Each layer is
+  then settled (`settle_node`) at the design time of the timeline it lands on, since its main's
+  design time no longer applies: an offset re-zeroed there with the design moved by it, an
+  absolute field set to its track's value there. A nested root settles its own side only.
 
 ## Evaluation
 

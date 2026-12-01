@@ -4617,7 +4617,7 @@ impl MastikApp {
     /// status line says what of its motion could not be carried onto the
     /// timeline around it (`keying::detach_tracks`).
     pub(crate) fn detach_instances(&mut self) {
-        let doc = &self.session.doc;
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
         let mut roots: Vec<NodeId> = self
             .session
             .selection
@@ -4635,12 +4635,12 @@ impl MastikApp {
         }
         let ops: Vec<Operation> = roots
             .iter()
-            .filter_map(|r| mastik_core::component::detach(doc, *r))
+            .filter_map(|r| mastik_core::component::detach(doc, res, *r))
             .flat_map(|tx| tx.0)
             .collect();
         let mut dropped: Vec<String> = Vec::new();
         for r in &roots {
-            for d in mastik_core::keying::detach_tracks(doc, *r).1 {
+            for d in mastik_core::keying::detach_tracks(doc, res, *r).1 {
                 if !dropped.contains(&d) {
                     dropped.push(d);
                 }

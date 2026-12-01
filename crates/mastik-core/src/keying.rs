@@ -875,8 +875,13 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
 /// root's own tracks keep playing there. Answers the operations and what could
 /// not be carried, one phrase each: a repeat or a direction the timeline around
 /// plays its own way, a negative delay, and a root property both owners key,
-/// whose main's track goes.
-pub fn detach_tracks(doc: &Document, root: NodeId) -> (Vec<Operation>, Vec<String>) {
+/// whose main's track goes. Each layer is settled at the design time of the
+/// timeline around, which its tracks now play on.
+pub fn detach_tracks(
+    doc: &Document,
+    res: &Resolved,
+    root: NodeId,
+) -> (Vec<Operation>, Vec<String>) {
     use crate::motion::{Direction, InstanceClock, Repeat};
     let mut ops = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
@@ -884,6 +889,10 @@ pub fn detach_tracks(doc: &Document, root: NodeId) -> (Vec<Operation>, Vec<Strin
         return (ops, dropped);
     };
     let clock = r.clock().over(&timeline_of(doc, main));
+    let design_ms = match r.parent().and_then(|p| scope_of(doc, p)) {
+        Some(around) => timeline_of(doc, around).design_ms,
+        None => r.timeline().copied().unwrap_or_default().design_ms,
+    };
     let mut drop = |what: String| {
         if !dropped.contains(&what) {
             dropped.push(what);
@@ -946,9 +955,8 @@ pub fn detach_tracks(doc: &Document, root: NodeId) -> (Vec<Operation>, Vec<Strin
                 }
             }
         }
-        if tracks != n.tracks() {
-            ops.push(Operation::SetTracks { id, tracks });
-        }
+        // A nested root's own side is the one on the timeline around.
+        ops.extend(settle_node(doc, res, id, tracks, design_ms, nested));
     }
     if moved {
         if clock.repeat != Repeat::Once {

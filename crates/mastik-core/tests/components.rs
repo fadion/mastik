@@ -681,7 +681,8 @@ fn deleting_a_mains_child_keeps_its_counterpart_as_a_local_layer() {
 fn detaching_an_instance_keeps_a_nested_one() {
     let mut f = fixture();
     let [_, _, _, _, io_, cn, cna, _] = nested(&mut f);
-    let tx = mastik_core::component::detach(&f.doc, io_).unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::component::detach(&f.doc, &res, io_).unwrap();
     f.doc.apply(&tx).unwrap();
     assert_eq!(link_of(&f.doc, io_), None);
     assert_eq!(link_of(&f.doc, cn), Some(f.m));
@@ -696,7 +697,8 @@ fn detaching_an_instance_keeps_a_nested_one() {
 fn detaching_a_nested_instance_cuts_its_members_too() {
     let mut f = fixture();
     let [_, _, _, _, io_, cn, cna, cnb] = nested(&mut f);
-    let tx = mastik_core::component::detach(&f.doc, cn).unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::component::detach(&f.doc, &res, cn).unwrap();
     f.doc.apply(&tx).expect("a valid detach");
     for id in [cn, cna, cnb] {
         assert_eq!(link_of(&f.doc, id), None, "{id:?}");

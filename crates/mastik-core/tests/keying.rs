@@ -391,9 +391,10 @@ fn detaching_writes_the_mains_tracks_on_retimed_by_its_clock() {
         }]))
         .unwrap();
     let inner = f.doc.get(use_).unwrap().children()[0];
-    let (_, dropped) = keying::detach_tracks(&f.doc, use_);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
     assert_eq!(dropped, vec!["its repeat".to_string()]);
-    let tx = mastik_core::component::detach(&f.doc, use_).unwrap();
+    let tx = mastik_core::component::detach(&f.doc, &res, use_).unwrap();
     f.doc.apply(&tx).unwrap();
     let times: Vec<u32> = f.doc.get(inner).unwrap().tracks()[0]
         .keys
@@ -411,6 +412,70 @@ fn detaching_writes_the_mains_tracks_on_retimed_by_its_clock() {
         InstanceClock::default(),
         "the clock goes with the instance"
     );
+}
+
+/// A detached instance's layers are settled at the design time of the timeline
+/// they land on: a position track re-zeroed there with the design moved by it,
+/// an opacity track's value there written onto the field.
+///
+/// flip: `detach_tracks` writing the tracks without `settle_node` → fails at
+/// "the design moved to the key".
+#[test]
+fn a_detached_design_is_settled_at_the_new_design_time() {
+    let mut f = fixture();
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    let fade = numbers(&mut f.ids, Property::Opacity, &[(0, 0.2), (500, 1.0)]);
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Loader"),
+            node(dot, main, rect_kind(), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetOpacity {
+                id: dot,
+                opacity: 0.2,
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![x, fade],
+            },
+            Operation::SetTimeline {
+                id: f.screen,
+                timeline: Some(Timeline {
+                    length_ms: 1000,
+                    design_ms: 500,
+                    ..Timeline::default()
+                }),
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let inner = f.doc.get(use_).unwrap().children()[0];
+    let before = f.doc.get(inner).unwrap().transform().translation();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::component::detach(&f.doc, &res, use_).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let n = f.doc.get(inner).unwrap();
+    assert!(
+        (n.transform().translation().x - before.x - 40.0).abs() < 1e-6,
+        "the design moved to the key"
+    );
+    let x = n
+        .tracks()
+        .iter()
+        .find(|t| t.property == Property::X)
+        .unwrap();
+    assert_eq!(
+        x.keys.iter().map(|k| k.value).collect::<Vec<_>>(),
+        vec![Value::Number(-40.0), Value::Number(0.0)],
+        "re-zeroed at the design time"
+    );
+    assert!((n.opacity() - 1.0).abs() < 1e-6, "the opacity there");
 }
 
 /// A main's edit of a keyed opacity reaches a copy whose opacity track is its
