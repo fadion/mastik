@@ -1273,6 +1273,9 @@ impl Walk<'_> {
                         // it; its main's own tracks the component plays.
                         O::SetGeometry { .. } | O::SetModes { .. } | O::SetClock { .. } => id == at,
                         O::SetTracks { .. } => id == at && self.plays_mains_tracks(at),
+                        // Code export writes none of these, so the use and an
+                        // inlined copy would be the same markup.
+                        O::SetReactions { .. } | O::SetPlay { .. } | O::SetExports { .. } => true,
                         _ => false,
                     };
                     if !allowed {

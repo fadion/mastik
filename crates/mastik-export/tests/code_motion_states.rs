@@ -171,7 +171,6 @@ fn fixture() -> Fixture {
     let (tx, inst) =
         mastik_core::build::place_instance(&doc, &mut ids, rest, screen, None).unwrap();
     doc.apply(&tx).unwrap();
-    // On the screen, since a reaction on the instance would be an override.
     doc.apply(&Transaction(vec![Operation::SetReactions {
         id: screen,
         reactions: keyed_by_position([Reaction {
@@ -486,4 +485,34 @@ fn plain_html_reports_a_variant_reached_only_by_change_state() {
         "Liked is written once shown: {:?}",
         out.motion
     );
+}
+
+/// An instance holding the *Change state* that switches it stays a use of its
+/// component in React and Vue: code export writes no reaction, so one is no
+/// override that would inline it.
+///
+/// flip: `Walk::why_inline` refusing a `SetReactions` override → fails at "a
+/// use".
+#[test]
+fn an_instance_holding_its_own_reaction_stays_a_use() {
+    let mut f = fixture();
+    let reactions = f.doc.get(f.screen).unwrap().reactions().to_vec();
+    f.apply(vec![
+        Operation::SetReactions {
+            id: f.screen,
+            reactions: Vec::new(),
+        },
+        Operation::SetReactions {
+            id: f.inst,
+            reactions,
+        },
+    ]);
+    assert!(
+        !f.doc.get(f.inst).unwrap().reactions().is_empty(),
+        "the fixture moved the reaction onto the instance"
+    );
+    for target in [Target::React, Target::Vue] {
+        let out = target.export(&f.doc, &f.res, &[f.screen]);
+        assert!(out.inlined.is_empty(), "a use: {:?}", out.inlined);
+    }
 }

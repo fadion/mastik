@@ -352,7 +352,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   falls back to its own timeline's, and an outer use's value is still shut out. A use's placement
   rule carries the `--m-x` and `--m-y` its root animates in its `translate`.
 - **An instance with only its own clock and `by_parent` tracks stays a component use**:
-  `why_inline` does not count either as an override.
+  `why_inline` does not count either as an override. Nor does it count a reaction, a layer play
+  or an export setting, which code export never writes, so an instance holding the *Change
+  state* that switches it is still a use.
 
 ### Variants and states
 
