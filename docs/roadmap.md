@@ -43,6 +43,12 @@ playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key c
 - **The instance's *Motion* card** lists its variants' timelines, each with how it is reached, and
   holds the clock: start, delay, repeat (once, n, forever, hold), direction, speed, and before and
   after (design, first key, last key, both — the default).
+- **Open in the player, to decide:**
+  - Smart animate into a screen with a timeline morphs its paired layers to the stored design,
+    then they jump to the first key as the timeline starts: an entrance whose first key is hidden
+    morphs in visible, blinks out and animates in.
+  - A clock waiting for its transition still waits the transition's full length after a re-clone
+    cuts the move short.
 
 **The editor**, decided and still open:
 - **The instance's *Motion* card** in Motion mode, and nested instances' bars in the timeline as
@@ -70,10 +76,12 @@ playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key c
 
 **Slices**:
 1. **A screen's timeline**, what is left: compare's *Motion*, the not-keyable reason on every
-   control, the Key card across several keys, snapping at the playhead. Small.
+   control, the Key card across several keys, snapping at the playhead, the ↺ in the track row.
+   Small.
 2. **Component timelines.**
    - Variant timelines, instance clocks and the Motion card.
-   - Two-owner composition and track overrides.
+   - Two-owner composition, and track overrides in the panel: a main's tracks grey on an
+     instance, an overridden one in the accent with its reset (the override rule itself is built).
    - State transitions as CSS `transition`.
    - React and Vue. Large.
 3. **The rest of the keyable set.**
