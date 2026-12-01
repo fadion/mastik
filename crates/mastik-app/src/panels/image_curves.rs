@@ -228,12 +228,8 @@ struct Drag {
 
 /// The graph's inset from its ground, so an end's square at a corner is drawn whole.
 const GRAPH_PAD: f32 = 5.0;
-/// How near the pointer must be to a handle to take it.
-const HIT_R: f32 = 7.0;
 /// An end's square, a side.
 const END_SIDE: f32 = 7.0;
-/// An inner point's radius.
-const POINT_R: f32 = 3.5;
 /// The input strip's ramp, black to white under the graph's input axis.
 const RAMP_H: f32 = 6.0;
 /// An input triangle's base, across.
@@ -292,35 +288,36 @@ fn handles(a: &ImageAdjust, ch: Channel) -> impl Iterator<Item = (Handle, [f32; 
         .filter_map(move |h| position(a, ch, h).map(|p| (h, p)))
 }
 
-/// The handle nearest `pos` within [`HIT_R`].
+/// The handle nearest `pos` within [`ui::HANDLE_HIT_R`].
 fn hit(a: &ImageAdjust, ch: Channel, plot: egui::Rect, pos: egui::Pos2) -> Option<Handle> {
     handles(a, ch)
         .map(|(h, p)| (h, to_screen(plot, p).distance(pos)))
-        .filter(|(_, d)| *d <= HIT_R)
+        .filter(|(_, d)| *d <= ui::HANDLE_HIT_R)
         .min_by(|x, y| x.1.total_cmp(&y.1))
         .map(|(h, _)| h)
 }
 
 /// The triangle on the input strip nearest `x` across (black, midtone or white),
-/// within [`HIT_R`]: the strip has one row, so only the distance across counts.
+/// within [`ui::HANDLE_HIT_R`]: the strip has one row, so only the distance
+/// across counts.
 fn strip_hit(a: &ImageAdjust, ch: Channel, plot: egui::Rect, x: f32) -> Option<Handle> {
     [Handle::Black, Handle::Mid, Handle::White]
         .into_iter()
         .filter_map(|h| position(a, ch, h).map(|p| (h, p)))
         .map(|(h, p)| (h, (to_screen(plot, p).x - x).abs()))
-        .filter(|(_, d)| *d <= HIT_R)
+        .filter(|(_, d)| *d <= ui::HANDLE_HIT_R)
         .min_by(|p, q| p.1.total_cmp(&q.1))
         .map(|(h, _)| h)
 }
 
 /// The triangle on the output strip nearest `y` up and down (black's fade or
-/// white's dim), within [`HIT_R`].
+/// white's dim), within [`ui::HANDLE_HIT_R`].
 fn out_hit(a: &ImageAdjust, ch: Channel, plot: egui::Rect, y: f32) -> Option<Handle> {
     let (black, white) = ch.ends(a);
     [(Handle::Black, black), (Handle::White, white)]
         .into_iter()
         .map(|(h, p)| (h, (to_screen(plot, p).y - y).abs()))
-        .filter(|(_, d)| *d <= HIT_R)
+        .filter(|(_, d)| *d <= ui::HANDLE_HIT_R)
         .min_by(|p, q| p.1.total_cmp(&q.1))
         .map(|(h, _)| h)
 }
@@ -674,13 +671,11 @@ impl MastikApp {
             ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         } else if (drag.is_some() && out_resp.dragged()) || (drag.is_none() && on_out.is_some()) {
             ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
-        } else if drag.is_some() {
-            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if resp
-            .hover_pos()
-            .is_some_and(|p| hit(&live, ch, plot, p).is_some())
-        {
-            ctx.set_cursor_icon(egui::CursorIcon::Grab);
+        } else {
+            let over = resp
+                .hover_pos()
+                .is_some_and(|p| hit(&live, ch, plot, p).is_some());
+            ui::handle_cursor(&ctx, drag.is_some(), over);
         }
         let histograms = self.image_histograms(&ctx, &img.id);
         paint_graph(
@@ -799,18 +794,9 @@ impl MastikApp {
 /// `mastik_render::tone_histograms`' four counts.
 type Histograms = [[u32; HISTOGRAM_BINS]; 4];
 
-/// A handle's fill: the accent while it is held, the card's ground otherwise.
+/// `h`'s fill, as [`ui::handle_fill`] gives it.
 fn handle_fill(pick: Option<Handle>, h: Handle) -> egui::Color32 {
-    if pick == Some(h) {
-        color::accent_400()
-    } else {
-        color::card()
-    }
-}
-
-/// Every handle's edge, on the graph and on the input strip.
-fn handle_edge() -> egui::Stroke {
-    egui::Stroke::new(1.5, theme::text::strong())
+    ui::handle_fill(pick == Some(h))
 }
 
 /// The midtone triangle's fill at rest: grey, as Levels draws it, between the
@@ -829,7 +815,7 @@ fn triangle(p: &egui::Painter, tip: egui::Pos2, toward: egui::Vec2, fill: egui::
     p.add(egui::Shape::convex_polygon(
         vec![tip, base + across, base - across],
         fill,
-        handle_edge(),
+        ui::handle_edge(),
     ));
 }
 
@@ -982,10 +968,10 @@ fn paint_graph(
     for (h, at) in handles(a, ch) {
         let c = to_screen(plot, at);
         let fill = handle_fill(pick, h);
-        let edge = handle_edge();
+        let edge = ui::handle_edge();
         match h {
             Handle::Inner(_) => {
-                p.circle(c, POINT_R, fill, edge);
+                p.circle(c, ui::HANDLE_R, fill, edge);
             }
             // `handles` never answers the midtone: it lives on the input strip.
             Handle::Black | Handle::White | Handle::Mid => {

@@ -4808,6 +4808,7 @@ mod tests {
                                     danger: false,
                                     highlight: None,
                                     selected: false,
+                                    mark: None,
                                 },
                                 ROW_H,
                             );

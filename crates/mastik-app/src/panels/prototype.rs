@@ -661,138 +661,39 @@ const EASINGS: [(Easing, &str); 6] = [
     (Easing::Cubic([0.22, 1.0, 0.36, 1.0]), "Custom curve"),
 ];
 
-/// The motion preview's height, its graph's inset from its ground, and the lane
-/// under the graph where a dot moves as the transition would.
-const PREVIEW_H: f32 = 96.0;
-const PREVIEW_PAD: f32 = 8.0;
-const PREVIEW_LANE_H: f32 = 12.0;
-/// How long the playing dot rests at its end before it plays again.
-const PREVIEW_REST_MS: f64 = 600.0;
-/// How many pieces the preview's curve is drawn in.
-const PREVIEW_STEPS: usize = 96;
-
-/// A transition's timing drawn as its value over time in the accent, the target
-/// dashed so a spring's overshoot shows, over a lane where a dot moves as the
-/// transition would. Under the pointer both dots play in real time, rest at the
-/// end and play again; a timing changed meanwhile starts them over.
+/// A timing's [`ui::ease_graph`], keyed by `salt`; answers the cubic a handle
+/// drag let go of. For a key (`keys`) a curve has no duration of its own: its
+/// segment lasts until the next key.
 fn motion_preview(
     ui: &mut egui::Ui,
     salt: impl std::hash::Hash + std::fmt::Debug,
     timing: Timing,
     w: f32,
-) -> egui::Response {
-    use mastik_play::motion::{duration, progress};
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, PREVIEW_H), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(rect, egui::CornerRadius::same(ui::BUTTON_R), color::field());
-    let total = duration(&timing).max(1.0);
-    let at = |ms: f64| progress(&timing, ms).0;
-    let samples: Vec<f64> = (0..=PREVIEW_STEPS)
-        .map(|i| at(total * i as f64 / PREVIEW_STEPS as f64))
-        .collect();
-    // Room for an overshoot past the target, or under the start.
-    let (lo, hi) = samples
-        .iter()
-        .fold((0.0_f64, 1.0_f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
-    let span = (hi - lo).max(1e-6);
-    let graph = egui::Rect::from_min_max(
-        rect.min + egui::Vec2::splat(PREVIEW_PAD),
-        egui::pos2(
-            rect.right() - PREVIEW_PAD,
-            rect.bottom() - 2.0 * PREVIEW_PAD - PREVIEW_LANE_H,
+    keys: bool,
+) -> Option<Easing> {
+    use mastik_core::motion::Ease;
+    let (ease, ms) = match timing {
+        Timing::Ease { curve, ms } => (Ease::Curve(curve), (!keys).then_some(f64::from(ms))),
+        Timing::Spring {
+            mass,
+            stiffness,
+            damping,
+        } => (
+            Ease::Spring {
+                mass,
+                stiffness,
+                damping,
+            },
+            None,
         ),
-    );
-    let lane = egui::Rect::from_min_max(
-        egui::pos2(graph.left(), graph.bottom() + PREVIEW_PAD),
-        egui::pos2(graph.right(), rect.bottom() - PREVIEW_PAD),
-    );
-    let y_of = |v: f64| graph.bottom() - ((v - lo) / span) as f32 * graph.height();
-    let x_of = |f: f64| graph.left() + f as f32 * graph.width();
-    let lane_x = |v: f64| lane.left() + ((v - lo) / span) as f32 * lane.width();
-    let rule = egui::Stroke::new(1.0, color::divider());
-    let spring = matches!(timing, Timing::Spring { .. });
-    p.extend(egui::Shape::dashed_line(
-        &[
-            egui::pos2(graph.left(), y_of(1.0)),
-            egui::pos2(graph.right(), y_of(1.0)),
-        ],
-        rule,
-        3.0,
-        3.0,
-    ));
-    let line: Vec<egui::Pos2> = samples
-        .iter()
-        .enumerate()
-        .map(|(i, v)| egui::pos2(x_of(i as f64 / PREVIEW_STEPS as f64), y_of(*v)))
-        .collect();
-    let ink = color::accent_400();
-    p.add(egui::Shape::line(line, egui::Stroke::new(2.0, ink)));
-    // The lane: a track from where it starts to where it lands; a spring's
-    // landing ticked, dotted, as the point it overshoots.
-    let mid = lane.center().y;
-    p.line_segment(
-        [egui::pos2(lane.left(), mid), egui::pos2(lane.right(), mid)],
-        rule,
-    );
-    if spring {
-        let x = lane_x(1.0);
-        p.extend(egui::Shape::dotted_line(
-            &[egui::pos2(x, lane.top()), egui::pos2(x, lane.bottom())],
-            theme::text::faint(),
-            3.0,
-            0.75,
-        ));
-    }
-    // Played under the pointer, from the time the pointer came or the timing changed.
-    let key = ui.id().with(("motion-preview", salt));
-    let now = ui.input(|i| i.time);
-    let played = match resp.hovered() {
-        true => {
-            let kept = ui.ctx().data(|d| d.get_temp::<(f64, Timing)>(key));
-            let start = match kept {
-                Some((s, t)) if t == timing => s,
-                _ => {
-                    ui.ctx().data_mut(|d| d.insert_temp(key, (now, timing)));
-                    now
-                }
-            };
-            ui.ctx().request_repaint();
-            Some(((now - start) * 1000.0 % (total + PREVIEW_REST_MS)).min(total))
-        }
-        false => {
-            ui.ctx().data_mut(|d| d.remove::<(f64, Timing)>(key));
-            None
-        }
     };
-    let edge = egui::Stroke::new(1.5, color::field());
-    // A spring runs until it settles: said in the graph's lower right, which
-    // its curve has left by then, over the curve where an undershoot reaches.
-    // A curve's duration is in the field above.
-    if spring {
-        p.text(
-            egui::pos2(graph.right(), graph.bottom()),
-            egui::Align2::RIGHT_BOTTOM,
-            format!("Settles in {} ms", total.round()),
-            egui::FontId::proportional(ui::SMALL_PT),
-            theme::text::muted(),
-        );
-    }
-    match played {
-        Some(ms) => {
-            let v = at(ms);
-            p.circle(
-                egui::pos2(x_of(ms / total), y_of(v)),
-                4.0,
-                theme::text::strong(),
-                edge,
-            );
-            p.circle(egui::pos2(lane_x(v), mid), 5.0, ink, edge);
-        }
-        None => {
-            p.circle(egui::pos2(lane_x(0.0), mid), 5.0, ink, edge);
-        }
-    }
-    resp
+    ui::ease_graph(ui, preview_id(ui, salt), ease, ms, w)
+}
+
+/// The id [`motion_preview`] keys its graph by, so the rows above it can read a
+/// drag it holds ([`ui::ease_graph_held`]).
+fn preview_id(ui: &egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    ui.id().with(("motion-preview", salt))
 }
 
 /// An overlay's positions, in the *Position* menu's order.
@@ -5891,6 +5792,8 @@ impl MastikApp {
         let h = ui::CONTROL_H;
         let mut out = None;
         let spring = matches!(t, Timing::Spring { .. });
+        // The cubic a drag on the graph below holds, which the X and Y fields follow.
+        let dragged = ui::ease_graph_held(ui.ctx(), preview_id(ui, salt));
         let pick = match keys {
             true => None,
             false => ui::segmented_tipped(
@@ -5930,9 +5833,20 @@ impl MastikApp {
                     let combo_w = if keys { w } else { half };
                     ui::fitted_combo(ui, ("curve", salt), combo_w, face, shown, |ui| {
                         ui::menu_rows(ui);
+                        let labels = EASINGS.iter().map(|(_, l)| *l);
+                        ui.set_min_width(ui::menu_width(ui.ctx(), labels, true));
                         for (e, l) in EASINGS {
                             let on = shown == l;
-                            if ui.selectable_label(on, l).clicked() && !on {
+                            // A custom curve's thumbnail is the one it holds.
+                            let drawn = match (e, curve) {
+                                (Easing::Cubic(_), Easing::Cubic(_)) => curve,
+                                _ => e,
+                            };
+                            let thumb = |p: &egui::Painter, r: egui::Rect, ink: egui::Color32| {
+                                ui::paint_ease_thumb(p, r, drawn, ink)
+                            };
+                            let row = ui::MenuRow::new("", l).mark(&thumb).selected(on);
+                            if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !on {
                                 curve_pick = Some(e);
                             }
                         }
@@ -5968,6 +5882,7 @@ impl MastikApp {
                     out = Some(Timing::Ease { curve: e, ms });
                 }
                 if let Easing::Cubic(c) = curve {
+                    let c = dragged.unwrap_or(c);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = COL;
                         let q = (w - 3.0 * COL) / 4.0;
@@ -5978,7 +5893,7 @@ impl MastikApp {
                                 .scrub
                                 .filter(|(x, _)| *x == rid)
                                 .map_or(c[i], |(_, v)| v);
-                            let range = if i % 2 == 0 { 0.0..=1.0 } else { -2.0..=3.0 };
+                            let range = if i % 2 == 0 { 0.0..=1.0 } else { ui::CUBIC_Y };
                             let resp = ui::value_field(
                                 ui,
                                 egui::vec2(q, h),
@@ -6097,7 +6012,13 @@ impl MastikApp {
             }
         }
         let shown = held.or(out).unwrap_or(t);
-        motion_preview(ui, salt, shown, w);
+        // A handle dragged on a curve's graph writes a cubic, one step on release.
+        let dropped = motion_preview(ui, salt, shown, w, keys);
+        if let (Some(curve), Timing::Ease { ms, .. }) = (dropped, t)
+            && !self.gesture_cancelled
+        {
+            out = Some(Timing::Ease { curve, ms });
+        }
         out
     }
 
@@ -9890,6 +9811,265 @@ mod tests {
             }
         };
         escape_then_enter(&ctx, &mut f, open, "300", &ms);
+    }
+
+    // --- the ease graph's handles -------------------------------------------
+
+    /// One headless frame of the inspector, 280 wide, with `events`; the clock a
+    /// second on, so a popover's fade has finished and its grounds are opaque.
+    fn graph_frame(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 2400.0),
+            )),
+            time: Some(ctx.input(|i| i.time) + 1.0),
+            events,
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| {
+            ui::claim_popup_escape(ui.ctx());
+            ui.set_max_width(280.0);
+            app.inspector_ui(ui)
+        })
+    }
+
+    /// The ease graph's ground and its two handles, P1 first, as `out` painted them.
+    fn graph_handles(out: &egui::FullOutput) -> (egui::Rect, Vec<egui::Pos2>) {
+        fn walk(s: &egui::Shape, grounds: &mut Vec<egui::Rect>, dots: &mut Vec<egui::Pos2>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, grounds, dots)),
+                egui::Shape::Rect(r)
+                    if r.rect.height() == ui::EASE_GRAPH_H && r.fill == color::field() =>
+                {
+                    grounds.push(r.rect)
+                }
+                egui::Shape::Circle(c) if c.radius == ui::HANDLE_R => dots.push(c.center),
+                _ => {}
+            }
+        }
+        let (mut grounds, mut dots) = (Vec::new(), Vec::new());
+        for c in &out.shapes {
+            walk(&c.shape, &mut grounds, &mut dots);
+        }
+        assert_eq!(grounds.len(), 1, "fixture: one ease graph on screen");
+        let ground = grounds[0];
+        dots.retain(|d| ground.contains(*d));
+        (ground, dots)
+    }
+
+    /// Pump frames until the inspector settles; answers the graph as drawn then.
+    fn settled_graph(ctx: &egui::Context, app: &mut MastikApp) -> (egui::Rect, Vec<egui::Pos2>) {
+        let mut out = graph_frame(ctx, app, vec![]);
+        for _ in 0..4 {
+            out = graph_frame(ctx, app, vec![]);
+        }
+        graph_handles(&out)
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Press at `from` and move through `path`, a frame at a time, still held.
+    fn press_and_move(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        from: egui::Pos2,
+        path: &[egui::Pos2],
+    ) {
+        graph_frame(ctx, app, vec![egui::Event::PointerMoved(from)]);
+        graph_frame(ctx, app, vec![button(from, true)]);
+        for p in path {
+            graph_frame(ctx, app, vec![egui::Event::PointerMoved(*p)]);
+        }
+    }
+
+    /// The navigate action's curve in `f`'s popover fixture.
+    fn nav_curve(app: &MastikApp) -> Easing {
+        let n = app
+            .session
+            .doc
+            .get(app.session.selection.single().unwrap())
+            .unwrap();
+        match &n.reactions()[0].actions[0].value {
+            Action::Navigate {
+                transition:
+                    Transition {
+                        timing: Timing::Ease { curve, .. },
+                        ..
+                    },
+                ..
+            } => *curve,
+            other => panic!("fixture: an eased navigate, not {other:?}"),
+        }
+    }
+
+    /// `f`'s add button holding a navigate eased by `curve`, its popover open.
+    fn popover_with(ctx: &egui::Context, curve: Easing) -> F {
+        crate::theme::install(ctx);
+        let mut f = fixture(ctx);
+        let to = f.cart;
+        let transition = Transition {
+            timing: Timing::Ease { curve, ms: 300 },
+            ..Transition::default()
+        };
+        let open = one_action(
+            &mut f,
+            Action::Navigate {
+                to,
+                transition,
+                keep_scroll: false,
+            },
+        );
+        f.app.session.selection.set_one(f.add);
+        f.app.proto.open = Some(open);
+        f
+    }
+
+    /// A drag of a preset curve's first handle writes a custom cubic on release,
+    /// as one *Set transition* step, the second handle where the preset had it.
+    /// flip: `ease_graph` answering `dropped` on every dragged frame, not only
+    /// on release → fails at "nothing written mid-drag".
+    #[test]
+    fn dragging_a_presets_handle_makes_it_a_custom_curve_in_one_step() {
+        let ctx = egui::Context::default();
+        let mut f = popover_with(&ctx, Easing::EaseOut);
+        let (_, handles) = settled_graph(&ctx, &mut f.app);
+        assert_eq!(handles.len(), 2, "fixture: a curve shows two handles");
+        let p1 = handles[0];
+        let depth = f.app.session.history.undo_depth();
+        let by = |d: f32| p1 + egui::vec2(2.0 * d, -d);
+        press_and_move(&ctx, &mut f.app, p1, &[by(5.0), by(10.0), by(15.0)]);
+        assert_eq!(
+            nav_curve(&f.app),
+            Easing::EaseOut,
+            "nothing written mid-drag"
+        );
+        graph_frame(&ctx, &mut f.app, vec![button(by(15.0), false)]);
+        graph_frame(&ctx, &mut f.app, vec![]);
+        let Easing::Cubic([x1, y1, x2, y2]) = nav_curve(&f.app) else {
+            panic!("a cubic, not {:?}", nav_curve(&f.app));
+        };
+        assert!(
+            x1 > 0.05 && y1 > 0.05,
+            "P1 carried right and up: {x1}, {y1}"
+        );
+        assert_eq!([x2, y2], [0.58, 1.0], "P2 stays the preset's");
+        assert_eq!(f.app.session.history.undo_depth(), depth + 1, "one step");
+        let top = f.app.session.history.done().last().unwrap();
+        assert_eq!(top.note.label, "Set transition");
+    }
+
+    /// A handle dragged far past the graph keeps its x within 0..=1 and its y
+    /// within `ui::CUBIC_Y`.
+    /// flip: `ease_graph` writing the dragged x unclamped → fails at "x held at 1"
+    /// (the model refuses the cubic, so nothing is written).
+    #[test]
+    fn a_dragged_handle_keeps_its_x_within_the_unit() {
+        let ctx = egui::Context::default();
+        let mut f = popover_with(&ctx, Easing::Cubic([0.22, 1.0, 0.36, 1.0]));
+        let (_, handles) = settled_graph(&ctx, &mut f.app);
+        assert_eq!(handles.len(), 2, "fixture: a curve shows two handles");
+        let p2 = handles[1];
+        let by = |d: f32| p2 + egui::vec2(d, -d);
+        press_and_move(&ctx, &mut f.app, p2, &[by(20.0), by(200.0), by(600.0)]);
+        graph_frame(&ctx, &mut f.app, vec![button(by(600.0), false)]);
+        graph_frame(&ctx, &mut f.app, vec![]);
+        let Easing::Cubic([x1, y1, x2, y2]) = nav_curve(&f.app) else {
+            panic!("a cubic");
+        };
+        assert_eq!([x1, y1], [0.22, 1.0], "P1 untouched");
+        assert_eq!(x2, 1.0, "x held at 1");
+        assert_eq!(y2, *ui::CUBIC_Y.end(), "y held at its bound");
+    }
+
+    /// The Key card's graph is the same control: a drag of a key's curve handle
+    /// writes a cubic to the key as one *Change ease* step.
+    /// flip: `timing_fields` ignoring the graph's answer for a key → fails at
+    /// "a cubic".
+    #[test]
+    fn dragging_a_keys_curve_handle_changes_its_ease() {
+        use crate::motion::KeyRef;
+        use mastik_core::motion::{Ease, Key, Property, Track, Value};
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        let track = f.app.session.ids.mint_item();
+        let key = |ms, v| Key {
+            ms,
+            value: Value::Number(v),
+            ease: Ease::Curve(Easing::EaseOut),
+        };
+        assert!(f.app.session.commit(Transaction(vec![Operation::SetTracks {
+            id: f.add,
+            tracks: vec![Keyed::new(
+                track,
+                Track {
+                    property: Property::Opacity,
+                    keys: vec![key(0, 1.0), key(500, 0.0)],
+                    by_parent: false,
+                },
+            )],
+        }])));
+        f.app.session.selection.set_one(f.add);
+        f.app.set_motion_mode(true);
+        let first = KeyRef {
+            node: f.add,
+            track,
+            ms: 0,
+        };
+        f.app.session.motion.selected = vec![first];
+        let ease_of = |app: &MastikApp| {
+            let n = app.session.doc.get(f.add).unwrap();
+            n.tracks()[0].value.keys[0].ease
+        };
+        let (_, handles) = settled_graph(&ctx, &mut f.app);
+        assert_eq!(
+            handles.len(),
+            2,
+            "fixture: the key's curve shows two handles"
+        );
+        let depth = f.app.session.history.undo_depth();
+        let p2 = handles[1];
+        let by = |d: f32| p2 + egui::vec2(-d, d);
+        press_and_move(&ctx, &mut f.app, p2, &[by(5.0), by(10.0), by(15.0)]);
+        graph_frame(&ctx, &mut f.app, vec![button(by(15.0), false)]);
+        graph_frame(&ctx, &mut f.app, vec![]);
+        let Ease::Curve(Easing::Cubic([x1, y1, x2, y2])) = ease_of(&f.app) else {
+            panic!("a cubic, not {:?}", ease_of(&f.app));
+        };
+        assert_eq!([x1, y1], [0.0, 0.0], "P1 stays the preset's");
+        assert!(
+            x2 < 0.58 && y2 < 1.0,
+            "P2 carried left and down: {x2}, {y2}"
+        );
+        assert_eq!(f.app.session.history.undo_depth(), depth + 1, "one step");
+        let top = f.app.session.history.done().last().unwrap();
+        assert_eq!(top.note.label, "Change ease");
+    }
+
+    /// Every named curve's control points draw the curve the evaluator plays, so
+    /// the graph's handles sit where the preset's shape says.
+    #[test]
+    fn a_named_curves_control_points_are_the_curve_it_plays() {
+        use mastik_play::motion::{cubic_bezier, ease};
+        for (e, _) in EASINGS {
+            for i in 0..=20 {
+                let t = f64::from(i) / 20.0;
+                let (a, b) = (ease(e, t), cubic_bezier(e.control_points(), t));
+                assert!((a - b).abs() < 1e-6, "{e:?} at {t}: {a} against {b}");
+            }
+        }
     }
 
     /// A number typed into *Increment*'s *By* is given up on `Escape` and
