@@ -458,3 +458,32 @@ fn a_switch_to_a_tree_of_its_own_jumps() {
         out.motion
     );
 }
+
+/// Plain HTML has no script to change an instance's state, so a variant only
+/// *Change state* reaches is left out, and the Motion list says so; a variant
+/// an instance shows plays and is not reported.
+///
+/// flip: `motion::unswitched` ignoring an instance that shows the variant →
+/// fails at "Liked is written once shown".
+#[test]
+fn plain_html_reports_a_variant_reached_only_by_change_state() {
+    let mut f = fixture();
+    let line = "Like button: Liked is reached only by Change state; its timeline is left out \
+                of plain HTML";
+    let out = Target::Html.export(&f.doc, &f.res, &[f.screen]);
+    assert!(out.motion.iter().any(|m| m == line), "{:?}", out.motion);
+    for target in [Target::React, Target::Vue] {
+        let out = target.export(&f.doc, &f.res, &[f.screen]);
+        assert!(!out.motion.iter().any(|m| m == line), "{:?}", out.motion);
+    }
+    // A second instance showing Liked plays its timeline.
+    let (tx, _) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, f.liked, f.screen, None).unwrap();
+    f.apply(tx.0);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.screen]);
+    assert!(
+        !out.motion.iter().any(|m| m == line),
+        "Liked is written once shown: {:?}",
+        out.motion
+    );
+}

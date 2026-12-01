@@ -19,7 +19,7 @@ use mastik_core::kurbo::{Affine, Point, Vec2};
 use mastik_core::motion::{
     Clock, Direction, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
 };
-use mastik_core::prototype::{Action, Easing, Timing, TransitionKind};
+use mastik_core::prototype::{Action, Easing, Timing, Transition, TransitionKind};
 use mastik_core::{Document, ItemId, Keyed, Node, NodeId, component};
 use mastik_play::motion::{sample, segment_progress, settle_ms};
 use std::fmt::Write as _;
@@ -772,23 +772,37 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
 /// another animates with other timing. `None` when every switch is instant,
 /// as the player shows them.
 pub(super) fn state_transition(doc: &Document, set: NodeId) -> Option<(Timing, bool)> {
-    fn gather(doc: &Document, set: NodeId, list: &[Keyed<Action>], out: &mut Vec<Timing>) {
+    let timings: Vec<Timing> = change_states(doc)
+        .into_iter()
+        .filter(|(_, to, t)| {
+            t.kind != TransitionKind::Instant && mastik_core::variant::set_of(doc, *to) == Some(set)
+        })
+        .map(|(_, _, t)| t.timing)
+        .collect();
+    let first = *timings.first()?;
+    Some((first, timings.iter().any(|t| *t != first)))
+}
+
+/// Every *Change state* in the document, conditional branches included, as
+/// its instance, the variant main it switches to and its transition, by its
+/// holder's id.
+fn change_states(doc: &Document) -> Vec<(NodeId, NodeId, Transition)> {
+    fn gather(list: &[Keyed<Action>], out: &mut Vec<(NodeId, NodeId, Transition)>) {
         for a in list {
             match &**a {
-                Action::ChangeState { to, transition, .. }
-                    if transition.kind != TransitionKind::Instant
-                        && mastik_core::variant::set_of(doc, *to) == Some(set) =>
-                {
-                    out.push(transition.timing);
-                }
+                Action::ChangeState {
+                    instance,
+                    to,
+                    transition,
+                } => out.push((*instance, *to, *transition)),
                 Action::Conditional {
                     branches,
                     otherwise,
                 } => {
                     for b in branches {
-                        gather(doc, set, &b.actions, out);
+                        gather(&b.actions, out);
                     }
-                    gather(doc, set, otherwise, out);
+                    gather(otherwise, out);
                 }
                 _ => {}
             }
@@ -796,14 +810,47 @@ pub(super) fn state_transition(doc: &Document, set: NodeId) -> Option<(Timing, b
     }
     let mut holders: Vec<NodeId> = doc.node_ids().collect();
     holders.sort();
-    let mut timings = Vec::new();
+    let mut out = Vec::new();
     for id in holders {
         for r in doc.get(id).map(Node::reactions).unwrap_or_default() {
-            gather(doc, set, &r.actions, &mut timings);
+            gather(&r.actions, &mut out);
         }
     }
-    let first = *timings.first()?;
-    Some((first, timings.iter().any(|t| *t != first)))
+    out
+}
+
+/// What plain HTML, which has no script to switch an instance's variant,
+/// leaves out: each variant with a timeline that a *Change state* switches an
+/// instance under `origins` to and no instance there shows.
+pub(super) fn unswitched(doc: &Document, origins: &[NodeId]) -> Vec<String> {
+    let under = mastik_core::build::subtree_nodes(doc, origins);
+    let shown = |main: NodeId| {
+        under.iter().any(|x| {
+            component::instance_root(doc, *x) == Some(*x)
+                && component::main_of(doc, *x) == Some(main)
+        })
+    };
+    let mut out = Vec::new();
+    for (instance, to, _) in change_states(doc) {
+        let keyed = mastik_core::build::subtree_nodes(doc, &[to])
+            .into_iter()
+            .any(|x| doc.get(x).is_some_and(|n| !n.tracks().is_empty()));
+        if !under.contains(&instance) || !keyed || shown(to) {
+            continue;
+        }
+        let Some(main) = doc.get(to) else { continue };
+        let set = mastik_core::variant::set_of(doc, to)
+            .and_then(|s| doc.get(s))
+            .map_or_else(|| main.name().to_string(), |s| s.name().to_string());
+        let line = format!(
+            "{set}: {} is reached only by Change state; its timeline is left out of plain HTML",
+            main.variant().join(", ")
+        );
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
 }
 
 /// `timing` as a CSS transition's length in ms and its timing function; a

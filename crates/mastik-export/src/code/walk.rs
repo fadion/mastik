@@ -295,6 +295,11 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
              plain HTML draws each layer as it is",
         );
     }
+    if !components {
+        for line in motion::unswitched(doc, origins) {
+            walk.report.motion(line);
+        }
+    }
     // Each screen's timeline leads the motion it reports.
     let played: Vec<String> = walk
         .timelines
