@@ -4,10 +4,13 @@
 //! settings ([`Timeline`]) are stored on that owner. A **track** ([`Track`]) is
 //! one property of one layer, stored on the layer it animates (`Node::tracks`).
 //! The stored design is the timeline at its design time, so every reader that
-//! knows no time stays correct; `mastik_play::motion` evaluates a track at a time.
+//! knows no time stays correct; [`eval`] evaluates a track at a time.
 //!
-//! Only what CSS `@keyframes` can play is keyable, so this module holds data and
-//! the rules every evaluator shares ([`compose`]), never a clock.
+//! Only what CSS `@keyframes` can play is keyable, so this module holds data,
+//! the rules every evaluator shares ([`compose`]) and the one evaluator, never a
+//! clock.
+
+pub mod eval;
 
 use crate::item::{ItemId, Keyed};
 use crate::prototype::Easing;
@@ -21,8 +24,9 @@ pub const MAX_LENGTH_MS: u32 = 600_000;
 /// One animatable property of a layer.
 ///
 /// Position, rotation and scale are **offsets** from the stored design, zero at
-/// the design time; opacity and colours are absolute. Skew and flip are never
-/// keyed.
+/// the design time; every other property is absolute, equal to the stored field
+/// there. Skew and flip are never keyed. A property naming an item (a fill, a
+/// stroke, an effect) may dangle: readers skip it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Property {
     /// Offset along the parent's x axis, in px (CSS `translate`).
@@ -40,12 +44,73 @@ pub enum Property {
     Opacity,
     /// The colour of the solid fill with this item id on the same layer.
     Fill(ItemId),
+    /// The colour of the solid stroke with this item id on the same layer.
+    StrokeColor(ItemId),
+    /// That stroke's width, px, `0..=MAX_STROKE_WIDTH`.
+    StrokeWidth(ItemId),
+    /// A frame's or rectangle's corner radius, its four corners linked, px.
+    Radius,
+    /// The x offset of the drop or inner shadow with this effect id, px.
+    ShadowX(ItemId),
+    /// That shadow's y offset, px.
+    ShadowY(ItemId),
+    /// That shadow's blur radius, px, never negative.
+    ShadowBlur(ItemId),
+    /// That shadow's spread, px.
+    ShadowSpread(ItemId),
+    /// That shadow's colour, its alpha the shadow's opacity.
+    ShadowColor(ItemId),
+    /// The radius of the even layer or background blur with this effect id, px.
+    Blur(ItemId),
+    /// The layer's width, px: CSS `width`, laid out again on every frame, so
+    /// keyed only through the header's *Resizing keys · Size*.
+    Width,
+    /// The layer's height, px.
+    Height,
+    /// Whether the layer is shown, 1 or 0, always held (CSS `visibility` on
+    /// `steps(1)`).
+    Visible,
 }
 
 impl Property {
     /// Whether this property's keys hold a colour rather than a number.
     pub fn is_colour(self) -> bool {
-        matches!(self, Property::Fill(_))
+        matches!(
+            self,
+            Property::Fill(_) | Property::StrokeColor(_) | Property::ShadowColor(_)
+        )
+    }
+
+    /// The fill, stroke or effect item this property names, if it names one.
+    pub fn item(self) -> Option<ItemId> {
+        match self {
+            Property::Fill(i)
+            | Property::StrokeColor(i)
+            | Property::StrokeWidth(i)
+            | Property::ShadowX(i)
+            | Property::ShadowY(i)
+            | Property::ShadowBlur(i)
+            | Property::ShadowSpread(i)
+            | Property::ShadowColor(i)
+            | Property::Blur(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// The values this property's numbers may take, `None` for a colour's and
+    /// for a number any value of which plays (an offset, a shadow's offset or
+    /// spread).
+    pub fn range(self) -> Option<std::ops::RangeInclusive<f64>> {
+        match self {
+            Property::Opacity | Property::Visible => Some(0.0..=1.0),
+            Property::StrokeWidth(_) => Some(0.0..=crate::node::MAX_STROKE_WIDTH),
+            Property::Radius
+            | Property::ShadowBlur(_)
+            | Property::Blur(_)
+            | Property::Width
+            | Property::Height => Some(0.0..=f64::MAX),
+            _ => None,
+        }
     }
 
     /// Whether an instance root may carry this property once per owner, the two
@@ -70,8 +135,40 @@ impl Property {
         match self {
             Property::X | Property::Y | Property::Rotation => Some(0.0),
             Property::ScaleX | Property::ScaleY => Some(1.0),
-            Property::Opacity | Property::Fill(_) => None,
+            _ => None,
         }
+    }
+
+    /// The property as a sentence and the timeline panel name it, without the
+    /// item's place among its neighbours (`fill`, not `fill 2`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Property::X => "x",
+            Property::Y => "y",
+            Property::Rotation => "rotation",
+            Property::ScaleX => "scale x",
+            Property::ScaleY => "scale y",
+            Property::Opacity => "opacity",
+            Property::Fill(_) => "fill",
+            Property::StrokeColor(_) => "stroke colour",
+            Property::StrokeWidth(_) => "stroke width",
+            Property::Radius => "radius",
+            Property::ShadowX(_) => "shadow x",
+            Property::ShadowY(_) => "shadow y",
+            Property::ShadowBlur(_) => "shadow blur",
+            Property::ShadowSpread(_) => "shadow spread",
+            Property::ShadowColor(_) => "shadow colour",
+            Property::Blur(_) => "blur",
+            Property::Width => "width",
+            Property::Height => "height",
+            Property::Visible => "visibility",
+        }
+    }
+
+    /// Whether this property only ever holds, jumping at each key whatever its
+    /// ease says: visibility, which CSS switches at once.
+    pub fn is_held(self) -> bool {
+        self == Property::Visible
     }
 }
 
@@ -216,6 +313,10 @@ pub enum MotionError {
     WrongValue(&'static str),
     #[error("an opacity key lies outside 0–100%")]
     OpacityRange,
+    #[error("a {0} key lies outside the values it may take")]
+    Range(&'static str),
+    #[error("a visibility key is neither 1 (shown) nor 0 (hidden)")]
+    NotOnOff,
     #[error("a key's ease is not usable")]
     BadEase,
     #[error("two tracks on one layer share the id {0:?}")]
@@ -264,10 +365,17 @@ pub fn check(tracks: &[Keyed<Track>]) -> Result<(), MotionError> {
                 (false, Value::Color(_)) => return Err(MotionError::WrongValue("colour")),
                 _ => {}
             }
-            if t.property == Property::Opacity
-                && !k.value.number().is_some_and(|o| (0.0..=1.0).contains(&o))
+            if let (Some(range), Some(v)) = (t.property.range(), k.value.number())
+                && !range.contains(&v)
             {
-                return Err(MotionError::OpacityRange);
+                return Err(match t.property {
+                    Property::Opacity => MotionError::OpacityRange,
+                    Property::Visible => MotionError::NotOnOff,
+                    p => MotionError::Range(p.word()),
+                });
+            }
+            if t.property == Property::Visible && !matches!(k.value.number(), Some(0.0 | 1.0)) {
+                return Err(MotionError::NotOnOff);
             }
             if !k.ease.is_usable() {
                 return Err(MotionError::BadEase);
@@ -514,8 +622,9 @@ pub struct Pose {
     pub scale: Vec2,
     /// Absolute opacity, `None` where no track keys it.
     pub opacity: Option<f64>,
-    /// Absolute fill colours by fill item id.
-    pub fills: Vec<(ItemId, Color)>,
+    /// Every other absolute property a track keys (colours, widths, radius,
+    /// shadows, blurs, size, visibility), each once, with its value.
+    pub values: Vec<(Property, Value)>,
 }
 
 impl Default for Pose {
@@ -525,7 +634,7 @@ impl Default for Pose {
             rotation: 0.0,
             scale: Vec2::new(1.0, 1.0),
             opacity: None,
-            fills: Vec::new(),
+            values: Vec::new(),
         }
     }
 }
@@ -536,26 +645,35 @@ impl Pose {
         self.offset == Vec2::ZERO && self.rotation == 0.0 && self.scale == Vec2::new(1.0, 1.0)
     }
 
+    /// The colour this pose gives fill `item`, if it keys it.
+    pub fn fill(&self, item: ItemId) -> Option<Color> {
+        self.values.iter().find_map(|(p, v)| match p {
+            Property::Fill(i) if *i == item => v.color(),
+            _ => None,
+        })
+    }
+
     /// Two owners' poses on one instance root: transforms add (scales
-    /// multiply), opacities multiply, and a fill comes from whichever keys it.
+    /// multiply), opacities multiply, and any other property comes from
+    /// whichever keys it.
     pub fn combine(&self, other: &Pose) -> Pose {
         let opacity = match (self.opacity, other.opacity) {
             (Some(a), Some(b)) => Some(a * b),
             (a, b) => a.or(b),
         };
-        let mut fills = self.fills.clone();
-        fills.extend(
+        let mut values = self.values.clone();
+        values.extend(
             other
-                .fills
+                .values
                 .iter()
-                .filter(|(id, _)| !self.fills.iter().any(|(s, _)| s == id)),
+                .filter(|(p, _)| !self.values.iter().any(|(s, _)| s == p)),
         );
         Pose {
             offset: self.offset + other.offset,
             rotation: self.rotation + other.rotation,
             scale: Vec2::new(self.scale.x * other.scale.x, self.scale.y * other.scale.y),
             opacity,
-            fills,
+            values,
         }
     }
 }
@@ -619,10 +737,7 @@ mod tests {
             * Affine::rotate(0.6)
             * crate::build::skew_x(0.2)
             * Affine::FLIP_X;
-        let p = Pose {
-            fills: vec![],
-            ..Pose::default()
-        };
+        let p = Pose::default();
         assert!(close(compose(design, Point::new(5.0, 7.0), &p), design));
         // Not the early return: a zero offset through the full path agrees too.
         let tiny = Pose {
@@ -678,21 +793,25 @@ mod tests {
             rotation: 30.0,
             scale: Vec2::new(2.0, 2.0),
             opacity: Some(0.5),
-            fills: vec![(fill, Color::BLACK)],
+            values: vec![(Property::Fill(fill), Value::Color(Color::BLACK))],
         };
         let b = Pose {
             offset: Vec2::new(0.0, 5.0),
             rotation: 15.0,
             scale: Vec2::new(0.5, 3.0),
             opacity: Some(0.5),
-            fills: vec![(fill, Color::WHITE)],
+            values: vec![
+                (Property::Fill(fill), Value::Color(Color::WHITE)),
+                (Property::Radius, Value::Number(8.0)),
+            ],
         };
         let c = a.combine(&b);
         assert_eq!(c.offset, Vec2::new(10.0, 5.0));
         assert_eq!(c.rotation, 45.0);
         assert_eq!(c.scale, Vec2::new(1.0, 6.0));
         assert_eq!(c.opacity, Some(0.25));
-        assert_eq!(c.fills, vec![(fill, Color::BLACK)]);
+        assert_eq!(c.fill(fill), Some(Color::BLACK));
+        assert_eq!(c.values.len(), 2, "the radius only the other keys");
         assert_eq!(Pose::default().combine(&a).opacity, Some(0.5));
     }
 
@@ -762,6 +881,36 @@ mod tests {
         assert_eq!(
             check(&[key(false, 0), key(true, 1)]),
             Err(MotionError::TwoOwners(fill))
+        );
+    }
+
+    /// Each bounded property's keys stay in its range, and visibility is 0 or 1.
+    ///
+    /// flip: `check` without its range test → fails at "a negative width".
+    #[test]
+    fn check_holds_each_property_to_its_range() {
+        let s = ItemId::positional(4);
+        assert_eq!(
+            check(&[track(Property::StrokeWidth(s), &[(0, -1.0)])]),
+            Err(MotionError::Range("stroke width")),
+            "a negative width"
+        );
+        assert_eq!(
+            check(&[track(Property::Radius, &[(0, -2.0)])]),
+            Err(MotionError::Range("radius"))
+        );
+        assert_eq!(
+            check(&[track(Property::Visible, &[(0, 0.5)])]),
+            Err(MotionError::NotOnOff)
+        );
+        assert_eq!(
+            check(&[track(Property::ShadowX(s), &[(0, -40.0), (300, 40.0)])]),
+            Ok(()),
+            "an offset may go either way"
+        );
+        assert_eq!(
+            check(&[track(Property::StrokeColor(s), &[(0, 1.0)])]),
+            Err(MotionError::WrongValue("number"))
         );
     }
 

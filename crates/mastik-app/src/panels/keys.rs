@@ -259,6 +259,7 @@ impl MastikApp {
                 id,
                 tracks,
                 design_ms,
+                motion::side_of(n, refs),
             ));
         }
         Transaction(ops)
@@ -437,6 +438,7 @@ impl MastikApp {
                 id,
                 tracks,
                 design_ms,
+                motion::side_of(n, refs),
             ));
         }
         self.session.name_step("Change ease", icon::KEYFRAME);
@@ -448,9 +450,10 @@ impl MastikApp {
 /// and its decimals.
 fn unit_of(p: Property) -> (f64, &'static str, usize) {
     match p {
-        Property::X | Property::Y => (1.0, "px", 2),
         Property::Rotation => (1.0, "°", 2),
         Property::ScaleX | Property::ScaleY | Property::Opacity => (100.0, "%", 0),
-        Property::Fill(_) => (1.0, "", 0),
+        Property::Fill(_) | Property::StrokeColor(_) | Property::ShadowColor(_) => (1.0, "", 0),
+        Property::Visible => (1.0, "", 0),
+        _ => (1.0, "px", 2),
     }
 }

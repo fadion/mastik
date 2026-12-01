@@ -1907,7 +1907,10 @@ pub fn more_examples(model: &str) -> Vec<Value> {
             ] }),
         ],
         // A fill's colour, by the fill's item id as the snapshot's `fills` read it.
-        "TrackProperty" => vec![serde_json::json!({ "Fill": "7e5b:12" })],
+        "TrackProperty" => vec![
+            serde_json::json!({ "Fill": "7e5b:12" }),
+            serde_json::json!("Radius"),
+        ],
         _ => Vec::new(),
     }
 }
@@ -7111,13 +7114,13 @@ pub static VERBS: &[Verb] = &[
     },
     Verb {
         name: "set_track",
-        doc: "Write one property's track on a layer whole, as `motion.tracks` reads, or remove it with `keys: null`. It must show the layer's design at the design time",
+        doc: "Write one property's track on a layer whole, as `motion.tracks` reads, or remove it with `keys: null`. A track differing from the design at the design time moves the design to it (an offset is re-zeroed), and the answer says so",
         params: &[
             req("node", NODE, "the layer"),
             req(
                 "property",
                 ParamKind::Model("TrackProperty"),
-                "`X`, `Y` (px offsets), `Rotation` (degree offset), `ScaleX`, `ScaleY` (factors), `Opacity` (0–1), or `{\"Fill\": <fill id>}`, a solid fill's colour",
+                "`X`, `Y` (px offsets), `Rotation` (degrees), `ScaleX`, `ScaleY` (factors, 1 at the design time), `Opacity` (0–1), `Radius` (linked corners), `Width`, `Height`, `Visible` (1 or 0, held); by item id: `{\"Fill\": id}`, `{\"StrokeColor\": id}` (solid), `{\"StrokeWidth\": id}`, `{\"ShadowX\"|\"ShadowY\"|\"ShadowBlur\"|\"ShadowSpread\"|\"ShadowColor\": id}`, `{\"Blur\": id}` (an even blur)",
             ),
             opt(
                 "keys",

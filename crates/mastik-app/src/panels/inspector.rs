@@ -5651,7 +5651,7 @@ impl MastikApp {
                     _ => m.r,
                 }
             }
-            MotionProperty::ScaleX | MotionProperty::ScaleY | MotionProperty::Fill(_) => None,
+            _ => None,
         }?;
         Some((mark.tip, mark.tx))
     }

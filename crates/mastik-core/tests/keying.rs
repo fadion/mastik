@@ -412,3 +412,403 @@ fn detaching_writes_the_mains_tracks_on_retimed_by_its_clock() {
         "the clock goes with the instance"
     );
 }
+
+/// A main's edit of a keyed opacity reaches a copy whose opacity track is its
+/// own by a follow of the field, and the copy's track shifts with it as the
+/// main's does.
+///
+/// flip: `propagate::owed` without its settle over the follows → fails at "the
+/// copy's own track moved with the field".
+#[test]
+fn a_copys_own_track_moves_with_its_mains_field_edit() {
+    let mut f = fixture();
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Loader"),
+            node(dot, main, rect_kind(), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ]))
+        .unwrap();
+    let theirs = numbers(&mut f.ids, Property::Opacity, &[(0, 1.0), (500, 0.4)]);
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: dot,
+            tracks: vec![theirs],
+        }]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let copy = f.doc.get(use_).unwrap().children()[0];
+    let own = numbers(&mut f.ids, Property::Opacity, &[(0, 1.0), (800, 0.6)]);
+    commit(
+        &mut f.doc,
+        &mut f.ids,
+        Transaction(vec![Operation::SetTracks {
+            id: copy,
+            tracks: vec![own],
+        }]),
+    );
+    commit(
+        &mut f.doc,
+        &mut f.ids,
+        Transaction(vec![Operation::SetOpacity {
+            id: dot,
+            opacity: 0.8,
+        }]),
+    );
+    assert_eq!(
+        f.doc.get(copy).unwrap().opacity(),
+        0.8,
+        "the field followed"
+    );
+    let keys: Vec<f64> = f.doc.get(copy).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.value.number().unwrap())
+        .collect();
+    assert_eq!(keys.len(), 2, "still its own keys: {keys:?}");
+    assert!(
+        (keys[0] - 0.8).abs() < 1e-6 && (keys[1] - 0.4).abs() < 1e-6,
+        "the copy's own track moved with the field: {keys:?}"
+    );
+}
+
+/// Settling an instance root's side from around leaves its main's side alone,
+/// which plays on the main's timeline and its own design time.
+///
+/// flip: `normalize` without its side filter → fails at "the main's side is
+/// untouched".
+#[test]
+fn settling_one_side_of_an_instance_root_leaves_the_other() {
+    let mut f = fixture();
+    let main = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Loader"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let theirs = numbers(&mut f.ids, Property::X, &[(0, 30.0), (500, 0.0)]);
+    let mut around = numbers(&mut f.ids, Property::X, &[(0, 20.0), (500, 0.0)]);
+    around.value.by_parent = true;
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let ops = keying::settle_node(&f.doc, &res, use_, vec![theirs.clone(), around], 0, true);
+    let tracks = ops
+        .iter()
+        .find_map(|op| match op {
+            Operation::SetTracks { tracks, .. } => Some(tracks.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(tracks[0], theirs, "the main's side is untouched");
+    assert_eq!(
+        tracks[1].keys[0].value,
+        Value::Number(0.0),
+        "the side from around re-zeroed"
+    );
+}
+
+/// A stroke of `width` in solid `c`.
+fn stroke(item: ItemId, c: Color, width: f64) -> Keyed<mastik_core::node::Stroke> {
+    Keyed::new(
+        item,
+        mastik_core::node::Stroke {
+            brush: Brush::Solid(c).into(),
+            width,
+            ..Default::default()
+        },
+    )
+}
+
+/// One effect of `kind`, visible.
+fn effect(
+    item: ItemId,
+    kind: mastik_core::effect::EffectKind,
+) -> Keyed<mastik_core::effect::Effect> {
+    Keyed::new(item, mastik_core::effect::Effect::new(kind))
+}
+
+/// The card with one stroke, a drop shadow and an even layer blur, answering
+/// their item ids.
+fn dressed(f: &mut Fixture) -> (ItemId, ItemId, ItemId) {
+    use mastik_core::effect::{EffectKind, Shadow};
+    let (s, sh, bl) = (f.ids.mint_item(), f.ids.mint_item(), f.ids.mint_item());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetStrokes {
+                id: f.card,
+                strokes: vec![stroke(s, RED, 2.0)],
+            },
+            Operation::SetEffects {
+                id: f.card,
+                effects: vec![
+                    effect(sh, EffectKind::DropShadow(Shadow::default())),
+                    effect(
+                        bl,
+                        EffectKind::LayerBlur {
+                            radius: 4.0,
+                            ramp: None,
+                        },
+                    ),
+                ],
+            },
+        ]))
+        .unwrap();
+    (s, sh, bl)
+}
+
+/// The rest of the keyable set may be keyed where CSS plays it, and is refused,
+/// in its own words, where it cannot: split corners, a kind without four
+/// corners, a progressive blur, a group's size, a gone item.
+///
+/// flip: `field_keyable` answering `Ok` for `Radius` without `radius_of` → fails
+/// at "split corners".
+#[test]
+fn the_rest_of_the_keyable_set_is_refused_where_css_cannot_play_it() {
+    use mastik_core::effect::EffectKind;
+    let mut f = fixture();
+    let (s, sh, bl) = dressed(&mut f);
+    let card = f.card;
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    for p in [
+        Property::StrokeColor(s),
+        Property::StrokeWidth(s),
+        Property::Radius,
+        Property::ShadowX(sh),
+        Property::ShadowBlur(sh),
+        Property::ShadowColor(sh),
+        Property::Blur(bl),
+        Property::Width,
+        Property::Height,
+        Property::Visible,
+    ] {
+        assert_eq!(ok(&f.doc, p), Ok(()), "{p:?}");
+    }
+    assert_eq!(ok(&f.doc, Property::ShadowX(bl)), Err(Refusal::NoShadow));
+    assert_eq!(ok(&f.doc, Property::Blur(sh)), Err(Refusal::NoBlur));
+    let gone = f.ids.mint_item();
+    assert_eq!(
+        ok(&f.doc, Property::StrokeWidth(gone)),
+        Err(Refusal::NoStroke)
+    );
+
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetGeometry {
+                id: f.card,
+                geometry: mastik_core::GeometryPatch::CornerRadii(RoundedRectRadii::new(
+                    1.0, 2.0, 3.0, 4.0,
+                )),
+            },
+            Operation::SetEffects {
+                id: f.card,
+                effects: vec![effect(
+                    bl,
+                    EffectKind::LayerBlur {
+                        radius: 4.0,
+                        ramp: Some(mastik_core::effect::BlurRamp {
+                            end: 0.0,
+                            from: mastik_core::kurbo::Point::ZERO,
+                            to: mastik_core::kurbo::Point::new(0.0, 1.0),
+                            ease: Default::default(),
+                        }),
+                    },
+                )],
+            },
+        ]))
+        .unwrap();
+    assert_eq!(
+        ok(&f.doc, Property::Radius),
+        Err(Refusal::SplitCorners),
+        "split corners"
+    );
+    assert_eq!(ok(&f.doc, Property::Blur(bl)), Err(Refusal::Ramp));
+
+    let (dot, group) = (f.ids.mint(), f.ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            node(
+                dot,
+                f.screen,
+                NodeKind::Ellipse {
+                    size: Size::new(10.0, 10.0),
+                    arc: Default::default(),
+                },
+                "Dot",
+            ),
+            node(group, f.screen, NodeKind::Group, "Group"),
+        ]))
+        .unwrap();
+    assert_eq!(
+        keying::keyable(&f.doc, dot, Property::Radius),
+        Err(Refusal::NoCorners)
+    );
+    assert!(keying::keyable(&f.doc, dot, Property::Width).is_ok());
+    assert_eq!(
+        keying::keyable(&f.doc, group, Property::Height),
+        Err(Refusal::NoSize)
+    );
+}
+
+/// An edit of a keyed number outside Motion mode shifts its track by the change
+/// (a stroke's width, the radius, the width); a colour or visibility edit
+/// becomes the track's key at the design time.
+///
+/// flip: `settle` reading `before` where it reads `after` → fails at "the
+/// stroke's track moved with it".
+#[test]
+fn an_edit_of_a_keyed_field_moves_its_track() {
+    use mastik_core::effect::{EffectKind, Shadow};
+    let mut f = fixture();
+    let (s, sh, _) = dressed(&mut f);
+    let colour = |ids: &mut IdSource, p, a: Color, b: Color| {
+        Keyed::new(
+            ids.mint_item(),
+            Track {
+                property: p,
+                keys: vec![
+                    Key {
+                        ms: 0,
+                        value: Value::Color(a),
+                        ease: Ease::default(),
+                    },
+                    Key {
+                        ms: 500,
+                        value: Value::Color(b),
+                        ease: Ease::default(),
+                    },
+                ],
+                by_parent: false,
+            },
+        )
+    };
+    let shadow_c = Shadow::default().color;
+    let tracks = vec![
+        numbers(
+            &mut f.ids,
+            Property::StrokeWidth(s),
+            &[(0, 2.0), (500, 8.0)],
+        ),
+        numbers(&mut f.ids, Property::Radius, &[(0, 0.0), (500, 6.0)]),
+        numbers(&mut f.ids, Property::Width, &[(0, 10.0), (500, 40.0)]),
+        numbers(&mut f.ids, Property::Visible, &[(0, 1.0), (500, 0.0)]),
+        colour(&mut f.ids, Property::ShadowColor(sh), shadow_c, BLUE),
+    ];
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: f.card,
+            tracks,
+        }]))
+        .unwrap();
+    let moved_shadow = Shadow {
+        color: GREEN,
+        ..Shadow::default()
+    };
+    commit(
+        &mut f.doc,
+        &mut f.ids,
+        Transaction(vec![
+            Operation::SetStrokes {
+                id: f.card,
+                strokes: vec![stroke(s, RED, 5.0)],
+            },
+            Operation::SetGeometry {
+                id: f.card,
+                geometry: mastik_core::GeometryPatch::CornerRadii(
+                    RoundedRectRadii::from_single_radius(4.0),
+                ),
+            },
+            Operation::SetGeometry {
+                id: f.card,
+                geometry: mastik_core::GeometryPatch::Size(Size::new(30.0, 10.0)),
+            },
+            Operation::SetVisible {
+                id: f.card,
+                visible: false,
+            },
+            Operation::SetEffects {
+                id: f.card,
+                effects: vec![effect(sh, EffectKind::DropShadow(moved_shadow))],
+            },
+        ]),
+    );
+    let n = f.doc.get(f.card).unwrap();
+    let keys = |p: Property| -> Vec<Value> {
+        n.tracks()
+            .iter()
+            .find(|t| t.property == p)
+            .unwrap()
+            .keys
+            .iter()
+            .map(|k| k.value)
+            .collect()
+    };
+    let num = Value::Number;
+    assert_eq!(
+        keys(Property::StrokeWidth(s)),
+        vec![num(5.0), num(11.0)],
+        "the stroke's track moved with it"
+    );
+    assert_eq!(keys(Property::Radius), vec![num(4.0), num(10.0)]);
+    assert_eq!(keys(Property::Width), vec![num(30.0), num(60.0)]);
+    assert_eq!(
+        keys(Property::Visible),
+        vec![num(0.0), num(0.0)],
+        "hidden at the design time"
+    );
+    assert_eq!(
+        keys(Property::ShadowColor(sh)),
+        vec![Value::Color(GREEN), Value::Color(BLUE)]
+    );
+}
+
+/// `value_ops` lands every absolute value on its field and writes nothing a
+/// field already holds.
+///
+/// flip: `value_ops` without its size arm → fails at "the width".
+#[test]
+fn value_ops_land_every_value_on_its_field() {
+    use mastik_core::effect::EffectKind;
+    let mut f = fixture();
+    let (s, sh, bl) = dressed(&mut f);
+    let base = keying::Fields::of(f.doc.get(f.card).unwrap());
+    let num = Value::Number;
+    let values = vec![
+        (Property::StrokeColor(s), Value::Color(BLUE)),
+        (Property::StrokeWidth(s), num(3.0)),
+        (Property::Radius, num(5.0)),
+        (Property::ShadowBlur(sh), num(12.0)),
+        (Property::Blur(bl), num(7.0)),
+        (Property::Width, num(44.0)),
+        (Property::Visible, num(0.0)),
+    ];
+    let ops = keying::value_ops(f.card, &base, Some(0.5), &values);
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let n = f.doc.get(f.card).unwrap();
+    assert_eq!(n.paint().strokes[0].width, 3.0);
+    assert!(matches!(n.paint().strokes[0].brush.literal(), Some(Brush::Solid(c)) if *c == BLUE));
+    assert_eq!(n.kind().corner_radii().unwrap().top_left, 5.0);
+    assert_eq!(n.kind().box_size().unwrap().width, 44.0, "the width");
+    assert!(!n.visible());
+    assert_eq!(n.opacity(), 0.5);
+    match (&n.effects()[0].kind, &n.effects()[1].kind) {
+        (EffectKind::DropShadow(sd), EffectKind::LayerBlur { radius, .. }) => {
+            assert_eq!(sd.blur, 12.0);
+            assert_eq!(*radius, 7.0);
+        }
+        other => panic!("{other:?}"),
+    }
+    let again = keying::value_ops(f.card, &keying::Fields::of(n), Some(0.5), &values);
+    assert!(again.is_empty(), "nothing to write: {again:?}");
+}

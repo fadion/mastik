@@ -52,6 +52,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             21 => migrate_21_to_22(&mut value),
             22 => migrate_22_to_23(&mut value),
             23 => migrate_23_to_24(&mut value),
+            24 => migrate_24_to_25(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -563,6 +564,20 @@ fn migrate_23_to_24(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(24u32);
+    }
+}
+
+/// v24 → v25: the rest of the keyable set (stroke colour and width, radius,
+/// shadows, blurs, size, visibility as track properties). A number only: a v24
+/// file keys none of them, and the older build would drop such tracks on load.
+fn migrate_24_to_25(value: &mut Value) {
+    value["schema_version"] = Value::from(25u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(25u32);
     }
 }
 

@@ -8,10 +8,12 @@
 
 use crate::id::NodeId;
 use crate::item::{ItemId, Keyed};
-use crate::motion::{Ease, Key, Property, Timeline, Track, Value};
+use crate::motion::eval::sample;
+use crate::motion::{Ease, Key, Pose, Property, Timeline, Track, Value};
 use crate::op::{Operation, Transaction};
 use crate::variable::BrushSource;
-use crate::{Brush, Document};
+use crate::{Brush, Document, Resolved};
+use kurbo::{Affine, Point, Vec2};
 
 /// Whether `id` owns a timeline: a top-level frame, or a main (a plain
 /// component, or one variant of a set). Never a set, never a nested frame.
@@ -117,10 +119,24 @@ pub enum Refusal {
     ListCopy,
     /// The field is bound to a variable; a track would hide the binding.
     Bound,
-    /// Only a solid fill's colour is keyed.
+    /// Only a solid fill's or stroke's colour is keyed.
     NotSolid,
     /// The fill is gone from the layer.
     NoFill,
+    /// The stroke is gone from the layer.
+    NoStroke,
+    /// The shadow is gone from the layer, or the effect is no shadow.
+    NoShadow,
+    /// The blur is gone from the layer, or the effect is no layer or background blur.
+    NoBlur,
+    /// A progressive blur's radius runs across the layer; CSS blurs evenly.
+    Ramp,
+    /// Only a frame's or rectangle's four corners are keyed.
+    NoCorners,
+    /// The corners are split; one radius keys all four.
+    SplitCorners,
+    /// Only a frame's or shape's own box has a width and height to key.
+    NoSize,
 }
 
 impl Refusal {
@@ -133,8 +149,261 @@ impl Refusal {
             Refusal::ChartPart => "a chart's parts are made again from its data",
             Refusal::ListCopy => "a list's copies are made again from its template",
             Refusal::Bound => "the field is bound to a variable; detach it first",
-            Refusal::NotSolid => "only a solid fill's colour can be keyed",
+            Refusal::NotSolid => "only a solid colour can be keyed",
             Refusal::NoFill => "the fill is gone",
+            Refusal::NoStroke => "the stroke is gone",
+            Refusal::NoShadow => "the shadow is gone",
+            Refusal::NoBlur => "the blur is gone",
+            Refusal::Ramp => "a progressive blur varies across the layer; CSS blurs evenly",
+            Refusal::NoCorners => "only a frame's or rectangle's corners can be keyed",
+            Refusal::SplitCorners => "the corners are split; link them to key one radius",
+            Refusal::NoSize => "only a frame's or shape's own box has a size to key",
+        }
+    }
+
+    /// Whether the property is still there to let go of: a removal of its track
+    /// is allowed past this refusal, which says the field changed since.
+    pub fn lets_go(self) -> bool {
+        !matches!(
+            self,
+            Refusal::NoOwner | Refusal::Mask | Refusal::ChartPart | Refusal::ListCopy
+        )
+    }
+}
+
+/// The stroke with item id `item` in `strokes`.
+fn stroke_of(strokes: &[Keyed<crate::node::Stroke>], item: ItemId) -> Option<&crate::node::Stroke> {
+    strokes.iter().find(|s| s.id == item).map(|s| &s.value)
+}
+
+/// The drop or inner shadow with effect id `item` in `effects`, with its
+/// bindings.
+fn shadow_of(
+    effects: &[Keyed<crate::effect::Effect>],
+    item: ItemId,
+) -> Option<(&crate::effect::Shadow, &crate::effect::EffectVars)> {
+    use crate::effect::EffectKind;
+    let e = effects.iter().find(|e| e.id == item)?;
+    match &e.kind {
+        EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => Some((s, &e.vars)),
+        _ => None,
+    }
+}
+
+/// The radius and ramp of the layer or background blur with effect id `item`
+/// in `effects`, with its radius's binding.
+fn blur_of(
+    effects: &[Keyed<crate::effect::Effect>],
+    item: ItemId,
+) -> Option<(f64, bool, Option<crate::variable::VarId>)> {
+    use crate::effect::{EFFECT_BLUR, EffectKind};
+    let e = effects.iter().find(|e| e.id == item)?;
+    match &e.kind {
+        EffectKind::LayerBlur { radius, ramp } | EffectKind::BackgroundBlur { radius, ramp } => {
+            Some((*radius, ramp.is_some(), e.vars[EFFECT_BLUR]))
+        }
+        _ => None,
+    }
+}
+
+/// `kind`'s one corner radius: a frame's or rectangle's, its four corners equal.
+fn radius_of(kind: &crate::NodeKind) -> Result<f64, Refusal> {
+    if !kind.has_four_corners() {
+        return Err(Refusal::NoCorners);
+    }
+    let r = kind.corner_radii().ok_or(Refusal::NoCorners)?;
+    match r.top_left == r.top_right && r.top_left == r.bottom_right && r.top_left == r.bottom_left {
+        true => Ok(r.top_left),
+        false => Err(Refusal::SplitCorners),
+    }
+}
+
+/// Whether `property` of `n` itself may carry a track, past where its layer
+/// may: the field is there, of the kind keyed, and bound to no variable.
+fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
+    use crate::effect::{EFFECT_BLUR, EFFECT_SPREAD, EFFECT_X, EFFECT_Y};
+    let unbound = |v: Option<crate::variable::VarId>| match v {
+        Some(_) => Err(Refusal::Bound),
+        None => Ok(()),
+    };
+    match property {
+        Property::Opacity => unbound(n.opacity_var()),
+        Property::Fill(item) => {
+            let fill = n
+                .paint()
+                .fills
+                .iter()
+                .find(|f| f.id == item)
+                .ok_or(Refusal::NoFill)?;
+            solid_brush(&fill.brush)
+        }
+        Property::StrokeColor(item) => {
+            let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
+            solid_brush(&s.brush)
+        }
+        Property::StrokeWidth(item) => {
+            let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
+            unbound(s.width_var)
+        }
+        Property::Radius => {
+            radius_of(n.kind())?;
+            match n.corner_vars().iter().all(Option::is_none) {
+                true => Ok(()),
+                false => Err(Refusal::Bound),
+            }
+        }
+        Property::ShadowX(item)
+        | Property::ShadowY(item)
+        | Property::ShadowBlur(item)
+        | Property::ShadowSpread(item) => {
+            let (_, vars) = shadow_of(n.effects(), item).ok_or(Refusal::NoShadow)?;
+            let slot = match property {
+                Property::ShadowX(_) => EFFECT_X,
+                Property::ShadowY(_) => EFFECT_Y,
+                Property::ShadowBlur(_) => EFFECT_BLUR,
+                _ => EFFECT_SPREAD,
+            };
+            unbound(vars[slot])
+        }
+        Property::ShadowColor(item) => shadow_of(n.effects(), item)
+            .map(|_| ())
+            .ok_or(Refusal::NoShadow),
+        Property::Blur(item) => {
+            let (_, ramp, var) = blur_of(n.effects(), item).ok_or(Refusal::NoBlur)?;
+            if ramp {
+                return Err(Refusal::Ramp);
+            }
+            unbound(var)
+        }
+        Property::Width | Property::Height => {
+            n.kind().box_size().ok_or(Refusal::NoSize)?;
+            let v = n.size_vars();
+            unbound(match property {
+                Property::Width => v[0],
+                _ => v[1],
+            })
+        }
+        Property::Visible => unbound(n.visible_var()),
+        Property::X | Property::Y | Property::Rotation | Property::ScaleX | Property::ScaleY => {
+            Ok(())
+        }
+    }
+}
+
+/// Whether `brush` is a literal solid colour, the only paint a colour track keys.
+fn solid_brush(brush: &BrushSource) -> Result<(), Refusal> {
+    match brush {
+        BrushSource::Bound { .. } => Err(Refusal::Bound),
+        BrushSource::Literal(Brush::Solid(_)) => Ok(()),
+        BrushSource::Literal(_) => Err(Refusal::NotSolid),
+    }
+}
+
+/// A track's property as the timeline's row names it: *x*, *scale y*, *fill 2*,
+/// *shadow 2 blur*. An item's place is named only when the layer has several
+/// of its kind.
+pub fn track_name(n: &crate::Node, property: Property) -> String {
+    use crate::effect::EffectKind;
+    let place = |at: Option<usize>, count: usize| match at {
+        Some(i) if count > 1 => format!(" {}", i + 1),
+        _ => String::new(),
+    };
+    let fills = &n.paint().fills;
+    let strokes = &n.paint().strokes;
+    let shadows: Vec<ItemId> = n
+        .effects()
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EffectKind::DropShadow(_) | EffectKind::InnerShadow(_)
+            )
+        })
+        .map(|e| e.id)
+        .collect();
+    let blurs: Vec<ItemId> = n
+        .effects()
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. }
+            )
+        })
+        .map(|e| e.id)
+        .collect();
+    let among =
+        |ids: &[ItemId], item: ItemId| place(ids.iter().position(|i| *i == item), ids.len());
+    match property {
+        Property::Fill(item) => {
+            format!(
+                "fill{}",
+                place(fills.iter().position(|f| f.id == item), fills.len())
+            )
+        }
+        Property::StrokeColor(item) | Property::StrokeWidth(item) => {
+            let at = place(strokes.iter().position(|s| s.id == item), strokes.len());
+            let what = match property {
+                Property::StrokeColor(_) => "colour",
+                _ => "width",
+            };
+            format!("stroke{at} {what}")
+        }
+        Property::ShadowX(item)
+        | Property::ShadowY(item)
+        | Property::ShadowBlur(item)
+        | Property::ShadowSpread(item)
+        | Property::ShadowColor(item) => {
+            let what = &property.word()["shadow ".len()..];
+            format!("shadow{} {what}", among(&shadows, item))
+        }
+        Property::Blur(item) => format!("blur{}", among(&blurs, item)),
+        p => p.word().into(),
+    }
+}
+
+/// What `property` of `n` stores ([`Fields::design_value`]).
+pub fn design_value(n: &crate::Node, property: Property) -> Option<Value> {
+    Fields::of(n).design_value(property)
+}
+
+impl Fields {
+    /// What `property` of these fields stores: the value its track shows at the
+    /// design time, an offset's neutral. `None` where the field is gone or no
+    /// longer of the kind keyed (a fill turned gradient, corners split), which
+    /// readers skip.
+    pub fn design_value(&self, property: Property) -> Option<Value> {
+        if let Some(v) = property.neutral() {
+            return Some(Value::Number(v));
+        }
+        let num = |v: f64| Some(Value::Number(v));
+        let shadow = |item| shadow_of(&self.effects, item).map(|(s, _)| s);
+        match property {
+            Property::Opacity => num(f64::from(self.opacity)),
+            Property::Fill(item) => solid(&self.fills, item).map(Value::Color),
+            Property::StrokeColor(item) => match &stroke_of(&self.strokes, item)?.brush {
+                BrushSource::Literal(Brush::Solid(c)) => Some(Value::Color(*c)),
+                _ => None,
+            },
+            Property::StrokeWidth(item) => num(stroke_of(&self.strokes, item)?.width),
+            Property::Radius => radius_of(&self.kind).ok().map(Value::Number),
+            Property::ShadowX(item) => num(shadow(item)?.offset.x),
+            Property::ShadowY(item) => num(shadow(item)?.offset.y),
+            Property::ShadowBlur(item) => num(shadow(item)?.blur),
+            Property::ShadowSpread(item) => num(shadow(item)?.spread),
+            Property::ShadowColor(item) => Some(Value::Color(shadow(item)?.color)),
+            Property::Blur(item) => match blur_of(&self.effects, item)? {
+                (r, false, _) => num(r),
+                _ => None,
+            },
+            Property::Width => num(self.kind.box_size()?.width),
+            Property::Height => num(self.kind.box_size()?.height),
+            Property::Visible => num(if self.visible { 1.0 } else { 0.0 }),
+            Property::X
+            | Property::Y
+            | Property::Rotation
+            | Property::ScaleX
+            | Property::ScaleY => None,
         }
     }
 }
@@ -158,23 +427,7 @@ pub fn keyable(doc: &Document, id: NodeId, property: Property) -> Result<NodeId,
     let owner = scope_of(doc, id)
         .filter(|s| is_scope(doc, *s))
         .ok_or(Refusal::NoOwner)?;
-    match property {
-        Property::Opacity if n.opacity_var().is_some() => Err(Refusal::Bound),
-        Property::Fill(item) => {
-            let fill = n
-                .paint()
-                .fills
-                .iter()
-                .find(|f| f.id == item)
-                .ok_or(Refusal::NoFill)?;
-            match &fill.brush {
-                BrushSource::Bound { .. } => Err(Refusal::Bound),
-                BrushSource::Literal(Brush::Solid(_)) => Ok(owner),
-                BrushSource::Literal(_) => Err(Refusal::NotSolid),
-            }
-        }
-        _ => Ok(owner),
-    }
+    field_keyable(n, property).map(|()| owner)
 }
 
 /// The solid colour of fill `item` in `fills`, if it is one.
@@ -205,15 +458,343 @@ pub fn with_key(track: &Track, ms: u32, value: Value) -> Track {
     t
 }
 
+/// The pivot `id` turns about, in its own space.
+pub fn pivot_of(doc: &Document, res: &Resolved, id: NodeId) -> Point {
+    let local = crate::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
+    let pivot = doc.get(id).and_then(|n| n.pivot());
+    crate::geometry::pivot_point(pivot, local)
+}
+
+/// The fields a layer's absolute values land on: its own, or the ones an edit
+/// in flight is about to give it ([`Self::with`]).
+#[derive(Clone, Debug)]
+pub struct Fields {
+    pub opacity: f32,
+    pub visible: bool,
+    pub fills: Vec<Keyed<crate::node::Fill>>,
+    pub strokes: Vec<Keyed<crate::node::Stroke>>,
+    pub effects: Vec<Keyed<crate::effect::Effect>>,
+    pub kind: crate::NodeKind,
+}
+
+impl Fields {
+    pub fn of(n: &crate::Node) -> Self {
+        Fields {
+            opacity: n.opacity(),
+            visible: n.visible(),
+            fills: n.paint().fills.clone(),
+            strokes: n.paint().strokes.clone(),
+            effects: n.effects().to_vec(),
+            kind: n.kind().clone(),
+        }
+    }
+
+    /// These fields with what `ops` write to layer `id`'s, in order.
+    pub fn with(mut self, id: NodeId, ops: &[Operation]) -> Self {
+        use crate::op::GeometryPatch;
+        for op in ops {
+            match op {
+                Operation::SetOpacity { id: i, opacity } if *i == id => self.opacity = *opacity,
+                Operation::SetVisible { id: i, visible } if *i == id => self.visible = *visible,
+                Operation::SetFills { id: i, fills } if *i == id => self.fills = fills.clone(),
+                Operation::SetStrokes { id: i, strokes } if *i == id => {
+                    self.strokes = strokes.clone();
+                }
+                Operation::SetEffects { id: i, effects } if *i == id => {
+                    self.effects = effects.clone();
+                }
+                Operation::SetGeometry { id: i, geometry } if *i == id => match geometry {
+                    GeometryPatch::Size(s) => {
+                        if let Some(size) = self.kind.box_size_mut() {
+                            *size = *s;
+                        }
+                    }
+                    GeometryPatch::CornerRadii(r) => {
+                        self.kind.set_corner_radii(*r);
+                    }
+                    GeometryPatch::CornerRadius(r) => {
+                        self.kind
+                            .set_corner_radii(kurbo::RoundedRectRadii::from_single_radius(*r));
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        self
+    }
+}
+
+/// The operations that give layer `id` the absolute `values` over `base`: its
+/// opacity, colours, widths, radius, shadows, blurs, size and visibility. A
+/// value whose field is gone or no longer of its kind is skipped, as is one the
+/// field already holds.
+pub fn value_ops(
+    id: NodeId,
+    base: &Fields,
+    opacity: Option<f64>,
+    values: &[(Property, Value)],
+) -> Vec<Operation> {
+    use crate::effect::EffectKind;
+    use crate::op::GeometryPatch;
+    let mut ops = Vec::new();
+    if let Some(o) = opacity.map(|o| o.clamp(0.0, 1.0) as f32)
+        && o != base.opacity
+    {
+        ops.push(Operation::SetOpacity { id, opacity: o });
+    }
+    let (mut fills, mut strokes, mut effects) = (
+        base.fills.clone(),
+        base.strokes.clone(),
+        base.effects.clone(),
+    );
+    let (mut fills_changed, mut strokes_changed, mut effects_changed) = (false, false, false);
+    let mut size = base.kind.box_size();
+    let mut radius: Option<f64> = None;
+    let mut visible = base.visible;
+    let set = |slot: &mut f64, v: f64, changed: &mut bool| {
+        *changed |= *slot != v;
+        *slot = v;
+    };
+    let paint = |brush: &mut BrushSource, c: peniko::Color, changed: &mut bool| {
+        if let BrushSource::Literal(Brush::Solid(old)) = brush {
+            *changed |= *old != c;
+            *old = c;
+        }
+    };
+    for &(property, value) in values {
+        match (property, value) {
+            (Property::Fill(item), Value::Color(c)) => {
+                if let Some(f) = fills.iter_mut().find(|f| f.id == item) {
+                    paint(&mut f.value.brush, c, &mut fills_changed);
+                }
+            }
+            (Property::StrokeColor(item), Value::Color(c)) => {
+                if let Some(s) = strokes.iter_mut().find(|s| s.id == item) {
+                    paint(&mut s.value.brush, c, &mut strokes_changed);
+                }
+            }
+            (Property::StrokeWidth(item), Value::Number(v)) => {
+                if let Some(s) = strokes
+                    .iter_mut()
+                    .find(|s| s.id == item && s.width_var.is_none())
+                {
+                    set(&mut s.value.width, v, &mut strokes_changed);
+                }
+            }
+            (
+                Property::ShadowX(item)
+                | Property::ShadowY(item)
+                | Property::ShadowBlur(item)
+                | Property::ShadowSpread(item)
+                | Property::ShadowColor(item),
+                _,
+            ) => {
+                let Some(e) = effects.iter_mut().find(|e| e.id == item) else {
+                    continue;
+                };
+                let (EffectKind::DropShadow(s) | EffectKind::InnerShadow(s)) = &mut e.value.kind
+                else {
+                    continue;
+                };
+                match (property, value) {
+                    (Property::ShadowX(_), Value::Number(v)) => {
+                        set(&mut s.offset.x, v, &mut effects_changed);
+                    }
+                    (Property::ShadowY(_), Value::Number(v)) => {
+                        set(&mut s.offset.y, v, &mut effects_changed);
+                    }
+                    (Property::ShadowBlur(_), Value::Number(v)) => {
+                        set(&mut s.blur, v, &mut effects_changed);
+                    }
+                    (Property::ShadowSpread(_), Value::Number(v)) => {
+                        set(&mut s.spread, v, &mut effects_changed);
+                    }
+                    (Property::ShadowColor(_), Value::Color(c)) => {
+                        effects_changed |= s.color != c;
+                        s.color = c;
+                    }
+                    _ => {}
+                }
+            }
+            (Property::Blur(item), Value::Number(v)) => {
+                if let Some(e) = effects.iter_mut().find(|e| e.id == item)
+                    && let EffectKind::LayerBlur { radius, ramp: None }
+                    | EffectKind::BackgroundBlur { radius, ramp: None } = &mut e.value.kind
+                {
+                    set(radius, v, &mut effects_changed);
+                }
+            }
+            (Property::Radius, Value::Number(v)) => radius = Some(v),
+            (Property::Width, Value::Number(v)) => {
+                if let Some(s) = &mut size {
+                    s.width = v;
+                }
+            }
+            (Property::Height, Value::Number(v)) => {
+                if let Some(s) = &mut size {
+                    s.height = v;
+                }
+            }
+            (Property::Visible, Value::Number(v)) => visible = v >= 0.5,
+            _ => {}
+        }
+    }
+    if fills_changed {
+        ops.push(Operation::SetFills { id, fills });
+    }
+    if strokes_changed {
+        ops.push(Operation::SetStrokes { id, strokes });
+    }
+    if effects_changed {
+        ops.push(Operation::SetEffects { id, effects });
+    }
+    if let Some(s) = size
+        && Some(s) != base.kind.box_size()
+    {
+        ops.push(Operation::SetGeometry {
+            id,
+            geometry: GeometryPatch::Size(s),
+        });
+    }
+    // A radius keys linked corners only; split since, the track is skipped.
+    if let (Some(r), Some(old)) = (radius, base.kind.corner_radii())
+        && base.kind.has_four_corners()
+        && old.top_left == old.top_right
+        && old.top_left == old.bottom_right
+        && old.top_left == old.bottom_left
+        && old.top_left != r
+    {
+        ops.push(Operation::SetGeometry {
+            id,
+            geometry: GeometryPatch::CornerRadii(kurbo::RoundedRectRadii::from_single_radius(r)),
+        });
+    }
+    if visible != base.visible {
+        ops.push(Operation::SetVisible { id, visible });
+    }
+    ops
+}
+
+/// The operations that draw `id` under `pose` over `design`, its absolute
+/// values landing on `base`.
+pub fn pose_ops(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    design: Affine,
+    pose: &Pose,
+    base: &Fields,
+) -> Vec<Operation> {
+    let mut ops = Vec::new();
+    if !pose.transform_is_neutral() {
+        ops.push(Operation::SetTransform {
+            id,
+            transform: crate::motion::compose(design, pivot_of(doc, res, id), pose),
+        });
+    }
+    ops.extend(value_ops(id, base, pose.opacity, &pose.values));
+    ops
+}
+
+/// Re-zero the offset tracks at the design time: whatever they say there moves
+/// into the design, so the stored design stays the timeline at its design time.
+/// Answers the translation and rotation (degrees) moved into the design. Only
+/// the tracks of side `by_parent` play on the timeline `design_ms` is of: an
+/// instance root's other side keeps its own design time.
+pub fn normalize(tracks: &mut [Keyed<Track>], design_ms: u32, by_parent: bool) -> (Vec2, f64) {
+    let mut moved = (Vec2::ZERO, 0.0);
+    for t in tracks.iter_mut().filter(|t| t.by_parent == by_parent) {
+        let at = match t.property {
+            Property::X | Property::Y | Property::Rotation => {
+                sample(t, f64::from(design_ms)).number().unwrap_or(0.0)
+            }
+            _ => continue,
+        };
+        if at.abs() < 1e-9 {
+            continue;
+        }
+        for k in &mut t.value.keys {
+            if let Value::Number(v) = &mut k.value {
+                *v -= at;
+            }
+        }
+        match t.property {
+            Property::X => moved.0.x += at,
+            Property::Y => moved.0.y += at,
+            _ => moved.1 += at,
+        }
+    }
+    moved
+}
+
+/// `id` with its tracks replaced by `tracks`, settled: empty tracks dropped, the
+/// offsets re-zeroed at the design time with the design moved to match, and the
+/// absolute fields set to what their tracks say there. What the editor's key
+/// edits, a design time's move and the MCP verbs all commit. `design_ms` is the
+/// design time of side `by_parent`'s timeline ([`by_parent_in`] of the scope),
+/// and only that side's tracks are settled.
+pub fn settle_node(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    mut tracks: Vec<Keyed<Track>>,
+    design_ms: u32,
+    by_parent: bool,
+) -> Vec<Operation> {
+    let Some(n) = doc.get(id) else {
+        return Vec::new();
+    };
+    tracks.retain(|t| !t.keys.is_empty());
+    let (moved, turned) = normalize(&mut tracks, design_ms, by_parent);
+    let mut ops = Vec::new();
+    if moved != Vec2::ZERO || turned != 0.0 {
+        let design = n.transform();
+        let pivot = pivot_of(doc, res, id);
+        let angle = crate::build::Orientation::of(design).angle;
+        let [a, b, c, d, _, _] = design.as_coeffs();
+        let rest = Affine::rotate(-angle) * Affine::new([a, b, c, d, 0.0, 0.0]);
+        let at = design * pivot + moved;
+        ops.push(Operation::SetTransform {
+            id,
+            transform: Affine::translate(at.to_vec2())
+                * Affine::rotate(angle + turned.to_radians())
+                * rest
+                * Affine::translate(-pivot.to_vec2()),
+        });
+    }
+    let ms = f64::from(design_ms);
+    let mut opacity = None;
+    let mut values = Vec::new();
+    for t in tracks
+        .iter()
+        .filter(|t| t.by_parent == by_parent && t.property.neutral().is_none())
+    {
+        match (t.property, sample(t, ms)) {
+            (Property::Opacity, Value::Number(v)) if (v - f64::from(n.opacity())).abs() > 1e-6 => {
+                opacity = Some(v);
+            }
+            (Property::Opacity, _) => {}
+            (p, v) => values.push((p, v)),
+        }
+    }
+    ops.extend(value_ops(id, &Fields::of(n), opacity, &values));
+    if tracks != n.tracks() {
+        ops.push(Operation::SetTracks { id, tracks });
+    }
+    ops
+}
+
 /// What the edit in `tx` owes the tracks of the absolute fields it changes, so
-/// the stored design stays the timeline at its design time. An opacity's track
-/// shifts by the change; a fill colour's takes it as its design-time key.
-/// Offsets (position, rotation, scale) need nothing: they ride on the design.
+/// the stored design stays the timeline at its design time. A number's track
+/// shifts by the change, clamped to its range; a colour's or visibility's takes
+/// the new value as its design-time key. Offsets (position, rotation, scale)
+/// need nothing: they ride on the design.
 ///
 /// A layer whose tracks `tx` writes itself, or whose owner's timeline it writes,
 /// is the editor's key edit or re-derivation, which states both sides already.
 pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
-    let mut out: Vec<(NodeId, Vec<Keyed<Track>>)> = Vec::new();
+    let mut out = Vec::new();
     let wrote_tracks = |id: NodeId| {
         tx.0.iter()
             .any(|op| matches!(op, Operation::SetTracks { id: i, .. } if *i == id))
@@ -222,12 +803,21 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
         tx.0.iter()
             .any(|op| matches!(op, Operation::SetTimeline { id: i, .. } if *i == id))
     };
+    let mut seen: Vec<NodeId> = Vec::new();
     for op in &tx.0 {
-        let (id, opacity, fills) = match op {
-            Operation::SetOpacity { id, opacity } => (*id, Some(*opacity), None),
-            Operation::SetFills { id, fills } => (*id, None, Some(fills)),
+        let id = match op {
+            Operation::SetOpacity { id, .. }
+            | Operation::SetVisible { id, .. }
+            | Operation::SetFills { id, .. }
+            | Operation::SetStrokes { id, .. }
+            | Operation::SetEffects { id, .. }
+            | Operation::SetGeometry { id, .. } => *id,
             _ => continue,
         };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
         let Some(n) = doc.get(id) else { continue };
         if n.tracks().is_empty() || wrote_tracks(id) {
             continue;
@@ -239,50 +829,44 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
             continue;
         }
         let design_ms = timeline_of(doc, own).design_ms;
-        let at = match out.iter().position(|(i, _)| *i == id) {
-            Some(i) => i,
-            None => {
-                out.push((id, n.tracks().to_vec()));
-                out.len() - 1
+        let before = Fields::of(n);
+        let after = before.clone().with(id, &tx.0);
+        let mut tracks = n.tracks().to_vec();
+        for t in tracks.iter_mut() {
+            if t.property.neutral().is_some() {
+                continue;
             }
-        };
-        let tracks = &mut out[at].1;
-        if let Some(o) = opacity {
-            let delta = f64::from(o) - f64::from(n.opacity());
-            if delta != 0.0 {
-                for t in tracks
-                    .iter_mut()
-                    .filter(|t| t.property == Property::Opacity)
-                {
+            let (old, Some(new)) = (
+                before.design_value(t.property),
+                after.design_value(t.property),
+            ) else {
+                continue;
+            };
+            if old.is_some_and(|o| o == new) {
+                continue;
+            }
+            match (old, new) {
+                (Some(Value::Number(o)), Value::Number(v)) if !t.property.is_held() => {
+                    let delta = v - o;
+                    let range = t.property.range();
                     for k in &mut t.value.keys {
-                        if let Value::Number(v) = &mut k.value {
-                            *v = (*v + delta).clamp(0.0, 1.0);
+                        if let Value::Number(x) = &mut k.value {
+                            *x += delta;
+                            if let Some(r) = &range {
+                                *x = x.clamp(*r.start(), *r.end());
+                            }
                         }
                     }
                 }
+                (_, Value::Number(_)) if !t.property.is_held() => {}
+                _ => t.value = with_key(&t.value, design_ms, new),
             }
         }
-        if let Some(fills) = fills {
-            for t in tracks.iter_mut() {
-                let Property::Fill(item) = t.property else {
-                    continue;
-                };
-                let (Some(new), old) = (solid(fills, item), solid(&n.paint().fills, item)) else {
-                    continue;
-                };
-                if old != Some(new) {
-                    t.value = with_key(&t.value, design_ms, Value::Color(new));
-                }
-            }
+        if tracks != n.tracks() {
+            out.push(Operation::SetTracks { id, tracks });
         }
     }
-    out.into_iter()
-        .filter(|(id, tracks)| {
-            doc.get(*id)
-                .is_some_and(|n| n.tracks() != tracks.as_slice())
-        })
-        .map(|(id, tracks)| Operation::SetTracks { id, tracks })
-        .collect()
+    out
 }
 
 /// What detaching the instance `root` does to the tracks in it. Its main's
@@ -353,7 +937,7 @@ pub fn detach_tracks(doc: &Document, root: NodeId) -> (Vec<Operation>, Vec<Strin
                     drop(format!(
                         "{}'s {} from its main",
                         n.name(),
-                        property_word(t.property)
+                        t.property.word()
                     ));
                 }
                 _ => {
@@ -381,17 +965,4 @@ pub fn detach_tracks(doc: &Document, root: NodeId) -> (Vec<Operation>, Vec<Strin
         });
     }
     (ops, dropped)
-}
-
-/// A property as a sentence names it.
-fn property_word(p: Property) -> &'static str {
-    match p {
-        Property::X => "x",
-        Property::Y => "y",
-        Property::Rotation => "rotation",
-        Property::ScaleX => "scale x",
-        Property::ScaleY => "scale y",
-        Property::Opacity => "opacity",
-        Property::Fill(_) => "fill",
-    }
 }

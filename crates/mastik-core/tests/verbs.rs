@@ -9641,12 +9641,11 @@ fn set_track_writes_and_removes_one_track() {
 }
 
 /// `set_track` refuses what may not be keyed in `keyable`'s words, the door's
-/// `motion::check` errors, a track that would leave the stored design off its
-/// timeline at the design time, and `by_parent` off an instance root; a key past
-/// the length is written and said.
+/// `motion::check` errors, a scale off 1 at the design time, and `by_parent` off
+/// an instance root; a key past the length is written and said.
 ///
-/// flip: `set_track` without its design-time check → `refused_why` panics at the
-/// entrance from -100.
+/// flip: `set_track` without `scale_breaks` → `refused_why` panics at the scale
+/// from 1 to 2.
 #[test]
 fn set_track_refuses_what_its_timeline_cannot_play() {
     let (mut doc, mut ids, page) = blank();
@@ -9656,15 +9655,17 @@ fn set_track_refuses_what_its_timeline_cannot_play() {
         |doc: &Document, ids: &mut IdSource, args: Value| refused_why(doc, ids, "set_track", args);
     let fade = json!([{ "ms": 0, "value": 1 }, { "ms": 400, "value": 0 }]);
 
+    // A layer inside an instance keys an override of its main's track.
     let inside = doc.get(inst).unwrap().children()[0];
-    let not = why(
-        &doc,
-        &mut ids,
-        json!({ "node": inside.to_wire(), "property": "Opacity", "keys": fade }),
-    );
     assert!(
-        not.contains("Not keyable: its motion belongs to its main"),
-        "{not}"
+        answer(
+            &doc,
+            &mut ids,
+            "set_track",
+            json!({ "node": inside.to_wire(), "property": "Opacity", "keys": fade }),
+        )
+        .is_ok(),
+        "an override inside an instance"
     );
     let loose = run(
         &mut doc,
@@ -9705,17 +9706,6 @@ fn set_track_refuses_what_its_timeline_cannot_play() {
     );
     assert!(bad.contains("two share a time"), "{bad}");
 
-    let bad = why(
-        &doc,
-        &mut ids,
-        json!({ "node": c, "property": "X", "keys": [
-            { "ms": 0, "value": -100 }, { "ms": 400, "value": 0 },
-        ] }),
-    );
-    assert!(
-        bad.contains("at the design time, 0 ms") && bad.contains("design_ms"),
-        "{bad}"
-    );
     run(
         &mut doc,
         &mut ids,
@@ -9725,11 +9715,14 @@ fn set_track_refuses_what_its_timeline_cannot_play() {
     let bad = why(
         &doc,
         &mut ids,
-        json!({ "node": c, "property": "X", "keys": [
-            { "ms": 0, "value": 0 }, { "ms": 400, "value": 50 },
+        json!({ "node": c, "property": "ScaleX", "keys": [
+            { "ms": 0, "value": 1 }, { "ms": 400, "value": 2 },
         ] }),
     );
-    assert!(bad.contains("falls between two x keys"), "{bad}");
+    assert!(
+        bad.contains("at the design time, 200 ms") && bad.contains("design scale is always 1"),
+        "{bad}"
+    );
 
     let bad = why(
         &doc,
@@ -9754,15 +9747,74 @@ fn set_track_refuses_what_its_timeline_cannot_play() {
     );
 }
 
-/// `set_timeline` refuses to move the design time off a keyed layer's design,
-/// naming the layer, and moves it where every track agrees.
+/// `set_track` with an offset that is not zero at the design time moves the
+/// design there and re-zeroes the track, as the editor settles; an opacity that
+/// differs becomes the layer's. The answer says so.
 ///
-/// flip: `set_timeline` without `retime_breaks` → `refused_why` panics.
+/// flip: `set_track` writing the tracks without `keying::settle_node` → fails at
+/// "the design moved by the entrance's start".
 #[test]
-fn set_timeline_keeps_every_keyed_layer_on_its_design() {
+fn set_track_settles_the_design_at_the_design_time() {
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, _, _] = motion_page(&mut doc, &mut ids, page);
+    let c = card.to_wire();
+    let x0 = doc.get(card).unwrap().transform().translation().x;
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "X", "keys": [
+            { "ms": 0, "value": -100 }, { "ms": 400, "value": 0 },
+        ] }),
+    )
+    .unwrap();
+    assert!(done.said.unwrap_or_default().contains("re-zeroed"));
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "X", "keys": [
+            { "ms": 0, "value": -100 }, { "ms": 400, "value": 0 },
+        ] }),
+    );
+    let n = doc.get(card).unwrap();
+    assert!(
+        (n.transform().translation().x - (x0 - 100.0)).abs() < 1e-9,
+        "the design moved by the entrance's start"
+    );
+    let keys: Vec<f64> = doc.get(card).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .filter_map(|k| k.value.number())
+        .collect();
+    assert_eq!(keys, vec![0.0, 100.0], "re-zeroed at the design time");
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "Opacity", "keys": [
+            { "ms": 0, "value": 0.25 }, { "ms": 400, "value": 1 },
+        ] }),
+    );
+    assert_eq!(
+        doc.get(card).unwrap().opacity(),
+        0.25,
+        "the design's opacity"
+    );
+}
+
+/// `set_timeline` moving the design time settles every keyed layer at the new
+/// one, naming how many moved, and refuses one that would leave a scale off 1.
+///
+/// flip: `set_timeline` without `retime_ops` → fails at "the card's design is
+/// where the track ends".
+#[test]
+fn set_timeline_settles_every_keyed_layer_at_the_new_design_time() {
     let (mut doc, mut ids, page) = blank();
     let [screen, card, _, _] = motion_page(&mut doc, &mut ids, page);
     let s = screen.to_wire();
+    let y0 = doc.get(card).unwrap().transform().translation().y;
     run(
         &mut doc,
         &mut ids,
@@ -9771,19 +9823,45 @@ fn set_timeline_keeps_every_keyed_layer_on_its_design() {
             { "ms": 0, "value": 0 }, { "ms": 600, "value": 30 },
         ] }),
     );
-    let why = refused_why(
+    let done = answer(
         &doc,
         &mut ids,
         "set_timeline",
         json!({ "node": s, "timeline": { "design_ms": 600 } }),
+    )
+    .unwrap();
+    assert!(
+        done.said
+            .unwrap_or_default()
+            .contains("1 keyed layer's design"),
+        "said"
     );
-    assert!(why.contains("“Card”") && why.contains("gives 30"), "{why}");
     run(
         &mut doc,
         &mut ids,
         "set_timeline",
-        json!({ "node": s, "timeline": { "length_ms": 2000, "design_ms": 0 } }),
+        json!({ "node": s, "timeline": { "design_ms": 600 } }),
     );
+    assert!(
+        (doc.get(card).unwrap().transform().translation().y - (y0 + 30.0)).abs() < 1e-9,
+        "the card's design is where the track ends"
+    );
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "ScaleY", "keys": [
+            { "ms": 0, "value": 2 }, { "ms": 600, "value": 1 },
+        ] }),
+    );
+    let why = refused_why(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "design_ms": 0 } }),
+    );
+    assert!(why.contains("“Card”") && why.contains("gives 2"), "{why}");
 }
 
 /// `set_instance_motion` writes an instance's clock in part over its own, a

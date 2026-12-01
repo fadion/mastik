@@ -540,7 +540,7 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // old name follows it — and a binding that no longer fits goes.
     let settled = crate::variant::settle(doc, tx, ids);
     tx.0.extend(settled);
-    // A keyed opacity or fill colour edited moves its track with it, so the
+    // A keyed absolute field edited moves its track with it, so the
     // stored design stays the timeline at its design time — before the follows,
     // so a main's settled track reaches its copies.
     let keyed = crate::keying::settle(doc, tx);
@@ -550,7 +550,13 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // after the passes above, so what they append to a main propagates too.
     let followed_from = tx.0.len();
     let follows = propagate(doc, tx);
+    // A copy whose track is its own, overridden, takes the main's field edit by
+    // a follow and its track no follow: it settles against the field as the
+    // main's did. A copy following the main's track has it among the follows,
+    // which `settle` leaves as stated.
+    let overridden = crate::keying::settle(doc, &Transaction(follows.clone()));
     tx.0.extend(follows);
+    tx.0.extend(overridden);
     keep_copy_area_names(doc, tx, followed_from);
     // And the styles once more, after everything: a follow that carried a main's
     // item onto a copy bound to a style of its own, a swap's or a structural

@@ -13,7 +13,7 @@ use crate::anim::{Look, Patches};
 use crate::motion::{At, pose, timeline_at};
 use crate::player::Player;
 use mastik_core::kurbo::{Affine, Point};
-use mastik_core::motion::{Pose, Repeat, Start, Timeline, Track, compose};
+use mastik_core::motion::{Pose, Property, Repeat, Start, Timeline, Track, Value, compose};
 use mastik_core::variable::BrushSource;
 use mastik_core::{Brush, Keyed, NodeId, Paint, geometry, local_box};
 use rustc_hash::FxHashMap;
@@ -326,12 +326,19 @@ impl Player {
     /// `paint` resolved with `pose`'s fill colours over it; `None` when the
     /// pose keys no fill the layer still has.
     fn posed_paint(&self, id: NodeId, paint: &Paint, pose: &Pose) -> Option<Paint> {
-        if pose.fills.is_empty() {
+        if !pose
+            .values
+            .iter()
+            .any(|(p, _)| matches!(p, Property::Fill(_)))
+        {
             return None;
         }
         let mut paint = self.doc.resolved_paint(id, paint).into_owned();
         let mut changed = false;
-        for (item, colour) in &pose.fills {
+        for (item, colour) in pose.values.iter().filter_map(|(p, v)| match (p, v) {
+            (Property::Fill(item), Value::Color(c)) => Some((item, c)),
+            _ => None,
+        }) {
             if let Some(f) = paint.fills.iter_mut().find(|f| f.id == *item) {
                 f.value.brush = BrushSource::Literal(Brush::Solid(*colour));
                 changed = true;

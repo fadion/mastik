@@ -380,7 +380,7 @@ pub(super) fn custom_property(property: Property) -> Option<&'static str> {
         Property::ScaleX => "--m-sx",
         Property::ScaleY => "--m-sy",
         Property::Opacity => "--m-op",
-        Property::Fill(_) => return None,
+        _ => return None,
     })
 }
 
@@ -395,20 +395,15 @@ pub(super) fn parent_property(property: Property) -> Option<&'static str> {
         Property::ScaleX => "--p-sx",
         Property::ScaleY => "--p-sy",
         Property::Opacity => "--p-op",
-        Property::Fill(_) => return None,
+        _ => return None,
     })
 }
 
 /// How the report names a track's property.
 pub(super) fn property_word(property: Property) -> &'static str {
     match property {
-        Property::X => "x",
-        Property::Y => "y",
-        Property::Rotation => "rotation",
-        Property::ScaleX => "scale x",
-        Property::ScaleY => "scale y",
-        Property::Opacity => "opacity",
         Property::Fill(_) => "fill colour",
+        p => p.word(),
     }
 }
 

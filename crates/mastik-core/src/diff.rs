@@ -1154,22 +1154,7 @@ fn start_word(s: crate::motion::Start) -> &'static str {
 
 /// A track's property as the timeline's row names it: *x*, *scale y*, *fill 2*.
 fn track_word(n: &Node, p: crate::motion::Property) -> String {
-    use crate::motion::Property;
-    match p {
-        Property::X => "x".into(),
-        Property::Y => "y".into(),
-        Property::Rotation => "rotation".into(),
-        Property::ScaleX => "scale x".into(),
-        Property::ScaleY => "scale y".into(),
-        Property::Opacity => "opacity".into(),
-        Property::Fill(item) => {
-            let fills = &n.paint().fills;
-            match fills.iter().position(|f| f.id == item) {
-                Some(i) if fills.len() > 1 => format!("fill {}", i + 1),
-                _ => "fill".into(),
-            }
-        }
-    }
+    crate::keying::track_name(n, p)
 }
 
 /// A track's keys as the inspector shows their values: px, degrees, percent,
@@ -1188,6 +1173,10 @@ fn track_keys(t: &crate::motion::Track) -> String {
         (Property::ScaleX | Property::ScaleY | Property::Opacity, V::Number(n)) => {
             format!("{}%", number(n * 100.0))
         }
+        (Property::Visible, V::Number(n)) => match n >= 0.5 {
+            true => "shown".into(),
+            false => "hidden".into(),
+        },
         (_, V::Number(n)) => number(n),
     };
     let keys: Vec<String> = t

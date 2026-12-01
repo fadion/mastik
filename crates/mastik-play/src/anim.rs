@@ -1118,16 +1118,7 @@ fn ramp_at(stops: &[mastik_core::peniko::ColorStop], offset: f32) -> Color {
     stops.last().map_or(Color::TRANSPARENT, srgb)
 }
 
-pub(crate) fn lerp_color(a: Color, b: Color, t: f32) -> Color {
-    let (x, y) = (a.components, b.components);
-    let alpha = x[3] + (y[3] - x[3]) * t;
-    if alpha <= 0.0 {
-        return Color::new([x[0], x[1], x[2], 0.0]);
-    }
-    // Premultiplied, so a clear end lends its alpha and none of its colour.
-    let rgb = |i: usize| (x[i] * x[3] + (y[i] * y[3] - x[i] * x[3]) * t) / alpha;
-    Color::new([rgb(0), rgb(1), rgb(2), alpha])
-}
+pub(crate) use mastik_core::motion::eval::lerp_color;
 
 /// `a` to `b` at `t`, moving, turning and scaling rather than blending the
 /// matrices: the linear part read as a rotation of a scale and a shear, each

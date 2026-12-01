@@ -915,8 +915,20 @@ impl Walk<'_> {
                     el.set("opacity", format!("var({name}, {design})"));
                     name
                 }
-                p if around => motion::parent_property(p).expect("only a fill has none"),
-                p => motion::custom_property(p).expect("only a fill has none"),
+                p => {
+                    let name = match around {
+                        true => motion::parent_property(p),
+                        false => motion::custom_property(p),
+                    };
+                    let Some(name) = name else {
+                        self.report.motion(format!(
+                            "{who}: its {word} track is not written by code export yet, so it \
+                             is left out"
+                        ));
+                        continue;
+                    };
+                    name
+                }
             };
             let mut notes = Vec::new();
             let frames = motion::keyframes(t, custom, timeline.length_ms, &mut notes);

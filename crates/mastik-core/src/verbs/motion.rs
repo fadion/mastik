@@ -3,14 +3,17 @@
 //! snapshot's `motion` answers in, so what an agent reads it writes back as it was.
 //!
 //! The stored design is the timeline at its design time, and these verbs keep it
-//! so by refusing what would break it rather than moving the design: that move
-//! needs the evaluator, which lives in `mastik_play`.
+//! so as the editor does: a track or a design-time move that says otherwise
+//! moves the design (`keying::settle_node`), and the answer says how. Only a
+//! scale off 1 at the design time is refused, since no design holds a scale.
 
 use super::{Args, Ctx, Done, VerbError, loose, settle};
+use crate::Resolved;
 use crate::document::Document;
 use crate::id::NodeId;
 use crate::item::Keyed;
 use crate::keying::{self, Refusal};
+use crate::motion::eval::sample;
 use crate::motion::{
     Direction, Ends, InstanceClock, Key, Property, Repeat, Snap, Start, Timeline, Track, Value,
 };
@@ -194,71 +197,60 @@ fn same(a: Value, b: Value) -> bool {
     }
 }
 
-/// What `keys` give at `ms` when no ease decides it: the first key's before it,
-/// the last's after it, a key's own at its time, or two neighbours' shared
-/// value. `None` between two keys that differ.
-fn known_at(keys: &[Key], ms: u32) -> Option<Value> {
-    let first = keys.first()?;
-    if ms <= first.ms {
-        return Some(first.value);
+/// How settling `track` on layer `id` at `design_ms` moves the stored design,
+/// in words, or `None` when the track already shows the design there. The stored
+/// design is what the timeline shows at its design time, so a track that says
+/// otherwise moves the design, and an offset track is re-zeroed there.
+fn design_moves(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
+    let want = keying::design_value(doc.get(id)?, track.property)?;
+    let got = sample(track, f64::from(design_ms));
+    if same(got, want) {
+        return None;
     }
-    let i = keys.partition_point(|k| k.ms < ms);
-    let Some(b) = keys.get(i) else {
-        return keys.last().map(|k| k.value);
-    };
-    if b.ms == ms {
-        return Some(b.value);
-    }
-    let a = &keys[i - 1];
-    same(a.value, b.value).then_some(a.value)
-}
-
-/// What the timeline must show of `property` on layer `id` at its design time:
-/// the stored design. `None` for a fill that is gone or not solid.
-fn design_value(doc: &Document, id: NodeId, property: Property) -> Option<Value> {
-    let n = doc.get(id)?;
-    Some(match property {
-        Property::Opacity => Value::Number(f64::from(n.opacity())),
-        Property::Fill(item) => Value::Color(keying::solid(&n.paint().fills, item)?),
-        other => Value::Number(other.neutral()?),
+    let name = track.property.word();
+    Some(match track.property.neutral() {
+        Some(_) if !moves_into_design(track.property) => return None,
+        Some(_) => format!(
+            "the {name} track gives {} at the design time, {design_ms} ms, so the layer's \
+             design moved by that and the track was re-zeroed there: the stored design is what \
+             the timeline shows at its design time",
+            shown(got)
+        ),
+        None => format!(
+            "the {name} track gives {} at the design time, {design_ms} ms, so the layer's \
+             {name} is now {} (it was {}): the stored design is what the timeline shows at its \
+             design time",
+            shown(got),
+            shown(got),
+            shown(want)
+        ),
     })
 }
 
-/// Why `track` on layer `id` would leave the stored design something other than
-/// what its timeline shows at `design_ms`, or `None` when it would not.
-fn breaks_design(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
-    let want = design_value(doc, id, track.property)?;
-    let name = property_word(track.property);
-    match known_at(&track.keys, design_ms) {
-        Some(got) if same(got, want) => None,
-        Some(got) => Some(format!(
-            "at the design time, {design_ms} ms, the {name} track gives {}, where the layer's \
-             design is {}: the stored design is what the timeline shows at its design time. Key \
-             {} there, or move the design time with `set_timeline`'s `design_ms`",
-            shown(got),
-            shown(want),
-            shown(want)
-        )),
-        None => Some(format!(
-            "the design time, {design_ms} ms, falls between two {name} keys that differ: the \
-             stored design is what the timeline shows there, so key it, with the layer's design \
-             ({}), or move the design time onto a key with `set_timeline`'s `design_ms`",
-            shown(want)
-        )),
-    }
+/// Whether settling moves what `property` says at the design time into the
+/// design. A scale cannot: a layer's design scale is always 1, so its track
+/// must show 1 there ([`scale_breaks`]).
+fn moves_into_design(property: Property) -> bool {
+    !matches!(property, Property::ScaleX | Property::ScaleY)
 }
 
-/// A property as a refusal names it, the timeline panel's word.
-fn property_word(p: Property) -> &'static str {
-    match p {
-        Property::X => "x",
-        Property::Y => "y",
-        Property::Rotation => "rotation",
-        Property::ScaleX => "scale x",
-        Property::ScaleY => "scale y",
-        Property::Opacity => "opacity",
-        Property::Fill(_) => "fill",
+/// Why a scale `track` cannot be settled at `design_ms`: it shows other than
+/// 1 there, which no design can hold. `None` for any other track.
+fn scale_breaks(track: &Track, design_ms: u32) -> Option<String> {
+    if moves_into_design(track.property) {
+        return None;
     }
+    let got = sample(track, f64::from(design_ms));
+    if same(got, Value::Number(1.0)) {
+        return None;
+    }
+    Some(format!(
+        "at the design time, {design_ms} ms, the {} track gives {}, where a layer's design \
+         scale is always 1: key 1 there, or move the design time with `set_timeline`'s \
+         `design_ms`",
+        track.property.word(),
+        shown(got)
+    ))
 }
 
 /// Every layer whose tracks play on `owner`'s timeline, with those tracks: its
@@ -292,21 +284,48 @@ fn keyed_members(doc: &Document, owner: NodeId) -> Vec<(NodeId, Vec<Track>)> {
 }
 
 /// Why moving `owner`'s design time to `design_ms` would leave a keyed layer's
-/// design off its timeline, or `None`.
+/// scale off 1 there, which no design can hold, or `None`.
 fn retime_breaks(doc: &Document, owner: NodeId, design_ms: u32) -> Option<String> {
     keyed_members(doc, owner)
         .into_iter()
         .find_map(|(id, tracks)| {
             tracks.iter().find_map(|t| {
-                breaks_design(doc, id, t, design_ms).map(|why| {
-                let name = doc.get(id).map(|n| n.name().to_string()).unwrap_or_default();
-                format!(
-                    "moving the design time keeps no keyed layer's design: “{name}” (`{}`): {why}",
-                    id.to_wire()
-                )
-            })
+                scale_breaks(t, design_ms).map(|why| {
+                    let name = doc
+                        .get(id)
+                        .map(|n| n.name().to_string())
+                        .unwrap_or_default();
+                    format!(
+                        "moving the design time would leave “{name}” (`{}`) scaled at its design: \
+                     {why}",
+                        id.to_wire()
+                    )
+                })
             })
         })
+}
+
+/// Every keyed layer of `owner`'s timeline settled at `design_ms`, its design
+/// becoming what the timeline shows there, as the editor's design-time move
+/// does; with the number of layers whose design moved.
+fn retime_ops(
+    doc: &Document,
+    res: &Resolved,
+    owner: NodeId,
+    design_ms: u32,
+) -> (Vec<Operation>, usize) {
+    let mut ops = Vec::new();
+    let mut moved = 0;
+    for (id, _) in keyed_members(doc, owner) {
+        let Some(n) = doc.get(id) else { continue };
+        let side = id != owner && keying::by_parent(doc, id);
+        let settled = keying::settle_node(doc, res, id, n.tracks().to_vec(), design_ms, side);
+        if !settled.is_empty() {
+            moved += 1;
+        }
+        ops.extend(settled);
+    }
+    (ops, moved)
 }
 
 /// `set_timeline`: an owner's timeline settings, given in part over its own, or
@@ -346,15 +365,22 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         t.check().map_err(|e| a.invalid("timeline", e))?;
     }
     let design_ms = next.unwrap_or_default().design_ms;
-    if design_ms != own.unwrap_or_default().design_ms
-        && let Some(why) = retime_breaks(ctx.doc, id, design_ms)
-    {
+    let mut ops = vec![Operation::SetTimeline { id, timeline: next }];
+    if design_ms == own.unwrap_or_default().design_ms {
+        return Ok(Done::ops(ops));
+    }
+    if let Some(why) = retime_breaks(ctx.doc, id, design_ms) {
         return Err(a.invalid("timeline", why));
     }
-    Ok(Done::ops(vec![Operation::SetTimeline {
-        id,
-        timeline: next,
-    }]))
+    let (settled, moved) = retime_ops(ctx.doc, ctx.res, id, design_ms);
+    ops.extend(settled);
+    Ok(match moved {
+        0 => Done::ops(ops),
+        n => Done::ops(ops).saying(format!(
+            "{} now what the timeline shows at {design_ms} ms, the new design time",
+            super::plural(n, "keyed layer's design is", "keyed layers' designs are"),
+        )),
+    })
 }
 
 /// `set_track`: one property's track on a layer, written whole or removed with
@@ -380,8 +406,8 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let owner = match keying::keyable(doc, id, property) {
         Ok(owner) => main.unwrap_or(owner),
         Err(Refusal::NoOwner) if main.is_some() => main.unwrap_or(id),
-        // A field bound since, or a fill gone or no longer solid, still lets go.
-        Err(Refusal::Bound | Refusal::NotSolid | Refusal::NoFill) if removing => id,
+        // A field bound since, or gone or changed in kind, still lets go.
+        Err(why) if removing && why.lets_go() => id,
         Err(why) => return Err(a.invalid("node", format!("Not keyable: {}", why.reason()))),
     };
     let own = n.tracks();
@@ -416,24 +442,29 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     }
     crate::motion::check(&tracks).map_err(|e| a.invalid("keys", e))?;
     let timeline = keying::timeline_of(doc, owner);
-    if let Some(why) = breaks_design(doc, id, &track, timeline.design_ms) {
+    if let Some(why) = scale_breaks(&track, timeline.design_ms) {
         return Err(a.invalid("keys", why));
     }
-    let done = Done::ops(vec![Operation::SetTracks { id, tracks }]);
+    let moved = design_moves(doc, id, &track, timeline.design_ms);
+    let ops = keying::settle_node(doc, ctx.res, id, tracks, timeline.design_ms, by_parent);
     let past = track
         .keys
         .iter()
         .filter(|k| k.ms > timeline.length_ms)
         .count();
-    Ok(match past {
-        0 => done,
-        n => done.saying(format!(
+    let past = (past > 0).then(|| {
+        format!(
             "{} past the timeline's length, {} ms, and never {}: lengthen it with \
              `set_timeline`'s `length_ms`",
-            super::plural(n, "key lies", "keys lie"),
+            super::plural(past, "key lies", "keys lie"),
             timeline.length_ms,
-            if n == 1 { "plays" } else { "play" },
-        )),
+            if past == 1 { "plays" } else { "play" },
+        )
+    });
+    let said: Vec<String> = [moved, past].into_iter().flatten().collect();
+    Ok(match said.is_empty() {
+        true => Done::ops(ops),
+        false => Done::ops(ops).saying(said.join(". ")),
     })
 }
 

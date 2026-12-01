@@ -4,8 +4,9 @@ Keyframe timelines animate what happens *within* one screen or one variant once 
 screen settling in, a loader, a hovered icon nudging. Prototyping keeps the motion *between*
 them (`prototyping-model.md`). **Only what CSS `@keyframes` can play is keyable**, so the canvas,
 the player and code export play the same numbers and code export never needs a script. Core:
-`mastik_core::motion` (the data), `mastik_core::keying` (owners, what may be keyed, the
-every-door pass); `mastik_play::motion` (evaluation at a time); the app's `motion/`,
+`mastik_core::motion` (the data) and `motion::eval` (evaluation at a time, re-exported as
+`mastik_play::motion`), `mastik_core::keying` (owners, what may be keyed, settling a layer, the
+every-door pass); the app's `motion/`,
 `panels/keys.rs` and `panels/clock.rs` (the editor). An agent writes motion through the MCP
 verbs `set_timeline`, `set_track` and `set_instance_motion` (core `verbs/motion.rs`; `mcp.md`,
 *Motion*).
@@ -54,18 +55,34 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **Values are decomposed, never the `Affine`.** `Property::X` and `Y` are offsets in the parent's
   space in px, `Rotation` an offset in degrees with turns kept (0 → 720 is two turns, which a
   matrix cannot say), `ScaleX` and `ScaleY` factors (1 is the design, since a layer's design scale
-  is always 1). `Opacity` (0–1) and `Fill(item)` (the solid fill with that item id on the same
-  layer, a colour) are absolute. Skew and flip are never keyed.
+  is always 1). Every other property is **absolute**, equal to the stored field at the design
+  time:
+
+  | Property | Value |
+  | --- | --- |
+  | `Opacity` | 0–1 |
+  | `Fill(item)`, `StrokeColor(item)` | the colour of the solid fill or stroke with that item id |
+  | `StrokeWidth(item)` | that stroke's width, 0 to `MAX_STROKE_WIDTH` |
+  | `Radius` | a frame's or rectangle's corner radius, its four corners linked, ≥ 0 |
+  | `ShadowX`, `ShadowY`, `ShadowBlur`, `ShadowSpread`, `ShadowColor` (item) | that drop or inner shadow's offset, blur (≥ 0), spread and colour |
+  | `Blur(item)` | that even layer or background blur's radius, ≥ 0 |
+  | `Width`, `Height` | the layer's box size, ≥ 0 |
+  | `Visible` | 1 or 0, always held: `sample` jumps at each key whatever its ease says |
+
+  `Property::range` gives a number's bounds, `word` its name in a sentence, `item` the item it
+  names and `is_held` whether it only holds; `keying::track_name` names its row (*stroke 2
+  width*, *shadow blur*). Skew and flip are never keyed.
 - **Eases** are `Ease::Curve` (the prototype's `Easing` set and custom cubic), `Ease::Spring`
   (mass, stiffness, damping: its segment is its settle time, cut at the next key if that comes
   first) and `Ease::Steps { count, jump }`, CSS `steps()`, offered on keys only. *Hold* is
   `steps(1, jump-end)`, not a fourth kind. A new key takes `EaseOut`, the curve a new prototype
   link takes.
 - **The door** (`motion::check`) refuses a track with no keys, keys out of time order, a
-  non-finite value, a value of the wrong kind for its property, an opacity outside 0–1, an
-  unusable ease, and a property keyed twice by one timeline. A fill reference is never checked: it
-  may dangle, and readers skip a track whose fill is gone. The loader drops a track the door would
-  refuse rather than the file, and a timeline likewise.
+  non-finite value, a value of the wrong kind for its property, a number outside its property's
+  range (`OpacityRange`, `Range`), a visibility other than 1 or 0 (`NotOnOff`), an unusable ease,
+  and a property keyed twice by one timeline. An item reference is never checked: it may dangle,
+  and readers skip a track whose fill, stroke or effect is gone. The loader drops a track the
+  door would refuse rather than the file, and a timeline likewise.
 - **Never drawn.** `SetTracks` and `SetTimeline` answer `false` to `changes_ink`: the stored design
   is the timeline at its design time, and only the playhead's own layer draws a track.
 - **Compare reports motion per layer, in its own words** (`diff::motion_changes`), never as saved
@@ -77,9 +94,21 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 ### What may be keyed
 
 `keying::keyable(doc, id, property)` answers the scope the key goes on (`keying::scope_of`), or a
-`Refusal` whose `reason()` is the tooltip's text after *Not keyable:*: no owner, a mask, a chart
-part, a list copy, a field bound to a variable, a fill that is not solid, a fill that is gone. The
-scope is the layer's owner, else the instance whose inside it is (`keying::inside_of`), which
+`Refusal` whose `reason()` is the tooltip's text after *Not keyable:*. The layer is refused for
+having no owner, being a mask, a chart part or a list copy; the field, per property:
+
+| Refusal | When |
+| --- | --- |
+| `Bound` | the field is bound to a variable: opacity, visibility, a stroke's width, any corner, the shadow's or blur's effect slot, the size axis, or a fill's or stroke's paint |
+| `NotSolid` | a fill's or stroke's paint is not a solid colour (*only a solid colour can be keyed*) |
+| `NoFill`, `NoStroke`, `NoShadow`, `NoBlur` | the item is gone, or the effect is not that kind |
+| `Ramp` | the blur is progressive; CSS blurs evenly |
+| `NoCorners`, `SplitCorners` | not a frame or rectangle; its corners are not linked |
+| `NoSize` | the kind has no box of its own (`NodeKind::box_size`) |
+
+`Refusal::lets_go` says whether a removal of the track still passes: every field refusal does,
+since the field changed after it was keyed; the layer refusals do not. The scope is the layer's
+owner, else the instance whose inside it is (`keying::inside_of`), which
 plays its main's timeline: a layer inside an instance keys an override of its main's track. The
 editor
 adds code export's own refusal, `motion_blocker` (a layer inside a group written as one picture),
@@ -102,16 +131,28 @@ fields:
 
 - **The stored design is what the timeline shows at `design_ms`** (0 unless moved), so every
   reader that knows no time — layout, SVG and PNG export, search, the snapshot's values — stays
-  correct unchanged. An offset track is zero there; an absolute track equals the stored value.
-- **Every door keeps that true.** `keying::settle` runs in `propagate::owed` before the follows,
-  so a main's settled track reaches its copies. A layer inside an instance settles against its
-  main's timeline (`keying::timeline_of` of an instance root is its shown main's), so an edit of a
-  copy's keyed opacity shifts the copy's own track, overriding it. An edited opacity shifts its
-  track by the change, clamped to 0–1; an edited solid fill colour becomes its track's key at the design time, added
-  if none is there. Offsets need nothing when the design moves, so moving a keyed layer outside
-  Motion mode carries its whole track. A transaction that writes the layer's tracks or its
-  owner's timeline itself is skipped: it is the editor's key edit or re-derivation, which states
-  both sides already.
+  correct unchanged. An offset track is zero there; an absolute track equals the stored value
+  (`keying::design_value`, read off a layer's `Fields`; `Fields::with` folds in an edit in
+  flight).
+- **Settling a layer** (`keying::settle_node`) is what every write of tracks commits: the editor's
+  key edits, a design-time move and the MCP verbs. Empty tracks are dropped, the offsets are
+  re-zeroed at the design time with the design moved by what they said there (`normalize`), and
+  the absolute fields are set to what their tracks show there (`value_ops`). Only one side's
+  tracks are settled, the side (`by_parent`) whose timeline the design time is of: an instance
+  root's other side plays on another timeline with its own design time.
+- **Every door keeps that true.** `keying::settle` takes any `SetOpacity`, `SetVisible`,
+  `SetFills`, `SetStrokes`, `SetEffects` or `SetGeometry` on a keyed layer and compares each
+  absolute property's design value before and after: a number's track shifts by the change,
+  clamped to its range; a colour's or visibility's takes the new value as its key at the design
+  time, added if none is there. Offsets need nothing when the design moves, so moving a keyed
+  layer outside Motion mode carries its whole track. A layer inside an instance settles against
+  its main's timeline (`keying::timeline_of` of an instance root is its shown main's), so an edit
+  of a copy's keyed field shifts the copy's own track, overriding it. A transaction that writes
+  the layer's tracks or its owner's timeline itself is skipped: it is the editor's key edit or
+  re-derivation, which states both sides already.
+- **`propagate::owed` runs it twice**: before the follows, so a main's settled track reaches the
+  copies that follow it, and over the follows, so a copy whose track is its own shifts with the
+  main's field edit that reached it by a follow.
 - **Before a timeline starts its owner shows the first key**, so an entrance whose first key is
   hidden puts its design time at the settled end, which PNG export and reduced motion show.
 
@@ -130,6 +171,9 @@ compose both, but for a React or Vue use (*Two owners in code*).
   follows its main's track — keys, eases and all — while it still equals the main's old one, and
   editing any key of a track on a copy overrides that whole track. Keys have no identity of their
   own, so a per-key override would have nothing to match when the main adds or moves a key.
+- **An overridden track still follows the field it keys**: a main's edit of a keyed field reaches
+  the copy by a follow, and the copy's own track shifts with it as the main's did (`keying::settle`
+  over the follows, *The design is the timeline at its design time*).
 - A reset puts back the main's track (`reset::state_ops` writes `SetTracks`), and push carries
   an instance's track to its main track by track.
 - **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
@@ -142,25 +186,32 @@ compose both, but for a React or Vue use (*Two owners in code*).
   untouched, since it still plays its own main's timeline. What cannot be carried is named on the
   status line (*Detached; its motion plays without …*): its repeat, its direction, a negative
   delay (taken as 0), and a root property both owners key, whose main's track goes. The detached
-  design is not re-settled at the new timeline's design time: core has no evaluator.
+  design is not re-settled at the new timeline's design time, so it can differ from what its
+  timeline shows there.
 
 ## Evaluation
 
-`mastik_play::motion` holds the only evaluator; the canvas's playhead, the player and the export's
-checks all call it, so they agree.
+`mastik_core::motion::eval` holds the only evaluator, with the transitions' easing curves and
+springs; `mastik_play::motion` re-exports it. It lives in core because core's doors (the MCP
+verbs, `keying`'s settling) need a value at a time; the canvas's playhead, the player and the
+export's checks call the same functions, so they all agree.
 
 - **`sample(track, ms)`**: the first key's value before it, the last key's after it, and between two
-  keys the earlier key's ease. Colours mix in sRGB premultiplied, as smart animate's do, and never
-  overshoot; a spring's number may.
+  keys the earlier key's ease; a held property (visibility) jumps at each key whatever the ease.
+  Colours mix in sRGB premultiplied, as smart animate's do, and never overshoot; a spring's number
+  may.
 - **`timeline_at(clock, length, elapsed)`**: CSS's `animation-*` arithmetic — delay (negative
   starts part-way in), speed, iterations, direction and fill mode (`Ends`: design, first key,
   last key, both) — answering a time on the timeline or `At::Design`. *Hold* shows the frame its
   negative delay picks. `Timeline::clock()` gives a screen's clock, `InstanceClock::over` an
   instance's.
-- **`pose(tracks, by_parent, ms)`** gathers one owner's tracks into a `Pose`, and
-  `motion::compose(design, pivot, pose)` turns it into the layer's local transform in CSS's
-  order: `translate`, then `rotate` and `scale` about the pivot, then the static skew and flip.
-  The design's own rotation joins the pose's, so a neutral pose returns the design unchanged.
+- **`pose(tracks, by_parent, ms)`** gathers one owner's tracks into a `Pose`: the offsets, the
+  opacity, and every other absolute property in `Pose::values`, each bounded number clamped to its
+  range, since a spring may overshoot. `keying::pose_ops` draws it as operations: the transform
+  from `motion::compose`, the values landed on the layer's `Fields` (`value_ops`).
+- **`motion::compose(design, pivot, pose)`** gives the layer's local transform in CSS's order:
+  `translate`, then `rotate` and `scale` about the pivot, then the static skew and flip. The
+  design's own rotation joins the pose's, so a neutral pose returns the design unchanged.
 
 ## Export
 
@@ -411,7 +462,7 @@ person's playhead is not its.
   other's, scales and opacity divided by the other's. In the instance's own view the root's
   around-side is not composed, since the around timeline's time is unknown there.
 - **Then the offsets are re-zeroed at the design time**, the design moved by what they said there
-  (`normalize`, `settle_node`), so at the design time a key and the design move together.
+  (`keying::normalize`, `keying::settle_node`), so at the design time a key and the design move together.
 - The step is *Key Card x*, *Key Card* for several properties of one layer, or *Key 3 layers*,
   under `icon::KEYFRAME`.
 
@@ -541,6 +592,10 @@ delay*, …).
   editor's key edits and `retime_design` already set the design and the tracks together; settling
   them again would shift an opacity track twice. `a_fill_edit_sets_the_design_time_key` pins the
   skip.
+- **`propagate::owed`'s second `keying::settle` reads the follows alone**, and the same skip keeps
+  it from shifting a copy that follows its main's track, since that track is among the follows.
+  Dropping it lets a copy's overridden track drift from its field; pinned by
+  `a_copys_own_track_moves_with_its_mains_field_edit`.
 - **An instance root writes every `--m-*`, even those at the timeline's own (a React or Vue use
   as `initial`), and its own animation on the timeline around it reads none.** Custom properties
   inherit, so a nested
@@ -550,5 +605,7 @@ delay*, …).
 ## Save format
 
 Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`, each absent when
-empty; the loader drops a clock the door would refuse. Each bump is a number only, applied to a
+empty, and v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
+visibility), which an older build would drop on load; the loader drops a clock the door would
+refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.
