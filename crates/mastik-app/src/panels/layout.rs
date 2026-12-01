@@ -159,6 +159,11 @@ impl Mark {
 const SPACING_NOT_KEYABLE: &str =
     "a layout's gap and padding move every layer in it; key those layers instead";
 
+/// Why an item's min and max sizes are never keyed, for their controls' tooltip
+/// in Motion mode.
+const LIMITS_NOT_KEYABLE: &str =
+    "a min or max size lays the layout out again on every frame; key the layer's size instead";
+
 const fn bar(x: f32, y: f32, w: f32, h: f32) -> Mark {
     Mark::Bar { x, y, w, h, a: 1.0 }
 }
@@ -2424,7 +2429,11 @@ impl MastikApp {
         if ui::fold_rule_noted(ui, "Min / max", open, 0, Some(&summary)).clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(key, !open));
         }
-        if open {
+        if !open {
+            return;
+        }
+        let why = self.refusal(LIMITS_NOT_KEYABLE);
+        ui::refusing(ui, why, |ui| {
             let limits: [Limit; 4] = [
                 ("Min width", true, |i| i.min_width, |i, d| i.min_width = d),
                 ("Max width", true, |i| i.max_width, |i, d| i.max_width = d),
@@ -2470,7 +2479,7 @@ impl MastikApp {
                     key,
                 );
             }
-        }
+        });
     }
 
     /// One axis's limits as a rail over its two rows: the band they allow and where

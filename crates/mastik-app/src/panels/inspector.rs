@@ -193,6 +193,11 @@ const BLEND_NOT_KEYABLE: &str = "CSS switches a blend mode at once, never betwee
 const SIDES_NOT_KEYABLE: &str =
     "the stroke has a width per side; give every side one width to key it";
 
+/// Why a sharpen's, noise's, texture's, glass's or colour filter's numbers take no
+/// track, after *Not keyable:*.
+const EFFECT_NOT_KEYABLE: &str =
+    "CSS has no filter for this effect, so code export draws the layer as a picture";
+
 /// Why an image fill's framing takes no track, after *Not keyable:*.
 pub(crate) const FRAMING_NOT_KEYABLE: &str =
     "a fill keys only its solid colour, never an image's framing";
@@ -5679,13 +5684,17 @@ impl MastikApp {
 
     /// The override the field keying `property` on `id` carries, as its tip and
     /// its reset: the timeline's track row holds the ↺ too, since in Motion mode
-    /// the field's prefix is its key. `None` for a field that is not overridden,
-    /// and for a paint's or effect's value, whose row in its list holds the ↺.
+    /// the field's prefix is its key. A fill's, stroke's or effect's track resets
+    /// that one item, as its row's ↺ in the card does. `None` for a field that is
+    /// not overridden.
     pub(crate) fn track_reset(
         &self,
         id: NodeId,
         property: MotionProperty,
     ) -> Option<(String, Transaction)> {
+        if let Some(item) = property.item() {
+            return self.item_track_reset(id, property, item);
+        }
         let mark = match property {
             MotionProperty::Opacity => self.appearance_marks(id).opacity,
             MotionProperty::Radius => self.appearance_marks(id).radius,
@@ -5711,6 +5720,46 @@ impl MastikApp {
             _ => None,
         }?;
         Some((mark.tip, mark.tx))
+    }
+
+    /// [`MastikApp::track_reset`] for a property naming `item`: the item's reset
+    /// to its main's, when its list holds it with another value.
+    fn item_track_reset(
+        &self,
+        id: NodeId,
+        property: MotionProperty,
+        item: mastik_core::ItemId,
+    ) -> Option<(String, Transaction)> {
+        use mastik_core::reset::{ItemState, item_states, reset_item};
+        fn one<T: Clone + PartialEq>(
+            src: Option<Vec<Keyed<T>>>,
+            cur: &[Keyed<T>],
+            item: mastik_core::ItemId,
+        ) -> Option<Vec<Keyed<T>>> {
+            let src = src?;
+            let at = cur.iter().position(|c| c.id == item)?;
+            (item_states(&src, cur)[at] == ItemState::Overridden)
+                .then(|| reset_item(&src, cur, item))
+        }
+        let node = self.session.doc.get(id)?;
+        let op = match property {
+            MotionProperty::Fill(_) => {
+                let fills = &node.paint().fills;
+                let next = one(self.source_list(id, |n| &n.paint().fills), fills, item)?;
+                Operation::SetFills { id, fills: next }
+            }
+            MotionProperty::StrokeColor(_) | MotionProperty::StrokeWidth(_) => {
+                let strokes = &node.paint().strokes;
+                let next = one(self.source_list(id, |n| &n.paint().strokes), strokes, item)?;
+                Operation::SetStrokes { id, strokes: next }
+            }
+            _ => {
+                let effects = node.effects();
+                let next = one(self.source_list(id, |n| n.effects()), effects, item)?;
+                Operation::SetEffects { id, effects: next }
+            }
+        };
+        Some(("Reset to main".to_owned(), Transaction(vec![op])))
     }
 
     /// One layer's opacity field, `fw` wide, for both Appearance cards. Bound, it
@@ -11870,7 +11919,15 @@ impl MastikApp {
                     self.effect_tile(ui, subjects, index, inner);
 
                     // --- the numbers that kind has -----------------------------
-                    match &effect.kind {
+                    let why = match effect.kind {
+                        EffectKind::Sharpen { .. }
+                        | EffectKind::Noise(_)
+                        | EffectKind::Texture(_)
+                        | EffectKind::Glass(_)
+                        | EffectKind::Filters(_) => self.refusal(EFFECT_NOT_KEYABLE),
+                        _ => None,
+                    };
+                    ui::refusing(ui, why, |ui| match &effect.kind {
                         EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = COL;
@@ -12538,7 +12595,7 @@ impl MastikApp {
                                 });
                             }
                         }
-                    }
+                    });
                 });
             })
             .response;

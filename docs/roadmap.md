@@ -45,12 +45,8 @@ built (`design/motion.md`); the rules below go there as each part lands. Taken i
   track off its design value the handles and the drawn layer disagree.
 - **Rotation with a keyed size turns about different pivots**: the playhead and the player rotate
   about the design box's pivot, while CSS's `transform-origin` follows the animated box.
-- **Fields outside the keyable set show no key mark and no refusal**: sharpen, noise, glass
-  numbers, the Item card's min and max.
 - **Code export shows a child its own visibility track shows while an ancestor's track hides
   it**, since CSS draws a visible element inside a hidden one; reported, not fixed.
-- **A stroke's, shadow's or blur's track row has no override ↺** (`MastikApp::track_reset`),
-  though its field in the card carries an override mark.
 
 **Slices** (slices 1 and 2, a screen's timeline and component timelines, are built):
 3. **The rest of the keyable set**, what is left of it:

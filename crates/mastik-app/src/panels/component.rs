@@ -3068,6 +3068,63 @@ mod tests {
         assert_eq!(f.app.session.doc.get(f.ir).unwrap().opacity(), 1.0);
     }
 
+    /// A stroke's track row carries its item's override: an instance's widened
+    /// stroke offers the reset of that stroke alone, its colour row the same, and
+    /// the main's other stroke, untouched, nothing.
+    ///
+    /// flip: `item_track_reset` answering `None` for strokes → fails at "the
+    /// widened stroke is overridden".
+    #[test]
+    fn an_item_track_row_carries_its_items_override() {
+        use mastik_core::motion::Property;
+        use mastik_core::{Stroke, keyed_by_position};
+        let ctx = egui::Context::default();
+        let mut f = fixture(&ctx);
+        let stroke = |w: f64| Stroke {
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(1, 2, 3)).into(),
+            width: w,
+            ..Default::default()
+        };
+        let main = keyed_by_position([stroke(1.0), stroke(2.0)]);
+        let r = f.app.session.doc.get(f.m).unwrap().children()[0];
+        assert!(
+            f.app
+                .session
+                .commit(Transaction(vec![Operation::SetStrokes {
+                    id: r,
+                    strokes: main.clone(),
+                }]))
+        );
+        let own = &f.app.session.doc.get(f.ir).unwrap().paint().strokes;
+        assert_eq!(own, &main, "the fixture: it propagated");
+        let mut wide = main.clone();
+        wide[0].value.width = 6.0;
+        assert!(
+            f.app
+                .session
+                .commit(Transaction(vec![Operation::SetStrokes {
+                    id: f.ir,
+                    strokes: wide,
+                }]))
+        );
+        let (a, b) = (main[0].id, main[1].id);
+        let (_, tx) = f
+            .app
+            .track_reset(f.ir, Property::StrokeWidth(a))
+            .expect("the widened stroke is overridden");
+        assert!(
+            f.app.track_reset(f.ir, Property::StrokeColor(a)).is_some(),
+            "its colour row too"
+        );
+        assert!(
+            f.app.track_reset(f.ir, Property::StrokeWidth(b)).is_none(),
+            "the other stroke follows"
+        );
+        f.app.commit_reset(tx);
+        let now = &f.app.session.doc.get(f.ir).unwrap().paint().strokes;
+        assert_eq!(now, &main, "the main's stroke back");
+    }
+
     /// **A copy's corner binding is a radius override**: the main's rect bound to
     /// *radius/md*, the copy's rebound to *radius/lg* marks the radius field, its
     /// tip naming the main's variable and its ↺ putting that binding back; one

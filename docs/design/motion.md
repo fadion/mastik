@@ -126,6 +126,8 @@ fields:
 | A gradient's geometry, stop bar and stop handles in the picker | `STOPS_NOT_KEYABLE`: *a gradient's stops are not keyed yet: CSS animates them only through registered properties* |
 | A mesh's or a pattern's face in the picker | `PAINT_NOT_KEYABLE`: *only a solid fill's colour can be keyed* |
 | The Appearance header's blend mode | `BLEND_NOT_KEYABLE`: *CSS switches a blend mode at once, never between two* |
+| A sharpen's, noise's, texture's, glass's or colour filter's numbers in the effect popover | `EFFECT_NOT_KEYABLE`: *CSS has no filter for this effect, so code export draws the layer as a picture* |
+| The Item card's *Min / max* rows (`panels/layout.rs`) | `LIMITS_NOT_KEYABLE`: *a min or max size lays the layout out again on every frame; key the layer's size instead* |
 
 ### The design is the timeline at its design time
 
@@ -552,7 +554,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   mark of its own, since in Motion mode the field's prefix is its key: an x, y, rotation, width,
   height, radius or opacity row whose field an instance overrides shows the override dot, ↺ with
   the field's tooltip, and the same click and menu (`MastikApp::track_reset`, `commit_reset`). A
-  stroke's, shadow's or blur's row carries none yet.
+  fill's, stroke's, shadow's or blur's row reads its item in the list as the card's row does,
+  and its ↺ resets that one item (*Reset to main*).
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
   at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
