@@ -46,7 +46,7 @@ const COLOR_PROPS: [&str; 8] = [
 
 /// The custom properties a layer's blur tracks animate, one per even layer or
 /// background blur, in track order.
-const BLUR_PROPS: [&str; 4] = ["--m-blur", "--m-blur-2", "--m-blur-3", "--m-blur-4"];
+pub(crate) const BLUR_PROPS: [&str; 4] = ["--m-blur", "--m-blur-2", "--m-blur-3", "--m-blur-4"];
 
 /// What an element plays: its timeline's length and clock, and one animation
 /// per track.

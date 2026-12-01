@@ -1310,6 +1310,54 @@ fn shadows_and_blurs_animate_through_registered_properties() {
     );
 }
 
+/// A fifth even blur on one layer has no property left to animate through,
+/// and the report says so rather than that it is not drawn.
+///
+/// flip: `value_through` without the four-blur reason → fails at "at most
+/// four".
+#[test]
+fn a_fifth_blur_is_reported_as_past_the_four() {
+    use mastik_core::effect::{Effect, EffectKind};
+    let mut f = dressed();
+    let pane = f
+        .doc
+        .node_ids()
+        .into_iter()
+        .find(|id| f.doc.get(*id).is_some_and(|n| n.name() == "Pane"))
+        .unwrap();
+    let blur = |radius| Effect::new(EffectKind::LayerBlur { radius, ramp: None });
+    let lin = Ease::Curve(Easing::Linear);
+    let tracks = (0..5)
+        .map(|i| {
+            track(
+                Property::Blur(ItemId::positional(i)),
+                &[(0, Value::Number(2.0), lin), (500, Value::Number(8.0), lin)],
+            )
+        })
+        .collect::<Vec<_>>();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetEffects {
+                id: pane,
+                effects: keyed_by_position((0..5).map(|_| blur(2.0))),
+            },
+            Operation::SetTracks {
+                id: pane,
+                tracks: keyed_by_position(tracks),
+            },
+        ]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    assert!(
+        out.motion
+            .iter()
+            .any(|m| m.starts_with("layer “Pane”") && m.contains("at most four blurs")),
+        "at most four: {:?}",
+        out.motion
+    );
+}
+
 /// A box's width and height animate registered lengths that its `width` and
 /// `height` read, the design beside them.
 ///

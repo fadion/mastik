@@ -999,6 +999,27 @@ impl Walk<'_> {
         }
         let left_out = |why: &str| Err(format!("is left out, since {why}"));
         let Some(name) = values.iter().find(|(p, _)| *p == property).map(|(_, n)| *n) else {
+            // Every name taken by the blurs before it: the walk drew it, but
+            // there is no property left to animate it through.
+            use mastik_core::effect::EffectKind;
+            let named = values
+                .iter()
+                .filter(|(p, _)| matches!(p, P::Blur(_)))
+                .count();
+            let even = property.item().is_some_and(|item| {
+                node.effects().iter().any(|e| {
+                    e.id == item
+                        && e.visible
+                        && matches!(
+                            e.kind,
+                            EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. }
+                        )
+                        && !e.kind.is_progressive()
+                })
+            });
+            if even && named == super::motion::BLUR_PROPS.len() {
+                return left_out("code export animates at most four blurs on one layer");
+            }
             return left_out(drawn);
         };
         let plain = |v: &str| {
