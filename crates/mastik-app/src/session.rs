@@ -2001,8 +2001,11 @@ impl EditorSession {
         self.last_detached = Default::default();
         // **In Motion mode an edit at the playhead is a key edit** where its
         // property is keyed — first, so every pass below reads the design it
-        // really changes, and the step is named for the keys.
-        let tx = match crate::motion::Ctx::of(&self.doc, &self.motion) {
+        // really changes, and the step is named for the keys. An agent's edit
+        // over MCP never is: it names its keys itself (`set_track`), and the
+        // person's playhead is not its.
+        let by_agent = matches!(self.naming, Some((_, _, mastik_core::Origin::Mcp { .. })));
+        let tx = match crate::motion::Ctx::of(&self.doc, &self.motion).filter(|_| !by_agent) {
             Some(cx) => {
                 let rw = crate::motion::rewrite(&self.doc, &self.resolved, &mut self.ids, tx, cx);
                 if let Some(name) = crate::motion::step_name(&self.doc, &rw.keyed) {

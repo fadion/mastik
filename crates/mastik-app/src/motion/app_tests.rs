@@ -196,6 +196,30 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// An agent's edit over MCP in Motion mode changes the design, never a key at
+/// the person's playhead.
+///
+/// flip: `commit_inner` rewriting an MCP-named step → fails at "the design
+/// moved".
+#[test]
+fn an_agents_edit_in_motion_mode_is_not_a_key_edit() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let design = f.app.session.doc.get(f.card).unwrap().transform();
+    let moved = Affine::translate((5.0, 0.0)) * design;
+    f.app.session.name_mcp_step("agent", "set", "");
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetTransform {
+        id: f.card,
+        transform: moved,
+    }])));
+    let n = f.app.session.doc.get(f.card).unwrap();
+    assert_eq!(n.transform(), moved, "the design moved");
+    let key = n.tracks()[0].key_at(500).unwrap().value.number().unwrap();
+    assert!((key - 40.0).abs() < 1e-9, "the key stays: {key}");
+}
+
 /// A field's key on a property with no track starts one: a key at the design
 /// time and one at the playhead, both with what it shows; a second click there
 /// removes the playhead's key.
