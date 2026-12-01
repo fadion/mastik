@@ -2994,6 +2994,42 @@ mod tests {
         assert_eq!(f.app.session.doc.get(f.ir).unwrap().opacity(), 1.0);
     }
 
+    /// The timeline's track row finds the same override its field marks: an
+    /// instance's moved x and changed opacity, and nothing for its untouched y.
+    ///
+    /// flip: `track_reset` reading `transform_marks`' y for x → fails at "x is
+    /// overridden".
+    #[test]
+    fn a_track_row_carries_its_fields_override() {
+        use mastik_core::motion::Property;
+        let ctx = egui::Context::default();
+        let mut f = fixture(&ctx);
+        let t = f.app.session.doc.get(f.ir).unwrap().transform();
+        assert!(f.app.session.commit(Transaction(vec![
+            Operation::SetOpacity {
+                id: f.ir,
+                opacity: 0.5,
+            },
+            Operation::SetTransform {
+                id: f.ir,
+                transform: mastik_core::kurbo::Affine::translate((7.0, 0.0)) * t,
+            },
+        ])));
+        f.app.session.selection.set_one(f.ir);
+        f.app.gather_card_overrides();
+        assert!(
+            f.app.track_reset(f.ir, Property::X).is_some(),
+            "x is overridden"
+        );
+        assert!(f.app.track_reset(f.ir, Property::Y).is_none(), "y follows");
+        let (_, tx) = f
+            .app
+            .track_reset(f.ir, Property::Opacity)
+            .expect("opacity is overridden");
+        f.app.commit_reset(tx);
+        assert_eq!(f.app.session.doc.get(f.ir).unwrap().opacity(), 1.0);
+    }
+
     /// **A copy's corner binding is a radius override**: the main's rect bound to
     /// *radius/md*, the copy's rebound to *radius/lg* marks the radius field, its
     /// tip naming the main's variable and its ↺ putting that binding back; one

@@ -37,6 +37,8 @@ enum LaneAct {
     Drag(i64, bool),
     Toggle(NodeId),
     Key(NodeId, Property),
+    /// An overridden instance field's ↺, from its track row.
+    Reset(Transaction),
     GoMain(NodeId),
 }
 
@@ -879,7 +881,7 @@ impl MastikApp {
                     let value = super::value_at(doc, id, property, at)
                         .map(|v| value_text(property, v))
                         .unwrap_or_default();
-                    painter.text(
+                    let name_r = painter.text(
                         egui::pos2(name_x + 4.0, band.center().y),
                         egui::Align2::LEFT_CENTER,
                         super::property_name(doc, id, property),
@@ -889,6 +891,38 @@ impl MastikApp {
                             None => theme::text::muted(),
                         },
                     );
+                    // An overridden instance field's mark, as the field's beside
+                    // its label: a dot, ↺ under the pointer.
+                    if let Some((tip, tx)) = self.track_reset(id, property) {
+                        let slot = egui::Rect::from_center_size(
+                            egui::pos2(name_r.right() + 8.0, band.center().y),
+                            egui::vec2(14.0, row_h),
+                        );
+                        let hit = ui
+                            .interact(
+                                slot,
+                                ui.id().with(("motion-row-reset", id, property)),
+                                egui::Sense::click(),
+                            )
+                            .on_hover_text(tip);
+                        match hit.hovered() {
+                            true => {
+                                painter.text(
+                                    slot.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    icon::ARROW_COUNTER_CLOCKWISE,
+                                    theme::icon_font(12.0),
+                                    theme::text::strong(),
+                                );
+                            }
+                            false => ui::override_dot(&painter, slot.center()),
+                        }
+                        // A push from the menu reaches the reset door as a request.
+                        let menu = ui::reset_push_menu(&hit, "Reset to main", "Push to main");
+                        if hit.clicked() || menu.is_some() {
+                            act = Some(LaneAct::Reset(tx));
+                        }
+                    }
                     painter.text(
                         egui::pos2(area.left() + NAMES_W - 26.0, band.center().y),
                         egui::Align2::RIGHT_CENTER,
@@ -1152,6 +1186,7 @@ impl MastikApp {
             Some(LaneAct::Box(keys)) => self.session.motion.selected = keys,
             Some(LaneAct::Drag(delta, copy)) => self.motion_move_keys(delta, copy),
             Some(LaneAct::Key(id, property)) => self.motion_toggle_key(id, property),
+            Some(LaneAct::Reset(tx)) => self.commit_reset(tx),
             Some(LaneAct::GoMain(main)) => self.select_main(main),
             Some(LaneAct::Toggle(id)) => {
                 let open = &mut self.session.motion.open;

@@ -5599,6 +5599,36 @@ impl MastikApp {
             ),
         }
     }
+
+    /// The override the field keying `property` on `id` carries, as its tip and
+    /// its reset: the timeline's track row holds the ↺ too, since in Motion mode
+    /// the field's prefix is its key. `None` for a field that is not overridden,
+    /// and for a fill, whose colour field has no ↺ of its own.
+    pub(crate) fn track_reset(
+        &self,
+        id: NodeId,
+        property: MotionProperty,
+    ) -> Option<(String, Transaction)> {
+        let mark = match property {
+            MotionProperty::Opacity => self.appearance_marks(id).opacity,
+            MotionProperty::X | MotionProperty::Y | MotionProperty::Rotation => {
+                let world = self.session.preview_world_transform(id)?.as_coeffs();
+                let box_min = self
+                    .session
+                    .preview_local_box(id)
+                    .map_or(Point::ZERO, |b| Point::new(b.x0, b.y0));
+                let m = self.transform_marks(id, world, box_min);
+                match property {
+                    MotionProperty::X => m.x,
+                    MotionProperty::Y => m.y,
+                    _ => m.r,
+                }
+            }
+            MotionProperty::ScaleX | MotionProperty::ScaleY | MotionProperty::Fill(_) => None,
+        }?;
+        Some((mark.tip, mark.tx))
+    }
+
     /// One layer's opacity field, `fw` wide, for both Appearance cards. Bound, it
     /// is a chip.
     fn opacity_field(
