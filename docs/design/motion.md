@@ -372,7 +372,8 @@ the exported page and a take's video (`play.md`).
   belong to the owner around it, and a root keyed by both takes both poses combined
   (`Pose::combine`). A main's own layers on the page draw their design.
 - **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
-  or a `rebase`, keeps them running. An owner an edit removed loses its clock. `timelines_due`
+  or a `rebase`, keeps them running. The re-clone cuts every move short, so a clock still waiting
+  for one starts then. An owner an edit removed loses its clock. `timelines_due`
   reads each owner's clock (delay, speed, passes); a held one redraws nothing.
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
@@ -392,8 +393,10 @@ the exported page and a take's video (`play.md`).
 - **Smart animate never reads a track.** The end's paired layers drop their poses and morph
   between stored designs, but each starts where the frame left drew it, pose included
   (`look_drawn`, which `capture_state` also reads for a change of state), so a screen left
-  mid-timeline morphs from what was on screen. Unpaired layers fade or slide from their posed
-  opacity and transform.
+  mid-timeline morphs from what was on screen. Its end is taken once the shown frame's clocks have
+  started (`Smart::land_on_poses`, for a navigation and a change of state alike), so a timeline
+  waiting for the move is morphed to its first key rather than to the design it would jump from.
+  Unpaired layers fade or slide from their posed opacity and transform.
 - Keys past the timeline's length are left out before sampling; a track whose item (fill,
   stroke, effect) is gone is skipped.
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a

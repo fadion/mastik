@@ -683,6 +683,12 @@ impl Player {
         self.set_focus(None);
         self.on_close(from);
         self.on_open(to);
+        if let Some(mut anim) = self.anims.screen.take() {
+            if let Some(smart) = anim.smart.as_mut() {
+                smart.land_on_poses(self, to);
+            }
+            self.anims.screen = Some(anim);
+        }
         self.rehover();
     }
 
@@ -1011,9 +1017,14 @@ impl Player {
                 start: self.now,
                 timing: transition.timing,
             });
-            // The new variant's timeline waits for the morph, as a screen's does.
+            // The new variant's timeline waits for the morph, as a screen's does,
+            // and the morph ends where that timeline starts.
             let morph = crate::motion::duration(&transition.timing);
             self.restart_instance(instance, Some(morph));
+            if let Some(mut a) = self.anims.states.pop() {
+                a.smart.land_on_poses(self, self.reference(instance));
+                self.anims.states.push(a);
+            }
         }
     }
 

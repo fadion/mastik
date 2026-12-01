@@ -222,6 +222,30 @@ fn a_re_clone_keeps_the_clock() {
     assert!(close(drawn(&p, title).0, 0.6), "and still running");
 }
 
+/// A re-clone that cuts the move short starts a timeline still waiting for it.
+///
+/// flip: `Player::reclone` leaving waiting clocks alone → fails at "started
+/// with the cut".
+#[test]
+fn a_re_clone_cutting_the_move_starts_the_waiting_timeline() {
+    let (mut fx, a, b, title) = entrance(linear(TransitionKind::Push, 300), Begin::AfterTransition);
+    let doomed = fx.rect(b, "Doomed", 150.0, 5.0, 5.0, 5.0);
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    p.tick(100.0);
+    p.commit(Transaction(vec![Operation::DeleteNode { id: doomed }]))
+        .unwrap();
+    let tx = Transaction(vec![Operation::SetName {
+        id: doomed,
+        name: "Renamed".into(),
+    }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    assert!(p.anims.screen.is_none(), "fixture: the move was cut");
+    p.tick(100.0);
+    assert!(close(drawn(&p, title).0, 0.2), "started with the cut");
+}
+
 /// Reduced motion draws the design and plays nothing; turned off, the
 /// timeline draws where its clock is.
 ///
@@ -496,7 +520,7 @@ fn a_layer_its_track_shows_is_hit() {
 }
 
 /// Smart animate leaving mid-timeline morphs from the pose drawn then, to the
-/// stored design of the screen it shows.
+/// screen it shows.
 ///
 /// flip: `Player::look_scrolled` reading `look` → fails at "from the drawn
 /// pose".
@@ -536,6 +560,48 @@ fn smart_animate_morphs_from_the_drawn_pose() {
         .and_then(|x| x.transform)
         .map(|t| t.translation());
     assert_eq!(at, Some(Vec2::new(70.0, 0.0)), "from the drawn pose");
+}
+
+/// Smart animate into a screen whose timeline waits for the move ends on that
+/// timeline's first key, so the layer never morphs to its design and then
+/// jumps back.
+///
+/// flip: `Player::navigate` without `Smart::land_on_poses` → fails at "toward
+/// the first key".
+#[test]
+fn smart_animate_morphs_to_where_the_timeline_starts() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    fx.rect(a, "Card", 0.0, 0.0, 20.0, 20.0);
+    let card_b = fx.rect(b, "Card", 100.0, 0.0, 20.0, 20.0);
+    keyed(
+        &mut fx,
+        card_b,
+        vec![(Property::X, vec![key(0, -100.0), key(1000, 0.0)])],
+    );
+    timeline(&mut fx, b, 1000, Begin::AfterTransition);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(50.0);
+    let s = p.scene();
+    let at = s
+        .patches
+        .iter()
+        .find(|x| x.node == card_b)
+        .and_then(|x| x.transform)
+        .map(|t| t.translation());
+    assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the first key");
 }
 
 /// An overlay's timeline starts after the overlay's own transition, and a
@@ -619,10 +685,12 @@ fn an_instance_plays_its_variants_timeline_on_its_own_clock() {
     assert_eq!(at, None, "Rest draws its design");
 }
 
-/// *Change state* into a variant with a timeline starts it once the morph ends.
+/// *Change state* into a variant with a timeline morphs toward its first key,
+/// and starts it once the morph ends.
 ///
-/// flip: `change_state` restarting the clock with no morph → fails at "waits for
-/// the morph".
+/// flip: `change_state` restarting the clock with no morph → fails at "half way
+/// after the morph"; without `Smart::land_on_poses` → fails at "toward the
+/// first key".
 #[test]
 fn a_change_of_state_starts_the_variants_timeline_after_the_morph() {
     let (mut fx, a, instance, [_, hover, _]) = super::button_set();
@@ -646,7 +714,7 @@ fn a_change_of_state_starts_the_variants_timeline_after_the_morph() {
     click(&mut p, 160.0, 60.0);
     p.tick(100.0);
     let (o, _) = drawn(&p, instance);
-    assert!(close(o, 0.0), "waits for the morph: {o:?}");
+    assert!(close(o, 0.5), "toward the first key: {o:?}");
     p.tick(150.0);
     let (o, _) = drawn(&p, instance);
     assert!(close(o, 0.5), "half way after the morph: {o:?}");

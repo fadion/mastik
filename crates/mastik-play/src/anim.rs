@@ -267,6 +267,15 @@ impl Smart {
         smart
     }
 
+    /// Each paired layer's end taken as drawn under the clocks that just
+    /// started, measured from `reference`: a screen whose timeline waits for the
+    /// move ends on its first key, rather than the design it jumps from.
+    pub(crate) fn land_on_poses(&mut self, p: &Player, reference: NodeId) {
+        for t in &mut self.tracks {
+            t.to = p.look_drawn(reference, t.node);
+        }
+    }
+
     /// The looks of `instance`'s layers before it changes state.
     pub(crate) fn capture_state(p: &Player, instance: NodeId) -> FxHashMap<NodeId, Look> {
         let reference = p.reference(instance);
@@ -460,7 +469,7 @@ impl Patches {
 
 impl Player {
     /// The layer a change of state on `instance` is measured from: its parent.
-    fn reference(&self, instance: NodeId) -> NodeId {
+    pub(crate) fn reference(&self, instance: NodeId) -> NodeId {
         self.doc
             .get(instance)
             .and_then(|n| n.parent())

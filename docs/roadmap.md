@@ -28,13 +28,6 @@ slice order.
 - **A motion path's reference** follows the prototype rules for dangling targets (slice 3).
 - **A list frame gets *Stagger*** in place of keying its copies (slice 3).
 
-**When a timeline plays** (built in the player, `design/motion.md`, *Play*), open to decide:
-- Smart animate into a screen with a timeline morphs its paired layers to the stored design, then
-  they jump to the first key as the timeline starts: an entrance whose first key is hidden morphs
-  in visible, blinks out and animates in.
-- A clock waiting for its transition still waits the transition's full length after a re-clone
-  cuts the move short.
-
 **The editor**, decided and still open:
 - **Resizing keys size** through the header's *Scale · Size* switch, once size has a track
   (slice 3); `Alt` keeps meaning resize about the centre.
