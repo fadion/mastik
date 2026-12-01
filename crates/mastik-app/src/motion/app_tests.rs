@@ -135,6 +135,35 @@ fn the_playhead_draws_the_scope_and_leaving_drops_it() {
     assert!((drawn_x(&f) - 20.0).abs() < 1e-6, "the design again");
 }
 
+/// Snapping reads the playhead: a posed layer is a target where it is drawn,
+/// and a move snaps its box from there.
+///
+/// flip: `shape_targets` leaving the posed layers to `snap::targets` → fails at
+/// "the drawn card is a target".
+#[test]
+fn snapping_reads_the_playhead() {
+    use mastik_core::kurbo::Rect;
+    let mut f = fixture();
+    f.app.canvas_px = (800, 600);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let targets = f.app.snapping(&[]).targets;
+    assert!(
+        targets.contains(&Rect::new(60.0, 30.0, 160.0, 80.0)),
+        "the drawn card is a target: {targets:?}"
+    );
+    assert!(
+        !targets.contains(&Rect::new(20.0, 30.0, 120.0, 80.0)),
+        "and not its stored place: {targets:?}"
+    );
+    assert_eq!(
+        f.app.session.playhead_bounds(f.card),
+        Some(Rect::new(60.0, 30.0, 160.0, 80.0)),
+        "a move's box starts where the card is drawn"
+    );
+}
+
 /// A move committed at the playhead keys x there and names the step for it.
 ///
 /// flip: `commit_inner` skipping `motion::rewrite` → fails at "keyed at the

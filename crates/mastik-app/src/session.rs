@@ -1652,6 +1652,22 @@ impl EditorSession {
             .unwrap_or_default()
     }
 
+    /// `id`'s world bounds as the playhead's layer draws it, any gesture's preview
+    /// left out: its committed bounds carried by its nearest posed ancestor's move.
+    /// Snapping reads this, as hits read the pose.
+    pub(crate) fn playhead_bounds(&self, id: NodeId) -> Option<Rect> {
+        let committed = self.resolved.world_bounds(id)?;
+        if self.playhead.is_none() {
+            return Some(committed);
+        }
+        let (Some(drawn), Some(world)) =
+            (self.playhead_world(id), self.resolved.world_transform(id))
+        else {
+            return Some(committed);
+        };
+        Some(geometry::transform_rect(drawn * world.inverse(), committed))
+    }
+
     /// The overrides the playhead's layer draws on its own.
     fn playhead_overrides(&self) -> RenderOverrides {
         match &self.playhead {

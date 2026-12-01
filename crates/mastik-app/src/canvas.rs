@@ -4962,14 +4962,7 @@ impl MastikApp {
         let view = self.session.camera.viewport(self.canvas_px).view;
         snap::Snapping {
             targets: if self.snap_shapes {
-                snap::targets(
-                    &self.session.doc,
-                    &self.session.resolved,
-                    self.session.page,
-                    moving,
-                    view,
-                    SNAP_TARGET_LIMIT,
-                )
+                self.shape_targets(moving, view)
             } else {
                 Vec::new()
             },
@@ -4996,6 +4989,36 @@ impl MastikApp {
             // The moved layers' centres, which only `snapped_move` knows.
             visual: Vec::new(),
         }
+    }
+
+    /// [`snap::targets`] as the canvas draws them: in Motion mode a layer the
+    /// playhead moves, and everything under it, is a target where it is drawn
+    /// rather than where it is stored.
+    fn shape_targets(&self, moving: &[NodeId], view: KRect) -> Vec<KRect> {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let posed = self.session.posed();
+        if posed.is_empty() {
+            return snap::targets(doc, res, self.session.page, moving, view, SNAP_TARGET_LIMIT);
+        }
+        let mut skip = moving.to_vec();
+        skip.extend(posed.iter().copied());
+        let mut out = snap::targets(doc, res, self.session.page, &skip, view, SNAP_TARGET_LIMIT);
+        for id in mastik_core::build::subtree_nodes(doc, &posed) {
+            if out.len() >= SNAP_TARGET_LIMIT {
+                break;
+            }
+            if moving.contains(&id) || snap::is_inside_any(doc, id, moving) || !doc.shown(id) {
+                continue;
+            }
+            if let Some(b) = self
+                .session
+                .playhead_bounds(id)
+                .filter(|b| b.overlaps(view))
+            {
+                out.push(b);
+            }
+        }
+        out
     }
 
     /// The visual centres of the selection's outermost layers, which a move snaps
@@ -5222,13 +5245,13 @@ impl MastikApp {
         if self.session.selection.is_empty() {
             return (delta, snap::Marks::default());
         }
-        let res = &self.session.resolved;
+        // Where the layers are drawn: in Motion mode, at the playhead.
         let Some(bounds) = self
             .session
             .selection
             .ids()
             .iter()
-            .filter_map(|id| res.world_bounds(*id))
+            .filter_map(|id| self.session.playhead_bounds(*id))
             .reduce(|a, b| a.union(b))
         else {
             return (delta, snap::Marks::default());
