@@ -14,9 +14,11 @@ hovered icon nudging. Prototyping keeps the motion *between* them. The bound tha
 everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
 and code export play the same numbers, and code export never needs a script. The model, its save
 format, the shared evaluator, a screen's timeline in the player and in HTML code export, the
-every-door pass, the snapshot's `motion` and the editor for a screen's timeline (Motion mode, the
-playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key card) are built
-(`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
+every-door pass, the snapshot's `motion`, compare's *motion* lines and the editor for a screen's
+timeline (Motion mode, the playhead and snapping to it, the commit-door rewrite, the timeline
+panel with an override's ↺ in its rows, keys on fields, the not-keyable reason on every control,
+the Key card across several keys) are built (`design/motion.md`); the rules below go there as each
+part lands. Taken in slice order.
 
 **The model**, decided:
 - **Clocks.** An instance plays its main's timeline on its own clock (Flash's movie clip, never the
@@ -29,12 +31,8 @@ playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key c
 - **Lifecycles.**
   - Detaching an instance writes its main's tracks on, retimed by delay and speed, and says what it
     dropped.
-  - Compare reports *Motion* per layer.
   - A motion path's reference follows the prototype rules for dangling targets.
-- **Not keyable, with the reason on every control.** Only value fields say *Not keyable: …* today
-  (`ui::KeyMark::Refused`); text, gradient stops, image framing and blend mode controls are not
-  value fields and say nothing in Motion mode. A list frame gets *Stagger* in place of keying its
-  copies.
+- **A list frame gets *Stagger*** in place of keying its copies (slice 3).
 
 **When a timeline plays**, decided (a screen's in the player is built, `design/motion.md`, *Play*):
 - **There is no trigger setting.** Code export plays a screen's timeline on load. A variant's
@@ -53,10 +51,6 @@ playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key c
 **The editor**, decided and still open:
 - **The instance's *Motion* card** in Motion mode, and nested instances' bars in the timeline as
   their clocks (slice 2).
-- **An overridden instance field's ↺ in the track row** too, beside the prefix's right-click menu.
-- **Snapping reads the playhead**, as hits do: it still snaps to the stored geometry.
-- **The Key card edits time and value across several keys**; today several picked keys share only
-  the ease.
 - **Resizing keys size** through the header's *Scale · Size* switch, once size has a track
   (slice 3); `Alt` keeps meaning resize about the centre.
 
@@ -74,10 +68,7 @@ playhead, the commit-door rewrite, the timeline panel, keys on fields, the Key c
     reported.
 - **A layer with a visibility track is always written**, as one with an opacity track is.
 
-**Slices**:
-1. **A screen's timeline**, what is left: compare's *Motion*, the not-keyable reason on every
-   control, the Key card across several keys, snapping at the playhead, the ↺ in the track row.
-   Small.
+**Slices** (slice 1, a screen's timeline, is built):
 2. **Component timelines.**
    - Variant timelines, instance clocks and the Motion card.
    - Two-owner composition, and track overrides in the panel: a main's tracks grey on an

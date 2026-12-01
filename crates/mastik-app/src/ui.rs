@@ -5392,6 +5392,7 @@ pub fn fitted_combo_h<R>(
                 true => out.response.on_hover_text(whole),
                 false => out.response,
             };
+            let response = refuse_tip(ui, response);
             egui::InnerResponse {
                 inner: out.inner,
                 response,
@@ -5794,6 +5795,47 @@ pub struct SlotAct {
     pub key: bool,
 }
 
+/// Draws `f` with every control under it refusing a key for `why`, while `why`
+/// is given (Motion mode, over a card no track can reach): a value field shows
+/// [`KeyMark::Refused`], and a dropdown, segmented row, button or switch adds
+/// *Not keyable: …* under its own tooltip. `None` draws `f` as it is.
+pub fn refusing<R>(
+    ui: &mut egui::Ui,
+    why: Option<&'static str>,
+    f: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let Some(why) = why else {
+        return f(ui);
+    };
+    let id = refused_id();
+    let before = refused(ui);
+    ui.ctx().data_mut(|d| d.insert_temp(id, Some(why)));
+    let out = f(ui);
+    ui.ctx().data_mut(|d| d.insert_temp(id, before));
+    out
+}
+
+/// The refusal [`refusing`] holds while its controls draw.
+pub fn refused(ui: &egui::Ui) -> Option<&'static str> {
+    ui.ctx()
+        .data(|d| d.get_temp::<Option<&'static str>>(refused_id()))
+        .flatten()
+}
+
+fn refused_id() -> egui::Id {
+    egui::Id::new("ui-refused-key")
+}
+
+/// `resp` with *Not keyable: …* under its tooltip inside [`refusing`]: the
+/// primitives' own, and a hand-drawn control's that no primitive fits (the
+/// gradient's stop handles).
+pub fn refuse_tip(ui: &egui::Ui, resp: egui::Response) -> egui::Response {
+    match refused(ui) {
+        Some(why) => resp.on_hover_text(format!("Not keyable: {why}")),
+        None => resp,
+    }
+}
+
 /// [`value_field_unit_marked`] with a key state ([`KeyMark`]) as well as an
 /// override mark, for a field that may be keyed in Motion mode.
 #[allow(clippy::too_many_arguments)]
@@ -6156,6 +6198,7 @@ fn value_field_f64_marked(
 ) -> (egui::Response, Option<egui::Response>, bool, bool) {
     let mut reset = false;
     let mut keyed = false;
+    let key = key.or_else(|| refused(ui).map(KeyMark::Refused));
     // A keyable field gives its slot to the key; a refused one keeps its prefix.
     let slot_key = key.filter(|k| !matches!(k, KeyMark::Refused(_)));
     let scope = ui.scope(|ui| {
@@ -7636,7 +7679,7 @@ pub fn button_face(
         ),
         egui::StrokeKind::Inside,
     );
-    (rect, resp, fg)
+    (rect, refuse_tip(ui, resp), fg)
 }
 
 /// What a word on a [`label_button`] sized to it keeps clear of the button's
@@ -8450,6 +8493,7 @@ fn segment_cells(
         } else {
             resp.on_hover_text(words)
         };
+        let resp = refuse_tip(ui, resp);
         if live && resp.clicked() {
             clicked = Some(i);
         }
@@ -9869,10 +9913,11 @@ fn switch_row_inner(
             );
         }
     }
-    match (note_cut, note) {
+    let resp = match (note_cut, note) {
         (true, Some(note)) => resp.on_hover_text(note),
         _ => resp,
-    }
+    };
+    refuse_tip(ui, resp)
 }
 
 /// What a control says when the selection disagrees with itself, one spelling so
@@ -11292,6 +11337,33 @@ mod pulse_tests {
         assert_eq!(pulse_alpha(back + e), 1.0, "held whole");
         let period = 2.0 * (PULSE_RAMP + PULSE_HOLD);
         assert_eq!(pulse_alpha(period + PULSE_RAMP + e), 0.5, "and again");
+    }
+}
+
+#[cfg(test)]
+mod refusing_tests {
+    use super::{refused, refusing};
+
+    /// `refusing` holds its reason for the controls it draws and puts back the
+    /// one around it after, so a refused card inside another keeps each its own.
+    ///
+    /// flip: `refusing` leaving its reason set after `f` → fails at "the outer one
+    /// back".
+    #[test]
+    fn refusing_holds_its_reason_only_while_it_draws() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            assert_eq!(refused(ui), None);
+            refusing(ui, Some("outer"), |ui| {
+                assert_eq!(refused(ui), Some("outer"));
+                refusing(ui, Some("inner"), |ui| {
+                    assert_eq!(refused(ui), Some("inner"))
+                });
+                assert_eq!(refused(ui), Some("outer"), "the outer one back");
+                refusing(ui, None, |ui| assert_eq!(refused(ui), Some("outer")));
+            });
+            assert_eq!(refused(ui), None, "gone after");
+        });
     }
 }
 

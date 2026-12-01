@@ -186,6 +186,24 @@ const POSTER_CELL_GAP: f32 = 2.0;
 /// shows round it.
 const POSTER_CELL_INSET: f32 = 2.0;
 
+/// Why a layer's blend mode takes no track, after *Not keyable:*.
+const BLEND_NOT_KEYABLE: &str = "CSS switches a blend mode at once, never between two";
+
+/// Why an image fill's framing takes no track, after *Not keyable:*.
+pub(crate) const FRAMING_NOT_KEYABLE: &str =
+    "a fill keys only its solid colour, never an image's framing";
+
+/// Why a gradient's stops take no track, after *Not keyable:*.
+pub(crate) const STOPS_NOT_KEYABLE: &str =
+    "a gradient's stops are not keyed yet: CSS animates them only through registered properties";
+
+/// Why a mesh's points and a pattern's settings take no track, after *Not keyable:*.
+pub(crate) const PAINT_NOT_KEYABLE: &str = "only a solid fill's colour can be keyed";
+
+/// Why text content and type settings take no track, after *Not keyable:*.
+pub(crate) const TYPE_NOT_KEYABLE: &str =
+    "type settings reflow the text on every frame; key the layer's scale instead";
+
 /// The Transform card's marks — `MastikApp::transform_marks`.
 #[derive(Default)]
 struct TransformMarks {
@@ -5691,10 +5709,14 @@ impl MastikApp {
                 .is_some_and(|n| n.blend() == BlendMode::default_for(n.kind()))
         });
         let text = shared.map_or("Mixed", BlendMode::label);
+        let tooltip = match self.refusal(BLEND_NOT_KEYABLE) {
+            Some(why) => format!("Blend mode\nNot keyable: {why}"),
+            None => "Blend mode".to_owned(),
+        };
         let drop = ui::HeadDrop {
             text,
             strong: !at_default,
-            tooltip: "Blend mode",
+            tooltip: &tooltip,
         };
         let clicks = self.panel_full(ui, "Appearance", None, None, None, false, Some(drop), body);
         self.blend_menu(ui, targets, shared, clicks);
@@ -9982,7 +10004,10 @@ impl MastikApp {
         if paint::image_of(brush).is_none() {
             return;
         }
-        self.image_edit_card(ui, ui.min_rect(), id, slot, brush);
+        let row = ui.min_rect();
+        ui::refusing(ui, self.refusal(FRAMING_NOT_KEYABLE), |ui| {
+            self.image_edit_card(ui, row, id, slot, brush);
+        });
     }
 
     /// Image editing's card: everything about a picture that wants a control

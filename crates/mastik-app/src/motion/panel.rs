@@ -491,6 +491,11 @@ impl MastikApp {
         self.motion_mode().then_some(ui::KeyMark::Refused(why))
     }
 
+    /// [`Self::not_keyable`] for a whole card's controls, given to [`ui::refusing`].
+    pub(crate) fn refusal(&self, why: &'static str) -> Option<&'static str> {
+        self.motion_mode().then_some(why)
+    }
+
     /// The timeline, docked under the canvas while Motion mode is on. Drawn after
     /// the side panels and before the canvas, so it spans the canvas alone and the
     /// inspector's area ends above it.

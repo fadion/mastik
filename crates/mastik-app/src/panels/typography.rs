@@ -1025,8 +1025,15 @@ impl MastikApp {
     }
 
     /// The Type panel: family, variant and size, the two `Length` fields, and the
-    /// alignment row with the popup's button on the end.
+    /// alignment row with the popup's button on the end. In Motion mode every
+    /// control in it says why it takes no key.
     pub(crate) fn inspector_type(&mut self, ui: &mut egui::Ui, subject: TypeSubject) {
+        let why = self.refusal(super::inspector::TYPE_NOT_KEYABLE);
+        ui::refusing(ui, why, |ui| self.type_card(ui, subject));
+    }
+
+    /// [`Self::inspector_type`]'s card.
+    fn type_card(&mut self, ui: &mut egui::Ui, subject: TypeSubject) {
         // The button's rect reaches the popup so the dismiss test forgives the click
         // that opens it.
         let mut menu_button: Option<egui::Rect> = None;

@@ -786,24 +786,41 @@ impl MastikApp {
             .unwrap_or(ui::CONTROL_H + ui::POPOVER_SECTION_GAP + 226.0);
         // Geometry controls, then the stop bar — gradients only. A pattern draws a
         // face of its own; a mesh shows its picked points in the stop bar's place.
-        match kind {
-            PaintKind::Solid => {}
-            PaintKind::Linear => self.linear_controls(ui, node, slot, brush, box_size),
-            PaintKind::Radial => self.radial_controls(ui, node, slot, brush, box_size),
-            PaintKind::Sweep => self.sweep_controls(ui, node, slot, brush),
-            PaintKind::Mesh => self.mesh_controls(ui, node, slot, brush),
-            PaintKind::Pattern => {
-                self.pattern_face(ui, node, slot, brush, inner_w, face_h);
-                return close;
+        // In Motion mode a gradient's geometry and stops, a mesh's and a pattern's
+        // face say why no key reaches them.
+        let why = match kind {
+            PaintKind::Solid | PaintKind::Image => None,
+            PaintKind::Linear | PaintKind::Radial | PaintKind::Sweep => {
+                self.refusal(super::inspector::STOPS_NOT_KEYABLE)
             }
-            // Unreachable (the guard above returned); spelled out so removing that
-            // guard stops compiling here rather than drawing a stop bar over a photo.
-            PaintKind::Image => {}
-        }
-        match kind {
-            PaintKind::Solid => {}
-            PaintKind::Mesh => self.mesh_points_row(ui, brush, inner_w),
-            _ => self.stop_bar(ui, node, slot, brush, inner_w),
+            PaintKind::Mesh | PaintKind::Pattern => {
+                self.refusal(super::inspector::PAINT_NOT_KEYABLE)
+            }
+        };
+        let pattern = ui::refusing(ui, why, |ui| {
+            match kind {
+                PaintKind::Solid => {}
+                PaintKind::Linear => self.linear_controls(ui, node, slot, brush, box_size),
+                PaintKind::Radial => self.radial_controls(ui, node, slot, brush, box_size),
+                PaintKind::Sweep => self.sweep_controls(ui, node, slot, brush),
+                PaintKind::Mesh => self.mesh_controls(ui, node, slot, brush),
+                PaintKind::Pattern => {
+                    self.pattern_face(ui, node, slot, brush, inner_w, face_h);
+                    return true;
+                }
+                // Unreachable (the guard above returned); spelled out so removing that
+                // guard stops compiling here rather than drawing a stop bar over a photo.
+                PaintKind::Image => {}
+            }
+            match kind {
+                PaintKind::Solid => {}
+                PaintKind::Mesh => self.mesh_points_row(ui, brush, inner_w),
+                _ => self.stop_bar(ui, node, slot, brush, inner_w),
+            }
+            false
+        });
+        if pattern {
+            return close;
         }
         // The colour controls act on the selected stop, or a mesh's first picked
         // point, the rest following it (`MastikApp::spread_mesh_colour`).
@@ -1079,7 +1096,10 @@ impl MastikApp {
         // The bar is registered *before* the handles on it: egui gives an
         // overlapping click to the widget registered last, so grabbing a handle
         // grabs the handle rather than dropping a new stop underneath it.
-        let bar_resp = ui.interact(bar, ui.id().with("stop-bar"), egui::Sense::click());
+        let bar_resp = ui::refuse_tip(
+            ui,
+            ui.interact(bar, ui.id().with("stop-bar"), egui::Sense::click()),
+        );
         let mut hit_handle = false;
         let mut add_stop: Option<f32> = None;
         let mut remove: Option<usize> = None;
@@ -1087,10 +1107,13 @@ impl MastikApp {
             let x = bar.min.x + bar.width() * off.clamp(0.0, 1.0);
             let h =
                 egui::Rect::from_center_size(egui::pos2(x, bar.center().y), egui::vec2(11.0, 17.0));
-            let resp = ui.interact(
-                h.expand(2.0),
-                ui.id().with(("stop", i)),
-                egui::Sense::click_and_drag(),
+            let resp = ui::refuse_tip(
+                ui,
+                ui.interact(
+                    h.expand(2.0),
+                    ui.id().with(("stop", i)),
+                    egui::Sense::click_and_drag(),
+                ),
             );
             if resp.hovered() || resp.dragged() {
                 hit_handle = true;

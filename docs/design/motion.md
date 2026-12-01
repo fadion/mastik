@@ -55,6 +55,10 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
   refuse rather than the file, and a timeline likewise.
 - **Never drawn.** `SetTracks` and `SetTimeline` answer `false` to `changes_ink`: the stored design
   is the timeline at its design time, and only the playhead's own layer draws a track.
+- **Compare reports motion per layer, in its own words** (`diff::motion_changes`), never as saved
+  keys: a track by its row's name with its keys as the inspector shows them, and the timeline's
+  settings by name. `mastik diff` and the app's version compare both read it (`export.md`,
+  `mastik diff`).
 
 ### What may be keyed
 
@@ -65,7 +69,17 @@ adds code export's own refusal, `motion_blocker` (a layer inside a group written
 asked once per revision for the selection (`Motion::blocked`). Fields that no layer may key carry
 their reason the same way (`MastikApp::not_keyable`): gap and padding (*a layout's gap and
 padding move every layer in it; key those layers instead*) and path points (*CSS cannot animate
-a path's points everywhere*).
+a path's points everywhere*). A card no track can reach is drawn inside `ui::refusing`
+(`MastikApp::refusal`, Motion mode only), so every control on it says why, not only its value
+fields:
+
+| Controls | Reason (`panels/inspector.rs`) |
+| --- | --- |
+| The Type card | `TYPE_NOT_KEYABLE`: *type settings reflow the text on every frame; key the layer's scale instead* |
+| An image fill's editing card | `FRAMING_NOT_KEYABLE`: *a fill keys only its solid colour, never an image's framing* |
+| A gradient's geometry, stop bar and stop handles in the picker | `STOPS_NOT_KEYABLE`: *a gradient's stops are not keyed yet: CSS animates them only through registered properties* |
+| A mesh's or a pattern's face in the picker | `PAINT_NOT_KEYABLE`: *only a solid fill's colour can be keyed* |
+| The Appearance header's blend mode | `BLEND_NOT_KEYABLE`: *CSS switches a blend mode at once, never between two* |
 
 ### The design is the timeline at its design time
 
@@ -254,8 +268,11 @@ page and a take's video (`play.md`).
   stands.
 - **Hits follow the pose**: `canvas::hits_at` drops a hit at a posed layer's stored place and adds
   one where it is drawn. The inspector reads the layer as drawn, and `place_at` carries a
-  placement onto the committed layer (`EditorSession::unposed_world`). Snapping still reads the
-  stored geometry.
+  placement onto the committed layer (`EditorSession::unposed_world`).
+- **Snapping follows the pose too** (`EditorSession::playhead_bounds`): a layer the playhead
+  poses, and everything under it, is a snap target where it is drawn (`canvas::shape_targets`),
+  and a move's own box starts from where the playhead draws the selection (`snapped_move`).
+  Point snapping, outlines and baselines still read the stored geometry.
 
 ### The commit-door rewrite
 
@@ -286,7 +303,8 @@ Each is one step, every layer it touches settled by `settle_node`.
 | `toggle_key` | a field's key, a track row's key, the fill hex's menu | No track: one keyed at the design time and the playhead with what shows now. A key at the playhead: removed. Otherwise one added there with the track's value |
 | `key_tracks` | `F6` | A key at the playhead on every track the selection has; with none, the status line says to key a field first |
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
-| `move_keys` | a drag in the lanes, the arrows, the Key card's *Time* | Kept sorted and at 0 or later; a key landing on another replaces it; `Alt` copies |
+| `move_keys` | a drag in the lanes, the arrows | Each picked key moved by one delta, kept sorted and at 0 or later; a key landing on another replaces it; `Alt` copies |
+| `set_key_times` | the Key card's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
 | `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there |
 | `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |
 
@@ -306,6 +324,12 @@ Each is one step, every layer it touches settled by `settle_node`.
   property: x, y, rotation, scale x and y, opacity, each fill. A tracked row's name is in the
   accent, an untracked one faint; each has a key button (hollow adds at the playhead, filled
   removes) and its value at the playhead.
+- **An overridden instance field's ↺ is in its track row too**, since in Motion mode the field's
+  prefix is its key: an x, y, rotation or opacity row whose field an instance overrides shows the
+  override dot after its name, ↺ under the pointer with the field's tooltip; a click resets
+  the field to the main, and a right-click offers *Reset to main* and *Push to main*
+  (`ui::reset_push_menu`; `MastikApp::track_reset`, `commit_reset`). Scale and fill rows carry
+  none, as their fields have no ↺ of their own.
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
   at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
@@ -338,14 +362,19 @@ Each is one step, every layer it touches settled by `settle_node`.
 Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head names one key
 (*Card x · 0.20 s → 1.00 s*) or counts several (*3 keys*).
 
-- **One key** shows *Time* (ms) and *Value* (px, °, %; a colour's hex read-only, since a colour
-  key takes the fill's colour at that time).
+- ***Time*** (ms) and ***Value*** (px, °, %) show what the picked keys share and *Mixed*
+  (`ui::MIXED_WORD`) where they differ, as the inspector does for several layers
+  (`key_time_value`). A time takes every picked key there (`set_key_times`, step *Move key* /
+  *Move keys*); a value gives every picked key that value (step *Key value*).
+- ***Value* is offered only while every picked key's number has one unit and range**: opacity
+  shares scale's `%` but not its 0–1 clamp, so the two never mix. One colour key alone shows its
+  hex read-only, since a colour key takes the fill's colour at that time.
 - ***Ease to next key***: *Curve · Spring · Steps* (`ui::segmented_tipped`). Curve and Spring take
   the prototype's rows (`timing_fields` with `keys: true`, which skips its own head and the
   duration); a spring adds *Settles in N ms · locked*, its segment being its settle time; Steps is
   a count and a jump. A new spring takes `panels::prototype::default_spring`.
-- **Several keys share the ease**: *Mixed* when they differ, a pick giving every key the same.
-  The last key notes it has no ease.
+- **The ease too**: *Mixed* when the picked keys differ, a pick giving every key the same. The
+  last key notes it has no ease.
 
 ## Traps
 
