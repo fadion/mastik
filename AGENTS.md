@@ -189,6 +189,17 @@ cargo test --workspace --release 2>&1 | tee /tmp/release-run.log
 
 Keep the whole log; a red run here cannot be asked for again.
 
+- **Suite time is mostly launching binaries, not running tests.** Every crate's
+  `tests/*.rs` is its own binary, an edit to `mastik-core` relinks all of them, and macOS
+  checks each freshly linked executable before its first launch, one after another. So:
+  - **One cargo job at a time.** Parallel builds, clippy and doc runs fight over the target
+    lock and queue their new executables behind the same check.
+  - **In the edit loop, run only the tests of the files you touched** (`--test <name>`, or a
+    filter), and one workspace clippy; the full suite once, at the close.
+  - **No second `CARGO_TARGET_DIR`** unless the Git section's case needs one (two agents
+    in one file): a fresh target directory builds and launches thousands of new build
+    scripts and proc macros.
+
 - **`--workspace` and `-p` compile different code** (feature unification changes dependency
   layouts and enabled decoders). Re-run clippy and the relevant test with `-p` on the crate
   you edited, after the test build.
