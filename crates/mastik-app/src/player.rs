@@ -817,6 +817,9 @@ enum BarAct {
     Frame(NodeId),
     Restart,
     Hints,
+    /// Hold every timeline at its design, as a system asking for reduced
+    /// motion does, or play them again.
+    ReduceMotion,
     Card,
     /// Turn the device on its side, or back, for this run.
     Turn,
@@ -850,6 +853,7 @@ fn bar(
 ) -> Option<BarAct> {
     let mut act = None;
     let mut turn = false;
+    let mut reduce = false;
     let size = ui::CONTROL_H;
     let glyph = ui::CONTROL_GLYPH_PT;
     let mut button = |ui: &mut egui::Ui, g: &str, lit: bool, tip: &str, a: BarAct| {
@@ -953,6 +957,21 @@ fn bar(
                         false => r.on_disabled_hover_text(tip),
                     };
                     turn = r.clicked();
+                    // *Reduce motion*: every timeline held at its design, as a
+                    // system asking for reduced motion shows the exported page.
+                    let has = p.player.has_timelines();
+                    let still = p.player.reduce_motion();
+                    let tip = match (has, still) {
+                        (false, _) => "No timeline to hold",
+                        (true, true) => "Play motion",
+                        (true, false) => "Reduce motion",
+                    };
+                    let r = ui::icon_button(ui, icon::PAUSE, size, glyph, still && has, has);
+                    let r = match has {
+                        true => r.on_hover_text(tip),
+                        false => r.on_disabled_hover_text(tip),
+                    };
+                    reduce = r.clicked() && has;
                     if let Some((text, strength)) = readout {
                         ui.add_space(8.0);
                         ui.label(
@@ -989,7 +1008,40 @@ fn bar(
     if turn {
         act = Some(BarAct::Turn);
     }
+    if reduce {
+        act = Some(BarAct::ReduceMotion);
+    }
     act.or(picked)
+}
+
+/// Whether the system asks for reduced motion: what the player's *Reduce
+/// motion* starts as. Linux has no one setting to read, so it starts off there.
+fn os_reduces_motion() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        let mut animate: i32 = 1;
+        // SAFETY: the out pointer is a live BOOL for the call's length.
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&mut animate as *mut i32).cast(),
+                0,
+            )
+        };
+        ok != 0 && animate == 0
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        false
+    }
 }
 
 /// The state card's rows: each variable with its value, set by typing (a
@@ -1405,7 +1457,13 @@ impl crate::app::MastikApp {
     ) {
         self.stop_playing(ctx);
         let player = match Player::new(&self.session.doc, start, crate::session::random_actor()) {
-            Ok(p) => p,
+            // *Reduce motion* starts from the system's own setting.
+            Ok(mut p) => {
+                if os_reduces_motion() {
+                    p.input(Input::ReduceMotion(true));
+                }
+                p
+            }
             Err(e) => {
                 self.session.fail(format!("Can't play: {e}"));
                 return;
@@ -1524,7 +1582,9 @@ impl crate::app::MastikApp {
             // The session read another document in: play it again from the start.
             self.session.history.keep_journal(true);
             match Player::new(&self.session.doc, p.start, crate::session::random_actor()) {
-                Ok(fresh) => {
+                Ok(mut fresh) => {
+                    // A fresh player starts with motion on; the run's switch carries.
+                    fresh.input(Input::ReduceMotion(p.player.reduce_motion()));
                     p.player = fresh;
                     p.touch = false;
                     // The fresh player's scene can equal the old one, so the
@@ -1988,7 +2048,12 @@ impl crate::app::MastikApp {
                 self.session.info("Stopped sharing".to_string());
             }
             BarAct::ShareCopied => self.session.info("Copied the link".to_string()),
-            BarAct::Restart | BarAct::Hints | BarAct::Card | BarAct::Record | BarAct::Turn => {
+            BarAct::Restart
+            | BarAct::Hints
+            | BarAct::ReduceMotion
+            | BarAct::Card
+            | BarAct::Record
+            | BarAct::Turn => {
                 let title = match self.playing.as_deref() {
                     Some(p) => play_name(p),
                     None => return,
@@ -2003,6 +2068,10 @@ impl crate::app::MastikApp {
                     }
                     BarAct::Turn => p.turned = Some(!p.is_turned()),
                     BarAct::Hints => p.hints = !p.hints,
+                    BarAct::ReduceMotion => {
+                        let on = !p.player.reduce_motion();
+                        p.player.input(Input::ReduceMotion(on));
+                    }
                     BarAct::Card => {
                         p.card = !p.card;
                         if let Some(s) = p.sharing.as_mut() {
@@ -2041,7 +2110,8 @@ impl crate::app::MastikApp {
             return;
         };
         match fresh {
-            Ok(fresh) => {
+            Ok(mut fresh) => {
+                fresh.input(Input::ReduceMotion(p.player.reduce_motion()));
                 p.player = fresh;
                 p.start = start;
                 p.drawn = None;

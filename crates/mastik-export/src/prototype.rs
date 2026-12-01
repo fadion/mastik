@@ -890,6 +890,7 @@ autocorrect=\"off\" autocapitalize=\"off\" spellcheck=\"false\"></textarea>\n\
 <nav id=\"bar\" hidden><span id=\"name\"></span><select id=\"flows\" hidden \
 aria-label=\"Flow\"></select><button id=\"restart\" type=\"button\">Restart</button>\
 <button id=\"hint-switch\" type=\"button\" aria-pressed=\"false\" hidden>Hotspots</button>\
+<button id=\"motion-switch\" type=\"button\" aria-pressed=\"false\" hidden>Reduce motion</button>\
 <button id=\"turn\" type=\"button\" aria-pressed=\"false\" hidden>Turn</button>\
 <button id=\"inspect-switch\" type=\"button\" aria-pressed=\"false\">Inspect</button>\
 <button id=\"full\" type=\"button\" aria-pressed=\"false\" hidden>Fullscreen</button></nav>\n\
@@ -1382,6 +1383,18 @@ const BOOT: &str = r##"(async () => {
         hintsOn = !hintsOn;
         hintSwitch.setAttribute("aria-pressed", String(hintsOn));
         hintSwitch.blur();
+        wake();
+      });
+      // Every timeline held at its design; it starts from the browser's own
+      // prefers-reduced-motion, which the player read as it started.
+      const motionSwitch = $("motion-switch");
+      motionSwitch.hidden = !player.has_timelines();
+      motionSwitch.setAttribute("aria-pressed", String(player.reduce_motion()));
+      motionSwitch.addEventListener("click", () => {
+        const still = !player.reduce_motion();
+        player.set_reduce_motion(still);
+        motionSwitch.setAttribute("aria-pressed", String(player.reduce_motion()));
+        motionSwitch.blur();
         wake();
       });
       inspectSwitch.addEventListener("click", () => {

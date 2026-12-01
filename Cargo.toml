@@ -280,6 +280,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSSpellChecker",
   "NSView",
   "NSWindow",
+  # The player's *Reduce motion* starts from the system's setting.
+  "NSAccessibility",
+  "NSWorkspace",
 ] }
 # The macOS window behind eframe's frame, for the traffic lights
 # (`mastik-app`'s `traffic_lights`). In the lock through winit at this version.
