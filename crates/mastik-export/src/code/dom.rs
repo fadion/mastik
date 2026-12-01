@@ -59,6 +59,9 @@ pub(crate) struct Element {
     /// motion is not [`Self::motion`]: `None` plays nothing. Written under the
     /// class the root wears for those variants.
     pub motion_alts: Vec<(Vec<When>, Option<Box<super::motion::Motion>>)>,
+    /// What the element is drawn with as it first appears, which a transition
+    /// leaves (`@starting-style`).
+    pub starting: Vec<(&'static str, String)>,
 }
 
 /// A text style written as a global class, which every text using it wears.
@@ -789,6 +792,17 @@ impl Element {
             }
             for (p, v) in style {
                 let _ = writeln!(out, "  {p}: {v};");
+            }
+            out.push_str("}\n");
+        }
+        if !self.starting.is_empty() {
+            out.push_str("@starting-style {\n");
+            for class in self.classes().filter(|c| !c.is_empty()) {
+                let _ = writeln!(out, "  .{class} {{");
+                for (p, v) in &self.starting {
+                    let _ = writeln!(out, "    {p}: {v};");
+                }
+                out.push_str("  }\n");
             }
             out.push_str("}\n");
         }

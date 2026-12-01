@@ -19,7 +19,7 @@ use mastik_core::kurbo::{Affine, Point, Vec2};
 use mastik_core::motion::{
     Clock, Direction, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
 };
-use mastik_core::prototype::Easing;
+use mastik_core::prototype::{Action, Easing, Timing, TransitionKind};
 use mastik_core::{Document, ItemId, Keyed, Node, NodeId, component};
 use mastik_play::motion::{sample, segment_progress, settle_ms};
 use std::fmt::Write as _;
@@ -52,6 +52,9 @@ pub(crate) struct Motion {
     pub clock: Clock,
     pub anims: Vec<Anim>,
     pub reads: Reads,
+    /// How long the timeline waits for the transition that shows its variant
+    /// before its own delay starts; 0 for one that starts with it.
+    pub wait_ms: u32,
 }
 
 /// Where an element's animation takes its clock from.
@@ -725,7 +728,10 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
                 format!("{}ms", fmt(f64::from(m.length_ms) / speed)),
             ),
             ("animation-timing-function", "linear".into()),
-            ("animation-delay", format!("{}ms", c.delay_ms)),
+            (
+                "animation-delay",
+                format!("{}ms", i64::from(c.delay_ms) + i64::from(m.wait_ms)),
+            ),
             ("animation-iteration-count", iter),
             ("animation-direction", dir.into()),
             ("animation-fill-mode", fill.into()),
@@ -743,7 +749,10 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         ("animation-timing-function", "linear".into()),
         (
             "animation-delay",
-            format!("var(--m-delay, {}ms)", c.delay_ms),
+            match m.wait_ms {
+                0 => format!("var(--m-delay, {}ms)", c.delay_ms),
+                w => format!("calc({w}ms + var(--m-delay, {}ms))", c.delay_ms),
+            },
         ),
         (
             "animation-iteration-count",
@@ -756,6 +765,134 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         out.push(("animation-play-state", "var(--m-play, running)".into()));
     }
     out
+}
+
+/// The timing a *Change state* into a variant of `set` animates with: the
+/// first such action's that is not instant, by its holder's id, and whether
+/// another animates with other timing. `None` when every switch is instant,
+/// as the player shows them.
+pub(super) fn state_transition(doc: &Document, set: NodeId) -> Option<(Timing, bool)> {
+    fn gather(doc: &Document, set: NodeId, list: &[Keyed<Action>], out: &mut Vec<Timing>) {
+        for a in list {
+            match &**a {
+                Action::ChangeState { to, transition, .. }
+                    if transition.kind != TransitionKind::Instant
+                        && mastik_core::variant::set_of(doc, *to) == Some(set) =>
+                {
+                    out.push(transition.timing);
+                }
+                Action::Conditional {
+                    branches,
+                    otherwise,
+                } => {
+                    for b in branches {
+                        gather(doc, set, &b.actions, out);
+                    }
+                    gather(doc, set, otherwise, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut holders: Vec<NodeId> = doc.node_ids().collect();
+    holders.sort();
+    let mut timings = Vec::new();
+    for id in holders {
+        for r in doc.get(id).map(Node::reactions).unwrap_or_default() {
+            gather(doc, set, &r.actions, &mut timings);
+        }
+    }
+    let first = *timings.first()?;
+    Some((first, timings.iter().any(|t| *t != first)))
+}
+
+/// `timing` as a CSS transition's length in ms and its timing function; a
+/// spring is its settle time and a sampled `linear()`.
+pub(super) fn transition_timing(timing: &Timing) -> (u32, String) {
+    match *timing {
+        Timing::Ease { curve, ms } => (
+            ms,
+            self::timing(&Ease::Curve(curve)).unwrap_or_else(|| "linear".into()),
+        ),
+        Timing::Spring {
+            mass,
+            stiffness,
+            damping,
+        } => {
+            let ease = Ease::Spring {
+                mass,
+                stiffness,
+                damping,
+            };
+            let settle = settle_ms(&ease).unwrap_or(0.0);
+            (
+                settle.round() as u32,
+                spring(&ease, settle, settle, false).0,
+            )
+        }
+    }
+}
+
+/// Writes CSS transitions over a set's merged tree `el` for a switch of
+/// `ms` with timing function `ease`: on every rule of each element, the
+/// properties its variants' rules set differently; and an element only some
+/// variants draw fades in from `@starting-style`'s `opacity: 0`, its
+/// `display` switched through `transition-behavior: allow-discrete`.
+pub(super) fn write_transitions(el: &mut Element, ms: u32, ease: &str) {
+    let mut props: Vec<&'static str> = Vec::new();
+    let rules: Vec<&Vec<(&'static str, String)>> = std::iter::once(&el.style)
+        .chain(el.alts.iter().map(|a| &a.style))
+        .collect();
+    for style in &rules {
+        for (p, v) in style.iter() {
+            let moved = rules
+                .iter()
+                .any(|o| !o.iter().any(|(q, w)| q == p && w == v));
+            // A property a timeline drives, or the split it rides on, is the
+            // animation's to move.
+            let keyed = rules.iter().any(|o| {
+                o.iter()
+                    .any(|(q, w)| q == p && (w.contains("var(--m-") || *q == "transform-origin"))
+            });
+            let own = keyed
+                || p.starts_with("--")
+                || p.starts_with("animation")
+                || p.starts_with("transition")
+                || *p == "display";
+            if moved && !own && !props.contains(p) {
+                props.push(p);
+            }
+        }
+    }
+    let fades = el.shown_when.is_some();
+    if fades {
+        for p in ["opacity", "display"] {
+            if !props.contains(&p) {
+                props.push(p);
+            }
+        }
+        el.starting = vec![("opacity", "0".into())];
+    }
+    if !props.is_empty() {
+        let value = props
+            .iter()
+            .map(|p| format!("{p} {ms}ms {ease}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        for style in std::iter::once(&mut el.style).chain(el.alts.iter_mut().map(|a| &mut a.style))
+        {
+            style.retain(|(p, _)| !p.starts_with("transition"));
+            style.push(("transition", value.clone()));
+            if fades {
+                style.push(("transition-behavior", "allow-discrete".into()));
+            }
+        }
+    }
+    for c in &mut el.children {
+        if let Child::Element(e) = c {
+            write_transitions(e, ms, ease);
+        }
+    }
 }
 
 /// Give each variant of a set's merged tree `one` whose motion differs from
@@ -1168,6 +1305,7 @@ mod tests {
                 frames: "  0%, 100% { --m-y: 0; }\n".into(),
             }],
             reads: Reads::Instance,
+            wait_ms: 0,
         };
         let mut dot = Element::new("div", "dot".into());
         dot.motion = Some(Box::new(motion(500)));

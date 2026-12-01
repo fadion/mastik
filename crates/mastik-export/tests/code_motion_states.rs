@@ -79,7 +79,19 @@ struct Fixture {
     res: Resolved,
     screen: NodeId,
     inst: NodeId,
+    rest: NodeId,
     liked: NodeId,
+    ids: IdSource,
+}
+
+impl Fixture {
+    /// Applies `ops`, with what they owe the instances, and resolves again.
+    fn apply(&mut self, ops: Vec<Operation>) {
+        let mut tx = Transaction(ops);
+        mastik_core::propagate::owed(&self.doc, &mut tx, &mut self.ids);
+        self.doc.apply(&tx).unwrap();
+        self.res = Resolved::rebuild(&self.doc);
+    }
 }
 
 fn fixture() -> Fixture {
@@ -185,7 +197,9 @@ fn fixture() -> Fixture {
         res,
         screen,
         inst,
+        rest,
         liked,
+        ids,
     }
 }
 
@@ -311,4 +325,136 @@ fn a_states_timeline_plays_under_its_selectors() {
         let query = css.find("@media (prefers-reduced-motion").unwrap();
         assert!(css.find("animation-name").unwrap() > query, "{css}");
     }
+}
+
+/// A *Change state* switch between merged variants is a CSS transition on
+/// what their rules set differently, with the action's timing, on every rule
+/// the element may wear; the switched-to variant's timeline waits for it, and
+/// an interaction state's, which the player shows at once, does not.
+///
+/// flip: `motion::write_transitions` writing no `transition` → fails at "the
+/// root's background fades"; `Walk::component` waiting on every variant →
+/// fails at "Hover starts at once".
+#[test]
+fn a_change_of_state_is_a_transition() {
+    let f = fixture();
+    let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
+    let css = file(&out, "components/LikeButton.module.css");
+    for class in [".default", ".liked"] {
+        assert!(
+            rule(&css, class).contains("transition: background 200ms ease-out;"),
+            "the root's background fades: {css}"
+        );
+    }
+    assert!(
+        !rule(&css, ".heart").contains("transition"),
+        "the heart's drawing does not change: {css}"
+    );
+    assert!(
+        rule(&css, "  .liked .heart-2")
+            .contains("animation-delay: calc(200ms + var(--m-delay, 0ms));"),
+        "Liked waits for the switch: {css}"
+    );
+    let hover = rule(
+        &css,
+        "  .default:hover:not([data-state]):not(:disabled) .heart,\n  \
+         .default[data-state=\"Hover\"] .heart",
+    );
+    assert!(
+        hover.contains("animation-delay: var(--m-delay, 0ms);"),
+        "Hover starts at once: {hover}"
+    );
+}
+
+/// A timeline that starts with the transition does not wait for it.
+///
+/// flip: `Walk::component` ignoring the timeline's start → fails at "starts
+/// with the switch".
+#[test]
+fn a_timeline_starting_with_the_switch_does_not_wait() {
+    let mut f = fixture();
+    let timeline = Timeline {
+        length_ms: 600,
+        start: mastik_core::motion::Start::WithTransition,
+        ..Timeline::default()
+    };
+    f.apply(vec![Operation::SetTimeline {
+        id: f.liked,
+        timeline: Some(timeline),
+    }]);
+    let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
+    let css = file(&out, "components/LikeButton.module.css");
+    assert!(
+        rule(&css, "  .liked .heart-2").contains("animation-delay: var(--m-delay, 0ms);"),
+        "starts with the switch: {css}"
+    );
+}
+
+/// A layer only some variants draw fades in from `@starting-style`, its
+/// `display` through `allow-discrete`.
+///
+/// flip: `write_transitions` leaving out a guarded element's fade → fails at
+/// the sparkle's `transition`.
+#[test]
+fn a_layer_one_variant_draws_fades_in() {
+    let mut f = fixture();
+    let sparkle = f.ids.mint();
+    f.apply(vec![create(
+        sparkle,
+        f.liked,
+        frame(6.0, 6.0),
+        (2.0, 2.0),
+        "Sparkle",
+    )]);
+    for (target, path) in [
+        (Target::React, "components/LikeButton.module.css"),
+        (Target::Vue, "components/LikeButton.vue"),
+    ] {
+        let out = target.export(&f.doc, &f.res, &[f.screen]);
+        let css = file(&out, path);
+        let own = rule(&css, ".sparkle");
+        assert!(
+            own.contains("transition: opacity 200ms ease-out, display 200ms ease-out;"),
+            "{}: {css}",
+            target.label()
+        );
+        assert!(
+            own.contains("transition-behavior: allow-discrete;"),
+            "{own}"
+        );
+        assert!(
+            css.contains("@starting-style {\n  .sparkle {\n    opacity: 0;\n  }\n}"),
+            "starts transparent: {css}"
+        );
+    }
+}
+
+/// A switch to a variant that keeps a tree of its own jumps, and the Motion
+/// list says so.
+///
+/// flip: `Walk::component` reporting no tree of its own → fails at the report.
+#[test]
+fn a_switch_to_a_tree_of_its_own_jumps() {
+    let mut f = fixture();
+    // A dot each tree orders its own way round keeps Liked apart.
+    let (a, b) = (f.ids.mint(), f.ids.mint());
+    f.apply(vec![
+        create(a, f.rest, frame(4.0, 4.0), (0.0, 0.0), "Dot"),
+        Operation::CreateNode {
+            id: b,
+            parent: f.liked,
+            index: 1,
+            kind: frame(4.0, 4.0),
+            transform: None,
+            name: Some("Dot".into()),
+        },
+    ]);
+    let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
+    assert!(
+        out.motion
+            .iter()
+            .any(|m| m == "LikeButton · Liked: it keeps a tree of its own, so a switch to it jumps"),
+        "{:?}",
+        out.motion
+    );
 }

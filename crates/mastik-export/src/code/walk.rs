@@ -383,6 +383,9 @@ struct Walk<'a> {
     /// The main whose tree is being written as a component: its tracks play
     /// on its own timeline, on the clock its use sets.
     shown: Option<NodeId>,
+    /// How long the shown main's timeline waits for the transition a switch
+    /// to it plays.
+    wait_ms: u32,
 }
 
 /// The components made so far.
@@ -469,6 +472,7 @@ impl<'a> Walk<'a> {
             placed: None,
             timelines: Vec::new(),
             shown: None,
+            wait_ms: 0,
         }
     }
 }
@@ -830,6 +834,11 @@ impl Walk<'_> {
             clock: timeline.clock(),
             anims,
             reads,
+            // Only the shown variant's own timeline waits for the switch.
+            wait_ms: match scope.main.is_some() && scope.main == self.shown {
+                true => self.wait_ms,
+                false => 0,
+            },
         }));
     }
 
@@ -1652,6 +1661,12 @@ impl Walk<'_> {
         let outer_bound = std::mem::replace(&mut self.bound, bound);
         let outer_forwards = std::mem::replace(&mut self.forwards, forwards);
         let outer_shown = self.shown;
+        let outer_wait = self.wait_ms;
+        // How a *Change state* switches between the set's variants.
+        let switch = owner
+            .set()
+            .and_then(|_| motion::state_transition(doc, owner_id));
+        let switch_ms = switch.map_or(0, |(t, _)| motion::transition_timing(&t).0);
         let mut bodies = Vec::new();
         // The default's tree is walked first, so its classes take the plain
         // names, and moved last, where it is the fallback.
@@ -1666,6 +1681,19 @@ impl Walk<'_> {
             // is written here, as an unmarked root's is.
             self.main_written = false;
             self.shown = Some(*t);
+            // The default shows on load and an interaction state at once, as
+            // the player switches them, with no transition to wait for.
+            let after = mastik_core::keying::timeline_of(doc, *t).start
+                == mastik_core::motion::Start::AfterTransition;
+            let state = marked.as_ref().is_some_and(|(at, _, ties, ..)| {
+                node.variant()
+                    .get(*at)
+                    .is_some_and(|v| ties.contains_key(v))
+            });
+            self.wait_ms = match *t != default && after && !state {
+                true => switch_ms,
+                false => 0,
+            };
             let element = match &marked {
                 Some(_) => variant::root_element(doc, owner_id)
                     .element()
@@ -1718,6 +1746,7 @@ impl Walk<'_> {
         self.bound = outer_bound;
         self.forwards = outer_forwards;
         self.shown = outer_shown;
+        self.wait_ms = outer_wait;
         // Every tree's layers keyed as the default's counterparts.
         if let Some((last, others)) = bodies.split_last_mut() {
             for b in others {
@@ -1750,6 +1779,27 @@ impl Walk<'_> {
                 bodies
             }
         };
+        // A switch between merged variants is a CSS transition; one to a tree
+        // of its own jumps.
+        if let Some((timing, mixed)) = switch {
+            let (ms, ease) = motion::transition_timing(&timing);
+            if let Some((_, one)) = bodies.last_mut() {
+                motion::write_transitions(one, ms, &ease);
+            }
+            for (when, _) in &bodies[..bodies.len().saturating_sub(1)] {
+                let values: Vec<&str> = when.iter().map(|(_, v)| v.as_str()).collect();
+                self.report.motion(format!(
+                    "{name} · {}: it keeps a tree of its own, so a switch to it jumps",
+                    values.join(", ")
+                ));
+            }
+            if mixed {
+                self.report.motion(format!(
+                    "{name}: its Change state actions switch with different timing; written \
+                     with the first's, {ms} ms"
+                ));
+            }
+        }
         if let Some(mut live) = live {
             // Interactive content cannot nest: a root holding a button, a link
             // or a marked Plain root, which takes focus, is written as Plain.
