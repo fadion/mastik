@@ -275,6 +275,82 @@ fn the_playhead_poses_the_scope() {
     );
 }
 
+/// The playhead poses a nested instance's inside by its main's timeline on the
+/// instance's own clock: its delay shifts where the copy is drawn.
+///
+/// flip: `playhead_ops` leaving nested instances alone → fails at "the copy
+/// is posed".
+#[test]
+fn the_playhead_plays_a_nested_instance_on_its_clock() {
+    use mastik_core::motion::{InstanceClock, Timeline};
+    let mut f = fixture();
+    let page = f.doc.pages()[0].id;
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let frame = |id, parent, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: mastik_core::NodeKind::Artboard {
+            size: Size::new(20.0, 20.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let mut x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    x.value.keys[0].ease = Ease::Curve(mastik_core::prototype::Easing::Linear);
+    apply(
+        &mut f,
+        Transaction(vec![
+            frame(main, page, (600.0, 0.0), "Loader"),
+            frame(dot, main, (0.0, 0.0), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    length_ms: 500,
+                    ..Timeline::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![x],
+            },
+        ]),
+    );
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    apply(&mut f, tx);
+    let copy = f.doc.get(instance).unwrap().children()[0];
+    let shift = |f: &F| {
+        playhead_ops(&f.doc, &f.res, f.screen, 250.0)
+            .0
+            .iter()
+            .find_map(|op| match op {
+                Operation::SetTransform { id, transform } if *id == copy => {
+                    Some(transform.translation().x)
+                }
+                _ => None,
+            })
+    };
+    assert_eq!(shift(&f), Some(20.0), "the copy is posed");
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetClock {
+            id: instance,
+            clock: InstanceClock {
+                delay_ms: Some(125),
+                ..InstanceClock::default()
+            },
+        }]),
+    );
+    assert_eq!(shift(&f), Some(10.0), "125 ms in after its delay");
+}
+
 /// The Key card's *Time* over keys at different times takes every one to the
 /// time set, and two picked keys of one track land as one.
 ///

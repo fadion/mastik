@@ -296,3 +296,60 @@ fn scale_keys_as_a_linked_pair() {
     f.app.motion_toggle_key(f.card, Property::ScaleX);
     assert!(!has(&f, Property::ScaleX) && !has(&f, Property::ScaleY));
 }
+
+/// In Motion mode an instance gets the *Motion* card: its main's timeline,
+/// shown by default, with its length, and the clock's fields; outside Motion
+/// mode it has none.
+///
+/// flip: `inspector_ui` not drawing `clock_card` → fails at "the Motion card".
+#[test]
+fn an_instance_gets_the_motion_card() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let main = f.screen;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: main,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    f.app.session.selection.set_one(instance);
+    let texts = |f: &mut F| {
+        fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let out = f
+            .ctx
+            .run_ui(Default::default(), |ui| f.app.inspector_ui(ui));
+        let mut v = Vec::new();
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+        v
+    };
+    assert!(
+        !texts(&mut f).iter().any(|t| t == "TIMELINES"),
+        "not outside Motion mode"
+    );
+    f.app.set_motion_mode(true);
+    let shown = texts(&mut f);
+    assert!(
+        shown.iter().any(|t| t == "TIMELINES"),
+        "the Motion card: {shown:?}"
+    );
+    assert!(shown.iter().any(|t| t == "shown · 1.00 s"), "{shown:?}");
+    assert!(shown.iter().any(|t| t == "Delay"), "{shown:?}");
+}

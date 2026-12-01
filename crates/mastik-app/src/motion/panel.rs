@@ -873,7 +873,7 @@ impl MastikApp {
                     }
                     // A nested instance plays its main's timeline on its own clock.
                     if id != owner && mastik_core::component::instance_root(doc, id) == Some(id) {
-                        bars.extend(self.instance_bar(&painter, band, x0, lane_w, id));
+                        bars.extend(self.instance_bar(&painter, band, x0, lane_w, len, id));
                     }
                 }
                 Row::Track {
@@ -1213,6 +1213,7 @@ impl MastikApp {
         band: egui::Rect,
         x0: f32,
         lane_w: f32,
+        len: f64,
         id: NodeId,
     ) -> Option<(egui::Rect, NodeId)> {
         let doc = &self.session.doc;
@@ -1229,21 +1230,53 @@ impl MastikApp {
             .get(main)
             .map(|n| n.name().to_string())
             .unwrap_or_default();
+        // The instance's own clock: from its delay, each pass at its speed.
+        let clock = doc.get(id)?.clock().over(&mt);
+        let pass = f64::from(mt.length_ms) / clock.speed;
+        let passes = match clock.repeat {
+            Repeat::Forever => f64::INFINITY,
+            Repeat::Times(n) => f64::from(n),
+            Repeat::Once | Repeat::Hold => 1.0,
+        };
+        let x_of = |ms: f64| x0 + (ms.clamp(0.0, len) / len.max(1.0)) as f32 * lane_w;
+        let from = f64::from(clock.delay_ms).max(0.0);
         let bar = egui::Rect::from_min_max(
-            egui::pos2(x0, band.top() + 4.0),
-            egui::pos2(x0 + lane_w, band.bottom() - 4.0),
+            egui::pos2(x_of(from), band.top() + 4.0),
+            egui::pos2(
+                x_of(from + pass * passes).max(x_of(from) + 2.0),
+                band.bottom() - 4.0,
+            ),
         );
         painter.rect_filled(bar, 3, color::accent_a(30));
-        let repeat = match mt.repeat {
+        // A tick where each pass after the first begins.
+        let mut at = from + pass;
+        while at < len && at < from + pass * passes && pass > 0.0 {
+            let x = x_of(at);
+            painter.line_segment(
+                [egui::pos2(x, bar.top()), egui::pos2(x, bar.bottom())],
+                egui::Stroke::new(1.0, color::accent_a(80)),
+            );
+            at += pass;
+        }
+        let repeat = match clock.repeat {
             Repeat::Forever => " · forever".to_string(),
             Repeat::Times(n) => format!(" · {n} times"),
-            _ => String::new(),
+            Repeat::Hold => " · hold".to_string(),
+            Repeat::Once => String::new(),
+        };
+        let delay = match clock.delay_ms {
+            0 => String::new(),
+            d => format!(" · {d:+} ms"),
+        };
+        let speed = match clock.speed {
+            s if (s - 1.0).abs() < 1e-9 => String::new(),
+            s => format!(" · {}×", ui::number(2)(s, 0..=0)),
         };
         painter.text(
             bar.left_center() + egui::vec2(6.0, 0.0),
             egui::Align2::LEFT_CENTER,
             format!(
-                "plays {name} · {}{repeat}",
+                "plays {name} · {}{repeat}{delay}{speed}",
                 seconds(f64::from(mt.length_ms))
             ),
             egui::FontId::proportional(ui::CAPTION_PT),

@@ -1138,6 +1138,14 @@ impl MastikApp {
         if self.motion_mode() && !self.session.motion.selected.is_empty() {
             self.key_card(ui);
         }
+        // And over an instance, the clock it plays its main's timelines on.
+        if self.motion_mode()
+            && let Some(id) = self.session.selection.single()
+            && mastik_core::component::instance_root(&self.session.doc, id) == Some(id)
+            && self.session.doc.get(id).is_some_and(|n| n.link().is_some())
+        {
+            self.clock_card(ui, id);
+        }
         match self.session.selection.len() {
             0 => self.inspector_empty(ui),
             1 => {

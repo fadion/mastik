@@ -15,7 +15,7 @@ mod tests;
 use mastik_core::build::Orientation;
 use mastik_core::keying;
 use mastik_core::kurbo::{Affine, Point, Rect, Vec2};
-use mastik_core::motion::{Ease, Key, Property, Track, Value};
+use mastik_core::motion::{Ease, Key, Pose, Property, Track, Value};
 use mastik_core::{
     Document, GeometryPatch, ItemId, Keyed, NodeId, Operation, Resolved, Transaction,
 };
@@ -136,13 +136,24 @@ fn drawn(
     ms: f64,
 ) -> Vec<Operation> {
     let bp = keying::by_parent(doc, id);
-    let p = pose(tracks, bp, ms);
+    pose_ops(doc, res, id, design, &pose(tracks, bp, ms), fills)
+}
+
+/// The operations that draw `id` under `p` over `design`.
+fn pose_ops(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    design: Affine,
+    p: &mastik_core::motion::Pose,
+    fills: &[Keyed<mastik_core::node::Fill>],
+) -> Vec<Operation> {
     let mut ops = Vec::new();
     if !p.transform_is_neutral() {
         let pivot = pivot_of(doc, res, id);
         ops.push(Operation::SetTransform {
             id,
-            transform: mastik_core::motion::compose(design, pivot, &p),
+            transform: mastik_core::motion::compose(design, pivot, p),
         });
     }
     if let Some(o) = p.opacity {
@@ -170,26 +181,62 @@ fn drawn(
     ops
 }
 
-/// The playhead's render layer: every layer of `owner`'s timeline posed at `ms`.
-/// Built without the follows a commit owes: it is never committed.
+/// The playhead's render layer: every layer of `owner`'s timeline posed at `ms`,
+/// and each nested instance's inside posed by its main's timeline on its own
+/// clock, as if shown `ms` ago. Built without the follows a commit owes: it is
+/// never committed.
 pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f64) -> Transaction {
-    let mut ops = Vec::new();
+    let mut poses: Vec<(NodeId, Pose)> = Vec::new();
+    let mut add = |id: NodeId, p: Pose| match poses.iter_mut().find(|(x, _)| *x == id) {
+        Some((_, was)) => *was = was.combine(&p),
+        None => poses.push((id, p)),
+    };
+    let mut nested = Vec::new();
     for (id, _) in members(doc, owner) {
         let Some(n) = doc.get(id) else { continue };
-        if n.tracks().is_empty() {
-            continue;
+        if id != owner && mastik_core::component::instance_root(doc, id) == Some(id) {
+            nested.push(id);
         }
-        ops.extend(drawn(
-            doc,
-            res,
-            id,
-            n.transform(),
-            n.tracks(),
-            &n.paint().fills,
-            ms,
-        ));
+        if !n.tracks().is_empty() {
+            add(id, pose(n.tracks(), keying::by_parent(doc, id), ms));
+        }
+    }
+    // Each instance's inside, and the instances inside it, on their own clocks.
+    while let Some(instance) = nested.pop() {
+        let Some(t) = instance_ms(doc, instance, ms) else {
+            continue;
+        };
+        for (id, _) in members(doc, instance) {
+            let Some(n) = doc.get(id) else { continue };
+            if id != instance && mastik_core::component::instance_root(doc, id) == Some(id) {
+                nested.push(id);
+                // Its own tracks from this main's timeline; the rest are its main's.
+                add(id, pose(n.tracks(), true, t));
+                continue;
+            }
+            if !n.tracks().is_empty() {
+                add(id, pose(n.tracks(), false, t));
+            }
+        }
+    }
+    let mut ops = Vec::new();
+    for (id, p) in poses {
+        let Some(n) = doc.get(id) else { continue };
+        ops.extend(pose_ops(doc, res, id, n.transform(), &p, &n.paint().fills));
     }
     Transaction(ops)
+}
+
+/// Where `instance`'s clock stands on its main's timeline `elapsed` ms after it
+/// was shown; `None` while it draws its design.
+pub(crate) fn instance_ms(doc: &Document, instance: NodeId, elapsed: f64) -> Option<f64> {
+    let main = mastik_core::component::main_of(doc, instance)?;
+    let timeline = keying::timeline_of(doc, main);
+    let clock = doc.get(instance)?.clock().over(&timeline);
+    match mastik_play::motion::timeline_at(&clock, f64::from(timeline.length_ms), elapsed) {
+        mastik_play::motion::At::Ms(t) => Some(t),
+        mastik_play::motion::At::Design => None,
+    }
 }
 
 /// Where the rewrite edits: the scope, the playhead and the header's switches.
