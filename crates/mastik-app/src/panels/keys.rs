@@ -406,6 +406,9 @@ impl MastikApp {
                     .response
                     .on_hover_text("Where each step falls in its share of the segment");
                 });
+                // Read only: the steps are set in the fields above.
+                let id = ui.id().with("key-steps-graph");
+                ui::ease_graph(ui, id, Ease::Steps { count, jump }, None, w);
             }
         }
         let Some(ease) = next.filter(Ease::is_usable) else {
