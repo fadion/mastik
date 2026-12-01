@@ -3008,17 +3008,34 @@ mod tests {
     }
 
     /// The timeline's track row finds the same override its field marks: an
-    /// instance's moved x and changed opacity, and nothing for its untouched y.
+    /// instance's moved x, widened box and changed opacity, and nothing for its
+    /// untouched y and height.
     ///
     /// flip: `track_reset` reading `transform_marks`' y for x → fails at "x is
-    /// overridden".
+    /// overridden"; leaving out Width → fails at "w is overridden".
     #[test]
     fn a_track_row_carries_its_fields_override() {
         use mastik_core::motion::Property;
         let ctx = egui::Context::default();
         let mut f = fixture(&ctx);
         let t = f.app.session.doc.get(f.ir).unwrap().transform();
+        let size = f
+            .app
+            .session
+            .doc
+            .get(f.ir)
+            .unwrap()
+            .kind()
+            .box_size()
+            .expect("fixture: a box");
         assert!(f.app.session.commit(Transaction(vec![
+            Operation::SetGeometry {
+                id: f.ir,
+                geometry: mastik_core::op::GeometryPatch::Size(mastik_core::kurbo::Size::new(
+                    size.width + 9.0,
+                    size.height,
+                )),
+            },
             Operation::SetOpacity {
                 id: f.ir,
                 opacity: 0.5,
@@ -3035,6 +3052,14 @@ mod tests {
             "x is overridden"
         );
         assert!(f.app.track_reset(f.ir, Property::Y).is_none(), "y follows");
+        assert!(
+            f.app.track_reset(f.ir, Property::Width).is_some(),
+            "w is overridden"
+        );
+        assert!(
+            f.app.track_reset(f.ir, Property::Height).is_none(),
+            "h follows"
+        );
         let (_, tx) = f
             .app
             .track_reset(f.ir, Property::Opacity)

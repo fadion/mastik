@@ -5680,7 +5680,7 @@ impl MastikApp {
     /// The override the field keying `property` on `id` carries, as its tip and
     /// its reset: the timeline's track row holds the ↺ too, since in Motion mode
     /// the field's prefix is its key. `None` for a field that is not overridden,
-    /// and for a fill, whose colour field has no ↺ of its own.
+    /// and for a paint's or effect's value, whose row in its list holds the ↺.
     pub(crate) fn track_reset(
         &self,
         id: NodeId,
@@ -5688,7 +5688,12 @@ impl MastikApp {
     ) -> Option<(String, Transaction)> {
         let mark = match property {
             MotionProperty::Opacity => self.appearance_marks(id).opacity,
-            MotionProperty::X | MotionProperty::Y | MotionProperty::Rotation => {
+            MotionProperty::Radius => self.appearance_marks(id).radius,
+            MotionProperty::X
+            | MotionProperty::Y
+            | MotionProperty::Rotation
+            | MotionProperty::Width
+            | MotionProperty::Height => {
                 let world = self.session.preview_world_transform(id)?.as_coeffs();
                 let box_min = self
                     .session
@@ -5698,6 +5703,8 @@ impl MastikApp {
                 match property {
                     MotionProperty::X => m.x,
                     MotionProperty::Y => m.y,
+                    MotionProperty::Width => m.w,
+                    MotionProperty::Height => m.h,
                     _ => m.r,
                 }
             }
