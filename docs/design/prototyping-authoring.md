@@ -260,16 +260,14 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   1/300/30, *Bouncy* 1/400/12, *Slow* 1/80/18; *Custom* shown when none matches) over its mass,
   stiffness and damping (*M*, *S*, *D*). Switching to *Spring* takes *Quick*, the drag settle's
   default too. Fields sharing a line stand
-  `ui::CARD_COL_GAP` apart. Under them, **the motion preview** (`motion_preview`): the timing
-  as its value over time on the Curves graph's ground, from `mastik_play::motion` so it is what
-  plays: the curve in `accent_400`, the target dashed in the divider's ink and the range grown to
-  show a spring's overshoot, and under it a lane where a dot moves as the transition would, a
-  spring's landing ticked with a dotted line. A spring says *Settles in 640 ms* in the graph's
-  lower right, which its curve has left by then; a curve's duration is the field above. Under
-  the pointer a dot in the strong text ink plays along the curve and the lane's accent dot along
-  the lane in real time, rests `PREVIEW_REST_MS` and plays again; a timing changed
-  meanwhile, or a field scrubbed, starts it over from what is held; on the frame a field lets go
-  it draws the timing being written, not the saved one. *Instant* shows the kind
+  `ui::CARD_COL_GAP` apart. Under them, **the motion preview** (`motion_preview`): the timing on
+  `ui::ease_graph` (`app-chrome.md`, *Shared rules*), from `mastik_play::motion` so it is what
+  plays, the range grown to show a spring's overshoot and a spring's landing ticked with a dotted
+  line. A spring says *Settles in 640 ms* in the graph's lower right, which its curve has left by
+  then; a curve plays over the duration above. Dragging a curve's handle writes *Custom curve*
+  with that cubic on release, one step, and its X and Y fields follow the drag meanwhile. A timing
+  changed while it plays, or a field scrubbed, starts it over from what is held; on the frame a
+  field lets go it draws the timing being written, not the saved one. *Instant* shows the kind
   alone. A pick is answered without returning early: every row still draws that frame from the old value, so the popover is never one frame
   short of its rows (an egui popup that shrinks does not grow back).
 

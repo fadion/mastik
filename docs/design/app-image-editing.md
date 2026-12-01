@@ -229,7 +229,7 @@ Part of §9.4.
 - **The output strip** sits at the graph's left, the input strip turned a quarter: a ramp up the
   graph's output axis (`ui::paint_ramp_up`) and a triangle pointing left at each end's output, fade's
   and dim's, sliding up and down only under `ResizeVertical`.
-- On either strip a press takes the triangle nearest within `HIT_R`; a click or a drag takes it, so
+- On either strip a press takes the triangle nearest within `ui::HANDLE_HIT_R`; a click or a drag takes it, so
   In and Out follow it. The strips add to the body's height, so the graph stays square when the body
   has room. On RGB each triangle's tooltip is its row's hint; on a channel it names the channel
   (`Channel::strip_tip`): black point *Take red out of the darkest tones*, white point *Turn the
@@ -242,7 +242,8 @@ Part of §9.4.
   double-click (`ui::double_clicked`). A curve's points are stored between its ends and under its
   midtone (`images.md`, *Adjustments*), so moving an end or the midtone carries them.
 - Tooltip *Click to add a point, drag it off to remove it*; the cursor is a grab hand over a handle
-  and while dragging. The held handle is drawn in `color::accent_400()`.
+  and while dragging. The held handle is drawn in `color::accent_400()`. The handles' reach, size,
+  inks and cursor are the ease graph's (`ui::handle_fill`, `app-chrome.md`, *Shared rules*).
 - **In and Out** are half-width `ui::value_field`s for the held handle, in percent, written through
   `valve_slot`, so arrows step it and a typed value lands exactly. With nothing held they read `–`,
   dimmed with *Pick a point on the curve to set it*. The white end's Out writes dim; the midtone's

@@ -433,10 +433,11 @@ No variable is offered on a field's label badge (it scrubs).
 
 - A keyable field's prefix is its key, so an overridden instance field's ↺ moves to the prefix's
   right-click: *Reset to main* and *Push to main* (`ui::reset_push_menu`, through `mark_menu`).
-- A fill row's hex, which has no prefix to key from, gains a first row in its field menu
-  (`field_menu_ui`, `MastikApp::fill_key_row`, `icon::KEYFRAME`), above *Bind to variable…*:
-  *Add key at 1.00 s*, or *Remove key at 1.00 s* while a key sits at the playhead. Not offered on
-  a fill that cannot be keyed or is bound.
+- A fill's, a stroke's or a shadow's colour, and the visibility eye, which have no prefix to key
+  from, gain a first row in their field menu (`field_menu_ui`, `MastikApp::colour_key_row`,
+  `key_row`, `icon::KEYFRAME`), above *Bind to variable…*: *Add key at 1.00 s*, or *Remove key at
+  1.00 s* while a key sits at the playhead. Not offered on a field that cannot be keyed or is
+  bound.
 
 ### 6.8 A page row (the page menu)
 

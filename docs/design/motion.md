@@ -246,18 +246,30 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   | ScaleX, ScaleY | `--m-sx`, `--m-sy` | `<number>` | factor |
   | Opacity | `--m-op` | `<number>` | absolute, 0–1 |
   | Fill | `--m-color`, `--m-color-2`, … | `<color>` | absolute sRGB, one per fill track |
+  | StrokeColor, StrokeWidth | `--m-stroke-color`, `--m-stroke-width` | `<color>`, `<length>` | the first drawn stroke's, read by its `outline` or `border`s |
+  | Radius | `--m-radius` | `<length>` | read by `border-radius` |
+  | ShadowX, ShadowY, ShadowBlur, ShadowColor | `--m-shadow-x`, `-y`, `-blur`, `--m-shadow-color` | `<length>`, `<color>` | the one drop shadow's, read inside `filter: drop-shadow()` |
+  | Blur | `--m-blur`, `--m-blur-2`, … up to four | `<length>` | read by `filter: blur()` or `backdrop-filter: blur()` |
+  | Width, Height | `--m-w`, `--m-h` | `<length>` | read by `width` and `height` |
+  | Visible | `--m-vis` | `visible \| hidden` | read by `visibility` |
 
-  Colours are not `--m-fill`, which is the clock's fill mode. Two fill tracks on one layer each
-  feed their own property inside the shared `background` stack, so they stay exact; only tracks
-  that must share one CSS value (shadows) need merging by sampling.
+  Colours are not `--m-fill`, which is the clock's fill mode. **Every value composes inside its
+  CSS property**, so no tracks are merged or sampled: two fill tracks feed their own properties in
+  the shared `background` stack, a shadow's four theirs in one `drop-shadow()`. CSS chains
+  `drop-shadow()`s, each casting the last one's shadow too, so it writes at most one and a layer
+  with more is drawn as a picture. A blur's radius, of a blur or of a shadow, is halved into CSS's
+  deviation in `calc()`. A stroke drawn over a frame's children sits on a child element, which
+  takes the frame's values by `--m-stroke-*: inherit`.
 - **Keys.** A key's selector is its time over the length; the first key holds from 0%, the last
   to 100%. The animation's timing is `linear`, and each segment's ease sits on the keyframe it
   starts from: `ease`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier()`, `steps(n, jump-*)`;
   Linear writes none. A spring is a `linear()` sampled every 60 fps frame (at most 120 stops)
   from `segment_progress` over its settle time: settling before the next key, a keyframe at the
   settle time carries the next value; cut by the next key, its `linear()` ends short of 1. A
-  colour spring's stops are clamped to 0–1, as the evaluator mixes colours. A segment running past
-  the end is sampled from `sample` every frame up to 100%, and keys past it never play.
+  spring's stops are clamped where the evaluator clamps: 0–1 for a colour, which it mixes, and at
+  a bounded number's bound. Visibility's keyframes step at their end (`steps(1, jump-end)`)
+  whatever the eases say. A segment running past the end is sampled from `sample` every frame up
+  to 100%, and keys past it never play.
 - **The static rule draws the design.** Every `var()` carries the design as its fallback, so
   *Copy as CSS* and reduced motion draw it.
   - Offsets go in `translate`, summed with the walk's own (`calc(-50% + var(--m-x, 0px))`).
@@ -269,11 +281,21 @@ plays each screen's timeline, and each instance's main's on the instance's clock
     against `compose`.
   - Absolute properties set their design value on the element: `--m-op: 0.5; opacity:
     var(--m-op, 0.5)`, `--m-color: #ff0000; background: var(--m-color, #ff0000)`.
-  - A layer with an opacity track is always written: the walk elides only hidden layers.
+  - A layer with an opacity or visibility track is always written: the walk elides only hidden
+    layers, and one a visibility track plays is written hidden at its design time. Its
+    visibility track is left out instead, and reported, when it is hidden there and sits in a
+    layout's flow (CSS would keep its room), is a component's use (which keeps the component's own
+    visibility) or is drawn as a picture (which draws nothing while hidden).
 - **Pictures.** A layer drawn as a picture takes transform tracks, its matrix split the same way,
-  and an opacity track only when its drawn opacity is 1, since the picture draws its opacity in.
-  Its fill tracks are left out, as is any fill track whose fill is not written as a plain colour.
-  Keyed layers inside a picture are never walked, so their keys are left out. Each is reported.
+  an opacity track only when its drawn opacity is 1, since the picture draws its opacity in, and a
+  visibility track; every other track is left out. Keyed layers inside a picture are never walked,
+  so their keys are left out. Each is reported.
+- **Left out and reported** besides: a fill track whose fill is not written as a plain colour; a
+  shadow's spread, since `drop-shadow()` has none; a stroke, shadow or blur not drawn as a plain
+  outline or border, a `drop-shadow()` or an even blur; corners not written as one radius; a size
+  not written in px.
+- **Known approximation**: CSS draws a visible element inside a hidden one, so a child that its
+  own visibility track shows is drawn while an ancestor's track hides it. It is reported.
 - **The clock** is custom properties with the timeline's own (`Timeline::clock()`) as fallbacks:
   `animation-duration: calc(<length>ms / var(--m-speed, 1))`, `animation-delay: var(--m-delay,
   …)`, `animation-iteration-count: var(--m-iter, …)`, `animation-direction: var(--m-dir, …)`,
@@ -344,7 +366,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 
 - **The timeline around an instance root animates registered `--p-x`, `--p-y`, `--p-r`,
   `--p-sx`, `--p-sy` and `--p-op`; its main's animates `--m-*` on the root's clock.** Both go in
-  one rule with parallel `animation-*` lists. Offsets and turns add in `calc`, scales multiply;
+  one rule with parallel `animation-*` lists. `--p-*` exists only for a property that combines
+  (`Property::combines()`); any other has one owner and animates its `--m-*` from either side.
+  Offsets and turns add in `calc`, scales multiply;
   with both keying opacity and D the design's,
   `--p-op: D; --m-op: 1; opacity: calc(var(--p-op, D) * var(--m-op, 1))`.
 - **Left out and reported**: two owners on a React or Vue use (the use is one DOM element), a
@@ -450,7 +474,8 @@ the exported page and a take's video (`play.md`).
 
 `motion::rewrite` runs first in `commit_inner` while Motion mode has a scope, so every pass after
 it reads the design it really changes. It takes the layers on the scope's timeline that the edit
-transforms, resizes, fades or refills, if they have tracks or *Auto-key* is on. An agent's edit
+transforms or resizes, or whose absolute fields it writes (opacity, visibility, fills, strokes,
+effects, size, corners), if they have tracks or *Auto-key* is on. An agent's edit
 over MCP (`Origin::Mcp`) is never rewritten: it names its keys itself (`set_track`), and the
 person's playhead is not its.
 
@@ -460,9 +485,16 @@ person's playhead is not its.
 - **A component with a track takes a key at the playhead**; one without changes the design, as
   outside Motion mode, unless *Auto-key* is on, the playhead is off the design time and the
   property is keyable. A new track's first key is the design's own at the design time.
-- **A resize keys scale** off the design time, on a layer with a scale track or under *Auto-key*,
-  and the box keeps its design size. The header's *Size* is shown disabled (*Size has no track
-  yet*). Opacity and solid fill colours key the same way, as absolute values.
+- **An absolute field is compared with what the playhead draws.** Each property the edit writes
+  is keyed where it differs from what is drawn, if it has a track or *Auto-key* may make one, and
+  the design keeps its design-time value. A property that does not combine and that the other
+  owner keys is left alone.
+- **A resize keys what *Resizing keys* says.** Under *Scale* it keys scale off the design time,
+  on a layer with a scale track or under *Auto-key*, and the box keeps its design size. Under
+  *Size* it keys the width and height it changes, and off the design time the box keeps its design size and
+  pivot; a move that holds an edge, or an `Alt` resize about the centre, keys the matching X or Y
+  offset. A width or height that already has a track takes a key from any resize not turned to
+  scale.
 - **An instance root keyed by both owners is drawn with its main's pose on its clock**
   (`other_pose`, as the playhead draws it), in the rewrite and in a gesture's preview alike. The
   edit is read off what is drawn and keys only the scope's side: offsets and turns less the
@@ -479,7 +511,7 @@ Each is one step, every layer it touches settled by `settle_node`.
 
 | Edit | Door | What it does |
 | --- | --- | --- |
-| `toggle_key` | a field's key, a track row's key, the fill hex's menu | No track: one keyed at the design time and the playhead with what shows now. A key at the playhead: removed. Otherwise one added there with the track's value |
+| `toggle_key` | a field's key, a track row's key, a colour's or the eye's field menu | No track: one keyed at the design time and the playhead with what shows now. A key at the playhead: removed. Otherwise one added there with the track's value |
 | `key_tracks` | `F6` | A key at the playhead on every track the selection has; with none, the status line says to key a field first |
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
 | `move_keys` | a drag in the lanes, the arrows | Each picked key moved by one delta, kept sorted and at 0 or later; a key landing on another replaces it; `Alt` copies |
@@ -502,22 +534,25 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested
   owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
-  property: x, y, rotation, scale x and y, opacity, each fill. A tracked row's name is in the
-  accent and an untracked one muted (faint in an instance's scope); each has a key button (hollow
-  adds at the playhead, filled removes) and its value at the playhead.
+  property (`row_properties`): x, y, rotation, scale x and y, width, height, opacity, visibility,
+  radius, each fill, each stroke's colour and width, each shadow's x, y, blur, spread and colour,
+  and each blur. A track whose field is gone still has its row, so it can be cleared. A tracked
+  row's name is in the accent and an untracked one muted (faint in an instance's scope); each has
+  a key button (hollow adds at the playhead, filled removes) and its value at the playhead.
 - **A track on a copy says what it is to its main's** (`motion::track_state`). Following the
-  main's, its name is muted. Overridden, it is in the accent with the override dot after its
-  name, ↺ under the pointer (*Track overridden — reset to main*); a click resets it and a
-  right-click offers *Reset to main* and *Push to main* (`ui::reset_push_menu`). The reset,
+  main's, its name is muted. Overridden, it is in the accent with the shared item slot after its
+  name (`component::item_slot_menu_tipped`): the override dot, ↺ under the pointer or in focus
+  (*Track overridden — reset to main*), a tab stop; a click resets it and a right-click offers
+  *Reset to main* and *Push to main* (`ui::reset_push_menu`). The reset,
   `motion::reset_track`, puts back the main's track (`reset::reset_item`) settled by `settle_node`,
   so the fields it keys show the main's design. In an instance's scope the instance's own track
   wears `icon::INSTANCE_LOCAL`, *This instance's own — not in the main*. Editing any key of a
   copy's track overrides the whole track.
 - **An overridden instance field's ↺ is in its track row too**, when the track has no override
-  mark of its own, since in Motion mode the field's prefix is its key: an x, y, rotation or
-  opacity row whose field an instance overrides shows the override dot, ↺ with the field's
-  tooltip, and the same click and menu (`MastikApp::track_reset`, `commit_reset`). Scale and
-  fill rows carry none, as their fields have no ↺ of their own.
+  mark of its own, since in Motion mode the field's prefix is its key: an x, y, rotation, width,
+  height, radius or opacity row whose field an instance overrides shows the override dot, ↺ with
+  the field's tooltip, and the same click and menu (`MastikApp::track_reset`, `commit_reset`). A
+  stroke's, shadow's or blur's row carries none yet.
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
   at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
@@ -539,10 +574,16 @@ Each is one step, every layer it touches settled by `settle_node`.
 
 - **A keyable field is `ui::value_field_keyed`** (`app-chrome.md`, *Shared rules*), given its
   `KeyMark` by `MastikApp::key_mark`: none outside Motion mode or off the scope's timeline.
-  Transform's X, Y and rotation, opacity and Motion mode's *Scale* key; gap, padding and path
-  points carry their refusal. A fill's colour has no prefix, so its hex's field menu leads with
-  *Add key at 1.00 s* or *Remove key at 1.00 s* (`MastikApp::fill_key_row`). Linked scale x and y
-  key together.
+  These key: Transform's X, Y, rotation, W and H, opacity, a stroke's weight, the linked radius,
+  a shadow's X, Y, Blur and Spread, a blur's radius and Motion mode's *Scale*. Linked scale x and
+  y key together.
+- **A refused field carries its reason**: gap, padding and path points (`not_keyable`), a
+  per-corner field, a polygon's or star's radius, a progressive blur's ends, and the weight of a
+  stroke with a width per side (`SIDES_NOT_KEYABLE`: *the stroke has a width per side; give every
+  side one width to key it*).
+- **A field with no prefix keys from its field menu's first row**, *Add key at 1.00 s* or *Remove
+  key at 1.00 s* (`MastikApp::colour_key_row`, `key_row`): a fill's, a stroke's and a shadow's
+  colour, and the visibility eye, whose tooltip gives its refusal.
 - **Transform's *Scale*** (Motion mode only, in the Transform card's last row) is the layer's
   scale at the playhead, x and y together; at the design time it is disabled, *At the design time
   a layer's scale is its size*.
@@ -556,14 +597,20 @@ Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head na
   (`ui::MIXED_WORD`) where they differ, as the inspector does for several layers
   (`key_time_value`). A time takes every picked key there (`set_key_times`, step *Move key* /
   *Move keys*); a value gives every picked key that value (step *Key value*).
-- ***Value* is offered only while every picked key's number has one unit and range**: opacity
-  shares scale's `%` but not its 0–1 clamp, so the two never mix. One colour key alone shows its
-  hex read-only, since a colour key takes the fill's colour at that time.
+- ***Value* takes the picked keys' kind**: a number while they share one unit and range, clamped
+  to that range (opacity shares scale's `%` but not its 0–1 clamp, so the two never mix); an
+  editable colour field while all are colours; *Shown · Hidden* while all are visibility.
 - ***Ease to next key***: *Curve · Spring · Steps* (`ui::segmented_tipped`). Curve and Spring take
-  the prototype's rows (`timing_fields` with `keys: true`, which skips its own head and the
-  duration); a spring adds *Settles in N ms · locked*, its segment being its settle time; Steps is
-  a count and a jump. A new spring takes `panels::prototype::default_spring`.
-- **The ease too**: *Mixed* when the picked keys differ, a pick giving every key the same. The
+  the transition's timing rows (`timing_fields` with `keys: true`, which skips its own head and
+  the duration); a spring adds *Settles in N ms · locked*, its segment being its settle time;
+  Steps is a count and a jump over a read-only graph. A new spring takes
+  `panels::prototype::default_spring`.
+- **The curve** is picked from a menu of the presets and *Custom curve*, each row showing its
+  curve's thumbnail, and shaped on `ui::ease_graph`: dragging a handle writes that cubic to every
+  picked key as one *Change ease* step, so a dragged preset becomes *Custom curve*. A key's
+  segment lasts until the next key, which the graph does not know, so its curve plays over a
+  nominal 600 ms (`EASE_PLAY_MS`).
+- **The ease shows *Mixed*** when the picked keys differ, a pick giving every key the same. The
   last key notes it has no ease.
 
 ### The instance's Motion card

@@ -20,23 +20,17 @@ panel with an override's ↺ in its rows, keys on fields, the not-keyable reason
 the Key card across several keys), instance clocks (the instance's *Motion* card, an instance's
 main's timeline in the player, the playhead and plain HTML), component timelines (an instance's
 view of its main's timeline with track overrides in the panel, two owners composed everywhere,
-detaching an instance, variant motion and state transitions in code, React and Vue) and the MCP
-verbs are built (`design/motion.md`); the rules below go there as each part lands. Taken in
-slice order.
+detaching an instance, variant motion and state transitions in code, React and Vue), the rest of
+the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
+and the editor, with *Resizing keys · Size*), the draggable ease graph and the MCP verbs are
+built (`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
 
 **The model**, decided:
 - **A motion path's reference** follows the prototype rules for dangling targets (slice 3).
 - **A list frame gets *Stagger*** in place of keying its copies (slice 3).
 
-**The editor**, decided and still open:
-- **Resizing keys size** through the header's *Scale · Size* switch, once size has a track
-  (slice 3); `Alt` keeps meaning resize about the centre.
-
 **Export**, decided (screen and component timelines in HTML, React and Vue are built,
 `design/motion.md`, *Export*):
-- **Tracks sharing one CSS property** (two shadows) merge, sampled; lands with shadows in slice 3,
-  since each of a layer's fill tracks feeds its own property.
-- **A layer with a visibility track is always written**, as one with an opacity track is.
 - **A use carrying its own reactions is inlined in React and Vue.** `Walk::why_inline` counts any
   override outside its short list as a reason to inline, and a reaction, a layer play or an
   export setting on an instance is one (`reset::state_ops`), though code export writes none of
@@ -47,21 +41,23 @@ slice order.
 - **In an instance's own view the root's around-side is not composed**: the rewrite keys the
   main's side as if the timeline around it showed nothing, since that timeline's time is unknown
   there.
-- **The track row's override slot is painted by hand** (`motion/panel.rs`), beside
-  `component::item_slot`'s, and its ↺ is no tab stop. Bring it onto the shared slot, as
-  `app-chrome.md` *Shared rules* asks.
+- **The canvas's resize handles sit on the committed box**, not the posed width, so with a Width
+  track off its design value the handles and the drawn layer disagree.
+- **Rotation with a keyed size turns about different pivots**: the playhead and the player rotate
+  about the design box's pivot, while CSS's `transform-origin` follows the animated box.
+- **Fields outside the keyable set show no key mark and no refusal**: sharpen, noise, glass
+  numbers, the Item card's min and max.
+- **Code export shows a child its own visibility track shows while an ancestor's track hides
+  it**, since CSS draws a visible element inside a hidden one; reported, not fixed.
+- **A stroke's, shadow's or blur's track row has no override ↺** (`MastikApp::track_reset`),
+  though its field in the card carries an override mark.
 
 **Slices** (slices 1 and 2, a screen's timeline and component timelines, are built):
-3. **The rest of the keyable set.** The model is built in core (`design/motion.md`, *Tracks and
-   keys*); the player, code export and the editor remain, each a lane on its own crate.
-   - Stroke colour and width (`outline-color` / `stroke`), radii, shadows and blur.
-   - Size, through *Resizing keys*.
-   - Visibility on `steps(1)`.
+3. **The rest of the keyable set**, what is left of it:
    - Motion along a path (`offset-path`, `offset-rotate: 0deg` unless it turns with it; refused
      with rotation or scale tracks).
    - List *Stagger*. Medium.
-4. **The draggable curve primitive in `ui.rs`** (from the image Curves graph and
-   `motion_preview`) and onion skin. Medium.
+4. **Onion skin.**
 
 After the slices:
 - trim, which needs a `Stroke` field and goes through `pathLength`, refused with dashes;
