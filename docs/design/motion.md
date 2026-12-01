@@ -5,8 +5,8 @@ screen settling in, a loader, a hovered icon nudging. Prototyping keeps the moti
 them (`prototyping-model.md`). **Only what CSS `@keyframes` can play is keyable**, so the canvas,
 the player and code export play the same numbers and code export never needs a script. Core:
 `mastik_core::motion` (the data), `mastik_core::keying` (owners, what may be keyed, the
-every-door pass); `mastik_play::motion` (evaluation at a time); the app's `motion/` and
-`panels/keys.rs` (the editor).
+every-door pass); `mastik_play::motion` (evaluation at a time); the app's `motion/`,
+`panels/keys.rs` and `panels/clock.rs` (the editor).
 
 Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 
@@ -29,6 +29,17 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **A copy never keeps a timeline** (`Node::make_copy_of`): an instance plays its main's through
   its link, and `SetTimeline` is `Mode::Skip` in propagation. Duplicate and paste keep it, as they
   keep every field of a copied owner, and a kit sync writes a main's.
+- **An instance plays its main's timeline on its own clock** (Flash's movie clip, never the
+  graphic symbol synced to its parent's frame), so tweens nest as components do. The clock is
+  `Node::clock: InstanceClock`, written by `SetClock` and never drawn: `start`, `delay_ms`
+  (negative starts part-way in; under *Hold*, the frame shown), `repeat` (*Hold* allowed here
+  only), `direction`, `speed` (within `motion::SPEED_RANGE`, 0.1–10) and `ends`. Each is an
+  `Option`, `None` following the timeline's own, as each `var(--m-*, …)` falls back in CSS;
+  `over(&Timeline)` gives the `Clock` it plays and `start_over` its start. `InstanceClock::check`
+  is the door's predicate (`BadClock`, `BadRepeat`). Inert on a layer that is not an instance root.
+- **One clock per instance, not one per variant**: it applies to whichever of its main's (variant)
+  timelines the instance shows, since one set of `--m-*` properties on the use reaches every
+  variant's rules in CSS.
 
 ### Tracks and keys
 
@@ -56,8 +67,9 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **Never drawn.** `SetTracks` and `SetTimeline` answer `false` to `changes_ink`: the stored design
   is the timeline at its design time, and only the playhead's own layer draws a track.
 - **Compare reports motion per layer, in its own words** (`diff::motion_changes`), never as saved
-  keys: a track by its row's name with its keys as the inspector shows them, and the timeline's
-  settings by name. `mastik diff` and the app's version compare both read it (`export.md`,
+  keys: a track by its row's name with its keys as the inspector shows them, the timeline's
+  settings by name, and an instance's clock setting by setting, one that follows the timeline
+  reading *the timeline's* (`motion clock delay: the timeline's → -400 ms`). `mastik diff` and the app's version compare both read it (`export.md`,
   `mastik diff`).
 
 ### What may be keyed
@@ -111,6 +123,9 @@ keyed by one of them only, which `motion::check` refuses otherwise (`MotionError
   own, so a per-key override would have nothing to match when the main adds or moves a key.
 - A reset puts back the main's track (`reset::state_ops` writes `SetTracks`), and push carries
   an instance's track to its main track by track.
+- **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
+  a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
+  it too; the inspector names its override *Motion* (`card_of`).
 
 ## Evaluation
 
@@ -123,8 +138,8 @@ checks all call it, so they agree.
 - **`timeline_at(clock, length, elapsed)`**: CSS's `animation-*` arithmetic — delay (negative
   starts part-way in), speed, iterations, direction and fill mode (`Ends`: design, first key,
   last key, both) — answering a time on the timeline or `At::Design`. *Hold* shows the frame its
-  negative delay picks. `Timeline::clock()` gives a screen's clock; an instance's adds its own
-  settings.
+  negative delay picks. `Timeline::clock()` gives a screen's clock, `InstanceClock::over` an
+  instance's.
 - **`pose(tracks, by_parent, ms)`** gathers one owner's tracks into a `Pose`, and
   `motion::compose(design, pivot, pose)` turns it into the layer's local transform in CSS's
   order: `translate`, then `rotate` and `scale` about the pivot, then the static skew and flip.
@@ -134,13 +149,17 @@ checks all call it, so they agree.
 
 SVG, PDF and PNG draw the stored design; tracks change none of their bytes
 (`code_motion.rs`, `the_static_writers_draw_the_design`). HTML code export plays each screen's
-timeline in CSS (`code::motion`, from `Walk::animate`).
+timeline, and each instance's main's on the instance's clock, in CSS (`code::motion`, from
+`Walk::animate`).
 
-- **Which tracks play.** A layer's tracks play on its nearest top-level frame
-  (`query::is_page_frame`), an instance root's `by_parent` tracks likewise from its parent. Tracks
-  inside an instance or under a main belong to a main's timeline, which is not written yet: left
-  out and reported. A track whose fill is gone is skipped, and a layer's fill tracks past eight
-  are left out; both are reported. A timeline failing `check` plays `Timeline::default()`.
+- **Which tracks play** (`motion::scope`). A layer inside an instance on a screen plays the
+  timeline of the main the instance shows (`component::main_of`) on the instance's clock. Other
+  tracks play on their nearest top-level frame (`query::is_page_frame`), and an instance root's
+  `by_parent` tracks on the timeline around it. An instance root keyed by both has the one around
+  it written and its main's keys left out. Tracks under a main on the page play nowhere (*its keys
+  play on its component's timeline, which shows only through an instance on a screen*). A track
+  whose fill is gone is skipped, and a layer's fill tracks past eight are left out. Each of these
+  is reported. A timeline failing `check` plays `Timeline::default()`.
 - **`motion_blocker`** (`mastik_export::motion_blocker`) says why code export cannot give a
   layer an element of its own to animate: it is a mask, or an ancestor is written as one picture
   (the walk's own `css_blocker`). A layer drawn as a picture of its own is not blocked. Its
@@ -188,8 +207,14 @@ timeline in CSS (`code::motion`, from `Walk::animate`).
 - **The clock** is custom properties with the timeline's own (`Timeline::clock()`) as fallbacks:
   `animation-duration: calc(<length>ms / var(--m-speed, 1))`, `animation-delay: var(--m-delay,
   …)`, `animation-iteration-count: var(--m-iter, …)`, `animation-direction: var(--m-dir, …)`,
-  `animation-fill-mode: var(--m-fill, …)`. Nothing sets them on a screen, so it plays on load; a
-  use is where an instance's clock will set them.
+  `animation-fill-mode: var(--m-fill, …)`, and inside an instance `animation-play-state:
+  var(--m-play, running)` (`Reads::Instance`). Nothing sets them on a screen, so a screen's
+  timeline plays on load. **An instance root sets every one**, resolved from its clock over its
+  main's timeline (`instance_clock`: `--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`, `--m-fill`,
+  and `--m-play: paused` for *Hold*), whenever anything inside it plays, so a nested instance
+  never inherits an outer one's. An instance root that sets them and is itself animated by the
+  timeline around it writes that animation's clock literally (`Reads::Fixed`), never reading its
+  own `--m-*`.
 - **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
   no-preference)`, after the `@property` rules and before the `@keyframes`.
   `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap when
@@ -198,33 +223,43 @@ timeline in CSS (`code::motion`, from `Walk::animate`).
   is the design at rest.
 - **React and Vue** write no timeline yet: each layer at its design, said once in the report.
 - **The report**: `report.txt`'s *Motion:* list (`CodeExport::motion`) opens with one line per
-  screen (its tracks, written as `@keyframes`, played on load), then each layer's sampled, cut,
-  approximated or left-out tracks and why.
+  screen (*frame “Landing”: 1 track, 1 instance clock, written as 1 @keyframes, played on load*),
+  then each layer's sampled, cut, approximated or left-out tracks and why.
 
 ## Play
 
-`mastik_play::timeline` plays screen timelines in the prototype player, and so in the exported
-page and a take's video (`play.md`).
+`mastik_play::timeline` plays screen and instance timelines in the prototype player, and so in
+the exported page and a take's video (`play.md`).
 
 - **A pose is drawn, never committed.** Each frame evaluates every shown owner's tracks as a
   closed function of play's clock (`timeline_at` → `pose` → `motion::compose` about the pivot,
   over where layout placed the layer) and draws them as `Scene` patches: transform, opacity and
   keyed fill colours. They go down first, so smart animate, scroll and drag patches draw over
   them. The copy keeps the design, so a take replays a timeline as it replays everything else.
-- **Owners in play are top-level frames**, a screen or an overlay (`find_tracks`, run again by
-  `prepare` after a live edit). A layer inside an instance or a main draws its design: its main's
-  timeline is not played yet. An instance root's own `by_parent` tracks play with the frame.
+- **Owners in play are top-level frames and instance roots** (`find_tracks`, run again by
+  `prepare` after a live edit). A layer's owner is the nearest instance root at or above it, else
+  its top-level frame (a screen or an overlay). An instance root plays the timeline of the main it
+  shows (`component::main_of`) on its own clock (`InstanceClock::over`). Its `by_parent` tracks
+  belong to the owner around it, and a root keyed by both takes both poses combined
+  (`Pose::combine`). A main's own layers on the page draw their design.
 - **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
-  or a `rebase`, keeps them running. An owner an edit removed loses its clock.
-- **Showing a frame starts its timeline from 0**: a navigation, an overlay opening, a flow's or
-  the run's start, a fall-back to the start. There is no trigger setting and no *Play timeline*
-  action, and GIF and video fills keep their own clock. It starts when the transition showing
-  the frame ends (`motion::duration` of its timing), or at once under *with the transition* or an
-  instant transition. Until then the owner shows the first key; after the run it holds the last key
-  (`Timeline::clock`, `Ends::Both`).
-- **Leaving a frame stops its timeline.** The clock freezes (`Clock::Left`), holding its pose
-  while a transition still draws the frame leaving, then goes; showing the frame again replays
-  from 0. An overlay's timeline does not reverse when it closes.
+  or a `rebase`, keeps them running. An owner an edit removed loses its clock. `timelines_due`
+  reads each owner's clock (delay, speed, passes); a held one redraws nothing.
+- **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
+  overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
+  setting and no *Play timeline* action, and GIF and video fills keep their own clock. Each owner
+  starts when the transition showing the frame ends (`motion::duration` of its timing), or at
+  once under its own *with the transition* (an instance's through its clock) or an instant
+  transition. Until then a screen shows the first key; after the run it holds the last key
+  (`Timeline::clock`, `Ends::Both`); an instance's *Before and after* says its own.
+- **An instance switching variant restarts its clock and those inside it** (`restart_instance`):
+  at once from `switch_to`; after the morph from a *Change state* with a transition, unless the
+  start is *with the transition*. Hover, focus and press reach their variants through the same
+  switch.
+- **Leaving a frame stops its timeline and its instances'.** Each clock freezes (`Clock::Left`),
+  holding its pose while a transition still draws the frame leaving, and is dropped once its
+  top-level frame is no longer drawn; showing the frame again replays from 0. An overlay's
+  timeline does not reverse when it closes.
 - **Smart animate never reads a track.** The end's paired layers drop their poses and morph
   between stored designs, but each starts where the frame left drew it, pose included
   (`look_drawn`, which `capture_state` also reads for a change of state), so a screen left
@@ -245,9 +280,10 @@ page and a take's video (`play.md`).
 ### Motion mode
 
 - **Motion mode adds to design mode and replaces nothing**: the timeline panel, the Key card,
-  Transform's *Scale* and key marks on fields. Its top-bar switch (`icon::MOTION`) sits after
-  undo and redo with a rule each side, before Prototype mode and *Play*; it and Prototype mode
-  exclude each other, since Prototype mode swaps the inspector's cards.
+  the instance's *Motion* card, Transform's *Scale* and key marks on fields. Its top-bar switch
+  (`icon::MOTION`) sits after undo and redo with a rule each side, before Prototype mode and
+  *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
+  cards.
 - **Its state is the session's, never saved** (`motion::Motion`): on, the scope, the playhead in
   ms, playing, *Auto-key* (off at first), what a resize keys, the picked keys, the panel's focus
   and the opened rows.
@@ -257,8 +293,9 @@ page and a take's video (`play.md`).
 ### The playhead
 
 - **The playhead is view state.** `motion::playhead_ops` poses every member of the scope at the
-  playhead, built without the follows a commit owes and never committed; a scrub is never an undo
-  step. `EditorSession::refresh_playhead` rebuilds it when the playhead, the scope or the document
+  playhead, and each nested instance's inside on its own clock as if shown that many ms ago
+  (`instance_ms`), recursively, an instance root's two poses combined. It is built without the
+  follows a commit owes and never committed; a scrub is never an undo step. `EditorSession::refresh_playhead` rebuilds it when the playhead, the scope or the document
   moves.
 - **It is a standing preview under every gesture's.** `set_preview` and `set_session_preview`
   lay their transaction over it (`under_playhead`), and `clear_preview` falls back to it
@@ -336,8 +373,10 @@ Each is one step, every layer it touches settled by `settle_node`.
   diamond head.
 - **The lanes**: a click or drag scrubs, snapping to a key within 6 px, else to the fps grid. A
   press on a key picks it (`Shift` adds); dragging picked keys moves them; `Shift`+drag on empty
-  lane picks by box. A nested instance shows a read-only bar, *plays Main · 1.60 s · forever*,
-  and a double-click on it goes to its main.
+  lane picks by box.
+- **A nested instance whose main has keys shows a read-only bar drawn from its clock**
+  (`instance_bar`): from its delay, each pass at its speed with a tick where the next begins,
+  labelled *plays Main · 1.60 s · forever · +270 ms · 2×*. A double-click on it goes to its main.
 - **Play** runs the playhead in real time, as many passes as the timeline repeats (forever,
   *n*, or once), then stops at the end.
 - **The keys** are in `shortcuts.md` §8e. They are read and spent before the keymap, so
@@ -376,6 +415,26 @@ Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head na
 - **The ease too**: *Mixed* when the picked keys differ, a pick giving every key the same. The
   last key notes it has no ease.
 
+### The instance's Motion card
+
+Over one selected instance root in Motion mode, after the Key card (`panels/clock.rs`,
+`clock_card`, from `inspector_ui`). Every setting shows what plays, the instance's own or the
+timeline's, and an edit writes the instance's own (`SetClock`; steps *Change start*, *Change
+delay*, …).
+
+- **The head's ↺** (*Play as the timeline does*) clears the clock, step *Reset motion*. Under the
+  head, the set's or the main's name and its variant count.
+- ***Timelines***: one row per variant, the default first, or the plain main alone
+  (`clock::played_by`). Each says how it is reached (*shown*, *hover*, *focus*, *press*,
+  *disabled*, *change state* when a *Change state* names it, *not reached*) and its length, or
+  *none* with nothing keyed. The one the instance shows is lit. A click goes to that main
+  (`select_main`), so the panel opens its timeline: the list opens a timeline, it never switches
+  clocks, since there is one.
+- **The clock**: *Start* (After the transition, With the transition), *Repeat* (Once, 2, 3 or 5
+  times, Forever, Hold) and *Direction* (Forward, Reverse, Back and forth, Back and forth,
+  reversed) combos; *Delay* (ms) and *Speed* (×) fields; *Before and after* segmented (Design,
+  First key, Last key, Both).
+
 ## Traps
 
 - **A navigation sets its transition before it closes the frame left** (`show`: `anims.screen`,
@@ -389,8 +448,13 @@ Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head na
   editor's key edits and `retime_design` already set the design and the tracks together; settling
   them again would shift an opacity track twice. `a_fill_edit_sets_the_design_time_key` pins the
   skip.
+- **An instance root writes every `--m-*`, even those at the timeline's own, and its own
+  animation on the timeline around it reads none.** Custom properties inherit, so a nested
+  instance left to its fallbacks would play an outer instance's clock, and a root reading its
+  `--m-*` would play its inside's. No test pins either.
 
 ## Save format
 
-Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, both absent when empty. The bump is a
-number only, applied to a kit's published document too: a v22 file holds none.
+Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`, each absent when
+empty; the loader drops a clock the door would refuse. Each bump is a number only, applied to a
+kit's published document too: the older file holds none.

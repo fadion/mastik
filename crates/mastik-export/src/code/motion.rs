@@ -1,4 +1,6 @@
-//! A screen's keyframe timeline as CSS (`docs/design/motion.md`, *Export*).
+//! A screen's keyframe timeline as CSS (`docs/design/motion.md`, *Export*), and
+//! the main's timeline each instance on it plays on its own clock, which the
+//! instance's rule sets as the `--m-*` properties its inside reads.
 //!
 //! Each track animates a registered custom property of its own (`--m-x`,
 //! `--m-op`, …) through one `@keyframes` spanning the timeline, so x and y keep
@@ -46,6 +48,21 @@ pub(crate) struct Motion {
     pub length_ms: u32,
     pub clock: Clock,
     pub anims: Vec<Anim>,
+    pub reads: Reads,
+}
+
+/// Where an element's animation takes its clock from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reads {
+    /// A screen's timeline: the `--m-*` properties, with the timeline's own as
+    /// fallbacks; nothing sets them on a screen.
+    Screen,
+    /// A main's timeline inside an instance: the `--m-*` properties its
+    /// instance root sets, *Hold* included (`--m-play`).
+    Instance,
+    /// The timeline around an instance root, whose own `--m-*` are its
+    /// inside's: the clock written as it is.
+    Fixed,
 }
 
 /// One track as one `@keyframes`, named by the element's class and `suffix`.
@@ -58,21 +75,27 @@ pub(crate) struct Anim {
     pub frames: String,
 }
 
-/// The tracks of a layer that play on a screen's timeline, and why any others
-/// are left out.
+/// The tracks of a layer that play, the timeline they play on, and why any
+/// others are left out.
 pub(super) struct Scope<'a> {
+    /// The owner whose timeline plays them: a top-level frame, or the instance
+    /// root that plays its shown main's timeline on its own clock.
     pub screen: Option<NodeId>,
+    /// The main whose timeline an instance plays; `None` for a frame's.
+    pub main: Option<NodeId>,
     pub tracks: Vec<&'a Keyed<Track>>,
     pub left_out: Option<String>,
 }
 
-/// Which of `node`'s tracks belong to a screen's timeline: its nearest owner, a
-/// top-level frame. Tracks that play on a main's timeline (inside an instance,
-/// or under a component) are left out with the reason.
+/// Which of `node`'s tracks play, and on which timeline. A layer inside an
+/// instance plays the main it shows; an instance root's `by_parent` tracks play
+/// on the timeline around it, and when it has both kinds its main's are left
+/// out. Tracks under a main on the page play nowhere and are left out.
 pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
     let id = node.id();
     let mut out = Scope {
         screen: None,
+        main: None,
         tracks: Vec::new(),
         left_out: None,
     };
@@ -80,26 +103,51 @@ pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
         return out;
     }
     let inside = component::instance_root(doc, id);
-    // An instance root's own tracks are its main's; those the timeline around
-    // it wrote are marked `by_parent`. Anything deeper is the main's.
-    let (start, theirs): (_, fn(&&Keyed<Track>) -> bool) = match inside {
-        Some(root) if root == id => (node.parent(), |t| !t.by_parent),
-        Some(_) => (None, |_| true),
-        None => (Some(id), |_| false),
+    let around: Vec<&Keyed<Track>> = match inside {
+        Some(root) if root == id => node.tracks().iter().filter(|t| t.by_parent).collect(),
+        _ => Vec::new(),
     };
-    const MAINS: &str =
-        "its keys play on its component's timeline, which code export does not write yet";
-    if node.tracks().iter().any(|t| theirs(&t)) {
-        out.left_out = Some(MAINS.into());
-    }
-    let mine: Vec<&Keyed<Track>> = node.tracks().iter().filter(|t| !theirs(t)).collect();
-    if mine.is_empty() {
+    if let Some(root) = inside.filter(|_| around.is_empty()) {
+        let main = component::main_of(doc, root);
+        if under_main(doc, root) || main.is_none() {
+            out.left_out = Some(UNSHOWN.into());
+            return out;
+        }
+        out.screen = Some(root);
+        out.main = main;
+        out.tracks = node.tracks().iter().collect();
         return out;
     }
+    if inside == Some(id) && node.tracks().iter().any(|t| !t.by_parent) {
+        out.left_out = Some(
+            "it is keyed by its main's timeline and the one around it; the one around it is \
+             written and its main's keys are left out"
+                .into(),
+        );
+    }
+    let start = match inside {
+        Some(_) => node.parent(),
+        None => Some(id),
+    };
+    let mine = match inside {
+        Some(_) => around,
+        None => node.tracks().iter().collect(),
+    };
     let mut at = start;
     while let Some(n) = at.and_then(|a| doc.get(a)) {
         if n.component() {
-            out.left_out = Some(MAINS.into());
+            out.left_out = Some(UNSHOWN.into());
+            return out;
+        }
+        // A nested instance root's own tracks play on the instance around it.
+        if n.link().is_some() && component::instance_root(doc, n.id()) == Some(n.id()) {
+            if under_main(doc, n.id()) {
+                out.left_out = Some(UNSHOWN.into());
+                return out;
+            }
+            out.screen = Some(n.id());
+            out.main = component::main_of(doc, n.id());
+            out.tracks = mine;
             return out;
         }
         if mastik_core::query::is_page_frame(doc, n.id()) {
@@ -111,6 +159,111 @@ pub(super) fn scope<'a>(doc: &Document, node: &'a Node) -> Scope<'a> {
     }
     out.left_out = Some("it sits in no frame on its page, so no timeline plays its keys".into());
     out
+}
+
+/// Why keys under a main on the page play nowhere.
+const UNSHOWN: &str = "its keys play on its component's timeline, which shows only through an \
+                       instance on a screen";
+
+/// Whether `id` sits under a main component (itself not counted).
+fn under_main(doc: &Document, id: NodeId) -> bool {
+    let mut at = doc.get(id).and_then(|n| n.parent());
+    while let Some(n) = at.and_then(|a| doc.get(a)) {
+        if n.component() {
+            return true;
+        }
+        at = n.parent();
+    }
+    false
+}
+
+/// The clock an instance root sets on its element for the main timeline its
+/// inside plays: every `--m-*` property, resolved, so an instance nested in
+/// another never inherits the outer one's. `None` when nothing inside plays.
+pub(super) fn instance_clock(doc: &Document, root: NodeId) -> Option<Vec<(&'static str, String)>> {
+    let main = component::main_of(doc, root)?;
+    if under_main(doc, root) {
+        return None;
+    }
+    // What plays on this clock: the root's main tracks unless it is keyed by
+    // the timeline around it too (`scope` leaves those out), the layers inside
+    // it, and the own tracks of the instances directly inside.
+    let keyed = mastik_core::build::subtree_nodes(doc, &[root])
+        .into_iter()
+        .filter_map(|x| doc.get(x))
+        .any(|n| {
+            let id = n.id();
+            let owner = component::instance_root(doc, id);
+            match () {
+                _ if id == root => {
+                    !n.tracks().iter().any(|t| t.by_parent)
+                        && n.tracks().iter().any(|t| !t.by_parent)
+                }
+                _ if owner == Some(root) => !n.tracks().is_empty(),
+                _ if owner == Some(id) => {
+                    n.tracks().iter().any(|t| t.by_parent)
+                        && n.parent().and_then(|p| component::instance_root(doc, p)) == Some(root)
+                }
+                _ => false,
+            }
+        });
+    if !keyed {
+        return None;
+    }
+    let timeline = doc
+        .get(main)
+        .and_then(Node::timeline)
+        .copied()
+        .filter(|t| t.check().is_ok())
+        .unwrap_or_default();
+    let c = doc.get(root)?.clock().over(&timeline);
+    let words = words(&c);
+    let mut out = vec![
+        ("--m-delay", format!("{}ms", c.delay_ms)),
+        ("--m-iter", words.iter.to_string()),
+        ("--m-dir", words.dir.to_string()),
+        ("--m-speed", fmt(words.speed)),
+        ("--m-fill", words.fill.to_string()),
+    ];
+    if c.repeat == Repeat::Hold {
+        out.push(("--m-play", "paused".into()));
+    }
+    Some(out)
+}
+
+/// A clock's `animation-*` words.
+struct Words {
+    iter: String,
+    dir: &'static str,
+    fill: &'static str,
+    speed: f64,
+}
+
+fn words(c: &Clock) -> Words {
+    Words {
+        iter: match c.repeat {
+            Repeat::Once | Repeat::Hold => "1".to_string(),
+            Repeat::Times(n) => n.max(1).to_string(),
+            Repeat::Forever => "infinite".into(),
+        },
+        dir: match c.direction {
+            Direction::Normal => "normal",
+            Direction::Reverse => "reverse",
+            Direction::Alternate => "alternate",
+            Direction::AlternateReverse => "alternate-reverse",
+        },
+        fill: match c.ends {
+            Ends::Design => "none",
+            Ends::First => "backwards",
+            Ends::Last => "forwards",
+            Ends::Both => "both",
+        },
+        speed: if c.speed.is_finite() && c.speed > 0.0 {
+            c.speed
+        } else {
+            1.0
+        },
+    }
 }
 
 /// The custom property each of `tracks`' fill tracks animates, by fill item, for
@@ -501,31 +654,32 @@ pub(super) fn write_transform(
 /// The `animation-*` values of `clock`, each reading the clock's custom
 /// property on the use (`--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`,
 /// `--m-fill`) with the timeline's own as the fallback.
-fn clock_decls(m: &Motion) -> [(&'static str, String); 6] {
+fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
     let c = &m.clock;
-    let iter = match c.repeat {
-        Repeat::Once | Repeat::Hold => "1".to_string(),
-        Repeat::Times(n) => n.max(1).to_string(),
-        Repeat::Forever => "infinite".into(),
-    };
-    let dir = match c.direction {
-        Direction::Normal => "normal",
-        Direction::Reverse => "reverse",
-        Direction::Alternate => "alternate",
-        Direction::AlternateReverse => "alternate-reverse",
-    };
-    let fill = match c.ends {
-        Ends::Design => "none",
-        Ends::First => "backwards",
-        Ends::Last => "forwards",
-        Ends::Both => "both",
-    };
-    let speed = if c.speed.is_finite() && c.speed > 0.0 {
-        c.speed
-    } else {
-        1.0
-    };
-    [
+    let Words {
+        iter,
+        dir,
+        fill,
+        speed,
+    } = words(c);
+    if m.reads == Reads::Fixed {
+        let mut out = vec![
+            (
+                "animation-duration",
+                format!("{}ms", fmt(f64::from(m.length_ms) / speed)),
+            ),
+            ("animation-timing-function", "linear".into()),
+            ("animation-delay", format!("{}ms", c.delay_ms)),
+            ("animation-iteration-count", iter),
+            ("animation-direction", dir.into()),
+            ("animation-fill-mode", fill.into()),
+        ];
+        if c.repeat == Repeat::Hold {
+            out.push(("animation-play-state", "paused".into()));
+        }
+        return out;
+    }
+    let mut out = vec![
         (
             "animation-duration",
             format!("calc({}ms / var(--m-speed, {}))", m.length_ms, fmt(speed)),
@@ -541,7 +695,11 @@ fn clock_decls(m: &Motion) -> [(&'static str, String); 6] {
         ),
         ("animation-direction", format!("var(--m-dir, {dir})")),
         ("animation-fill-mode", format!("var(--m-fill, {fill})")),
-    ]
+    ];
+    if m.reads == Reads::Instance {
+        out.push(("animation-play-state", "var(--m-play, running)".into()));
+    }
+    out
 }
 
 /// The motion of every element under `roots`: the custom properties

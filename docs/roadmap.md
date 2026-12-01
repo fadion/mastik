@@ -14,52 +14,42 @@ hovered icon nudging. Prototyping keeps the motion *between* them. The bound tha
 everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
 and code export play the same numbers, and code export never needs a script. The model, its save
 format, the shared evaluator, a screen's timeline in the player and in HTML code export, the
-every-door pass, the snapshot's `motion`, compare's *motion* lines and the editor for a screen's
+every-door pass, the snapshot's `motion`, compare's *motion* lines, the editor for a screen's
 timeline (Motion mode, the playhead and snapping to it, the commit-door rewrite, the timeline
 panel with an override's ↺ in its rows, keys on fields, the not-keyable reason on every control,
-the Key card across several keys) are built (`design/motion.md`); the rules below go there as each
-part lands. Taken in slice order.
+the Key card across several keys), and instance clocks (the instance's *Motion* card, an
+instance's main's timeline in the player, the playhead and plain HTML) are built
+(`design/motion.md`); the rules below go there as each part lands. Taken in slice order.
 
 **The model**, decided:
-- **Clocks.** An instance plays its main's timeline on its own clock (Flash's movie clip, never the
-  graphic symbol synced to its parent's frame), so tweens nest as components do. The clock is
-  stored on the instance. The playhead's layer is built per instance clock; today a nested
-  instance shows its main's design and a read-only bar in the timeline.
 - **Two owners on one element.** An instance root keyed by both its parent's timeline and its
-  main's adds their transforms and multiplies their opacities (`Pose::combine` is built; the
-  editor, the player and code export compose only the timeline around it).
+  main's adds their transforms and multiplies their opacities (`Pose::combine`; the player and
+  the playhead compose both, while the commit-door rewrite, a gesture's preview and code export
+  take only the timeline around it).
 - **Lifecycles.**
   - Detaching an instance writes its main's tracks on, retimed by delay and speed, and says what it
     dropped.
   - A motion path's reference follows the prototype rules for dangling targets.
 - **A list frame gets *Stagger*** in place of keying its copies (slice 3).
 
-**When a timeline plays**, decided (a screen's in the player is built, `design/motion.md`, *Play*):
-- **There is no trigger setting.** Code export plays a screen's timeline on load. A variant's
-  plays when an instance shows it: hover, focus and press are interaction states, and a click goes
-  through *Change state*. Leaving stops it and coming back replays it, as a screen's does.
-- **The instance's *Motion* card** lists its variants' timelines, each with how it is reached, and
-  holds the clock: start, delay, repeat (once, n, forever, hold), direction, speed, and before and
-  after (design, first key, last key, both — the default).
-- **Open in the player, to decide:**
-  - Smart animate into a screen with a timeline morphs its paired layers to the stored design,
-    then they jump to the first key as the timeline starts: an entrance whose first key is hidden
-    morphs in visible, blinks out and animates in.
-  - A clock waiting for its transition still waits the transition's full length after a re-clone
-    cuts the move short.
+**When a timeline plays** (built in the player, `design/motion.md`, *Play*), open to decide:
+- Smart animate into a screen with a timeline morphs its paired layers to the stored design, then
+  they jump to the first key as the timeline starts: an entrance whose first key is hidden morphs
+  in visible, blinks out and animates in.
+- A clock waiting for its transition still waits the transition's full length after a re-clone
+  cuts the move short.
 
 **The editor**, decided and still open:
-- **The instance's *Motion* card** in Motion mode, and nested instances' bars in the timeline as
-  their clocks (slice 2).
 - **Resizing keys size** through the header's *Scale · Size* switch, once size has a track
   (slice 3); `Alt` keeps meaning resize about the centre.
 
 **Export**, decided (a screen's timeline in HTML is built, `design/motion.md`, *Export*):
 - **Tracks sharing one CSS property** (two shadows) merge, sampled; lands with shadows in slice 3,
   since each of a layer's fill tracks feeds its own property.
-- **An instance's clock is set on the use**: the clock's custom properties (`--m-delay`,
-  `--m-iter`, `--m-dir`, `--m-speed`, `--m-fill`) reach through React modules and Vue scoped
-  styles. An instance root keyed by both owners reads `--p-*` and `--m-*`.
+- **An instance's clock in React and Vue**: the custom properties plain HTML sets on the use reach
+  through React modules and Vue scoped styles.
+- **An instance root keyed by both owners** reads `--p-*` and `--m-*`; until then the timeline
+  around it is written and its main's keys are left out and reported.
 - **Where a variant's motion goes.** An interaction-state variant's motion goes under
   `code::states`' selectors. A *Change state* variant's plays under its prop's class in React and
   Vue, and is left out of plain HTML and reported.
@@ -70,9 +60,11 @@ part lands. Taken in slice order.
 
 **Slices** (slice 1, a screen's timeline, is built):
 2. **Component timelines.**
-   - Variant timelines, instance clocks and the Motion card.
-   - Two-owner composition, and track overrides in the panel: a main's tracks grey on an
-     instance, an overridden one in the accent with its reset (the override rule itself is built).
+   - Two-owner composition in the commit-door rewrite, a gesture's preview and code export.
+   - Track overrides in the panel: a main's tracks grey on an instance, an overridden one in the
+     accent with its reset; editing one copies the whole track onto the instance (the override
+     rule itself is built; `keying::keyable` still refuses a layer inside an instance).
+   - Variant motion under `code::states`' selectors and *Change state* classes.
    - State transitions as CSS `transition`.
    - React and Vue. Large.
 3. **The rest of the keyable set.**

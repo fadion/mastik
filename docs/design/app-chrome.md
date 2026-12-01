@@ -285,7 +285,7 @@ mastik-app/src/
 ├─ fonts/           mod.rs FontService (§5.4a); queue.rs three-lane download queue; preview.rs picker rows
 ├─ tools/           Tool, ClickCreate, the drawn counts; re-exports mastik_core::edit (create *, resize, rotate, pen_outline/pen_anchors, ...)
 ├─ motion/          Motion mode: the playhead's layer, the commit-door rewrite and key edits (mod.rs); the top-bar switch, the timeline panel and its keys (panel.rs) (motion.md)
-├─ panels/          layers.rs, history.rs, inspector.rs, picker.rs, paint.rs (pure Brush algebra + list reorder), credit.rs (the Credit card and *Credits…*), keys.rs (the Key card)
+├─ panels/          layers.rs, history.rs, inspector.rs, picker.rs, paint.rs (pure Brush algebra + list reorder), credit.rs (the Credit card and *Credits…*), keys.rs (the Key card), clock.rs (the instance's Motion card)
 ├─ ui.rs            shared widgets (cards, fields, segmented, ramps, Hsv, dropdown frame/rows)
 ├─ colour_text.rs   the one parser for a typed or pasted colour (hex, CSS Color 4 sRGB forms, `oklch()`)
 ├─ expr.rs          arithmetic typed into a numeric field

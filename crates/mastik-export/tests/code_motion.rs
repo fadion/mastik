@@ -591,3 +591,195 @@ fn the_static_writers_draw_the_design() {
     let png = |f: &Fixture| mastik_export::png::png_of(&f.doc, &f.res, &[f.board]);
     assert_eq!(png(&plain), png(&keyed));
 }
+
+/// An instance on a screen plays its main's timeline: its inside's rules read
+/// the clock's custom properties, which the instance's own rule sets, resolved
+/// from its clock over the main's timeline; *Hold* pauses them. The screen's
+/// report line counts the clock.
+///
+/// flip: `motion::scope` leaving an instance's inside out → fails at "the dot
+/// animates".
+#[test]
+fn an_instance_plays_its_mains_timeline_on_its_clock() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x41);
+    let page = f.doc.first_page();
+    let (main, dot) = (ids.mint(), ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Loader".into()),
+            },
+            Operation::CreateNode {
+                id: dot,
+                parent: main,
+                index: 0,
+                kind: rect(10.0, 10.0),
+                transform: None,
+                name: Some("Dot".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    length_ms: 1600,
+                    repeat: Repeat::Forever,
+                    ..Timeline::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: keyed_by_position([track(
+                    Property::X,
+                    &[
+                        (0, Value::Number(0.0), Ease::default()),
+                        (800, Value::Number(20.0), Ease::default()),
+                    ],
+                )]),
+            },
+        ]))
+        .unwrap();
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, main, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let clock = |repeat| InstanceClock {
+        delay_ms: Some(270),
+        repeat,
+        ..InstanceClock::default()
+    };
+    f.doc
+        .apply(&Transaction(vec![Operation::SetClock {
+            id: instance,
+            clock: clock(None),
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains("animation-name: dot-x"),
+        "the dot animates: {css}"
+    );
+    assert!(css.contains("--m-delay: 270ms;"), "the use's delay: {css}");
+    assert!(
+        css.contains("--m-iter: infinite;"),
+        "the main's repeat, resolved: {css}"
+    );
+    assert!(
+        css.contains("animation-play-state: var(--m-play, running)"),
+        "{css}"
+    );
+    assert!(!css.contains("--m-play: paused"), "{css}");
+    assert_eq!(
+        out.motion[0],
+        "frame “Landing”: 1 track, 1 instance clock, written as 1 @keyframes, played on load"
+    );
+
+    f.doc
+        .apply(&Transaction(vec![Operation::SetClock {
+            id: instance,
+            clock: clock(Some(Repeat::Hold)),
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    assert!(
+        file(&out, "styles.css").contains("--m-play: paused;"),
+        "held"
+    );
+}
+
+/// A nested instance keyed by the main around it plays on the outer instance's
+/// clock, over that main's timeline, never the screen's.
+///
+/// flip: `motion::scope` climbing past the enclosing instance root to the
+/// screen → fails at "the outer main's length".
+#[test]
+fn a_nested_instance_plays_on_the_instance_around_it() {
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x42);
+    let page = f.doc.first_page();
+    let frame = |id, parent, index, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Artboard {
+            size: Size::new(40.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let (inner, outer) = (ids.mint(), ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            frame(inner, page, 1, (600.0, 0.0), "Dot"),
+            Operation::SetComponent {
+                id: inner,
+                component: true,
+            },
+            frame(outer, page, 2, (700.0, 0.0), "Row"),
+            Operation::SetComponent {
+                id: outer,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: outer,
+                timeline: Some(Timeline {
+                    length_ms: 2000,
+                    ..Timeline::default()
+                }),
+            },
+        ]))
+        .unwrap();
+    // The dot inside the row, keyed by the row's timeline.
+    let (tx, nested) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, inner, outer, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut keyed = track(
+        Property::X,
+        &[
+            (0, Value::Number(0.0), Ease::default()),
+            (1000, Value::Number(20.0), Ease::default()),
+        ],
+    );
+    keyed.by_parent = true;
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: nested,
+            tracks: keyed_by_position([keyed]),
+        }]))
+        .unwrap();
+    let (tx, _) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, outer, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains("animation-duration: calc(2000ms / var(--m-speed, 1));"),
+        "the outer main's length: {css}"
+    );
+    assert!(
+        css.contains("animation-play-state: var(--m-play, running)"),
+        "{css}"
+    );
+    assert!(
+        css.contains("--m-delay: 0ms;"),
+        "the row sets its clock: {css}"
+    );
+}

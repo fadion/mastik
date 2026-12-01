@@ -299,12 +299,19 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
     let played: Vec<String> = walk
         .timelines
         .iter()
-        .filter_map(|(screen, n)| {
+        .filter(|(_, n, _)| *n > 0)
+        .filter_map(|(screen, n, clocks)| {
             let s = doc.get(*screen)?;
-            let what = match *n {
-                1 => "1 track, written as 1 @keyframes".to_string(),
-                n => format!("{n} tracks, written as {n} @keyframes"),
+            let tracks = match *n {
+                1 => "1 track".to_string(),
+                n => format!("{n} tracks"),
             };
+            let clocks = match *clocks {
+                0 => String::new(),
+                1 => ", 1 instance clock".to_string(),
+                c => format!(", {c} instance clocks"),
+            };
+            let what = format!("{tracks}{clocks}, written as {n} @keyframes");
             Some(format!(
                 "{} {}: {what}, played on load",
                 kind_word(s),
@@ -371,8 +378,9 @@ struct Walk<'a> {
     /// as the build returns: set last, after the children, so it is the
     /// element's own.
     placed: Option<Placed>,
-    /// Each screen whose timeline is written, with how many tracks it plays.
-    timelines: Vec<(NodeId, usize)>,
+    /// Each screen whose timeline is written, with how many tracks it plays and
+    /// how many instance clocks it sets.
+    timelines: Vec<(NodeId, usize, usize)>,
 }
 
 /// The components made so far.
@@ -676,13 +684,31 @@ impl Walk<'_> {
         if let Some(why) = &scope.left_out {
             self.report.motion(format!("{who}: {why}"));
         }
+        // An instance root sets the clock its inside plays its main's timeline on.
+        let root = component::instance_root(doc, node.id()) == Some(node.id());
+        let sets_clock = root
+            && motion::instance_clock(doc, node.id()).is_some_and(|decls| {
+                for (p, v) in decls {
+                    el.set(p, v);
+                }
+                true
+            });
+        if sets_clock {
+            let screen = self.screen_of(node.id());
+            self.count(screen, 0, 1);
+        }
         let Some(screen) = scope.screen else { return };
         let timeline = doc
-            .get(screen)
+            .get(scope.main.unwrap_or(screen))
             .and_then(Node::timeline)
             .copied()
             .filter(|t| t.check().is_ok())
             .unwrap_or_default();
+        let reads = match (scope.main, sets_clock) {
+            (Some(_), _) => motion::Reads::Instance,
+            (None, true) => motion::Reads::Fixed,
+            (None, false) => motion::Reads::Screen,
+        };
         let baked = placed.baked();
         let fills = motion::fill_props(node, &scope.tracks);
         let mut anims = Vec::new();
@@ -777,15 +803,41 @@ impl Walk<'_> {
             });
             motion::write_transform(el, split, has);
         }
-        match self.timelines.iter_mut().find(|(s, _)| *s == screen) {
-            Some((_, n)) => *n += anims.len(),
-            None => self.timelines.push((screen, anims.len())),
-        }
+        // An instance's tracks count toward the screen it sits on.
+        let counted = match scope.main {
+            Some(_) => self.screen_of(screen),
+            None => screen,
+        };
+        self.count(counted, anims.len(), 0);
         el.motion = Some(Box::new(motion::Motion {
             length_ms: timeline.length_ms,
             clock: timeline.clock(),
             anims,
+            reads,
         }));
+    }
+
+    /// Adds `tracks` and `clocks` to what `screen`'s report line counts.
+    fn count(&mut self, screen: NodeId, tracks: usize, clocks: usize) {
+        match self.timelines.iter_mut().find(|(s, ..)| *s == screen) {
+            Some((_, n, c)) => {
+                *n += tracks;
+                *c += clocks;
+            }
+            None => self.timelines.push((screen, tracks, clocks)),
+        }
+    }
+
+    /// The top-level frame holding `id`, or `id` itself outside any.
+    fn screen_of(&self, id: NodeId) -> NodeId {
+        let mut at = Some(id);
+        while let Some(x) = at {
+            if mastik_core::query::is_page_frame(self.doc, x) {
+                return x;
+            }
+            at = self.doc.get(x).and_then(|n| n.parent());
+        }
+        id
     }
 
     /// The custom property each of `node`'s keyed fills is written through, by
