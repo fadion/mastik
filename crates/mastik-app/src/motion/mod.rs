@@ -54,6 +54,8 @@ pub(crate) struct Motion {
     pub playing: Option<(std::time::Instant, f64)>,
     /// An edit of a property with no track makes one.
     pub auto_key: bool,
+    /// The canvas outlines the selection at its keys around the playhead.
+    pub onion: bool,
     pub resize: ResizeKeys,
     /// The keys picked in the panel.
     pub selected: Vec<KeyRef>,
@@ -1023,6 +1025,65 @@ pub(crate) fn path_choices(doc: &Document, scope: NodeId, id: NodeId) -> Vec<Nod
         .map(|(m, _)| m)
         .filter(|m| !under(*m, id) && !under(id, *m) && keying::is_route(doc, *m))
         .collect()
+}
+
+/// How many keys onion skin outlines each side of the playhead.
+pub(crate) const ONION_KEYS: usize = 2;
+
+/// The key times onion skin outlines `id` at on `scope`'s timeline: the
+/// nearest [`ONION_KEYS`] before the playhead `at` and after it, over every
+/// track of its side, each list nearest first. A key at the playhead is drawn
+/// already.
+pub(crate) fn onion_times(doc: &Document, scope: NodeId, id: NodeId, at: u32) -> [Vec<u32>; 2] {
+    let mut times: Vec<u32> = own_tracks(doc, scope, id)
+        .iter()
+        .flat_map(|t| t.keys.iter().map(|k| k.ms))
+        .collect();
+    times.sort_unstable();
+    times.dedup();
+    let before = times
+        .iter()
+        .rev()
+        .filter(|ms| **ms < at)
+        .take(ONION_KEYS)
+        .copied()
+        .collect();
+    let after = times
+        .iter()
+        .filter(|ms| **ms > at)
+        .take(ONION_KEYS)
+        .copied()
+        .collect();
+    [before, after]
+}
+
+/// `id`'s local transform as `scope`'s timeline draws it `ms` in, its path and
+/// the other owner's pose included: what the playhead would draw there.
+pub(crate) fn local_at(
+    doc: &Document,
+    res: &Resolved,
+    scope: NodeId,
+    id: NodeId,
+    ms: f64,
+) -> Option<Affine> {
+    let n = doc.get(id)?;
+    let ops = drawn(
+        doc,
+        res,
+        (scope, id),
+        n.transform(),
+        n.tracks(),
+        &keying::Fields::of(n),
+        ms,
+    );
+    Some(
+        ops.iter()
+            .find_map(|op| match op {
+                Operation::SetTransform { id: i, transform } if *i == id => Some(*transform),
+                _ => None,
+            })
+            .unwrap_or_else(|| n.transform()),
+    )
 }
 
 /// The path track `id` has on `scope`'s timeline, if any.

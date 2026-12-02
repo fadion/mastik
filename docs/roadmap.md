@@ -22,7 +22,7 @@ main's timeline in the player, the playhead and plain HTML), component timelines
 view of its main's timeline with track overrides in the panel, two owners composed everywhere,
 detaching an instance, variant motion and state transitions in code, React and Vue), the rest of
 the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
-and the editor, with *Resizing keys · Size*), motion along a path, a list's
+and the editor, with *Resizing keys · Size*), motion along a path, onion skin, a list's
 *Stagger*, the draggable ease graph and the MCP verbs are built (`design/motion.md`); the rules
 below go there as each part lands.
 
@@ -33,11 +33,7 @@ below go there as each part lands.
 - **Code export shows a child its own visibility track shows while an ancestor's track hides
   it**, since CSS draws a visible element inside a hidden one; reported, not fixed.
 
-**Slices** (slices 1 to 3, a screen's timeline, component timelines and the rest of the keyable
-set, are built):
-4. **Onion skin.**
-
-After the slices:
+**Next**, in order:
 - trim, which needs a `Stroke` field and goes through `pathLength`, refused with dashes;
 - gradient stops through `@property`;
 - animated SVG;

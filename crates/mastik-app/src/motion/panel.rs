@@ -744,6 +744,21 @@ impl MastikApp {
             {
                 self.session.motion.auto_key = !auto;
             }
+            let onion = self.session.motion.onion;
+            if ui::label_button(
+                ui,
+                "Onion skin",
+                egui::vec2(84.0, ui::CONTROL_H),
+                if onion { ui::FieldButton::On } else { ui::FieldButton::Off },
+            )
+            .on_hover_text(
+                "Onion skin: outline the selection on the canvas at its keys before and after \
+                 the playhead",
+            )
+            .clicked()
+            {
+                self.session.motion.onion = !onion;
+            }
             let resize = self.session.motion.resize;
             let pick = ui::segmented_tipped(
                 ui,

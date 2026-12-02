@@ -697,6 +697,48 @@ fn set_key_times_takes_every_picked_key_to_one_time() {
     );
 }
 
+/// Onion skin takes the nearest two key times each side of the playhead, over
+/// every track, nearest first, and leaves out a key at the playhead; each is
+/// drawn where the timeline poses the layer then.
+///
+/// flip: `onion_times` taking the earliest keys before the playhead rather
+/// than the nearest → fails at "nearest first".
+#[test]
+fn onion_skin_outlines_the_nearest_keys_each_side() {
+    let mut f = fixture();
+    let x = numbers(
+        &mut f.ids,
+        Property::X,
+        &[(0, 0.0), (200, 10.0), (600, 30.0)],
+    );
+    let y = numbers(
+        &mut f.ids,
+        Property::Y,
+        &[(0, 0.0), (400, 20.0), (900, 0.0)],
+    );
+    let card = f.card;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: card,
+            tracks: vec![x, y],
+        }]),
+    );
+    let [before, after] = onion_times(&f.doc, f.screen, card, 400);
+    assert_eq!(before, vec![200, 0], "nearest first");
+    assert_eq!(after, vec![600, 900]);
+    let at = local_at(&f.doc, &f.res, f.screen, card, 600.0).unwrap();
+    let want = Vec2::new(20.0 + 30.0, 30.0 + y_at(&f, 600.0));
+    assert!((at.translation() - want).hypot() < 1e-9, "{at:?}");
+}
+
+/// The Y track's value at `ms` on the fixture's card.
+fn y_at(f: &F, ms: f64) -> f64 {
+    value_at(&f.doc, f.screen, f.card, Property::Y, ms)
+        .and_then(|v| v.number())
+        .unwrap()
+}
+
 /// Picking a path keys 0% to 100% over the timeline and puts the card's pivot
 /// on the path's start, where the design time stands; a turn keeps the keys
 /// and the place; *None* takes the track off and leaves the card where it is.

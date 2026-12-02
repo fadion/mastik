@@ -9403,6 +9403,56 @@ impl MastikApp {
         }
     }
 
+    /// Onion skin, in Motion mode while it is on: each selected layer on the
+    /// scope's timeline outlined where it stands at its keys before the
+    /// playhead, solid, and after it, dashed, the nearer the stronger. Under
+    /// where its parent is drawn now, so a posed parent carries its ghosts.
+    fn draw_onion_skin(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
+        let motion = &self.session.motion;
+        let Some((scope, at)) = motion.at().filter(|_| motion.onion) else {
+            return;
+        };
+        let doc = &self.session.doc;
+        let res = &self.session.resolved;
+        for &id in self.session.selection.ids() {
+            if !crate::motion::on_scope(doc, id, scope) {
+                continue;
+            }
+            let (Some(n), Some(path)) = (
+                doc.get(id),
+                res.local_path(doc, id).or_else(|| {
+                    mastik_core::local_box(doc, res, id)
+                        .map(|b| mastik_core::kurbo::Shape::to_path(&b, 0.1))
+                }),
+            ) else {
+                continue;
+            };
+            let parent = n
+                .parent()
+                .and_then(|p| self.session.preview_world_transform(p))
+                .unwrap_or(Affine::IDENTITY);
+            let [before, after] = crate::motion::onion_times(doc, scope, id, at);
+            for (side, times) in [before, after].into_iter().enumerate() {
+                for (i, ms) in times.into_iter().enumerate() {
+                    let Some(local) = crate::motion::local_at(doc, res, scope, id, f64::from(ms))
+                    else {
+                        continue;
+                    };
+                    let ink = color::SELECT.gamma_multiply(0.6 / (i + 1) as f32);
+                    let stroke = egui::Stroke::new(1.0, ink);
+                    for sub in self.flatten_to_screen(&(parent * local * path.clone()), rect, ppp) {
+                        match side {
+                            0 => {
+                                painter.add(sub.stroked(stroke));
+                            }
+                            _ => painter.extend(sub.dashed(stroke, 4.0, 3.0)),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// While a pattern waits for its source, the layer under the pointer it would
     /// tile, ringed in the accent; a layer it cannot tile stays unringed and the
     /// status line says why.
@@ -12001,6 +12051,7 @@ impl MastikApp {
         self.draw_shape_handles(painter, rect, ppp);
         self.draw_warp(painter, rect, ppp);
         self.draw_blend_spine(painter, rect, ppp, resp);
+        self.draw_onion_skin(painter, rect, ppp);
         self.draw_pattern_pick(painter, rect, ppp, resp);
         self.draw_brush_path(painter, rect, ppp, resp);
 

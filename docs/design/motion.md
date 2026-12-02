@@ -512,12 +512,18 @@ the exported page and a take's video (`play.md`).
   *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
   cards.
 - **Its state is the session's, never saved** (`motion::Motion`): on, the scope, the playhead in
-  ms, playing, *Auto-key* (off at first), what a resize keys, the
+  ms, playing, *Auto-key* (off at first), *Onion skin* (off at first), what a resize keys, the
   picked keys, the panel's focus and the opened rows.
 - **The scope follows the selection**: the scope of the first selected layer that has one
   (`keying::scope_of`, `is_scope`), kept while the selection has none, dropped once it stops being
   one. For a layer inside an instance it is that instance, and the panel shows the instance's view
   of its main's timeline (`keying::timeline_of` answers the main's settings).
+- **Onion skin** outlines each selected layer on the scope's timeline where the timeline draws it
+  at its nearest two key times before the playhead (solid) and after it (dashed), over every track
+  of its side, nearer ones stronger, in the selection blue (`motion::onion_times`,
+  `motion::local_at`, `MastikApp::draw_onion_skin`). A key at the playhead is the layer as drawn,
+  so it gets no outline. The outline is the stored geometry under the posed transform, path and other
+  owner included, beneath where the parent is drawn now; a keyed size or a fill is not shown.
 
 ### The playhead
 
@@ -601,9 +607,9 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **The header**: breadcrumb (*owner › selected layer*), play / pause, *Loop* (the timeline's
   repeat, once or forever), the playhead over *Length* in seconds, the fps snap (*60 fps*, *30
   fps*, *No snap*), the design time (*At the start*, *At the end*, *At the playhead*), the start
-  (*After the transition*, *With the transition*), *Auto-key* (the Danger face while on) and
-  *Resizing keys* Scale · Size. In an instance's scope the timeline's settings (loop, length,
-  fps, design time, start) are disabled, *The timeline's settings are <Main>'s; set how this
+  (*After the transition*, *With the transition*), *Auto-key* (the Danger face while on), *Onion
+  skin* (lit while on) and *Resizing keys* Scale · Size. In an instance's scope the timeline's
+  settings (loop, length, fps, design time, start) are disabled, *The timeline's settings are <Main>'s; set how this
   instance plays it on its Motion card*.
 - **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested
   owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
