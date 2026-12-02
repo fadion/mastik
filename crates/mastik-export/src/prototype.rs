@@ -1066,7 +1066,7 @@ const BOOT: &str = r##"(async () => {
       queued = false;
       const ms = last === null ? 0 : t - last;
       bringVideos();
-      const p = player.frame(ms, stage.clientWidth, stage.clientHeight, devicePixelRatio);
+      const p = player.frame(ms, stage.clientWidth, stage.clientHeight, devicePixelRatio, stage.scrollTop);
       place(p);
       drawHints(p[10]);
       if (p[9]) { last = t; wake(); } else { last = null; restVideos(); }
@@ -1330,6 +1330,8 @@ const BOOT: &str = r##"(async () => {
       if (player.wheel(x, y, e.deltaX, e.deltaY, e.deltaMode, stage.clientHeight)) e.preventDefault();
       after();
     }, { passive: false });
+    // A timeline may follow the stage's own scroll, the page's.
+    stage.addEventListener("scroll", wake, { passive: true });
     addEventListener("keydown", e => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
       if (e.target instanceof Element && (bar.contains(e.target) || panel.contains(e.target))) return;

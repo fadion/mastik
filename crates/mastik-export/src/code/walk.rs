@@ -345,6 +345,12 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         })
         .collect();
     walk.report.lead_motion(played);
+    if walk.scroll_driven {
+        walk.report.motion(
+            "Browsers without scroll-driven animations, and reduced motion, show the design"
+                .to_string(),
+        );
+    }
     for name in walk.tokens.unfollowed(doc) {
         walk.report.approximate(format!(
             "variable “{name}”: it aliases another collection's variables by mode, \
@@ -406,6 +412,9 @@ struct Walk<'a> {
     /// Each screen whose timeline is written, with how many tracks it plays and
     /// how many instance clocks it sets.
     timelines: Vec<(NodeId, usize, usize)>,
+    /// Whether a timeline or a scroll effect was written to follow a scroll or
+    /// a view, which the report's last motion line notes.
+    scroll_driven: bool,
     /// The main whose tree is being written as a component: its tracks play
     /// on its own timeline, on the clock its use sets.
     shown: Option<NodeId>,
@@ -504,6 +513,7 @@ impl<'a> Walk<'a> {
             window: None,
             placed: None,
             timelines: Vec::new(),
+            scroll_driven: false,
             shown: None,
             wait_ms: 0,
             parent_clock: None,
@@ -1107,6 +1117,8 @@ impl Walk<'_> {
             Some(ScrollAxis::Horizontal) => "inline",
             _ => "block",
         };
+        self.both_ways(frame);
+        self.scroll_driven = true;
         let (timeline, scope) = match named {
             true => {
                 let Some(name) = motion::scroll_timeline_name(doc, frame) else {
@@ -1247,7 +1259,28 @@ impl Walk<'_> {
             }
             _ => {}
         }
+        if matches!(follows, Some(motion::Follows::Scroll { .. })) {
+            self.scroll_driven = true;
+        }
+        if let Drive::Scroll { frame: Some(f), .. } = timeline.drive
+            && !main
+        {
+            self.both_ways(f);
+        }
         follows
+    }
+
+    /// Reports a frame that scrolls both ways when something follows its
+    /// scroll, which a scroll timeline reads down only.
+    fn both_ways(&mut self, frame: NodeId) {
+        if let Some(f) = self.doc.get(frame)
+            && f.play().scroll == mastik_core::prototype::ScrollAxis::Both
+        {
+            self.report.motion(format!(
+                "{} scrolls sideways and down; what follows its scroll follows it down",
+                f.name()
+            ));
+        }
     }
 
     /// One owner's `tracks` on `node`'s element `el`, drawn as `placed`, as

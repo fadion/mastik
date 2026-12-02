@@ -28,6 +28,14 @@ along a path, onion skin, a list's
 model, save format, MCP, compare, player, code export and editor are built
 (`design/motion.md`); the rules below go there as each part lands.
 
+**Next**:
+
+- **A take carries the stage's scroll.** The window and the exported page feed the screen's own
+  scroll to `Player::set_stage_scroll`, but it is the shell's, not an `Input`, so a take's replay
+  (GIF and MP4 included) holds a timeline following it at *From* and measures an in-view use
+  with no scroller above it at offset 0. Record the stage's offset as an input, or the frames the
+  take renders at their own stage offsets (`play.md`, *Takes*).
+
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the

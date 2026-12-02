@@ -55,6 +55,35 @@ fn screen_overflow(doc: &mastik_core::Document, screen: NodeId) -> f64 {
         .map_or(0.0, |s| s.height);
     super::device_height(doc, screen).map_or(0.0, |d| (height - d).max(0.0))
 }
+/// Whether two track values are the same, numbers to a millionth.
+fn same_value(a: Value, b: Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => (x - y).abs() < 1e-6,
+        (a, b) => a == b,
+    }
+}
+
+/// The breadcrumb's note on an in-view use with nothing above it that scrolls.
+pub(crate) const NO_SCROLLER: &str = "No frame above it scrolls";
+
+/// Whether anything above `id` scrolls: a scrolling frame, or the screen
+/// holding it running past its page's device, as the player's in-view use
+/// finds its scroller.
+fn scrolls_above(doc: &mastik_core::Document, id: NodeId) -> bool {
+    let mut at = doc.get(id).and_then(|n| n.parent());
+    while let Some(p) = at {
+        let n = doc.get(p);
+        if n.is_some_and(|n| n.play().scroll != mastik_core::prototype::ScrollAxis::None) {
+            return true;
+        }
+        if mastik_core::query::is_page_frame(doc, p) {
+            return screen_overflow(doc, p) > 0.0;
+        }
+        at = n.and_then(|n| n.parent());
+    }
+    false
+}
+
 /// Indent per level of the rows' nesting, as the layers pane's.
 const INDENT: f32 = 12.0;
 
@@ -626,6 +655,16 @@ impl MastikApp {
                 }
             }
         };
+        // An in-view use with nothing above it that scrolls never moves.
+        let stuck = scope.filter(|s| {
+            !keying::is_owner(doc, *s)
+                && matches!(t.drive, Drive::View(_))
+                && !scrolls_above(doc, *s)
+        });
+        let crumb = match stuck {
+            Some(_) => format!("{crumb} · {NO_SCROLLER}"),
+            None => crumb,
+        };
         // An instance's scope shows its main's timeline: the settings are the main's.
         let theirs = scope
             .filter(|s| !keying::is_owner(doc, *s))
@@ -644,7 +683,7 @@ impl MastikApp {
         ui.horizontal(|ui| {
             ui.add_space(ui::CARD_MARGIN_X);
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            ui.add_sized(
+            let crumb_r = ui.add_sized(
                 egui::vec2(NAMES_W - ui::CARD_MARGIN_X - ui::CARD_COL_GAP, ui::CONTROL_H),
                 egui::Label::new(
                     egui::RichText::new(crumb)
@@ -653,6 +692,11 @@ impl MastikApp {
                 )
                 .truncate(),
             );
+            if stuck.is_some() {
+                crumb_r.on_hover_text(format!(
+                    "{NO_SCROLLER}, so this instance stands at its first key"
+                ));
+            }
             let live = scope.is_some();
             let scrolled = !t.drive.is_time();
             let playing = self.session.motion.playing.is_some();
@@ -1285,9 +1329,19 @@ impl MastikApp {
                     ..
                 } => {
                     let tr = track.and_then(|t| n.tracks().iter().find(|x| x.id == t));
-                    let value = super::value_at(doc, owner, id, property, at)
-                        .map(|v| value_text(property, v))
-                        .unwrap_or_default();
+                    // A position reads as the X and Y fields do: the place drawn at
+                    // the playhead, the design's and the offset's sum.
+                    let place = match property {
+                        Property::X | Property::Y => self.drawn_corner(id),
+                        _ => None,
+                    };
+                    let value = match (property, place) {
+                        (Property::X, Some(p)) => format!("{:.1}", p.x),
+                        (Property::Y, Some(p)) => format!("{:.1}", p.y),
+                        _ => super::value_at(doc, owner, id, property, at)
+                            .map(|v| value_text(property, v))
+                            .unwrap_or_default(),
+                    };
                     // On a copy, a track follows its main's, overrides it, or is
                     // the instance's own.
                     let state = tr.and_then(|t| super::track_state(doc, id, t.id));
@@ -1422,8 +1476,17 @@ impl MastikApp {
                             }
                         }
                     }
+                    // A variant's design is what a switch to it morphs onto, so its
+                    // first key should match that design; one that does not is warned.
+                    let stray = mastik_core::variant::set_of(doc, owner).is_some()
+                        && tr.keys.iter().min_by_key(|k| k.ms).is_some_and(|k| {
+                            keying::design_value(n, property)
+                                .is_some_and(|d| !same_value(d, k.value))
+                        });
+                    let first_ms = tr.keys.iter().map(|k| k.ms).min();
                     for k in &tr.keys {
                         let past = k.ms > t.length_ms;
+                        let stray = stray && Some(k.ms) == first_ms;
                         let c = egui::pos2(x_of(f64::from(k.ms.min(t.length_ms))), mid);
                         let key = KeyRef {
                             node: id,
@@ -1431,7 +1494,7 @@ impl MastikApp {
                             ms: k.ms,
                         };
                         let on = selected_keys.contains(&key);
-                        let ink = match (past, on) {
+                        let ink = match (past || stray, on) {
                             (true, _) => color::warn(),
                             (_, true) => color::accent(),
                             _ => theme::text::strong(),
@@ -1618,6 +1681,14 @@ impl MastikApp {
             None => {}
         }
         ui.allocate_rect(area, egui::Sense::hover());
+    }
+
+    /// Where `id`'s box corner is drawn at the playhead, as the Transform card's
+    /// X and Y read it: the posed world transform over the box's corner.
+    fn drawn_corner(&self, id: NodeId) -> Option<mastik_core::kurbo::Point> {
+        let world = self.session.preview_world_transform(id)?;
+        let b = self.session.preview_local_box(id)?;
+        Some(world * mastik_core::kurbo::Point::new(b.x0, b.y0))
     }
 
     /// A nested instance's bar: its main's timeline, which it plays on its own

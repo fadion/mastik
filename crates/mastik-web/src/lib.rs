@@ -296,13 +296,15 @@ impl Player {
     /// pixels but `scale`; `moving` 1 while play changes without input;
     /// `hint_flash` the hints' flash strength, 0 for none; `hint_density` the
     /// device pixels per CSS pixel the page's 2D hints canvas is drawn at, `dpr`
-    /// lowered to the 2D canvas's limits).
+    /// lowered to the 2D canvas's limits). `stage_y` is how far the stage is
+    /// scrolled down, CSS pixels.
     pub fn frame(
         &mut self,
         ms: f64,
         room_w: f64,
         room_h: f64,
         dpr: f64,
+        stage_y: f64,
     ) -> Result<Vec<f64>, JsValue> {
         self.play.tick(ms);
         let play = self.page_play();
@@ -315,6 +317,13 @@ impl Player {
         let want = play.play_size(scaling, self.turned(), room);
         if self.play.set_play_size(want) {
             self.drawn = None;
+        }
+        // A timeline following the screen's own scroll reads the stage's, in
+        // the screen's units, against where the last frame placed the screen.
+        if let Some(p) = self.placed.as_ref().filter(|p| p.scale > 0.0) {
+            let offset = (stage_y - p.at.y).max(0.0) / p.scale;
+            let view = room_h.min(p.screen.height) / p.scale;
+            self.play.set_stage_scroll(offset, view);
         }
         let scene = self.play.scene();
         let p = shell::place(scaling, scene.size, Size::new(room_w, room_h), device);

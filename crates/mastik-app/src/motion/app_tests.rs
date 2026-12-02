@@ -769,7 +769,8 @@ fn the_canvas_shows_the_view_at_the_playheads_offset() {
 }
 
 /// A nested use of a main that plays in view shows its bar in the screen's
-/// panel as what it follows, not a clock's passes.
+/// panel as what it follows, not a clock's passes; in the use's own view the
+/// breadcrumb says when nothing above it scrolls.
 ///
 /// flip: `instance_bar` reading an in-view main by its clock → fails at "the
 /// bar says it plays in view".
@@ -829,7 +830,7 @@ fn a_nested_in_view_use_says_what_it_follows() {
             }),
         },
     ])));
-    let (tx, _) = mastik_core::build::place_instance(
+    let (tx, used) = mastik_core::build::place_instance(
         &f.app.session.doc,
         &mut f.app.session.ids,
         main,
@@ -853,7 +854,7 @@ fn a_nested_in_view_use_says_what_it_follows() {
         screen_rect: Some(rect),
         ..Default::default()
     };
-    let out = f.ctx.run_ui(input, |ui| f.app.timeline_panel(ui));
+    let out = f.ctx.run_ui(input.clone(), |ui| f.app.timeline_panel(ui));
     let mut shown = Vec::new();
     out.shapes.iter().for_each(|s| walk(&s.shape, &mut shown));
     assert!(
@@ -862,4 +863,145 @@ fn a_nested_in_view_use_says_what_it_follows() {
             .any(|t| t == "plays Reveal · in view · as it enters"),
         "the bar says it plays in view: {shown:?}"
     );
+
+    // In the use's own view, its breadcrumb says nothing above it scrolls,
+    // until the screen does.
+    let inside = f.app.session.doc.get(used).unwrap().children()[0];
+    f.app.session.selection.set_one(inside);
+    f.app.set_motion_mode(false);
+    f.app.set_motion_mode(true);
+    assert_eq!(f.app.session.motion.scope, Some(used));
+    let crumb = |f: &mut F| {
+        let out = f.ctx.run_ui(input.clone(), |ui| f.app.timeline_panel(ui));
+        let mut shown = Vec::new();
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut shown));
+        shown.into_iter().find(|t| t.starts_with("Reveal"))
+    };
+    let stuck = crumb(&mut f).unwrap_or_default();
+    assert!(
+        stuck.starts_with("Reveal › Dot · No frame"),
+        "nothing scrolls: {stuck}"
+    );
+    let play = mastik_core::prototype::LayerPlay {
+        scroll: mastik_core::prototype::ScrollAxis::Vertical,
+        ..Default::default()
+    };
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetPlay { id: f.screen, play }]))
+    );
+    assert_eq!(crumb(&mut f).as_deref(), Some("Reveal › Dot"));
+}
+
+/// On a variant's timeline designed at its end, a first key away from the
+/// design, which a switch to the variant morphs onto, is drawn in the warn
+/// ink; on a plain main it is not.
+///
+/// flip: the panel's key ink ignoring `stray` → fails at "warned".
+#[test]
+fn a_variants_first_key_off_its_design_is_warned() {
+    use mastik_core::motion::Timeline;
+    let mut f = fixture();
+    let (screen, card) = (f.screen, f.card);
+    let track = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: [(0, -40.0), (500, 0.0)]
+                .into_iter()
+                .map(|(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::default(),
+                })
+                .collect(),
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetComponent {
+            id: screen,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline {
+                length_ms: 500,
+                design_ms: 500,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: card,
+            tracks: vec![track],
+        },
+    ])));
+    let warned = |f: &mut F| {
+        f.app.session.selection.set_one(card);
+        f.app.set_motion_mode(false);
+        f.app.set_motion_mode(true);
+        if !f.app.session.motion.open.contains(&card) {
+            f.app.session.motion.open.push(card);
+        }
+        fn walk(s: &egui::Shape, ink: egui::Color32) -> bool {
+            match s {
+                egui::Shape::Path(p) => p.fill == ink,
+                egui::Shape::Vec(v) => v.iter().any(|s| walk(s, ink)),
+                _ => false,
+            }
+        }
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 600.0));
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        };
+        let out = f.ctx.run_ui(input, |ui| f.app.timeline_panel(ui));
+        let ink = crate::theme::color::warn();
+        out.shapes.iter().any(|s| walk(&s.shape, ink))
+    };
+    assert!(!warned(&mut f), "a plain main's");
+    let doc = &f.app.session.doc;
+    let (tx, _) = mastik_core::variant::combine(
+        doc,
+        &f.app.session.resolved,
+        &mut f.app.session.ids,
+        &[screen],
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    assert!(mastik_core::variant::set_of(&f.app.session.doc, screen).is_some());
+    assert!(warned(&mut f), "warned");
+}
+
+/// A position row reads the place drawn at the playhead, as the X field does:
+/// the card's design x of 20 plus its 40 px offset.
+///
+/// flip: the panel's track row reading X by `value_text` alone → fails at
+/// "the sum".
+#[test]
+fn a_position_row_reads_the_sum() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    f.app.session.motion.open.push(f.card);
+    fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 600.0));
+    let input = egui::RawInput {
+        screen_rect: Some(rect),
+        ..Default::default()
+    };
+    let out = f.ctx.run_ui(input, |ui| f.app.timeline_panel(ui));
+    let mut shown = Vec::new();
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut shown));
+    assert!(shown.iter().any(|t| t == "60.0"), "the sum: {shown:?}");
+    assert!(!shown.iter().any(|t| t == "+40.0"), "{shown:?}");
 }

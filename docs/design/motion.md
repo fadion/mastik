@@ -530,7 +530,10 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 - **The report's lead line** says what drives it: *played with Feed's scroll from 0 to 600 px*,
   *with the page's scroll*, on a main *with each use's nearest scroll*, or *as each use enters
   view* (*while each use crosses the view*, *as each use leaves view*, *while each use is fully in
-  view*).
+  view*). A frame scrolling both ways that a timeline or effect follows gets *Feed scrolls
+  sideways and down; what follows its scroll follows it down*, and the motion list ends with
+  *Browsers without scroll-driven animations, and reduced motion, show the design* whenever
+  anything follows a scroll or a view.
 - **Checked in Chrome**: `code_motion_scroll.rs`'s `the_browser_plays_the_scroll_as_the_evaluator_does`
   scrolls a feed to 0, 150 and 300 px and compares the header's opacity with `motion::pose` at
   the matching time, and `the_browser_plays_a_use_entering_view_as_the_evaluator_does` scrolls a
@@ -681,7 +684,9 @@ the exported page and a take's video (`play.md`).
   effect's does; a frame named on a main is resolved to the use's own through
   `prototype::resolve_target`. The screen's own scroll is the stage's: the window gives
   `Player::set_stage_scroll(offset, view)` every frame from `Playing::stage_y`, in the screen's
-  units with the room's height, so under *Fit* it holds at 0, at *From*. A screen shown again
+  units with the room's height, so under *Fit* it holds at 0, at *From*. The exported page does
+  the same from its stage's `scrollTop`, passed to `frame` and read against the last frame's
+  placement, and its stage's `scroll` event wakes a frame. A screen shown again
   reads the offset it opens at.
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
@@ -828,7 +833,9 @@ Each is one step, every layer it touches settled by `settle_node`.
   playhead*, each read as a place), *Plays*, *Auto-key* (the Danger face while on), *Onion skin*
   (lit while on) and *Resizing keys* Scale · Size. In an instance's scope the timeline's settings
   (loop, length or range, fps, design time, *Plays*) are disabled, *The timeline's settings are
-  <Main>'s; set how this instance plays it on its Motion card*.
+  <Main>'s; set how this instance plays it on its Motion card*. There, on a main that plays in
+  view, a use with no scrolling frame above it and on a screen no taller than its device stands
+  at its first key, and the breadcrumb adds *· No frame above it scrolls* (`scrolls_above`).
 - ***Plays*** (`plays_combo`) says what the timeline follows: under an *Over time* eyebrow
   (`ui::menu_eyebrow`) *After the transition* and *With the transition*, then after a separator
   *With the scroll* and *In view* (noted *a main's*). *With the scroll* is disabled, *Nothing on
@@ -857,7 +864,9 @@ Each is one step, every layer it touches settled by `settle_node`.
   colour, and each blur, and *path* once its track exists. A track whose field is gone still has its row,
   so it can be cleared. A tracked
   row's name is in the accent and an untracked one muted (faint in an instance's scope); each has
-  a key button (hollow adds at the playhead, filled removes) and its value at the playhead.
+  a key button (hollow adds at the playhead, filled removes) and its value at the playhead; a
+  position reads as the Transform card's X and Y do, the place drawn there (`drawn_corner`), the
+  design's and the offset's sum.
 - **A track on a copy says what it is to its main's** (`motion::track_state`). Following the
   main's, its name is muted. Overridden, it is in the accent with the shared item slot after its
   name (`component::item_slot_menu_tipped`): the override dot, ↺ under the pointer or in focus
@@ -875,7 +884,9 @@ Each is one step, every layer it touches settled by `settle_node`.
   row does, and its ↺ resets that one item (*Reset to main*), a stop colour's its whole fill.
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
-  at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
+  at the end in the warn ink. On a variant main's timeline a track's first key that differs from
+  the layer's design is drawn in the warn ink: a switch to the variant morphs onto its design,
+  which the timeline then starts away from. The design time is a faint line; the playhead an accent line with a
   diamond head.
 - **The lanes**: a click or drag scrubs, snapping to a key within 6 px, else to the fps grid, or
   under a scroll or in view to `panel::grid_ms`'s whole px or percent. *Shift+Space* does nothing

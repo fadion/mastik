@@ -384,9 +384,16 @@ fn an_in_view_mains_use_names_its_view_timeline() {
     assert!(!css.contains("--m-delay"), "the scroll is the clock: {css}");
     assert_eq!(
         out.motion,
-        ["main “Reveal”: 1 track, written as 1 @keyframes, played as each use enters view"]
+        [
+            "main “Reveal”: 1 track, written as 1 @keyframes, played as each use enters view",
+            SHOWS_THE_DESIGN
+        ]
     );
 }
+
+/// The report's last motion line wherever something follows a scroll.
+const SHOWS_THE_DESIGN: &str =
+    "Browsers without scroll-driven animations, and reduced motion, show the design";
 
 /// The face's opacity in the browser with the feed scrolled to `offset`, read
 /// as `in_browser` reads the header's.
@@ -574,7 +581,7 @@ fn a_scroll_effect_plays_on_its_frames_scroll() {
         "{css}"
     );
     assert!(!css.contains("@property opacity"), "{css}");
-    assert!(out.motion.is_empty(), "{:?}", out.motion);
+    assert_eq!(out.motion, [SHOWS_THE_DESIGN]);
 
     let feed = doc.get(screen).unwrap().children()[1];
     let named = ScrollEffect {
@@ -730,7 +737,7 @@ fn a_pinned_child_undoes_the_scroll() {
         css.contains("0% { translate: 0 0; }\n  100% { translate: 0 900px; }"),
         "{css}"
     );
-    assert!(out.motion.is_empty(), "{:?}", out.motion);
+    assert_eq!(out.motion, [SHOWS_THE_DESIGN], "the title's effect");
 
     let (doc, res, screen, _) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
     let out = Target::Html.export(&doc, &res, &[screen]);
@@ -744,9 +751,12 @@ fn a_pinned_child_undoes_the_scroll() {
     assert_eq!(
         out.motion,
         [
+            "Feed scrolls sideways and down; what follows its scroll follows it down",
             "frame “Bar”: pinned in Feed as Sticky; Feed scrolls both ways, so it is written \
-             as scrolling and moves with Feed's content"
-        ]
+             as scrolling and moves with Feed's content",
+            SHOWS_THE_DESIGN
+        ],
+        "the title's effect follows Feed down"
     );
 }
 
