@@ -19,6 +19,8 @@ use super::CodeExport;
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, NodeId, NodeKind, Resolved};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 /// The side of a compared cell, in pixels.
 pub const CELL: u32 = 8;
@@ -150,6 +152,74 @@ pub fn write_page(export: &CodeExport, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// How long one headless browser run may take before it is taken for hung. A run
+/// takes seconds, but Chrome can relaunch itself on its profile and deadlock with
+/// the copy, which never ends on its own.
+const BROWSER_DEADLINE: Duration = Duration::from_secs(60);
+
+/// The file in the run's folder that takes the browser's standard error.
+const BROWSER_LOG: &str = "browser.log";
+
+/// Run `browser` headless with `args`, on a profile of its own in `dir`, and return
+/// what it printed. A run past [`BROWSER_DEADLINE`] is killed with what it started
+/// and tried once more on a fresh profile. Output goes to files in `dir`, not pipes:
+/// a process the browser leaves behind would hold a pipe open, and the wait for it
+/// would never end.
+pub fn headless(browser: &Path, dir: &Path, args: &[String]) -> Result<Vec<u8>, String> {
+    headless_within(browser, dir, args, BROWSER_DEADLINE)
+}
+
+/// [`headless`] with the deadline given.
+fn headless_within(
+    browser: &Path,
+    dir: &Path,
+    args: &[String],
+    deadline: Duration,
+) -> Result<Vec<u8>, String> {
+    let (out, log) = (dir.join("browser.out"), dir.join(BROWSER_LOG));
+    let create = |p: &Path| {
+        std::fs::File::create(p).map_err(|e| format!("cannot write {}: {e}", p.display()))
+    };
+    for attempt in 0..2 {
+        let profile = dir.join(format!("profile-{attempt}"));
+        let mut cmd = std::process::Command::new(browser);
+        cmd.arg("--headless=new")
+            .arg("--no-first-run")
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(create(&out)?)
+            .stderr(create(&log)?);
+        // Its own process group, so a kill reaches what the browser started.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("cannot run {}: {e}", browser.display()))?;
+        let started = Instant::now();
+        while started.elapsed() < deadline {
+            let done = child
+                .try_wait()
+                .map_err(|e| format!("cannot wait for {}: {e}", browser.display()))?;
+            if done.is_some() {
+                return std::fs::read(&out)
+                    .map_err(|e| format!("cannot read {}: {e}", out.display()));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        #[cfg(unix)]
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .status();
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    Err(format!(
+        "the browser did not finish within {deadline:?}, twice:\n{}",
+        String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default())
+    ))
+}
+
 /// `dir/index.html` screenshotted at `width`×`height` CSS px, one device pixel each.
 ///
 /// Headless Chrome's viewport is narrower and shorter than `--window-size` (at least
@@ -164,33 +234,30 @@ pub fn screenshot(browser: &Path, dir: &Path, width: u32, height: u32) -> Result
             .replace('\\', "/")
             .trim_start_matches('/')
     );
-    let out = std::process::Command::new(browser)
-        .arg("--headless=new")
-        .arg("--disable-gpu")
-        .arg("--hide-scrollbars")
-        .arg("--no-first-run")
-        .arg("--no-default-browser-check")
-        .arg("--force-device-scale-factor=1")
-        .arg("--force-color-profile=srgb")
-        .arg("--font-render-hinting=none")
-        .arg("--disable-lcd-text")
+    let args = [
+        "--disable-gpu".to_string(),
+        "--hide-scrollbars".to_string(),
+        "--no-default-browser-check".to_string(),
+        "--force-device-scale-factor=1".to_string(),
+        "--force-color-profile=srgb".to_string(),
+        "--font-render-hinting=none".to_string(),
+        "--disable-lcd-text".to_string(),
         // A timeline sits inside a reduced-motion query, so the shot is the
         // design at rest rather than a frame caught mid-animation.
-        .arg("--force-prefers-reduced-motion")
+        "--force-prefers-reduced-motion".to_string(),
         // Without it the shot can come before the web font has loaded, and the
         // text is not drawn at all.
-        .arg("--virtual-time-budget=10000")
-        .arg("--default-background-color=00000000")
-        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
-        .arg(format!("--window-size={},{}", width.max(500), height + 200))
-        .arg(format!("--screenshot={}", shot.display()))
-        .arg(url)
-        .output()
-        .map_err(|e| format!("cannot run {}: {e}", browser.display()))?;
+        "--virtual-time-budget=10000".to_string(),
+        "--default-background-color=00000000".to_string(),
+        format!("--window-size={},{}", width.max(500), height + 200),
+        format!("--screenshot={}", shot.display()),
+        url,
+    ];
+    headless(browser, dir, &args)?;
     let bytes = std::fs::read(&shot).map_err(|_| {
         format!(
             "no screenshot from the browser:\n{}",
-            String::from_utf8_lossy(&out.stderr)
+            String::from_utf8_lossy(&std::fs::read(dir.join(BROWSER_LOG)).unwrap_or_default())
         )
     })?;
     crop(&decode(&bytes)?, width, height)
@@ -1014,5 +1081,69 @@ mod tests {
             [text],
             "{found:?}"
         );
+    }
+
+    /// A fresh folder holding a stand-in browser: a shell script running `body`.
+    #[cfg(unix)]
+    fn fake_browser(test: &str, body: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("mastik-headless-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("browser.sh");
+        std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, script)
+    }
+
+    /// A browser that never ends is killed at the deadline with what it started,
+    /// tried once more, and reported. The deadline leaves a loaded machine time to
+    /// start the script, or the kill comes before it has written its child's pid.
+    /// flip: `headless_within` without the process-group kill → fails at "the
+    /// group is killed".
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_browser_is_killed_at_the_deadline() {
+        let (dir, browser) =
+            fake_browser("hung", "sleep 30 & echo $! > \"$0.child\"; exec sleep 30");
+        let started = Instant::now();
+        let got = headless_within(&browser, &dir, &[], Duration::from_secs(3));
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(
+            got.as_ref().is_err_and(|e| e.contains("did not finish")),
+            "{got:?}"
+        );
+        let child = std::fs::read_to_string(dir.join("browser.sh.child")).unwrap();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", child.trim()])
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "the group is killed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A browser that exits leaving a process behind returns at once with what it
+    /// printed, the process holding no pipe the wait reads to its end.
+    /// flip: `headless_within` reading the browser's output through a pipe →
+    /// waits out the leftover `sleep`, failing at the elapsed time.
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_leaves_a_process_behind_still_returns() {
+        let (dir, browser) = fake_browser("leftover", "sleep 30 & echo printed");
+        let started = Instant::now();
+        let got = headless_within(&browser, &dir, &[], Duration::from_secs(20));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(got.as_deref(), Ok(&b"printed\n"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

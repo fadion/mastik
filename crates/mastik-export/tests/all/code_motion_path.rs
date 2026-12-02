@@ -233,17 +233,15 @@ fn in_browser(f: &Fixture, browser: &std::path::Path, times: &[f64]) -> Vec<Rect
     );
     html = html.replace("</body>", &format!("{script}</body>"));
     std::fs::write(&index, html).unwrap();
-    let dom = std::process::Command::new(browser)
-        .arg("--headless=new")
-        .arg("--disable-gpu")
-        .arg("--no-first-run")
-        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
-        .arg("--virtual-time-budget=5000")
-        .arg("--dump-dom")
-        .arg(format!("file://{}", index.display()))
-        .output()
-        .expect("the browser runs");
-    let dom = String::from_utf8_lossy(&dom.stdout).to_string();
+    let args = [
+        "--disable-gpu".to_string(),
+        "--virtual-time-budget=5000".to_string(),
+        "--dump-dom".to_string(),
+        format!("file://{}", index.display()),
+    ];
+    let dom =
+        mastik_export::code::fidelity::headless(browser, &dir, &args).expect("the browser runs");
+    let dom = String::from_utf8_lossy(&dom).to_string();
     let _ = std::fs::remove_dir_all(&dir);
     let at = dom.find("data-boxes=\"").expect("the script ran") + "data-boxes=\"".len();
     let end = dom[at..].find('"').unwrap();
