@@ -6176,9 +6176,16 @@ impl MastikApp {
     }
 
     /// Hold a number field's value while it is scrubbed or typed, and let go once
-    /// it is not. A right-click calls the scrub off (`cancel_gesture`): nothing
-    /// is held until the button is let go.
+    /// it is not. `Escape` or a right-click calls the scrub off
+    /// (`cancel_gesture`): nothing is held until the button is let go. A scrub
+    /// arms `InFlight::held_scrub`, since egui drops its own drag on `Escape`
+    /// before the cancel could see it, and the press would close the popover.
     fn proto_hold(&mut self, rid: egui::Id, v: f64, resp: &egui::Response) {
+        if resp.dragged() && !self.gesture_cancelled {
+            self.in_flight.held_scrub = Some(rid);
+        } else if self.in_flight.held_scrub == Some(rid) {
+            self.in_flight.held_scrub = None;
+        }
         if self.gesture_cancelled {
             self.proto.scrub = None;
         } else if resp.dragged() || resp.has_focus() {
@@ -8364,6 +8371,84 @@ mod tests {
             panic!("a navigate");
         };
         assert_eq!(to, f.cart, "another screen than the layer's own");
+    }
+
+    /// `Escape` mid-scrub of an action's *Duration* puts the duration back and
+    /// keeps the action's popover open, as it does every field's host.
+    /// flip: `proto_hold` not arming `InFlight::held_scrub` → fails at "the
+    /// popover stays".
+    #[test]
+    fn escape_mid_scrub_of_a_duration_keeps_the_popover() {
+        use crate::repeat::tests::pass;
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        let to = f.cart;
+        let at = one_action(
+            &mut f,
+            Action::Navigate {
+                to,
+                transition: Transition::default(),
+                keep_scroll: false,
+            },
+        );
+        f.app.session.selection.set_one(f.add);
+        f.app.proto.open = Some(at);
+        let ms = |app: &MastikApp| match &app.session.doc.get(f.add).unwrap().reactions()[0].actions
+            [0]
+        .value
+        {
+            Action::Navigate { transition, .. } => match transition.timing {
+                Timing::Ease { ms, .. } => ms,
+                _ => 0,
+            },
+            _ => 0,
+        };
+        let mut out = pass(&ctx, &mut f.app, vec![]);
+        for _ in 0..4 {
+            out = pass(&ctx, &mut f.app, vec![]);
+        }
+        let field = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "Duration" => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+                }
+                _ => None,
+            })
+            .expect("fixture: the popover's Duration");
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(&ctx, &mut f.app, vec![egui::Event::PointerMoved(field)]);
+        pass(&ctx, &mut f.app, vec![button(field, true)]);
+        let mut p = field;
+        for _ in 0..10 {
+            p.x += 6.0;
+            pass(&ctx, &mut f.app, vec![egui::Event::PointerMoved(p)]);
+        }
+        assert!(
+            f.app.proto.scrub.is_some(),
+            "fixture: the scrub holds a number"
+        );
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut f.app, vec![escape]);
+        pass(&ctx, &mut f.app, vec![button(p, false)]);
+        for _ in 0..2 {
+            pass(&ctx, &mut f.app, vec![]);
+        }
+        assert!(f.app.proto.open.is_some(), "the popover stays");
+        assert_eq!(ms(&f.app), 300, "the duration is put back");
     }
 
     /// Delete with an action's popover open removes that action as one step and
