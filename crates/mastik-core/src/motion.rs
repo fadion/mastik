@@ -46,6 +46,10 @@ pub enum Property {
     Opacity,
     /// The colour of the solid fill with this item id on the same layer.
     Fill(ItemId),
+    /// The colour of stop `stop` (its place along the ramp, from 0) of the
+    /// gradient fill with item id `fill` on the same layer, its alpha the stop's.
+    /// A stop added or removed before it moves the place it names.
+    StopColor { fill: ItemId, stop: u16 },
     /// The colour of the solid stroke with this item id on the same layer.
     StrokeColor(ItemId),
     /// That stroke's width, px, `0..=MAX_STROKE_WIDTH`.
@@ -96,7 +100,10 @@ impl Property {
     pub fn is_colour(self) -> bool {
         matches!(
             self,
-            Property::Fill(_) | Property::StrokeColor(_) | Property::ShadowColor(_)
+            Property::Fill(_)
+                | Property::StopColor { .. }
+                | Property::StrokeColor(_)
+                | Property::ShadowColor(_)
         )
     }
 
@@ -113,7 +120,8 @@ impl Property {
             | Property::ShadowBlur(i)
             | Property::ShadowSpread(i)
             | Property::ShadowColor(i)
-            | Property::Blur(i) => Some(i),
+            | Property::Blur(i)
+            | Property::StopColor { fill: i, .. } => Some(i),
             _ => None,
         }
     }
@@ -175,6 +183,7 @@ impl Property {
             Property::ScaleY => "scale y",
             Property::Opacity => "opacity",
             Property::Fill(_) => "fill",
+            Property::StopColor { .. } => "stop colour",
             Property::StrokeColor(_) => "stroke colour",
             Property::StrokeWidth(_) => "stroke width",
             Property::TrimStart(_) => "trim start",

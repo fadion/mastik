@@ -56,6 +56,16 @@ pub(crate) fn mesh(m: &mastik_core::mesh::MeshGradient, size: Size) -> Option<St
 /// long, the second half mirrored. A ramp mixed in Oklab writes `in oklab`; one
 /// mixed in any other space but sRGB goes to SVG.
 pub(crate) fn gradient(brush: &GradientBrush, size: Size) -> Option<String> {
+    gradient_through(brush, size, &|_| None)
+}
+
+/// [`gradient`] with each stop `through` names a custom property for, by its
+/// place in the ramp, written as `var(<name>, <colour>)`, every copy of it.
+pub(crate) fn gradient_through(
+    brush: &GradientBrush,
+    size: Size,
+    through: &dyn Fn(usize) -> Option<&'static str>,
+) -> Option<String> {
     use mastik_core::peniko::color::ColorSpaceTag;
     let g = &brush.gradient;
     let mixing = match g.interpolation_cs {
@@ -68,12 +78,15 @@ pub(crate) fn gradient(brush: &GradientBrush, size: Size) -> Option<String> {
         return None;
     }
     mastik_core::image::make_stops_monotonic(&mut stops);
+    // Each written stop's place in the model's ramp, which the copies below keep.
+    let mut places: Vec<usize> = (0..stops.len()).collect();
     let repeat = g.extend != Extend::Pad;
     if repeat {
         // A repeating CSS gradient repeats from its first stop to its last, where
         // the model repeats the whole 0..1 ramp: pin both ends.
         let first = stops[0];
         let last = stops[stops.len() - 1];
+        let last_place = places[places.len() - 1];
         if first.offset > 0.0 {
             stops.insert(
                 0,
@@ -82,12 +95,14 @@ pub(crate) fn gradient(brush: &GradientBrush, size: Size) -> Option<String> {
                     ..first
                 },
             );
+            places.insert(0, 0);
         }
         if last.offset < 1.0 {
             stops.push(ColorStop {
                 offset: 1.0,
                 ..last
             });
+            places.push(last_place);
         }
     }
     if g.extend == Extend::Reflect {
@@ -100,14 +115,21 @@ pub(crate) fn gradient(brush: &GradientBrush, size: Size) -> Option<String> {
             })
             .collect();
         stops.extend(back);
+        let mirrored: Vec<usize> = places.iter().rev().copied().collect();
+        places.extend(mirrored);
     }
     let prefix = if repeat { "repeating-" } else { "" };
     let ramp = |at: &dyn Fn(f64) -> String| -> String {
         stops
             .iter()
-            .map(|s| {
+            .zip(&places)
+            .map(|(s, place)| {
                 let c = s.color.to_alpha_color::<mastik_core::peniko::color::Srgb>();
-                format!("{} {}", color(c, brush.opacity), at(f64::from(s.offset)))
+                let c = match through(*place) {
+                    Some(name) => format!("var({name}, {})", color(c, brush.opacity)),
+                    None => color(c, brush.opacity),
+                };
+                format!("{c} {}", at(f64::from(s.offset)))
             })
             .collect::<Vec<_>>()
             .join(", ")

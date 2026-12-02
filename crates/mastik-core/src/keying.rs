@@ -147,6 +147,10 @@ pub enum Refusal {
     Dashed,
     /// The stroke is laid side by side, with no one outline to trim.
     PerSide,
+    /// The fill is no linear, radial or sweep gradient.
+    NoGradient,
+    /// The gradient has no stop at that place.
+    NoStop,
 }
 
 impl Refusal {
@@ -182,6 +186,8 @@ impl Refusal {
                  keyed"
             }
             Refusal::PerSide => "a stroke laid side by side has no one outline to trim",
+            Refusal::NoGradient => "only a gradient fill has stops to key",
+            Refusal::NoStop => "the stop is gone",
         }
     }
 
@@ -260,6 +266,24 @@ fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
                 .find(|f| f.id == item)
                 .ok_or(Refusal::NoFill)?;
             solid_brush(&fill.brush)
+        }
+        Property::StopColor { fill, stop } => {
+            let fill = n
+                .paint()
+                .fills
+                .iter()
+                .find(|f| f.id == fill)
+                .ok_or(Refusal::NoFill)?;
+            match &fill.brush {
+                BrushSource::Bound { .. } => Err(Refusal::Bound),
+                BrushSource::Literal(Brush::Gradient(g))
+                    if usize::from(stop) < g.gradient.stops.len() =>
+                {
+                    Ok(())
+                }
+                BrushSource::Literal(Brush::Gradient(_)) => Err(Refusal::NoStop),
+                BrushSource::Literal(_) => Err(Refusal::NoGradient),
+            }
         }
         Property::StrokeColor(item) => {
             let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
@@ -383,6 +407,13 @@ pub fn track_name(n: &crate::Node, property: Property) -> String {
                 place(fills.iter().position(|f| f.id == item), fills.len())
             )
         }
+        Property::StopColor { fill, stop } => {
+            format!(
+                "fill{} stop {}",
+                place(fills.iter().position(|f| f.id == fill), fills.len()),
+                u32::from(stop) + 1
+            )
+        }
         Property::StrokeColor(item)
         | Property::StrokeWidth(item)
         | Property::TrimStart(item)
@@ -428,6 +459,9 @@ impl Fields {
         match property {
             Property::Opacity => num(f64::from(self.opacity)),
             Property::Fill(item) => solid(&self.fills, item).map(Value::Color),
+            Property::StopColor { fill, stop } => {
+                stop_colour(&self.fills, fill, stop).map(Value::Color)
+            }
             Property::StrokeColor(item) => match &stroke_of(&self.strokes, item)?.brush {
                 BrushSource::Literal(Brush::Solid(c)) => Some(Value::Color(*c)),
                 _ => None,
@@ -576,6 +610,22 @@ pub fn solid(fills: &[Keyed<crate::node::Fill>], item: ItemId) -> Option<peniko:
     }
 }
 
+/// The colour of stop `stop` of the literal gradient fill `item` in `fills`.
+pub fn stop_colour(
+    fills: &[Keyed<crate::node::Fill>],
+    item: ItemId,
+    stop: u16,
+) -> Option<peniko::Color> {
+    match &fills.iter().find(|f| f.id == item)?.brush {
+        BrushSource::Literal(Brush::Gradient(g)) => g
+            .gradient
+            .stops
+            .get(usize::from(stop))
+            .map(|s| s.color.to_alpha_color::<peniko::color::Srgb>()),
+        _ => None,
+    }
+}
+
 /// `track` with its key at `ms` set to `value`, one added there if none is.
 pub fn with_key(track: &Track, ms: u32, value: Value) -> Track {
     let mut t = track.clone();
@@ -705,6 +755,16 @@ pub fn value_ops(
             (Property::Fill(item), Value::Color(c)) => {
                 if let Some(f) = fills.iter_mut().find(|f| f.id == item) {
                     paint(&mut f.value.brush, c, &mut fills_changed);
+                }
+            }
+            (Property::StopColor { fill, stop }, Value::Color(c)) => {
+                if let Some(f) = fills.iter_mut().find(|f| f.id == fill)
+                    && let BrushSource::Literal(Brush::Gradient(g)) = &mut f.value.brush
+                    && let Some(s) = g.gradient.stops.get_mut(usize::from(stop))
+                {
+                    let next = peniko::color::DynamicColor::from_alpha_color(c);
+                    fills_changed |= s.color != next;
+                    s.color = next;
                 }
             }
             (Property::StrokeColor(item), Value::Color(c)) => {

@@ -244,6 +244,88 @@ fn masks_and_gradients_are_not_keyable() {
     );
 }
 
+/// A gradient's stop colours are keyed by place, refused on a solid fill and
+/// past the last stop, and a stop's track at the design time is the colour the
+/// stop stores.
+///
+/// flip: `value_ops` leaving a stop colour unwritten → fails at "the stop holds
+/// the key".
+#[test]
+fn a_gradients_stop_colours_are_keyable() {
+    use mastik_core::peniko::color::{DynamicColor, Srgb};
+    let mut f = fixture();
+    let (solid_id, grad_id) = (f.ids.mint_item(), f.ids.mint_item());
+    let ramp = mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (10.0, 0.0))
+        .with_stops([RED, BLUE].as_slice());
+    let gradient = Keyed::new(
+        grad_id,
+        Fill {
+            brush: Brush::Gradient(ramp.into()).into(),
+            visible: true,
+        },
+    );
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: f.card,
+            fills: vec![solid(solid_id, RED), gradient],
+        }]))
+        .unwrap();
+    let card = f.card;
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    let stop = |stop| Property::StopColor {
+        fill: grad_id,
+        stop,
+    };
+    assert_eq!(ok(&f.doc, stop(1)), Ok(()));
+    assert_eq!(ok(&f.doc, stop(2)), Err(Refusal::NoStop));
+    assert_eq!(
+        ok(
+            &f.doc,
+            Property::StopColor {
+                fill: solid_id,
+                stop: 0
+            }
+        ),
+        Err(Refusal::NoGradient)
+    );
+    let track = Keyed::new(
+        f.ids.mint_item(),
+        Track {
+            property: stop(1),
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Color(GREEN),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Color(BLUE),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let ops = keying::settle_node(&f.doc, &res, card, vec![track], 0, false);
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let fills = &f.doc.get(card).unwrap().paint().fills;
+    let mastik_core::variable::BrushSource::Literal(Brush::Gradient(g)) = &fills[1].brush else {
+        panic!("still a gradient");
+    };
+    assert_eq!(
+        g.gradient.stops[1].color,
+        DynamicColor::from_alpha_color(GREEN),
+        "the stop holds the key"
+    );
+    assert_eq!(
+        g.gradient.stops[0].color.to_alpha_color::<Srgb>(),
+        RED,
+        "the other stop is left alone"
+    );
+}
+
 /// Changing a keyed opacity outside the timeline shifts its track by the change.
 ///
 /// flip: `propagate::owed` skipping `keying::settle` → fails at "clamped at 0".

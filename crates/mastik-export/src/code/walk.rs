@@ -923,6 +923,33 @@ impl Walk<'_> {
                     }
                     *name
                 }
+                Property::StopColor { fill, .. } => {
+                    let why = match values.iter().find(|(p, _)| *p == t.property) {
+                        _ if !node.paint().fills.iter().any(|f| f.id == fill) => {
+                            Some("names a fill that is gone, so it is skipped")
+                        }
+                        None => Some(
+                            "is past the eight stop colours code export writes per layer, so it \
+                             is left out",
+                        ),
+                        Some((_, name)) if !baked && el.style.iter().any(|(p, _)| p == name) => {
+                            None
+                        }
+                        Some(_) => Some(
+                            "is left out, since that stop is not drawn as a CSS gradient's \
+                             colour here",
+                        ),
+                    };
+                    if let Some(why) = why {
+                        self.report.motion(format!("{who}: its {word} track {why}"));
+                        continue;
+                    }
+                    values
+                        .iter()
+                        .find(|(p, _)| *p == t.property)
+                        .map(|(_, n)| *n)
+                        .expect("named above")
+                }
                 Property::Opacity => {
                     // A use's opacity is its component root's, drawn there.
                     let design = match el.instance.is_some() {
@@ -3224,6 +3251,7 @@ impl Walk<'_> {
         let keyed = self.value_vars(node);
         let var_of = |p: Animated| keyed.iter().find(|(q, _)| *q == p).map(|(_, n)| *n);
         let mut designs = Vec::new();
+        let mut stop_designs = Vec::new();
         let mut through = |p: Animated, value: String| match var_of(p) {
             Some(name) => {
                 designs.push((name, value.clone()));
@@ -3269,12 +3297,34 @@ impl Walk<'_> {
                             ));
                             pictured = true;
                         }
-                        css::background_layer(drawn, size).map(|l| (l, false))
+                        // A gradient's keyed stop colours go through their
+                        // properties; under its own opacity a stop's value
+                        // would not be the colour drawn, so none is.
+                        match drawn {
+                            Brush::Gradient(g) if g.opacity >= 1.0 => {
+                                let stop = |i: usize| {
+                                    var_of(Animated::StopColor {
+                                        fill: s.id,
+                                        stop: u16::try_from(i).ok()?,
+                                    })
+                                };
+                                for (i, st) in g.gradient.stops.iter().enumerate() {
+                                    if let Some(name) = stop(i) {
+                                        let c = st
+                                            .color
+                                            .to_alpha_color::<mastik_core::peniko::color::Srgb>();
+                                        stop_designs.push((name, css::color(c, 1.0)));
+                                    }
+                                }
+                                css::gradient_through(g, size, &stop).map(|l| (l, false))
+                            }
+                            _ => css::background_layer(drawn, size).map(|l| (l, false)),
+                        }
                     }
                 },
             })
             .collect();
-        for (name, colour) in designs {
+        for (name, colour) in designs.into_iter().chain(stop_designs) {
             el.set(name, colour);
         }
         if let [(only, _)] = layers.as_slice() {

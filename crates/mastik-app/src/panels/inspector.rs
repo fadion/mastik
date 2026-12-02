@@ -202,12 +202,13 @@ const EFFECT_NOT_KEYABLE: &str =
 pub(crate) const FRAMING_NOT_KEYABLE: &str =
     "a fill keys only its solid colour, never an image's framing";
 
-/// Why a gradient's stops take no track, after *Not keyable:*.
+/// Why a gradient's geometry and stop places take no track, after *Not keyable:*.
 pub(crate) const STOPS_NOT_KEYABLE: &str =
-    "a gradient's stops are not keyed yet: CSS animates them only through registered properties";
+    "only a stop's colour is keyed; CSS cannot move a gradient's stops or its geometry";
 
 /// Why a mesh's points and a pattern's settings take no track, after *Not keyable:*.
-pub(crate) const PAINT_NOT_KEYABLE: &str = "only a solid fill's colour can be keyed";
+pub(crate) const PAINT_NOT_KEYABLE: &str =
+    "only a solid fill's colour or a gradient stop's can be keyed";
 
 /// Why text content and type settings take no track, after *Not keyable:*.
 pub(crate) const TYPE_NOT_KEYABLE: &str =
@@ -5749,7 +5750,7 @@ impl MastikApp {
         }
         let node = self.session.doc.get(id)?;
         let op = match property {
-            MotionProperty::Fill(_) => {
+            MotionProperty::Fill(_) | MotionProperty::StopColor { .. } => {
                 let fills = &node.paint().fills;
                 let next = one(self.source_list(id, |n| &n.paint().fills), fills, item)?;
                 Operation::SetFills { id, fills: next }

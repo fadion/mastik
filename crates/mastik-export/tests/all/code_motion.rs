@@ -1505,6 +1505,134 @@ fn a_trimmed_ring_at_rest_is_the_design() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A 1 s screen holding a card filled with a red-to-blue linear gradient, its
+/// second stop's colour keyed from blue to green.
+fn keyed_stop() -> Fixture {
+    let mut ids = IdSource::new(0x5B);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let (board, card) = (ids.mint(), ids.mint());
+    let red = Color::from_rgba8(255, 0, 0, 255);
+    let blue = Color::from_rgba8(0, 0, 255, 255);
+    let green = Color::from_rgba8(0, 255, 0, 255);
+    let ramp = mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (120.0, 0.0))
+        .with_stops([red, blue].as_slice());
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(200.0, 120.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Stage".into()),
+        },
+        Operation::CreateNode {
+            id: card,
+            parent: board,
+            index: 0,
+            kind: rect(120.0, 60.0),
+            transform: Some(Affine::translate((40.0, 30.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetFills {
+            id: card,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Gradient(ramp.into()).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let fill = doc.get(card).unwrap().paint().fills[0].id;
+    let lin = Ease::Curve(Easing::Linear);
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: card,
+        tracks: keyed_by_position([track(
+            Property::StopColor { fill, stop: 1 },
+            &[
+                (0, Value::Color(blue), lin),
+                (1000, Value::Color(green), lin),
+            ],
+        )]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    Fixture {
+        doc,
+        res,
+        board,
+        keyed: true,
+    }
+}
+
+/// A keyed gradient stop's colour is written through a registered colour in
+/// the CSS gradient, its design value on the element, its keyframes beside.
+///
+/// flip: `paint` writing a gradient through `background_layer` whatever its
+/// stops' tracks → fails at `--m-stop-color`'s registration, the track left out.
+#[test]
+fn a_keyed_stop_colour_plays_through_its_property() {
+    let f = keyed_stop();
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(registered(&css, "--m-stop-color", "<color>"), "{css}");
+    let card = rule(&css, ".card");
+    assert!(
+        card.contains("--m-stop-color: #0000ff;") && card.contains("var(--m-stop-color, #0000ff)"),
+        "the stop reads its property: {card}"
+    );
+    assert!(
+        css.contains("@keyframes card-stop-color {\n  0% { --m-stop-color: #0000ff; }\n  100% { --m-stop-color: #00ff00; }\n}"),
+        "{css}"
+    );
+    assert!(
+        !out.motion.iter().any(|m| m.contains("left out")),
+        "{:?}",
+        out.motion
+    );
+}
+
+/// In a browser asking for reduced motion, the card's gradient with its keyed
+/// stop draws as the canvas does. Skipped without a browser, except on CI.
+///
+/// flip: `paint` setting a stop's design value as another colour → fails at
+/// "the gradient at rest".
+#[test]
+fn a_keyed_stop_at_rest_is_the_design() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let f = keyed_stop();
+    let dir = std::env::temp_dir().join(format!(
+        "mastik-code-stop-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let found = mastik_export::code::fidelity::check(&f.doc, &f.res, &[f.board], &browser, &dir)
+        .expect("the check runs");
+    assert!(found.holds(), "the gradient at rest: {found:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A drop shadow's offset, blur and colour and an even blur's radius each
 /// animate a registered property composed inside the one `filter` or
 /// `backdrop-filter`, a radius halved into CSS's deviation; a shadow's spread,

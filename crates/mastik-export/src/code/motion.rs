@@ -44,6 +44,19 @@ const COLOR_PROPS: [&str; 8] = [
     "--m-color-8",
 ];
 
+/// The custom properties a layer's gradient stop colour tracks animate, one per
+/// track, in track order.
+const STOP_PROPS: [&str; 8] = [
+    "--m-stop-color",
+    "--m-stop-color-2",
+    "--m-stop-color-3",
+    "--m-stop-color-4",
+    "--m-stop-color-5",
+    "--m-stop-color-6",
+    "--m-stop-color-7",
+    "--m-stop-color-8",
+];
+
 /// The custom properties a layer's blur tracks animate, one per even layer or
 /// background blur, in track order.
 pub(crate) const BLUR_PROPS: [&str; 4] = ["--m-blur", "--m-blur-2", "--m-blur-3", "--m-blur-4"];
@@ -387,7 +400,8 @@ pub(super) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, 
 }
 
 /// The custom property each of `tracks`' absolute tracks but opacity animates,
-/// for a field `node` can draw through one: its fills ([`fill_props`]), its
+/// for a field `node` can draw through one: its fills ([`fill_props`]), up to
+/// eight gradient stop colours, its
 /// first drawn stroke's colour, width and trim, its first drop shadow's offset, blur
 /// and colour, each even blur's radius, its corners, its size and its
 /// visibility. A track given none is left out; a shadow's spread always is.
@@ -420,8 +434,15 @@ pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Propert
         })
     };
     let mut blurs = BLUR_PROPS.iter();
+    let mut stops = STOP_PROPS.iter();
     for t in tracks {
         let name = match t.property {
+            Property::StopColor { fill, .. } if node.paint().fills.iter().any(|f| f.id == fill) => {
+                match stops.next() {
+                    Some(name) => name,
+                    None => continue,
+                }
+            }
             Property::StrokeColor(i) if Some(i) == stroke => "--m-stroke-color",
             Property::StrokeWidth(i) if Some(i) == stroke => "--m-stroke-width",
             Property::TrimStart(i) if Some(i) == stroke => "--m-trim-start",

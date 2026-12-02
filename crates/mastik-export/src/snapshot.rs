@@ -79,7 +79,7 @@ use std::collections::BTreeMap;
 /// - **31** `NodeSnapshot::motion`: a layer's tracks and an owner's timeline, as
 ///   the file stores them, absent when it has neither.
 /// - **32** `StrokeSummary::trim`, `[start, end]` on a trimmed stroke only; a
-///   track may key a stroke's trim.
+///   track may key a stroke's trim or a gradient stop's colour.
 pub const SNAPSHOT_VERSION: u32 = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

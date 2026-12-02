@@ -55,6 +55,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             24 => migrate_24_to_25(&mut value),
             25 => migrate_25_to_26(&mut value),
             26 => migrate_26_to_27(&mut value),
+            27 => migrate_27_to_28(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -607,6 +608,20 @@ fn migrate_26_to_27(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(27u32);
+    }
+}
+
+/// v27 → v28: a gradient stop's colour track (`Property::StopColor`). A number
+/// only: a v27 file keys none, and the older build would drop such a track on
+/// load.
+fn migrate_27_to_28(value: &mut Value) {
+    value["schema_version"] = Value::from(28u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(28u32);
     }
 }
 

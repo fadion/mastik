@@ -62,6 +62,7 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
   | --- | --- |
   | `Opacity` | 0–1 |
   | `Fill(item)`, `StrokeColor(item)` | the colour of the solid fill or stroke with that item id |
+  | `StopColor { fill, stop }` | the colour, alpha included, of stop `stop` (its place along the ramp, from 0) of the gradient fill `fill`; a stop added or removed before it moves the place it names. A stop's offset and the gradient's geometry are never keyed: CSS cannot move a stop or turn a gradient |
   | `StrokeWidth(item)` | that stroke's width, 0 to `MAX_STROKE_WIDTH` |
   | `TrimStart(item)`, `TrimEnd(item)` | that stroke's `trim.start` and `trim.end`, 0–1, shown as % |
   | `Radius` | a frame's or rectangle's corner radius, its four corners linked, ≥ 0 |
@@ -72,8 +73,9 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
   | `Path { layer, turn }` | how far along `layer`'s outline, 0–1, shown as %; no field stores it (*Motion along a path*) |
 
   `Property::range` gives a number's bounds, `word` its name in a sentence, `item` the item it
-  names and `is_held` whether it only holds; `keying::track_name` names its row (*stroke 2
-  width*, *stroke 2 trim start*, *shadow blur*). Skew and flip are never keyed.
+  names, `is_colour` whether its keys are colours and `is_held` whether it only holds;
+  `keying::track_name` names its row (*stroke 2 width*, *stroke 2 trim start*, *fill 2 stop 3*,
+  a stop's place counted from 1, *shadow blur*). Skew and flip are never keyed.
 - **Eases** are `Ease::Curve` (the prototype's `Easing` set and custom cubic), `Ease::Spring`
   (mass, stiffness, damping: its segment is its settle time, cut at the next key if that comes
   first) and `Ease::Steps { count, jump }`, CSS `steps()`, offered on keys only. *Hold* is
@@ -106,6 +108,8 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | --- | --- |
 | `Bound` | the field is bound to a variable: opacity, visibility, a stroke's width, any corner, the shadow's or blur's effect slot, the size axis, or a fill's or stroke's paint |
 | `NotSolid` | a fill's or stroke's paint is not a solid colour (*only a solid colour can be keyed*) |
+| `NoGradient` | a stop colour, on a fill that is not a literal linear, radial or sweep gradient (*only a gradient fill has stops to key*) |
+| `NoStop` | a stop colour, past the gradient's last stop (*the stop is gone*) |
 | `NoFill`, `NoStroke`, `NoShadow`, `NoBlur` | the item is gone, or the effect is not that kind |
 | `Ramp` | the blur is progressive; CSS blurs evenly |
 | `Dashed` | a trim, on a dashed stroke: CSS trims a stroke with its dash pattern |
@@ -133,8 +137,8 @@ fields:
 | --- | --- |
 | The Type card | `TYPE_NOT_KEYABLE`: *type settings reflow the text on every frame; key the layer's scale instead* |
 | An image fill's editing card | `FRAMING_NOT_KEYABLE`: *a fill keys only its solid colour, never an image's framing* |
-| A gradient's geometry, stop bar and stop handles in the picker | `STOPS_NOT_KEYABLE`: *a gradient's stops are not keyed yet: CSS animates them only through registered properties* |
-| A mesh's or a pattern's face in the picker | `PAINT_NOT_KEYABLE`: *only a solid fill's colour can be keyed* |
+| A gradient's geometry, stop bar and stop handles in the picker | `STOPS_NOT_KEYABLE`: *only a stop's colour is keyed; CSS cannot move a gradient's stops or its geometry* |
+| A mesh's or a pattern's face in the picker | `PAINT_NOT_KEYABLE`: *only a solid fill's colour or a gradient stop's can be keyed* |
 | The Appearance header's blend mode | `BLEND_NOT_KEYABLE`: *CSS switches a blend mode at once, never between two* |
 | A sharpen's, noise's, texture's, glass's or colour filter's numbers in the effect popover | `EFFECT_NOT_KEYABLE`: *CSS has no filter for this effect, so code export draws the layer as a picture* |
 | The Item card's *Min / max* rows (`panels/layout.rs`) | `LIMITS_NOT_KEYABLE`: *a min or max size lays the layout out again on every frame; key the layer's size instead* |
@@ -281,7 +285,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   code* below). Tracks under a main on the page play nowhere (*its keys play on its component's
   timeline, which shows only through an instance on a screen*), but for the main written as a
   React or Vue component. A track whose fill is gone is skipped, and a layer's fill tracks past
-  eight are left out. Each of these is reported. A timeline failing `check` plays
+  eight, and its stop colour tracks past eight, are left out. Each of these is reported. A timeline failing `check` plays
   `Timeline::default()`.
 - **`motion_blocker`** (`mastik_export::motion_blocker`) says why code export cannot give a
   layer an element of its own to animate: it is a mask, or an ancestor is written as one picture
@@ -300,6 +304,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   | ScaleX, ScaleY | `--m-sx`, `--m-sy` | `<number>` | factor |
   | Opacity | `--m-op` | `<number>` | absolute, 0–1 |
   | Fill | `--m-color`, `--m-color-2`, … | `<color>` | absolute sRGB, one per fill track |
+  | StopColor | `--m-stop-color`, `--m-stop-color-2`, … up to eight (`STOP_PROPS`) | `<color>` | absolute sRGB, one per stop colour track in track order, read at that stop in the CSS gradient |
   | StrokeColor, StrokeWidth | `--m-stroke-color`, `--m-stroke-width` | `<color>`, `<length>` | the first drawn stroke's, read by its `outline` or `border`s |
   | Radius | `--m-radius` | `<length>` | read by `border-radius` |
   | ShadowX, ShadowY, ShadowBlur, ShadowColor | `--m-shadow-x`, `-y`, `-blur`, `--m-shadow-color` | `<length>`, `<color>` | the one drop shadow's, read inside `filter: drop-shadow()` |
@@ -369,6 +374,14 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   stroke, a dashed one, one laid per side, one wearing heads (they would stay where the design
   puts them) and one on an outline of several subpaths (CSS restarts a dash pattern on each), and
   a trim on a layer written as a PNG.
+- **A stop colour plays inside its CSS gradient.** `Walk::paint` writes a gradient fill with keyed
+  stops through `css::gradient_through`, each keyed stop as `var(--m-stop-color, <colour>)` at
+  every place the CSS ramp repeats it (a repeating ramp's pinned ends, a reflected ramp's mirrored
+  half), and sets its design value on the element. Left out and reported: a gradient under its
+  own opacity (the stop's value would not be the colour drawn), a gradient not drawn as a CSS
+  gradient (its layer written as SVG or a picture), and a gone fill. `code_motion.rs`'s
+  `a_keyed_stop_colour_plays_through_its_property` pins the CSS, and
+  `a_keyed_stop_at_rest_is_the_design` checks the design at rest in a browser.
 - **Left out and reported** besides: a fill track whose fill is not written as a plain colour; a
   shadow's spread, since `drop-shadow()` has none; a stroke, shadow or blur not drawn as a plain
   outline or border, a `drop-shadow()` or an even blur; corners not written as one radius; a size
@@ -585,8 +598,9 @@ person's playhead is not its.
   property is keyable. A new track's first key is the design's own at the design time.
 - **An absolute field is compared with what the playhead draws.** Each property the edit writes
   is keyed where it differs from what is drawn, if it has a track or *Auto-key* may make one, and
-  the design keeps its design-time value. A property that does not combine and that the other
-  owner keys is left alone.
+  the design keeps its design-time value. A fill edit reaches each of a gradient's stop colours
+  too (`written_properties`), so the picker's edit of a keyed stop at the playhead keys it. A
+  property that does not combine and that the other owner keys is left alone.
 - **A resize keys what *Resizing keys* says.** Under *Scale* it keys scale off the design time,
   on a layer with a scale track or under *Auto-key*, and the box keeps its design size. Under
   *Size* it keys the width and height it changes, and off the design time the box keeps its design size and
@@ -637,8 +651,9 @@ Each is one step, every layer it touches settled by `settle_node`.
   owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
   property (`row_properties`): x, y, rotation, scale x and y, width, height, opacity, visibility,
-  radius, each fill, each stroke's colour, width, trim start and trim end, each shadow's x, y, blur, spread and colour,
-  and each blur, and *path* once its track exists. A track whose field is gone still has its row,
+  radius, each fill and, under a gradient fill, each stop's colour (`panel::stop_properties`),
+  each stroke's colour, width, trim start and trim end, each shadow's x, y, blur, spread and
+  colour, and each blur, and *path* once its track exists. A track whose field is gone still has its row,
   so it can be cleared. A tracked
   row's name is in the accent and an untracked one muted (faint in an instance's scope); each has
   a key button (hollow adds at the playhead, filled removes) and its value at the playhead.
@@ -655,8 +670,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   mark of its own, since in Motion mode the field's prefix is its key: an x, y, rotation, width,
   height, radius or opacity row whose field an instance overrides shows the override dot, ↺ with
   the field's tooltip, and the same click and menu (`MastikApp::track_reset`, `commit_reset`). A
-  fill's, stroke's, shadow's or blur's row reads its item in the list as the card's row does,
-  and its ↺ resets that one item (*Reset to main*).
+  fill's, stop colour's, stroke's, shadow's or blur's row reads its item in the list as the card's
+  row does, and its ↺ resets that one item (*Reset to main*), a stop colour's its whole fill.
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
   at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
@@ -688,7 +703,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   side one width to key it*).
 - **A field with no prefix keys from its field menu's first row**, *Add key at 1.00 s* or *Remove
   key at 1.00 s* (`MastikApp::colour_key_row`, `key_row`): a fill's, a stroke's and a shadow's
-  colour, and the visibility eye, whose tooltip gives its refusal.
+  colour, and the visibility eye, whose tooltip gives its refusal. On a gradient fill the row keys
+  the stop the picker has selected, else the first.
 - **Transform's *Scale*** (Motion mode only, in the Transform card's last row) is the layer's
   scale at the playhead, x and y together; at the design time it is disabled, *At the design time
   a layer's scale is its size*.
@@ -789,6 +805,7 @@ Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
 Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`, each absent when
 empty, v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
 visibility), v26 the path track (`{"Path": {"layer": <wire id>, "turn": true}}`, `turn`
-skipped when false) and v27 the trim tracks (`{"TrimStart": <item>}`, `{"TrimEnd": <item>}`), each of which an older build would drop on load; the loader drops a clock
+skipped when false), v27 the trim tracks (`{"TrimStart": <item>}`, `{"TrimEnd": <item>}`) and
+v28 the stop colour track (`{"StopColor": {"fill": <item>, "stop": <place>}}`), each of which an older build would drop on load; the loader drops a clock
 the door would refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.

@@ -421,7 +421,8 @@ impl MastikApp {
 
     /// A colour hex's right-click row in Motion mode, for a fill's, a stroke's or
     /// a shadow's colour, which have no prefix to key from: the colour keyed at
-    /// the playhead (*Add key at 1.00 s*), or its key there removed. `None`
+    /// the playhead (*Add key at 1.00 s*), or its key there removed. A gradient
+    /// fill keys the stop the picker has selected, else its first. `None`
     /// outside Motion mode, for another slot, or for a colour that may not be
     /// keyed.
     pub(crate) fn colour_key_row(
@@ -432,7 +433,25 @@ impl MastikApp {
         use crate::panels::paint::PaintSlot;
         let n = self.session.doc.get(id)?;
         let property = match slot {
-            PaintSlot::Fill(i) => Property::Fill(n.paint().fills.get(i)?.id),
+            PaintSlot::Fill(i) => {
+                let f = n.paint().fills.get(i)?;
+                match &f.brush {
+                    mastik_core::variable::BrushSource::Literal(mastik_core::Brush::Gradient(
+                        _,
+                    )) => {
+                        let stop = self
+                            .picker
+                            .as_ref()
+                            .filter(|p| p.node == id && p.slot == slot)
+                            .map_or(0, |p| p.stop);
+                        Property::StopColor {
+                            fill: f.id,
+                            stop: u16::try_from(stop).ok()?,
+                        }
+                    }
+                    _ => Property::Fill(f.id),
+                }
+            }
             PaintSlot::Stroke(i) => Property::StrokeColor(n.paint().strokes.get(i)?.id),
             PaintSlot::Effect(i, 0) => Property::ShadowColor(n.effects().get(i)?.id),
             _ => return None,
@@ -1392,8 +1411,9 @@ pub(crate) fn seconds(ms: f64) -> String {
 }
 
 /// The properties an opened layer row lists, in the inspector's order: the
-/// transform, the size, opacity and visibility, the radius, each fill, each
-/// stroke's colour, width and trim, and each shadow's and blur's numbers.
+/// transform, the size, opacity and visibility, the radius, each fill with its
+/// gradient's stop colours, each stroke's colour, width and trim, and each
+/// shadow's and blur's numbers.
 fn row_properties(n: &mastik_core::Node) -> Vec<Property> {
     use mastik_core::effect::EffectKind;
     let mut props = vec![
@@ -1408,7 +1428,10 @@ fn row_properties(n: &mastik_core::Node) -> Vec<Property> {
         Property::Visible,
         Property::Radius,
     ];
-    props.extend(n.paint().fills.iter().map(|f| Property::Fill(f.id)));
+    for f in &n.paint().fills {
+        props.push(Property::Fill(f.id));
+        props.extend(stop_properties(f));
+    }
     for s in &n.paint().strokes {
         props.extend([
             Property::StrokeColor(s.id),
@@ -1433,6 +1456,22 @@ fn row_properties(n: &mastik_core::Node) -> Vec<Property> {
         }
     }
     props
+}
+
+/// Each stop colour of fill `f`, when it is a literal gradient.
+pub(crate) fn stop_properties(
+    f: &mastik_core::Keyed<mastik_core::Fill>,
+) -> impl Iterator<Item = Property> + '_ {
+    let stops = match &f.brush {
+        mastik_core::variable::BrushSource::Literal(mastik_core::Brush::Gradient(g)) => {
+            g.gradient.stops.len()
+        }
+        _ => 0,
+    };
+    (0..stops.min(usize::from(u16::MAX))).map(move |i| Property::StopColor {
+        fill: f.id,
+        stop: i as u16,
+    })
 }
 
 /// A value as the inspector shows it: px, degrees, percent, a colour's hex, or
