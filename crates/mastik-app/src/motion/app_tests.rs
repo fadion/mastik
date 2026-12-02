@@ -1606,6 +1606,34 @@ fn escape_mid_length_scrub_keeps_the_menu() {
     assert_eq!(len(&f), Some(before), "the length is put back");
 }
 
+/// A track row lights under the pointer on its key button too, which takes
+/// the hover from the row.
+/// flip: `timeline_body` lighting on `row_r.hovered()` → fails at "the row
+/// lights under its key button".
+#[test]
+fn a_track_row_lights_under_its_key_button() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.open.push(f.card);
+    let p = panel_frame(&mut f, vec![]);
+    let row = p
+        .texts
+        .iter()
+        .find(|(t, r)| t == "x" && r.left() < 200.0)
+        .map(|(_, r)| r.center().y)
+        .unwrap_or_else(|| panic!("the X track's row: {:?}", p.texts));
+    // The key button sits 13pt in from the names column's 200pt edge.
+    let at = egui::pos2(187.0, row);
+    panel_frame(&mut f, vec![egui::Event::PointerMoved(at)]);
+    let p = panel_frame(&mut f, vec![]);
+    assert!(
+        p.rects.iter().any(|r| r.width() > 1000.0
+            && r.height() == crate::ui::MENU_ROW_H
+            && r.y_range().contains(row)),
+        "the row lights under its key button"
+    );
+}
+
 /// A scrub of the Key card's Time carries the key along the whole drag and
 /// moves it on release, rather than snapping back to the stored time each pass.
 /// flip: `key_time_value` without `scrub_held` → fails at "the key moved with

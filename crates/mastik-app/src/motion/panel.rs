@@ -1432,8 +1432,11 @@ impl MastikApp {
                 act = Some(LaneAct::Select(id, add));
             }
             let lit = matches!(row, Row::Layer { .. }) && picked.contains(&id);
-            if lit || row_r.hovered() {
-                ui::list_row_ground(&painter, band, lit, row_r.hovered());
+            // The pointer over the names, the row's key button included, which
+            // takes the hover from `row_r`; never while something is dragged.
+            let hot = ui.rect_contains_pointer(names) && ui.ctx().dragged_id().is_none();
+            if lit || hot {
+                ui::list_row_ground(&painter, band, lit, hot);
             }
             let name_x = area.left() + ui::CARD_MARGIN_X + depth as f32 * INDENT;
             match *row {
