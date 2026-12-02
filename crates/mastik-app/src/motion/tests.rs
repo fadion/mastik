@@ -861,3 +861,38 @@ fn picking_a_path_puts_the_layer_on_it() {
     assert!(path_track(&f.doc, f.screen, card).is_none());
     assert_eq!(f.doc.get(card).unwrap().transform(), placed);
 }
+
+/// Under a scroll the panel reads a place in px of the scroller's offset and
+/// snaps to a whole px of the range; in view, a percent and a whole percent;
+/// over time, seconds and the fps grid.
+///
+/// flip: `panel::place` laying the range over `to` alone, without `from` →
+/// fails at "half way through 100–500".
+#[test]
+fn a_scroll_drive_reads_in_px_and_snaps_to_whole_ones() {
+    use mastik_core::motion::{Drive, Timeline, ViewRange};
+    use panel::{grid_ms, place};
+    let scroll = Timeline {
+        length_ms: 2000,
+        drive: Drive::Scroll {
+            frame: None,
+            from: 100.0,
+            to: 500.0,
+        },
+        ..Timeline::default()
+    };
+    assert_eq!(place(&scroll, 1000.0), "300 px", "half way through 100–500");
+    assert_eq!(grid_ms(&scroll), Some(5.0), "one px of 400 over 2 s");
+    let view = Timeline {
+        drive: Drive::View(ViewRange::Cover),
+        ..scroll
+    };
+    assert_eq!(place(&view, 500.0), "25 %");
+    assert_eq!(grid_ms(&view), Some(20.0));
+    let time = Timeline {
+        drive: Drive::Time,
+        ..scroll
+    };
+    assert_eq!(place(&time, 500.0), "0.50 s");
+    assert_eq!(grid_ms(&time), Some(1000.0 / 60.0));
+}

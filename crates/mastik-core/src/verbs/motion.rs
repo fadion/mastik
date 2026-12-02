@@ -505,7 +505,27 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
             if past == 1 { "plays" } else { "play" },
         )
     });
-    let said: Vec<String> = [moved, past].into_iter().flatten().collect();
+    // Under a scroll each key's place is said in px of the scroller's offset,
+    // so an agent can check where it lands.
+    let places = match timeline.drive {
+        Drive::Scroll { from, to, .. } => {
+            let len = f64::from(timeline.length_ms.max(1));
+            let at: Vec<String> = track
+                .keys
+                .iter()
+                .map(|k| {
+                    let px = from + f64::from(k.ms) / len * (to - from);
+                    format!("{} ms at {} px", k.ms, px.round())
+                })
+                .collect();
+            Some(format!(
+                "The timeline follows the scroll: {}",
+                at.join(", ")
+            ))
+        }
+        _ => None,
+    };
+    let said: Vec<String> = [moved, past, places].into_iter().flatten().collect();
     Ok(match said.is_empty() {
         true => Done::ops(ops),
         false => Done::ops(ops).saying(said.join(". ")),

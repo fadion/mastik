@@ -218,7 +218,8 @@ compose both, but for a React or Vue use (*Two owners in code*).
   elapsed time, so the stagger never shifts it.
 - **The player, the playhead and code export apply it alike** (*Play*, *The playhead*, *The
   clock* under *Export*). Under a scroll-driven timeline there is no stagger: the player ignores
-  it and code export leaves it out and reports it.
+  it, code export leaves it out and reports it, and the List card's *Stagger* is disabled when the
+  template's main's timeline is not over time (`lists.md`).
 
 ### Motion along a path
 
@@ -276,6 +277,11 @@ compose both, but for a React or Vue use (*Two owners in code*).
   timeline at the design.
 - **In view is a main's only.** A plain layer's reveal is a component; revisit if dogfooding finds
   the component step is the friction. The scroll effect stays the prototype's per-layer setting.
+- **The editor reads a key's time as its place** (`panel::place`): seconds over time,
+  `from + ms / length × (to − from)` rounded to a whole px under a scroll, a whole percent of the
+  range in view. The panel's header picks the drive and its range, and what has no meaning under
+  a scroll is disabled with its reason, never removed (*The timeline panel*, *The instance's
+  Motion card*). The canvas never scrolls the frame: the playhead poses the layers as at any time.
 - **Code export plays it with no script**, through `animation-timeline` (*Export*, *Scroll-driven
   timelines in code*); an animated SVG holds it at the design.
 - **Compare** says what plays as one line, *motion plays*: over time the start's words, under
@@ -784,13 +790,32 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **The app's first bottom panel**, `egui::Panel::bottom("timeline")`, drawn after the side panels
   so it spans the canvas only; the inspector floats over the canvas and so ends above it.
   Resizable, at least `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare.
-- **The header**: breadcrumb (*owner › selected layer*), play / pause, *Loop* (the timeline's
-  repeat, once or forever), the playhead over *Length* in seconds, the fps snap (*60 fps*, *30
-  fps*, *No snap*), the design time (*At the start*, *At the end*, *At the playhead*), the start
-  (*After the transition*, *With the transition*), *Auto-key* (the Danger face while on), *Onion
-  skin* (lit while on) and *Resizing keys* Scale · Size. In an instance's scope the timeline's
-  settings (loop, length, fps, design time, start) are disabled, *The timeline's settings are <Main>'s; set how this
-  instance plays it on its Motion card*.
+- **The header** (`timeline_header`): breadcrumb (*owner › selected layer*), play / pause, *Loop*
+  (the timeline's repeat, once or forever), the playhead over *Length* in seconds, the fps snap
+  (*60 fps*, *30 fps*, *No snap*), the design time (*At the start*, *At the end*, *At the
+  playhead*, each read as a place), *Plays*, *Auto-key* (the Danger face while on), *Onion skin*
+  (lit while on) and *Resizing keys* Scale · Size. In an instance's scope the timeline's settings
+  (loop, length or range, fps, design time, *Plays*) are disabled, *The timeline's settings are
+  <Main>'s; set how this instance plays it on its Motion card*.
+- ***Plays*** (`plays_combo`) says what the timeline follows: under an *Over time* eyebrow
+  (`ui::menu_eyebrow`) *After the transition* and *With the transition*, then after a separator
+  *With the scroll* and *In view* (noted *a main's*). *With the scroll* is disabled, *Nothing on
+  this screen scrolls*, on a screen with no scrolling frame inside that does not overflow its
+  page's device; a main may always. *In view* is disabled on a screen, *In view follows each use
+  of a component as it scrolls past. Make this a component to use it*. A new scroll drive takes
+  the screen's own scroll from 0 to how far it overflows its device (`screen_overflow`), else the
+  first scrolling frame inside from 0 to 600; a main's takes the nearest scroller. A new in-view
+  drive plays *As it enters*. Steps *Timeline plays with the scroll*, *Timeline plays in view*,
+  *Timeline plays over time*, and *Change timeline* for a start.
+- **Under a scroll the scroller and its range stand where the playhead and the length do**
+  (`scroll_slot`; the length is kept, not shown): the playhead's offset in px, the scroller (a `ui::fitted_combo` led by
+  `icon::FRAME`: the screen, or *Nearest scroller* on a main, then the scrolling frames inside the
+  owner in layer order, `scrolling_frames_in`) and *From* and *To* in whole px, applied only when
+  *To* is past *From*. In view they give the playhead in percent and the range (`ViewRange`'s
+  labels). Steps *Timeline scroller* and *Timeline range*. Play and *Loop* are disabled, *This
+  timeline follows the scroll. Scroll in the player to play it*, and the fps snap, *Keys snap to
+  whole pixels while the timeline follows the scroll* (in view *… to whole percent while the
+  timeline plays in view*).
 - **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested
   owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
@@ -820,9 +845,15 @@ Each is one step, every layer it touches settled by `settle_node`.
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
   at the end in the warn ink. The design time is a faint line; the playhead an accent line with a
   diamond head.
-- **The lanes**: a click or drag scrubs, snapping to a key within 6 px, else to the fps grid. A
+- **The lanes**: a click or drag scrubs, snapping to a key within 6 px, else to the fps grid, or
+  under a scroll or in view to `panel::grid_ms`'s whole px or percent. *Shift+Space* does nothing
+  while the timeline follows the scroll, as the disabled play button says. A
   press on a key picks it (`Shift` adds); dragging picked keys moves them; `Shift`+drag on empty
   lane picks by box.
+- **The grid** (`panel::grid_ms`) is a frame over time, one px of the range under a scroll and one
+  percent in view: a key drag, the arrows' nudge and the playhead's `,` / `.` step by it. The
+  ruler marks round places, at most 12: seconds, px from 10, 25, 50, 100, 200, 250, 500, 1000
+  upward, or every 10 %.
 - **A nested instance whose main has keys shows a read-only bar drawn from its clock**
   (`instance_bar`): from its delay, each pass at its speed with a tick where the next begins,
   labelled *plays Main · 1.60 s · forever · +270 ms · 2×*. A double-click on it goes to its main.
@@ -846,7 +877,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   stroke with a width per side (`SIDES_NOT_KEYABLE`: *the stroke has a width per side; give every
   side one width to key it*).
 - **A field with no prefix keys from its field menu's first row**, *Add key at 1.00 s* or *Remove
-  key at 1.00 s* (`MastikApp::colour_key_row`, `key_row`): a fill's, a stroke's and a shadow's
+  key at 1.00 s*, the playhead read as a place (*Add key at 240 px*) (`MastikApp::colour_key_row`,
+  `key_row`): a fill's, a stroke's and a shadow's
   colour, and the visibility eye, whose tooltip gives its refusal. On a gradient fill the row keys
   the stop the picker has selected, else the first.
 - **Transform's *Scale*** (Motion mode only, in the Transform card's last row) is the layer's
@@ -856,7 +888,8 @@ Each is one step, every layer it touches settled by `settle_node`.
 ### The Key card
 
 Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head names one key
-(*Card x · 0.20 s → 1.00 s*) or counts several (*3 keys*).
+(*Card x · 0.20 s → 1.00 s*, its times read as places: px under a scroll, percent in view) or
+counts several (*3 keys*).
 
 - ***Time*** (ms) and ***Value*** (px, °, %) show what the picked keys share and *Mixed*
   (`ui::MIXED_WORD`) where they differ, as the inspector does for several layers
@@ -898,6 +931,10 @@ delay*, …).
   times, Forever, Hold) and *Direction* (Forward, Reverse, Back and forth, Back and forth,
   reversed) combos; *Delay* (ms) and *Speed* (×) fields; *Before and after* segmented (Design,
   First key, Last key, Both).
+- **No clock under a scroll**: when the main's timeline follows the scroll or plays in view, a note
+  line says so (*<Main> plays with the scroll: each use runs it as its scroller moves, so there is
+  no clock to set*; in view *… plays in view: each use runs it as it scrolls past, …*) and the
+  clock's fields are disabled under it, their edits ignored.
 
 ### The Motion path card
 

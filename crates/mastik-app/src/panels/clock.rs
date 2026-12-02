@@ -8,7 +8,7 @@ use crate::app::MastikApp;
 use crate::motion::panel::seconds;
 use crate::theme::{self, icon};
 use crate::ui::{self, Prefix, Scrub};
-use mastik_core::motion::{Direction, Ends, InstanceClock, Repeat, Start, Timeline};
+use mastik_core::motion::{Direction, Drive, Ends, InstanceClock, Repeat, Start, Timeline};
 use mastik_core::prototype::Action;
 use mastik_core::variant::Interaction;
 use mastik_core::{NodeId, Operation, Transaction, keying};
@@ -90,7 +90,32 @@ impl MastikApp {
                     app.select_main(p.main);
                 }
             }
-            next = app.clock_fields(ui, w, clock, &timeline);
+            // A timeline driven by the scroll has no clock: the fields stay,
+            // dimmed, under the reason.
+            let main_name = app
+                .session
+                .doc
+                .get(shown)
+                .map(|n| n.name().to_string())
+                .unwrap_or_default();
+            let no_clock = match timeline.drive {
+                Drive::Time => None,
+                Drive::Scroll { .. } => Some(format!(
+                    "{main_name} plays with the scroll: each use runs it as its scroller moves, \
+                     so there is no clock to set"
+                )),
+                Drive::View(_) => Some(format!(
+                    "{main_name} plays in view: each use runs it as it scrolls past, so there is \
+                     no clock to set"
+                )),
+            };
+            if let Some(why) = &no_clock {
+                ui::note_line(ui, icon::INFO, theme::text::muted(), why, None);
+            }
+            let fields = ui::disable_unless(ui, no_clock.is_none(), |ui| {
+                app.clock_fields(ui, w, clock, &timeline)
+            });
+            next = fields.inner.filter(|_| no_clock.is_none());
         });
         if reset && !clock.is_empty() {
             next = Some((InstanceClock::default(), "Reset motion"));

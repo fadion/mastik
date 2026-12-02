@@ -25,7 +25,7 @@ the keyable set (stroke, radius, shadows, blur, size and visibility, in the play
 and the editor, with *Resizing keys · Size*), a stroke's trim, a gradient stop's colour, motion
 along a path, onion skin, a list's
 *Stagger*, the draggable ease graph, the MCP verbs, animated SVG, and scroll-driven timelines'
-model, save format, MCP, compare, player and code export are built
+model, save format, MCP, compare, player, code export and timeline panel are built
 (`design/motion.md`); the rules below go there as each part lands.
 
 **Next**, in order:
@@ -33,27 +33,14 @@ model, save format, MCP, compare, player and code export are built
 - **Check animated SVG in Firefox, inline and as `<img>`, and scroll-driven code export** for
   `timeline-scope` and `animation-range`. If Firefox lacks `timeline-scope`, report it rather than
   hoist the timeline.
-- **Scroll-driven timelines: the editor and `set_track`.** The drive, its doors, MCP, compare,
-  the player and code export are built (`design/motion.md`, *Scroll-driven timelines*); what is
-  left lets the editor set it.
-  - **The header**: one *Plays* dropdown replaces the start dropdown, its time starts under an
-    *Over time* eyebrow, then *With the scroll* and *In view* (dimmed on a screen, *In view
-    follows each use of a component as it scrolls past. Make this a component to use it*;
-    *With the scroll* dimmed with *Nothing on this screen scrolls*). Under scroll the playhead
-    and length slot hold the scroller (`layer_combo`, the screen then its scrolling frames) and
-    *From* and *To* in px; a new drive starts at 0 to the screen's height less the device's, else
-    0 to 600. Steps: *Timeline plays with the scroll*, *Timeline range*, *Timeline scroller*.
-  - **Disabled with their reason, not removed**: play and loop (*This timeline follows the
-    scroll. Scroll in the player to play it*), the fps snap (keys snap to whole px, in view to
-    whole percent), the instance's *Motion* card's clock (*<Main> plays in view: each use runs it
-    as it scrolls past, so there is no clock to set*), and the List card's *Stagger* (*The rows
-    follow the scroll, so there is nothing to wait*).
-  - **The panel** reads in px of the scroller's offset (in view, percent of the range); a key
-    sits at `from + ms / length × (to − from)` and a drag or the Key card writes the ms landing on
-    a whole px. The canvas never scrolls the frame: the playhead poses, and a dashed box on the
-    scroller shows the view at that offset. A nested use of an in-view main shows its bar as
-    *plays <Main> · in view · as it enters*, unticked.
-  - **`set_track` under a scroll drive**: keys stay in ms, and its result echoes each key's px.
+- **Scroll-driven timelines: the rest of the editor.** The header, the panel's places and the
+  disabled controls are built (`design/motion.md`, *Scroll-driven timelines*, *The timeline
+  panel*); left:
+  - **The canvas**: a dashed box on the scroller shows the view at the playhead's offset.
+  - **The Key card's *Time*** reads and types in px under a scroll and in percent in view,
+    writing the ms that lands on a whole one; it still types ms.
+  - **A nested use of an in-view main** shows its bar in the panel as *plays <Main> · in view ·
+    as it enters*, unticked.
 - **Code export: what a scrolling frame's children do besides scroll.** *Sticky* and *Fixed* pins
   are neither written nor reported; report them until they are written. The prototype's per-layer
   scroll effect is not written either; write it through `animation-timeline` as a scroll-driven

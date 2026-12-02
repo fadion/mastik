@@ -421,9 +421,14 @@ impl MastikApp {
     /// it. Disabled with its reason over a list drawing one row.
     fn list_stagger_row(&mut self, ui: &mut egui::Ui, id: NodeId, now: &List) {
         let one = now.rows.is_one_row();
+        // Rows playing a timeline that follows the scroll have no clock to wait.
+        let doc = &self.session.doc;
+        let scrolled = list::template(doc, id)
+            .and_then(|t| mastik_core::component::main_of(doc, t))
+            .is_some_and(|m| !mastik_core::keying::timeline_of(doc, m).drive.is_time());
         let mut ms = f64::from(now.stagger_ms);
         let resp = ui
-            .add_enabled_ui(!one, |ui| {
+            .add_enabled_ui(!one && !scrolled, |ui| {
                 ui::value_field_suffixed(
                     ui,
                     egui::vec2(ui.available_width(), ui::CONTROL_H),
@@ -441,7 +446,10 @@ impl MastikApp {
             })
             .inner
             .on_hover_text("How much later each row's motion starts than the row before it")
-            .on_disabled_hover_text("Only a list drawing several rows staggers them");
+            .on_disabled_hover_text(match scrolled {
+                true => "The rows follow the scroll, so there is nothing to wait",
+                false => "Only a list drawing several rows staggers them",
+            });
         let next = (ms.round().clamp(0.0, f64::from(list::MAX_STAGGER_MS))) as u32;
         if next != now.stagger_ms && !resp.dragged() && !resp.has_focus() {
             self.list_commit(

@@ -11,7 +11,7 @@ use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
 use crate::ui;
 use mastik_core::keying;
-use mastik_core::motion::{Ease, Property, Repeat, Snap, Start, Timeline, Value};
+use mastik_core::motion::{Drive, Ease, Property, Repeat, Snap, Start, Timeline, Value, ViewRange};
 use mastik_core::reset::ItemState;
 use mastik_core::{NodeId, Operation, Transaction};
 
@@ -27,6 +27,39 @@ const RULER_H: f32 = 20.0;
 const SNAP_PX: f32 = 6.0;
 /// A key's diamond, centre to point.
 const KEY_R: f32 = 4.5;
+
+/// Why play and loop are off while a timeline follows the scroll.
+const FOLLOWS_SCROLL: &str = "This timeline follows the scroll. Scroll in the player to play it";
+
+/// The scrolling frames inside `owner`, in layer order, for its timeline to
+/// follow.
+fn scrolling_frames_in(doc: &mastik_core::Document, owner: NodeId) -> Vec<NodeId> {
+    mastik_core::build::subtree_nodes(doc, &[owner])
+        .into_iter()
+        .filter(|x| *x != owner)
+        .filter(|x| {
+            doc.get(*x).is_some_and(|n| {
+                matches!(n.kind(), mastik_core::NodeKind::Artboard { .. })
+                    && n.play().scroll != mastik_core::prototype::ScrollAxis::None
+            })
+        })
+        .collect()
+}
+
+/// How far `screen` runs past its page's device, down, in px: what the
+/// stage's own scroll can travel. 0 with no device or a screen no taller.
+fn screen_overflow(doc: &mastik_core::Document, screen: NodeId) -> f64 {
+    let device = doc
+        .page_of(screen)
+        .and_then(|p| doc.page(p))
+        .and_then(|p| p.play.device.as_deref())
+        .and_then(mastik_core::presets::device_size);
+    let height = doc
+        .get(screen)
+        .and_then(|n| n.kind().box_size())
+        .map_or(0.0, |s| s.height);
+    device.map_or(0.0, |d| (height - d.height).max(0.0))
+}
 /// Indent per level of the rows' nesting, as the layers pane's.
 const INDENT: f32 = 12.0;
 
@@ -240,7 +273,7 @@ impl MastikApp {
     }
 
     /// The scope's timeline settings, the default a first key makes when it has none.
-    fn motion_timeline(&self) -> Option<Timeline> {
+    pub(crate) fn motion_timeline(&self) -> Option<Timeline> {
         let owner = self.session.motion.scope?;
         Some(keying::timeline_of(&self.session.doc, owner))
     }
@@ -258,10 +291,13 @@ impl MastikApp {
         let Some(t) = self.motion_timeline() else {
             return;
         };
-        let frame = t.snap.frame_ms().unwrap_or(1.0);
+        let frame = grid_ms(&t).unwrap_or(1.0);
         let at = self.session.motion.playhead;
         let next = ((at / frame).round() + f64::from(frames)) * frame;
-        self.motion_seek(f64::from(t.snap.snap(next.max(0.0))));
+        match t.drive.is_time() {
+            true => self.motion_seek(f64::from(t.snap.snap(next.max(0.0)))),
+            false => self.motion_seek(next.max(0.0)),
+        }
     }
 
     /// `[` and `]`: the previous or next key on the scope's timeline.
@@ -284,6 +320,10 @@ impl MastikApp {
     pub(crate) fn motion_toggle_play(&mut self) {
         let m = &mut self.session.motion;
         if m.playing.take().is_some() {
+            return;
+        }
+        // A timeline following the scroll plays only in the player.
+        if self.motion_timeline().is_some_and(|t| !t.drive.is_time()) {
             return;
         }
         let len = self.motion_timeline().map_or(0, |t| t.length_ms);
@@ -354,7 +394,7 @@ impl MastikApp {
         let Some(t) = self.motion_timeline() else {
             return;
         };
-        let frame = t.snap.frame_ms().unwrap_or(1.0);
+        let frame = grid_ms(&t).unwrap_or(1.0);
         let delta = (frames as f64 * frame).round() as i64;
         self.motion_move_keys(delta, false);
     }
@@ -467,11 +507,14 @@ impl MastikApp {
         id: NodeId,
         property: Property,
     ) -> Option<(NodeId, Property, String)> {
-        let at = self.session.motion.playhead;
+        let at = place(
+            &self.motion_timeline().unwrap_or_default(),
+            self.session.motion.playhead,
+        );
         let label = match self.key_mark(id, property)? {
             ui::KeyMark::Refused(_) => return None,
-            ui::KeyMark::Keyed { at_key: true } => format!("Remove key at {}", seconds(at)),
-            _ => format!("Add key at {}", seconds(at)),
+            ui::KeyMark::Keyed { at_key: true } => format!("Remove key at {at}"),
+            _ => format!("Add key at {at}"),
         };
         Some((id, property, label))
     }
@@ -600,6 +643,7 @@ impl MastikApp {
                 )
             });
         let mut set: Option<Timeline> = None;
+        let mut step = "Change timeline";
         let mut design_to: Option<u32> = None;
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -615,41 +659,53 @@ impl MastikApp {
                 .truncate(),
             );
             let live = scope.is_some();
+            let scrolled = !t.drive.is_time();
             let playing = self.session.motion.playing.is_some();
+            let can_play = live && !scrolled;
             if ui::icon_button(
                 ui,
                 if playing { icon::PAUSE } else { icon::PLAY },
                 26.0,
                 16.0,
                 false,
-                live,
+                can_play,
             )
             .on_hover_text(crate::input::keys(match playing {
                 true => "Pause (Shift+Space)",
                 false => "Play (Shift+Space)",
             }))
+            .on_disabled_hover_text(if scrolled { FOLLOWS_SCROLL } else { "" })
             .clicked()
-                && live
+                && can_play
             {
                 self.motion_toggle_play();
             }
             let editable = live && theirs.is_none();
             let why = theirs.as_deref().unwrap_or_default();
             let looping = t.repeat == Repeat::Forever;
-            if ui::icon_button(ui, icon::LOOP, 26.0, 16.0, looping, editable)
+            if ui::icon_button(ui, icon::LOOP, 26.0, 16.0, looping, editable && !scrolled)
                 .on_hover_text(match looping {
                     true => "Plays forever — click to play once",
                     false => "Plays once — click to play forever",
                 })
-                .on_disabled_hover_text(why)
+                .on_disabled_hover_text(if scrolled { FOLLOWS_SCROLL } else { why })
                 .clicked()
                 && editable
+                && !scrolled
             {
                 set = Some(Timeline {
                     repeat: if looping { Repeat::Once } else { Repeat::Forever },
                     ..t
                 });
             }
+            if scrolled {
+                // The scroller and its range hold the playhead's and the
+                // length's place.
+                if let Some((next, name)) = self.scroll_slot(ui, &t, editable, why) {
+                    set = Some(next);
+                    step = name;
+                }
+            } else {
             // The playhead over the length; the length scrubs and types.
             ui.label(
                 egui::RichText::new(format!("{} /", seconds(self.session.motion.playhead)))
@@ -685,12 +741,18 @@ impl MastikApp {
                     ..t
                 });
             }
+            }
             let fps = match t.snap {
                 Snap::Fps60 => "60 fps",
                 Snap::Fps30 => "30 fps",
                 Snap::Off => "No snap",
             };
-            ui::disable_unless(ui, editable, |ui| {
+            let snap_why = match t.drive {
+                Drive::Time => why,
+                Drive::Scroll { .. } => "Keys snap to whole pixels while the timeline follows the scroll",
+                Drive::View(_) => "Keys snap to whole percent while the timeline plays in view",
+            };
+            ui::disable_unless(ui, editable && !scrolled, |ui| {
                 ui::fitted_combo(ui, "motion-fps", 86.0, ui::combo_text(fps), fps, |ui| {
                     ui::menu_rows(ui);
                     for (s, l) in [(Snap::Fps60, "60 fps"), (Snap::Fps30, "30 fps"), (Snap::Off, "No snap")] {
@@ -701,12 +763,12 @@ impl MastikApp {
                 })
                 .response
                 .on_hover_text("The frame grid keys and the playhead snap to")
-                .on_disabled_hover_text(why);
+                .on_disabled_hover_text(snap_why);
             });
             let design = match t.design_ms {
                 0 => "Design at the start".to_string(),
                 d if d == t.length_ms => "Design at the end".to_string(),
-                d => format!("Design at {}", seconds(f64::from(d))),
+                d => format!("Design at {}", place(&t, f64::from(d))),
             };
             ui::disable_unless(ui, editable, |ui| {
                 ui::fitted_combo(ui, "motion-design", 140.0, ui::combo_text(&design), &design, |ui| {
@@ -715,7 +777,7 @@ impl MastikApp {
                     for (ms, l) in [
                         (0, "At the start".to_string()),
                         (t.length_ms, "At the end".to_string()),
-                        (here, format!("At the playhead, {}", seconds(f64::from(here)))),
+                        (here, format!("At the playhead, {}", place(&t, f64::from(here)))),
                     ] {
                         if ui.selectable_label(ms == t.design_ms, l).clicked() && ms != t.design_ms {
                             design_to = Some(ms);
@@ -728,26 +790,10 @@ impl MastikApp {
                 )
                 .on_disabled_hover_text(why);
             });
-            let start = match t.start {
-                Start::AfterTransition => "After the transition",
-                Start::WithTransition => "With the transition",
-            };
-            ui::disable_unless(ui, editable, |ui| {
-                ui::fitted_combo(ui, "motion-start", 150.0, ui::combo_text(start), start, |ui| {
-                    ui::menu_rows(ui);
-                    for (s, l) in [
-                        (Start::AfterTransition, "After the transition"),
-                        (Start::WithTransition, "With the transition"),
-                    ] {
-                        if ui.selectable_label(s == t.start, l).clicked() && s != t.start {
-                            set = Some(Timeline { start: s, ..t });
-                        }
-                    }
-                })
-                .response
-                .on_hover_text("When the timeline starts against the move that shows the screen")
-                .on_disabled_hover_text(why);
-            });
+            if let Some((next, name)) = self.plays_combo(ui, &t, editable, why) {
+                set = Some(next);
+                step = name;
+            }
             let auto = self.session.motion.auto_key;
             if ui::label_button(
                 ui,
@@ -809,12 +855,273 @@ impl MastikApp {
         } else if let Some(next) = set
             && next.check().is_ok()
         {
-            self.session.name_step("Change timeline", icon::KEYFRAME);
+            self.session.name_step(step, icon::KEYFRAME);
             self.commit_edit(Transaction(vec![Operation::SetTimeline {
                 id: owner,
                 timeline: Some(next),
             }]));
         }
+    }
+
+    /// The *Plays* dropdown: when the timeline starts over time, under an
+    /// *Over time* eyebrow, then *With the scroll* and *In view*, each dimmed
+    /// with its reason where it cannot apply. Answers a new timeline and its
+    /// step's name.
+    fn plays_combo(
+        &self,
+        ui: &mut egui::Ui,
+        t: &Timeline,
+        editable: bool,
+        why: &str,
+    ) -> Option<(Timeline, &'static str)> {
+        let doc = &self.session.doc;
+        let owner = self.session.motion.scope?;
+        let main = doc.get(owner).is_some_and(|n| n.component());
+        let frames = scrolling_frames_in(doc, owner);
+        let overflow = screen_overflow(doc, owner);
+        let can_scroll = main || !frames.is_empty() || overflow > 0.0;
+        let face = match t.drive {
+            Drive::Time => match t.start {
+                Start::AfterTransition => "After the transition",
+                Start::WithTransition => "With the transition",
+            },
+            Drive::Scroll { .. } => "With the scroll",
+            Drive::View(_) => "In view",
+        };
+        let mut out = None;
+        ui::disable_unless(ui, editable, |ui| {
+            ui::fitted_combo(
+                ui,
+                "motion-plays",
+                150.0,
+                ui::combo_text(face),
+                face,
+                |ui| {
+                    ui::menu_rows(ui);
+                    ui::menu_eyebrow(ui, "Over time");
+                    for (s, l) in [
+                        (Start::AfterTransition, "After the transition"),
+                        (Start::WithTransition, "With the transition"),
+                    ] {
+                        let on = t.drive.is_time() && s == t.start;
+                        let row = ui::MenuRow::new("", l).selected(on);
+                        if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !on {
+                            let step = match t.drive.is_time() {
+                                true => "Change timeline",
+                                false => "Timeline plays over time",
+                            };
+                            out = Some((
+                                Timeline {
+                                    start: s,
+                                    drive: Drive::Time,
+                                    ..*t
+                                },
+                                step,
+                            ));
+                        }
+                    }
+                    ui.separator();
+                    let on = matches!(t.drive, Drive::Scroll { .. });
+                    let row = ui::MenuRow::new("", "With the scroll")
+                        .selected(on)
+                        .enabled(can_scroll);
+                    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H)
+                        .on_disabled_hover_text("Nothing on this screen scrolls");
+                    if resp.clicked() && can_scroll && !on {
+                        // The screen's own scroll when it overflows its device,
+                        // else its first scrolling frame; 0 to what overflows, or
+                        // 0 to 600 when nothing does.
+                        let frame = match (main, overflow > 0.0) {
+                            (false, false) => frames.first().copied(),
+                            _ => None,
+                        };
+                        let to = if overflow > 0.0 {
+                            overflow.round()
+                        } else {
+                            600.0
+                        };
+                        out = Some((
+                            Timeline {
+                                drive: Drive::Scroll {
+                                    frame,
+                                    from: 0.0,
+                                    to,
+                                },
+                                ..*t
+                            },
+                            "Timeline plays with the scroll",
+                        ));
+                    }
+                    let on = matches!(t.drive, Drive::View(_));
+                    let row = ui::MenuRow::new("", "In view")
+                        .selected(on)
+                        .note("a main's")
+                        .enabled(main);
+                    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H).on_disabled_hover_text(
+                        "In view follows each use of a component as it scrolls past. Make this a \
+                     component to use it",
+                    );
+                    if resp.clicked() && main && !on {
+                        out = Some((
+                            Timeline {
+                                drive: Drive::View(ViewRange::Enter),
+                                ..*t
+                            },
+                            "Timeline plays in view",
+                        ));
+                    }
+                },
+            )
+            .response
+            .on_hover_text(
+                "What the timeline follows: time from the move that shows the screen, the \
+                 scroll, or each use's way through the view",
+            )
+            .on_disabled_hover_text(why);
+        });
+        out
+    }
+
+    /// Under a scroll drive, the scroller and *From* and *To* in px, where the
+    /// playhead and the length stand over time; in view, the range. Answers a
+    /// new timeline and its step's name.
+    fn scroll_slot(
+        &self,
+        ui: &mut egui::Ui,
+        t: &Timeline,
+        editable: bool,
+        why: &str,
+    ) -> Option<(Timeline, &'static str)> {
+        let doc = &self.session.doc;
+        let owner = self.session.motion.scope?;
+        let main = doc.get(owner).is_some_and(|n| n.component());
+        let len = f64::from(t.length_ms.max(1));
+        let share = (self.session.motion.playhead / len).clamp(0.0, 1.0);
+        let mut out = None;
+        match t.drive {
+            Drive::Time => {}
+            Drive::Scroll { frame, from, to } => {
+                let at = from + share * (to - from);
+                ui.label(
+                    egui::RichText::new(format!("{} px", at.round()))
+                        .size(ui::SMALL_PT)
+                        .monospace()
+                        .color(theme::text::muted()),
+                );
+                let frames = scrolling_frames_in(doc, owner);
+                let own = match main {
+                    true => "Nearest scroller".to_string(),
+                    false => crate::private::layer(doc, owner).into_owned(),
+                };
+                let shown = match frame {
+                    Some(f) if doc.get(f).is_some() => crate::private::layer(doc, f).into_owned(),
+                    Some(_) => "Missing layer".into(),
+                    None => own.clone(),
+                };
+                ui::disable_unless(ui, editable, |ui| {
+                    ui::fitted_combo(
+                        ui,
+                        "motion-scroller",
+                        120.0,
+                        ui::glyph_and_text(icon::FRAME, &shown),
+                        &shown,
+                        |ui| {
+                            ui::menu_rows(ui);
+                            let options =
+                                std::iter::once(None).chain(frames.iter().copied().map(Some));
+                            for o in options {
+                                let label = match o {
+                                    Some(f) => crate::private::layer(doc, f).into_owned(),
+                                    None => own.clone(),
+                                };
+                                if ui.selectable_label(o == frame, label).clicked() && o != frame {
+                                    out = Some((
+                                        Timeline {
+                                            drive: Drive::Scroll { frame: o, from, to },
+                                            ..*t
+                                        },
+                                        "Timeline scroller",
+                                    ));
+                                }
+                            }
+                        },
+                    )
+                    .response
+                    .on_hover_text("The scroll the timeline follows")
+                    .on_disabled_hover_text(why);
+                });
+                let mut ends = [from, to];
+                for (i, label) in ["From", "To"].into_iter().enumerate() {
+                    let resp = ui::disable_unless(ui, editable, |ui| {
+                        ui::value_field_suffixed(
+                            ui,
+                            egui::vec2(84.0, ui::CONTROL_H),
+                            ui::Prefix::Label(label),
+                            Some(ui::Suffix {
+                                text: "px",
+                                clickable: false,
+                                tooltip: "",
+                            }),
+                            &mut ends[i],
+                            ui::Scrub::fine(1.0, 0).range(0.0..=100_000.0),
+                            |d| d.custom_formatter(ui::number(0)),
+                        )
+                        .0
+                        .on_hover_text(match i {
+                            0 => "Where on the scroll the timeline starts",
+                            _ => "Where on the scroll the timeline ends; the keys stretch over the range",
+                        })
+                        .on_disabled_hover_text(why)
+                    })
+                    .inner;
+                    let [f, to2] = ends.map(f64::round);
+                    if (f, to2) != (from, to) && to2 > f && !resp.dragged() && !resp.has_focus() {
+                        out = Some((
+                            Timeline {
+                                drive: Drive::Scroll {
+                                    frame,
+                                    from: f,
+                                    to: to2,
+                                },
+                                ..*t
+                            },
+                            "Timeline range",
+                        ));
+                    }
+                }
+            }
+            Drive::View(range) => {
+                ui.label(
+                    egui::RichText::new(format!("{} %", (share * 100.0).round()))
+                        .size(ui::SMALL_PT)
+                        .monospace()
+                        .color(theme::text::muted()),
+                );
+                let face = range.label();
+                ui::disable_unless(ui, editable, |ui| {
+                    ui::fitted_combo(ui, "motion-view", 150.0, ui::combo_text(face), face, |ui| {
+                        ui::menu_rows(ui);
+                        for r in ViewRange::ALL {
+                            if ui.selectable_label(r == range, r.label()).clicked() && r != range {
+                                out = Some((
+                                    Timeline {
+                                        drive: Drive::View(r),
+                                        ..*t
+                                    },
+                                    "Timeline range",
+                                ));
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "Which stretch of each use's way through the view the timeline spans",
+                    )
+                    .on_disabled_hover_text(why);
+                });
+            }
+        }
+        out
     }
 
     /// The names column and the lanes, under the header.
@@ -841,11 +1148,37 @@ impl MastikApp {
         let ms_of = move |x: f32| (f64::from((x - x0) / lane_w) * len).clamp(0.0, len);
         let painter = ui.painter_at(area);
 
-        // The ruler: a tick per tenth, labelled at each second and at the end.
+        // The ruler, at round numbers of what the timeline follows: seconds,
+        // px of the scroller's offset, or percent of the view range.
         painter.rect_filled(ruler, 0, color::panel());
-        let step = nice_step(len);
-        let mut ms = 0.0;
-        while ms <= len + 0.5 {
+        let marks: Vec<f64> = match t.drive {
+            mastik_core::motion::Drive::Time => {
+                let step = nice_step(len);
+                (0..)
+                    .map(|i| f64::from(i) * step)
+                    .take_while(|ms| *ms <= len + 0.5)
+                    .collect()
+            }
+            mastik_core::motion::Drive::Scroll { from, to, .. } => {
+                let span = (to - from).max(1.0);
+                let step = [
+                    10.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1000.0, 2000.0, 5000.0,
+                ]
+                .into_iter()
+                .find(|s| span / s <= 12.0)
+                .unwrap_or(10_000.0);
+                let first = (from / step).ceil() * step;
+                (0..)
+                    .map(|i| first + f64::from(i) * step)
+                    .take_while(|p| *p <= to + 0.5)
+                    .map(|p| (p - from) / span * len)
+                    .collect()
+            }
+            mastik_core::motion::Drive::View(_) => {
+                (0..=10).map(|i| f64::from(i) / 10.0 * len).collect()
+            }
+        };
+        for ms in marks {
             let x = x_of(ms);
             painter.line_segment(
                 [
@@ -857,11 +1190,10 @@ impl MastikApp {
             painter.text(
                 egui::pos2(x + 3.0, ruler.center().y - 2.0),
                 egui::Align2::LEFT_CENTER,
-                seconds(ms),
+                place(&t, ms),
                 egui::FontId::monospace(ui::CAPTION_PT),
                 theme::text::faint(),
             );
-            ms += step;
         }
 
         // Rows: names on the left, lanes on the right.
@@ -1193,7 +1525,7 @@ impl MastikApp {
         let boxing = ui.data(|d| d.get_temp::<egui::Pos2>(box_id));
         if let (Some(mut drag), Some(p)) = (dragging.clone(), pointer) {
             let raw = ms_of(p.x) - ms_of(drag.from_x);
-            drag.delta = match t.snap.frame_ms() {
+            drag.delta = match grid_ms(&t) {
                 Some(f) => ((raw / f).round() * f).round() as i64,
                 None => raw.round() as i64,
             };
@@ -1251,7 +1583,11 @@ impl MastikApp {
                         .min_by(|a, b| (a.0 - p.x).abs().total_cmp(&(b.0 - p.x).abs()));
                     let ms = match near {
                         Some((_, ms)) => f64::from(ms),
-                        None => f64::from(t.snap.snap(ms_of(p.x))),
+                        // A whole px or percent away from time, else the fps grid.
+                        None => match (t.drive.is_time(), grid_ms(&t)) {
+                            (false, Some(g)) => ((ms_of(p.x) / g).round() * g).min(len),
+                            _ => f64::from(t.snap.snap(ms_of(p.x))),
+                        },
                     };
                     act = Some(LaneAct::Scrub(ms));
                 }
@@ -1408,6 +1744,29 @@ impl MastikApp {
 /// A time as the panel writes it: seconds to two places.
 pub(crate) fn seconds(ms: f64) -> String {
     format!("{:.2} s", ms / 1000.0)
+}
+
+/// `ms` on `t` as the panel writes a place: seconds over time, a whole px of
+/// the scroller's offset under a scroll, a whole percent of the range in view.
+pub(crate) fn place(t: &Timeline, ms: f64) -> String {
+    let share = ms / f64::from(t.length_ms.max(1));
+    match t.drive {
+        Drive::Time => seconds(ms),
+        Drive::Scroll { from, to, .. } => format!("{} px", (from + share * (to - from)).round()),
+        Drive::View(_) => format!("{} %", (share * 100.0).round()),
+    }
+}
+
+/// The grid keys and the playhead snap to, in ms: a frame over time (`None`
+/// with snapping off), a whole px of the range under a scroll, a whole percent
+/// in view.
+pub(crate) fn grid_ms(t: &Timeline) -> Option<f64> {
+    let len = f64::from(t.length_ms.max(1));
+    match t.drive {
+        Drive::Time => t.snap.frame_ms(),
+        Drive::Scroll { from, to, .. } => Some(len / (to - from).max(1.0)),
+        Drive::View(_) => Some(len / 100.0),
+    }
 }
 
 /// The properties an opened layer row lists, in the inspector's order: the

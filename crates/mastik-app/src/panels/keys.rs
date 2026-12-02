@@ -6,7 +6,7 @@
 //! *Mixed* for the rest; an edit gives every one of them the value set.
 
 use crate::app::MastikApp;
-use crate::motion::{self, KeyRef, panel::seconds};
+use crate::motion::{self, KeyRef, panel::place};
 use crate::theme::{self, icon};
 use crate::ui::{self, Prefix, Scrub};
 use mastik_core::motion::{Ease, Jump, Property, Track, Value};
@@ -54,17 +54,19 @@ impl MastikApp {
                 .map(|n| n.name().to_string())
                 .unwrap_or_default();
             let next = track.keys.iter().find(|k| k.ms > first.ms).map(|k| k.ms);
+            // Under a scroll a key's place reads in px, in view in percent.
+            let t = app.motion_timeline().unwrap_or_default();
             let head = match (keys.len(), next) {
                 (1, Some(n)) => format!(
                     "{layer} {} · {} → {}",
                     motion::property_name(doc, first.node, track.property),
-                    seconds(f64::from(first.ms)),
-                    seconds(f64::from(n))
+                    place(&t, f64::from(first.ms)),
+                    place(&t, f64::from(n))
                 ),
                 (1, None) => format!(
                     "{layer} {} · {}",
                     motion::property_name(doc, first.node, track.property),
-                    seconds(f64::from(first.ms))
+                    place(&t, f64::from(first.ms))
                 ),
                 (n, _) => format!("{n} keys"),
             };

@@ -9565,6 +9565,17 @@ fn set_timeline_takes_a_drive_in_its_short_forms() {
             to: 600.0
         }
     );
+    // A key's place under the scroll is echoed in px.
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "X",
+                "keys": [{ "ms": 0, "value": 0 }, { "ms": 500, "value": 40 }] }),
+    )
+    .expect("keyed");
+    let said = done.said.unwrap_or_default();
+    assert!(said.contains("500 ms at 300 px"), "{said}");
     run(
         &mut doc,
         &mut ids,

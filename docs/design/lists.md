@@ -339,7 +339,8 @@ step.
   (`ui::selection_note`). Undo step *List rows*. The fold ends with *Stagger*
   (`list_stagger_row`), a full-width value field in ms scrubbing 0 to 1000, committed once the drag ends
   or the field loses focus, undo step *List stagger*; it is disabled under a one-row mode, its tooltip *Only
-  a list drawing several rows staggers them*.
+  a list drawing several rows staggers them*, and when the template's main's timeline follows the
+  scroll or plays in view, *The rows follow the scroll, so there is nothing to wait*.
 - **Filter** (`MastikApp::card_fold_noted`, its head carrying the test count) — *All* / *Any*
   (`ui::segmented`, half width, shown with two tests or more); each test a column combo and a
   test-word combo side by side, half width each, then the value field, the Prototype card's
