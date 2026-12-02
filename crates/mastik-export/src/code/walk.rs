@@ -971,7 +971,13 @@ impl Walk<'_> {
                 },
             };
             let mut notes = Vec::new();
-            let frames = motion::keyframes(t, custom, timeline.length_ms, &mut notes);
+            // A visibility track is hidden too wherever an ancestor's hides it.
+            let within = match t.property {
+                Property::Visible => self.visibility_within(node).0,
+                _ => None,
+            };
+            let track = within.as_ref().unwrap_or(&t.value);
+            let frames = motion::keyframes(track, custom, timeline.length_ms, &mut notes);
             for n in notes {
                 self.report.motion(format!("{who}, {word}: {n}"));
             }
@@ -1159,27 +1165,23 @@ impl Walk<'_> {
                 el.set(prop, through);
             }
             P::Visible => {
-                let design = match doc.shown(node.id()) {
+                let (_, folded, apart) = self.visibility_within(node);
+                let shown = doc.shown(node.id()) && folded.iter().all(|n| doc.shown(*n));
+                let design = match shown {
                     true => "visible",
                     false => "hidden",
                 };
                 el.set(name, design);
                 el.set("visibility", format!("var({name}, {design})"));
-                // CSS draws a visible element inside a hidden one.
-                let mut at = node.parent().and_then(|p| doc.get(p));
-                while let Some(n) = at {
-                    if n.tracks().iter().any(|t| t.property == P::Visible) {
-                        self.report.motion(format!(
-                            "{} {}: shown by its visibility track, it shows in CSS while {} {} \
-                             around it is hidden",
-                            kind_word(node),
-                            label(node),
-                            kind_word(n),
-                            label(n)
-                        ));
-                        break;
-                    }
-                    at = n.parent().and_then(|p| doc.get(p));
+                if let Some(n) = apart.and_then(|a| doc.get(a)) {
+                    self.report.motion(format!(
+                        "{} {}: shown by its visibility track, it shows in CSS while {} {} \
+                         around it is hidden, which plays on another clock",
+                        kind_word(node),
+                        label(node),
+                        kind_word(n),
+                        label(n)
+                    ));
                 }
             }
             _ => {}
@@ -1188,6 +1190,52 @@ impl Walk<'_> {
             true => Ok(name),
             false => left_out(drawn),
         }
+    }
+
+    /// `node`'s visibility track folded with every ancestor's that plays on the
+    /// same timeline at the same delay, shown only where all of them show, since
+    /// CSS draws a visible element inside a hidden one. Also the ancestors folded
+    /// in, and the nearest one keying visibility on another clock, which cannot
+    /// be. `None` for the track when `node`'s own does not play on the timeline
+    /// around it.
+    fn visibility_within(
+        &self,
+        node: &Node,
+    ) -> (
+        Option<mastik_core::motion::Track>,
+        Vec<NodeId>,
+        Option<NodeId>,
+    ) {
+        use mastik_core::motion::Property as P;
+        let doc = self.doc;
+        let scope = motion::scope(doc, node, self.shown);
+        let Some(own) = scope.tracks.iter().find(|t| t.property == P::Visible) else {
+            return (None, Vec::new(), None);
+        };
+        let late = mastik_core::list::stagger_of(doc, node.id());
+        let mut folded: Vec<&mastik_core::motion::Track> = vec![&own.value];
+        let mut nodes = Vec::new();
+        let mut apart = None;
+        let mut at = node.parent().and_then(|p| doc.get(p));
+        while let Some(n) = at {
+            if n.tracks().iter().any(|t| t.property == P::Visible) {
+                let theirs = motion::scope(doc, n, self.shown);
+                let same = theirs.screen == scope.screen
+                    && theirs.main == scope.main
+                    && mastik_core::list::stagger_of(doc, n.id()) == late;
+                match theirs.tracks.iter().find(|t| t.property == P::Visible) {
+                    Some(t) if same => {
+                        folded.push(&t.value);
+                        nodes.push(n.id());
+                    }
+                    _ => {
+                        apart.get_or_insert(n.id());
+                    }
+                }
+            }
+            at = n.parent().and_then(|p| doc.get(p));
+        }
+        (Some(motion::all_shown(&folded)), nodes, apart)
     }
 
     /// Whether a timeline plays a visibility track on `node`.

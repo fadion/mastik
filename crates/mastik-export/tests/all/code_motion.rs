@@ -1580,6 +1580,79 @@ fn a_layer_with_a_visibility_track_is_written() {
     );
 }
 
+/// A child whose own visibility track shows it is hidden too while an
+/// ancestor's track on the same timeline hides it: its keyframes are the two
+/// folded, since CSS draws a visible element inside a hidden one.
+///
+/// flip: `anims_of` writing the child's own visibility track → fails at
+/// "folded with the panel's".
+#[test]
+fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
+    let mut f = dressed();
+    let child = |f: &Fixture, of: NodeId, name: &str| {
+        f.doc
+            .get(of)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| f.doc.get(*c).unwrap().name() == name)
+            .unwrap()
+    };
+    let panel = child(&f, f.board, "Panel");
+    let inner = child(&f, panel, "Inner");
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    let mut panel_tracks: Vec<Track> = f
+        .doc
+        .get(panel)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.value.clone())
+        .collect();
+    panel_tracks.push(track(
+        Property::Visible,
+        &[(0, n(1.0), lin), (600, n(0.0), lin)],
+    ));
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTracks {
+                id: panel,
+                tracks: keyed_by_position(panel_tracks),
+            },
+            Operation::SetVisible {
+                id: inner,
+                visible: false,
+            },
+            Operation::SetTracks {
+                id: inner,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(0.0), lin), (200, n(1.0), lin)],
+                )]),
+            },
+        ]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains(
+            "@keyframes inner-vis {\n  \
+             0% { --m-vis: hidden; animation-timing-function: steps(1, jump-end); }\n  \
+             20% { --m-vis: visible; animation-timing-function: steps(1, jump-end); }\n  \
+             60%, 100% { --m-vis: hidden; }\n}"
+        ),
+        "folded with the panel's: {css}"
+    );
+    assert!(
+        !out.motion.iter().any(|m| m.contains("around it is hidden")),
+        "nothing left to report: {:?}",
+        out.motion
+    );
+}
+
 /// React and Vue carry the rest of the keyable set as HTML does, in each
 /// component's stylesheet.
 ///

@@ -356,8 +356,12 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   shadow's spread, since `drop-shadow()` has none; a stroke, shadow or blur not drawn as a plain
   outline or border, a `drop-shadow()` or an even blur; corners not written as one radius; a size
   not written in px.
-- **Known approximation**: CSS draws a visible element inside a hidden one, so a child that its
-  own visibility track shows is drawn while an ancestor's track hides it. It is reported.
+- **A visibility track is folded with its ancestors'.** CSS draws a visible element inside a
+  hidden one, so a child's `--m-vis` keyframes are its own track and every ancestor's on the same
+  timeline at the same delay folded into one, shown only where all of them show
+  (`Walk::visibility_within`, `motion::all_shown`); its design value is folded the same way. An
+  ancestor keying visibility on another clock (an instance's timeline around its inside, a list
+  row's stagger) cannot be folded in, and is reported.
 - **The clock** is custom properties with the timeline's own (`Timeline::clock()`) as fallbacks:
   `animation-duration: calc(<length>ms / var(--m-speed, 1))`, `animation-delay: var(--m-delay,
   …)`, `animation-iteration-count: var(--m-iter, …)`, `animation-direction: var(--m-dir, …)`,

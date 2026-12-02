@@ -26,13 +26,6 @@ and the editor, with *Resizing keys · Size*), motion along a path, onion skin, 
 *Stagger*, the draggable ease graph and the MCP verbs are built (`design/motion.md`); the rules
 below go there as each part lands.
 
-**Gaps in what is built**:
-- **In an instance's own view the root's around-side is not composed**: the rewrite keys the
-  main's side as if the timeline around it showed nothing, since that timeline's time is unknown
-  there.
-- **Code export shows a child its own visibility track shows while an ancestor's track hides
-  it**, since CSS draws a visible element inside a hidden one; reported, not fixed.
-
 **Next**, in order:
 - trim, which needs a `Stroke` field and goes through `pathLength`, refused with dashes;
 - gradient stops through `@property`;

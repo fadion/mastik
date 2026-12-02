@@ -592,6 +592,37 @@ fn spring(ease: &Ease, span: f64, gap: f64, bounds: Option<(f64, f64)>) -> (Stri
     (format!("linear({})", stops.join(", ")), n + 1)
 }
 
+/// Visibility tracks on one timeline folded into one, shown only while every
+/// one of them shows: a key wherever any of them changes.
+pub(super) fn all_shown(tracks: &[&Track]) -> Track {
+    let mut times: Vec<u32> = tracks
+        .iter()
+        .flat_map(|t| t.keys.iter().map(|k| k.ms))
+        .collect();
+    times.sort_unstable();
+    times.dedup();
+    let mut keys: Vec<Key> = Vec::new();
+    for ms in times {
+        let shown = tracks
+            .iter()
+            .all(|t| sample(t, f64::from(ms)).number().unwrap_or(1.0) >= 0.5);
+        let value = Value::Number(if shown { 1.0 } else { 0.0 });
+        if keys.last().is_some_and(|k| k.value == value) {
+            continue;
+        }
+        keys.push(Key {
+            ms,
+            value,
+            ease: Ease::default(),
+        });
+    }
+    Track {
+        property: Property::Visible,
+        keys,
+        by_parent: tracks.first().is_some_and(|t| t.by_parent),
+    }
+}
+
 /// One keyframe block.
 struct Stop {
     at: Vec<String>,
