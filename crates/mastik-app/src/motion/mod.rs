@@ -179,9 +179,16 @@ fn drawn(
 }
 
 /// What an instance root's other owner adds to its pose at `ms` on `scope`'s
-/// timeline: its main's tracks on its own clock, as the playhead draws them.
-/// Neutral for every layer but an instance root keyed from around.
+/// timeline: its main's tracks on its own clock, as the playhead draws them; in
+/// the instance's own view, the timeline around it at that timeline's design
+/// time, where the rest of the canvas stands. Neutral for every other layer.
 fn other_pose(doc: &Document, scope: NodeId, id: NodeId, ms: f64) -> Pose {
+    if id == scope && keying::by_parent(doc, id) {
+        let around = f64::from(keying::design_ms_of(doc, id, true));
+        return doc
+            .get(id)
+            .map_or_else(Pose::default, |n| pose(n.tracks(), true, around));
+    }
     if !keying::by_parent_in(doc, id, scope) {
         return Pose::default();
     }
@@ -215,6 +222,9 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
                 false => 0.0,
             };
             add(id, pose(n.tracks(), by_parent, ms - late));
+            if id == owner {
+                add(id, other_pose(doc, owner, id, ms));
+            }
         }
     }
     // Each instance's inside, and the instances inside it, on their own clocks.

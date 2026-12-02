@@ -575,8 +575,9 @@ person's playhead is not its.
 - **An instance root keyed by both owners is drawn with its main's pose on its clock**
   (`other_pose`, as the playhead draws it), in the rewrite and in a gesture's preview alike. The
   edit is read off what is drawn and keys only the scope's side: offsets and turns less the
-  other's, scales and opacity divided by the other's. In the instance's own view the root's
-  around-side is not composed, since the around timeline's time is unknown there.
+  other's, scales and opacity divided by the other's. In the instance's own view the other is
+  the timeline around it, drawn at that timeline's design time, where the rest of the canvas
+  stands; the playhead draws the root the same way.
 - **A layer on a path is read the same way**: the path's share (`keying::along`) joins the other
   part the edit is read against, so a move at the playhead keys X and Y offsets on top of the
   path.

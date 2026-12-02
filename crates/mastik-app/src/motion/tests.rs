@@ -653,6 +653,68 @@ fn the_playhead_plays_a_nested_instance_on_its_clock() {
     assert_eq!(shift(&f), Some(10.0), "125 ms in after its delay");
 }
 
+/// In an instance's own view its root is drawn with the timeline around it at
+/// that timeline's design time, as the rest of the canvas stands.
+///
+/// flip: `other_pose` neutral for the scope itself → fails at "the around side
+/// is composed".
+#[test]
+fn an_instance_view_composes_the_root_around_side_at_its_design_time() {
+    let mut f = fixture();
+    let page = f.doc.pages()[0].id;
+    let main = f.ids.mint();
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Loader".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ]),
+    );
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    apply(&mut f, tx);
+    let mut around = numbers(&mut f.ids, Property::ScaleX, &[(0, 1.5), (500, 3.0)]);
+    around.value.by_parent = true;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: instance,
+            tracks: vec![around],
+        }]),
+    );
+    assert!(
+        keying::is_scope(&f.doc, instance),
+        "the fixture's instance is a scope"
+    );
+    let scale_x = playhead_ops(&f.doc, &f.res, instance, 400.0)
+        .0
+        .iter()
+        .find_map(|op| match op {
+            Operation::SetTransform { id, transform } if *id == instance => {
+                Some(transform.as_coeffs()[0])
+            }
+            _ => None,
+        });
+    assert!(
+        scale_x.is_some_and(|s| (s - 1.5).abs() < 1e-9),
+        "the around side is composed: {scale_x:?}"
+    );
+}
+
 /// The Key card's *Time* over keys at different times takes every one to the
 /// time set, and two picked keys of one track land as one.
 ///
