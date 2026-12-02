@@ -1351,6 +1351,45 @@ fn sweep_on(theme: Theme) {
     let mut app = with_auto_layout(&ctx);
     let found = opened(&ctx, &mut app, |_, a| a.set_motion_mode(true));
     check("motion mode, the timeline", app, found);
+    // The Key popover over the first of a child's two x keys (its first row).
+    let mut app = with_auto_layout(&ctx);
+    let frame = app.session.selection.single().expect("the frame");
+    let child = app.session.doc.get(frame).expect("the frame").children()[0];
+    let track = app.session.ids.mint_item();
+    let key = |ms, v| mastik_core::motion::Key {
+        ms,
+        value: mastik_core::motion::Value::Number(v),
+        ease: Default::default(),
+    };
+    app.session
+        .try_commit(Transaction(vec![Operation::SetTracks {
+            id: child,
+            tracks: vec![mastik_core::Keyed::new(
+                track,
+                mastik_core::motion::Track {
+                    property: mastik_core::motion::Property::X,
+                    keys: vec![key(0, 0.0), key(500, 40.0)],
+                    by_parent: false,
+                },
+            )],
+        }]))
+        .expect("a keyed child");
+    app.session.selection.set_one(child);
+    app.set_motion_mode(true);
+    app.session.motion.open.push(child);
+    app.session.motion.selected = vec![crate::motion::KeyRef {
+        node: child,
+        track,
+        ms: 0,
+    }];
+    let found = opened(&ctx, &mut app, move |_, a| {
+        a.session.motion.popover = Some((child, track));
+    });
+    assert!(
+        !found.is_empty(),
+        "fixture: the Key popover drew its controls"
+    );
+    check("motion mode, the Key popover", app, found);
     // The prototype export card, as an HTML file and as a video.
     for (name, output) in [
         (

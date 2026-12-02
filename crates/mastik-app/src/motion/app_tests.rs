@@ -1688,7 +1688,91 @@ fn a_track_row_lights_under_its_key_button() {
     );
 }
 
-/// A scrub of the Key card's Time carries the key along the whole drag and
+/// A click on a key opens the Key popover just above it, its rows for that
+/// key; `Escape` closes it and leaves the key picked; a click on the canvas
+/// closes it too.
+/// flip: `timeline_body` not opening the popover on a click's `Pick` → fails
+/// at "the popover opens".
+#[test]
+fn a_click_on_a_key_opens_its_popover_above_it() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.open.push(f.card);
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let t = texts(&out);
+    // The x track's key at 500 ms: its ruler mark's tick, on the x row.
+    let mark = t
+        .iter()
+        .find(|(s, _)| s == "0.50 s")
+        .map(|(_, r)| *r)
+        .expect("the ruler's 0.50 s");
+    let tick = mark.left() - 3.0;
+    let row = t
+        .iter()
+        .find(|(s, r)| s == "x" && r.top() > mark.bottom())
+        .map(|(_, r)| r.center().y)
+        .expect("the x track's row");
+    let key = egui::pos2(tick, row);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(key)]);
+    pass(&f.ctx, &mut f.app, vec![button(key, true)]);
+    pass(&f.ctx, &mut f.app, vec![button(key, false)]);
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..2 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let t = texts(&out);
+    let head = t
+        .iter()
+        .find(|(s, _)| s.starts_with("Card x · 0.50 s"))
+        .map(|(_, r)| *r);
+    let head = head.expect("the popover opens");
+    assert!(head.bottom() < row, "above the key: {head:?}");
+    assert!(
+        (head.center().x - key.x).abs() < 160.0,
+        "over the key: {head:?} against {key:?}"
+    );
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    pass(&f.ctx, &mut f.app, vec![escape]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert!(f.app.session.motion.popover.is_none(), "Escape closes it");
+    assert_eq!(
+        f.app.session.motion.selected.len(),
+        1,
+        "and leaves the key picked"
+    );
+    // Open again, then a click on the canvas closes it.
+    pass(&f.ctx, &mut f.app, vec![button(key, true)]);
+    pass(&f.ctx, &mut f.app, vec![button(key, false)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert!(f.app.session.motion.popover.is_some(), "open again");
+    let away = egui::pos2(700.0, 60.0);
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(away)]);
+    pass(&f.ctx, &mut f.app, vec![button(away, true)]);
+    pass(&f.ctx, &mut f.app, vec![button(away, false)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert!(
+        f.app.session.motion.popover.is_none(),
+        "a click away closes it"
+    );
+}
+
+/// A scrub of the Key popover's Time carries the key along the whole drag and
 /// moves it on release, rather than snapping back to the stored time each pass.
 /// flip: `key_time_value` without `scrub_held` → fails at "the key moved with
 /// the whole drag".
@@ -1703,6 +1787,8 @@ fn scrubbing_a_keys_time_moves_it() {
         track,
         ms: 500,
     }];
+    f.app.session.motion.popover = Some((f.card, track));
+    f.app.session.motion.open.push(f.card);
     let mut out = pass(&f.ctx, &mut f.app, vec![]);
     for _ in 0..3 {
         out = pass(&f.ctx, &mut f.app, vec![]);
@@ -1711,7 +1797,7 @@ fn scrubbing_a_keys_time_moves_it() {
         .into_iter()
         .find(|(t, _)| t == "Time")
         .map(|(_, r)| r.center())
-        .expect("the Key card's Time");
+        .expect("the Key popover's Time");
     let button = |pos, pressed| egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,

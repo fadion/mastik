@@ -715,7 +715,7 @@ fn an_instance_view_composes_the_root_around_side_at_its_design_time() {
     );
 }
 
-/// The Key card's *Time* over keys at different times takes every one to the
+/// The Key popover's *Time* over keys at different times takes every one to the
 /// time set, and two picked keys of one track land as one.
 ///
 /// flip: `set_key_times` shifting by the first key's delta → fails at "x at 800".

@@ -1168,11 +1168,8 @@ impl MastikApp {
             self.inspector_points(ui, id);
             return;
         }
-        // Motion mode adds the Key card over the layer's own while keys are picked.
-        if self.motion_mode() && !self.session.motion.selected.is_empty() {
-            self.key_card(ui);
-        }
-        // And over an instance, the clock it plays its main's timelines on.
+        // Motion mode adds, over an instance, the clock it plays its main's
+        // timelines on.
         if self.motion_mode()
             && let Some(id) = self.session.selection.single()
             && mastik_core::component::instance_root(&self.session.doc, id) == Some(id)

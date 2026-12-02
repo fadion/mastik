@@ -54,7 +54,7 @@ pub(crate) struct Motion {
     pub playing: Option<(std::time::Instant, f64)>,
     /// An edit of a property with no track makes one.
     pub auto_key: bool,
-    /// The canvas outlines the selection at its keys around the playhead.
+    /// The canvas shows the selection faded at its keys around the playhead.
     pub onion: bool,
     pub resize: ResizeKeys,
     /// The keys picked in the panel.
@@ -65,7 +65,13 @@ pub(crate) struct Motion {
     pub open: Vec<NodeId>,
     /// How far the rows under the ruler are scrolled, in points.
     pub scroll: f32,
-    /// The Key card's colour, as typed and not yet committed, for its first key.
+    /// The Key popover is open, hung from the picked key on this layer's track
+    /// (`panels::keys`); `None` while it is closed.
+    pub popover: Option<(NodeId, ItemId)>,
+    /// Where on screen the timeline drew the key the popover hangs from this
+    /// frame: that track's picked key, else the first picked key drawn.
+    pub popover_at: Option<egui::Rect>,
+    /// The Key popover's colour, as typed and not yet committed, for its first key.
     pub colour_draft: Option<crate::ui::Draft<KeyRef>>,
     /// Code export's refusals for the selected layers (`mastik_export::motion_blocker`),
     /// worked out once per document revision since each asks the export's walk.
@@ -1464,7 +1470,7 @@ pub(crate) fn move_keys(
     shift_keys(doc, res, keys, copy, design_ms, |ms| i64::from(ms) + delta)
 }
 
-/// The keys `keys` all moved to `to` ms: the Key card's *Time* over keys that
+/// The keys `keys` all moved to `to` ms: the Key popover's *Time* over keys that
 /// differ. Picked keys on one track land on one another, the last one winning.
 pub(crate) fn set_key_times(
     doc: &Document,

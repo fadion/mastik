@@ -106,7 +106,9 @@ const INDENT: f32 = 12.0;
 /// What the lanes were asked this frame.
 enum LaneAct {
     Scrub(f64),
-    Pick(KeyRef, bool),
+    /// A key pressed: picked alone, or with Shift added or taken out; a click
+    /// rather than a drag's start opens the Key popover on it.
+    Pick(KeyRef, bool, bool),
     Box(Vec<KeyRef>),
     Drag(i64, bool),
     Toggle(NodeId),
@@ -632,6 +634,8 @@ impl MastikApp {
         self.timeline_edge = crate::app::fold_panel_edge(ui, "timeline", self.timeline_edge);
         let style = crate::app::retune_panel_edge(ui, self.timeline_edge.lit());
         let inner_style = style.clone();
+        // Found again by the lanes, which a timeline with no scope never draws.
+        self.session.motion.popover_at = None;
         let shown = egui::Panel::bottom("timeline")
             .default_size(DEFAULT_H)
             .size_range(MIN_H..=f32::INFINITY)
@@ -651,6 +655,8 @@ impl MastikApp {
                 self.timeline_body(ui);
             });
         ui.set_style(style);
+        // Over the key the lanes just placed it on.
+        self.key_popover(&ui.ctx().clone());
         let rect = shown.response.rect;
         // The panel holds the keyboard from a press in it until one outside.
         let press = ui.ctx().input(|i| {
@@ -1749,7 +1755,7 @@ impl MastikApp {
         {
             if let Some(k) = on_key(p) {
                 if !selected_keys.contains(&k) {
-                    act = Some(LaneAct::Pick(k, shift));
+                    act = Some(LaneAct::Pick(k, shift, false));
                 }
                 ui.data_mut(|d| {
                     d.insert_temp(
@@ -1817,7 +1823,7 @@ impl MastikApp {
             && let Some(p) = pointer
         {
             match (resp.clicked(), on_key(p)) {
-                (true, Some(k)) => act = Some(LaneAct::Pick(k, shift)),
+                (true, Some(k)) => act = Some(LaneAct::Pick(k, shift, true)),
                 _ => {
                     // Snapped to a key within reach, else to the fps grid.
                     let near = key_rects
@@ -1844,15 +1850,21 @@ impl MastikApp {
                     self.session.motion.selected.clear();
                 }
             }
-            Some(LaneAct::Pick(k, add)) => {
-                let sel = &mut self.session.motion.selected;
-                match (add, sel.contains(&k)) {
-                    (true, true) => sel.retain(|x| *x != k),
-                    (true, false) => sel.push(k),
-                    (false, _) => *sel = vec![k],
+            Some(LaneAct::Pick(k, add, click)) => {
+                let m = &mut self.session.motion;
+                match (add, m.selected.contains(&k)) {
+                    (true, true) => m.selected.retain(|x| *x != k),
+                    (true, false) => m.selected.push(k),
+                    (false, _) => m.selected = vec![k],
+                }
+                if click {
+                    m.popover = Some((k.node, k.track));
                 }
             }
-            Some(LaneAct::Box(keys)) => self.session.motion.selected = keys,
+            Some(LaneAct::Box(keys)) => {
+                self.session.motion.selected = keys;
+                self.session.motion.popover = None;
+            }
             Some(LaneAct::Drag(delta, copy)) => self.motion_move_keys(delta, copy),
             Some(LaneAct::Key(id, property)) => self.motion_toggle_key(id, property),
             Some(LaneAct::Reset(tx)) => self.commit_reset(tx),
@@ -1867,6 +1879,21 @@ impl MastikApp {
                 }
             }
             None => {}
+        }
+        // The key the popover hangs from: its track's picked key, else the first
+        // picked key drawn; with none drawn (all scrolled away, or moved since
+        // these rects) it closes.
+        let m = &mut self.session.motion;
+        let picked = |k: &KeyRef| m.selected.contains(k);
+        m.popover_at = m.popover.and_then(|(node, track)| {
+            key_rects
+                .iter()
+                .find(|(_, k)| k.node == node && k.track == track && picked(k))
+                .or_else(|| key_rects.iter().find(|(_, k)| picked(k)))
+                .map(|(r, _)| *r)
+        });
+        if m.popover_at.is_none() {
+            m.popover = None;
         }
         ui.allocate_rect(area, egui::Sense::hover());
     }

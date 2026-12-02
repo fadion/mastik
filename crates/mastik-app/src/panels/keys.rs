@@ -1,5 +1,6 @@
-//! The Key card: in Motion mode, the keys picked in the timeline — their time,
-//! their value and the ease to the next key (`docs/design/motion.md`).
+//! The Key popover: in Motion mode, over the key clicked in the timeline, the
+//! keys picked there — their time, their value and the ease to the next key
+//! (`docs/design/motion.md`).
 //!
 //! The ease is the Prototype card's timing rows (`timing_fields`), with *Steps*
 //! added, which keys alone offer. Several keys picked show what they share and
@@ -26,8 +27,69 @@ const JUMPS: [(Jump, &str); 4] = [
 ];
 
 impl MastikApp {
-    /// The Key card, over the layer's own cards while keys are picked.
-    pub(crate) fn key_card(&mut self, ui: &mut egui::Ui) {
+    /// The Key popover, above the key the timeline drew it from
+    /// (`Motion::popover_at`) while it is open: a *Key* head with its ×, then
+    /// the picked keys' rows. It closes on the ×, `Escape` or a click away;
+    /// the lanes close it when no picked key is drawn.
+    pub(crate) fn key_popover(&mut self, ctx: &egui::Context) {
+        let Some(at) = self
+            .session
+            .motion
+            .popover_at
+            .filter(|_| self.session.motion.popover.is_some())
+        else {
+            return;
+        };
+        // A press on a list of the popover's own (the curve, the jump) is no
+        // click away.
+        let over_overlay = ctx
+            .pointer_interact_pos()
+            .and_then(|p| ctx.layer_id_at(p))
+            .is_some_and(|l| l.order >= egui::Order::Foreground);
+        let mut close = false;
+        let shown = egui::Area::new(egui::Id::new("motion-key-popover"))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(at.center_top() - egui::vec2(0.0, ui::MENU_GAP))
+            .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
+            .show(ctx, |ui| {
+                ui::hold_tab(ui);
+                ui::menu_frame(ui::POPOVER_PAD).show(ui, |ui| {
+                    let inner = ui::menu_inner_w(crate::app::POPOVER_W, ui::POPOVER_PAD);
+                    ui.set_width(inner);
+                    ui.spacing_mut().item_spacing.y = ui::POPOVER_SECTION_GAP;
+                    if ui::popover_head_glyph(ui, Some(icon::KEYFRAME), "Key") {
+                        close = true;
+                    }
+                    self.key_body(ui, inner);
+                });
+            });
+        let menu = shown.response;
+        // Its rows come and go with the ease's kind, and it hangs from its foot.
+        ui::settle_size(ctx, menu.id.with("size"), menu.rect.size());
+        let press_away = super::press_began_away(ctx, menu.layer_id.id, menu.rect, at);
+        let clicked_away = super::dismissed_by_click(super::ClickAway {
+            clicked: ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Primary)),
+            over_overlay,
+            on_menu: menu.contains_pointer(),
+            on_head: ctx.pointer_latest_pos().is_some_and(|p| at.contains(p)),
+            on_picker: false,
+            in_gesture: ctx.dragged_id().is_some() || self.gesture_cancelled,
+            press_away,
+        });
+        if close || clicked_away {
+            self.session.motion.popover = None;
+        } else if ui::popover_escaped(ctx) {
+            // Closed after the body: its fields read the same press as given up.
+            self.session.motion.popover = None;
+        } else {
+            ui::keep_popover_escape(ctx);
+        }
+    }
+
+    /// The picked keys' rows, `w` wide: what they are, their *Time* and
+    /// *Value*, and the ease to the next key.
+    pub(crate) fn key_body(&mut self, ui: &mut egui::Ui, w: f32) {
         let picked = self.session.motion.selected.clone();
         let doc = &self.session.doc;
         // The picked keys that still stand, with their track.
@@ -45,61 +107,57 @@ impl MastikApp {
         let Some(cx) = motion::Ctx::of(doc, &self.session.motion) else {
             return;
         };
-        self.panel(ui, "Key", None, |app, ui| {
-            let w = ui.available_width();
-            let (first, track) = &keys[0];
-            let doc = &app.session.doc;
-            let layer = doc
-                .get(first.node)
-                .map(|n| n.name().to_string())
-                .unwrap_or_default();
-            let next = track.keys.iter().find(|k| k.ms > first.ms).map(|k| k.ms);
-            // Under a scroll a key's place reads in px, in view in percent.
-            let t = app.motion_timeline().unwrap_or_default();
-            let head = match (keys.len(), next) {
-                (1, Some(n)) => format!(
-                    "{layer} {} · {} → {}",
-                    motion::property_name(doc, first.node, track.property),
-                    place(&t, f64::from(first.ms)),
-                    place(&t, f64::from(n))
-                ),
-                (1, None) => format!(
-                    "{layer} {} · {}",
-                    motion::property_name(doc, first.node, track.property),
-                    place(&t, f64::from(first.ms))
-                ),
-                (n, _) => format!("{n} keys"),
-            };
-            ui.label(
-                egui::RichText::new(head)
-                    .size(ui::SMALL_PT)
-                    .color(theme::text::muted()),
+        let (first, track) = &keys[0];
+        let layer = doc
+            .get(first.node)
+            .map(|n| n.name().to_string())
+            .unwrap_or_default();
+        let next = track.keys.iter().find(|k| k.ms > first.ms).map(|k| k.ms);
+        // Under a scroll a key's place reads in px, in view in percent.
+        let t = self.motion_timeline().unwrap_or_default();
+        let head = match (keys.len(), next) {
+            (1, Some(n)) => format!(
+                "{layer} {} · {} → {}",
+                motion::property_name(doc, first.node, track.property),
+                place(&t, f64::from(first.ms)),
+                place(&t, f64::from(n))
+            ),
+            (1, None) => format!(
+                "{layer} {} · {}",
+                motion::property_name(doc, first.node, track.property),
+                place(&t, f64::from(first.ms))
+            ),
+            (n, _) => format!("{n} keys"),
+        };
+        ui.label(
+            egui::RichText::new(head)
+                .size(ui::SMALL_PT)
+                .color(theme::text::muted()),
+        );
+        self.key_time_value(ui, w, &keys, cx.design_ms);
+        // The ease: of each picked key that has a next one.
+        let eased: Vec<(KeyRef, Ease)> = keys
+            .iter()
+            .filter(|(k, t)| t.keys.iter().any(|o| o.ms > k.ms))
+            .filter_map(|(k, t)| t.key_at(k.ms).map(|key| (*k, key.ease)))
+            .collect();
+        if eased.is_empty() {
+            ui::note_line(
+                ui,
+                icon::INFO,
+                theme::text::muted(),
+                "The last key has no ease: nothing follows it",
+                None,
             );
-            app.key_time_value(ui, w, &keys, cx.design_ms);
-            // The ease: of each picked key that has a next one.
-            let eased: Vec<(KeyRef, Ease)> = keys
-                .iter()
-                .filter(|(k, t)| t.keys.iter().any(|o| o.ms > k.ms))
-                .filter_map(|(k, t)| t.key_at(k.ms).map(|key| (*k, key.ease)))
-                .collect();
-            if eased.is_empty() {
-                ui::note_line(
-                    ui,
-                    icon::INFO,
-                    theme::text::muted(),
-                    "The last key has no ease: nothing follows it",
-                    None,
-                );
-                return;
-            }
-            let shared = eased
-                .iter()
-                .all(|(_, e)| *e == eased[0].1)
-                .then_some(eased[0].1);
-            let refs: Vec<KeyRef> = eased.iter().map(|(k, _)| *k).collect();
-            ui::labelled(ui, "Ease to next key", |ui| {
-                app.key_ease_fields(ui, w, &refs, shared, cx.design_ms);
-            });
+            return;
+        }
+        let shared = eased
+            .iter()
+            .all(|(_, e)| *e == eased[0].1)
+            .then_some(eased[0].1);
+        let refs: Vec<KeyRef> = eased.iter().map(|(k, _)| *k).collect();
+        ui::labelled(ui, "Ease to next key", |ui| {
+            self.key_ease_fields(ui, w, &refs, shared, cx.design_ms);
         });
     }
 

@@ -1384,7 +1384,7 @@ pub mod icon {
     /// *Motion mode*'s top-bar switch: a key on a timeline's lane. Not
     /// [`KEYFRAME`], one key.
     pub const MOTION: &str = "\u{f0b0}";
-    /// A key on a timeline: key undo steps, *Add key* and the Key card. A diamond
+    /// A key on a timeline: key undo steps, *Add key* and the Key popover. A diamond
     /// with a filled one inside, so it never reads as [`DIAMOND`]'s operand.
     pub const KEYFRAME: &str = "\u{f0b1}";
     /// The timeline's *Loop*: a closed run with its arrowhead. Not

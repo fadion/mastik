@@ -1,7 +1,7 @@
 //! The *Motion path* card: in Motion mode, the outline a selected layer travels
 //! along and whether it turns with it (`docs/design/motion.md`, *Motion along
 //! a path*). Its keys, the distance in percent, are edited in the timeline
-//! panel's *path* row and the Key card like any other track's.
+//! panel's *path* row and the Key popover like any other track's.
 
 use crate::app::MastikApp;
 use crate::theme::icon;

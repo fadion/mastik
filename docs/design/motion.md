@@ -725,8 +725,8 @@ the exported page and a take's video (`play.md`).
 
 ### Motion mode
 
-- **Motion mode adds to design mode and replaces nothing**: the timeline panel, the Key card,
-  the instance's *Motion* card, the *Motion path* card, Transform's *Scale* and key marks on
+- **Motion mode adds to design mode and replaces nothing**: the timeline panel and its Key
+  popover, the instance's *Motion* card, the *Motion path* card, Transform's *Scale* and key marks on
   fields. Its top-bar switch
   (`icon::MOTION`) sits after undo and redo with a rule each side, before Prototype mode and
   *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
@@ -826,7 +826,7 @@ Each is one step, every layer it touches settled by `settle_node`.
 | `key_tracks` | `F6` | A key at the playhead on every track the selection has; with none, the status line says to key a field first |
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
 | `move_keys` | a drag in the lanes, the arrows | Each picked key moved by one delta, kept sorted and at 0 or later; a key landing on another replaces it; `Alt` copies |
-| `set_key_times` | the Key card's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
+| `set_key_times` | the Key popover's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
 | `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there |
 | `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |
 
@@ -925,7 +925,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   under a scroll or in view to `panel::grid_ms`'s whole px or percent. *Shift+Space* does nothing
   while the timeline follows the scroll, as the disabled play button says. A
   press on a key picks it (`Shift` adds); dragging picked keys moves them; `Shift`+drag on empty
-  lane picks by box.
+  lane picks by box. A click on a key, plain or with `Shift`, also opens the Key popover on it;
+  a drag's start or a box does not, and a box closes it.
 - **The grid** (`panel::grid_ms`) is a frame over time, one px of the range under a scroll and one
   percent in view: a key drag, the arrows' nudge and the playhead's `,` / `.` step by it. The
   ruler marks round places, at most 12: seconds, px from 10, 25, 50, 100, 200, 250, 500, 1000
@@ -964,11 +965,24 @@ Each is one step, every layer it touches settled by `settle_node`.
   scale at the playhead, x and y together; at the design time it is disabled, *At the design time
   a layer's scale is its size*.
 
-### The Key card
+### The Key popover
 
-Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head names one key
-(*Card x · 0.20 s → 1.00 s*, its times read as places: px under a scroll, percent in view) or
-counts several (*3 keys*).
+The picked keys' rows, hung over a key in the timeline (`panels/keys.rs`, `key_popover`, drawn
+by `timeline_panel` after the lanes). A click on a key opens it (`Motion::popover`, the layer
+and track it hangs from); the inspector shows no key rows.
+
+- **Placed on its key**: an `egui::Area` on `ui::menu_frame(ui::POPOVER_PAD)`, `app::POPOVER_W`
+  wide, its foot centred `ui::MENU_GAP` over the key and kept on screen (`constrain_to`). Each
+  frame the lanes set `Motion::popover_at` to that track's picked key, else the first picked key
+  drawn, so it follows the key when *Time* or the arrows move it; with no picked key drawn
+  (scrolled away, or the keys just dragged) it closes. Its height follows the ease's rows
+  (`ui::settle_size`), and it holds `Tab` (`ui::hold_tab`).
+- **It closes** on its ×, on `Escape` (`ui::keep_popover_escape`, `ui::popover_escaped`) and on a
+  click away (`panels::dismissed_by_click`, the key counting as its head); the keys stay picked.
+  A click on empty lane clears the picked keys and so closes it too.
+- **The head** is `ui::popover_head_glyph` with `icon::KEYFRAME` and *Key*. Under it a muted line
+  names one key (*Card x · 0.20 s → 1.00 s*, its times read as places: px under a scroll, percent
+  in view) or counts several (*3 keys*).
 
 - ***Time*** reads and types in ms over time, in whole px of the scroller's offset under a scroll
   and in whole percent of the range in view, writing the ms that lands on that whole one; a place
@@ -996,7 +1010,7 @@ counts several (*3 keys*).
 
 ### The instance's Motion card
 
-Over one selected instance root in Motion mode, after the Key card (`panels/clock.rs`,
+Over one selected instance root in Motion mode (`panels/clock.rs`,
 `clock_card`, from `inspector_ui`). Every setting shows what plays, the instance's own or the
 timeline's, and an edit writes the instance's own (`SetClock`; steps *Change start*, *Change
 delay*, …).
@@ -1034,7 +1048,7 @@ Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
   length. Picking a path, or another, moves the design so the layer's pivot sits on the route at
   the design distance; changing only the turn keeps the keys and the place; *None* removes the
   track. Steps *Move along path*, *Turn with path* and *Remove path*, under `icon::KEYFRAME`.
-- **Its keys** are edited in the timeline panel's *path* row and on the Key card, in %.
+- **Its keys** are edited in the timeline panel's *path* row and in the Key popover, in %.
 
 ## Traps
 

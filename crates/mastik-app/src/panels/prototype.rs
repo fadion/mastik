@@ -5779,7 +5779,7 @@ impl MastikApp {
     /// spring's three numbers, then the motion preview. Answers as
     /// [`Self::transition_fields`] does.
     ///
-    /// For a key (`keys`) the Key card draws its own head, which adds *Steps*,
+    /// For a key (`keys`) the Key popover draws its own head, which adds *Steps*,
     /// and a curve has no duration: a segment lasts until the next key.
     pub(crate) fn timing_fields(
         &mut self,
@@ -9904,8 +9904,9 @@ mod tests {
 
     // --- the ease graph's handles -------------------------------------------
 
-    /// One headless frame of the inspector, 280 wide, with `events`; the clock a
-    /// second on, so a popover's fade has finished and its grounds are opaque.
+    /// One headless frame of the inspector, 280 wide, with `events` (in Motion
+    /// mode the Key popover's rows instead, which hold a key's graph); the clock
+    /// a second on, so a popover's fade has finished and its grounds are opaque.
     fn graph_frame(
         ctx: &egui::Context,
         app: &mut MastikApp,
@@ -9923,7 +9924,10 @@ mod tests {
         ctx.run_ui(input, |ui| {
             ui::claim_popup_escape(ui.ctx());
             ui.set_max_width(280.0);
-            app.inspector_ui(ui)
+            match app.motion_mode() {
+                true => app.key_body(ui, 250.0),
+                false => app.inspector_ui(ui),
+            }
         })
     }
 
@@ -10082,7 +10086,7 @@ mod tests {
         assert_eq!(y2, *ui::CUBIC_Y.end(), "y held at its bound");
     }
 
-    /// The Key card's graph is the same control: a drag of a key's curve handle
+    /// The Key popover's graph is the same control: a drag of a key's curve handle
     /// writes a cubic to the key as one *Change ease* step.
     /// flip: `timing_fields` ignoring the graph's answer for a key → fails at
     /// "a cubic".
