@@ -910,6 +910,7 @@ impl Walk<'_> {
             },
             beside: None,
             follows,
+            layout: false,
         };
         el.motion = Some(Box::new(match scope.own_main.filter(|_| both) {
             // Its main's timeline, on the clock it sets itself, with the one
@@ -924,6 +925,7 @@ impl Walk<'_> {
                     wait_ms: 0,
                     beside: (!parent.anims.is_empty()).then(|| Box::new(parent)),
                     follows: own_follows,
+                    layout: false,
                 }
             }
             None => parent,
@@ -956,26 +958,116 @@ impl Walk<'_> {
     }
 
     /// What a child of a scrolling frame does besides scroll: its scroll
-    /// effect, played on the frame's scroll timeline over its range, and its
-    /// pin, which is reported, since the walk writes every child as scrolling.
+    /// effect, played on the frame's scroll timeline over its range, then its
+    /// pin.
     fn scroll_child(&mut self, el: &mut Element, node: &Node) {
-        use mastik_core::prototype::{Pin, ScrollAxis, ScrollProp};
+        self.scroll_effect(el, node);
+        self.pin(el, node);
+    }
+
+    /// A *Fixed* or *Sticky* child of a scrolling frame undoes the scroll on
+    /// the frame's own scroll timeline: `translate` from 0 to a reach past the
+    /// furthest the frame scrolls, over that many px of scroll from 0 (fixed)
+    /// or from where the child is placed (sticky), so it moves exactly as far
+    /// as the content does. Reported where it cannot be written.
+    fn pin(&mut self, el: &mut Element, node: &Node) {
+        use mastik_core::prototype::{Pin, ScrollAxis};
+        let doc = self.doc;
+        let Some(p) = node.parent().and_then(|p| doc.get(p)) else {
+            return;
+        };
+        let (pin, axis) = (node.play().pin, p.play().scroll);
+        if pin == Pin::Scrolls || axis == ScrollAxis::None {
+            return;
+        }
+        let word = match pin {
+            Pin::Fixed => "Fixed",
+            _ => "Sticky",
+        };
+        let who = format!("{} {}", kind_word(node), label(node));
+        let unwritten = |why: &str| {
+            format!(
+                "{who}: pinned in {0} as {word}; {why}, so it is written as scrolling and moves \
+                 with {0}'s content",
+                p.name()
+            )
+        };
+        if axis == ScrollAxis::Both {
+            self.report
+                .motion(unwritten(&format!("{} scrolls both ways", p.name())));
+            return;
+        }
+        if el.style.iter().any(|(q, _)| *q == "translate")
+            || el.motion.as_ref().is_some_and(|m| m.beside.is_some())
+        {
+            self.report
+                .motion(unwritten("its timeline or scroll effect already moves it"));
+            return;
+        }
+        let across = axis == ScrollAxis::Horizontal;
+        let along = |v: mastik_core::kurbo::Vec2| if across { v.x } else { v.y };
+        // How far the frame's content reaches, a bound on its scroll: the pin
+        // moves one px per px of scroll, so any bound past the furthest is exact.
+        let size = p.kind().box_size().unwrap_or_default();
+        let reach = p
+            .children()
+            .iter()
+            .filter_map(|c| {
+                let b = mastik_core::query::local_box(doc, self.res, *c)?;
+                let placed = self.res.used_local(doc, *c)?;
+                let r = placed.transform_rect_bbox(b);
+                Some(if across { r.x1 } else { r.y1 })
+            })
+            .fold(if across { size.width } else { size.height }, f64::max)
+            .ceil()
+            .max(1.0);
+        let start = match pin {
+            Pin::Fixed => 0.0,
+            _ => self
+                .res
+                .used_local(doc, node.id())
+                .map_or(0.0, |t| along(t.translation()).max(0.0)),
+        };
+        let shift = |v: f64| match across {
+            true => format!("{} 0", px(v)),
+            false => format!("0 {}", px(v)),
+        };
+        let held = motion::Motion {
+            length_ms: 1000,
+            clock: mastik_core::motion::Timeline::default().clock(),
+            anims: vec![motion::Anim {
+                suffix: "pin",
+                property: "translate",
+                frames: format!(
+                    "  0% {{ translate: {}; }}\n  100% {{ translate: {}; }}\n",
+                    shift(0.0),
+                    shift(reach)
+                ),
+            }],
+            reads: motion::Reads::Fixed,
+            wait_ms: 0,
+            beside: None,
+            follows: motion::Follows::Scroll {
+                timeline: format!(
+                    "scroll(nearest {})",
+                    if across { "inline" } else { "block" }
+                ),
+                range: format!("{}px {}px", fmt(start), fmt(start + reach)),
+                scope: None,
+            },
+            layout: true,
+        };
+        match el.motion.as_mut() {
+            Some(m) => m.beside = Some(Box::new(held)),
+            None => el.motion = Some(Box::new(held)),
+        }
+    }
+
+    /// A layer's scroll effect, played on its frame's scroll over its range.
+    fn scroll_effect(&mut self, el: &mut Element, node: &Node) {
+        use mastik_core::prototype::{ScrollAxis, ScrollProp};
         let doc = self.doc;
         let who = format!("{} {}", kind_word(node), label(node));
-        let parent = node.parent().and_then(|p| doc.get(p));
-        if let Some(p) = parent.filter(|p| p.play().scroll != ScrollAxis::None)
-            && node.play().pin != Pin::Scrolls
-        {
-            let pin = match node.play().pin {
-                Pin::Fixed => "Fixed",
-                _ => "Sticky",
-            };
-            self.report.motion(format!(
-                "{who}: pinned in {0} as {pin}; written as scrolling, so it moves with {0}'s \
-                 content",
-                p.name()
-            ));
-        }
         let Some(e) = node.play().scroll_effect.as_ref() else {
             return;
         };
@@ -1084,6 +1176,7 @@ impl Walk<'_> {
                 range: format!("{}px {}px", fmt(from), fmt(to)),
                 scope,
             },
+            layout: false,
         };
         match el.motion.as_mut() {
             Some(m) => m.beside = Some(Box::new(effect)),

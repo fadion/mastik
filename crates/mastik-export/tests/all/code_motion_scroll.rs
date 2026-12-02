@@ -655,34 +655,133 @@ fn a_scroll_effect_shares_a_rule_with_a_timeline() {
     );
 }
 
-/// A pinned child of a scrolling frame is reported, since it is written as
-/// scrolling; a pin under a frame that does not scroll does nothing, as in the
-/// player, and is not.
-///
-/// flip: `scroll_child` not reporting a pin → fails at the report.
-#[test]
-fn a_pinned_child_is_reported() {
-    let (mut doc, _, screen, _, title) = effects(None, Pin::Fixed);
+/// The landing screen with no timeline and a black 400×30 *Bar* in the feed,
+/// `at` px down, pinned as `pin`; the feed scrolls along `axis`, and the
+/// header, outside it, is pinned too, which does nothing. Answers the
+/// document, the screen and the bar.
+fn pinned(pin: Pin, at: f64, axis: ScrollAxis) -> (Document, Resolved, NodeId, NodeId) {
+    let (mut doc, _, screen, _, _) = effects(None, Pin::Fixed);
     let feed = doc.get(screen).unwrap().children()[1];
-    let list = doc.get(feed).unwrap().children()[0];
-    let pin = |id| Operation::SetPlay {
-        id,
-        play: LayerPlay {
-            pin: Pin::Sticky,
-            ..LayerPlay::default()
+    let bar = IdSource::new(0x5F).mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: bar,
+            parent: feed,
+            index: 1,
+            kind: frame(400.0, 30.0),
+            transform: Some(Affine::translate((0.0, at))),
+            name: Some("Bar".into()),
         },
-    };
-    doc.apply(&Transaction(vec![pin(list), pin(title)]))
-        .unwrap();
+        Operation::SetFills {
+            id: bar,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::BLACK).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetPlay {
+            id: bar,
+            play: LayerPlay {
+                pin,
+                ..LayerPlay::default()
+            },
+        },
+        Operation::SetPlay {
+            id: feed,
+            play: LayerPlay {
+                scroll: axis,
+                ..LayerPlay::default()
+            },
+        },
+    ]))
+    .unwrap();
     let res = Resolved::rebuild(&doc);
+    (doc, res, screen, bar)
+}
+
+/// A pinned child undoes its frame's scroll on the frame's own scroll
+/// timeline, outside the reduced-motion wrap, since a pin is layout: a fixed
+/// one from 0, a sticky one from where it is placed, each over the content's
+/// 900 px reach. A frame scrolling both ways is reported instead.
+///
+/// flip: `sheet` writing a pin's rule inside the reduced-motion wrap → fails
+/// at "outside the wrap".
+#[test]
+fn a_pinned_child_undoes_the_scroll() {
+    let rule = |css: &str| {
+        let at = css.find(".bar {").unwrap_or_else(|| panic!("{css}"));
+        css[at..at + css[at..].find('}').unwrap()].to_string()
+    };
+    let (doc, res, screen, _) = pinned(Pin::Fixed, 0.0, ScrollAxis::Vertical);
     let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    let media = css
+        .find("@media (prefers-reduced-motion")
+        .unwrap_or(css.len());
+    let pin = css.find("animation-name: bar-pin;").expect("the pin");
+    assert!(pin < media, "outside the wrap: {css}");
+    let bar = &css[css[..pin].rfind(".bar {").unwrap()..];
+    assert!(
+        bar.contains("animation-timeline: scroll(nearest block);"),
+        "{css}"
+    );
+    assert!(bar.contains("animation-range: 0px 900px;"), "{css}");
+    assert!(
+        css.contains("0% { translate: 0 0; }\n  100% { translate: 0 900px; }"),
+        "{css}"
+    );
+    assert!(out.motion.is_empty(), "{:?}", out.motion);
+
+    let (doc, res, screen, _) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    assert!(css.contains("animation-range: 100px 1000px;"), "{css}");
+    assert!(!rule(&css).contains("position: sticky"), "{css}");
+
+    let (doc, res, screen, _) = pinned(Pin::Sticky, 100.0, ScrollAxis::Both);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    assert!(!file(&out, "styles.css").contains("bar-pin"));
     assert_eq!(
         out.motion,
         [
-            "frame “List”: pinned in Feed as Sticky; written as scrolling, so it moves with \
-             Feed's content"
+            "frame “Bar”: pinned in Feed as Sticky; Feed scrolls both ways, so it is written \
+             as scrolling and moves with Feed's content"
         ]
     );
+}
+
+/// In Chrome, a fixed bar stays at the feed's top as the feed scrolls, and a
+/// sticky one 100 px down scrolls with the content until it reaches the top,
+/// then stays, as the player's `scroll_shift` draws them.
+///
+/// flip: `Walk::pin` starting a sticky pin's range at 0 → fails at "sticky at
+/// 50 px".
+#[test]
+fn the_browser_holds_pins_as_the_player_does() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (doc, res, screen, _) = pinned(Pin::Fixed, 0.0, ScrollAxis::Vertical);
+    for offset in [0.0, 100.0, 300.0] {
+        let ink = sample(&doc, &res, screen, &browser, offset, 75.0);
+        assert!(ink > 0.98, "fixed at {offset} px: {ink}");
+    }
+    let (doc, res, screen, _) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
+    // The feed's top is 60 down; the bar's middle is 15 under its top, which
+    // sits 160 − offset down until the scroll reaches 100.
+    for (offset, y, name) in [
+        (0.0, 175.0, "sticky at 0 px"),
+        (50.0, 125.0, "sticky at 50 px"),
+        (250.0, 75.0, "sticky at 250 px"),
+    ] {
+        let ink = sample(&doc, &res, screen, &browser, offset, y);
+        assert!(ink > 0.98, "{name}: {ink}");
+    }
 }
 
 /// Scrolled to three offsets in Chrome, the title's opacity is the effect's

@@ -127,6 +127,7 @@ pub(crate) fn plan(
             wait_ms: 0,
             beside: None,
             follows: Default::default(),
+            layout: false,
         };
         let ctx = Ctx {
             doc,
@@ -150,6 +151,7 @@ pub(crate) fn plan(
                     wait_ms: 0,
                     beside: (!around.anims.is_empty()).then(|| Box::new(around)),
                     follows: Default::default(),
+                    layout: false,
                 }
             }
             None => around,

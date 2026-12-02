@@ -78,6 +78,9 @@ pub(crate) struct Motion {
     pub beside: Option<Box<Motion>>,
     /// What its progress follows: the clock, or a scroll or view timeline.
     pub follows: Follows,
+    /// Layout, not motion: a pin, which reduced motion keeps, so the sheet
+    /// writes it outside the reduced-motion wrap.
+    pub layout: bool,
 }
 
 /// What an animation's progress follows.
@@ -1512,9 +1515,6 @@ pub(crate) fn sheet<'a>(
         );
     }
     let outer = if wrap { "  " } else { "" };
-    if wrap {
-        out.push_str("@media (prefers-reduced-motion: no-preference) {\n");
-    }
     let scrolled = |r: &Rule| {
         r.motion.as_ref().is_some_and(|m| {
             std::iter::once(&m.follows)
@@ -1539,11 +1539,49 @@ pub(crate) fn sheet<'a>(
         }
         let _ = writeln!(out, "{indent}}}");
     };
-    for r in rules.iter().filter(|r| !scrolled(r)) {
+    // A pin is layout, which reduced motion keeps: its part of a rule is
+    // written alone outside the wrap, before the wrapped whole that overrides it.
+    let layout_part = |r: &Rule| -> Option<Rule> {
+        let m = r.motion.as_ref()?;
+        let part = match (m.layout, &m.beside) {
+            (true, _) => Motion {
+                beside: None,
+                ..m.clone()
+            },
+            (false, Some(b)) if b.layout => (**b).clone(),
+            _ => return None,
+        };
+        Some(Rule {
+            selector: r.selector.clone(),
+            name: r.name.clone(),
+            motion: Some(part),
+        })
+    };
+    let only_layout = |r: &Rule| {
+        r.motion
+            .as_ref()
+            .is_some_and(|m| m.layout && m.beside.is_none())
+    };
+    let wrapped: Vec<&Rule> = rules.iter().filter(|r| !(wrap && only_layout(r))).collect();
+    let wrap = wrap && !wrapped.is_empty();
+    if wrap || wrapped.len() < rules.len() {
+        let pins: Vec<Rule> = rules.iter().filter_map(layout_part).collect();
+        if !pins.is_empty() {
+            out.push_str("@supports (animation-timeline: scroll()) {\n");
+            for r in &pins {
+                write_rule(&mut out, r, "  ");
+            }
+            out.push_str("}\n");
+        }
+    }
+    if wrap {
+        out.push_str("@media (prefers-reduced-motion: no-preference) {\n");
+    }
+    for r in wrapped.iter().filter(|r| !scrolled(r)) {
         write_rule(&mut out, r, outer);
     }
     // A browser without scroll-driven animations keeps the design.
-    if rules.iter().any(scrolled) {
+    if wrapped.iter().any(|r| scrolled(r)) {
         let inner = format!("{outer}  ");
         let _ = writeln!(out, "{outer}@supports (animation-timeline: scroll()) {{");
         for (class, names) in &scopes {
@@ -1553,7 +1591,7 @@ pub(crate) fn sheet<'a>(
                 names.join(", ")
             );
         }
-        for r in rules.iter().filter(|r| scrolled(r)) {
+        for r in wrapped.iter().filter(|r| scrolled(r)) {
             write_rule(&mut out, r, &inner);
         }
         let _ = writeln!(out, "{outer}}}");
@@ -1802,6 +1840,7 @@ mod tests {
             wait_ms: 0,
             beside: None,
             follows: Follows::Time,
+            layout: false,
         };
         let mut dot = Element::new("div", "dot".into());
         dot.motion = Some(Box::new(motion(500)));

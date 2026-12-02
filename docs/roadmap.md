@@ -28,13 +28,6 @@ along a path, onion skin, a list's
 model, save format, MCP, compare, player, code export and editor are built
 (`design/motion.md`); the rules below go there as each part lands.
 
-**Next**, in order:
-
-- **Code export: write *Sticky* and *Fixed* pins.** They are reported today and written as
-  scrolling (`design/motion.md`, *Scroll-driven timelines in code*). The walk places a scrolling
-  frame's children absolutely, where `position: sticky` does nothing, so a sticky child needs a
-  flow of its own, and a fixed one an element outside the scroll container at the same place.
-
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the

@@ -505,8 +505,16 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   it. On a layer that also plays a timeline it joins that rule's lists (`Motion::beside`); when
   the timeline already sets `translate`, `rotate`, `scale` or the origin, a moving effect is left
   out and reported.
-- **A pin is reported, not written**: a *Sticky* or *Fixed* child of a scrolling frame is written
-  as scrolling, *pinned in Feed as Sticky; written as scrolling, so it moves with Feed's content*.
+- **A pin undoes the scroll on the frame's own timeline** (`Walk::pin`): a *Fixed* or *Sticky*
+  child of a scrolling frame animates `translate` from 0 to the content's reach (a bound past the
+  furthest the frame scrolls, so one px per px of scroll is exact) on `scroll(nearest block)`
+  (`inline` across), over that reach from 0 for *Fixed* and from where the child is placed for
+  *Sticky*, as the player's `scroll_shift`. The walk places children absolutely, where `position:
+  sticky` does nothing, so the scroll timeline is the one way to write it. A pin is layout, not
+  motion (`Motion::layout`): the sheet writes its part of a rule alone in its own `@supports`
+  outside the reduced-motion wrap, before the wrapped whole, so reduced motion keeps it. Reported
+  and written as scrolling: a frame scrolling both ways, and a child whose timeline or scroll
+  effect already sets `translate`.
 - **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
   `animation-timing-function: linear`, `animation-fill-mode: both`, the timeline and the range;
   no delay or repeat. A use of a main whose timeline follows the scroll or the view sets no
