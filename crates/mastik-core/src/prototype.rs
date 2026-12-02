@@ -36,7 +36,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 /// A layer id in its wire form, `"<actor-hex>:<seq>"`, as every other saved id.
-mod wire {
+pub(crate) mod wire {
     use crate::id::NodeId;
     use serde::{Deserialize, Deserializer, Serializer};
 

@@ -137,6 +137,12 @@ pub enum Refusal {
     SplitCorners,
     /// Only a frame's or shape's own box has a width and height to key.
     NoSize,
+    /// The path layer is gone, is the layer itself, or has no outline.
+    NoPath,
+    /// The layer moves along a path, which a turn or scale would turn with it.
+    OnPath,
+    /// The layer turns or scales, which would turn a path it moved along.
+    Turned,
 }
 
 impl Refusal {
@@ -158,6 +164,15 @@ impl Refusal {
             Refusal::NoCorners => "only a frame's or rectangle's corners can be keyed",
             Refusal::SplitCorners => "the corners are split; link them to key one radius",
             Refusal::NoSize => "only a frame's or shape's own box has a size to key",
+            Refusal::NoPath => "a layer travels another layer's outline: a path or a shape",
+            Refusal::OnPath => {
+                "the layer moves along a path; CSS turns and scales outside it, so the path \
+                 would turn too"
+            }
+            Refusal::Turned => {
+                "the layer's rotation or scale is keyed; CSS turns and scales outside a path, \
+                 so the path would turn too"
+            }
         }
     }
 
@@ -284,9 +299,17 @@ fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
             })
         }
         Property::Visible => unbound(n.visible_var()),
-        Property::X | Property::Y | Property::Rotation | Property::ScaleX | Property::ScaleY => {
-            Ok(())
+        Property::X | Property::Y => Ok(()),
+        Property::Rotation | Property::ScaleX | Property::ScaleY => {
+            match n.tracks().iter().any(|t| t.property.path().is_some()) {
+                true => Err(Refusal::OnPath),
+                false => Ok(()),
+            }
         }
+        Property::Path { .. } => match n.tracks().iter().any(|t| t.property.turns()) {
+            true => Err(Refusal::Turned),
+            false => Ok(()),
+        },
     }
 }
 
@@ -399,6 +422,9 @@ impl Fields {
             Property::Width => num(self.kind.box_size()?.width),
             Property::Height => num(self.kind.box_size()?.height),
             Property::Visible => num(if self.visible { 1.0 } else { 0.0 }),
+            // No field stores a path's distance: the design is wherever the
+            // track's own value at the design time puts the layer.
+            Property::Path { .. } => None,
             Property::X
             | Property::Y
             | Property::Rotation
@@ -427,7 +453,93 @@ pub fn keyable(doc: &Document, id: NodeId, property: Property) -> Result<NodeId,
     let owner = scope_of(doc, id)
         .filter(|s| is_scope(doc, *s))
         .ok_or(Refusal::NoOwner)?;
-    field_keyable(n, property).map(|()| owner)
+    field_keyable(n, property)?;
+    if let Some((path, _)) = property.path()
+        && (path == id || !is_route(doc, path))
+    {
+        return Err(Refusal::NoPath);
+    }
+    Ok(owner)
+}
+
+/// Whether layer `path` has an outline a layer may travel: a path or a shape.
+pub fn is_route(doc: &Document, path: NodeId) -> bool {
+    doc.get(path)
+        .is_some_and(|n| crate::geometry::local_path(n.kind()).is_some())
+}
+
+/// The design time of the timeline layer `id`'s tracks of side `by_parent`
+/// play on: the timeline around an instance root for its own, its main's for
+/// the rest, else its scope's.
+pub fn design_ms_of(doc: &Document, id: NodeId, by_parent: bool) -> u32 {
+    let scope = match by_parent {
+        true => owner(doc, id),
+        false if is_instance_root(doc, id) => Some(id),
+        false => scope_of(doc, id),
+    };
+    scope.map_or(0, |s| timeline_of(doc, s).design_ms)
+}
+
+/// The route layer `id` travels along layer `path`'s outline, in `id`'s
+/// parent's space: where layout put both. `None` when the path is gone or has
+/// no outline, which readers skip.
+pub fn route(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    path: NodeId,
+) -> Option<crate::motion::Route> {
+    let outline = res.shape_path(path)?;
+    let parent = doc.get(id)?.parent()?;
+    let to_parent = res.world_transform(parent)?.inverse() * res.world_transform(path)?;
+    crate::motion::Route::new(&(to_parent * outline.clone()))
+}
+
+/// `pose` with its path track, if it has one, folded into its offset and turn
+/// ([`along`]).
+pub fn follow(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    tracks: &[Keyed<Track>],
+    pose: &mut Pose,
+) {
+    let (offset, turn) = along(doc, res, id, tracks, pose);
+    pose.offset += offset;
+    pose.rotation += turn;
+}
+
+/// What `pose`'s path distance adds to layer `id`'s offset and turn
+/// ([`crate::motion::Pose::follow`]), the path track's own design distance
+/// read from `tracks` at its timeline's design time; nothing without one, or
+/// with its path gone.
+pub fn along(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    tracks: &[Keyed<Track>],
+    pose: &Pose,
+) -> (Vec2, f64) {
+    let none = (Vec2::ZERO, 0.0);
+    let Some(t) = tracks.iter().find(|t| t.property.path().is_some()) else {
+        return none;
+    };
+    let Some((path, _)) = t.property.path() else {
+        return none;
+    };
+    let Some(route) = route(doc, res, id, path) else {
+        return none;
+    };
+    let design = f64::from(design_ms_of(doc, id, t.by_parent));
+    let Some(d) = sample(t, design).number() else {
+        return none;
+    };
+    let mut only = Pose {
+        values: pose.values.clone(),
+        ..Pose::default()
+    };
+    only.follow(&route, d);
+    (only.offset, only.rotation)
 }
 
 /// The solid colour of fill `item` in `fills`, if it is one.
@@ -677,7 +789,8 @@ pub fn value_ops(
 }
 
 /// The operations that draw `id` under `pose` over `design`, its absolute
-/// values landing on `base`.
+/// values landing on `base` and its path distance folded into its transform
+/// ([`follow`]).
 pub fn pose_ops(
     doc: &Document,
     res: &Resolved,
@@ -687,10 +800,14 @@ pub fn pose_ops(
     base: &Fields,
 ) -> Vec<Operation> {
     let mut ops = Vec::new();
+    let mut pose = pose.clone();
+    if let Some(n) = doc.get(id) {
+        follow(doc, res, id, n.tracks(), &mut pose);
+    }
     if !pose.transform_is_neutral() {
         ops.push(Operation::SetTransform {
             id,
-            transform: crate::motion::compose(design, pivot_of(doc, res, id), pose),
+            transform: crate::motion::compose(design, pivot_of(doc, res, id), &pose),
         });
     }
     ops.extend(value_ops(id, base, pose.opacity, &pose.values));

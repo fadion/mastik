@@ -487,6 +487,7 @@ fn registration(property: &str) -> (&'static str, &'static str) {
         "--m-r" | "--p-r" => ("<angle>", "0deg"),
         "--m-sx" | "--m-sy" | "--m-op" | "--p-sx" | "--p-sy" | "--p-op" => ("<number>", "1"),
         "--m-vis" => ("visible | hidden", "visible"),
+        "--m-path" => ("<percentage>", "0%"),
         p if p.contains("color") => ("<color>", "transparent"),
         _ => ("<length>", "0px"),
     }
@@ -504,8 +505,31 @@ fn css_value(property: Property, value: Value) -> String {
             true => "visible".into(),
             false => "hidden".into(),
         },
+        (Property::Path { .. }, Value::Number(v)) => percent(v),
         (_, Value::Number(v)) => px(v),
     }
+}
+
+/// A path's distance, 0–1, as `offset-distance` takes it.
+pub(super) fn percent(v: f64) -> String {
+    format!("{}%", num(v * 100.0, 4))
+}
+
+/// `path` as the data of CSS `path()`, in px to two places.
+pub(super) fn css_path(path: &mastik_core::kurbo::BezPath) -> String {
+    use mastik_core::kurbo::PathEl;
+    let p = |p: Point| format!("{} {}", num(p.x, 2), num(p.y, 2));
+    let mut out: Vec<String> = Vec::new();
+    for el in path.elements() {
+        out.push(match *el {
+            PathEl::MoveTo(a) => format!("M {}", p(a)),
+            PathEl::LineTo(a) => format!("L {}", p(a)),
+            PathEl::QuadTo(a, b) => format!("Q {} {}", p(a), p(b)),
+            PathEl::CurveTo(a, b, c) => format!("C {} {} {}", p(a), p(b), p(c)),
+            PathEl::ClosePath => "Z".into(),
+        });
+    }
+    out.join(" ")
 }
 
 /// `v` with at most `places` decimals, trailing zeros trimmed.

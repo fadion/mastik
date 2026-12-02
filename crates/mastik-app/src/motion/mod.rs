@@ -569,8 +569,12 @@ pub(crate) fn rewrite(
         let mut tracks = all.clone();
         let old = pose(&tracks, bp, at);
         // An instance root keyed by both owners is drawn with its main's pose
-        // too; the edit is read off what is drawn and keyed on the scope's side.
-        let other = other_pose(doc, cx.owner, id, at);
+        // too, and a layer on a path where its path track puts it; the edit is
+        // read off what is drawn and keyed on the scope's side.
+        let mut other = other_pose(doc, cx.owner, id, at);
+        let along = keying::along(doc, res, id, &tracks, &old);
+        other.offset += along.0;
+        other.rotation += along.1;
         let shown = old.combine(&other);
         let has = |tracks: &[Keyed<Track>], p: Property| {
             tracks.iter().any(|t| t.property == p && t.by_parent == bp)
@@ -995,6 +999,123 @@ pub(crate) fn toggle_key(
         cx.design_ms,
         side,
     )))
+}
+
+/// The layers `id` may travel along on `scope`'s timeline: every member with
+/// an outline but `id`, the layers under it and those it sits in, in the
+/// panel's order.
+pub(crate) fn path_choices(doc: &Document, scope: NodeId, id: NodeId) -> Vec<NodeId> {
+    // Whether `a` is `b` or sits under it.
+    let under = |a: NodeId, b: NodeId| {
+        let mut at = Some(a);
+        // Bounded by the node count, as every ancestor walk is.
+        for _ in 0..=doc.len() {
+            match at {
+                Some(x) if x == b => return true,
+                Some(x) => at = doc.get(x).and_then(|n| n.parent()),
+                None => return false,
+            }
+        }
+        false
+    };
+    members(doc, scope)
+        .into_iter()
+        .map(|(m, _)| m)
+        .filter(|m| !under(*m, id) && !under(id, *m) && keying::is_route(doc, *m))
+        .collect()
+}
+
+/// The path track `id` has on `scope`'s timeline, if any.
+pub(crate) fn path_track(doc: &Document, scope: NodeId, id: NodeId) -> Option<Keyed<Track>> {
+    own_tracks(doc, scope, id)
+        .into_iter()
+        .find(|t| t.property.path().is_some())
+}
+
+/// `id` set to travel along layer `path`, turning with it when `turn`, or its
+/// path track removed with `None`. A new track keys 0% at the timeline's start
+/// and 100% at its end; a changed one keeps its keys. A new or changed path
+/// moves the design so the layer's pivot sits on the path where the design time
+/// puts it, since the layer travels the path's shape from where it stands.
+pub(crate) fn set_path(
+    doc: &Document,
+    res: &Resolved,
+    ids: &mut mastik_core::IdSource,
+    cx: Ctx,
+    id: NodeId,
+    to: Option<(NodeId, bool)>,
+) -> Option<Transaction> {
+    let n = doc.get(id)?;
+    let bp = keying::by_parent_in(doc, id, cx.owner);
+    let mut tracks = n.tracks().to_vec();
+    let at = tracks
+        .iter()
+        .position(|t| t.property.path().is_some() && t.by_parent == bp);
+    let Some((path, turn)) = to else {
+        tracks.remove(at?);
+        return Some(Transaction(settle_node(
+            doc,
+            res,
+            id,
+            tracks,
+            cx.design_ms,
+            bp,
+        )));
+    };
+    let property = Property::Path { layer: path, turn };
+    keying::keyable(doc, id, property).ok()?;
+    let was = at.and_then(|i| tracks[i].property.path());
+    if was == Some((path, turn)) {
+        return None;
+    }
+    match at {
+        Some(i) => tracks[i].value.property = property,
+        None => {
+            let key = |ms, v| Key {
+                ms,
+                value: Value::Number(v),
+                ease: Ease::default(),
+            };
+            let length = keying::timeline_of(doc, cx.owner).length_ms;
+            tracks.push(Keyed::new(
+                ids.mint_item(),
+                Track {
+                    property,
+                    keys: vec![key(0, 0.0), key(length, 1.0)],
+                    by_parent: bp,
+                },
+            ));
+        }
+    }
+    let d = tracks
+        .iter()
+        .find(|t| t.property == property && t.by_parent == bp)
+        .and_then(|t| sample(t, f64::from(cx.design_ms)).number())?;
+    let mut ops = settle_node(doc, res, id, tracks, cx.design_ms, bp);
+    if was.is_some_and(|(p, _)| p == path) {
+        return Some(Transaction(ops));
+    }
+    // Onto the path: the pivot, where the design draws it, to the path's point.
+    let (on, _) = keying::route(doc, res, id, path)?.at(d);
+    let design = ops
+        .iter()
+        .rev()
+        .find_map(|op| match op {
+            Operation::SetTransform { id: i, transform } if *i == id => Some(*transform),
+            _ => None,
+        })
+        .unwrap_or_else(|| n.transform());
+    let pivot = design * keying::pivot_of(doc, res, id);
+    let moved = Affine::translate(on - pivot) * design;
+    ops.retain(|op| !matches!(op, Operation::SetTransform { id: i, .. } if *i == id));
+    ops.insert(
+        0,
+        Operation::SetTransform {
+            id,
+            transform: moved,
+        },
+    );
+    Some(Transaction(ops))
 }
 
 /// The Transform card's *Scale* in Motion mode: scale x and y keyed together at

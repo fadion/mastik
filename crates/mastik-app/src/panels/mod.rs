@@ -25,6 +25,7 @@ pub(crate) mod layers;
 mod layout;
 mod list;
 pub(crate) use list::{list_targets, picture_words};
+mod motion_path;
 pub(crate) mod paint;
 mod picker;
 mod picker_mesh;

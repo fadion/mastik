@@ -1421,7 +1421,10 @@ fn value_text(p: Property, v: Value) -> String {
     match (p, v) {
         (Property::X | Property::Y, Value::Number(n)) => format!("{n:+.1}"),
         (Property::Rotation, Value::Number(n)) => format!("{n:+.1}°"),
-        (Property::ScaleX | Property::ScaleY | Property::Opacity, Value::Number(n)) => {
+        (
+            Property::ScaleX | Property::ScaleY | Property::Opacity | Property::Path { .. },
+            Value::Number(n),
+        ) => {
             format!("{:.0}%", n * 100.0)
         }
         (Property::Visible, Value::Number(n)) => match n >= 0.5 {

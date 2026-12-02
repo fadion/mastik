@@ -43,6 +43,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **An inserted icon or photo carries its credit on its layer** (`Node::credit`): written once by the insert, never edited or drawn, kept by every copy and by an ungroup, dropped when a photo's picture is replaced. Exports write it once per file (SVG metadata, a comment atop code export's page), not per element.
 - **An annotation is specification, not conversation**: one text per layer (`Node::note`), with no authors, replies or resolved state, which keeps it apart from the comment tool `non-goals.md` declines. It is the layer's own: copies keep it and a main's never reaches its instances.
 - **A live brush is a link on the path layer** (`Node::brush`), drawn from the brush layer's whole look in place of the path's strokes, its fills still drawn, and no copy of the brush kept; so it cannot be a stroke paint. **A link never names nothing**: deleting the brush bakes its users in the same step, and a paste where the brush is not takes a baked twin.
+- **A motion path is travelled from where the layer stands, not on the path**: the layer moves by the route between the distance its design shows and the distance played, so the stored design stays the timeline at its design time with no field for the distance. Its reference dangles as a prototype target does but no copy remaps it, since the shape is what is travelled, not its place (`design/motion.md`, *Motion along a path*).
 
 ## Operations and the commit
 

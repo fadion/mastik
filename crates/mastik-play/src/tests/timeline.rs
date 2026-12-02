@@ -802,3 +802,53 @@ fn a_lists_stagger_plays_each_row_late_by_its_place() {
     assert_eq!(inside(&p, rows[0]), Some(25.0), "the template's inside");
     assert_eq!(inside(&p, rows[2]), Some(5.0), "its inside lags too");
 }
+
+/// A layer on a path plays along the path's shape from where it stands: half
+/// way along an L of two 100 px strokes it has moved 100 px right.
+///
+/// flip: `Player::pose_now` leaving out `keying::follow` → fails at "posed",
+/// the pose then being neutral.
+#[test]
+fn a_layer_plays_along_its_path() {
+    let mut fx = Fx::new();
+    let screen = fx.frame("Screen", 0.0, 300.0, 300.0);
+    let mut path = mastik_core::kurbo::BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((100.0, 0.0));
+    path.line_to((100.0, 100.0));
+    let route = fx.node(
+        screen,
+        "Route",
+        NodeKind::Path {
+            path,
+            corner_radii: Vec::new(),
+            corner_smoothing: 0.0,
+            mirror: Default::default(),
+        },
+        (20.0, 30.0),
+    );
+    let card = fx.rect(screen, "Card", 40.0, 60.0, 20.0, 10.0);
+    keyed(
+        &mut fx,
+        card,
+        vec![(
+            Property::Path {
+                layer: route,
+                turn: false,
+            },
+            vec![key(0, 0.0), key(1000, 1.0)],
+        )],
+    );
+    timeline(&mut fx, screen, 1000, Begin::AfterTransition);
+    let mut p = fx.play(screen);
+    p.tick(500.0);
+    let (_, at) = drawn(&p, card);
+    let at = at.expect("posed");
+    assert!(
+        (at - Vec2::new(100.0, 0.0)).hypot() < 1e-3,
+        "along the path: {at:?}"
+    );
+    p.tick(250.0);
+    let (_, at) = drawn(&p, card);
+    assert!((at.expect("posed") - Vec2::new(100.0, 50.0)).hypot() < 1e-3);
+}

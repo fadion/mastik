@@ -696,3 +696,64 @@ fn set_key_times_takes_every_picked_key_to_one_time() {
         "the later key wins"
     );
 }
+
+/// Picking a path keys 0% to 100% over the timeline and puts the card's pivot
+/// on the path's start, where the design time stands; a turn keeps the keys
+/// and the place; *None* takes the track off and leaves the card where it is.
+///
+/// flip: `set_path` keeping the design where it was → fails at "onto the
+/// path".
+#[test]
+fn picking_a_path_puts_the_layer_on_it() {
+    let mut f = fixture();
+    let route = f.ids.mint();
+    let mut path = mastik_core::kurbo::BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((200.0, 0.0));
+    let screen = f.screen;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::CreateNode {
+            id: route,
+            parent: screen,
+            index: 0,
+            kind: NodeKind::Path {
+                path,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: Default::default(),
+            },
+            transform: Some(Affine::translate((150.0, 200.0))),
+            name: Some("Route".into()),
+        }]),
+    );
+    assert_eq!(path_choices(&f.doc, f.screen, f.card), vec![route]);
+    let (card, c) = (f.card, cx(&f, 0, false));
+    let tx = set_path(&f.doc, &f.res, &mut f.ids, c, card, Some((route, false))).expect("a path");
+    apply(&mut f, tx);
+    let pivot = f.doc.get(card).unwrap().transform() * Point::new(50.0, 25.0);
+    assert!(
+        (pivot - Point::new(150.0, 200.0)).hypot() < 1e-6,
+        "onto the path: {pivot:?}"
+    );
+    let t = path_track(&f.doc, f.screen, card).expect("a path track");
+    let keys: Vec<(u32, f64)> = t
+        .keys
+        .iter()
+        .map(|k| (k.ms, k.value.number().unwrap()))
+        .collect();
+    assert_eq!(keys, vec![(0, 0.0), (1000, 1.0)]);
+
+    let placed = f.doc.get(card).unwrap().transform();
+    let tx = set_path(&f.doc, &f.res, &mut f.ids, c, card, Some((route, true))).expect("a turn");
+    apply(&mut f, tx);
+    let turned = path_track(&f.doc, f.screen, card).unwrap();
+    assert_eq!(turned.property.path(), Some((route, true)));
+    assert_eq!(turned.keys, t.keys, "the keys kept");
+    assert_eq!(f.doc.get(card).unwrap().transform(), placed);
+
+    let tx = set_path(&f.doc, &f.res, &mut f.ids, c, card, None).expect("off");
+    apply(&mut f, tx);
+    assert!(path_track(&f.doc, f.screen, card).is_none());
+    assert_eq!(f.doc.get(card).unwrap().transform(), placed);
+}

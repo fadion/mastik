@@ -9640,6 +9640,63 @@ fn set_track_writes_and_removes_one_track() {
     assert!(tracks(&doc, inst)[0].by_parent, "the timeline around it");
 }
 
+/// `set_track` writes a path track naming its layer by id, leaving the design
+/// where it stands, and refuses a rotation beside it, and a layer travelling
+/// its own outline, in `keyable`'s words.
+///
+/// flip: `field_keyable` letting a rotation beside a path through → the door's
+/// own `PathTurns` refuses it instead, and fails at "turns".
+#[test]
+fn set_track_writes_a_path_and_refuses_a_turn_beside_it() {
+    use mastik_core::motion::Property;
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, _, _] = motion_page(&mut doc, &mut ids, page);
+    let route = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": screen.to_wire(), "kind": rect(200.0, 100.0), "name": "Route" }),
+    )[0];
+    let c = card.to_wire();
+    let placed = doc.get(card).unwrap().transform();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": { "Path": { "layer": route.to_wire(), "turn": true } },
+                "keys": [{ "ms": 0, "value": 0 }, { "ms": 800, "value": 1 }] }),
+    );
+    let t = &doc.get(card).unwrap().tracks()[0];
+    assert_eq!(
+        t.property,
+        Property::Path {
+            layer: route,
+            turn: true
+        }
+    );
+    assert_eq!(
+        doc.get(card).unwrap().transform(),
+        placed,
+        "where it stands"
+    );
+    let turns = refused_why(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "Rotation",
+                "keys": [{ "ms": 0, "value": 0 }, { "ms": 800, "value": 90 }] }),
+    );
+    assert!(turns.contains("moves along a path"), "turns: {turns}");
+    let own = refused_why(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": route.to_wire(), "property": { "Path": { "layer": route.to_wire() } },
+                "keys": [{ "ms": 0, "value": 0 }] }),
+    );
+    assert!(own.contains("another layer's outline"), "{own}");
+}
+
 /// `set_track` refuses what may not be keyed in `keyable`'s words, the door's
 /// `motion::check` errors, a scale off 1 at the design time, and `by_parent` off
 /// an instance root; a key past the length is written and said.

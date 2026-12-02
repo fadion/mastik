@@ -4590,8 +4590,9 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
             play: n
                 .play
                 .map_layers(&mut |id| map.get(&id).copied().unwrap_or(id)),
-            // Duplicate and paste carry motion: a track names only its own
-            // layer's fills, whose item ids a copy keeps.
+            // Duplicate and paste carry motion: a track names its own layer's
+            // items, whose ids a copy keeps, or a path layer, never remapped
+            // since its shape, not its place, is what the copy travels.
             tracks: n.tracks.clone(),
             timeline: n.timeline,
             clock: n.clock,

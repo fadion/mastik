@@ -53,6 +53,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             22 => migrate_22_to_23(&mut value),
             23 => migrate_23_to_24(&mut value),
             24 => migrate_24_to_25(&mut value),
+            25 => migrate_25_to_26(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -578,6 +579,19 @@ fn migrate_24_to_25(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(25u32);
+    }
+}
+
+/// v25 → v26: a path track (`Property::Path`). A number only: a v25 file keys
+/// none, and the older build would drop such a track on load.
+fn migrate_25_to_26(value: &mut Value) {
+    value["schema_version"] = Value::from(26u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(26u32);
     }
 }
 

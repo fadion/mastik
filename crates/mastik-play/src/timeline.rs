@@ -251,10 +251,12 @@ impl Player {
     }
 
     /// The pose `id`'s tracks give it now, `None` when it draws its design: an
-    /// instance root keyed by both of its timelines takes both, combined.
+    /// instance root keyed by both of its timelines takes both, combined, and a
+    /// path's distance folded into the transform.
     pub(crate) fn pose_now(&self, id: NodeId) -> Option<Pose> {
         let tracks = self.doc.get(id)?.tracks();
-        self.timelines
+        let mut pose = self
+            .timelines
             .layers
             .get(&id)?
             .iter()
@@ -266,7 +268,9 @@ impl Player {
                 let (ms, length) = self.timeline_ms(*owner, late)?;
                 Some(pose(&played(tracks, length), *by_parent, ms))
             })
-            .reduce(|a, b| a.combine(&b))
+            .reduce(|a, b| a.combine(&b))?;
+        mastik_core::keying::follow(&self.doc, &self.res, id, tracks, &mut pose);
+        Some(pose)
     }
 
     /// Whether `id`'s visibility track shows it now; `None` when it has none

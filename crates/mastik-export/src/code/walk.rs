@@ -758,14 +758,13 @@ impl Walk<'_> {
             (None, true) => motion::Reads::Fixed,
             (None, false) => motion::Reads::Screen,
         };
-        let baked = placed.baked();
         // Keyed by both owners: the timeline around it animates `--p-*`, its
         // main's `--m-*`, which compose as `Pose::combine` does.
         let both = !scope.own.is_empty() && !used;
-        let (anims, kept) = self.anims_of(el, node, &scope.tracks, &timeline, baked, both);
+        let (anims, kept) = self.anims_of(el, node, &scope.tracks, &timeline, placed, both);
         let (own_anims, own_kept) = match (both, scope.own_main) {
             (true, Some(main)) => {
-                self.anims_of(el, node, &scope.own, &timeline_of(main), baked, false)
+                self.anims_of(el, node, &scope.own, &timeline_of(main), placed, false)
             }
             _ => (Vec::new(), Vec::new()),
         };
@@ -873,22 +872,23 @@ impl Walk<'_> {
         }));
     }
 
-    /// One owner's `tracks` on `node`'s element `el` as animations over
-    /// `timeline`, each through its custom property, `--p-*` when `around` (the
-    /// timeline around a root keyed by both owners), with the design values
-    /// the static rule draws; and the properties kept. What cannot be written
-    /// is reported.
+    /// One owner's `tracks` on `node`'s element `el`, drawn as `placed`, as
+    /// animations over `timeline`, each through its custom property, `--p-*`
+    /// when `around` (the timeline around a root keyed by both owners), with
+    /// the design values the static rule draws; and the properties kept. What
+    /// cannot be written is reported.
     fn anims_of(
         &mut self,
         el: &mut Element,
         node: &Node,
         tracks: &[&mastik_core::Keyed<mastik_core::motion::Track>],
         timeline: &mastik_core::motion::Timeline,
-        baked: bool,
+        placed: Placed,
         around: bool,
     ) -> (Vec<motion::Anim>, Vec<mastik_core::motion::Property>) {
         use mastik_core::motion::Property;
         let doc = self.doc;
+        let baked = placed.baked();
         let who = format!("{} {}", kind_word(node), label(node));
         let values = self.value_vars(node);
         let mut anims = Vec::new();
@@ -946,6 +946,15 @@ impl Walk<'_> {
                     el.set("opacity", format!("var({name}, {design})"));
                     name
                 }
+                Property::Path { layer: path, turn } => {
+                    match self.offset_path(el, node, t, (path, turn), timeline, placed) {
+                        Ok(()) => "--m-path",
+                        Err(why) => {
+                            self.report.motion(format!("{who}: its {word} track {why}"));
+                            continue;
+                        }
+                    }
+                }
                 p if p.combines() => {
                     let name = match around {
                         true => motion::parent_property(p),
@@ -974,6 +983,67 @@ impl Walk<'_> {
             });
         }
         (anims, kept)
+    }
+
+    /// Writes `el`'s offset path for `track`, which travels the outline of
+    /// layer `path`, turning with it when `turn`: the route in px from the
+    /// element's own top-left, where CSS measures `path()`, shifted so its point
+    /// at the design distance is the anchor, which is the layer's pivot as
+    /// drawn. The design is then where it stands, and every other distance moves
+    /// it by the route between, as `Pose::follow` does. `Err` ends the report's
+    /// sentence on why not.
+    fn offset_path(
+        &mut self,
+        el: &mut Element,
+        node: &Node,
+        track: &mastik_core::motion::Track,
+        (path, turn): (NodeId, bool),
+        timeline: &mastik_core::motion::Timeline,
+        placed: Placed,
+    ) -> Result<(), String> {
+        let Placed::Box {
+            linear,
+            center,
+            top_left,
+            ..
+        } = placed
+        else {
+            return Err("is left out, since the layer is drawn as a picture here".into());
+        };
+        let route = mastik_core::keying::route(self.doc, self.res, node.id(), path)
+            .ok_or("names a path that is gone or has no outline, so it is skipped")?;
+        let design = mastik_core::motion::eval::sample(track, f64::from(timeline.design_ms))
+            .number()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let pivot = mastik_core::geometry::pivot_point(
+            node.pivot(),
+            mastik_core::query::local_box(self.doc, self.res, node.id()).unwrap_or(Rect::ZERO),
+        );
+        let anchor = (center - top_left) + (linear * (pivot - center).to_point()).to_vec2();
+        let (at, angle) = route.at(design);
+        let to_box = Affine::translate(anchor - at.to_vec2());
+        el.set(
+            "offset-path",
+            format!("path(\"{}\")", motion::css_path(&(to_box * route.path))),
+        );
+        el.set(
+            "offset-anchor",
+            format!("{} {}", px(anchor.x), px(anchor.y)),
+        );
+        let back = fmt(-angle.to_degrees());
+        el.set(
+            "offset-rotate",
+            match (turn, back.as_str()) {
+                (false, _) => "0deg".to_string(),
+                (true, "0") => "auto".to_string(),
+                (true, b) => format!("auto {b}deg"),
+            },
+        );
+        let at = motion::percent(design);
+        el.set("--m-path", at.clone());
+        el.set("offset-distance", format!("var(--m-path, {at})"));
+        Ok(())
     }
 
     /// The custom property `property`'s track on `node` animates, once `el`

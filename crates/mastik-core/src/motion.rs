@@ -12,6 +12,7 @@
 
 pub mod eval;
 
+use crate::id::NodeId;
 use crate::item::{ItemId, Keyed};
 use crate::prototype::Easing;
 use kurbo::{Affine, Point, Vec2};
@@ -24,9 +25,10 @@ pub const MAX_LENGTH_MS: u32 = 600_000;
 /// One animatable property of a layer.
 ///
 /// Position, rotation and scale are **offsets** from the stored design, zero at
-/// the design time; every other property is absolute, equal to the stored field
-/// there. Skew and flip are never keyed. A property naming an item (a fill, a
-/// stroke, an effect) may dangle: readers skip it.
+/// the design time; a path's distance is travelled from the design; every other
+/// property is absolute, equal to the stored field there. Skew and flip are
+/// never keyed. A property naming an item or a path layer may dangle: readers
+/// skip it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Property {
     /// Offset along the parent's x axis, in px (CSS `translate`).
@@ -70,6 +72,18 @@ pub enum Property {
     /// Whether the layer is shown, 1 or 0, always held (CSS `visibility` on
     /// `steps(1)`).
     Visible,
+    /// How far along the outline of `layer` the layer has travelled, 0 at its
+    /// start to 1 at its end (CSS `offset-distance`): the layer travels the
+    /// outline's shape from where it sits at the design time, turned with its
+    /// tangent when `turn` (CSS `offset-rotate`). The reference may dangle:
+    /// readers skip the track. Not `path`, which the MCP's short forms read as
+    /// path data.
+    Path {
+        #[serde(with = "crate::prototype::wire")]
+        layer: NodeId,
+        #[serde(default, skip_serializing_if = "is_false")]
+        turn: bool,
+    },
 }
 
 impl Property {
@@ -102,7 +116,7 @@ impl Property {
     /// spread).
     pub fn range(self) -> Option<std::ops::RangeInclusive<f64>> {
         match self {
-            Property::Opacity | Property::Visible => Some(0.0..=1.0),
+            Property::Opacity | Property::Visible | Property::Path { .. } => Some(0.0..=1.0),
             Property::StrokeWidth(_) => Some(0.0..=crate::node::MAX_STROKE_WIDTH),
             Property::Radius
             | Property::ShadowBlur(_)
@@ -162,6 +176,7 @@ impl Property {
             Property::Width => "width",
             Property::Height => "height",
             Property::Visible => "visibility",
+            Property::Path { .. } => "path",
         }
     }
 
@@ -169,6 +184,36 @@ impl Property {
     /// ease says: visibility, which CSS switches at once.
     pub fn is_held(self) -> bool {
         self == Property::Visible
+    }
+
+    /// The layer whose outline a path track travels, and whether it turns with it.
+    pub fn path(self) -> Option<(NodeId, bool)> {
+        match self {
+            Property::Path { layer, turn } => Some((layer, turn)),
+            _ => None,
+        }
+    }
+
+    /// The property with what it may change without becoming another left out:
+    /// a path track's layer and turn. One timeline keys each slot once.
+    pub fn slot(self) -> Property {
+        match self {
+            Property::Path { .. } => Property::Path {
+                layer: NodeId::NOWHERE,
+                turn: false,
+            },
+            p => p,
+        }
+    }
+
+    /// Whether this property turns or scales the layer, which a path track
+    /// refuses: CSS applies `rotate` and `scale` outside the offset, so they
+    /// would turn the path.
+    pub fn turns(self) -> bool {
+        matches!(
+            self,
+            Property::Rotation | Property::ScaleX | Property::ScaleY
+        )
     }
 }
 
@@ -325,6 +370,11 @@ pub enum MotionError {
     DuplicateProperty(Property),
     #[error("{0:?} may be keyed by one of the instance's two timelines only")]
     TwoOwners(Property),
+    #[error(
+        "a layer moving along a path keys no rotation or scale: CSS turns and scales outside \
+         the path, so the path would turn with them"
+    )]
+    PathTurns,
     #[error("a timeline's length runs from 1 ms to 10 minutes, and its design time lies within it")]
     BadLength,
     #[error("a timeline repeats at least once, and never holds a single frame")]
@@ -344,10 +394,11 @@ pub fn check(tracks: &[Keyed<Track>]) -> Result<(), MotionError> {
         if !ids.insert(t.id) {
             return Err(MotionError::DuplicateTrack(t.id));
         }
-        if !seen.insert((t.property, t.by_parent)) {
+        let slot = t.property.slot();
+        if !seen.insert((slot, t.by_parent)) {
             return Err(MotionError::DuplicateProperty(t.property));
         }
-        if !t.property.combines() && seen.contains(&(t.property, !t.by_parent)) {
+        if !slot.combines() && seen.contains(&(slot, !t.by_parent)) {
             return Err(MotionError::TwoOwners(t.property));
         }
         if t.keys.is_empty() {
@@ -381,6 +432,12 @@ pub fn check(tracks: &[Keyed<Track>]) -> Result<(), MotionError> {
                 return Err(MotionError::BadEase);
             }
         }
+    }
+    // Either owner's: both are written on the one element.
+    if tracks.iter().any(|t| t.property.path().is_some())
+        && tracks.iter().any(|t| t.property.turns())
+    {
+        return Err(MotionError::PathTurns);
     }
     Ok(())
 }
@@ -700,10 +757,58 @@ pub fn compose(design: Affine, pivot: Point, pose: &Pose) -> Affine {
         * Affine::translate(-pivot.to_vec2())
 }
 
+/// The outline a path track travels, in the keyed layer's parent space,
+/// measured by arc length as CSS's `offset-distance` is. Only its first
+/// subpath, which is all code export writes.
+pub struct Route {
+    /// The first subpath, as code export writes it.
+    pub path: kurbo::BezPath,
+    measured: crate::profile::Measured,
+}
+
+impl Route {
+    /// `path`'s first subpath, or `None` when it has no length.
+    pub fn new(path: &kurbo::BezPath) -> Option<Route> {
+        let path = crate::geometry::subpaths(path).into_iter().next()?;
+        let measured = crate::profile::Measured::new(&path);
+        measured.point_at(0.0)?;
+        Some(Route { path, measured })
+    }
+
+    /// The point `d` of the way along, clamped to the ends, and the angle in
+    /// radians the route runs there.
+    pub fn at(&self, d: f64) -> (Point, f64) {
+        let (p, dir) = self
+            .measured
+            .point_at(d)
+            .unwrap_or((Point::ORIGIN, Vec2::new(1.0, 0.0)));
+        (p, dir.y.atan2(dir.x))
+    }
+}
+
+impl Pose {
+    /// Folds this pose's path distance into its offset and turn: the layer moves
+    /// by how far the route's point there lies from its point at `design`, the
+    /// distance the design shows, and turns by the difference of their tangents
+    /// when its track turns with the path. The distance stays in `values`.
+    pub fn follow(&mut self, route: &Route, design: f64) {
+        let Some((turn, d)) = self.values.iter().find_map(|(p, v)| {
+            let (_, turn) = p.path()?;
+            Some((turn, v.number()?))
+        }) else {
+            return;
+        };
+        let ((at, a), (from, a0)) = (route.at(d), route.at(design));
+        self.offset += at - from;
+        if turn {
+            self.rotation += (a - a0).to_degrees();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::NodeId;
 
     fn close(a: Affine, b: Affine) -> bool {
         a.as_coeffs()

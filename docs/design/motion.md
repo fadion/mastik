@@ -55,8 +55,8 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **Values are decomposed, never the `Affine`.** `Property::X` and `Y` are offsets in the parent's
   space in px, `Rotation` an offset in degrees with turns kept (0 → 720 is two turns, which a
   matrix cannot say), `ScaleX` and `ScaleY` factors (1 is the design, since a layer's design scale
-  is always 1). Every other property is **absolute**, equal to the stored field at the design
-  time:
+  is always 1). Every other property but a path's is **absolute**, equal to the stored field at
+  the design time:
 
   | Property | Value |
   | --- | --- |
@@ -68,6 +68,7 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
   | `Blur(item)` | that even layer or background blur's radius, ≥ 0 |
   | `Width`, `Height` | the layer's box size, ≥ 0 |
   | `Visible` | 1 or 0, always held: `sample` jumps at each key whatever its ease says |
+  | `Path { layer, turn }` | how far along `layer`'s outline, 0–1, shown as %; no field stores it (*Motion along a path*) |
 
   `Property::range` gives a number's bounds, `word` its name in a sentence, `item` the item it
   names and `is_held` whether it only holds; `keying::track_name` names its row (*stroke 2
@@ -80,8 +81,10 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **The door** (`motion::check`) refuses a track with no keys, keys out of time order, a
   non-finite value, a value of the wrong kind for its property, a number outside its property's
   range (`OpacityRange`, `Range`), a visibility other than 1 or 0 (`NotOnOff`), an unusable ease,
-  and a property keyed twice by one timeline. An item reference is never checked: it may dangle,
-  and readers skip a track whose fill, stroke or effect is gone. The loader drops a track the
+  a property keyed twice by one timeline (`Property::slot`: one path track whatever its layer and
+  turn), and a path track beside a rotation or scale track on either side (`PathTurns`). An item
+  reference or a path's layer is never checked: it may dangle, and readers skip a track whose
+  fill, stroke, effect or path is gone. The loader drops a track the
   door would refuse rather than the file, and a timeline likewise.
 - **Never drawn.** `SetTracks` and `SetTimeline` answer `false` to `changes_ink`: the stored design
   is the timeline at its design time, and only the playhead's own layer draws a track.
@@ -106,6 +109,9 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | `Ramp` | the blur is progressive; CSS blurs evenly |
 | `NoCorners`, `SplitCorners` | not a frame or rectangle; its corners are not linked |
 | `NoSize` | the kind has no box of its own (`NodeKind::box_size`) |
+| `Turned` | a path, on a layer whose rotation or scale is keyed |
+| `OnPath` | rotation or scale, on a layer with a path track |
+| `NoPath` | the path's layer is gone, is the layer itself, or has no outline (`keying::is_route`: `geometry::local_path` is some) |
 
 `Refusal::lets_go` says whether a removal of the track still passes: every field refusal does,
 since the field changed after it was keyed; the layer refusals do not. The scope is the layer's
@@ -206,6 +212,33 @@ compose both, but for a React or Vue use (*Two owners in code*).
 - **The player, the playhead and code export apply it alike** (*Play*, *The playhead*, *The
   clock* under *Export*).
 
+### Motion along a path
+
+- **A path track moves a layer along another layer's outline**: `Property::Path { layer, turn }`,
+  CSS `offset-distance`, turning with the outline's tangent when `turn` (`offset-rotate`). The
+  field is `layer`, not `path`, since the MCP's short forms read any `"path"` as path data.
+- **The layer travels the outline's shape from where it stands at the design time**, on a route
+  parallel to the path rather than on it: its pivot moves by the route's point at the distance
+  less its point at the design distance, and with `turn` it turns by the difference of their
+  tangents (`Pose::follow`). So the stored design stays the timeline at its design time with no
+  field for the distance, and `Fields::design_value` answers `None` for it. Putting the layer on
+  the path is the editor's act (`set_path`, *The Motion path card*).
+- **The route** (`motion::Route`) is the outline's first subpath, which is all code export
+  writes, measured by arc length (`profile::Measured`). `keying::route` puts it in the layer's
+  parent space through the resolved world transforms, where layout drew both.
+- **Never beside rotation or scale**, on either side: CSS applies `rotate` and `scale` outside
+  the offset, so they would turn the path. The door refuses both together (`PathTurns`) and
+  `keyable` whichever comes second (`Turned`, `OnPath`).
+- **The layer reference dangles as a prototype target does but is never remapped.** Neither the
+  door nor the loader checks it, and readers skip a path that is gone or has no outline, leaving
+  the layer where it stands. A copy keeps the reference, where a reaction's target inside the copied
+  layers follows the copy (`remap_subtree`): what is travelled is the shape, not its place, so a duplicate, or an instance
+  following its main's path layer, moves the same.
+- **Every pose folds it in**: `keying::along` gives the path's share of a pose, reading the design
+  distance from the track at its own side's design time (`keying::design_ms_of`), and
+  `keying::follow` adds it. `keying::pose_ops` (the playhead), the player's `pose_now` and the
+  commit-door rewrite all go through it.
+
 ## Evaluation
 
 `mastik_core::motion::eval` holds the only evaluator, with the transitions' easing curves and
@@ -225,7 +258,8 @@ export's checks call the same functions, so they all agree.
 - **`pose(tracks, by_parent, ms)`** gathers one owner's tracks into a `Pose`: the offsets, the
   opacity, and every other absolute property in `Pose::values`, each bounded number clamped to its
   range, since a spring may overshoot. `keying::pose_ops` draws it as operations: the transform
-  from `motion::compose`, the values landed on the layer's `Fields` (`value_ops`).
+  from `motion::compose` with a path's share folded in (`keying::follow`), the values landed on
+  the layer's `Fields` (`value_ops`).
 - **`motion::compose(design, pivot, pose)`** gives the layer's local transform in CSS's order:
   `translate`, then `rotate` and `scale` about the pivot, then the static skew and flip. The
   design's own rotation joins the pose's, so a neutral pose returns the design unchanged.
@@ -268,6 +302,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   | Blur | `--m-blur`, `--m-blur-2`, … up to four | `<length>` | read by `filter: blur()` or `backdrop-filter: blur()` |
   | Width, Height | `--m-w`, `--m-h` | `<length>` | read by `width` and `height` |
   | Visible | `--m-vis` | `visible \| hidden` | read by `visibility` |
+  | Path | `--m-path` | `<percentage>` | read by `offset-distance` |
 
   Colours are not `--m-fill`, which is the clock's fill mode. **Every value composes inside its
   CSS property**, so no tracks are merged or sampled: two fill tracks feed their own properties in
@@ -298,6 +333,14 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   - A turned box whose size is keyed but whose turn is not gets `transform-origin` at its design
     centre in px: CSS's default origin is the centre of the box as it animates, while the player
     and the playhead turn about the design box, so the box grows from its own top-left.
+  - A path track writes `offset-path: path("…")` (`Walk::offset_path`, `motion::css_path`): the
+    route in px from the element's own top-left, where browsers measure `path()`, shifted so its
+    point at the design distance is the `offset-anchor`, the layer's pivot as drawn. The design
+    then stands where it is, and every other distance moves it as `Pose::follow` does.
+    `offset-rotate` is `0deg`, or with `turn` `auto` less the design tangent (`auto -30deg`);
+    `offset-distance: var(--m-path, <design>%)`. A layer drawn as a picture (`Placed::Picture`)
+    leaves it out, and one whose path is gone or has no outline skips it, each reported.
+    `code_motion_path.rs` pins it in a browser against the evaluator's pose.
   - Absolute properties set their design value on the element: `--m-op: 0.5; opacity:
     var(--m-op, 0.5)`, `--m-color: #ff0000; background: var(--m-color, #ff0000)`.
   - A layer with an opacity or visibility track is always written: the walk elides only hidden
@@ -410,7 +453,8 @@ the exported page and a take's video (`play.md`).
   over where layout placed the layer) and draws them as `Scene` patches: transform, opacity, and
   every other keyed field written by `keying::value_ops` over the layer's resolved paint and
   effects and laid-out size and radii, the same writer the editor settles with (`Player::posed`):
-  fills, strokes, shadows, blurs, radius, size and visibility. They go down first, so smart animate, scroll and drag patches draw over
+  fills, strokes, shadows, blurs, radius, size and visibility; a path's share goes into the
+  transform (`pose_now`, `keying::follow`). They go down first, so smart animate, scroll and drag patches draw over
   them. The copy keeps the design, so a take replays a timeline as it replays everything else.
 - **Owners in play are top-level frames and instance roots** (`find_tracks`, run again by
   `prepare` after a live edit). A layer's owner is the nearest instance root at or above it, else
@@ -462,13 +506,14 @@ the exported page and a take's video (`play.md`).
 ### Motion mode
 
 - **Motion mode adds to design mode and replaces nothing**: the timeline panel, the Key card,
-  the instance's *Motion* card, Transform's *Scale* and key marks on fields. Its top-bar switch
+  the instance's *Motion* card, the *Motion path* card, Transform's *Scale* and key marks on
+  fields. Its top-bar switch
   (`icon::MOTION`) sits after undo and redo with a rule each side, before Prototype mode and
   *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
   cards.
 - **Its state is the session's, never saved** (`motion::Motion`): on, the scope, the playhead in
-  ms, playing, *Auto-key* (off at first), what a resize keys, the picked keys, the panel's focus
-  and the opened rows.
+  ms, playing, *Auto-key* (off at first), what a resize keys, the
+  picked keys, the panel's focus and the opened rows.
 - **The scope follows the selection**: the scope of the first selected layer that has one
   (`keying::scope_of`, `is_scope`), kept while the selection has none, dropped once it stops being
   one. For a layer inside an instance it is that instance, and the panel shows the instance's view
@@ -526,6 +571,9 @@ person's playhead is not its.
   edit is read off what is drawn and keys only the scope's side: offsets and turns less the
   other's, scales and opacity divided by the other's. In the instance's own view the root's
   around-side is not composed, since the around timeline's time is unknown there.
+- **A layer on a path is read the same way**: the path's share (`keying::along`) joins the other
+  part the edit is read against, so a move at the playhead keys X and Y offsets on top of the
+  path.
 - **Then the offsets are re-zeroed at the design time**, the design moved by what they said there
   (`keying::normalize`, `keying::settle_node`), so at the design time a key and the design move together.
 - The step is *Key Card x*, *Key Card* for several properties of one layer, or *Key 3 layers*,
@@ -562,7 +610,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
   property (`row_properties`): x, y, rotation, scale x and y, width, height, opacity, visibility,
   radius, each fill, each stroke's colour and width, each shadow's x, y, blur, spread and colour,
-  and each blur. A track whose field is gone still has its row, so it can be cleared. A tracked
+  and each blur, and *path* once its track exists. A track whose field is gone still has its row,
+  so it can be cleared. A tracked
   row's name is in the accent and an untracked one muted (faint in an instance's scope); each has
   a key button (hollow adds at the playhead, filled removes) and its value at the playhead.
 - **A track on a copy says what it is to its main's** (`motion::track_state`). Following the
@@ -625,7 +674,8 @@ Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head na
   (`key_time_value`). A time takes every picked key there (`set_key_times`, step *Move key* /
   *Move keys*); a value gives every picked key that value (step *Key value*).
 - ***Value* takes the picked keys' kind**: a number while they share one unit and range, clamped
-  to that range (opacity shares scale's `%` but not its 0–1 clamp, so the two never mix); an
+  to that range (opacity shares scale's `%` but not its 0–1 clamp, so the two never mix; a path's
+  distance shares both of opacity's); an
   editable colour field while all are colours; *Shown · Hidden* while all are visibility.
 - ***Ease to next key***: *Curve · Spring · Steps* (`ui::segmented_tipped`). Curve and Spring take
   the transition's timing rows (`timing_fields` with `keys: true`, which skips its own head and
@@ -660,6 +710,24 @@ delay*, …).
   reversed) combos; *Delay* (ms) and *Speed* (×) fields; *Before and after* segmented (Design,
   First key, Last key, Both).
 
+### The Motion path card
+
+Over one selected layer on the scope's timeline, never the scope itself, after the instance's
+Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
+
+- ***Path*** is a `ui::fitted_combo` of *None* and the scope's members with an outline, short of
+  the layer, the layers under it and those it sits in (`motion::path_choices`). Once a path is
+  set, ***Turn with the path*** (`ui::switch_row`) follows.
+- **Disabled with its reason** while no path is set: *Not keyable: …* for a refusal of the layer (asked with the layer
+  as its own path, so only `NoPath` passes), and *Draw a path or a shape on this timeline to move
+  along it* when there is nothing to pick. A path that is gone or has no outline notes *Its path
+  is gone, so it stands still*.
+- **`motion::set_path`** writes it. A new track keys 0% at 0 ms and 100% at the timeline's
+  length. Picking a path, or another, moves the design so the layer's pivot sits on the route at
+  the design distance; changing only the turn keeps the keys and the place; *None* removes the
+  track. Steps *Move along path*, *Turn with path* and *Remove path*, under `icon::KEYFRAME`.
+- **Its keys** are edited in the timeline panel's *path* row and on the Key card, in %.
+
 ## Traps
 
 - **A navigation sets its transition before it closes the frame left** (`show`: `anims.screen`,
@@ -682,11 +750,16 @@ delay*, …).
   inherit, so a nested
   instance left to its fallbacks would play an outer instance's clock, and a root reading its
   `--m-*` would play its inside's. No test pins either.
+- **`keying::keyable` asks `field_keyable` before the path's own check.** The *Motion path* card
+  probes with the layer as its own path, which always fails `NoPath`, and reads any other refusal
+  as the layer's; with the path checked first, a turned layer's `Turned` would never show and the
+  card would offer picks that `set_path` drops. No test pins the order.
 
 ## Save format
 
 Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`, each absent when
-empty, and v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
-visibility), which an older build would drop on load; the loader drops a clock the door would
-refuse. Each bump is a number only, applied to a
+empty, v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
+visibility) and v26 the path track (`{"Path": {"layer": <wire id>, "turn": true}}`, `turn`
+skipped when false), each of which an older build would drop on load; the loader drops a clock
+the door would refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.

@@ -1179,6 +1179,12 @@ impl MastikApp {
         {
             self.clock_card(ui, id);
         }
+        // And over one layer, the outline it travels along.
+        if self.motion_mode()
+            && let Some(id) = self.session.selection.single()
+        {
+            self.motion_path_card(ui, id);
+        }
         match self.session.selection.len() {
             0 => self.inspector_empty(ui),
             1 => {
