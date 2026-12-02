@@ -385,6 +385,8 @@ or no scrolling frame above, means no effect (`effect_now`).
   hotspot hints stay where the layer is placed.
 - The layers with an effect are listed once (`Player::effects`, by `prepare`) as play starts and
   after a live edit, so a frame's scene does not look for them.
+- **Code export plays it** through `animation-timeline` (`motion.md`, *Scroll-driven timelines in
+  code*).
 
 ## Motion
 

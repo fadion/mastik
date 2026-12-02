@@ -718,6 +718,7 @@ impl Walk<'_> {
         if let Some(p) = placed {
             self.animate(&mut el, node, p, used_here);
         }
+        self.scroll_child(&mut el, node);
         Some(el)
     }
 
@@ -947,10 +948,146 @@ impl Walk<'_> {
         let followed = doc.node_ids().any(|x| {
             doc.get(x).and_then(Node::timeline).is_some_and(|t| {
                 matches!(t.drive, mastik_core::motion::Drive::Scroll { frame: Some(f), .. } if f == id)
-            })
+            }) || effect_frame(doc, x) == Some((id, true))
         });
         if followed && let Some(name) = motion::scroll_timeline_name(doc, id) {
             el.set("scroll-timeline", format!("{name} {axis}"));
+        }
+    }
+
+    /// What a child of a scrolling frame does besides scroll: its scroll
+    /// effect, played on the frame's scroll timeline over its range, and its
+    /// pin, which is reported, since the walk writes every child as scrolling.
+    fn scroll_child(&mut self, el: &mut Element, node: &Node) {
+        use mastik_core::prototype::{Pin, ScrollAxis, ScrollProp};
+        let doc = self.doc;
+        let who = format!("{} {}", kind_word(node), label(node));
+        let parent = node.parent().and_then(|p| doc.get(p));
+        if let Some(p) = parent.filter(|p| p.play().scroll != ScrollAxis::None)
+            && node.play().pin != Pin::Scrolls
+        {
+            let pin = match node.play().pin {
+                Pin::Fixed => "Fixed",
+                _ => "Sticky",
+            };
+            self.report.motion(format!(
+                "{who}: pinned in {0} as {pin}; written as scrolling, so it moves with {0}'s \
+                 content",
+                p.name()
+            ));
+        }
+        let Some(e) = node.play().scroll_effect.as_ref() else {
+            return;
+        };
+        if e.props.is_empty() {
+            return;
+        }
+        let Some((frame, named)) = effect_frame(doc, node.id()).filter(|_| e.is_usable()) else {
+            self.report.motion(format!(
+                "{who}: its scroll effect follows no frame that scrolls, so it is left out"
+            ));
+            return;
+        };
+        let has = |p: ScrollProp| e.props.iter().any(|x| x.prop == p);
+        let transforms = [
+            ScrollProp::MoveX,
+            ScrollProp::MoveY,
+            ScrollProp::Scale,
+            ScrollProp::Rotation,
+        ]
+        .into_iter()
+        .any(has);
+        // The effect turns and scales about the box's centre, outside the
+        // placement, which CSS's `translate`, `rotate` and `scale` do only when
+        // nothing else sets them or moves the origin.
+        let taken = el
+            .style
+            .iter()
+            .any(|(p, _)| matches!(*p, "translate" | "rotate" | "scale" | "transform-origin"));
+        let beside_taken = el.motion.as_ref().is_some_and(|m| m.beside.is_some());
+        if (transforms && taken) || beside_taken {
+            self.report.motion(format!(
+                "{who}: its scroll effect is left out: the layer's timeline already moves it"
+            ));
+            return;
+        }
+        let axis = match doc.get(frame).map(|f| f.play().scroll) {
+            Some(ScrollAxis::Horizontal) => "inline",
+            _ => "block",
+        };
+        let (timeline, scope) = match named {
+            true => {
+                let Some(name) = motion::scroll_timeline_name(doc, frame) else {
+                    return;
+                };
+                (name.clone(), Some(name))
+            }
+            false => (format!("scroll(nearest {axis})"), None),
+        };
+        // A range run backwards plays its ends the other way round.
+        let (from, to, flip) = match e.from <= e.to {
+            true => (e.from, e.to, false),
+            false => (e.to, e.from, true),
+        };
+        let value = |p: ScrollProp, end: bool| {
+            e.props
+                .iter()
+                .find(|x| x.prop == p)
+                .map_or(p.rest(), |x| match end != flip {
+                    true => x.end,
+                    false => x.start,
+                })
+        };
+        let frame_at = |end: bool| {
+            let mut decls = Vec::new();
+            if has(ScrollProp::Opacity) {
+                decls.push(format!(
+                    "opacity: {}",
+                    fmt(value(ScrollProp::Opacity, end).clamp(0.0, 1.0))
+                ));
+            }
+            if has(ScrollProp::MoveX) || has(ScrollProp::MoveY) {
+                decls.push(format!(
+                    "translate: {} {}",
+                    px(value(ScrollProp::MoveX, end)),
+                    px(value(ScrollProp::MoveY, end))
+                ));
+            }
+            if has(ScrollProp::Rotation) {
+                decls.push(format!(
+                    "rotate: {}deg",
+                    fmt(value(ScrollProp::Rotation, end))
+                ));
+            }
+            if has(ScrollProp::Scale) {
+                decls.push(format!("scale: {}", fmt(value(ScrollProp::Scale, end))));
+            }
+            decls.join("; ")
+        };
+        let effect = motion::Motion {
+            length_ms: 1000,
+            clock: mastik_core::motion::Timeline::default().clock(),
+            anims: vec![motion::Anim {
+                suffix: "scroll",
+                property: "opacity",
+                frames: format!(
+                    "  0% {{ {}; }}\n  100% {{ {}; }}\n",
+                    frame_at(false),
+                    frame_at(true)
+                ),
+            }],
+            reads: motion::Reads::Fixed,
+            wait_ms: 0,
+            beside: None,
+            follows: motion::Follows::Scroll {
+                timeline,
+                range: format!("{}px {}px", fmt(from), fmt(to)),
+                scope,
+            },
+        };
+        match el.motion.as_mut() {
+            Some(m) => m.beside = Some(Box::new(effect)),
+            None => el.motion = Some(Box::new(effect)),
         }
     }
 
@@ -5381,6 +5518,37 @@ fn right_to_left(c: char) -> bool {
         c as u32,
         0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF
     )
+}
+
+/// The frame `id`'s scroll effect follows, as the player finds it: the frame
+/// it names, through `resolve_target` (`true`: written as a named scroll
+/// timeline), else the nearest scrolling frame above it (`false`: CSS's
+/// `scroll(nearest)`). `None` with no effect, or when that frame is gone or
+/// does not scroll.
+fn effect_frame(doc: &Document, id: NodeId) -> Option<(NodeId, bool)> {
+    use mastik_core::prototype::ScrollAxis;
+    let n = doc.get(id)?;
+    let e = n.play().scroll_effect.as_ref()?;
+    let scrolls = |f: NodeId| {
+        doc.get(f)
+            .is_some_and(|f| f.play().scroll != ScrollAxis::None)
+    };
+    match e.frame {
+        Some(f) => {
+            let f = mastik_core::prototype::resolve_target(doc, id, f);
+            scrolls(f).then_some((f, true))
+        }
+        None => {
+            let mut at = n.parent();
+            while let Some(f) = at {
+                if scrolls(f) {
+                    return Some((f, false));
+                }
+                at = doc.get(f).and_then(|n| n.parent());
+            }
+            None
+        }
+    }
 }
 
 /// What a layer is, for the report.

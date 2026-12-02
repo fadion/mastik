@@ -6,7 +6,9 @@
 use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
 use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value, ViewRange};
 use mastik_core::peniko::Color;
-use mastik_core::prototype::{Easing, LayerPlay, ScrollAxis};
+use mastik_core::prototype::{
+    Easing, EffectEnds, LayerPlay, Pin, ScrollAxis, ScrollEffect, ScrollProp,
+};
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
     keyed_by_position,
@@ -478,4 +480,293 @@ fn the_browser_plays_a_use_entering_view_as_the_evaluator_does() {
             "at {offset} px: browser {got}, evaluator {want}"
         );
     }
+}
+
+/// The landing screen with no timeline: a black 400×40 *Title* 150 px down the
+/// feed's list fades from 1 to 0 and rises 40 px over the feed's first
+/// 200 px of scroll (`frame: None`, the nearest scroller), and the header
+/// carries `header`'s effect and `pin`. Answers the document, the screen, the
+/// header and the title.
+fn effects(header: Option<ScrollEffect>, pin: Pin) -> (Document, Resolved, NodeId, NodeId, NodeId) {
+    let (mut doc, _, screen) = landing(|_| Drive::Time);
+    let [head, feed] = [0, 1].map(|i| doc.get(screen).unwrap().children()[i]);
+    let list = doc.get(feed).unwrap().children()[0];
+    let title = IdSource::new(0x5E).mint();
+    let ends = |prop, start, end| EffectEnds { prop, start, end };
+    doc.apply(&Transaction(vec![
+        Operation::SetTimeline {
+            id: screen,
+            timeline: None,
+        },
+        Operation::SetTracks {
+            id: head,
+            tracks: keyed_by_position([]),
+        },
+        Operation::CreateNode {
+            id: title,
+            parent: list,
+            index: 0,
+            kind: frame(400.0, 40.0),
+            transform: Some(Affine::translate((0.0, 150.0))),
+            name: Some("Title".into()),
+        },
+        Operation::SetFills {
+            id: title,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::BLACK).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetPlay {
+            id: title,
+            play: LayerPlay {
+                scroll_effect: Some(ScrollEffect {
+                    frame: None,
+                    from: 0.0,
+                    to: 200.0,
+                    props: vec![
+                        ends(ScrollProp::Opacity, 1.0, 0.0),
+                        ends(ScrollProp::MoveY, 0.0, -40.0),
+                    ],
+                }),
+                ..LayerPlay::default()
+            },
+        },
+        Operation::SetPlay {
+            id: head,
+            play: LayerPlay {
+                scroll_effect: header,
+                pin,
+                ..LayerPlay::default()
+            },
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    (doc, res, screen, head, title)
+}
+
+/// A layer's scroll effect plays on its nearest scroller over its range,
+/// inside `@supports`, animating CSS's own `opacity` and `translate`, which
+/// take no `@property`; one naming a frame it sits outside reads the frame's
+/// named scroll timeline, which the screen brings into scope.
+///
+/// flip: `scroll_child` returning before writing the effect → fails at "the
+/// title's effect".
+#[test]
+fn a_scroll_effect_plays_on_its_frames_scroll() {
+    let (doc, res, screen, _, _) = effects(None, Pin::Scrolls);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    let supports = css
+        .find("@supports (animation-timeline: scroll())")
+        .map(|at| &css[at..])
+        .unwrap_or_else(|| panic!("the title's effect: {css}"));
+    assert!(supports.contains("animation-name: title-scroll;"), "{css}");
+    assert!(
+        supports.contains("animation-timeline: scroll(nearest block);"),
+        "{css}"
+    );
+    assert!(supports.contains("animation-range: 0px 200px;"), "{css}");
+    assert!(
+        css.contains("0% { opacity: 1; translate: 0 0; }")
+            && css.contains("100% { opacity: 0; translate: 0 -40px; }"),
+        "{css}"
+    );
+    assert!(!css.contains("@property opacity"), "{css}");
+    assert!(out.motion.is_empty(), "{:?}", out.motion);
+
+    let feed = doc.get(screen).unwrap().children()[1];
+    let named = ScrollEffect {
+        frame: Some(feed),
+        from: 0.0,
+        to: 100.0,
+        props: vec![EffectEnds {
+            prop: ScrollProp::Opacity,
+            start: 1.0,
+            end: 0.5,
+        }],
+    };
+    let (doc, res, screen, _, _) = effects(Some(named), Pin::Scrolls);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    assert!(css.contains("scroll-timeline: --m-feed-"), "{css}");
+    assert!(css.contains("timeline-scope: --m-feed-"), "{css}");
+    assert!(
+        css.contains("animation-name: header-scroll;"),
+        "the header's effect: {css}"
+    );
+}
+
+/// A layer that also plays its screen's timeline plays both in one rule, the
+/// effect's list after the timeline's; when the timeline moves the layer too,
+/// the effect, which would replace its `translate`, is left out and reported.
+///
+/// flip: `scroll_child` replacing the element's motion with the effect →
+/// fails at "both play".
+#[test]
+fn a_scroll_effect_shares_a_rule_with_a_timeline() {
+    let keyed = |property, a: f64, b: f64| Track {
+        property,
+        keys: [(0, a), (1000, b)]
+            .into_iter()
+            .map(|(ms, v)| Key {
+                ms,
+                value: Value::Number(v),
+                ease: Ease::default(),
+            })
+            .collect(),
+        by_parent: false,
+    };
+    let export = |track: Track| {
+        let (mut doc, _, screen, _, title) = effects(None, Pin::Scrolls);
+        doc.apply(&Transaction(vec![
+            Operation::SetTimeline {
+                id: screen,
+                timeline: Some(Timeline::default()),
+            },
+            Operation::SetTracks {
+                id: title,
+                tracks: keyed_by_position([track]),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        Target::Html.export(&doc, &res, &[screen])
+    };
+    let out = export(keyed(Property::Opacity, 0.5, 1.0));
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains("animation-name: title-op, title-scroll;"),
+        "both play: {css}"
+    );
+    assert!(
+        css.contains("animation-timeline: auto, scroll(nearest block);"),
+        "{css}"
+    );
+    let out = export(keyed(Property::X, 0.0, 20.0));
+    let css = file(&out, "styles.css");
+    assert!(!css.contains("title-scroll"), "{css}");
+    assert!(
+        out.motion.iter().any(|l| l
+            == "frame “Title”: its scroll effect is left out: the layer's timeline already moves it"),
+        "{:?}",
+        out.motion
+    );
+}
+
+/// A pinned child of a scrolling frame is reported, since it is written as
+/// scrolling; a pin under a frame that does not scroll does nothing, as in the
+/// player, and is not.
+///
+/// flip: `scroll_child` not reporting a pin → fails at the report.
+#[test]
+fn a_pinned_child_is_reported() {
+    let (mut doc, _, screen, _, title) = effects(None, Pin::Fixed);
+    let feed = doc.get(screen).unwrap().children()[1];
+    let list = doc.get(feed).unwrap().children()[0];
+    let pin = |id| Operation::SetPlay {
+        id,
+        play: LayerPlay {
+            pin: Pin::Sticky,
+            ..LayerPlay::default()
+        },
+    };
+    doc.apply(&Transaction(vec![pin(list), pin(title)]))
+        .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    assert_eq!(
+        out.motion,
+        [
+            "frame “List”: pinned in Feed as Sticky; written as scrolling, so it moves with \
+             Feed's content"
+        ]
+    );
+}
+
+/// Scrolled to three offsets in Chrome, the title's opacity is the effect's
+/// linear share of its range, as the player's `effect_now` reads it.
+///
+/// flip: `scroll_child` writing the range's ends swapped → fails at the
+/// assertion, at 0 px.
+#[test]
+fn the_browser_plays_a_scroll_effect_as_the_player_does() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (doc, res, screen, _, _) = effects(None, Pin::Scrolls);
+    for offset in [0.0, 50.0, 100.0] {
+        // The feed starts 60 down and the title 150 into it; it sits `offset`
+        // higher and has risen its share of 40 px. Sampled 20 px under its top.
+        let drawn_top = 60.0 + 150.0 - offset - 40.0 * (offset / 200.0);
+        let got = sample(&doc, &res, screen, &browser, offset, drawn_top + 20.0);
+        let want = 1.0 - offset / 200.0;
+        assert!(
+            (got - want).abs() < 0.02,
+            "at {offset} px: browser {got}, player {want}"
+        );
+    }
+}
+
+/// The ink's darkness in the browser at `(200, y)` with the feed scrolled to
+/// `offset`.
+fn sample(
+    doc: &Document,
+    res: &Resolved,
+    screen: NodeId,
+    browser: &std::path::Path,
+    offset: f64,
+    y: f64,
+) -> f64 {
+    let out = Target::Html.export_with(
+        doc,
+        res,
+        &[screen],
+        &mastik_export::code::Options {
+            reduced_motion_wrap: false,
+        },
+    );
+    let dir = std::env::temp_dir().join(format!(
+        "mastik-scroll-effect-{}-{:?}-{offset}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    mastik_export::code::fidelity::write_page(&out, &dir).unwrap();
+    let index = dir.join("index.html");
+    let html = std::fs::read_to_string(&index).unwrap().replace(
+        "</body>",
+        &format!("<script>document.querySelector('.feed').scrollTop = {offset};</script></body>"),
+    );
+    std::fs::write(&index, html).unwrap();
+    let shot = dir.join("shot.png");
+    let args = [
+        "--disable-gpu".to_string(),
+        "--hide-scrollbars".to_string(),
+        "--force-device-scale-factor=1".to_string(),
+        "--force-color-profile=srgb".to_string(),
+        "--virtual-time-budget=3000".to_string(),
+        "--default-background-color=ffffffff".to_string(),
+        "--window-size=600,600".to_string(),
+        format!("--screenshot={}", shot.display()),
+        format!("file://{}", index.display()),
+    ];
+    mastik_export::code::fidelity::headless(browser, &dir, &args).expect("the browser runs");
+    let bytes = std::fs::read(&shot).expect("a screenshot");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let channels = info.line_size / info.width as usize;
+    let at = (y as usize) * info.line_size + 200 * channels;
+    1.0 - f64::from(buf[at]) / 255.0
 }

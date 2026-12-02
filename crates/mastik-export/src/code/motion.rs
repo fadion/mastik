@@ -72,8 +72,9 @@ pub(crate) struct Motion {
     /// How long the timeline waits for the transition that shows its variant
     /// before its own delay starts; 0 for one that starts with it.
     pub wait_ms: u32,
-    /// An instance root keyed by both owners: the timeline around it, played
-    /// beside this one, its main's, in the same rule.
+    /// Played beside this one in the same rule: for an instance root keyed by
+    /// both owners the timeline around it, its main's being this one; for a
+    /// layer with a scroll effect, the effect.
     pub beside: Option<Box<Motion>>,
     /// What its progress follows: the clock, or a scroll or view timeline.
     pub follows: Follows,
@@ -1495,7 +1496,8 @@ pub(crate) fn sheet<'a>(
     let mut registered: Vec<&str> = Vec::new();
     for m in rules.iter().filter_map(|r| r.motion.as_ref()) {
         for a in m.all_anims() {
-            if !registered.contains(&a.property) {
+            // A scroll effect animates CSS's own properties, which take no rule.
+            if a.property.starts_with("--") && !registered.contains(&a.property) {
                 registered.push(a.property);
             }
         }

@@ -30,10 +30,10 @@ model, save format, MCP, compare, player, code export and editor are built
 
 **Next**, in order:
 
-- **Code export: what a scrolling frame's children do besides scroll.** *Sticky* and *Fixed* pins
-  are neither written nor reported; report them until they are written. The prototype's per-layer
-  scroll effect is not written either; write it through `animation-timeline` as a scroll-driven
-  timeline is (`design/motion.md`, *Scroll-driven timelines in code*).
+- **Code export: write *Sticky* and *Fixed* pins.** They are reported today and written as
+  scrolling (`design/motion.md`, *Scroll-driven timelines in code*). The walk places a scrolling
+  frame's children absolutely, where `position: sticky` does nothing, so a sticky child needs a
+  flow of its own, and a fixed one an element outside the scroll container at the same place.
 
 ## Later · Player
 

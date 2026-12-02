@@ -496,6 +496,17 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   scrolls, and one in view on anything but a main. A main's timeline naming a frame is written to
   follow each use's nearest scroller, and reported. A list row under a scroll keeps no stagger
   (*Stagger left out: the rows follow the scroll*).
+- **A layer's scroll effect plays the same way** (`Walk::scroll_child`): one animation,
+  `<class>-scroll`, from its start values to its end values on its frame's scroll over
+  `<from>px <to>px` (a range run backwards swaps its ends), the frame named as a scroll timeline
+  when the effect names one (`effect_frame`), else `scroll(nearest block|inline)`. It animates
+  CSS's own `opacity`, `translate`, `rotate` and `scale`, which compose outside `transform` about
+  the box's centre as the player's patch does, and over the layer's opacity as the patch replaces
+  it. On a layer that also plays a timeline it joins that rule's lists (`Motion::beside`); when
+  the timeline already sets `translate`, `rotate`, `scale` or the origin, a moving effect is left
+  out and reported.
+- **A pin is reported, not written**: a *Sticky* or *Fixed* child of a scrolling frame is written
+  as scrolling, *pinned in Feed as Sticky; written as scrolling, so it moves with Feed's content*.
 - **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
   `animation-timing-function: linear`, `animation-fill-mode: both`, the timeline and the range;
   no delay or repeat. A use of a main whose timeline follows the scroll or the view sets no
