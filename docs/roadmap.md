@@ -30,9 +30,6 @@ model, save format, MCP, compare, player, code export and timeline panel are bui
 
 **Next**, in order:
 
-- **Check animated SVG in Firefox, inline and as `<img>`, and scroll-driven code export** for
-  `timeline-scope` and `animation-range`. If Firefox lacks `timeline-scope`, report it rather than
-  hoist the timeline.
 - **Scroll-driven timelines: the rest of the editor.** The header, the panel's places and the
   disabled controls are built (`design/motion.md`, *Scroll-driven timelines*, *The timeline
   panel*); left:

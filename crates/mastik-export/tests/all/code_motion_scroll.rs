@@ -4,9 +4,9 @@
 //! each timeline follows.
 
 use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
-use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value};
+use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value, ViewRange};
 use mastik_core::peniko::Color;
-use mastik_core::prototype::{LayerPlay, ScrollAxis};
+use mastik_core::prototype::{Easing, LayerPlay, ScrollAxis};
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
     keyed_by_position,
@@ -267,6 +267,215 @@ fn the_browser_plays_the_scroll_as_the_evaluator_does() {
         assert!(
             (g - want).abs() < 0.01,
             "at {y} px: browser {g}, evaluator {want}"
+        );
+    }
+}
+
+/// The landing screen with no timeline of its own, a *Reveal* main beside it
+/// whose black *Face* fades in over a 1 s timeline played as each use enters
+/// view, and one use of it in the feed's list, 400 px down: below the feed's
+/// 240 px view until the feed scrolls. Answers the document, the screen and
+/// the use.
+fn reveal() -> (Document, Resolved, NodeId, NodeId) {
+    let (mut doc, _, screen) = landing(|_| Drive::Time);
+    let feed = doc.get(screen).unwrap().children()[1];
+    let list = doc.get(feed).unwrap().children()[0];
+    let mut ids = IdSource::new(0x5D);
+    let page = doc.first_page();
+    let (main, face) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        Operation::SetTimeline {
+            id: screen,
+            timeline: None,
+        },
+        Operation::SetTracks {
+            id: doc.get(screen).unwrap().children()[0],
+            tracks: keyed_by_position([]),
+        },
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 1,
+            kind: frame(400.0, 40.0),
+            transform: Some(Affine::translate((600.0, 0.0))),
+            name: Some("Reveal".into()),
+        },
+        Operation::CreateNode {
+            id: face,
+            parent: main,
+            index: 0,
+            kind: frame(400.0, 40.0),
+            transform: None,
+            name: Some("Face".into()),
+        },
+        Operation::SetFills {
+            id: face,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::BLACK).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive: Drive::View(ViewRange::Enter),
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: face,
+            tracks: keyed_by_position([Track {
+                property: Property::Opacity,
+                keys: [(0, 0.0), (1000, 1.0)]
+                    .into_iter()
+                    .map(|(ms, v)| Key {
+                        ms,
+                        value: Value::Number(v),
+                        ease: Ease::Curve(Easing::Linear),
+                    })
+                    .collect(),
+                by_parent: false,
+            }]),
+        },
+    ]))
+    .unwrap();
+    let (tx, used) = mastik_core::build::place_instance(&doc, &mut ids, main, list, None).unwrap();
+    doc.apply(&tx).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetTransform {
+        id: used,
+        transform: Affine::translate((0.0, 400.0)),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    (doc, res, screen, used)
+}
+
+/// A use of an in-view main names the view timeline on its root, and the
+/// layers inside read it over the range's `entry 0% entry 100%`, inside
+/// `@supports`; the report says the main plays as each use enters view.
+///
+/// flip: `Walk` not naming `view-timeline` on an in-view main's use → fails at
+/// "the use names it".
+#[test]
+fn an_in_view_mains_use_names_its_view_timeline() {
+    let (doc, res, screen, _) = reveal();
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains("view-timeline: --m-view block;"),
+        "the use names it: {css}"
+    );
+    let supports = css
+        .find("@supports (animation-timeline: scroll())")
+        .map(|at| &css[at..])
+        .unwrap_or_else(|| panic!("guarded: {css}"));
+    assert!(supports.contains("animation-timeline: --m-view;"), "{css}");
+    assert!(
+        supports.contains("animation-range: entry 0% entry 100%;"),
+        "{css}"
+    );
+    assert!(!css.contains("--m-delay"), "the scroll is the clock: {css}");
+    assert_eq!(
+        out.motion,
+        ["main “Reveal”: 1 track, written as 1 @keyframes, played as each use enters view"]
+    );
+}
+
+/// The face's opacity in the browser with the feed scrolled to `offset`, read
+/// as `in_browser` reads the header's.
+fn face_in_browser(
+    doc: &Document,
+    res: &Resolved,
+    screen: NodeId,
+    browser: &std::path::Path,
+    offset: f64,
+) -> f64 {
+    let out = Target::Html.export_with(
+        doc,
+        res,
+        &[screen],
+        &mastik_export::code::Options {
+            reduced_motion_wrap: false,
+        },
+    );
+    let dir = std::env::temp_dir().join(format!(
+        "mastik-motion-view-{}-{:?}-{offset}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    mastik_export::code::fidelity::write_page(&out, &dir).unwrap();
+    let index = dir.join("index.html");
+    let html = std::fs::read_to_string(&index).unwrap().replace(
+        "</body>",
+        &format!("<script>document.querySelector('.feed').scrollTop = {offset};</script></body>"),
+    );
+    std::fs::write(&index, html).unwrap();
+    let shot = dir.join("shot.png");
+    let args = [
+        "--disable-gpu".to_string(),
+        "--hide-scrollbars".to_string(),
+        "--force-device-scale-factor=1".to_string(),
+        "--force-color-profile=srgb".to_string(),
+        "--virtual-time-budget=3000".to_string(),
+        "--default-background-color=ffffffff".to_string(),
+        "--window-size=600,600".to_string(),
+        format!("--screenshot={}", shot.display()),
+        format!("file://{}", index.display()),
+    ];
+    mastik_export::code::fidelity::headless(browser, &dir, &args).expect("the browser runs");
+    let bytes = std::fs::read(&shot).expect("a screenshot");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let channels = info.line_size / info.width as usize;
+    // Just under the use's top, which shows: the feed starts 60 down, the use
+    // 400 into it.
+    let y = (60.0 + 400.0 + 4.0 - offset) as usize;
+    let at = y * info.line_size + 200 * channels;
+    1.0 - f64::from(buf[at]) / 255.0
+}
+
+/// Scrolled so the use is a quarter, half and three quarters of the way into
+/// the feed's view, the face's opacity in Chrome is the evaluator's at the
+/// share `ViewRange::progress` gives.
+///
+/// flip: `css_element` writing a frame's clip as `overflow: hidden` → fails
+/// at the assertion: the list is a scroll container that never scrolls, so the
+/// use's view timeline follows it.
+#[test]
+fn the_browser_plays_a_use_entering_view_as_the_evaluator_does() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (doc, res, screen, used) = reveal();
+    let face = doc.get(used).unwrap().children()[0];
+    let tracks = doc.get(face).unwrap().tracks().to_vec();
+    // The use's top sits 400 − offset down the 240 px view: it has risen
+    // 240 − (400 − offset) = offset − 160 px of its 40 px entry.
+    for offset in [170.0, 180.0, 190.0] {
+        let got = face_in_browser(&doc, &res, screen, &browser, offset);
+        let share = ViewRange::Enter.progress(400.0 - offset, 40.0, 240.0);
+        let want = mastik_play::motion::pose(&tracks, false, 1000.0 * share)
+            .opacity
+            .expect("keyed");
+        assert!(
+            (got - want).abs() < 0.02,
+            "at {offset} px: browser {got}, evaluator {want}"
         );
     }
 }

@@ -471,6 +471,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   name `--m-<slug of its name>-<its id>` (`scroll_timeline_name`; the id keeps two frames of one
   name apart), and the screen's page root brings every such name into scope (`timeline-scope`)
   so layers outside the frame read it.
+- **A clipping frame is `overflow: clip`, never `hidden`**: a hidden box is a scroll container,
+  and a use's `view()` or `scroll(nearest)` follows the nearest one, so a clipping list inside a
+  feed would hold every use at its first key.
 - **What a timeline follows** (`code::motion::Follows`, on each `Motion` and its `beside`;
   `Follows::of`):
 
@@ -490,7 +493,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   (*Stagger left out: the rows follow the scroll*).
 - **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
   `animation-timing-function: linear`, `animation-fill-mode: both`, the timeline and the range;
-  no delay or repeat. The keyframes are those a timeline over time writes. The sheet writes
+  no delay or repeat. A use of a main whose timeline follows the scroll or the view sets no
+  clock (`instance_clock`), and its tracks count toward the main's report line, not the
+  screen's. The keyframes are those a timeline over time writes. The sheet writes
   longhands, never the `animation` shorthand, so nothing resets the timeline after it; in a rule
   played by two owners, a longhand one leaves out takes its initial value in that owner's place
   in the list (`all_decls`).
@@ -504,7 +509,10 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   view*).
 - **Checked in Chrome**: `code_motion_scroll.rs`'s `the_browser_plays_the_scroll_as_the_evaluator_does`
   scrolls a feed to 0, 150 and 300 px and compares the header's opacity with `motion::pose` at
-  the matching time.
+  the matching time, and `the_browser_plays_a_use_entering_view_as_the_evaluator_does` scrolls a
+  use a quarter, half and three quarters of its way in and compares with `ViewRange::progress`.
+  Firefox 161 supports `timeline-scope`, `animation-range` and `view()`, and plays the same three
+  cases (a named feed's scroll, the page's, a use entering view) at the evaluator's numbers.
 
 ### Animated SVG
 
@@ -551,9 +559,9 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   strokes; a fill that is not a visible solid; a stroke past the first; a layer whose keys play
   on no timeline, or on one that follows a scroll or a view, since a picture has no scroll.
   Nothing inside a pattern's tiles moves.
-- **Browsers.** Checked in Chrome and Safari, as `<img>` and inline: at a frozen moment the
-  offsets, an interpolated colour and opacity, a stop's colour and a visibility key match the
-  expected values in both, so `@property` interpolates inside `<img>`.
+- **Browsers.** Checked in Chrome, Safari and Firefox, as `<img>` and inline: at a frozen moment
+  the offsets, an interpolated colour and opacity, a stop's colour and a visibility key match the
+  expected values in all three, so `@property` interpolates inside `<img>`.
 
 ### React and Vue
 

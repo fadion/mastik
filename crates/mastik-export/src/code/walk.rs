@@ -886,7 +886,12 @@ impl Walk<'_> {
         let (Some(follows), Some(own_follows)) = (follows, own_follows) else {
             return;
         };
-        let counted = self.counted(screen);
+        // A main's timeline that follows the scroll or the view is its own
+        // line in the report, since the screen's clock never plays it.
+        let counted = match scope.main {
+            Some(main) if timeline.drive != mastik_core::motion::Drive::Time => main,
+            _ => self.counted(screen),
+        };
         self.count(counted, anims.len() + own_anims.len(), 0);
         let parent = motion::Motion {
             length_ms: timeline.length_ms,
@@ -2835,7 +2840,10 @@ impl Walk<'_> {
                 corner_smoothing,
             } => {
                 if node.clip() {
-                    el.set("overflow", "hidden");
+                    // `clip`, not `hidden`: a hidden box is a scroll container, and a
+                    // use's `view()` or `scroll(nearest)` would follow it, not the
+                    // frame that scrolls.
+                    el.set("overflow", "clip");
                     // A clip is an isolation group on the canvas and in SVG, and
                     // `overflow` makes no stacking context.
                     if crate::svg::holds_blend(doc, node) {

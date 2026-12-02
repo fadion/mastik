@@ -320,8 +320,10 @@ fn under_main(doc: &Document, id: NodeId, shown: Option<NodeId>) -> bool {
 
 /// The clock an instance root sets on its element for the main timeline its
 /// inside plays: every `--m-*` property, resolved, so an instance nested in
-/// another never inherits the outer one's. `None` when nothing inside plays.
-/// `shown` is the main being written as a component, as [`scope`] takes it.
+/// another never inherits the outer one's. `None` when nothing inside plays, or
+/// when the main's timeline follows the scroll or the view, where the scroll is
+/// the clock. `shown` is the main being written as a component, as [`scope`]
+/// takes it.
 ///
 /// A component's use (`uses`) may show any variant of its set, so it sets
 /// the clock when any variant plays, and a setting that follows the timeline
@@ -337,11 +339,19 @@ pub(super) fn instance_clock(
     if under_main(doc, root, shown) {
         return None;
     }
+    let over_time = |m: NodeId| {
+        doc.get(m)
+            .and_then(Node::timeline)
+            .is_none_or(|t| t.drive == Drive::Time)
+    };
     if uses {
         let mains = match mastik_core::variant::set_of(doc, main) {
             Some(set) => mastik_core::variant::variants(doc, set),
             None => vec![main],
         };
+        if !mains.iter().copied().any(over_time) {
+            return None;
+        }
         let keyed = mastik_core::build::subtree_nodes(doc, &mains)
             .into_iter()
             .filter_map(|x| doc.get(x))
@@ -370,6 +380,9 @@ pub(super) fn instance_clock(
                 or_initial(own.repeat == Some(Repeat::Hold), "paused".into()),
             ),
         ]);
+    }
+    if !over_time(main) {
+        return None;
     }
     // What plays on this clock: the root's main tracks, the layers inside it,
     // and the own tracks of the instances directly inside.

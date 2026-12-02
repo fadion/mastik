@@ -664,7 +664,7 @@ fn blend_modes_match_the_canvas() {
     ] {
         assert!(css.contains(decl), "{decl} in {css}");
     }
-    for rule in css.split('}').filter(|r| r.contains("overflow: hidden")) {
+    for rule in css.split('}').filter(|r| r.contains("overflow: clip")) {
         assert!(
             rule.contains("isolation: isolate"),
             "a clip isolates: {rule}"
