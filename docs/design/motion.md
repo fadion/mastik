@@ -738,12 +738,17 @@ the exported page and a take's video (`play.md`).
   (`keying::scope_of`, `is_scope`), kept while the selection has none, dropped once it stops being
   one. For a layer inside an instance it is that instance, and the panel shows the instance's view
   of its main's timeline (`keying::timeline_of` answers the main's settings).
-- **Onion skin** outlines each selected layer on the scope's timeline where the timeline draws it
-  at its nearest two key times before the playhead (solid) and after it (dashed), over every track
-  of its side, nearer ones stronger, in the selection blue (`motion::onion_times`,
-  `motion::local_at`, `MastikApp::draw_onion_skin`). A key at the playhead is the layer as drawn,
-  so it gets no outline. The outline is the stored geometry under the posed transform, path and other
-  owner included, beneath where the parent is drawn now; a keyed size or a fill is not shown.
+- **Onion skin** draws each selected layer on the scope's timeline again, whole and faded, where
+  the timeline draws it at its nearest two key times before the playhead and after it, over every
+  track of its side: 30% for the nearest key's copy and 15% for the next
+  (`motion::onion_times`, `motion::onion_ghosts`, `motion::ONION_ALPHA`). A copy is the layer
+  posed by the playhead at that time, children, size, fill and opacity included
+  (`mastik_render::ghost_posed`), its root placed as `motion::local_at` places it, path and other
+  owner included. It hangs under the parent as drawn now, just below the layer, the farthest copy
+  lowest. A key at the playhead is the layer as drawn, so it gets no copy. The copies are view
+  artwork like the chrome ghost (`RenderOverrides::set_onion`): installed every frame by
+  `MastikApp::draw_canvas`, built again only when the document, scope, playhead or selection
+  moved, and never in an export.
 
 ### The playhead
 

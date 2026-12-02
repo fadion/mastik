@@ -825,8 +825,8 @@ impl MastikApp {
                 ui::FieldButton::on_if(onion),
             )
             .on_hover_text(
-                "Onion skin: outline the selection on the canvas at its keys before and after \
-                 the playhead",
+                "Onion skin: show the selection faded on the canvas at its keys before and \
+                 after the playhead",
             )
             .clicked()
             {

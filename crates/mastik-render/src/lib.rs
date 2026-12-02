@@ -38,5 +38,6 @@ pub use images::{
 };
 pub use renderer::{
     Ghost, GhostNode, NodeOverride, PreviewBrush, RenderOverrides, Viewport, ghost_as_drawn,
+    ghost_posed,
 };
 pub use scene::{ScenePainter, StrokePaint, TextRun};

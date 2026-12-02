@@ -766,7 +766,7 @@ fn set_key_times_takes_every_picked_key_to_one_time() {
 /// flip: `onion_times` taking the earliest keys before the playhead rather
 /// than the nearest → fails at "nearest first".
 #[test]
-fn onion_skin_outlines_the_nearest_keys_each_side() {
+fn onion_skin_shows_the_nearest_keys_each_side() {
     let mut f = fixture();
     let x = numbers(
         &mut f.ids,
@@ -792,6 +792,73 @@ fn onion_skin_outlines_the_nearest_keys_each_side() {
     let at = local_at(&f.doc, &f.res, f.screen, card, 600.0).unwrap();
     let want = Vec2::new(20.0 + 30.0, 30.0 + y_at(&f, 600.0));
     assert!((at.translation() - want).hypot() < 1e-9, "{at:?}");
+}
+
+/// Onion skin's copies are the layer whole, posed at each key: its keyed
+/// opacity as well as its place, faded more the farther the key, the farthest
+/// first, each under the layer's parent just below it.
+/// flip: `ghost_posed` ignoring the pose's opacity → fails at "the opacity
+/// keyed at 600 ms".
+#[test]
+fn onion_skin_copies_the_layer_posed_at_each_key() {
+    let mut f = fixture();
+    let x = numbers(
+        &mut f.ids,
+        Property::X,
+        &[(0, 0.0), (200, 10.0), (600, 30.0)],
+    );
+    let o = numbers(
+        &mut f.ids,
+        Property::Opacity,
+        &[(0, 1.0), (200, 0.8), (600, 0.5)],
+    );
+    let card = f.card;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: card,
+            tracks: vec![x, o],
+        }]),
+    );
+    let ghosts = onion_ghosts(&f.doc, &f.res, f.screen, 400, &[card]);
+    assert_eq!(ghosts.len(), 3, "0 and 200 ms before, 600 ms after");
+    let index = f
+        .doc
+        .get(f.screen)
+        .unwrap()
+        .children()
+        .iter()
+        .position(|c| *c == card);
+    for g in &ghosts {
+        assert_eq!(
+            (g.parent, Some(g.index)),
+            (f.screen, index),
+            "just below the card"
+        );
+    }
+    // The farthest (0 ms) first and fainter; then the nearest each side.
+    assert!(
+        (ghosts[0].node.opacity - ONION_ALPHA[1]).abs() < 1e-6,
+        "the farthest first, fainter: {}",
+        ghosts[0].node.opacity
+    );
+    let after = &ghosts[2].node;
+    let want = local_at(&f.doc, &f.res, f.screen, card, 600.0).unwrap();
+    assert_eq!(
+        after.transform, want,
+        "placed where the playhead would draw it"
+    );
+    assert!(
+        (after.opacity - 0.5 * ONION_ALPHA[0]).abs() < 1e-6,
+        "the opacity keyed at 600 ms, faded: {}",
+        after.opacity
+    );
+    let before = &ghosts[1].node;
+    assert!(
+        (before.opacity - 0.8 * ONION_ALPHA[0]).abs() < 1e-6,
+        "{}",
+        before.opacity
+    );
 }
 
 /// The Y track's value at `ms` on the fixture's card.

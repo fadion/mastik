@@ -1101,10 +1101,121 @@ pub(crate) fn device_height(doc: &Document, screen: NodeId) -> Option<f64> {
     })
 }
 
-/// How many keys onion skin outlines each side of the playhead.
+/// How many keys onion skin shows each side of the playhead.
 pub(crate) const ONION_KEYS: usize = 2;
 
-/// The key times onion skin outlines `id` at on `scope`'s timeline: the
+/// How strongly onion skin draws a copy, the nearest key's first: faint
+/// enough that the layer at the playhead stays the one that reads.
+pub(crate) const ONION_ALPHA: [f32; ONION_KEYS] = [0.3, 0.15];
+
+/// The actor onion skin's copies mint their ids under, one apart per copy,
+/// so no lookup by id reaches a layer and no two copies share an id.
+const ONION_ACTOR: u64 = 0x0410_0000;
+
+/// Onion skin's copies, kept with what they were built from, so a frame
+/// that changes none of it reuses them.
+pub(crate) struct Onion {
+    /// The document's revision, the scope, the playhead and the selection.
+    from: (u64, NodeId, u32, Vec<NodeId>),
+    /// Changed whenever the copies are, for the canvas to tell them apart.
+    pub(crate) stamp: u64,
+    pub(crate) ghosts: std::sync::Arc<[mastik_render::Ghost]>,
+}
+
+impl Onion {
+    /// The copies for `from`: these, when they were built from it, else built
+    /// again ([`onion_ghosts`]).
+    pub(crate) fn of(
+        kept: Option<Onion>,
+        doc: &Document,
+        res: &Resolved,
+        revision: u64,
+        (scope, at): (NodeId, u32),
+        selection: &[NodeId],
+    ) -> Onion {
+        let from = (revision, scope, at, selection.to_vec());
+        match kept {
+            Some(o) if o.from == from => o,
+            _ => Onion {
+                ghosts: onion_ghosts(doc, res, scope, at, selection).into(),
+                stamp: crate::session::next_revision(),
+                from,
+            },
+        }
+    }
+}
+
+/// Onion skin as the canvas draws it: each layer of `selection` on `scope`'s
+/// timeline copied whole where the playhead would draw it at each of its
+/// [`onion_times`], its children posed too, faded by [`ONION_ALPHA`] the
+/// farther the key. Each copy hangs under the layer's parent just below the
+/// layer, the farthest first so the nearer draw over it, and under the parent
+/// as it is drawn now, so a posed parent carries its copies.
+pub(crate) fn onion_ghosts(
+    doc: &Document,
+    res: &Resolved,
+    scope: NodeId,
+    at: u32,
+    selection: &[NodeId],
+) -> Vec<mastik_render::Ghost> {
+    let mut poses: Vec<(u32, mastik_render::RenderOverrides)> = Vec::new();
+    let mut out = Vec::new();
+    for &id in selection {
+        if !on_scope(doc, id, scope) {
+            continue;
+        }
+        let Some(parent) = doc.get(id).and_then(|n| n.parent()) else {
+            continue;
+        };
+        let Some(index) = doc
+            .get(parent)
+            .and_then(|p| p.children().iter().position(|c| *c == id))
+        else {
+            continue;
+        };
+        let [before, after] = onion_times(doc, scope, id, at);
+        let mut times: Vec<(usize, u32)> = before
+            .into_iter()
+            .enumerate()
+            .chain(after.into_iter().enumerate())
+            .collect();
+        times.sort_by_key(|(far, _)| std::cmp::Reverse(*far));
+        for (far, ms) in times {
+            if !poses.iter().any(|(t, _)| *t == ms) {
+                let tx = playhead_ops(doc, res, scope, f64::from(ms));
+                let pose = mastik_render::RenderOverrides::from_transaction_following(
+                    doc,
+                    res,
+                    &tx,
+                    &Transaction::default(),
+                    None,
+                )
+                .unwrap_or_default();
+                poses.push((ms, pose));
+            }
+            let Some((_, pose)) = poses.iter().find(|(t, _)| *t == ms) else {
+                continue;
+            };
+            let actor = ONION_ACTOR + out.len() as u64;
+            let Some(mut node) = mastik_render::ghost_posed(doc, res, id, actor, pose) else {
+                continue;
+            };
+            // The root as the playhead would place it there, its path included.
+            if let Some(local) = local_at(doc, res, scope, id, f64::from(ms)) {
+                node.transform = local;
+            }
+            node.opacity *= ONION_ALPHA[far.min(ONION_KEYS - 1)];
+            out.push(mastik_render::Ghost {
+                parent,
+                index,
+                node,
+            });
+        }
+    }
+    out
+}
+
+/// The key times onion skin shows `id` at on `scope`'s timeline: the
 /// nearest [`ONION_KEYS`] before the playhead `at` and after it, over every
 /// track of its side, each list nearest first. A key at the playhead is drawn
 /// already.

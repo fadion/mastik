@@ -1130,6 +1130,12 @@ impl EditorSession {
         self.overrides.set_chrome_ghost(glued);
     }
 
+    /// Install the onion skin's copies under `stamp`, or none. Called once a
+    /// frame for [`Self::set_chrome_ghost`]'s reason.
+    pub fn set_onion(&mut self, stamp: u64, ghosts: std::sync::Arc<[mastik_render::Ghost]>) {
+        self.overrides.set_onion(stamp, ghosts);
+    }
+
     /// Turn outline view on in `ink`, or off. Called once a frame for
     /// [`Self::set_chrome_ghost`]'s reason.
     pub fn set_outline(&mut self, ink: Option<Color>) {

@@ -968,6 +968,9 @@ pub struct MastikApp {
     pub(crate) layers_edge: EdgeDwell,
     /// The timeline panel's top drag edge, as `layers_edge`.
     pub(crate) timeline_edge: EdgeDwell,
+    /// The onion skin's copies as last built, with what they were built from
+    /// (`MastikApp::onion_ghosts`).
+    pub(crate) onion: Option<crate::motion::Onion>,
     /// Set when the window manager asked to close and there are unsaved edits.
     pub(crate) confirming_close: bool,
     /// The open documents' tabs (`crate::tabs`).
@@ -2198,6 +2201,7 @@ impl MastikApp {
             layer_drag: None,
             layers_edge: EdgeDwell::default(),
             timeline_edge: EdgeDwell::default(),
+            onion: None,
             confirming_close: false,
             // The starter document in a tab of its own; `open_at_launch` starts
             // the window with none.

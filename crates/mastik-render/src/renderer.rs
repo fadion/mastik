@@ -229,6 +229,15 @@ pub struct RenderOverrides {
     /// Re-installed every frame from `MastikApp::draw_canvas`, since `set_preview`
     /// replaces this whole struct.
     chrome: Option<(NodeId, Ghost)>,
+    /// Motion mode's onion skin: faded copies of the selected layers posed at
+    /// the keys around the playhead. A view like [`Self::chrome`]: no term of
+    /// [`Self::is_empty`], re-installed every frame, and kept apart from it
+    /// because nothing is glued to them ([`Self::unsnapped`]). Shared, so the
+    /// per-frame install and the shown preview's copy are cheap.
+    onion: Arc<[Ghost]>,
+    /// The caller's stamp for [`Self::onion`], changed whenever the copies do,
+    /// so a drawn texture can tell whether it holds them without comparing them.
+    onion_stamp: u64,
     /// Outline mode's ink: every outline drawn as a hairline in this colour, no
     /// fill, effect, clip or mask (`scene::OutlinePainter`). A view, not an edit,
     /// so it is re-installed every frame as [`Self::chrome`] is, and not a term
@@ -352,11 +361,11 @@ impl RenderOverrides {
 
     /// Every document node whose drawing this preview can change: the patched,
     /// the moved, the leaving, the reshaped booleans, the reordered parents and
-    /// their children, the ghosts' and the chrome ghost's parents, and the chrome's
+    /// their children, every ghost's parent (the view's too), and the chrome's
     /// layer. The walk reads nothing else off a preview but the view fields
     /// (outline, level of detail), so every other node draws as committed.
     pub fn touched(&self) -> impl Iterator<Item = NodeId> + '_ {
-        let ghosts = self.ghosts.iter().chain(self.chrome.iter().map(|(_, g)| g));
+        let ghosts = self.ghosts.iter().chain(self.view_ghosts());
         self.nodes
             .keys()
             .chain(self.order.keys())
@@ -372,7 +381,7 @@ impl RenderOverrides {
     /// The nodes this preview patches, reorders, rebrushes or hangs a ghost off —
     /// the roots of what it changes, without the descendants a move carries along.
     pub fn patched(&self) -> impl Iterator<Item = NodeId> + '_ {
-        let ghosts = self.ghosts.iter().chain(self.chrome.iter().map(|(_, g)| g));
+        let ghosts = self.ghosts.iter().chain(self.view_ghosts());
         self.nodes
             .keys()
             .chain(self.order.keys())
@@ -436,7 +445,7 @@ impl RenderOverrides {
             || self
                 .ghosts
                 .iter()
-                .chain(self.chrome.iter().map(|(_, g)| g))
+                .chain(self.view_ghosts())
                 .any(|g| crate::scene::ghost_blends(&g.node))
     }
 
@@ -475,13 +484,20 @@ impl RenderOverrides {
         self.escaping_ghosts
     }
 
-    /// The ghosts hanging off `parent` — the preview's, and the chrome one — in one
-    /// iterator so the z-ordered draw loop and the cull cover both.
+    /// The ghosts hanging off `parent` — the preview's, and the view's (the
+    /// chrome one, the onion skin) — in one iterator so the z-ordered draw loop
+    /// and the cull cover all of them.
     pub fn ghosts_of(&self, parent: NodeId) -> impl Iterator<Item = &Ghost> {
         self.ghosts
             .iter()
-            .chain(self.chrome.iter().map(|(_, g)| g))
+            .chain(self.view_ghosts())
             .filter(move |g| g.parent == parent)
+    }
+
+    /// The ghosts a view installs rather than an edit: the chrome ghost and
+    /// the onion skin.
+    fn view_ghosts(&self) -> impl Iterator<Item = &Ghost> {
+        self.chrome.iter().map(|(_, g)| g).chain(self.onion.iter())
     }
 
     /// `parent`'s children as the preview draws them, bottom first: the preview's
@@ -584,6 +600,19 @@ impl RenderOverrides {
     /// [`Self::chrome`].
     pub fn chrome_ghost(&self) -> Option<&(NodeId, Ghost)> {
         self.chrome.as_ref()
+    }
+
+    /// Install the onion skin's copies, or none, under the caller's `stamp` for
+    /// them — see [`Self::onion`].
+    pub fn set_onion(&mut self, stamp: u64, ghosts: Arc<[Ghost]>) {
+        self.onion_stamp = stamp;
+        self.onion = ghosts;
+    }
+
+    /// The stamp the onion skin's copies were installed under — see
+    /// [`Self::onion_stamp`].
+    pub fn onion_stamp(&self) -> u64 {
+        self.onion_stamp
     }
 
     /// Turn outline view on with `ink` as its colour, or off — see
@@ -2478,16 +2507,36 @@ pub fn ghost_as_drawn(
     root: NodeId,
     actor: u64,
 ) -> Option<GhostNode> {
+    ghost_posed(doc, res, root, actor, &RenderOverrides::default())
+}
+
+/// [`ghost_as_drawn`] under `pose`: each node of the subtree takes the
+/// transform, kind, paint, effects, opacity, blend and visibility `pose`
+/// gives it, so a copy of an animated layer stands as a timeline's playhead
+/// would draw it at another time, children and all.
+pub fn ghost_posed(
+    doc: &Document,
+    res: &mastik_core::Resolved,
+    root: NodeId,
+    actor: u64,
+    pose: &RenderOverrides,
+) -> Option<GhostNode> {
     fn walk(
         doc: &Document,
         res: &mastik_core::Resolved,
+        pose: &RenderOverrides,
         id: NodeId,
         ids: &mut mastik_core::IdSource,
     ) -> Option<GhostNode> {
         let node = doc.get(id)?;
-        let kind = res.used_kind_of(node).clone();
+        let o = pose.get(id);
+        let kind = match o.and_then(|o| o.kind.as_ref()) {
+            Some(k) => k.clone(),
+            None => res.used_kind_of(node).clone(),
+        };
+        let paint = o.and_then(|o| o.paint.as_ref()).unwrap_or(node.paint());
         let paint = mastik_core::paint_box::drawn_paint(
-            doc.resolved_paint(id, node.paint()),
+            doc.resolved_paint(id, paint),
             mastik_core::paint_box::paint_box(doc, node.size_vars(), node.kind()),
             &kind,
         )
@@ -2495,29 +2544,42 @@ pub fn ghost_as_drawn(
         let mine = ids.mint();
         let mut children = Vec::with_capacity(node.children().len());
         for c in node.children() {
-            children.extend(walk(doc, res, *c, ids));
+            children.extend(walk(doc, res, pose, *c, ids));
         }
+        let text = match o.and_then(|o| o.text.as_ref()) {
+            Some(t) => Some(t.clone()),
+            None if o.is_some_and(|o| o.kind.is_some()) => shaped(&kind),
+            None => res.text_layout(id).cloned().or_else(|| shaped(&kind)),
+        };
         Some(GhostNode {
             id: mine,
-            transform: res.used_local(doc, id).unwrap_or_else(|| node.transform()),
-            text: res.text_layout(id).cloned().or_else(|| shaped(&kind)),
+            transform: o
+                .and_then(|o| o.transform)
+                .or_else(|| res.used_local(doc, id))
+                .unwrap_or_else(|| node.transform()),
+            text,
             path: res.boolean_path(id).cloned(),
             rule: node.fill_rule(),
             kind,
             paint,
-            effects: doc.resolved_effects(id, node.effects()).into_owned(),
-            opacity: doc.drawn_opacity_of(node),
-            blend: node.blend(),
-            visible: doc.shown(id),
+            effects: match o.and_then(|o| o.effects.as_ref()) {
+                Some(e) => doc.resolved_effects(id, e).into_owned(),
+                None => doc.resolved_effects(id, node.effects()).into_owned(),
+            },
+            opacity: o
+                .and_then(|o| o.opacity)
+                .unwrap_or_else(|| doc.drawn_opacity_of(node)),
+            blend: o.and_then(|o| o.blend).unwrap_or(node.blend()),
+            visible: o.and_then(|o| o.visible).unwrap_or_else(|| doc.shown(id)),
             clip: node.clip(),
             mask: node.mask(),
             mask_mode: node.mask_mode(),
             mask_inverted: node.mask_inverted(),
-            frame: res.used_frame(id),
+            frame: o.and_then(|o| o.frame).or_else(|| res.used_frame(id)),
             children,
         })
     }
-    walk(doc, res, root, &mut mastik_core::IdSource::new(actor))
+    walk(doc, res, pose, root, &mut mastik_core::IdSource::new(actor))
 }
 
 /// A captured node's kind at its drawn size: a bound width, height, content or

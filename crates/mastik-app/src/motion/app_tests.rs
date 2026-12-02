@@ -1634,6 +1634,32 @@ fn the_loop_button_sits_midway_between_play_and_the_time() {
     );
 }
 
+/// With onion skin on, a frame of the app hangs faded copies of the selected
+/// card under its screen; a frame that moves nothing keeps the same copies,
+/// and turning it off takes them away.
+/// flip: `draw_canvas` not installing `onion_now` → fails at "the copies are
+/// drawn".
+#[test]
+fn onion_skin_draws_copies_of_the_selection() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.onion = true;
+    f.app.motion_seek(250.0);
+    pass(&f.ctx, &mut f.app, vec![]);
+    let copies = |f: &F| {
+        let (_, _, ov) = f.app.session.render_inputs();
+        (ov.onion_stamp(), ov.ghosts_of(f.screen).count())
+    };
+    let (stamp, n) = copies(&f);
+    assert_eq!(n, 2, "the copies are drawn, at 0 and 500 ms");
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert_eq!(copies(&f).0, stamp, "kept while nothing moved");
+    f.app.session.motion.onion = false;
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert_eq!(copies(&f).1, 0, "off takes them away");
+}
+
 /// A track row lights under the pointer on its key button too, which takes
 /// the hover from the row.
 /// flip: `timeline_body` lighting on `row_r.hovered()` → fails at "the row
