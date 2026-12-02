@@ -122,7 +122,7 @@ pub(crate) struct Anim {
 
 /// The tracks of a layer that play, the timeline they play on, and why any
 /// others are left out.
-pub(super) struct Scope<'a> {
+pub(crate) struct Scope<'a> {
     /// The owner whose timeline plays them: a top-level frame, or the instance
     /// root that plays its shown main's timeline on its own clock.
     pub screen: Option<NodeId>,
@@ -142,7 +142,7 @@ pub(super) struct Scope<'a> {
 /// [`Scope::own`]. Tracks under a main on the page play nowhere and are left out, but for
 /// `shown`'s: the main written as a component, whose tree plays its own
 /// timeline on its use's clock.
-pub(super) fn scope<'a>(doc: &Document, node: &'a Node, shown: Option<NodeId>) -> Scope<'a> {
+pub(crate) fn scope<'a>(doc: &Document, node: &'a Node, shown: Option<NodeId>) -> Scope<'a> {
     let id = node.id();
     let mut out = Scope {
         screen: None,
@@ -338,7 +338,7 @@ pub(super) fn instance_clock(
 /// How late the list row `id` starts what it plays, ms (`list::stagger_of`):
 /// added to its delay, but never to a held clock's, whose negative delay picks
 /// the frame it shows.
-pub(super) fn stagger_ms(doc: &Document, id: NodeId, held: bool) -> i64 {
+pub(crate) fn stagger_ms(doc: &Document, id: NodeId, held: bool) -> i64 {
     match held {
         true => 0,
         false => mastik_core::list::stagger_of(doc, id).round() as i64,
@@ -382,7 +382,7 @@ fn words(c: &Clock) -> Words {
 
 /// The custom property each of `tracks`' fill tracks animates, by fill item, for
 /// the fills `node` still has. A track whose fill is gone gets none.
-pub(super) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, &'static str)> {
+pub(crate) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, &'static str)> {
     let mut out = Vec::new();
     for t in tracks {
         let Property::Fill(item) = t.property else {
@@ -468,7 +468,7 @@ pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Propert
 
 /// The custom property and keyframe suffix `property` animates; a fill's comes
 /// from [`fill_props`].
-pub(super) fn custom_property(property: Property) -> Option<&'static str> {
+pub(crate) fn custom_property(property: Property) -> Option<&'static str> {
     Some(match property {
         Property::X => "--m-x",
         Property::Y => "--m-y",
@@ -483,7 +483,7 @@ pub(super) fn custom_property(property: Property) -> Option<&'static str> {
 /// The custom property the timeline around an instance root keyed by both
 /// owners animates `property` through, beside its main's `--m-*`; `None` for
 /// a property only one owner may key.
-pub(super) fn parent_property(property: Property) -> Option<&'static str> {
+pub(crate) fn parent_property(property: Property) -> Option<&'static str> {
     Some(match property {
         Property::X => "--p-x",
         Property::Y => "--p-y",
@@ -496,7 +496,7 @@ pub(super) fn parent_property(property: Property) -> Option<&'static str> {
 }
 
 /// How the report names a track's property.
-pub(super) fn property_word(property: Property) -> &'static str {
+pub(crate) fn property_word(property: Property) -> &'static str {
     match property {
         Property::Fill(_) => "fill colour",
         p => p.word(),
@@ -626,7 +626,7 @@ fn spring(ease: &Ease, span: f64, gap: f64, bounds: Option<(f64, f64)>) -> (Stri
 
 /// Visibility tracks on one timeline folded into one, shown only while every
 /// one of them shows: a key wherever any of them changes.
-pub(super) fn all_shown(tracks: &[&Track]) -> Track {
+pub(crate) fn all_shown(tracks: &[&Track]) -> Track {
     let mut times: Vec<u32> = tracks
         .iter()
         .flat_map(|t| t.keys.iter().map(|k| k.ms))
@@ -666,7 +666,7 @@ struct Stop {
 /// `property`, and what the report should say of it. Keys past the length never
 /// play: a segment running past the end is sampled every frame up to it. A held
 /// property's keyframes all step at their end, whatever the keys' eases say.
-pub(super) fn keyframes(
+pub(crate) fn keyframes(
     track: &Track,
     property: &str,
     length_ms: u32,
@@ -1312,6 +1312,17 @@ fn rules_of(root: &Element, el: &Element, depth: usize, out: &mut Vec<Rule>) {
 /// (prefers-reduced-motion: no-preference)` when `wrap`), then the keyframes.
 /// Empty when nothing under them moves.
 pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap: bool) -> String {
+    sheet(roots, wrap, false)
+}
+
+/// [`stylesheet`], every custom property registered to inherit when
+/// `inherit_all`: an animated SVG sets them on a layer's group, and the
+/// group's painted elements read them.
+pub(crate) fn sheet<'a>(
+    roots: impl IntoIterator<Item = &'a Element>,
+    wrap: bool,
+    inherit_all: bool,
+) -> String {
     let mut rules: Vec<Rule> = Vec::new();
     for root in roots {
         rules_of(root, root, 0, &mut rules);
@@ -1359,7 +1370,7 @@ pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap:
     for p in &registered {
         let (syntax, initial) = registration(p);
         // A trim is read by the stroke inside the picture's `<svg>`.
-        let inherits = p.starts_with("--m-trim");
+        let inherits = inherit_all || p.starts_with("--m-trim");
         let _ = writeln!(
             out,
             "@property {p} {{\n  syntax: '{syntax}';\n  inherits: {inherits};\n  initial-value: {initial};\n}}"
@@ -1404,7 +1415,7 @@ pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap:
 
 /// The keyframe suffix for a custom property: the name less its `--m-`, or
 /// less its `--` for the timeline around a root keyed by both owners (`p-x`).
-pub(super) fn suffix(property: &'static str) -> &'static str {
+pub(crate) fn suffix(property: &'static str) -> &'static str {
     match property.strip_prefix("--m-") {
         Some(s) => s,
         None => property.trim_start_matches("--"),

@@ -56,6 +56,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             25 => migrate_25_to_26(&mut value),
             26 => migrate_26_to_27(&mut value),
             27 => migrate_27_to_28(&mut value),
+            28 => migrate_28_to_29(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -622,6 +623,20 @@ fn migrate_27_to_28(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(28u32);
+    }
+}
+
+/// v28 → v29: an export spec's `motion` (`SvgMotion`). A number only: a v28
+/// file asks for no animated SVG, and the older build would drop the setting
+/// on load.
+fn migrate_28_to_29(value: &mut Value) {
+    value["schema_version"] = Value::from(29u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(29u32);
     }
 }
 

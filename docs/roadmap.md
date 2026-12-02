@@ -24,32 +24,12 @@ detaching an instance, variant motion and state transitions in code, React and V
 the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
 and the editor, with *Resizing keys · Size*), a stroke's trim, a gradient stop's colour, motion
 along a path, onion skin, a list's
-*Stagger*, the draggable ease graph and the MCP verbs are built (`design/motion.md`); the rules
-below go there as each part lands.
+*Stagger*, the draggable ease graph, the MCP verbs and animated SVG are built
+(`design/motion.md`); the rules below go there as each part lands.
 
 **Next**, in order:
 
-- **Animated SVG.** An SVG export can play the timelines its layer holds, in CSS inside the
-  file, so it needs no script and moves wherever the SVG is shown, `<img>` included.
-  - **An opt-in per spec**: `ExportSpec::motion`, *Still* (the default, today's bytes) or
-    *Animated*, a fourth `ui::segmented_tipped` pair in the export card's *SVG settings* after
-    *viewBox*, unavailable while nothing under the subjects is keyed (*Nothing here is
-    animated*). The CLI takes `--animated` with `--svg` only. *Copy as SVG*, the PDF's SVG and
-    code export's inline SVG stay still. Kept, inert, under other formats, as `colour` is; a
-    schema bump, since an older build would drop it.
-  - **The same CSS as code export, not a mirror of it.** The SVG writer takes its keyframes,
-    property names, clock and reduced-motion wrap from the code export's motion builder, and
-    writes only the placement itself: a `<style>` of `@property`, `@keyframes` and rules on the
-    elements' ids, each element's transform split about its pivot as code export splits it, with
-    `transform-box: fill-box` where the pivot asks. Which tracks play is `motion::scope` over the
-    subject: a screen's timeline on load, an instance's main's on the instance's clock.
-  - **What it carries**: x, y, rotation and scale, opacity, visibility, a solid fill's and a
-    stroke's colour, a stroke's width, the first stroke's trim (`Defs::trims`, already the SVG
-    writer's) and a gradient stop's colour. Size, radius, shadows, blurs and a path are left out
-    and reported in `svg::Export`'s lists, as `STILLED` is, and the card names them under the
-    pair. A scroll-driven timeline is left out: a picture has no scroll.
-  - Checked in Chrome, Safari and Firefox both inline and as `<img>`, where `@property` is the
-    piece to prove; at rest the file draws the still file's picture.
+- **Check animated SVG in Firefox, inline and as `<img>`.**
 - **Scroll-driven timelines through `animation-timeline`.** A timeline can follow the scroll
   instead of time, and code export plays it with no script.
   - **The drive is the timeline's**: `Timeline::drive`, `Time` (the default),
@@ -60,7 +40,7 @@ below go there as each part lands.
     only over time, and stays its own field because an instance's clock shares `Start`.
     `Timeline::check` refuses `to ≤ from`, a non-finite number and `View` on a screen's timeline.
     A named frame gone or no longer scrolling holds the design, as a scroll effect's does. Schema
-    v29, `drive` skipped at `Time`; the snapshot carries it, additive.
+    v30, `drive` skipped at `Time`; the snapshot carries it, additive.
   - **Keys keep their milliseconds**; the range is laid over the length, as CSS lays keyframe
     percentages over `animation-range`, so the evaluator, the doors and the tracks' format do
     not change, and a range change stretches the keys.
@@ -99,7 +79,8 @@ below go there as each part lands.
     `@supports (animation-timeline: scroll())` and the reduced-motion wrap. *Sticky* and *Fixed*
     pins are reported, not written, until a later slice. A `code_motion_scroll` test scrolls
     Chrome to three offsets and compares each with the player's pose. If Firefox lacks
-    `timeline-scope`, report it rather than hoist the timeline.
+    `timeline-scope`, report it rather than hoist the timeline. An animated SVG holds a
+    scroll-driven timeline at the design and lists it in `held`: a picture has no scroll.
   - **MCP, diff**: `set_timeline` takes `drive` (`"time"`, `{"scroll": {"frame", "from",
     "to"}}`, `{"view": "enter"}`); `set_track` keys stay in ms and its result echoes each key's
     px. Diff lines: *motion plays: after the transition → with Feed's scroll, 0–600 px*, *motion

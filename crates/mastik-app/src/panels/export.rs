@@ -15,7 +15,8 @@ use crate::theme::{self, icon};
 use crate::ui::{self, Prefix, Scrub, value_field};
 use mastik_core::{
     ExportBackground, ExportFormat, ExportScale, ExportSpec, ExportText, IconSet, Keyed, NodeId,
-    Operation, PerRow, RowsAs, SvgColour, SvgStrokes, SvgView, Transaction, chart::ColumnId,
+    Operation, PerRow, RowsAs, SvgColour, SvgMotion, SvgStrokes, SvgView, Transaction,
+    chart::ColumnId,
 };
 use mastik_export::{PlanOptions, PlannedFile};
 use std::sync::Arc;
@@ -150,6 +151,15 @@ pub(crate) struct PreviewKey {
     revision: u64,
     /// The table row a *One file per row* preview is filled from.
     row: Option<usize>,
+}
+
+/// What the *Motion* pair's state was read from: the subjects, the spec and the
+/// document's revision.
+#[derive(PartialEq)]
+pub(crate) struct MotionKey {
+    subjects: Vec<NodeId>,
+    spec: ExportSpec,
+    revision: u64,
 }
 
 /// One rendered preview, kept until something it was built from changes.
@@ -2059,10 +2069,12 @@ impl MastikApp {
         }
     }
 
-    /// The settings card's four SVG rows: *Colour*, *Strokes* and *viewBox* as
-    /// segmented pairs, then *Precision*. Under `currentColor` a single layer whose
-    /// solids are more than one colour says how many will merge, so the choice is
-    /// never silent. *From the frame* is unavailable on a layer that is no frame.
+    /// The settings card's five SVG rows: *Colour*, *Strokes*, *viewBox* and
+    /// *Motion* as segmented pairs, then *Precision*. Under `currentColor` a single
+    /// layer whose solids are more than one colour says how many will merge, so the
+    /// choice is never silent. *From the frame* is unavailable on a layer that is no
+    /// frame, *Animated* where nothing is keyed, and an animated file names what
+    /// it holds still.
     fn export_svg_settings(
         &mut self,
         ui: &mut egui::Ui,
@@ -2149,12 +2161,65 @@ impl MastikApp {
             }
         });
 
+        ui::labelled(ui, "Motion", |ui| {
+            let (moves, held) = self.export_motion(sizing, spec);
+            let lit = usize::from(spec.motion == SvgMotion::Animated);
+            let tips = [
+                "The design, as a picture",
+                match moves {
+                    true => "Plays the timelines in CSS inside the file, in a page or an <img>",
+                    false => "Nothing here is animated",
+                },
+            ];
+            if let Some(i) = pair(ui, ["Still", "Animated"], lit, [true, moves], tips) {
+                edit(out, spec).motion = [SvgMotion::Still, SvgMotion::Animated][i];
+            }
+            if spec.motion == SvgMotion::Animated && !held.is_empty() {
+                ui::note_line(
+                    ui,
+                    icon::INFO,
+                    theme::text::muted(),
+                    &format!("Held at the design: {}", held.join("; ")),
+                    None,
+                );
+            }
+        });
+
         ui::labelled(ui, "Precision", |ui| {
             let precision = ExportNumber::Precision;
             if let Some(p) = self.export_number_field(ui, index, precision, spec, POP_INNER) {
                 edit(out, spec).precision = p;
             }
         });
+    }
+
+    /// Whether a timeline moves anything the row's subjects write, and, for
+    /// the one subject `single` of an animated row, what its file holds still:
+    /// read once per edit of the document or the spec.
+    fn export_motion(&mut self, single: Option<NodeId>, spec: &ExportSpec) -> (bool, Vec<String>) {
+        let key = MotionKey {
+            subjects: self.export_subjects(),
+            spec: spec.clone(),
+            revision: self.session.revision(),
+        };
+        if let Some((k, moves, held)) = &self.export_motion
+            && *k == key
+        {
+            return (*moves, held.clone());
+        }
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let moves = key
+            .subjects
+            .iter()
+            .any(|id| mastik_export::svg::animates(doc, res, *id));
+        let held = match single {
+            Some(node) if moves && spec.motion == SvgMotion::Animated => {
+                mastik_export::svg::svg_spec(doc, res, node, spec).held
+            }
+            _ => Vec::new(),
+        };
+        self.export_motion = Some((key, moves, held.clone()));
+        (moves, held)
     }
 
     /// How many solid colours `currentColor` would merge on `node`, counted by

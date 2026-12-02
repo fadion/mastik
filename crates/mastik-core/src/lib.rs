@@ -141,7 +141,7 @@ pub use effect::{
 };
 pub use export::{
     ExportBackground, ExportFormat, ExportScale, ExportSpec, ExportText, IconSet, PerRow, RowsAs,
-    SvgColour, SvgStrokes, SvgView,
+    SvgColour, SvgMotion, SvgStrokes, SvgView,
 };
 pub use guide::{
     DEFAULT_GUIDE_COLOR, Guide, GuideAxis, GuideId, guide_coord_of, guide_point, guide_span,

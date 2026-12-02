@@ -49,6 +49,7 @@ pub mod sketch;
 pub mod snapshot;
 mod stable_id;
 pub mod svg;
+mod svg_motion;
 pub mod video;
 pub mod webp;
 

@@ -81,6 +81,9 @@ pub struct ExportSpec {
         skip_serializing_if = "is_default_precision"
     )]
     pub precision: u8,
+    /// Whether an SVG plays the timelines its layers are keyed on.
+    #[serde(default, skip_serializing_if = "SvgMotion::is_still")]
+    pub motion: SvgMotion,
     /// On a component set, one file per variant in a folder named for the set,
     /// rather than one picture of the whole set. Inert on any other layer.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -201,6 +204,7 @@ impl ExportSpec {
             strokes: SvgStrokes::default(),
             view: SvgView::default(),
             precision: default_precision(),
+            motion: SvgMotion::default(),
             each_variant: false,
             sizes: Vec::new(),
             size_frames: false,
@@ -598,6 +602,24 @@ pub enum SvgView {
 impl SvgView {
     fn is_frame(&self) -> bool {
         matches!(self, SvgView::Frame)
+    }
+}
+
+/// Whether an SVG is a still picture or plays its layers' timelines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SvgMotion {
+    /// The design, as every other format draws it.
+    #[default]
+    Still,
+    /// The timelines its layers are keyed on, as CSS inside the file, so it
+    /// moves wherever it is shown, `<img>` included. Under reduced motion it
+    /// draws the still picture.
+    Animated,
+}
+
+impl SvgMotion {
+    fn is_still(&self) -> bool {
+        matches!(self, SvgMotion::Still)
     }
 }
 

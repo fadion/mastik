@@ -9,14 +9,16 @@
 //!                                the commands, what one takes, the version
 //! mastik export <file> [--svg|--pdf|--png|--jpeg|--webp|--json|--html|--react|--vue
 //!            |--penpot|--sketch] [-o out]
-//!            [--outlines] [--frames] [--scale <n> | --width <px> | --height <px>]
+//!            [--outlines] [--animated] [--frames] [--scale <n> | --width <px> | --height <px>]
 //!            [--quality <1-100>] [--page <name|n>] [--layer <name|id>]...
 //!                                render a page, or some of its layers, with no
 //!                                GPU and no window, by default the first page
 //!                                that is not a draft; the three sizes are the
 //!                                rasters' only, and one at a time;
 //!                                --outlines sets an SVG's or a PDF's text as
-//!                                paths; --pdf --frames writes a page per
+//!                                paths;
+//!                                --animated writes an SVG that plays its timelines;
+//!                                --pdf --frames writes a page per
 //!                                top-level frame;
 //!                                --html writes a zip of HTML and CSS,
 //!                                --react and --vue a zip of components;
@@ -302,6 +304,8 @@ struct OneOff {
     layers: Vec<String>,
     /// `--quality`: a JPEG's, 1 to 100; the export row's default without one.
     quality: Option<u8>,
+    /// `--animated`: an SVG that plays the timelines its layers are keyed on.
+    motion: mastik_core::SvgMotion,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -824,7 +828,7 @@ fn run_tokens_import(
 }
 
 /// What `mastik export` takes, for its refusals and `help export`.
-const EXPORT_USAGE: &str = "usage: mastik export <file.mastik> [--svg|--pdf|--html|--react|--vue] [--outlines] \
+const EXPORT_USAGE: &str = "usage: mastik export <file.mastik> [--svg|--pdf|--html|--react|--vue] [--outlines] [--animated] \
          [--page <name|n>] [--layer <name|id>]... [-o <out>]\n       \
          mastik export <file.mastik> --png|--jpeg|--webp [--scale <n>|--width <px>|--height <px>] \
          [--quality <1-100>] [--page <name|n>] [--layer <name|id>]... [-o <out>]\n       \
@@ -844,6 +848,7 @@ fn parse_export(args: &[String]) -> Result<Command, String> {
     let mut all = false;
     let mut folders = false;
     let mut outlines = false;
+    let mut animated = false;
     let mut frames = false;
     let mut scale: Option<(&str, ExportScale)> = None;
     let mut over = None;
@@ -898,6 +903,7 @@ fn parse_export(args: &[String]) -> Result<Command, String> {
             "--all" => all = true,
             "--folders" => folders = true,
             "--outlines" => outlines = true,
+            "--animated" => animated = true,
             "--frames" => frames = true,
             // One value each and mutually exclusive: three ways of answering one
             // question. The typed flag is carried so the refusals can name it.
@@ -1004,6 +1010,11 @@ fn parse_export(args: &[String]) -> Result<Command, String> {
                 "--all takes each file's text setting from the document\n{USAGE}"
             ));
         }
+        if animated {
+            return Err(format!(
+                "--all takes each file's motion setting from the document\n{USAGE}"
+            ));
+        }
         if !layers.is_empty() || quality.is_some() {
             return Err(format!(
                 "--all runs every layer's own settings, so it takes no --layer or --quality\n{USAGE}"
@@ -1075,6 +1086,9 @@ fn parse_export(args: &[String]) -> Result<Command, String> {
             "--outlines applies only to --svg and --pdf\n{USAGE}"
         ));
     }
+    if animated && format != ExportFormat::Svg {
+        return Err(format!("--animated applies only to --svg\n{USAGE}"));
+    }
     Ok(Command::Export(OneOff {
         file: file.ok_or_else(|| USAGE.to_string())?,
         format,
@@ -1088,6 +1102,10 @@ fn parse_export(args: &[String]) -> Result<Command, String> {
         sizes,
         layers,
         quality,
+        motion: match animated {
+            true => mastik_core::SvgMotion::Animated,
+            false => mastik_core::SvgMotion::Still,
+        },
     }))
 }
 
@@ -1524,9 +1542,13 @@ fn run_export(e: &OneOff) -> Result<(), String> {
     let replaced = out_path.exists();
 
     let data = match format {
-        ExportFormat::Svg => mastik_export::svg::svg_with(&doc, &res, &origins, text)
-            .svg
-            .into_bytes(),
+        ExportFormat::Svg => {
+            let export = mastik_export::svg::svg_moving(&doc, &res, &origins, text, e.motion);
+            if !export.held.is_empty() {
+                eprintln!("held still: {}", export.held.join(", "));
+            }
+            export.svg.into_bytes()
+        }
         ExportFormat::Pdf => {
             let export = mastik_export::pdf::pdf_of(&doc, &res, &origins, text)
                 .ok_or_else(|| format!("cannot convert {file} to PDF"))?;
@@ -2698,6 +2720,7 @@ mod tests {
             sizes: Vec::new(),
             layers: Vec::new(),
             quality: None,
+            motion: mastik_core::SvgMotion::Still,
         }
     }
 
@@ -2715,6 +2738,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
     }
@@ -2733,6 +2757,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
         assert_eq!(
@@ -2747,6 +2772,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
         assert_eq!(
@@ -2761,6 +2787,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
         for (flag, format) in [
@@ -2783,6 +2810,7 @@ mod tests {
                     sizes: Vec::new(),
                     layers: Vec::new(),
                     quality: None,
+                    motion: mastik_core::SvgMotion::Still,
                 })
             );
         }
@@ -2846,6 +2874,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
         assert!(
@@ -2855,6 +2884,33 @@ mod tests {
         for refused in [
             &["a.mastik", "--png", "--outlines"][..],
             &["a.mastik", "--all", "--outlines"],
+        ] {
+            assert!(export(refused).is_err(), "{refused:?}");
+        }
+    }
+
+    /// `--animated` asks an SVG to play its timelines and is refused anywhere else.
+    #[test]
+    fn animated_applies_to_svg_only() {
+        assert_eq!(
+            export(&["a.mastik", "--animated"]).unwrap(),
+            Command::Export(OneOff {
+                file: "a.mastik".into(),
+                format: ExportFormat::Svg,
+                out: None,
+                scale: ExportScale::Times(1.0),
+                page: None,
+                text: ExportText::Live,
+                sizes: Vec::new(),
+                layers: Vec::new(),
+                quality: None,
+                motion: mastik_core::SvgMotion::Animated,
+            })
+        );
+        for refused in [
+            &["a.mastik", "--png", "--animated"][..],
+            &["a.mastik", "--pdf", "--animated"],
+            &["a.mastik", "--all", "--animated"],
         ] {
             assert!(export(refused).is_err(), "{refused:?}");
         }
@@ -2876,6 +2932,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
         // Fractional, because Figma's ladder starts at 0.5×.
@@ -2891,6 +2948,7 @@ mod tests {
                 sizes: Vec::new(),
                 layers: Vec::new(),
                 quality: None,
+                motion: mastik_core::SvgMotion::Still,
             })
         );
 
@@ -2954,6 +3012,7 @@ mod tests {
                     sizes: Vec::new(),
                     layers: Vec::new(),
                     quality: None,
+                    motion: mastik_core::SvgMotion::Still,
                 }),
                 "{args:?}"
             );

@@ -1,0 +1,229 @@
+//! An animated SVG (`ExportSpec::motion`): the still file is untouched, the
+//! animated one plays code export's keyframes from a `<style>` inside it, each
+//! keyed layer in a group of its own, and what an SVG cannot play is held and
+//! named.
+
+use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
+use mastik_core::motion::{Ease, Key, Property, Timeline, Track, Value};
+use mastik_core::peniko::{Color, Gradient};
+use mastik_core::{
+    Brush, Document, ExportFormat, ExportScale, ExportSpec, Fill, IdSource, ItemId, NodeId,
+    NodeKind, Operation, Resolved, SvgMotion, Transaction, keyed_by_position,
+};
+use mastik_export::svg::{animates, svg_spec};
+
+fn rect(w: f64, h: f64) -> NodeKind {
+    NodeKind::Rect {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    }
+}
+
+fn track(property: Property, keys: &[(u32, Value)]) -> Track {
+    Track {
+        property,
+        keys: keys
+            .iter()
+            .map(|&(ms, value)| Key {
+                ms,
+                value,
+                ease: Ease::default(),
+            })
+            .collect(),
+        by_parent: false,
+    }
+}
+
+fn solid(r: u8, g: u8, b: u8) -> Fill {
+    Fill {
+        brush: Brush::Solid(Color::from_rgba8(r, g, b, 255)).into(),
+        visible: true,
+    }
+}
+
+/// A 200×100 frame on a 1 s timeline: *Dot* moves, recolours and fades at
+/// half opacity, *Ghost* is hidden at its design and shown by a track, *Card*
+/// keys its radius, which an SVG cannot play, and *Ramp* keys a gradient stop.
+fn fixture(keyed: bool) -> (Document, Resolved, NodeId) {
+    let mut ids = IdSource::new(0x70);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let board = ids.mint();
+    let [dot, ghost, card, ramp] = [(); 4].map(|_| ids.mint());
+    let mut ops = vec![Operation::CreateNode {
+        id: board,
+        parent: page,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(200.0, 100.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: None,
+        name: Some("Board".into()),
+    }];
+    for (i, (id, name, x)) in [
+        (dot, "Dot", 10.0),
+        (ghost, "Ghost", 60.0),
+        (card, "Card", 110.0),
+        (ramp, "Ramp", 160.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ops.push(Operation::CreateNode {
+            id,
+            parent: board,
+            index: i,
+            kind: rect(30.0, 30.0),
+            transform: Some(Affine::translate((x, 20.0))),
+            name: Some(name.into()),
+        });
+        ops.push(Operation::SetFills {
+            id,
+            fills: keyed_by_position([solid(200, 40, 40)]),
+        });
+    }
+    let gradient = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(30.0, 0.0)).with_stops([
+        (0.0_f32, Color::from_rgba8(255, 0, 0, 255)),
+        (1.0_f32, Color::from_rgba8(0, 0, 255, 255)),
+    ]);
+    ops.push(Operation::SetFills {
+        id: ramp,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Gradient(gradient.into()).into(),
+            visible: true,
+        }]),
+    });
+    ops.push(Operation::SetOpacity {
+        id: dot,
+        opacity: 0.5,
+    });
+    ops.push(Operation::SetVisible {
+        id: ghost,
+        visible: false,
+    });
+    if keyed {
+        let n = Value::Number;
+        let c = |r, g, b| Value::Color(Color::from_rgba8(r, g, b, 255));
+        ops.push(Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        });
+        for (id, tracks) in [
+            (
+                dot,
+                vec![
+                    track(Property::X, &[(0, n(0.0)), (1000, n(40.0))]),
+                    track(
+                        Property::Fill(ItemId::positional(0)),
+                        &[(0, c(200, 40, 40)), (1000, c(0, 128, 0))],
+                    ),
+                    track(Property::Opacity, &[(0, n(0.5)), (1000, n(1.0))]),
+                ],
+            ),
+            (
+                ghost,
+                vec![track(Property::Visible, &[(0, n(0.0)), (500, n(1.0))])],
+            ),
+            (
+                card,
+                vec![track(Property::Radius, &[(0, n(0.0)), (1000, n(8.0))])],
+            ),
+            (
+                ramp,
+                vec![track(
+                    Property::StopColor {
+                        fill: ItemId::positional(0),
+                        stop: 1,
+                    },
+                    &[(0, c(0, 0, 255)), (1000, c(0, 255, 0))],
+                )],
+            ),
+        ] {
+            ops.push(Operation::SetTracks {
+                id,
+                tracks: keyed_by_position(tracks),
+            });
+        }
+    }
+    doc.apply(&Transaction(ops)).unwrap();
+    let res = Resolved::rebuild(&doc);
+    (doc, res, board)
+}
+
+fn spec(motion: SvgMotion) -> ExportSpec {
+    ExportSpec {
+        motion,
+        ..ExportSpec::new(ExportFormat::Svg, ExportScale::default())
+    }
+}
+
+/// The still file of a keyed document is byte for byte the file of the same
+/// document unkeyed, and an animated file of a document with nothing keyed is
+/// the still file: the choice changes nothing it has nothing to play.
+#[test]
+fn a_still_file_and_an_unkeyed_one_are_unchanged() {
+    let (doc, res, board) = fixture(true);
+    let (plain, plain_res, _) = fixture(false);
+    let still = svg_spec(&doc, &res, board, &spec(SvgMotion::Still)).svg;
+    assert_eq!(
+        still,
+        svg_spec(&plain, &plain_res, board, &spec(SvgMotion::Still)).svg
+    );
+    assert!(!still.contains("<style>"));
+    assert_eq!(
+        svg_spec(&plain, &plain_res, board, &spec(SvgMotion::Animated)).svg,
+        still
+    );
+    assert!(animates(&doc, &res, board));
+    assert!(!animates(&plain, &plain_res, board));
+}
+
+/// The animated file carries code export's keyframes under the reduced-motion
+/// wrap, its properties registered to inherit; each keyed layer's group runs
+/// them and holds its design values, a keyed fill and stop read theirs, a
+/// keyed opacity moves from the shape to the group, and a layer hidden at its
+/// design is written hidden. The radius is held and named.
+#[test]
+fn an_animated_file_plays_its_keys_in_css() {
+    let (doc, res, board) = fixture(true);
+    let out = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated));
+    let svg = &out.svg;
+    roxmltree::Document::parse(svg).expect("well-formed XML");
+    assert!(svg.contains("<style><![CDATA["), "{svg}");
+    assert!(svg.contains("@property --m-x {\n  syntax: '<length>';\n  inherits: true;"));
+    assert!(svg.contains("@media (prefers-reduced-motion: no-preference)"));
+    assert!(svg.contains("@keyframes "), "{svg}");
+    // The dot's group: its offset, its opacity and its colour's design.
+    let dot = svg
+        .lines()
+        .find(|l| l.contains("<g class=") && l.contains("--m-color:"))
+        .expect("the dot's group");
+    assert!(
+        dot.contains("transform:translate(var(--m-x), 0px)"),
+        "{dot}"
+    );
+    assert!(dot.contains("opacity:var(--m-op)"), "{dot}");
+    assert!(dot.contains(r#"opacity="0.5""#), "{dot}");
+    assert!(dot.contains("--m-op:0.5"), "{dot}");
+    assert!(dot.contains("--m-color:#c82828"), "{dot}");
+    // The shape inside reads the colour, and leaves its opacity to the group.
+    assert!(svg.contains(r#"style="fill:var(--m-color);fill-opacity:1""#));
+    // The ghost is written, hidden until its key.
+    assert!(
+        svg.contains(r#"visibility="hidden" style="visibility:var(--m-vis);--m-vis:hidden""#),
+        "{svg}"
+    );
+    // The stop wears the layer's class and reads its colour.
+    assert!(
+        svg.contains("stop-color:var(--m-stop-color);stop-opacity:1"),
+        "{svg}"
+    );
+    assert_eq!(out.held, vec!["Card: radius".to_string()]);
+}

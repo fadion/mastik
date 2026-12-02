@@ -273,10 +273,11 @@ export's checks call the same functions, so they all agree.
 
 ## Export
 
-SVG, PDF and PNG draw the stored design; tracks change none of their bytes
+PDF, PNG and a still SVG draw the stored design; tracks change none of their bytes
 (`code_motion.rs`, `the_static_writers_draw_the_design`). Code export (HTML, React and Vue)
 plays each screen's timeline, and each instance's main's on the instance's clock, in CSS
-(`code::motion`, from `Walk::animate`).
+(`code::motion`, from `Walk::animate`); an animated SVG plays the same CSS inside the file
+(*Animated SVG* below).
 
 - **Which tracks play** (`motion::scope`). A layer inside an instance on a screen plays the
   timeline of the main the instance shows (`component::main_of`) on the instance's clock. Other
@@ -417,6 +418,54 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   screen (*frame “Landing”: 1 track, 1 instance clock, written as 1 @keyframes, played on load*)
   and per main written as a component (*main “Liked”: 1 track, written as 1 @keyframes, played on
   each use's clock*), then each layer's sampled, cut, approximated or left-out tracks and why.
+
+### Animated SVG
+
+An SVG whose spec asks `ExportSpec::motion: SvgMotion::Animated` plays its layers' timelines in
+CSS inside the file, so it moves with no script wherever it is shown, `<img>` included
+(`svg_motion.rs`, which plans what the file plays). Only `svg::svg_spec` and the CLI's
+`svg::svg_moving` animate; *Copy as SVG*, the PDF's SVG and code export's inline pictures stay
+still. `svg::animates` says whether anything under a spec's subject moves.
+
+- **The CSS is code export's.** The `<style>`, inside CDATA (`@property`'s `syntax: '<length>'`
+  is markup to XML), is `code::motion::sheet(elements, wrap: true, inherit_all: true)`: the
+  registrations, the rules under the reduced-motion wrap (always on here), and code export's
+  keyframes, clock (`Reads::Fixed`) and property names. Every custom property is registered
+  `inherits: true`, since a layer's group sets them and the painted elements inside read them.
+  Which tracks play is `motion::scope`, as for code export, and a main's own timeline plays when
+  the file is drawn from inside it.
+- **Each keyed layer is wrapped, outermost, in `<g class="m<id>" style="…">`**: outside its blend
+  and filter wrappers, so the pose carries its shadow. The class, from the node id, names the
+  rule and the keyframes (`m<id>-x`), so two files inlined in one page agree.
+- **The pose is a CSS `transform`** on the group (`transform-box: view-box; transform-origin: 0
+  0`): translate by the offsets, then about the pivot (`design * pivot`, in the parent's space)
+  rotate, and scale along the layer's own axes wrapped in the design turn — `motion::compose`
+  laid over the design. A parent transform that is not identity conjugates it with `matrix()`.
+  Its numbers are written at four places (a matrix at seven significant digits) whatever the
+  file's precision, since the pivot and the turn are undone inside the same transform. On an
+  instance root with two owners `--p-*` and `--m-*` add in `calc` and scales multiply, as
+  `Pose::combine`.
+- **Opacity and visibility ride the group.** A keyed layer's markup is drawn opaque and the group
+  carries `opacity: var(--m-op)` (two owners multiply, the design on the one around), with an
+  `opacity` attribute as fallback. Visibility is `visibility: var(--m-vis)`, folded with the
+  ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`); a layer a
+  visibility track hides at its design is written, `visibility="hidden"`.
+- **Every variable's design value is set on the group**, so at rest and under reduced motion the
+  file draws the still picture; the attributes stay for a reader that takes no CSS.
+- **Paints.** A keyed solid fill's or first stroke's colour adds `fill: var(--m-color);
+  fill-opacity: 1` (the alpha rides the colour); a keyed width `stroke-width:
+  var(--m-stroke-width)`, times the factor an aligned stroke is written at; a keyed trim is the
+  dash pattern (`Defs::trims`, *A trim plays as a dash pattern*). Several styles on one element
+  merge into one attribute (`svg::one_style`). A keyed gradient stop's `<stop>` sits in `<defs>`
+  outside the group, so it wears the layer's class itself and reads `--m-stop-color`; only a
+  ramp written stop for stop plays (sRGB mixing, not a sweep).
+- **Held at the design**, each in `svg::Export::held` as `Layer: property`: size, radius,
+  shadows, blurs and paths; a colour under `currentColor`; a width or trim under outlined
+  strokes; a fill that is not a visible solid; a stroke past the first; a layer whose keys play
+  on no timeline. Nothing inside a pattern's tiles moves.
+- **Browsers.** Checked in Chrome and Safari, as `<img>` and inline: at a frozen moment the
+  offsets, an interpolated colour and opacity, a stop's colour and a visibility key match the
+  expected values in both, so `@property` interpolates inside `<img>`.
 
 ### React and Vue
 
@@ -799,6 +848,11 @@ Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
   probes with the layer as its own path, which always fails `NoPath`, and reads any other refusal
   as the layer's; with the path checked first, a turned layer's `Turned` would never show and the
   card would offer picks that `set_path` drops. No test pins the order.
+- **An animated SVG's group transform keeps four places whatever the file's precision**
+  (`svg_motion::exact`). The pivot and the design turn are undone inside the same transform, so
+  rounding them to the file's precision leaves the pose off its pivot. The composition is pinned
+  by `the_group_transform_is_the_composed_pose`; the places are not, since that test never goes
+  through a file's precision.
 
 ## Save format
 
@@ -806,6 +860,7 @@ Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`,
 empty, v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
 visibility), v26 the path track (`{"Path": {"layer": <wire id>, "turn": true}}`, `turn`
 skipped when false), v27 the trim tracks (`{"TrimStart": <item>}`, `{"TrimEnd": <item>}`) and
-v28 the stop colour track (`{"StopColor": {"fill": <item>, "stop": <place>}}`), each of which an older build would drop on load; the loader drops a clock
+v28 the stop colour track (`{"StopColor": {"fill": <item>, "stop": <place>}}`) and v29 an
+export spec's `motion` (skipped at `Still`), each of which an older build would drop on load; the loader drops a clock
 the door would refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.

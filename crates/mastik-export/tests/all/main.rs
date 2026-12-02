@@ -45,6 +45,7 @@ mod sketch;
 mod slices;
 mod snapshot;
 mod svg;
+mod svg_motion;
 mod svg_roundtrip;
 mod two_walks;
 mod vault;

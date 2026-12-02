@@ -19,7 +19,7 @@ use mastik_core::peniko::{Color, Extend, GradientKind};
 use mastik_core::{
     BlendMode, Decoration, Document, Effect, EffectKind, ExportSpec, ExportText, Fill, Framing,
     LineStyle, Markers, MaskMode, Node, NodeId, NodeKind, Paint, Resolved, Shadow, Stroke,
-    StrokeAlign, SvgColour, SvgStrokes, SvgView, geometry,
+    StrokeAlign, SvgColour, SvgMotion, SvgStrokes, SvgView, geometry,
 };
 use mastik_core::{Brush, Keyed};
 use std::fmt::Write;
@@ -43,6 +43,10 @@ pub struct Export {
     /// for — more than one is a choice the export panel names. Zero when the file
     /// keeps its colours.
     pub merged: usize,
+    /// In an animated file, each keyed property it holds at its design, as
+    /// `Layer: property`: size, radius, shadows, blurs and paths, which an SVG
+    /// cannot play, and what the file's other settings draw otherwise.
+    pub held: Vec<String>,
 }
 
 /// The sink [`emit_node`] pushes into. Not built in `collect_defs`, which has no
@@ -93,6 +97,33 @@ pub fn svg_of_reported(doc: &Document, res: &Resolved, origins: &[NodeId]) -> Ex
 /// glyph outlines the canvas draws.
 pub fn svg_with(doc: &Document, res: &Resolved, origins: &[NodeId], text: ExportText) -> Export {
     svg_linking(doc, res, origins, Default::default(), text, None, false)
+}
+
+/// [`svg_with`], playing the timelines its layers are keyed on when `motion`
+/// is [`SvgMotion::Animated`]: the CLI's `--animated`.
+pub fn svg_moving(
+    doc: &Document,
+    res: &Resolved,
+    origins: &[NodeId],
+    text: ExportText,
+    motion: SvgMotion,
+) -> Export {
+    let style = Style {
+        animated: motion == SvgMotion::Animated,
+        ..Style::default()
+    };
+    svg_framed(
+        doc,
+        res,
+        origins,
+        Default::default(),
+        text,
+        None,
+        false,
+        false,
+        style,
+        Vec::new(),
+    )
 }
 
 /// [`svg_with`] with `view`, a world-space box, as the `viewBox`, so whatever of
@@ -210,6 +241,7 @@ pub fn svg_spec(doc: &Document, res: &Resolved, node: NodeId, spec: &ExportSpec)
         outline_strokes: spec.strokes == SvgStrokes::Outline,
         precision: spec.precision,
         credits: true,
+        animated: spec.motion == SvgMotion::Animated,
     };
     let linked = Default::default();
     svg_framed(
@@ -276,6 +308,22 @@ fn svg_framed(
     let origin_outer =
         |doc: &Document, res: &Resolved, id: NodeId| shift * origin_outer(doc, res, id);
 
+    let motion = match style.animated {
+        true => {
+            let strokes = match style.outline_strokes {
+                true => SvgStrokes::Outline,
+                false => SvgStrokes::Keep,
+            };
+            crate::svg_motion::plan(doc, res, origins, style.current_color, strokes)
+        }
+        false => Default::default(),
+    };
+    let mut trims = trims;
+    for t in &motion.trims {
+        if !trims.contains(t) {
+            trims.push(*t);
+        }
+    }
     // Defs first so the header can carry them; ids follow document order.
     let mut defs = Defs {
         linked,
@@ -283,6 +331,7 @@ fn svg_framed(
         faces,
         style,
         trims,
+        motion,
         ..Default::default()
     };
     for id in origins {
@@ -307,6 +356,10 @@ fn svg_framed(
     if style.credits {
         credits_metadata(&mut out, doc, origins);
     }
+    // CDATA, since `@property`'s `syntax: '<length>'` is markup to XML.
+    if defs.motion.moves() {
+        let _ = write!(out, "  <style><![CDATA[\n{}]]></style>\n", defs.motion.css);
+    }
     defs.emit(&mut out);
 
     for id in origins {
@@ -328,7 +381,18 @@ fn svg_framed(
         approximated: report.approximated,
         round_trip: report.round_trip,
         merged: defs.merged.borrow().len(),
+        held: std::mem::take(&mut defs.motion.left_out),
     }
+}
+
+/// Whether a timeline moves anything under `node` in the file a spec of it
+/// writes: an animated SVG's choice has nothing to play otherwise.
+pub fn animates(doc: &Document, res: &Resolved, node: NodeId) -> bool {
+    let origins = match crate::plan::slice_region(doc, res, node) {
+        Some((_, origins)) => origins,
+        None => vec![node],
+    };
+    crate::svg_motion::plan(doc, res, &origins, false, SvgStrokes::Keep).moves()
 }
 
 /// The `outer` an origin is emitted under — its parent's world transform (identity
@@ -370,6 +434,8 @@ struct Defs {
     style: Style,
     /// Not a def: the strokes whose trim is a dash pattern ([`svg_at_zero`]).
     trims: Vec<(NodeId, usize)>,
+    /// Not a def: what an animated file plays, empty in a still one.
+    motion: crate::svg_motion::Plan,
     /// The solid colours `currentColor` stood in for, which [`Export::merged`]
     /// counts. A cell because every emitter holds the defs shared.
     merged: std::cell::RefCell<std::collections::BTreeSet<[u8; 3]>>,
@@ -400,6 +466,14 @@ impl Defs {
         }
     }
 
+    /// What a timeline plays on `node`, outside a pattern's tiles, which are
+    /// drawn still.
+    fn moving(&self, node: NodeId) -> Option<&crate::svg_motion::Layer> {
+        self.motion
+            .layer(node)
+            .filter(|_| self.fx_scope.borrow().is_empty())
+    }
+
     /// The id of `node`'s effect filter in the current [`Self::fx_scope`].
     fn fx_id(&self, node: NodeId) -> String {
         format!("{}{}", effect_id(node), self.fx_scope.borrow())
@@ -418,6 +492,8 @@ struct Style {
     /// `<credits>` element is not one JSX knows, and the markup is hashed to pair
     /// variants.
     credits: bool,
+    /// Play the timelines the layers are keyed on ([`SvgMotion::Animated`]).
+    animated: bool,
 }
 
 impl Default for Style {
@@ -427,6 +503,7 @@ impl Default for Style {
             outline_strokes: false,
             precision: mastik_core::export::MAX_PRECISION,
             credits: true,
+            animated: false,
         }
     }
 }
@@ -1329,7 +1406,13 @@ fn collect_defs(doc: &Document, res: &Resolved, id: NodeId, outer: Affine, defs:
                     .then(|| paint_frame(node, res, id))
                     .flatten()
                     .map(|f| f.inflate(pad, pad));
-                let body = gradient_def(&name, g, frame);
+                let stops: Vec<Option<String>> = match defs.moving(id) {
+                    Some(m) => (0..g.gradient.stops.len())
+                        .map(|i| m.stop_attrs(slot, i))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                let body = gradient_def(&name, g, frame, &stops);
                 defs.add(name, body);
             }
             // A `<pattern>`, only when the table can answer; otherwise no def
@@ -1841,7 +1924,13 @@ fn sweep_radius(
 /// One gradient definition, in the node's local space. `frame` is the shape's own
 /// box there, read only by the sweep arm (a sweep has no radius); [`None`] where
 /// nothing paints.
-fn gradient_def(name: &str, brush: &mastik_core::GradientBrush, frame: Option<Rect>) -> String {
+fn gradient_def(
+    name: &str,
+    brush: &mastik_core::GradientBrush,
+    frame: Option<Rect>,
+    // What each stop wears for an animated file's keyed colour, by place.
+    keyed: &[Option<String>],
+) -> String {
     let g = &brush.gradient;
     // `gradientTransform` is how an elliptical radial gradient is spelled: the
     // squash lives on the brush. Identity is written as nothing, its default.
@@ -1860,16 +1949,18 @@ fn gradient_def(name: &str, brush: &mastik_core::GradientBrush, frame: Option<Re
     let stops: String = ramp
         .stops
         .iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(i, s)| {
             let c = s.color.to_alpha_color::<mastik_core::peniko::color::Srgb>();
             let rgba = c.to_rgba8();
             format!(
-                "      <stop offset=\"{}\" stop-color=\"#{:02x}{:02x}{:02x}\"{}/>\n",
+                "      <stop offset=\"{}\" stop-color=\"#{:02x}{:02x}{:02x}\"{}{}/>\n",
                 fmt_unit(s.offset as f64),
                 rgba.r,
                 rgba.g,
                 rgba.b,
                 alpha_attr("stop-opacity", rgba.a),
+                keyed.get(i).and_then(Option::as_deref).unwrap_or(""),
             )
         })
         .collect();
@@ -2314,12 +2405,26 @@ fn emit_node(
     report: &mut Report,
 ) {
     let Some(node) = doc.get(id) else { return };
-    // Shown, a bound visibility resolved; a pattern's source tiles even hidden.
-    // A slice is never drawn.
-    if (!doc.shown(id) && defs.shown_anyway.get() != Some(id))
+    let moving = defs.moving(id);
+    // Shown, a bound visibility resolved; a pattern's source tiles even hidden,
+    // and a layer a track shows later is written hidden. A slice is never drawn.
+    if (!doc.shown(id)
+        && defs.shown_anyway.get() != Some(id)
+        && !moving.is_some_and(|m| m.hidden()))
         || matches!(node.kind(), NodeKind::Slice { .. })
     {
         return;
+    }
+    // Outermost, outside the blend and the filter, so the pose carries the
+    // layer's shadow with it.
+    let motion_pad = "  ".repeat(depth);
+    let depth = depth + usize::from(moving.is_some());
+    if let Some(m) = moving {
+        let _ = writeln!(
+            out,
+            "{motion_pad}{}",
+            m.open(outer, res.used_local_of(node))
+        );
     }
     // The effect stack gets a transform-free wrapper, not an attribute: `filter`
     // applies before `clip-path` (a frame's shadow would be cut), and a shape may be
@@ -2377,13 +2482,19 @@ fn emit_node(
         if blend.is_some() {
             let _ = writeln!(out, "{blend_pad}</g>");
         }
+        if moving.is_some() {
+            let _ = writeln!(out, "{motion_pad}</g>");
+        }
     };
 
     let pad = "  ".repeat(depth);
     // Used geometry from here down; what sort of node this is stays on `node.kind()`.
     let transform = outer * res.used_local_of(node);
-    // As drawn, a bound opacity resolved.
-    let opacity = doc.drawn_opacity(node.id());
+    // As drawn, a bound opacity resolved; a keyed one rides the motion group.
+    let opacity = match moving.is_some_and(|m| m.keys_opacity()) {
+        true => 1.0,
+        false => doc.drawn_opacity(node.id()),
+    };
 
     let is_container = matches!(
         node.kind(),
@@ -3374,6 +3485,16 @@ fn write_element(
     // For text: [`Defs::faces`], and the run colours' spelling.
     defs: &Defs,
 ) {
+    // A keyed fill and a keyed stroke each bring a `style`; the element takes one.
+    let joined = format!("{fill}{stroke}");
+    let merged;
+    let (fill, stroke) = match joined.matches(r#" style=""#).count() > 1 {
+        true => {
+            merged = one_style(&joined);
+            (merged.as_str(), "")
+        }
+        false => (fill, stroke),
+    };
     match kind {
         NodeKind::Rect { .. } => {
             let (tag, attrs) = box_shape(kind);
@@ -3885,10 +4006,38 @@ fn stroke_attr(
         }
         false => String::new(),
     };
-    format!(
-        r#"{paint} stroke-width="{w}" stroke-linejoin="{join}" stroke-linecap="{cap}"{dash}{miter}{trim}"#,
+    // A keyed width, scaled as this stroke's is written (an aligned one twice).
+    let keyed = defs
+        .moving(id)
+        .filter(|_| s.width > 0.0)
+        .and_then(|m| m.width_style(index, width / s.width))
+        .map_or_else(String::new, |w| format!(r#" style="{w}""#));
+    one_style(&format!(
+        r#"{paint} stroke-width="{w}" stroke-linejoin="{join}" stroke-linecap="{cap}"{dash}{miter}{trim}{keyed}"#,
         w = fmt(width),
-    )
+    ))
+}
+
+/// `attrs` with its `style` attributes joined into one, last: an element may
+/// take a declaration from its fill, its stroke and its trim, and XML allows an
+/// attribute once.
+fn one_style(attrs: &str) -> String {
+    const OPEN: &str = r#" style=""#;
+    if attrs.matches(OPEN).count() < 2 {
+        return attrs.to_string();
+    }
+    let mut rest = String::new();
+    let mut decls: Vec<&str> = Vec::new();
+    let mut at = attrs;
+    while let Some(i) = at.find(OPEN) {
+        rest.push_str(&at[..i]);
+        let body = &at[i + OPEN.len()..];
+        let end = body.find('"').unwrap_or(body.len());
+        decls.push(body[..end].trim_end_matches(';'));
+        at = body.get(end + 1..).unwrap_or("");
+    }
+    rest.push_str(at);
+    format!(r#"{rest} style="{}""#, decls.join(";"))
 }
 
 /// A paint attribute (`fill` or `stroke`): a hex colour for solids, a `url(#…)`
@@ -3897,6 +4046,17 @@ fn stroke_attr(
 /// `defs` is asked only for an image: `url(#…)` for a paint server not in the file
 /// is an SVG error where "no paint" is a picture.
 fn paint_attr(attr: &str, brush: &Brush, id: NodeId, slot: &str, defs: &Defs) -> String {
+    let painted = painted_attr(attr, brush, id, slot, defs);
+    // A keyed colour reads its layer's animated property, the attribute kept
+    // for a reader that takes no CSS.
+    match defs.moving(id).and_then(|m| m.paint_style(attr, slot)) {
+        Some(style) => format!(r#"{painted} style="{style}""#),
+        None => painted,
+    }
+}
+
+/// [`paint_attr`] as a still file writes it.
+fn painted_attr(attr: &str, brush: &Brush, id: NodeId, slot: &str, defs: &Defs) -> String {
     match brush {
         Brush::Solid(c) => solid_attr(attr, *c, defs),
         // `{attr}-opacity` multiplies the paint server's own alpha, so stops keep
@@ -4063,7 +4223,7 @@ const MATRIX_DIGITS: i32 = 7;
 /// [`MATRIX_DIGITS`] significant digits of its largest scale term: a large
 /// picture's pattern scale is a small number multiplying thousands of pixels,
 /// and four places leave its far edge a visible fraction of a unit short.
-fn fmt_matrix(a: Affine) -> [String; 6] {
+pub(crate) fn fmt_matrix(a: Affine) -> [String; 6] {
     let coeffs = a.as_coeffs();
     let scale = coeffs[..4].iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let floor = mastik_core::export::MAX_PRECISION as i32;
@@ -4088,7 +4248,7 @@ fn fmt_fixed(v: f64, places: usize) -> String {
 
 /// `v` at `places` decimals, trailing zeros trimmed only after a decimal point:
 /// at 0 places there is none, and trimming would eat the integer's own zeros.
-fn fmt_places(v: f64, places: usize) -> String {
+pub(crate) fn fmt_places(v: f64, places: usize) -> String {
     let s = format!("{v:.places$}");
     let s = if s.contains('.') {
         s.trim_end_matches('0').trim_end_matches('.')

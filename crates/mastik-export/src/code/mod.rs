@@ -16,14 +16,14 @@
 
 use mastik_core::{Document, NodeId, Resolved};
 
-mod css;
-mod dom;
+pub(crate) mod css;
+pub(crate) mod dom;
 pub mod fidelity;
 pub mod html;
 mod image;
 mod jsx;
 mod merge;
-mod motion;
+pub(crate) mod motion;
 pub mod react;
 mod states;
 mod tokens;

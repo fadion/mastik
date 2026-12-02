@@ -1133,6 +1133,10 @@ pub struct MastikApp {
     /// How many solid colours an SVG row's `currentColor` would merge, and what that
     /// was counted from: the settings card's warning, counted once per edit.
     pub(crate) export_merged: Option<(crate::panels::PreviewKey, usize)>,
+    /// Whether a timeline moves anything an SVG row's subjects write, and what
+    /// an animated file of the one subject holds still, with what that was read
+    /// from: the *Motion* pair's state and note, read once per edit.
+    pub(crate) export_motion: Option<(crate::panels::MotionKey, bool, Vec<String>)>,
     /// The export prefix being typed, and which spec it belongs to; buffered so typing
     /// one name is one undo step.
     pub(crate) export_prefix_text: Option<(usize, String)>,
@@ -2349,6 +2353,7 @@ impl MastikApp {
             export_preview_row: 0,
             export_row_read: None,
             export_merged: None,
+            export_motion: None,
             export_prefix_text: None,
             export_suffix_text: None,
             stroke_dash_text: None,
