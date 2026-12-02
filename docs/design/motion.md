@@ -787,7 +787,7 @@ person's playhead is not its.
   the design keeps its design-time value. A fill edit reaches each of a gradient's stop colours
   too (`written_properties`), so the picker's edit of a keyed stop at the playhead keys it. A
   property that does not combine and that the other owner keys is left alone.
-- **A resize keys what *Resizing keys* says.** Under *Scale* it keys scale off the design time,
+- **A resize keys what the header's resize toggle says.** Under *Scale* it keys scale off the design time,
   on a layer with a scale track or under *Auto-key*, and the box keeps its design size. Under
   *Size* it keys the width and height it changes, and off the design time the box keeps its design size and
   pivot; a move that holds an edge, or an `Alt` resize about the centre, keys the matching X or Y
@@ -826,16 +826,31 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **The app's first bottom panel**, `egui::Panel::bottom("timeline")`, drawn after the side panels
   so it spans the canvas only; the inspector floats over the canvas and so ends above it.
   Resizable, at least `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare.
-- **The header** (`timeline_header`): breadcrumb (*owner › selected layer*), play / pause, *Loop*
-  (the timeline's repeat, once or forever), the playhead over *Length* in seconds, the fps snap
-  (*60 fps*, *30 fps*, *No snap*), the design time (*At the start*, *At the end*, *At the
-  playhead*, each read as a place), *Plays*, *Auto-key* (the Danger face while on), *Onion skin*
-  (lit while on) and *Resizing keys* Scale · Size. In an instance's scope the timeline's settings
-  (loop, length or range, fps, design time, *Plays*) are disabled, *The timeline's settings are
-  <Main>'s; set how this instance plays it on its Motion card*. There, on a main that plays in
-  view, a use with no scrolling frame above it and on a screen no taller than its device stands
-  at its first key, and the breadcrumb adds *· No frame above it scrolls* (`scrolls_above`).
-- ***Plays*** (`plays_combo`) says what the timeline follows: under an *Over time* eyebrow
+- **The header** (`timeline_header`) is one row centred in a band `ui::CONTROL_H` + 12 tall
+  (`HEADER_H`), with no item spacing down to the rule under it, so the row has 6 pt above and
+  below. Left to right:
+  - *The crumb*, in the names column at the names' own inset (`CARD_MARGIN_X` + `NAME_LEAD`): a
+    `ui::crumb` of the owner and the selected layer in `text::muted()`, or *Select a layer in a
+    frame or a main component* with no scope.
+  - *The controls*: play / pause, *Loop* (the timeline's repeat, once or forever), the playhead's
+    place, the length menu, a `ui::rule`, then three toggles: *Auto-key* (`ui::field_button` with
+    `icon::RECORD`, the Danger face while on), *Onion skin* (`icon::ONION_SKIN`, On while on) and
+    what a resize keys, a two-glyph `ui::segmented` of `icon::RESIZE` (scale) and
+    `icon::ARROWS_OUT` (size), the glyphs the canvas names its Scale and Resize steps by.
+  - *The settings*, against the right edge after a `ui::rule`: the scroller (under a scroll only),
+    the fps snap (*60 fps*, *30 fps*, *No snap*), the design time (its face *Design at the start*,
+    *at the end* or *at* a place; its rows *At the start*, *At the end*, *At the playhead, <place>*)
+    and *Plays*. Each is a text-and-caret menu (`header_menu`: `ui::menu_head`, the top bar's zoom
+    and view head, opening an `egui::Popup::menu`), not a `ComboBox`.
+- **The length is a menu** (`length_menu`) whose face is the length (*1.00 s*): a *Length* field in
+  seconds over the presets 1, 5, 10 and 25 s (`LENGTH_PRESETS`), as the zoom menu holds a field
+  over rows. A length short of the design time takes the design time to its end.
+- **In an instance's scope the timeline's settings** (loop, the length menu, the scroller, fps,
+  design time, *Plays*) are disabled, *The timeline's settings are <Main>'s; set how this instance
+  plays it on its Motion card*. There, on a main that plays in view, a use with no scrolling frame
+  above it and on a screen no taller than its device stands at its first key, and the crumb's tail
+  is *No frame above it scrolls* (`scrolls_above`).
+- ***Plays*** (`plays_menu`) says what the timeline follows: under an *Over time* eyebrow
   (`ui::menu_eyebrow`) *After the transition* and *With the transition*, then after a separator
   *With the scroll* and *In view* (noted *a main's*). *With the scroll* is disabled, *Nothing on
   this screen scrolls*, on a screen with no scrolling frame inside that does not overflow its
@@ -845,13 +860,13 @@ Each is one step, every layer it touches settled by `settle_node`.
   first scrolling frame inside from 0 to 600; a main's takes the nearest scroller. A new in-view
   drive plays *As it enters*. Steps *Timeline plays with the scroll*, *Timeline plays in view*,
   *Timeline plays over time*, and *Change timeline* for a start.
-- **Under a scroll the scroller and its range stand where the playhead and the length do**
-  (`scroll_slot`; the length is kept, not shown): the playhead's offset in px, the scroller (a `ui::fitted_combo` led by
-  `icon::FRAME`: the screen, or *Nearest scroller* on a main, then the scrolling frames inside the
-  owner in layer order, `scrolling_frames_in`) and *From* and *To* in whole px, applied only when
-  *To* is past *From*. In view they give the playhead in percent and the range (`ViewRange`'s
-  labels). Steps *Timeline scroller* and *Timeline range*. Play and *Loop* are disabled, *This
-  timeline follows the scroll. Scroll in the player to play it*, and the fps snap, *Keys snap to
+- **Under a scroll the range stands where the length does** (the length is kept, not shown): the
+  playhead's offset in px, then the range menu, its face *0 – 1200 px*, holding *From* and *To*
+  fields in whole px, applied only when *To* is past *From*. The scroller is its own settings menu
+  (`scroller_menu`): the screen, or *Nearest scroller* on a main, then the scrolling frames inside
+  the owner in layer order (`scrolling_frames_in`). In view the playhead reads in percent beside
+  the menu of view ranges (`ViewRange`'s labels). Steps *Timeline scroller* and *Timeline range*.
+  Play and *Loop* are disabled, *This timeline follows the scroll. Scroll in the player to play it*, and the fps snap, *Keys snap to
   whole pixels while the timeline follows the scroll* (in view *… to whole percent while the
   timeline plays in view*).
 - **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested

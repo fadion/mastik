@@ -74,7 +74,7 @@ pub enum Property {
     /// The radius of the even layer or background blur with this effect id, px.
     Blur(ItemId),
     /// The layer's width, px: CSS `width`, laid out again on every frame, so
-    /// keyed only through the header's *Resizing keys · Size*.
+    /// keyed only through the timeline header's resize toggle set to size.
     Width,
     /// The layer's height, px.
     Height,

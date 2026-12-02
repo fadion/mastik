@@ -27,6 +27,17 @@ const RULER_H: f32 = 20.0;
 const SNAP_PX: f32 = 6.0;
 /// A key's diamond, centre to point.
 const KEY_R: f32 = 4.5;
+/// The header's band: a control and 6 pt above and below it, the row centred
+/// on it and the rule directly under it.
+const HEADER_H: f32 = ui::CONTROL_H + 12.0;
+/// The air between the settings' menu heads, whose hover grounds pad them already.
+const SETTINGS_GAP: f32 = 2.0;
+/// A name's start past its caret column, in the rows and the crumb over them.
+const NAME_LEAD: f32 = 4.0;
+/// The Length and range menus' width: the zoom menu's, a field over rows.
+const LENGTH_MENU_W: f32 = 150.0;
+/// The Length menu's presets, in seconds.
+const LENGTH_PRESETS: [u32; 4] = [1, 5, 10, 25];
 
 /// Why play and loop are off while a timeline follows the scroll.
 const FOLLOWS_SCROLL: &str = "This timeline follows the scroll. Scroll in the player to play it";
@@ -616,8 +627,12 @@ impl MastikApp {
             .frame(ui::panel_frame(color::panel(), 0, 0))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                self.timeline_header(ui);
-                ui::card_rule(ui);
+                // The band ends at the rule: no item spacing under the row.
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    self.timeline_header(ui);
+                    ui::card_rule(ui);
+                });
                 self.timeline_body(ui);
             });
         let rect = shown.response.rect;
@@ -633,14 +648,17 @@ impl MastikApp {
         }
     }
 
-    /// The header: breadcrumb, play, loop, the time, fps, design time, start,
-    /// Auto-key and what a resize keys.
+    /// The header, one row centred on its band: the scope's breadcrumb over the
+    /// names; the controls — play, loop, the time over the length, Auto-key,
+    /// onion skin and what a resize keys; and against the right edge, past a
+    /// rule, the timeline's settings — its scroller under a scroll, the frame
+    /// grid, the design time and what it plays with — each a menu.
     fn timeline_header(&mut self, ui: &mut egui::Ui) {
         let doc = &self.session.doc;
         let scope = self.session.motion.scope;
         let t = self.motion_timeline().unwrap_or_default();
-        let crumb = match scope.and_then(|s| doc.get(s)) {
-            None => "Select a layer in a frame or a main component".to_string(),
+        let parts: Vec<String> = match scope.and_then(|s| doc.get(s)) {
+            None => vec!["Select a layer in a frame or a main component".to_string()],
             Some(owner) => {
                 let picked = self
                     .session
@@ -649,22 +667,18 @@ impl MastikApp {
                     .first()
                     .filter(|id| **id != owner.id())
                     .and_then(|id| doc.get(*id));
-                match picked {
-                    Some(p) => format!("{} › {}", owner.name(), p.name()),
-                    None => owner.name().to_string(),
-                }
+                std::iter::once(owner.name().to_string())
+                    .chain(picked.map(|p| p.name().to_string()))
+                    .collect()
             }
         };
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         // An in-view use with nothing above it that scrolls never moves.
         let stuck = scope.filter(|s| {
             !keying::is_owner(doc, *s)
                 && matches!(t.drive, Drive::View(_))
                 && !scrolls_above(doc, *s)
         });
-        let crumb = match stuck {
-            Some(_) => format!("{crumb} · {NO_SCROLLER}"),
-            None => crumb,
-        };
         // An instance's scope shows its main's timeline: the settings are the main's.
         let theirs = scope
             .filter(|s| !keying::is_owner(doc, *s))
@@ -679,18 +693,28 @@ impl MastikApp {
         let mut set: Option<Timeline> = None;
         let mut step = "Change timeline";
         let mut design_to: Option<u32> = None;
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.add_space(ui::CARD_MARGIN_X);
+        let width = ui.available_width();
+        let row = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(egui::vec2(width, HEADER_H), row, |ui| {
+            ui.set_min_size(egui::vec2(width, HEADER_H));
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            let crumb_r = ui.add_sized(
-                egui::vec2(NAMES_W - ui::CARD_MARGIN_X - ui::CARD_COL_GAP, ui::CONTROL_H),
-                egui::Label::new(
-                    egui::RichText::new(crumb)
-                        .size(ui::SMALL_PT)
-                        .color(theme::text::strong()),
-                )
-                .truncate(),
+            // The crumb, left in the names column, where the names below start.
+            let (col, _) = ui.allocate_exact_size(
+                egui::vec2(NAMES_W - ui::CARD_COL_GAP, ui::CONTROL_H),
+                egui::Sense::hover(),
+            );
+            let room = egui::Rect::from_min_max(
+                egui::pos2(col.left() + ui::CARD_MARGIN_X + NAME_LEAD, col.top()),
+                egui::pos2(col.right() - ui::CARD_COL_GAP, col.bottom()),
+            );
+            // A child, not a scope: a scope would move the row's cursor to its end.
+            let mut column = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(row));
+            let crumb_r = ui::crumb(
+                &mut column,
+                &parts,
+                stuck.map(|_| NO_SCROLLER),
+                ui::SMALL_PT,
+                theme::text::muted(),
             );
             if stuck.is_some() {
                 crumb_r.on_hover_text(format!(
@@ -737,107 +761,29 @@ impl MastikApp {
                     ..t
                 });
             }
-            if scrolled {
-                // The scroller and its range hold the playhead's and the
-                // length's place.
-                if let Some((next, name)) = self.scroll_slot(ui, &t, editable, why) {
-                    set = Some(next);
-                    step = name;
-                }
-            } else {
-            // The playhead over the length; the length scrubs and types.
+            // The playhead over the length; under a scroll the offset over the
+            // range; in view, the share of the range beside it.
+            let now = place(&t, self.session.motion.playhead);
+            let now = match t.drive {
+                Drive::View(_) => now,
+                _ => format!("{now} /"),
+            };
             ui.label(
-                egui::RichText::new(format!("{} /", seconds(self.session.motion.playhead)))
+                egui::RichText::new(now)
                     .size(ui::SMALL_PT)
                     .monospace()
                     .color(theme::text::muted()),
             );
-            let mut len = f64::from(t.length_ms) / 1000.0;
-            let resp = ui::disable_unless(ui, editable, |ui| {
-                ui::value_field_suffixed(
-                    ui,
-                    egui::vec2(84.0, ui::CONTROL_H),
-                    ui::Prefix::Label("Length"),
-                    Some(ui::Suffix {
-                        text: "s",
-                        clickable: false,
-                        tooltip: "",
-                    }),
-                    &mut len,
-                    ui::Scrub::fine(0.05, 2).range(0.001..=600.0),
-                    |d| d.custom_formatter(ui::number(2)),
-                )
-                .0
-                .on_hover_text("How long the timeline runs")
-                .on_disabled_hover_text(why)
-            })
-            .inner;
-            let ms = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
-            if ms != t.length_ms && !resp.dragged() && !resp.has_focus() {
-                set = Some(Timeline {
-                    length_ms: ms,
-                    design_ms: t.design_ms.min(ms),
-                    ..t
-                });
-            }
-            }
-            let fps = match t.snap {
-                Snap::Fps60 => "60 fps",
-                Snap::Fps30 => "30 fps",
-                Snap::Off => "No snap",
-            };
-            let snap_why = match t.drive {
-                Drive::Time => why,
-                Drive::Scroll { .. } => "Keys snap to whole pixels while the timeline follows the scroll",
-                Drive::View(_) => "Keys snap to whole percent while the timeline plays in view",
-            };
-            ui::disable_unless(ui, editable && !scrolled, |ui| {
-                ui::fitted_combo(ui, "motion-fps", 86.0, ui::combo_text(fps), fps, |ui| {
-                    ui::menu_rows(ui);
-                    for (s, l) in [(Snap::Fps60, "60 fps"), (Snap::Fps30, "30 fps"), (Snap::Off, "No snap")] {
-                        if ui.selectable_label(s == t.snap, l).clicked() && s != t.snap {
-                            set = Some(Timeline { snap: s, ..t });
-                        }
-                    }
-                })
-                .response
-                .on_hover_text("The frame grid keys and the playhead snap to")
-                .on_disabled_hover_text(snap_why);
-            });
-            let design = match t.design_ms {
-                0 => "Design at the start".to_string(),
-                d if d == t.length_ms => "Design at the end".to_string(),
-                d => format!("Design at {}", place(&t, f64::from(d))),
-            };
-            ui::disable_unless(ui, editable, |ui| {
-                ui::fitted_combo(ui, "motion-design", 140.0, ui::combo_text(&design), &design, |ui| {
-                    ui::menu_rows(ui);
-                    let here = self.session.motion.playhead.round() as u32;
-                    for (ms, l) in [
-                        (0, "At the start".to_string()),
-                        (t.length_ms, "At the end".to_string()),
-                        (here, format!("At the playhead, {}", place(&t, f64::from(here)))),
-                    ] {
-                        if ui.selectable_label(ms == t.design_ms, l).clicked() && ms != t.design_ms {
-                            design_to = Some(ms);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "The time the stored design shows: what PNG export and visitors who reduce motion see",
-                )
-                .on_disabled_hover_text(why);
-            });
-            if let Some((next, name)) = self.plays_combo(ui, &t, editable, why) {
+            if let Some((next, name)) = self.length_menu(ui, &t, editable, why) {
                 set = Some(next);
                 step = name;
             }
+            ui::rule(ui, ui::CONTROL_H);
             let auto = self.session.motion.auto_key;
-            if ui::label_button(
+            if ui::field_button(
                 ui,
-                "Auto-key",
-                egui::vec2(76.0, ui::CONTROL_H),
+                icon::RECORD,
+                ui::CONTROL_H,
                 if auto { ui::FieldButton::Danger } else { ui::FieldButton::Off },
             )
             .on_hover_text(match auto {
@@ -849,11 +795,11 @@ impl MastikApp {
                 self.session.motion.auto_key = !auto;
             }
             let onion = self.session.motion.onion;
-            if ui::label_button(
+            if ui::field_button(
                 ui,
-                "Onion skin",
-                egui::vec2(84.0, ui::CONTROL_H),
-                if onion { ui::FieldButton::On } else { ui::FieldButton::Off },
+                icon::ONION_SKIN,
+                ui::CONTROL_H,
+                ui::FieldButton::on_if(onion),
             )
             .on_hover_text(
                 "Onion skin: outline the selection on the canvas at its keys before and after \
@@ -863,10 +809,11 @@ impl MastikApp {
             {
                 self.session.motion.onion = !onion;
             }
+            // The glyphs the canvas names the two steps by: Scale's and Resize's.
             let resize = self.session.motion.resize;
             let pick = ui::segmented_tipped(
                 ui,
-                120.0,
+                2.0 * ui::CONTROL_H,
                 ui::SEGMENT_CELL_H,
                 2,
                 usize::from(resize == ResizeKeys::Size),
@@ -875,15 +822,93 @@ impl MastikApp {
                     0 => "Resizing at the playhead keys scale: type, strokes and corners grow with the layer",
                     _ => "Resizing at the playhead keys width and height: the layer is laid out again at each size",
                 },
-                |p, i, r, on| ui::segment_label(p, r, ["Scale", "Size"][i], on),
+                |p, i, r, on| ui::segment_glyph(p, r, [icon::RESIZE, icon::ARROWS_OUT][i], on),
             );
             match pick {
                 Some(0) => self.session.motion.resize = ResizeKeys::Scale,
                 Some(_) => self.session.motion.resize = ResizeKeys::Size,
                 None => {}
             }
+            // The settings, right to left from the panel's edge.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(ui::CARD_MARGIN_X - SETTINGS_GAP);
+                ui.spacing_mut().item_spacing.x = SETTINGS_GAP;
+                if let Some((next, name)) = self.plays_menu(ui, &t, editable, why) {
+                    set = Some(next);
+                    step = name;
+                }
+                let design = match t.design_ms {
+                    0 => "Design at the start".to_string(),
+                    d if d == t.length_ms => "Design at the end".to_string(),
+                    d => format!("Design at {}", place(&t, f64::from(d))),
+                };
+                let here = self.session.motion.playhead.round() as u32;
+                let rows = [
+                    (0, "At the start".to_string()),
+                    (t.length_ms, "At the end".to_string()),
+                    (here, format!("At the playhead, {}", place(&t, f64::from(here)))),
+                ];
+                let picked = header_menu(
+                    ui,
+                    "motion-design",
+                    face(&design),
+                    "The time the stored design shows: what PNG export and visitors who reduce \
+                     motion see",
+                    editable,
+                    why,
+                    |ui| {
+                        ui.set_width(ui::menu_width(ui.ctx(), rows.iter().map(|r| r.1.as_str()), false));
+                        let mut pick = None;
+                        for (ms, l) in &rows {
+                            let row = ui::MenuRow::new("", l).selected(*ms == t.design_ms);
+                            if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
+                                pick = Some(*ms);
+                                ui.close();
+                            }
+                        }
+                        pick
+                    },
+                );
+                design_to = picked.flatten().filter(|ms| *ms != t.design_ms);
+                let snap_why = match t.drive {
+                    Drive::Time => why,
+                    Drive::Scroll { .. } => {
+                        "Keys snap to whole pixels while the timeline follows the scroll"
+                    }
+                    Drive::View(_) => "Keys snap to whole percent while the timeline plays in view",
+                };
+                let snaps = [(Snap::Fps60, "60 fps"), (Snap::Fps30, "30 fps"), (Snap::Off, "No snap")];
+                let fps = snaps.iter().find(|s| s.0 == t.snap).map_or("No snap", |s| s.1);
+                let picked = header_menu(
+                    ui,
+                    "motion-fps",
+                    face(fps),
+                    "The frame grid keys and the playhead snap to",
+                    editable && !scrolled,
+                    snap_why,
+                    |ui| {
+                        ui.set_width(ui::menu_width(ui.ctx(), snaps.iter().map(|s| s.1), false));
+                        let mut pick = None;
+                        for (s, l) in snaps {
+                            let row = ui::MenuRow::new("", l).selected(s == t.snap);
+                            if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
+                                pick = Some(s);
+                                ui.close();
+                            }
+                        }
+                        pick
+                    },
+                );
+                if let Some(s) = picked.flatten().filter(|s| *s != t.snap) {
+                    set = Some(Timeline { snap: s, ..t });
+                }
+                if let Some((next, name)) = self.scroller_menu(ui, &t, editable, why) {
+                    set = Some(next);
+                    step = name;
+                }
+                ui::rule(ui, ui::CONTROL_H);
+            });
         });
-        ui.add_space(6.0);
         let Some(owner) = scope.filter(|_| theirs.is_none()) else {
             return;
         };
@@ -902,11 +927,10 @@ impl MastikApp {
         }
     }
 
-    /// The *Plays* dropdown: when the timeline starts over time, under an
-    /// *Over time* eyebrow, then *With the scroll* and *In view*, each dimmed
-    /// with its reason where it cannot apply. Answers a new timeline and its
-    /// step's name.
-    fn plays_combo(
+    /// The *Plays* menu: when the timeline starts over time, under an *Over
+    /// time* eyebrow, then *With the scroll* and *In view*, each dimmed with its
+    /// reason where it cannot apply. Answers a new timeline and its step's name.
+    fn plays_menu(
         &self,
         ui: &mut egui::Ui,
         t: &Timeline,
@@ -928,173 +952,246 @@ impl MastikApp {
             Drive::View(_) => "In view",
         };
         let mut out = None;
-        ui::disable_unless(ui, editable, |ui| {
-            ui::fitted_combo(
-                ui,
-                "motion-plays",
-                150.0,
-                ui::combo_text(face),
-                face,
-                |ui| {
-                    ui::menu_rows(ui);
-                    ui::menu_eyebrow(ui, "Over time");
-                    for (s, l) in [
-                        (Start::AfterTransition, "After the transition"),
-                        (Start::WithTransition, "With the transition"),
-                    ] {
-                        let on = t.drive.is_time() && s == t.start;
-                        let row = ui::MenuRow::new("", l).selected(on);
-                        if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !on {
-                            let step = match t.drive.is_time() {
-                                true => "Change timeline",
-                                false => "Timeline plays over time",
-                            };
-                            out = Some((
-                                Timeline {
-                                    start: s,
-                                    drive: Drive::Time,
-                                    ..*t
-                                },
-                                step,
-                            ));
-                        }
-                    }
-                    ui.separator();
-                    let on = matches!(t.drive, Drive::Scroll { .. });
-                    let row = ui::MenuRow::new("", "With the scroll")
-                        .selected(on)
-                        .enabled(can_scroll);
-                    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H)
-                        .on_disabled_hover_text("Nothing on this screen scrolls");
-                    if resp.clicked() && can_scroll && !on {
-                        // The screen's own scroll when it overflows its device,
-                        // else its first scrolling frame; 0 to what overflows, or
-                        // 0 to 600 when nothing does.
-                        let frame = match (main, overflow > 0.0) {
-                            (false, false) => frames.first().copied(),
-                            _ => None,
-                        };
-                        let to = if overflow > 0.0 {
-                            overflow.round()
-                        } else {
-                            600.0
+        let labels = [
+            "After the transition",
+            "With the transition",
+            "With the scroll",
+            "In view",
+        ];
+        header_menu(
+            ui,
+            "motion-plays",
+            self::face(face),
+            "What the timeline follows: time from the move that shows the screen, the scroll, \
+             or each use's way through the view",
+            editable,
+            why,
+            |ui| {
+                let rows = labels
+                    .iter()
+                    .map(|l| (*l, if *l == "In view" { "a main's" } else { "" }));
+                ui.set_width(ui::menu_noted_width(ui.ctx(), rows, false));
+                ui::menu_eyebrow(ui, "Over time");
+                for (s, l) in [
+                    (Start::AfterTransition, "After the transition"),
+                    (Start::WithTransition, "With the transition"),
+                ] {
+                    let on = t.drive.is_time() && s == t.start;
+                    let row = ui::MenuRow::new("", l).selected(on);
+                    if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !on {
+                        let step = match t.drive.is_time() {
+                            true => "Change timeline",
+                            false => "Timeline plays over time",
                         };
                         out = Some((
                             Timeline {
-                                drive: Drive::Scroll {
-                                    frame,
-                                    from: 0.0,
-                                    to,
-                                },
+                                start: s,
+                                drive: Drive::Time,
                                 ..*t
                             },
-                            "Timeline plays with the scroll",
+                            step,
                         ));
+                        ui.close();
                     }
-                    let on = matches!(t.drive, Drive::View(_));
-                    let row = ui::MenuRow::new("", "In view")
-                        .selected(on)
-                        .note("a main's")
-                        .enabled(main);
-                    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H).on_disabled_hover_text(
-                        "In view follows each use of a component as it scrolls past. Make this a \
+                }
+                ui::menu_sep(ui);
+                let on = matches!(t.drive, Drive::Scroll { .. });
+                let row = ui::MenuRow::new("", "With the scroll")
+                    .selected(on)
+                    .enabled(can_scroll);
+                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H)
+                    .on_disabled_hover_text("Nothing on this screen scrolls");
+                if resp.clicked() && can_scroll && !on {
+                    // The screen's own scroll when it overflows its device,
+                    // else its first scrolling frame; 0 to what overflows, or
+                    // 0 to 600 when nothing does.
+                    let frame = match (main, overflow > 0.0) {
+                        (false, false) => frames.first().copied(),
+                        _ => None,
+                    };
+                    let to = if overflow > 0.0 {
+                        overflow.round()
+                    } else {
+                        600.0
+                    };
+                    out = Some((
+                        Timeline {
+                            drive: Drive::Scroll {
+                                frame,
+                                from: 0.0,
+                                to,
+                            },
+                            ..*t
+                        },
+                        "Timeline plays with the scroll",
+                    ));
+                    ui.close();
+                }
+                let on = matches!(t.drive, Drive::View(_));
+                let row = ui::MenuRow::new("", "In view")
+                    .selected(on)
+                    .note("a main's")
+                    .enabled(main);
+                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H).on_disabled_hover_text(
+                    "In view follows each use of a component as it scrolls past. Make this a \
                      component to use it",
-                    );
-                    if resp.clicked() && main && !on {
-                        out = Some((
-                            Timeline {
-                                drive: Drive::View(ViewRange::Enter),
-                                ..*t
-                            },
-                            "Timeline plays in view",
-                        ));
-                    }
-                },
-            )
-            .response
-            .on_hover_text(
-                "What the timeline follows: time from the move that shows the screen, the \
-                 scroll, or each use's way through the view",
-            )
-            .on_disabled_hover_text(why);
-        });
+                );
+                if resp.clicked() && main && !on {
+                    out = Some((
+                        Timeline {
+                            drive: Drive::View(ViewRange::Enter),
+                            ..*t
+                        },
+                        "Timeline plays in view",
+                    ));
+                    ui.close();
+                }
+            },
+        );
         out
     }
 
-    /// Under a scroll drive, the scroller and *From* and *To* in px, where the
-    /// playhead and the length stand over time; in view, the range. Answers a
-    /// new timeline and its step's name.
-    fn scroll_slot(
+    /// Under a scroll drive, the menu of what the timeline follows: the
+    /// nearest scroller or the scrolling frames inside the scope. Nothing over
+    /// time or in view. Answers a new timeline and its step's name.
+    fn scroller_menu(
         &self,
         ui: &mut egui::Ui,
         t: &Timeline,
         editable: bool,
         why: &str,
     ) -> Option<(Timeline, &'static str)> {
+        let Drive::Scroll { frame, from, to } = t.drive else {
+            return None;
+        };
         let doc = &self.session.doc;
         let owner = self.session.motion.scope?;
         let main = doc.get(owner).is_some_and(|n| n.component());
-        let len = f64::from(t.length_ms.max(1));
-        let share = (self.session.motion.playhead / len).clamp(0.0, 1.0);
-        let mut out = None;
+        let frames = scrolling_frames_in(doc, owner);
+        let own = match main {
+            true => "Nearest scroller".to_string(),
+            false => crate::private::layer(doc, owner).into_owned(),
+        };
+        let shown = match frame {
+            Some(f) if doc.get(f).is_some() => crate::private::layer(doc, f).into_owned(),
+            Some(_) => "Missing layer".into(),
+            None => own.clone(),
+        };
+        let options: Vec<(Option<NodeId>, String)> = std::iter::once((None, own))
+            .chain(
+                frames
+                    .iter()
+                    .map(|f| (Some(*f), crate::private::layer(doc, *f).into_owned())),
+            )
+            .collect();
+        header_menu(
+            ui,
+            "motion-scroller",
+            face(&shown),
+            "The scroll the timeline follows",
+            editable,
+            why,
+            |ui| {
+                ui.set_width(ui::menu_width(
+                    ui.ctx(),
+                    options.iter().map(|o| o.1.as_str()),
+                    false,
+                ));
+                let mut out = None;
+                for (o, label) in &options {
+                    let row = ui::MenuRow::new("", label).selected(*o == frame);
+                    if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
+                        if *o != frame {
+                            out = Some((
+                                Timeline {
+                                    drive: Drive::Scroll {
+                                        frame: *o,
+                                        from,
+                                        to,
+                                    },
+                                    ..*t
+                                },
+                                "Timeline scroller",
+                            ));
+                        }
+                        ui.close();
+                    }
+                }
+                out
+            },
+        )
+        .flatten()
+    }
+
+    /// The menu after the playhead: over time the length, a field over the
+    /// presets; under a scroll the range, *From* and *To* in px; in view, which
+    /// stretch of the view. Answers a new timeline and its step's name.
+    fn length_menu(
+        &self,
+        ui: &mut egui::Ui,
+        t: &Timeline,
+        editable: bool,
+        why: &str,
+    ) -> Option<(Timeline, &'static str)> {
         match t.drive {
-            Drive::Time => {}
-            Drive::Scroll { frame, from, to } => {
-                let at = from + share * (to - from);
-                ui.label(
-                    egui::RichText::new(format!("{} px", at.round()))
-                        .size(ui::SMALL_PT)
-                        .monospace()
-                        .color(theme::text::muted()),
-                );
-                let frames = scrolling_frames_in(doc, owner);
-                let own = match main {
-                    true => "Nearest scroller".to_string(),
-                    false => crate::private::layer(doc, owner).into_owned(),
-                };
-                let shown = match frame {
-                    Some(f) if doc.get(f).is_some() => crate::private::layer(doc, f).into_owned(),
-                    Some(_) => "Missing layer".into(),
-                    None => own.clone(),
-                };
-                ui::disable_unless(ui, editable, |ui| {
-                    ui::fitted_combo(
+            Drive::Time => {
+                let tip = "How long the timeline runs";
+                let len_face = face(&seconds(f64::from(t.length_ms))).monospace();
+                header_menu(ui, "motion-length", len_face, tip, editable, why, |ui| {
+                    ui.set_width(LENGTH_MENU_W);
+                    let mut len = f64::from(t.length_ms) / 1000.0;
+                    let resp = ui::value_field_suffixed(
                         ui,
-                        "motion-scroller",
-                        120.0,
-                        ui::glyph_and_text(icon::FRAME, &shown),
-                        &shown,
-                        |ui| {
-                            ui::menu_rows(ui);
-                            let options =
-                                std::iter::once(None).chain(frames.iter().copied().map(Some));
-                            for o in options {
-                                let label = match o {
-                                    Some(f) => crate::private::layer(doc, f).into_owned(),
-                                    None => own.clone(),
-                                };
-                                if ui.selectable_label(o == frame, label).clicked() && o != frame {
-                                    out = Some((
-                                        Timeline {
-                                            drive: Drive::Scroll { frame: o, from, to },
-                                            ..*t
-                                        },
-                                        "Timeline scroller",
-                                    ));
-                                }
-                            }
-                        },
+                        egui::vec2(ui.available_width(), ui::MENU_ROW_H),
+                        ui::Prefix::Label("Length"),
+                        Some(ui::Suffix {
+                            text: "s",
+                            clickable: false,
+                            tooltip: "",
+                        }),
+                        &mut len,
+                        ui::Scrub::fine(0.05, 2).range(0.001..=600.0),
+                        |d| d.custom_formatter(ui::number(2)),
                     )
-                    .response
-                    .on_hover_text("The scroll the timeline follows")
-                    .on_disabled_hover_text(why);
-                });
-                let mut ends = [from, to];
-                for (i, label) in ["From", "To"].into_iter().enumerate() {
-                    let resp = ui::disable_unless(ui, editable, |ui| {
-                        ui::value_field_suffixed(
+                    .0
+                    .on_hover_text(tip);
+                    let typed = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
+                    let mut to = (typed != t.length_ms && !resp.dragged() && !resp.has_focus())
+                        .then_some(typed);
+                    ui.add_space(3.0);
+                    for s in LENGTH_PRESETS {
+                        let ms = s * 1000;
+                        let label = format!("{s} s");
+                        let row = ui::MenuRow::new("", &label).selected(ms == t.length_ms);
+                        if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
+                            to = (ms != t.length_ms).then_some(ms);
+                            ui.close();
+                        }
+                    }
+                    to.map(|ms| {
+                        (
+                            Timeline {
+                                length_ms: ms,
+                                design_ms: t.design_ms.min(ms),
+                                ..*t
+                            },
+                            "Change timeline",
+                        )
+                    })
+                })
+                .flatten()
+            }
+            Drive::Scroll { frame, from, to } => {
+                let range = face(&format!("{from} – {to} px")).monospace();
+                let tip = "The stretch of scroll the timeline spans; the keys stretch over it";
+                header_menu(ui, "motion-range", range, tip, editable, why, |ui| {
+                    ui.set_width(LENGTH_MENU_W);
+                    let mut out = None;
+                    let mut ends = [from, to];
+                    for (i, label) in ["From", "To"].into_iter().enumerate() {
+                        let resp = ui::value_field_suffixed(
                             ui,
-                            egui::vec2(84.0, ui::CONTROL_H),
+                            egui::vec2(ui.available_width(), ui::MENU_ROW_H),
                             ui::Prefix::Label(label),
                             Some(ui::Suffix {
                                 text: "px",
@@ -1109,58 +1206,63 @@ impl MastikApp {
                         .on_hover_text(match i {
                             0 => "Where on the scroll the timeline starts",
                             _ => "Where on the scroll the timeline ends; the keys stretch over the range",
-                        })
-                        .on_disabled_hover_text(why)
-                    })
-                    .inner;
-                    let [f, to2] = ends.map(f64::round);
-                    if (f, to2) != (from, to) && to2 > f && !resp.dragged() && !resp.has_focus() {
-                        out = Some((
-                            Timeline {
-                                drive: Drive::Scroll {
-                                    frame,
-                                    from: f,
-                                    to: to2,
+                        });
+                        let [f, to2] = ends.map(f64::round);
+                        if (f, to2) != (from, to) && to2 > f && !resp.dragged() && !resp.has_focus() {
+                            out = Some((
+                                Timeline {
+                                    drive: Drive::Scroll {
+                                        frame,
+                                        from: f,
+                                        to: to2,
+                                    },
+                                    ..*t
                                 },
-                                ..*t
-                            },
-                            "Timeline range",
-                        ));
+                                "Timeline range",
+                            ));
+                        }
                     }
-                }
+                    out
+                })
+                .flatten()
             }
             Drive::View(range) => {
-                ui.label(
-                    egui::RichText::new(format!("{} %", (share * 100.0).round()))
-                        .size(ui::SMALL_PT)
-                        .monospace()
-                        .color(theme::text::muted()),
-                );
-                let face = range.label();
-                ui::disable_unless(ui, editable, |ui| {
-                    ui::fitted_combo(ui, "motion-view", 150.0, ui::combo_text(face), face, |ui| {
-                        ui::menu_rows(ui);
+                let tip = "Which stretch of each use's way through the view the timeline spans";
+                header_menu(
+                    ui,
+                    "motion-view",
+                    face(range.label()),
+                    tip,
+                    editable,
+                    why,
+                    |ui| {
+                        ui.set_width(ui::menu_width(
+                            ui.ctx(),
+                            ViewRange::ALL.iter().map(|r| r.label()),
+                            false,
+                        ));
+                        let mut out = None;
                         for r in ViewRange::ALL {
-                            if ui.selectable_label(r == range, r.label()).clicked() && r != range {
-                                out = Some((
-                                    Timeline {
-                                        drive: Drive::View(r),
-                                        ..*t
-                                    },
-                                    "Timeline range",
-                                ));
+                            let row = ui::MenuRow::new("", r.label()).selected(r == range);
+                            if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
+                                if r != range {
+                                    out = Some((
+                                        Timeline {
+                                            drive: Drive::View(r),
+                                            ..*t
+                                        },
+                                        "Timeline range",
+                                    ));
+                                }
+                                ui.close();
                             }
                         }
-                    })
-                    .response
-                    .on_hover_text(
-                        "Which stretch of each use's way through the view the timeline spans",
-                    )
-                    .on_disabled_hover_text(why);
-                });
+                        out
+                    },
+                )
+                .flatten()
             }
         }
-        out
     }
 
     /// The names column and the lanes, under the header.
@@ -1297,7 +1399,7 @@ impl MastikApp {
                         }
                     }
                     painter.text(
-                        egui::pos2(name_x + 4.0, band.center().y),
+                        egui::pos2(name_x + NAME_LEAD, band.center().y),
                         egui::Align2::LEFT_CENTER,
                         n.name(),
                         egui::FontId::proportional(ui::SMALL_PT),
@@ -1346,7 +1448,7 @@ impl MastikApp {
                     // the instance's own.
                     let state = tr.and_then(|t| super::track_state(doc, id, t.id));
                     let name_r = painter.text(
-                        egui::pos2(name_x + 4.0, band.center().y),
+                        egui::pos2(name_x + NAME_LEAD, band.center().y),
                         egui::Align2::LEFT_CENTER,
                         super::property_name(doc, id, property),
                         egui::FontId::proportional(ui::SMALL_PT),
@@ -1832,6 +1934,44 @@ impl MastikApp {
 /// A time as the panel writes it: seconds to two places.
 pub(crate) fn seconds(ms: f64) -> String {
     format!("{:.2} s", ms / 1000.0)
+}
+
+/// A header menu's face: `text` in the readout's size and ink, which a hover
+/// lifts as the zoom readout's.
+fn face(text: &str) -> egui::RichText {
+    egui::RichText::new(text)
+        .size(ui::SMALL_PT)
+        .color(theme::text::muted())
+}
+
+/// One of the header's menus: `face` and a caret as a [`ui::menu_head`],
+/// disabled with `why` unless `enabled`, its list under it as `add` fills it.
+/// The list stays open over a click inside it, so a row that picks calls
+/// `ui.close()`. Answers what `add` gave, on a frame it showed.
+fn header_menu<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    face: egui::RichText,
+    tip: &str,
+    enabled: bool,
+    why: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let id = egui::Id::new(salt);
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
+    let head = ui::disable_unless(ui, enabled, |ui| ui::menu_head(ui, face, 4.0, open))
+        .inner
+        .on_hover_text(tip)
+        .on_disabled_hover_text(why);
+    egui::Popup::menu(&head)
+        .id(id)
+        .gap(ui::MENU_GAP)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui::popup_rows(ui);
+            add(ui)
+        })
+        .map(|r| r.inner)
 }
 
 /// `ms` on `t` as the panel writes a place: seconds over time, a whole px of

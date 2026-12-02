@@ -613,7 +613,7 @@ pub(crate) fn rewrite(
             || may(Property::ScaleX);
         let to_scale = size.filter(|_| cx.resize_scale && cx.at != cx.design_ms && scale_keyed);
         // Otherwise a resize keys width and height where they have a track, or,
-        // with *Resizing keys · Size*, where Auto-key may make one.
+        // with the header's resize toggle on size, where Auto-key may make one.
         let size_keys = size.is_some()
             && to_scale.is_none()
             && (has(&tracks, Property::Width)

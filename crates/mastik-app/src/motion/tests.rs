@@ -415,7 +415,7 @@ fn hiding_a_layer_at_the_playhead_keys_its_visibility() {
     assert_eq!(key(&f, Property::Visible, 300), Some(0.0));
 }
 
-/// With *Resizing keys · Size* a resize from the left edge at the playhead keys
+/// With the resize toggle on size, a resize from the left edge at the playhead keys
 /// width and the move that holds the right edge, and the design keeps its box.
 /// The height, which did not change, gets no track.
 ///

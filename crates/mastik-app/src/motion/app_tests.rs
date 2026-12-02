@@ -410,8 +410,8 @@ fn a_stroke_weight_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card stroke width"));
 }
 
-/// The header's *Resizing keys* reaches the commit door: under Auto-key a
-/// resize at the playhead keys scale with *Scale* and width with *Size*.
+/// The header's resize toggle reaches the commit door: under Auto-key a
+/// resize at the playhead keys scale on scale and width on size.
 ///
 /// flip: `Ctx::of` reading every switch as *Scale* → fails at "Size keys the
 /// width".
@@ -877,9 +877,11 @@ fn a_nested_in_view_use_says_what_it_follows() {
         out.shapes.iter().for_each(|s| walk(&s.shape, &mut shown));
         shown.into_iter().find(|t| t.starts_with("Reveal"))
     };
+    // The crumb's step is the caret glyph, not a typed `›`.
+    let path = format!("Reveal{}Dot", crate::theme::icon::CARET_RIGHT);
     let stuck = crumb(&mut f).unwrap_or_default();
     assert!(
-        stuck.starts_with("Reveal › Dot · No frame"),
+        stuck.starts_with(&format!("{path} · No frame")),
         "nothing scrolls: {stuck}"
     );
     let play = mastik_core::prototype::LayerPlay {
@@ -891,7 +893,7 @@ fn a_nested_in_view_use_says_what_it_follows() {
             .session
             .commit(Transaction(vec![Operation::SetPlay { id: f.screen, play }]))
     );
-    assert_eq!(crumb(&mut f).as_deref(), Some("Reveal › Dot"));
+    assert_eq!(crumb(&mut f), Some(path));
 }
 
 /// On a variant's timeline designed at its end, a first key away from the
@@ -1004,4 +1006,141 @@ fn a_position_row_reads_the_sum() {
     out.shapes.iter().for_each(|s| walk(&s.shape, &mut shown));
     assert!(shown.iter().any(|t| t == "60.0"), "the sum: {shown:?}");
     assert!(!shown.iter().any(|t| t == "+40.0"), "{shown:?}");
+}
+
+/// What one frame of the timeline panel painted: its texts with their rects,
+/// its filled rects, and the y of each full-width hairline.
+struct Painted {
+    texts: Vec<(String, egui::Rect)>,
+    rects: Vec<egui::Rect>,
+    rules: Vec<f32>,
+}
+
+/// One frame of the timeline panel, 1400 wide, given `events`.
+fn panel_frame(f: &mut F, events: Vec<egui::Event>) -> Painted {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1400.0, 400.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let out = f.ctx.run_ui(input, |ui| f.app.timeline_panel(ui));
+    fn walk(s: &egui::Shape, p: &mut Painted) {
+        match s {
+            egui::Shape::Text(t) => p
+                .texts
+                .push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            egui::Shape::Rect(r) => p.rects.push(r.rect),
+            egui::Shape::LineSegment { points, .. }
+                if points[0].y == points[1].y && points[1].x - points[0].x >= 1000.0 =>
+            {
+                p.rules.push(points[0].y)
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, p)),
+            _ => {}
+        }
+    }
+    let mut p = Painted {
+        texts: Vec::new(),
+        rects: Vec::new(),
+        rules: Vec::new(),
+    };
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut p));
+    p
+}
+
+/// A click at `at`, with the frames around it the app needs to see one.
+fn panel_click(f: &mut F, at: egui::Pos2) -> Painted {
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    panel_frame(f, vec![egui::Event::PointerMoved(at)]);
+    panel_frame(f, vec![press(true)]);
+    panel_frame(f, vec![press(false)]);
+    panel_frame(f, vec![])
+}
+
+/// The header's controls sit centred between the panel's top and the rule
+/// under them, and the crumb starts where the layer names below it start.
+/// flip: `timeline_panel` leaving the item spacing under the header → fails at
+/// "centred on the band".
+#[test]
+fn the_header_row_is_centred_on_its_band() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    for _ in 0..2 {
+        panel_frame(&mut f, vec![]);
+    }
+    let p = panel_frame(&mut f, vec![]);
+    let mut rules = p.rules.clone();
+    rules.sort_by(f32::total_cmp);
+    let (top, rule) = (rules[0], rules[1]);
+    let mid = (top + rule) / 2.0;
+    // Auto-key's and onion skin's buttons, and the resize toggle's track.
+    let controls: Vec<_> = p
+        .rects
+        .iter()
+        .filter(|r| r.top() > top && r.bottom() < rule && r.height() == crate::ui::CONTROL_H)
+        .collect();
+    assert!(controls.len() >= 3, "the header's controls: {controls:?}");
+    for c in controls {
+        assert!(
+            (c.center().y - mid).abs() < 0.75,
+            "centred on the band {top}..{rule}: {c:?}"
+        );
+    }
+    let crumb = p
+        .texts
+        .iter()
+        .find(|(t, r)| t.starts_with("Screen") && r.top() < rule);
+    let name = p
+        .texts
+        .iter()
+        .find(|(t, r)| t == "Screen" && r.top() > rule);
+    let (Some((_, crumb)), Some((_, name))) = (crumb, name) else {
+        panic!("the crumb and the screen's row: {:?}", p.texts);
+    };
+    assert_eq!(
+        crumb.left(),
+        name.left(),
+        "the crumb starts where the names do"
+    );
+}
+
+/// The Length menu opens from the length under the header and sets a preset.
+/// flip: `length_menu` taking a preset's row without setting `to` → fails at
+/// "the preset is the length".
+#[test]
+fn the_length_menu_sets_a_preset() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let p = panel_frame(&mut f, vec![]);
+    let len = f.app.motion_timeline().unwrap_or_default().length_ms;
+    let face = crate::motion::panel::seconds(f64::from(len));
+    let head = p
+        .texts
+        .iter()
+        .find(|(t, _)| *t == face)
+        .map(|(_, r)| r.center());
+    let open = panel_click(&mut f, head.expect("the length's face"));
+    let five = open
+        .texts
+        .iter()
+        .find(|(t, _)| t == "5 s")
+        .map(|(_, r)| r.center());
+    assert!(
+        open.texts.iter().any(|(t, _)| t == "Length"),
+        "the field over the presets"
+    );
+    panel_click(&mut f, five.expect("the 5 s preset"));
+    assert_eq!(
+        f.app.motion_timeline().map(|t| t.length_ms),
+        Some(5000),
+        "the preset is the length"
+    );
 }

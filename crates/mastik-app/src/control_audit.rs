@@ -1347,6 +1347,10 @@ fn sweep_on(theme: Theme) {
     app.session.selection.clear();
     let found = inspector(&ctx, &mut app);
     check("prototype mode, the page", app, found);
+    // Motion mode over a frame's layer: the timeline's header and lanes.
+    let mut app = with_auto_layout(&ctx);
+    let found = opened(&ctx, &mut app, |_, a| a.set_motion_mode(true));
+    check("motion mode, the timeline", app, found);
     // The prototype export card, as an HTML file and as a video.
     for (name, output) in [
         (
