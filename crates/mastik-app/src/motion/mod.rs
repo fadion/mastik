@@ -71,6 +71,9 @@ pub(crate) struct Motion {
     /// Where on screen the timeline drew the key the popover hangs from this
     /// frame: that track's picked key, else the first picked key drawn.
     pub popover_at: Option<egui::Rect>,
+    /// The pass the timeline panel was last drawn on: a gap means it was
+    /// hidden (focus mode, a compare), which closes the popover.
+    pub drawn_pass: u64,
     /// The Key popover's colour, as typed and not yet committed, for its first key.
     pub colour_draft: Option<crate::ui::Draft<KeyRef>>,
     /// Code export's refusals for the selected layers (`mastik_export::motion_blocker`),

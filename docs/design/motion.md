@@ -975,7 +975,8 @@ and track it hangs from); the inspector shows no key rows.
   wide, its foot centred `ui::MENU_GAP` over the key and kept on screen (`constrain_to`). Each
   frame the lanes set `Motion::popover_at` to that track's picked key, else the first picked key
   drawn, so it follows the key when *Time* or the arrows move it; with no picked key drawn
-  (scrolled away, or the keys just dragged) it closes. Its height follows the ease's rows
+  (scrolled away, or the keys just dragged) it closes, and so it does when the timeline is
+  hidden (focus mode, a compare: a gap in `Motion::drawn_pass`). Its height follows the ease's rows
   (`ui::settle_size`), and it holds `Tab` (`ui::hold_tab`).
 - **It closes** on its ×, on `Escape` (`ui::keep_popover_escape`, `ui::popover_escaped`) and on a
   click away (`panels::dismissed_by_click`, the key counting as its head); the keys stay picked.

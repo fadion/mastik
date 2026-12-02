@@ -1772,6 +1772,40 @@ fn a_click_on_a_key_opens_its_popover_above_it() {
     );
 }
 
+/// The Key popover closes while the timeline is hidden (focus mode, a compare),
+/// so it does not come back with the timeline; the keys stay picked.
+/// flip: `timeline_panel` not closing the popover after a gap in its passes →
+/// fails at "closed after the timeline was hidden".
+#[test]
+fn the_key_popover_closes_when_the_timeline_hides() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    f.app.session.motion.selected = vec![crate::motion::KeyRef {
+        node: f.card,
+        track,
+        ms: 500,
+    }];
+    f.app.session.motion.open.push(f.card);
+    pass(&f.ctx, &mut f.app, vec![]);
+    f.app.session.motion.popover = Some((f.card, track));
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert!(f.app.session.motion.popover.is_some(), "fixture: open");
+    // A pass that draws no timeline, as focus mode's.
+    let _ = f.ctx.run_ui(egui::RawInput::default(), |_| {});
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert!(
+        f.app.session.motion.popover.is_none(),
+        "closed after the timeline was hidden"
+    );
+    assert_eq!(
+        f.app.session.motion.selected.len(),
+        1,
+        "the key stays picked"
+    );
+}
+
 /// A scrub of the Key popover's Time carries the key along the whole drag and
 /// moves it on release, rather than snapping back to the stored time each pass.
 /// flip: `key_time_value` without `scrub_held` → fails at "the key moved with
@@ -1787,8 +1821,10 @@ fn scrubbing_a_keys_time_moves_it() {
         track,
         ms: 500,
     }];
-    f.app.session.motion.popover = Some((f.card, track));
     f.app.session.motion.open.push(f.card);
+    // After a first frame: a timeline drawn for the first time opens closed.
+    pass(&f.ctx, &mut f.app, vec![]);
+    f.app.session.motion.popover = Some((f.card, track));
     let mut out = pass(&f.ctx, &mut f.app, vec![]);
     for _ in 0..3 {
         out = pass(&f.ctx, &mut f.app, vec![]);

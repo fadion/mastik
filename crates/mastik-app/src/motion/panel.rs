@@ -636,6 +636,12 @@ impl MastikApp {
         let inner_style = style.clone();
         // Found again by the lanes, which a timeline with no scope never draws.
         self.session.motion.popover_at = None;
+        // A timeline back from hiding opens with its popover closed.
+        let pass = ui.ctx().cumulative_pass_nr();
+        if self.session.motion.drawn_pass + 1 < pass {
+            self.session.motion.popover = None;
+        }
+        self.session.motion.drawn_pass = pass;
         let shown = egui::Panel::bottom("timeline")
             .default_size(DEFAULT_H)
             .size_range(MIN_H..=f32::INFINITY)
