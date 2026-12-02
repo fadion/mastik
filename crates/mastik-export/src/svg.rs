@@ -2090,7 +2090,7 @@ fn sweep_def(
 /// Every way this writer is about to say something inexactly about `node`.
 ///
 /// Read off the node once per emitted node, so it restates each rule and
-/// `tests/fidelity.rs` checks the report against the markup. `effects` is the
+/// `tests/all/fidelity.rs` checks the report against the markup. `effects` is the
 /// stack as drawn (`Document::resolved_effects`).
 fn report_node(
     res: &Resolved,

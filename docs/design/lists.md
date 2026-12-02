@@ -27,7 +27,7 @@ template, the list's description, its data set or a variable its filter reads ch
   *One file per row* reads one without holding it: deleting the table leaves that row writing
   one file (`export.md`, *Plan*). No sweep takes an
   unread table (*Clean up…*, *System health*): a table holds typed data, and losing it to a sweep
-  costs more than a stray layer (`tests/lists.rs · a_data_set_stays_until_deleted`).
+  costs more than a stray layer (`tests/all/lists.rs · a_data_set_stays_until_deleted`).
 - **`source: Option<DataLink>`** is the linked file, the chart's `DataLink` (path, the stat of the
   read, the header choice). The table is always the document's own copy.
 - **`pictures: Vec<(String, ImageId)>`** maps a cell's text to the picture the app read from it
@@ -225,10 +225,10 @@ list's description as it drops a misplaced one.
   left: the switches need the copies to exist, and the properties are read off the variant each
   row switched to.
 - **Each step joins the edit's step.** Dropping the join leaves the rows as undo steps of their
-  own (`tests/lists.rs · a_list_repeats_its_template_per_row_and_undoes_whole`).
+  own (`tests/all/lists.rs · a_list_repeats_its_template_per_row_and_undoes_whole`).
 - **`follow_ops` keeps the variable, mode and `Reparent` ops.** `touched` sees only what it is handed, so
   dropping them leaves a filtered list on its old rows after a variable edit
-  (`tests/lists.rs · a_filter_follows_the_variable_it_reads`).
+  (`tests/all/lists.rs · a_filter_follows_the_variable_it_reads`).
 - **A copy is edited only by regeneration.** The canvas picks a copy as its list and the layers
   panel does not list it. A verb naming a layer of a copy as its `node`, `nodes` or `parent` is
   refused, pointing at the template (`verbs::refuse_list_copies`), so an agent's or a script's

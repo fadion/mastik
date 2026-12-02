@@ -17,21 +17,8 @@
 //!
 //! [`ExportSpec`]: mastik_core::ExportSpec
 
-// ⚠️ **`#![allow(dead_code)]` was here and is gone** (§15 D732). It switched
-// the lint off for the **whole crate**, private items included — which is stronger
-// than the `pub`-in-a-library blind spot `CLAUDE.md` records, because there the lint
-// *cannot* fire and here it was *forbidden* to. A private helper that lost its last
-// caller, and its now-false doc comment with it, would have sat here with all six
-// gates green.
-//
-// **It was hiding nothing.** Removing it produced zero warnings under
-// `-p --all-targets`, under `--workspace --all-targets` and under a plain `check`
-// — so the cost was a disabled gate and the benefit was none. The one allow in
-// this crate that *is* load-bearing is `tests/common/mod.rs`'s, which says why.
-//
-// ⚠️ **An inner attribute is invisible to the obvious census.** `grep '#\[allow('`
-// cannot match `#![allow(` — the `!` sits between the `#` and the `[` — so the
-// most far-reaching kind of allow there is was the kind nothing counted.
+// No crate-wide `#![allow(dead_code)]`: it would hide a private helper that lost its
+// last caller, which the lint otherwise reports.
 //
 // The rustdoc gate, and why one of the three lints is allowed: see `mastik_core`'s
 // crate doc (§15 D296).

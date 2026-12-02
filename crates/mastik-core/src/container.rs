@@ -3084,7 +3084,7 @@ struct FlexTree<'v> {
     /// is the one its parent places it by. ⚠️ **Not the first**: a parent's
     /// *measure* can lay the grid out in full at another size — taffy's flex
     /// baseline step does, for an item of a hugging row — so the first report can
-    /// be of a width the grid never has (`tests/grid.rs`'
+    /// be of a width the grid never has (`tests/all/grid.rs`'
     /// `a_grid_laid_out_twice_reports_its_last_layout`, §15 D916's amendment).
     want: Option<crate::NodeId>,
     grid: Option<taffy::DetailedGridInfo<String>>,

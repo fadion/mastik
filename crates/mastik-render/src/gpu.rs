@@ -971,7 +971,7 @@ impl VelloGpuRenderer {
     /// groups made, submits, layers, and what the pool holds (§15 D1003 (7)).
     ///
     /// A steady frame makes no texture and no bind group and submits once per pass
-    /// (`tests/gpu_effects.rs` asserts all three).
+    /// (`tests/all/gpu_effects.rs` asserts all three).
     pub fn fx_stats(&self) -> fx_gpu::FxStats {
         self.pool.last_frame()
     }

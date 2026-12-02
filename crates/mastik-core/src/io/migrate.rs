@@ -226,7 +226,7 @@ fn migrate_4_to_5(value: &mut Value) {
 ///
 /// The bump is for the older build's sake (§5.11): a v5 reader would drop the
 /// `vault` key and refuse the file with *"non-root node … has no parent"*
-/// (`tests/kits.rs` pins that message) instead of saying it is newer.
+/// (`tests/all/kits.rs` pins that message) instead of saying it is newer.
 fn migrate_5_to_6(value: &mut Value) {
     value["schema_version"] = Value::from(6u32);
 }

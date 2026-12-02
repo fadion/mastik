@@ -229,7 +229,7 @@ mod tests {
     ///
     /// flip: drop one field's `skip_serializing_if` → fails at the `"{}"` assert
     /// (and the epoch test); `only_the_library_fields_that_were_set_are_written`
-    /// in `tests/io.rs` localises it to the key.
+    /// in `tests/all/io.rs` localises it to the key.
     #[test]
     fn an_empty_block_writes_nothing_and_reads_back_empty() {
         let json = serde_json::to_string(&DocumentMeta::default()).unwrap();

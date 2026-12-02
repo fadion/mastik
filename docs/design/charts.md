@@ -135,7 +135,7 @@ everything below.
     missing or the table already matches. `list::regenerate_in_history` commits them first and
     joins them onto the edit's undo step (`lists.md`, *Regeneration and undo*), so one undo takes
     the set's edit and every chart's copy back
-    (`tests/lists.rs · a_chart_reads_a_data_set_and_follows_its_edits`).
+    (`tests/all/lists.rs · a_chart_reads_a_data_set_and_follows_its_edits`).
 - **`parts: Vec<(PartKey, NodeId)>`** — the generated nodes by role (`PartKey { role, series,
   index }`), ids saved in the file's wire spelling. Never shown. A copy's keys follow its new ids
   (`document::remap_subtree`).
@@ -1289,7 +1289,7 @@ window the name opens for typing, the next thing to write.
   *Group* converts it. Until then a chart stays a frame, since a group could not hold what its
   description regenerates: `build::convert_container_refusal` refuses the conversion with *A
   chart stays a frame: flatten it first*, so the identity card's dropdown is disabled with that
-  reason and every other door refuses it (`tests/charts.rs · a_chart_stays_a_frame`).
+  reason and every other door refuses it (`tests/all/charts.rs · a_chart_stays_a_frame`).
 - **Doors**: the Chart card's foot; `Ctrl+E`, which flattens a selected chart as it flattens a
   boolean (`app-booleans.md`); the context menu; the palette's *Flatten chart*. Over a selection
   of several layers that are all charts, the context menu and the palette offer it too

@@ -1311,7 +1311,7 @@ mod tests {
     /// the operation that writes them. ⚠️ It does not set effects, exports, grids,
     /// insets, the layout item or the paragraph and block styles — each is one
     /// whole-value op `state_ops` copies straight out of its field, and
-    /// `tests/reset.rs` reaches fills, names and text styles through `overrides`.
+    /// `tests/all/reset.rs` reaches fills, names and text styles through `overrides`.
     /// Flip: `state_ops` writing an opacity of 1 fails the artboard pair.
     #[test]
     fn state_ops_write_a_node_whole() {

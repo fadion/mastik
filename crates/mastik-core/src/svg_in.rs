@@ -2,7 +2,7 @@
 //!
 //! The inverse of `mastik_export::svg`, kept in core because reading is model
 //! construction and testable without a graphics context. The two mappings can drift;
-//! the round-trip test in `mastik-export/tests/svg_roundtrip.rs` binds them.
+//! the round-trip test in `mastik-export/tests/all/svg_roundtrip.rs` binds them.
 //!
 //! The entry point is a paste: `import` takes a string and a parent, mints its own ids
 //! and hands back one transaction, like every builder in [`crate::build`]. A scale the
@@ -1868,7 +1868,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     /// `runs` are span ranges against the untrimmed `content`, which this trim shifts;
     /// its front trim is structurally zero ([`push_collapsed`] emits no leading space).
     // `clippy::duplicated_attributes` is silent on an item inside an `impl`, so a
-    // repeat of the attribute below is caught by `tests/duplicated_attributes.rs`.
+    // repeat of the attribute below is caught by `tests/all/duplicated_attributes.rs`.
     #[allow(clippy::too_many_arguments)]
     fn text_node(
         &mut self,

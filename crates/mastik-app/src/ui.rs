@@ -2109,7 +2109,7 @@ pub const SEGMENT_CELL_H: f32 = CONTROL_H - 4.0;
 // --- the type scale ----------------------------------------------------------
 //
 // Every text size in the chrome is one of these roles. A source scan
-// (`tests/text_scale.rs`) refuses a literal size outside this file and
+// (`tests/all/text_scale.rs`) refuses a literal size outside this file and
 // `theme.rs`; a role with a reason of its own names a constant beside its
 // painter from one of these. `EYEBROW_PT` is the scale's smallest step.
 

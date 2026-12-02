@@ -29,7 +29,7 @@ pub fn png(doc: &Document, res: &Resolved, vp: &Viewport, page: mastik_core::Nod
 /// on transparency. One device pixel per world unit, so the file is the size the
 /// inspector's W and H report; other multipliers go through [`RasterOpts`].
 ///
-/// No production caller: only `tests/png.rs` calls it, kept as [`raster_of`]'s 1:1
+/// No production caller: only `tests/all/png.rs` calls it, kept as [`raster_of`]'s 1:1
 /// shortcut. `dead_code` cannot say so on a `pub` item.
 ///
 /// `build::in_document_order` is the caller's job, as for `svg_of`: a group plus

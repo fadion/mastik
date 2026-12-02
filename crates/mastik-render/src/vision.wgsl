@@ -1,5 +1,5 @@
 // Vision simulation over a rendered canvas: `vision::apply` on the GPU, which
-// `tests/vision.rs` holds it to.
+// `tests/all/vision.rs` holds it to.
 //
 // The canvas is straight-alpha sRGB in an 8-bit texture. Inside `region` each
 // pixel is decoded to linear light and put through the pass: `tint` an affine

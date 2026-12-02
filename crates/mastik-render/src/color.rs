@@ -272,7 +272,7 @@ mod tests {
     /// The image arm of the brush conversion resolves through the store and a
     /// missing one paints nothing. The arm is the GPU path's alone (`cpu.rs` reads
     /// the model's brush first), so the CPU pixel tests in
-    /// `mastik-export/tests/png.rs` do not cover it.
+    /// `mastik-export/tests/all/png.rs` do not cover it.
     #[test]
     fn an_image_brush_resolves_through_the_store_and_a_missing_one_does_not() {
         use crate::images::ImageStore;

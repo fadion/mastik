@@ -124,7 +124,7 @@ mastik-app    ← mastik-core, mastik-render, mastik-export, mastik-mcp, mastik-
 
 ### Enforcement
 
-`mastik-core/tests/deps_forbidden.rs` inspects the transitive `cargo tree`, read `--workspace` rather than `-p` (with `resolver = "3"` these resolve differently, and every compiling gate resolves workspace-wide). It is a table, `RULES`, one row per rule a dependency tree can express: `mastik-core`, `mastik-mcp`, `mastik-ai`, `mastik-vm` and `mastik-play` against the headless list; `mastik-render` and `mastik-export` against a second, UI-only list (separate because `glutin_wgl_sys` arrives legitimately under `wgpu-hal` there). The tree is walked once per row.
+`mastik-core/tests/all/deps_forbidden.rs` inspects the transitive `cargo tree`, read `--workspace` rather than `-p` (with `resolver = "3"` these resolve differently, and every compiling gate resolves workspace-wide). It is a table, `RULES`, one row per rule a dependency tree can express: `mastik-core`, `mastik-mcp`, `mastik-ai`, `mastik-vm` and `mastik-play` against the headless list; `mastik-render` and `mastik-export` against a second, UI-only list (separate because `glutin_wgl_sys` arrives legitimately under `wgpu-hal` there). The tree is walked once per row.
 
 The vello rule is a separate test, `only_mastik_render_declares_vello`, which reads manifests: it is about what a crate may declare, not what a tree may contain. Neither test can express the other's rule.
 

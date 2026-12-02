@@ -1,6 +1,6 @@
 # Performance baselines
 
-`crates/mastik-render/tests/perf_suite.rs` generates a fixed set of documents and times what the
+`crates/mastik-render/tests/all/perf_suite.rs` generates a fixed set of documents and times what the
 editor does with them. `baselines/<machine>.json` holds the last recorded figures for each machine;
 git history is the record over time. Figures compare only on the same machine, and only between
 runs of the same fixtures version.
@@ -14,13 +14,13 @@ and stays the same across clones and host renames. A reinstall gives a new name.
 
 ```bash
 # Measure and compare with this machine's baseline (about a minute):
-MASTIK_PERF=1 cargo test -p mastik-render --release --test perf_suite -- --ignored --nocapture measure
+MASTIK_PERF=1 cargo test -p mastik-render --release --test all perf_suite::measure -- --ignored --nocapture
 
 # The same, and write the results into baselines/<machine>.json:
-MASTIK_PERF=1 MASTIK_PERF_RECORD=1 cargo test -p mastik-render --release --test perf_suite -- --ignored --nocapture measure
+MASTIK_PERF=1 MASTIK_PERF_RECORD=1 cargo test -p mastik-render --release --test all perf_suite::measure -- --ignored --nocapture
 
 # Write the fixtures to target/perf/*.mastik, to open them in the app:
-MASTIK_PERF=1 cargo test -p mastik-render --release --test perf_suite -- --ignored --nocapture write_fixtures
+MASTIK_PERF=1 cargo test -p mastik-render --release --test all perf_suite::write_fixtures -- --ignored --nocapture
 ```
 
 Run with nothing else busy: the GPU figures move with load and clock state. Recording refuses a
@@ -36,7 +36,7 @@ debug build.
 
 ## Fixtures
 
-Generated from a fixed seed (`tests/perf_suite/fixtures.rs`). Each run of one version builds the
+Generated from a fixed seed (`tests/all/perf_suite/fixtures.rs`). Each run of one version builds the
 same document. Bump `VERSION` when a generator changes what it builds: an older baseline is then
 shown but not compared.
 

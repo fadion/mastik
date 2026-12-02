@@ -1,5 +1,5 @@
 // The pixel grid's adaptive ink over a rendered canvas: `grid_ink::adapt_rgba8`
-// on the texels `grid_ink::on_line` picks, which `tests/grid_ink.rs` holds it to.
+// on the texels `grid_ink::on_line` picks, which `tests/all/grid_ink.rs` holds it to.
 //
 // The canvas is straight-alpha sRGB in an 8-bit texture. Inside `region`, a texel
 // on a line of either axis moves STEP in CIE L*: darkened by scaling its linear

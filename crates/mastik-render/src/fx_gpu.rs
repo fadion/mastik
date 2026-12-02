@@ -2,7 +2,7 @@
 //!
 //! The CPU module is the specification and this is the port: every dispatch has a
 //! named counterpart in `effects.rs`, in the same order, over the same
-//! premultiplied 8-bit values. `tests/fx_gpu.rs` runs both over the same input
+//! premultiplied 8-bit values. `tests/all/fx_gpu.rs` runs both over the same input
 //! and compares the bytes.
 //!
 //! Straight alpha at the two ends, premultiplied in the middle: `vello_cpu`'s
@@ -736,7 +736,7 @@ const SCRATCH: usize = 5;
 ///
 /// A one-off: [`run_batch`] over a pool of its own, dropped on return. The canvas
 /// goes through `VelloGpuRenderer::resolve_effects` instead; this is for
-/// `tests/fx_gpu.rs`, which compares one stack's bytes against the CPU reference.
+/// `tests/all/fx_gpu.rs`, which compares one stack's bytes against the CPU reference.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     device: &Device,
@@ -1108,7 +1108,7 @@ impl Runner<'_> {
                 // backend's own helper: the zoom multiplies the authored spread
                 // without limit, and the cap is lossless because the shader
                 // reads outside the buffer as empty. Keep one copy of the
-                // arithmetic; `tests/fx_gpu.rs` runs at scale 1 and would not
+                // arithmetic; `tests/all/fx_gpu.rs` runs at scale 1 and would not
                 // catch a divergent one.
                 let n = effects::spread_steps(r, w as usize, h as usize);
                 if n.0 > 0 || n.1 > 0 {

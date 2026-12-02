@@ -103,7 +103,7 @@ Validate every finding in `findings.json`:
 1. **Find its call in `calls.jsonl`.** The tester's account can be wrong, so read the exact
    arguments and answer. If no call matches, the finding is rejected.
 2. **Reproduce it on the fresh build.** The normal route is a test: the call's arguments put
-   through the verb or handler in `mastik-core/tests/verbs.rs` or `mastik-app`'s `mcp` tests,
+   through the verb or handler in `mastik-core/tests/all/verbs.rs` or `mastik-app`'s `mcp` tests,
    asserting the answer the tester saw. Once flip-checked it is the fix's test as well. Keep a
    small headless run, with `-BriefFile` holding two or three lines that make only that call,
    for a finding that needs a live session: the tool list, the proxy, short ids, a host's

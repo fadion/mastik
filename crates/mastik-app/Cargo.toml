@@ -23,7 +23,7 @@ default-run = "mastik"
 # anywhere in `src/`, so this line is an interop *pin* rather than what makes the
 # source compile. **vello and vello_cpu are still this crate's to never
 # declare**, which is the half of the old rule that was true, and it is now
-# tested (`mastik-core/tests/deps_forbidden.rs`).
+# tested (`mastik-core/tests/all/deps_forbidden.rs`).
 [[bin]]
 name = "mastik"
 path = "src/main.rs"

@@ -1,5 +1,5 @@
 //! The page's arithmetic, apart from the browser so it builds and is tested on the
-//! desktop (`mastik-export`'s `tests/web_shell.rs` includes this file): where the
+//! desktop (`mastik-export`'s `tests/all/web_shell.rs` includes this file): where the
 //! screen goes under a *Scaling*, how a pointer maps back into screen space, how
 //! a browser key is named the way a key trigger names it, where play opens, what
 //! a notice says, and inspect mode's pick and measures.

@@ -418,8 +418,8 @@ of Pen and Pencil it shows) and free to overlap the ruler (`crate::path_bar`; ev
   between neighbouring points, stay corners, so a drawn polyline loses its jitter and a real corner
   survives; a run its chord already passes within the accuracy of becomes a line. kurbo's simplifier,
   which an earlier version used, wants a smooth source: on a drawn polyline it looped and strayed tens
-  of units. A refit with no fewer segments commits nothing. `mastik-core`'s `tests/simplify_suite.rs`
-  holds it to that over drawn polylines and the catalogue's curves.
+  of units. A refit with no fewer segments commits nothing. `mastik-core`'s
+  `tests/all/simplify_suite.rs` holds it to that over drawn polylines and the catalogue's curves.
 - **Offset** (`build::offset_outline`) is the shape grown by the distance, or shrunk for a negative
   one: everything within the distance of the outline, with corners mitred and the mitre clipped
   square at `OFFSET_MITER_LIMIT` (4) times the distance from the corner (SVG 2's `miter-clip`), so a
@@ -441,8 +441,8 @@ of Pen and Pencil it shows) and free to overlap the ruler (`crate::path_bar`; ev
   squared. flo_curves, which an earlier version used, drops or inverts operands that share an edge,
   and an offset built from band pieces is all shared edges. An open subpath grows into a
   round-capped stroke around it, a dot into a disc, and has no inside to shrink.
-  `mastik-core`'s `tests/offset_suite.rs` checks the shapes of `tests/common` at sixteen distances,
-  and even-odd and crossing shapes, tiny shapes and distances, open paths and dots, against an
+  `mastik-core`'s `tests/all/offset_suite.rs` checks the shapes of `tests/all/common` at sixteen
+  distances, and even-odd and crossing shapes, tiny shapes and distances, open paths and dots, against an
   independent point-by-point oracle (the shape and its mitred stroke) whose blind band narrows with
   the distance, and for specks, stray edges and runaway segment counts; the areas of a square and a
   circle at every distance hold the distance and the mitres exactly. A shape that misbehaves

@@ -189,13 +189,20 @@ cargo test --workspace --release 2>&1 | tee /tmp/release-run.log
 
 Keep the whole log; a red run here cannot be asked for again.
 
-- **Suite time is mostly launching binaries, not running tests.** Every crate's
-  `tests/*.rs` is its own binary, an edit to `mastik-core` relinks all of them, and macOS
-  checks each freshly linked executable before its first launch, one after another. So:
+- **Suite time is mostly linking and launching binaries, not running tests.** An edit to
+  `mastik-core` relinks every test executable, and macOS checks each freshly linked one
+  before its first launch. So each crate's integration tests are **one binary**,
+  `tests/all/main.rs`, with a module per subject: a new test file goes in `tests/all/` and
+  gets a `mod` line there, never a new `tests/*.rs`. Shared helpers are `crate::common`.
+  The tests share one process and run in parallel threads, so a test never names a temp
+  path by `std::process::id()` alone, and one that needs the process to itself (a
+  `#[global_allocator]`) stays a `tests/*.rs` file of its own, as `table_read_peak.rs` and
+  `per_row_memory.rs` do. So:
   - **One cargo job at a time.** Parallel builds, clippy and doc runs fight over the target
     lock and queue their new executables behind the same check.
-  - **In the edit loop, run only the tests of the files you touched** (`--test <name>`, or a
-    filter), and one workspace clippy; the full suite once, at the close.
+  - **In the edit loop, run only the tests of the files you touched** (`-p <crate> --test
+    all <module>::`, or a narrower filter), and one workspace clippy; the full suite once,
+    at the close.
   - **No second `CARGO_TARGET_DIR`** unless the Git section's case needs one (two agents
     in one file): a fresh target directory builds and launches thousands of new build
     scripts and proc macros.
@@ -220,8 +227,8 @@ Keep the whole log; a red run here cannot be asked for again.
   `include_str!` test matching `\n` can pass here and fail there.
 - `cargo test` stops at the first failing target; run `cargo test --workspace --release`
   before pushing a CI fix.
-- On-device GPU tests: `cargo test -p mastik-render --release -- --ignored`, with nothing else
-  running (timing tests fail under load).
+- On-device GPU tests: `cargo test -p mastik-render --release --test all -- --ignored
+  --test-threads=1`, with nothing else running (timing tests fail under load).
 - Python here is a Store stub; never pipe into `python -`.
 
 ### Gates that look like they cover something and do not
@@ -230,7 +237,7 @@ Before trusting a gate on a defect it was quiet about, read its predicate, and b
 thing it claims to cover to see it go red. Known holes:
 
 - `clippy::duplicated_attributes` is silent inside `impl` blocks; `mastik-core`'s
-  `tests/duplicated_attributes.rs` scans the source for it instead.
+  `tests/all/duplicated_attributes.rs` scans the source for it instead.
 - No gate catches an unused dependency.
 - `valve_condition_gate` reads a 160-character window and excuses a line by a marker within
   15 lines back / 4 forward. Put the marker last in its comment block.

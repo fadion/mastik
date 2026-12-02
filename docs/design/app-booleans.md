@@ -55,8 +55,8 @@ Mask card, and how a failed boolean draws. Part of §9.4.
   its parts, which an even-odd read does not see. A straight edge shared only in part is first cut at
   the other's ends (`boolean::split_overlaps`, grouping segments by the line they lie on); a curved
   edge shared in part is not cut, and keeps its seam.
-- `mastik-core`'s `tests/boolean_suite.rs` checks shared, partly shared and nearly shared edges,
-  touching corners, containment, identical operands and the shapes of `tests/common` under every
+- `mastik-core`'s `tests/all/boolean_suite.rs` checks shared, partly shared and nearly shared edges,
+  touching corners, containment, identical operands and the shapes of `tests/all/common` under every
   operation against the definition, and for specks and stray edges.
 - `boolean::fold_operands`: `Union` and `Intersect` fold as a **balanced tree** (N log N on disjoint
   operands, which is what icon masks are); `Subtract` keeps the left fold — it is not associative.
@@ -178,8 +178,8 @@ Lock and the proportion lock are dropped deliberately. None of the four has a ch
 - **A stroke that leaves no ink is refused, not removed.** If any visible stroke with a width yields
   nothing (a butt-capped stroke of a dot), the whole operation is `EmptyGeometry`, rather than the
   layer losing that stroke with nothing drawn in its place.
-  `mastik-core`'s `tests/stroke_suite.rs` checks the closed shapes and open paths of
-  `tests/common` at three widths with each join, cap and alignment, dashed (centred, inside and
+  `mastik-core`'s `tests/all/stroke_suite.rs` checks the closed shapes and open paths of
+  `tests/all/common` at three widths with each join, cap and alignment, dashed (centred, inside and
   outside), dotted and thin on the catalogue shrunk, and per side on a rectangle, against an
   independent oracle.
 - **Result shape.** A layer with no visible fill and one stroke is replaced by the path
@@ -700,7 +700,8 @@ is no "mask group" flag; it is derived from the children every time.
 
 Performance: re-running the whole boolean per operand edit and per preview build is cheap enough with
 the balanced fold; per-operand caching is not to be built. Pixel tests live in
-`mastik-export/tests/boolean.rs` (a subtracted hole and an excluded overlap are each `alpha == 0`).
+`mastik-export/tests/all/boolean.rs` (a subtracted hole and an excluded overlap are each
+`alpha == 0`).
 
 ## Traps
 
@@ -716,10 +717,11 @@ the balanced fold; per-operand caching is not to be built. Pixel tests live in
 - *Outline stroke*'s ink must not be `kurbo::stroke`'s expansion, though that looks like the same
   thing in one call: read even-odd it double-counts the inner corners (a 100 square with a 10 stroke
   comes out 4100 instead of 4000). `outline_stroke_traces_the_ink_each_alignment_draws` and
-  `stroke_ink_covers_what_a_non_zero_expansion_fills` (`mastik-core/tests/build.rs`) pin it.
+  `stroke_ink_covers_what_a_non_zero_expansion_fills` (`mastik-core/tests/all/build.rs`) pin it.
 - *Blend shapes* must pair by arc length, not by matching anchor counts, though the latter looks
-  simpler. `the_middle_step_is_half_way_in_place_size_and_paint` (`mastik-core/tests/blend_shapes.rs`,
-  a circle against a rounded square) checks the middle step's width.
+  simpler. `the_middle_step_is_half_way_in_place_size_and_paint`
+  (`mastik-core/tests/all/blend_shapes.rs`, a circle against a rounded square) checks the middle
+  step's width.
 - A live brush's ink is rebuilt by three tests in `Resolved::update`'s `rebrush` that each look
   covered by the dirty set: the users `sync_brushed` added, users whose brush the pass reached,
   and users whose layer's or brush's world transform moved off the entry's. A layout resizing the

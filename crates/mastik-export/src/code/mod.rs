@@ -11,7 +11,7 @@
 //! `div` (text holding a `p` per paragraph), inline SVG of the subtree, or a PNG
 //! of the subtree.
 //! [`CodeExport::approximated`] is the contract: whatever is not listed there must
-//! look as the canvas does (`tests/code_fidelity.rs` holds the writer to it).
+//! look as the canvas does (`tests/all/code_fidelity.rs` holds the writer to it).
 //! [`CodeExport::positioned`] lists what draws right but lost its layout.
 
 use mastik_core::{Document, NodeId, Resolved};
