@@ -5883,41 +5883,45 @@ impl MastikApp {
                 }
                 if let Easing::Cubic(c) = curve {
                     let c = dragged.unwrap_or(c);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = COL;
-                        let q = (w - 3.0 * COL) / 4.0;
-                        for (i, label) in ["X1", "Y1", "X2", "Y2"].into_iter().enumerate() {
-                            let rid = ui.id().with(("cubic", salt, i));
-                            let mut v = self
-                                .proto
-                                .scrub
-                                .filter(|(x, _)| *x == rid)
-                                .map_or(c[i], |(_, v)| v);
-                            let range = if i % 2 == 0 { 0.0..=1.0 } else { ui::CUBIC_Y };
-                            let resp = ui::value_field(
-                                ui,
-                                egui::vec2(q, h),
-                                Prefix::Text(label),
-                                &mut v,
-                                Scrub::fine(0.01, 2).range(range),
-                                |d| d.custom_formatter(ui::number(2)),
-                            )
-                            .on_hover_text(
-                                "A handle of the cubic-bezier curve; both X stay within 0 to 1",
-                            );
-                            let mut c2 = c;
-                            c2[i] = v;
-                            numbers.push((
-                                resp,
-                                rid,
-                                v,
-                                Timing::Ease {
-                                    curve: Easing::Cubic(c2),
-                                    ms,
-                                },
-                            ));
-                        }
-                    });
+                    // A handle to a row, X then Y: four to a row cut two-decimal
+                    // numbers short.
+                    for pair in [[(0, "X1"), (1, "Y1")], [(2, "X2"), (3, "Y2")]] {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = COL;
+                            let q = (w - COL) / 2.0;
+                            for (i, label) in pair {
+                                let rid = ui.id().with(("cubic", salt, i));
+                                let mut v = self
+                                    .proto
+                                    .scrub
+                                    .filter(|(x, _)| *x == rid)
+                                    .map_or(c[i], |(_, v)| v);
+                                let range = if i % 2 == 0 { 0.0..=1.0 } else { ui::CUBIC_Y };
+                                let resp = ui::value_field(
+                                    ui,
+                                    egui::vec2(q, h),
+                                    Prefix::Text(label),
+                                    &mut v,
+                                    Scrub::fine(0.01, 2).range(range),
+                                    |d| d.custom_formatter(ui::number(2)),
+                                )
+                                .on_hover_text(
+                                    "A handle of the cubic-bezier curve; both X stay within 0 to 1",
+                                );
+                                let mut c2 = c;
+                                c2[i] = v;
+                                numbers.push((
+                                    resp,
+                                    rid,
+                                    v,
+                                    Timing::Ease {
+                                        curve: Easing::Cubic(c2),
+                                        ms,
+                                    },
+                                ));
+                            }
+                        });
+                    }
                 }
             }
             Timing::Spring {
