@@ -1606,6 +1606,34 @@ fn escape_mid_length_scrub_keeps_the_menu() {
     assert_eq!(len(&f), Some(before), "the length is put back");
 }
 
+/// The loop button sits as far from play as from the time after it, ink to ink.
+/// flip: `timeline_header` keeping the column gap between play and loop →
+/// fails at "loop sits midway".
+#[test]
+fn the_loop_button_sits_midway_between_play_and_the_time() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    panel_frame(&mut f, vec![]);
+    let p = panel_frame(&mut f, vec![]);
+    let at = |s: &str| {
+        p.texts
+            .iter()
+            .find(|(t, _)| t.starts_with(s))
+            .map(|(_, r)| *r)
+            .unwrap_or_else(|| panic!("{s:?} in {:?}", p.texts))
+    };
+    let (play, lp, time) = (
+        at(crate::theme::icon::PLAY),
+        at(crate::theme::icon::LOOP),
+        at("0.00 s"),
+    );
+    let (before, after) = (lp.left() - play.right(), time.left() - lp.right());
+    assert!(
+        (before - after).abs() < 2.0,
+        "loop sits midway: {before} before it, {after} after"
+    );
+}
+
 /// A track row lights under the pointer on its key button too, which takes
 /// the hover from the row.
 /// flip: `timeline_body` lighting on `row_r.hovered()` → fails at "the row
