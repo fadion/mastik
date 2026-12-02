@@ -7,35 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Next · Animations
-
-Keyframe timelines for motion *within* a screen or a state: a screen settling in, a loader, a
-hovered icon nudging. Prototyping keeps the motion *between* them. The bound that decides
-everything below: **only what CSS `@keyframes` can play is keyable**. The player, the canvas
-and code export play the same numbers, and code export never needs a script. The model, its save
-format, the shared evaluator, a screen's timeline in the player and in HTML code export, the
-every-door pass, the snapshot's `motion`, compare's *motion* lines, the editor for a screen's
-timeline (Motion mode, the playhead and snapping to it, the commit-door rewrite, the timeline
-panel with an override's ↺ in its rows, keys on fields, the not-keyable reason on every control,
-the Key card across several keys), instance clocks (the instance's *Motion* card, an instance's
-main's timeline in the player, the playhead and plain HTML), component timelines (an instance's
-view of its main's timeline with track overrides in the panel, two owners composed everywhere,
-detaching an instance, variant motion and state transitions in code, React and Vue), the rest of
-the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
-and the editor, with *Resizing keys · Size*), a stroke's trim, a gradient stop's colour, motion
-along a path, onion skin, a list's
-*Stagger*, the draggable ease graph, the MCP verbs, animated SVG, and scroll-driven timelines'
-model, save format, MCP, compare, player, code export and editor are built
-(`design/motion.md`); the rules below go there as each part lands.
-
-**Next**:
-
-- **A take carries the stage's scroll.** The window and the exported page feed the screen's own
-  scroll to `Player::set_stage_scroll`, but it is the shell's, not an `Input`, so a take's replay
-  (GIF and MP4 included) holds a timeline following it at *From* and measures an in-view use
-  with no scroller above it at offset 0. Record the stage's offset as an input, or the frames the
-  take renders at their own stage offsets (`play.md`, *Takes*).
-
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the

@@ -36,6 +36,13 @@ impl Player {
                 (now, Input::PlaySize(self.play_size)),
                 (now, Input::Touch(self.touch)),
                 (now, Input::ReduceMotion(self.timelines.reduce)),
+                (
+                    now,
+                    Input::StageScroll {
+                        offset: self.timelines.stage.0,
+                        view: self.timelines.stage.1,
+                    },
+                ),
             ],
         });
     }
@@ -75,7 +82,10 @@ impl Replay {
             && *at <= 0.0
             && matches!(
                 input,
-                Input::PlaySize(_) | Input::Touch(_) | Input::ReduceMotion(_)
+                Input::PlaySize(_)
+                    | Input::Touch(_)
+                    | Input::ReduceMotion(_)
+                    | Input::StageScroll { .. }
             )
         {
             player.input(input.clone());

@@ -72,9 +72,20 @@ impl Player {
 
     /// The stage's scroll of the shown screen, `offset` down from its top, and
     /// the height of the room it shows, in the screen's units: what a timeline
-    /// following the screen's own scroll reads. Under *Fit* the offset is 0.
+    /// following the screen's own scroll reads. Under *Fit* the offset is 0. A
+    /// take being recorded records a change as
+    /// [`Input::StageScroll`](crate::Input::StageScroll).
     pub fn set_stage_scroll(&mut self, offset: f64, view: f64) {
-        self.timelines.stage = (offset.max(0.0), view.max(0.0));
+        let stage = (offset.max(0.0), view.max(0.0));
+        if stage == self.timelines.stage {
+            return;
+        }
+        if let Some(r) = &mut self.recording {
+            let (offset, view) = stage;
+            r.inputs
+                .push((self.now, crate::Input::StageScroll { offset, view }));
+        }
+        self.timelines.stage = stage;
     }
 
     /// Find the layers whose tracks play, each with its owners: a top-level

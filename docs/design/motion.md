@@ -11,8 +11,6 @@ every-door pass); the app's `motion/`,
 verbs `set_timeline`, `set_track` and `set_instance_motion` (core `verbs/motion.rs`; `mcp.md`,
 *Motion*).
 
-Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
-
 ## Model
 
 ### Owners and timelines
@@ -686,7 +684,8 @@ the exported page and a take's video (`play.md`).
   `Player::set_stage_scroll(offset, view)` every frame from `Playing::stage_y`, in the screen's
   units with the room's height, so under *Fit* it holds at 0, at *From*. The exported page does
   the same from its stage's `scrollTop`, passed to `frame` and read against the last frame's
-  placement, and its stage's `scroll` event wakes a frame. A screen shown again
+  placement, and its stage's `scroll` event wakes a frame. A take records the stage's scroll as an
+  input, so its replay, GIF and MP4 included, draws the same poses (`play.md`, *Takes*). A screen shown again
   reads the offset it opens at.
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger

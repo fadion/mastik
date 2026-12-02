@@ -948,6 +948,32 @@ fn a_timeline_follows_the_stages_scroll() {
     );
 }
 
+/// A take records the stage's scroll, so its replay draws a timeline following
+/// the screen's own scroll as the run did.
+///
+/// flip: `set_stage_scroll` not recording into a take → fails at "the replay".
+#[test]
+fn a_take_replays_the_stages_scroll() {
+    use mastik_core::motion::Drive;
+    let (fx, a, title) = scrolled(|_| Drive::Scroll {
+        frame: None,
+        from: 100.0,
+        to: 300.0,
+    });
+    let mut p = fx.play(a);
+    p.record();
+    p.tick(16.0);
+    p.set_stage_scroll(200.0, 100.0);
+    p.tick(16.0);
+    let run = drawn(&p, title).0;
+    assert!(close(run, 0.5), "the run: {run:?}");
+    let take = p.stop_recording().expect("a take");
+    let mut replay = crate::Replay::new(&fx.doc, take, PLAYER).unwrap();
+    replay.finish();
+    let got = drawn(replay.player(), title).0;
+    assert!(close(got, 0.5), "the replay: {got:?}");
+}
+
 /// An instance of a main whose timeline plays in view stands at the share of
 /// its range its own use has crossed: a 30 px tall button just below a 100 px
 /// view is half in once the stage has scrolled 25 px.

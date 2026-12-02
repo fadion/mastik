@@ -74,6 +74,14 @@ pub enum Input {
     /// Timelines are held at their design from here on (`true`), as a browser
     /// asked for reduced motion shows them, or play again.
     ReduceMotion(bool),
+    /// The stage is scrolled `offset` down the shown screen, showing `view` of
+    /// it, as [`Player::set_stage_scroll`] sets it: what a take records of that
+    /// call, so its replay plays a timeline following the screen's own scroll
+    /// as the run did.
+    StageScroll {
+        offset: f64,
+        view: f64,
+    },
 }
 
 /// A press in progress.
@@ -197,9 +205,10 @@ impl Player {
     /// Take one input. Answers whether the prototype used it, so a shell can
     /// hand an unused Escape back to the editor. A take being recorded records it.
     pub fn input(&mut self, input: Input) -> bool {
-        // `set_play_size` records a play size, and only when it changes.
+        // `set_play_size` and `set_stage_scroll` record themselves, and only
+        // when they change.
         if let Some(r) = &mut self.recording
-            && !matches!(input, Input::PlaySize(_))
+            && !matches!(input, Input::PlaySize(_) | Input::StageScroll { .. })
         {
             r.inputs.push((self.now, input.clone()));
         }
@@ -239,6 +248,10 @@ impl Player {
             Input::ReduceMotion(on) => {
                 let was = std::mem::replace(&mut self.timelines.reduce, on);
                 was != on
+            }
+            Input::StageScroll { offset, view } => {
+                self.set_stage_scroll(offset, view);
+                false
             }
         };
         self.check_scrolls();

@@ -460,10 +460,13 @@ its played rows dropped rather than replayed onto the new table.
 ## Takes
 
 `record()` restarts play and records each input with the time it arrived; `stop_recording()`
-answers the `Take` (start, inputs, length). The take opens with the play size, the hand and
-reduced motion as the restart kept them (`Input::PlaySize`, `Input::Touch`,
-`Input::ReduceMotion`), and `set_play_size` records each change of size as `PlaySize`, so a
-replay lays each screen out, hovers and plays its timelines as the run did.
+answers the `Take` (start, inputs, length). The take opens with the play size, the hand,
+reduced motion and the stage's scroll as the restart kept them (`Input::PlaySize`,
+`Input::Touch`, `Input::ReduceMotion`, `Input::StageScroll`), and `set_play_size` and
+`set_stage_scroll` record each change as `PlaySize` and `StageScroll`, so a replay lays each
+screen out, hovers and plays its timelines, those following the screen's own scroll included, as
+the run did. A video draws the whole screen, so it shows the poses the stage's scroll gave, not
+the scroll.
 `Replay::new(doc, take, actor)` plays it on a fresh copy, giving those opening inputs at
 once so its first frame is laid out as the run's; `advance(ms)` gives each input due in that span at its own time, so a replay stepped frame
 by frame for a video reaches exactly the state the run had at each time.

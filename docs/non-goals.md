@@ -128,7 +128,7 @@ it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its conside
 
 ## Prototyping
 
-- **A motion tool's timeline** — effects layers, expressions on tracks, masks animated as drawings, path morphing, skew tracks and graphic-symbol sync. Mastik's timelines hold only what CSS `@keyframes` can play (`roadmap.md`, *Next · Animations*).
+- **A motion tool's timeline** — effects layers, expressions on tracks, masks animated as drawings, path morphing, skew tracks and graphic-symbol sync. Mastik's timelines hold only what CSS `@keyframes` can play (`design/motion.md`).
 - **A node graph of patches** — triggers, actions, conditions and Luau scripts carry the logic without a second language.
 - **Several devices and sensors talking to each other** — one player, one screen.
 - **Gamepad triggers** — neither winit nor egui delivers gamepad input, and a prototype of an app is driven by pointer and keys.
