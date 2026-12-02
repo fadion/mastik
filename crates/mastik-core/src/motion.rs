@@ -50,6 +50,11 @@ pub enum Property {
     StrokeColor(ItemId),
     /// That stroke's width, px, `0..=MAX_STROKE_WIDTH`.
     StrokeWidth(ItemId),
+    /// Where that stroke's trim starts, a fraction of the outline, `0..=1`
+    /// (`Stroke::trim`).
+    TrimStart(ItemId),
+    /// Where that stroke's trim ends.
+    TrimEnd(ItemId),
     /// A frame's or rectangle's corner radius, its four corners linked, px.
     Radius,
     /// The x offset of the drop or inner shadow with this effect id, px.
@@ -101,6 +106,8 @@ impl Property {
             Property::Fill(i)
             | Property::StrokeColor(i)
             | Property::StrokeWidth(i)
+            | Property::TrimStart(i)
+            | Property::TrimEnd(i)
             | Property::ShadowX(i)
             | Property::ShadowY(i)
             | Property::ShadowBlur(i)
@@ -116,7 +123,11 @@ impl Property {
     /// spread).
     pub fn range(self) -> Option<std::ops::RangeInclusive<f64>> {
         match self {
-            Property::Opacity | Property::Visible | Property::Path { .. } => Some(0.0..=1.0),
+            Property::Opacity
+            | Property::Visible
+            | Property::Path { .. }
+            | Property::TrimStart(_)
+            | Property::TrimEnd(_) => Some(0.0..=1.0),
             Property::StrokeWidth(_) => Some(0.0..=crate::node::MAX_STROKE_WIDTH),
             Property::Radius
             | Property::ShadowBlur(_)
@@ -166,6 +177,8 @@ impl Property {
             Property::Fill(_) => "fill",
             Property::StrokeColor(_) => "stroke colour",
             Property::StrokeWidth(_) => "stroke width",
+            Property::TrimStart(_) => "trim start",
+            Property::TrimEnd(_) => "trim end",
             Property::Radius => "radius",
             Property::ShadowX(_) => "shadow x",
             Property::ShadowY(_) => "shadow y",
@@ -178,6 +191,20 @@ impl Property {
             Property::Visible => "visibility",
             Property::Path { .. } => "path",
         }
+    }
+
+    /// Whether this property's number is a factor or a fraction, which every
+    /// reader shows as a percent: scale, opacity, a path's distance, a trim.
+    pub fn is_fraction(self) -> bool {
+        matches!(
+            self,
+            Property::ScaleX
+                | Property::ScaleY
+                | Property::Opacity
+                | Property::Path { .. }
+                | Property::TrimStart(_)
+                | Property::TrimEnd(_)
+        )
     }
 
     /// Whether this property only ever holds, jumping at each key whatever its

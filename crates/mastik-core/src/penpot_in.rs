@@ -755,6 +755,7 @@ impl Builder<'_> {
                     end: penpot_marker(str_of(s, "strokeCapEnd")).unwrap_or_default(),
                     marker_size: 1.0,
                     profile: None,
+                    trim: crate::node::Trim::FULL,
                     visible: true,
                 })
             })

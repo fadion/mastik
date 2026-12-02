@@ -395,6 +395,9 @@ struct Walk<'a> {
     /// by an instance's timeline around it: the clock of that timeline, which
     /// the element being built passes down as `--p-*`.
     parent_clock: Option<mastik_core::motion::Clock>,
+    /// The strokes whose keyed trim a picture wrote as a dash pattern its
+    /// element's `--m-trim-*` reach, by layer and stroke.
+    trims_written: Vec<(NodeId, mastik_core::ItemId)>,
 }
 
 /// The components made so far.
@@ -483,6 +486,7 @@ impl<'a> Walk<'a> {
             shown: None,
             wait_ms: 0,
             parent_clock: None,
+            trims_written: Vec::new(),
         }
     }
 }
@@ -1066,7 +1070,10 @@ impl Walk<'_> {
     ) -> Result<&'static str, String> {
         use mastik_core::motion::Property as P;
         let doc = self.doc;
-        let stroke = matches!(property, P::StrokeColor(_) | P::StrokeWidth(_));
+        let stroke = matches!(
+            property,
+            P::StrokeColor(_) | P::StrokeWidth(_) | P::TrimStart(_) | P::TrimEnd(_)
+        );
         let (field, drawn) = match property {
             _ if stroke => (
                 "a stroke",
@@ -1089,6 +1096,29 @@ impl Walk<'_> {
         }
         if matches!(property, P::ShadowSpread(_)) {
             return Err("is left out, since CSS's drop-shadow() has no spread".into());
+        }
+        if let P::TrimStart(item) | P::TrimEnd(item) = property {
+            let name = values.iter().find(|(p, _)| *p == property).map(|(_, n)| *n);
+            let Some(name) = name.filter(|_| self.trims_written.contains(&(node.id(), item)))
+            else {
+                let why = self
+                    .trim_blocker(node, item)
+                    .unwrap_or("a trim plays only on a layer written as inline SVG");
+                return Err(format!("is left out, since {why}"));
+            };
+            // Inherited by the picture's stroke, which reads it in its dash pattern.
+            let trim = node
+                .paint()
+                .strokes
+                .iter()
+                .find(|s| s.id == item)
+                .map_or(mastik_core::Trim::FULL, |s| s.trim);
+            let design = match property {
+                P::TrimStart(_) => trim.start,
+                _ => trim.end,
+            };
+            el.set(name, fmt(design));
+            return Ok(name);
         }
         if baked && property != P::Visible {
             return Err("is left out, since the layer is drawn as a picture here".into());
@@ -1189,6 +1219,34 @@ impl Walk<'_> {
         match el.style.iter().any(|(p, _)| *p == name) {
             true => Ok(name),
             false => left_out(drawn),
+        }
+    }
+
+    /// Why the trim of `node`'s stroke `item` cannot be written as a dash
+    /// pattern its keyframes animate, or `None`. CSS restarts a dash pattern on
+    /// every subpath and leaves an SVG marker where it is.
+    fn trim_blocker(&self, node: &Node, item: mastik_core::ItemId) -> Option<&'static str> {
+        let strokes = &node.paint().strokes;
+        let s = strokes.iter().find(|s| s.id == item)?;
+        let first = strokes.iter().find(|s| s.visible && s.width > 0.0);
+        if first.is_none_or(|f| f.id != item) {
+            return Some("code export animates the trim of the first drawn stroke only");
+        }
+        if !s.dashes.is_empty() {
+            return Some("CSS trims a stroke with its dash pattern, and this one is dashed");
+        }
+        let kind = self.res.used_kind_of(node);
+        if !mastik_core::geometry::effective_sides(kind, s).is_all() {
+            return Some("a stroke laid side by side has no one outline to trim");
+        }
+        if !s.markers().is_none() && mastik_core::marker::drawn_on(kind) {
+            return Some("its heads would stay where the design puts them");
+        }
+        let outline = mastik_core::geometry::local_path(kind)
+            .or_else(|| self.res.boolean_path(node.id()).cloned());
+        match outline {
+            Some(p) if mastik_core::geometry::subpaths(&p).len() == 1 => None,
+            _ => Some("CSS trims each of its outline's subpaths on its own"),
         }
     }
 
@@ -2463,6 +2521,17 @@ impl Walk<'_> {
         }
         if !s.dashes.is_empty() {
             return Some("a dashed stroke".into());
+        }
+        // CSS outlines a whole box; a trim, or one a timeline plays, is SVG's.
+        let trim_keyed = node.tracks().iter().any(|t| {
+            matches!(
+                t.property,
+                mastik_core::motion::Property::TrimStart(_)
+                    | mastik_core::motion::Property::TrimEnd(_)
+            )
+        });
+        if !s.trim.is_full() || trim_keyed {
+            return Some("a trimmed stroke".into());
         }
         if s.drawn_profile(kind).is_some() {
             return Some("a stroke with a width profile".into());
@@ -4303,6 +4372,21 @@ impl Walk<'_> {
                 ));
             }
         }
+        // A trim a timeline plays is written as a dash pattern the keyframes reach.
+        let trims: Vec<(usize, mastik_core::ItemId)> = node
+            .tracks()
+            .iter()
+            .filter_map(|t| match t.property {
+                mastik_core::motion::Property::TrimStart(item)
+                | mastik_core::motion::Property::TrimEnd(item) => Some(item),
+                _ => None,
+            })
+            .filter(|item| self.trim_blocker(node, *item).is_none())
+            .filter_map(|item| {
+                let at = node.paint().strokes.iter().position(|s| s.id == item)?;
+                Some((at, item))
+            })
+            .collect();
         // In its own space, so the same picture in two variants writes the same
         // markup, and a variant tree pairs it with its counterpart.
         let svg = crate::svg::svg_at_zero(
@@ -4311,7 +4395,12 @@ impl Walk<'_> {
             &[id],
             linked,
             mastik_core::ExportText::Live,
+            trims.iter().map(|(at, _)| (id, *at)).collect(),
         );
+        if svg.approximated.is_empty() {
+            self.trims_written
+                .extend(trims.iter().map(|(_, item)| (id, *item)));
+        }
         let mut pic = if svg.approximated.is_empty() {
             self.report.position(format!(
                 "{} {}: {why}, written as inline SVG",

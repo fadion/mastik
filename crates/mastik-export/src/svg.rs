@@ -151,24 +151,41 @@ pub(crate) fn svg_linking(
     faces: bool,
 ) -> Export {
     let style = Style::default();
-    svg_framed(doc, res, origins, linked, text, view, faces, false, style)
+    svg_framed(
+        doc,
+        res,
+        origins,
+        linked,
+        text,
+        view,
+        faces,
+        false,
+        style,
+        Vec::new(),
+    )
 }
 
 /// [`svg_linking`] with the view's corner moved to the origin, so the markup
 /// says nothing of where the origins sit in the world: code export's pictures,
-/// where the same icon in two variants must write the same file.
+/// where the same icon in two variants must write the same file. Each stroke in
+/// `trims` (layer, index among its strokes) is written along its whole outline
+/// with its trim in a dash pattern reading `--m-trim-start` and `--m-trim-end`,
+/// which a timeline animates.
 pub(crate) fn svg_at_zero(
     doc: &Document,
     res: &Resolved,
     origins: &[NodeId],
     linked: Links,
     text: ExportText,
+    trims: Vec<(NodeId, usize)>,
 ) -> Export {
     let style = Style {
         credits: false,
         ..Style::default()
     };
-    svg_framed(doc, res, origins, linked, text, None, false, true, style)
+    svg_framed(
+        doc, res, origins, linked, text, None, false, true, style, trims,
+    )
 }
 
 /// The file an export spec asks for of `node`: its own subtree, or a slice's box
@@ -196,7 +213,16 @@ pub fn svg_spec(doc: &Document, res: &Resolved, node: NodeId, spec: &ExportSpec)
     };
     let linked = Default::default();
     svg_framed(
-        doc, res, &origins, linked, spec.text, view, false, true, style,
+        doc,
+        res,
+        &origins,
+        linked,
+        spec.text,
+        view,
+        false,
+        true,
+        style,
+        Vec::new(),
     )
 }
 
@@ -224,6 +250,7 @@ fn svg_framed(
     faces: bool,
     at_zero: bool,
     style: Style,
+    trims: Vec<(NodeId, usize)>,
 ) -> Export {
     // A live brush is written as its bake, in the layer's place.
     let baked = mastik_core::live_brush::baked_view(doc, res, origins);
@@ -255,6 +282,7 @@ fn svg_framed(
         text,
         faces,
         style,
+        trims,
         ..Default::default()
     };
     for id in origins {
@@ -340,6 +368,8 @@ struct Defs {
     faces: bool,
     /// Not a def: what an export spec asks of the pass ([`svg_spec`]).
     style: Style,
+    /// Not a def: the strokes whose trim is a dash pattern ([`svg_at_zero`]).
+    trims: Vec<(NodeId, usize)>,
     /// The solid colours `currentColor` stood in for, which [`Export::merged`]
     /// counts. A cell because every emitter holds the defs shared.
     merged: std::cell::RefCell<std::collections::BTreeSet<[u8; 3]>>,
@@ -361,6 +391,15 @@ struct Defs {
 }
 
 impl Defs {
+    /// The stretch stroke `index` of `id` is laid along: the whole outline when
+    /// its trim is written as a dash pattern ([`Self::trims`]), else its trim.
+    fn trim_of(&self, id: NodeId, index: usize, s: &Stroke) -> mastik_core::Trim {
+        match self.trims.contains(&(id, index)) {
+            true => mastik_core::Trim::FULL,
+            false => s.trim,
+        }
+    }
+
     /// The id of `node`'s effect filter in the current [`Self::fx_scope`].
     fn fx_id(&self, node: NodeId) -> String {
         format!("{}{}", effect_id(node), self.fx_scope.borrow())
@@ -2659,17 +2698,30 @@ fn emit_shape(
             }
             // A per-side stroke or a fitted multi-subpath dash is several
             // `<path>`s, so neither can ride the shape's own element.
-            [(_, s)] => {
+            [(i, s)] => {
+                let trim = defs.trim_of(id, *i, s);
                 align_clip(res.used_kind_of(node), shape.as_ref(), s, node.fill_rule()).is_none()
                     && geometry::effective_sides(res.used_kind_of(node), s).is_all()
                     && dash_pieces(shape.as_ref(), s, s.width).is_none()
                     && (fills.is_empty()
-                        || trimmed_stroke(res.used_kind_of(node), shape.as_ref(), s, Markers::NONE)
-                            .is_none())
+                        || trimmed_stroke(
+                            res.used_kind_of(node),
+                            shape.as_ref(),
+                            s,
+                            Markers::NONE,
+                            trim,
+                        )
+                        .is_none())
                     // Its markers are elements of their own (`emit_strokes`).
                     && shape.as_ref().is_none_or(|shape| {
-                        geometry::placed_markers(res.used_kind_of(node), shape, s.width, s.markers())
-                            .is_empty()
+                        geometry::placed_markers(
+                            res.used_kind_of(node),
+                            shape,
+                            s.width,
+                            s.markers(),
+                            trim,
+                        )
+                        .is_empty()
                     })
             }
             _ => false,
@@ -2696,8 +2748,15 @@ fn emit_shape(
     // `fill-rule` rides with the fill, even when it is `none` (see `with_fill_rule`).
     let fill = with_fill_rule(fill, node);
     // An unfilled element is all stroke, so it can carry the stroke's cut path.
-    let cut = strokes.first().and_then(|(_, s)| {
-        trimmed_stroke(res.used_kind_of(node), shape.as_ref(), s, Markers::NONE)
+    let cut = strokes.first().and_then(|(i, s)| {
+        let trim = defs.trim_of(id, *i, s);
+        trimmed_stroke(
+            res.used_kind_of(node),
+            shape.as_ref(),
+            s,
+            Markers::NONE,
+            trim,
+        )
     });
     let stroke = match strokes.first() {
         Some((i, s)) => stroke_attr(
@@ -2818,16 +2877,17 @@ fn dash_pieces(
 }
 
 /// The path `s` is laid along when it is not `shape` itself (a thick stroke on a
-/// spiral starts further out, and a head cuts its end back:
-/// `geometry::stroked_path`); such a stroke is its own `<path>`, apart from the
-/// fills' element.
+/// spiral starts further out, a head cuts its end back, and a trim draws a
+/// stretch of it: `geometry::stroked_path`); such a stroke is its own `<path>`,
+/// apart from the fills' element.
 fn trimmed_stroke(
     kind: &NodeKind,
     shape: Option<&BezPath>,
     s: &Stroke,
     markers: mastik_core::Markers,
+    trim: mastik_core::Trim,
 ) -> Option<BezPath> {
-    match geometry::stroked_path(kind, shape?, s.width, markers) {
+    match geometry::stroked_path(kind, shape?, s.width, markers, trim) {
         std::borrow::Cow::Owned(path) => Some(path),
         std::borrow::Cow::Borrowed(_) => None,
     }
@@ -2851,7 +2911,13 @@ pub(crate) fn spiral_for_one_path(
     let Some(paint) = mastik_core::paint_box::node_paint(doc, res, id) else {
         return (path, false);
     };
-    let cut = |s: &Stroke| match geometry::stroked_path(kind, &path, s.width, Markers::NONE) {
+    let cut = |s: &Stroke| match geometry::stroked_path(
+        kind,
+        &path,
+        s.width,
+        Markers::NONE,
+        mastik_core::Trim::FULL,
+    ) {
         std::borrow::Cow::Owned(p) => Some(p),
         std::borrow::Cow::Borrowed(_) => None,
     };
@@ -3031,10 +3097,11 @@ fn emit_strokes(
         let sides = geometry::effective_sides(res.used_kind_of(node), s).per_side(s.width);
         // A fitted multi-subpath dash is one `<path>` per subpath: an element has
         // one `stroke-dasharray`.
-        let trimmed = trimmed_stroke(res.used_kind_of(node), shape.as_ref(), s, s.markers());
+        let trim = defs.trim_of(id, *i, s);
+        let trimmed = trimmed_stroke(res.used_kind_of(node), shape.as_ref(), s, s.markers(), trim);
         let pieces = dash_pieces(trimmed.as_ref().or(shape.as_ref()), s, s.width);
         let placed = shape.as_ref().map_or_else(Vec::new, |shape| {
-            geometry::placed_markers(res.used_kind_of(node), shape, s.width, s.markers())
+            geometry::placed_markers(res.used_kind_of(node), shape, s.width, s.markers(), trim)
         });
         // A solid stroke's heads are `<marker>`s; any other paint inside a marker
         // would be laid out against the marker's own box, so those heads are
@@ -3807,8 +3874,19 @@ fn stroke_attr(
     } else {
         String::new()
     };
+    // A trim a timeline animates: one dash over a path one unit long, with a
+    // gap past any end, slid back to where the trim starts.
+    let trim = match defs.trims.contains(&(id, index)) {
+        true => {
+            let (start, end) = (fmt_unit(s.trim.start), fmt_unit(s.trim.end));
+            format!(
+                r#" pathLength="1" style="stroke-dasharray: calc(var(--m-trim-end, {end}) - var(--m-trim-start, {start})) 2; stroke-dashoffset: calc(var(--m-trim-start, {start}) * -1)""#
+            )
+        }
+        false => String::new(),
+    };
     format!(
-        r#"{paint} stroke-width="{w}" stroke-linejoin="{join}" stroke-linecap="{cap}"{dash}{miter}"#,
+        r#"{paint} stroke-width="{w}" stroke-linejoin="{join}" stroke-linecap="{cap}"{dash}{miter}{trim}"#,
         w = fmt(width),
     )
 }
@@ -4143,7 +4221,14 @@ mod credit_tests {
         ]))
         .unwrap();
         let res = Resolved::rebuild(&doc);
-        let inline = svg_at_zero(&doc, &res, &[id], Default::default(), ExportText::Live);
+        let inline = svg_at_zero(
+            &doc,
+            &res,
+            &[id],
+            Default::default(),
+            ExportText::Live,
+            Vec::new(),
+        );
         assert!(!inline.svg.contains("<credits"), "{}", inline.svg);
         let spec = ExportSpec::new(
             mastik_core::ExportFormat::Svg,

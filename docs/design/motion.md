@@ -63,6 +63,7 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
   | `Opacity` | 0–1 |
   | `Fill(item)`, `StrokeColor(item)` | the colour of the solid fill or stroke with that item id |
   | `StrokeWidth(item)` | that stroke's width, 0 to `MAX_STROKE_WIDTH` |
+  | `TrimStart(item)`, `TrimEnd(item)` | that stroke's `trim.start` and `trim.end`, 0–1, shown as % |
   | `Radius` | a frame's or rectangle's corner radius, its four corners linked, ≥ 0 |
   | `ShadowX`, `ShadowY`, `ShadowBlur`, `ShadowSpread`, `ShadowColor` (item) | that drop or inner shadow's offset, blur (≥ 0), spread and colour |
   | `Blur(item)` | that even layer or background blur's radius, ≥ 0 |
@@ -72,7 +73,7 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 
   `Property::range` gives a number's bounds, `word` its name in a sentence, `item` the item it
   names and `is_held` whether it only holds; `keying::track_name` names its row (*stroke 2
-  width*, *shadow blur*). Skew and flip are never keyed.
+  width*, *stroke 2 trim start*, *shadow blur*). Skew and flip are never keyed.
 - **Eases** are `Ease::Curve` (the prototype's `Easing` set and custom cubic), `Ease::Spring`
   (mass, stiffness, damping: its segment is its settle time, cut at the next key if that comes
   first) and `Ease::Steps { count, jump }`, CSS `steps()`, offered on keys only. *Hold* is
@@ -107,6 +108,8 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | `NotSolid` | a fill's or stroke's paint is not a solid colour (*only a solid colour can be keyed*) |
 | `NoFill`, `NoStroke`, `NoShadow`, `NoBlur` | the item is gone, or the effect is not that kind |
 | `Ramp` | the blur is progressive; CSS blurs evenly |
+| `Dashed` | a trim, on a dashed stroke: CSS trims a stroke with its dash pattern |
+| `PerSide` | a trim, on a stroke laid side by side (`geometry::effective_sides`), which has no one outline to trim |
 | `NoCorners`, `SplitCorners` | not a frame or rectangle; its corners are not linked |
 | `NoSize` | the kind has no box of its own (`NodeKind::box_size`) |
 | `Turned` | a path, on a layer whose rotation or scale is keyed |
@@ -287,7 +290,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 - **One track, one registered custom property, one `@keyframes`**, named by the element's class
   and the property's suffix (`card-x`, `card-op`, `card-color-2`). Each property is registered
   (`@property`, `inherits: false`), so it interpolates, x and y keep their own keys, and nothing
-  collides with the static rule.
+  collides with the static rule. The trim's two are the only ones registered `inherits: true`,
+  since the stroke inside the picture's `<svg>` reads them.
 
   | Track | Property | Syntax | Value |
   | --- | --- | --- | --- |
@@ -303,6 +307,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   | Width, Height | `--m-w`, `--m-h` | `<length>` | read by `width` and `height` |
   | Visible | `--m-vis` | `visible \| hidden` | read by `visibility` |
   | Path | `--m-path` | `<percentage>` | read by `offset-distance` |
+  | TrimStart, TrimEnd | `--m-trim-start`, `--m-trim-end` | `<number>` (initial 0 and 1) | the first drawn stroke's, set on the picture's element and read by that stroke's dash pattern inside its `<svg>` |
 
   Colours are not `--m-fill`, which is the clock's fill mode. **Every value composes inside its
   CSS property**, so no tracks are merged or sampled: two fill tracks feed their own properties in
@@ -349,9 +354,21 @@ plays each screen's timeline, and each instance's main's on the instance's clock
     layout's flow (CSS would keep its room), is a component's use (which keeps the component's own
     visibility) or is drawn as a picture (which draws nothing while hidden).
 - **Pictures.** A layer drawn as a picture takes transform tracks, its matrix split the same way,
-  an opacity track only when its drawn opacity is 1, since the picture draws its opacity in, and a
-  visibility track; every other track is left out. Keyed layers inside a picture are never walked,
-  so their keys are left out. Each is reported.
+  an opacity track only when its drawn opacity is 1, since the picture draws its opacity in, a
+  visibility track and, as inline SVG, a trim track; every other track is left out. Keyed layers
+  inside a picture are never walked, so their keys are left out. Each is reported.
+- **A trim plays as a dash pattern.** A stroke with a trim or a trim track is a CSS blocker (*a
+  trimmed stroke*, `Walk::stroke_blocker`), so its layer is written as a picture. For a keyed
+  trim, `Walk::picture` hands the stroke to `svg::svg_at_zero` (`Defs::trims`), which lays it
+  along the whole outline with `pathLength="1"` and
+  `stroke-dasharray: calc(var(--m-trim-end, E) - var(--m-trim-start, S)) 2;
+  stroke-dashoffset: calc(var(--m-trim-start, S) * -1)`, the design values as fallbacks; the
+  picture's element sets the design values and animates the two.
+  `code_motion.rs`'s `a_trimmed_ring_at_rest_is_the_design` checks it in Chrome. Only the first
+  drawn stroke's trim plays; `Walk::trim_blocker` leaves out and reports a trim on any other
+  stroke, a dashed one, one laid per side, one wearing heads (they would stay where the design
+  puts them) and one on an outline of several subpaths (CSS restarts a dash pattern on each), and
+  a trim on a layer written as a PNG.
 - **Left out and reported** besides: a fill track whose fill is not written as a plain colour; a
   shadow's spread, since `drop-shadow()` has none; a stroke, shadow or blur not drawn as a plain
   outline or border, a `drop-shadow()` or an even blur; corners not written as one radius; a size
@@ -620,7 +637,7 @@ Each is one step, every layer it touches settled by `settle_node`.
   owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
   property (`row_properties`): x, y, rotation, scale x and y, width, height, opacity, visibility,
-  radius, each fill, each stroke's colour and width, each shadow's x, y, blur, spread and colour,
+  radius, each fill, each stroke's colour, width, trim start and trim end, each shadow's x, y, blur, spread and colour,
   and each blur, and *path* once its track exists. A track whose field is gone still has its row,
   so it can be cleared. A tracked
   row's name is in the accent and an untracked one muted (faint in an instance's scope); each has
@@ -661,7 +678,8 @@ Each is one step, every layer it touches settled by `settle_node`.
 
 - **A keyable field is `ui::value_field_keyed`** (`app-chrome.md`, *Shared rules*), given its
   `KeyMark` by `MastikApp::key_mark`: none outside Motion mode or off the scope's timeline.
-  These key: Transform's X, Y, rotation, W and H, opacity, a stroke's weight, the linked radius,
+  These key: Transform's X, Y, rotation, W and H, opacity, a stroke's weight, the stroke
+  popover's *Trim* Start and End on a layer's own stroke, the linked radius,
   a shadow's X, Y, Blur and Spread, a blur's radius and Motion mode's *Scale*. Linked scale x and
   y key together.
 - **A refused field carries its reason**: gap, padding and path points (`not_keyable`), a
@@ -770,7 +788,7 @@ Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
 
 Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`, each absent when
 empty, v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
-visibility) and v26 the path track (`{"Path": {"layer": <wire id>, "turn": true}}`, `turn`
-skipped when false), each of which an older build would drop on load; the loader drops a clock
+visibility), v26 the path track (`{"Path": {"layer": <wire id>, "turn": true}}`, `turn`
+skipped when false) and v27 the trim tracks (`{"TrimStart": <item>}`, `{"TrimEnd": <item>}`), each of which an older build would drop on load; the loader drops a clock
 the door would refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.

@@ -78,7 +78,9 @@ use std::collections::BTreeMap;
 ///   points) and `balance`, absent at rest.
 /// - **31** `NodeSnapshot::motion`: a layer's tracks and an owner's timeline, as
 ///   the file stores them, absent when it has neither.
-pub const SNAPSHOT_VERSION: u32 = 31;
+/// - **32** `StrokeSummary::trim`, `[start, end]` on a trimmed stroke only; a
+///   track may key a stroke's trim.
+pub const SNAPSHOT_VERSION: u32 = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -977,6 +979,10 @@ pub struct StrokeSummary {
     /// is its widest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// The stretch of the outline it is drawn along, `[start, end]` as
+    /// fractions of its length, as stored; absent on the whole outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<[f64; 2]>,
 }
 
 /// Project a document + resolved layer into the public snapshot schema.
@@ -1160,6 +1166,7 @@ fn node_snapshot(
                     Some(preset) => preset.key().to_string(),
                     None => "custom".to_string(),
                 }),
+                trim: (!s.trim.is_full()).then_some([s.trim.start, s.trim.end]),
             })
             .collect(),
         effects: doc

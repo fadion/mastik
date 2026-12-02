@@ -6,7 +6,7 @@ The native `.mastik` file format (JSON, versioned DTO), its integrity checks, th
 
 ### Format and the two readers
 
-- Native format is JSON, currently **v26** (`io::CURRENT_SCHEMA_VERSION`; v23 to v26, the motion model, are in `motion.md`, *Save format*). `schema.rs` defines a versioned DTO decoupled from the in-memory types.
+- Native format is JSON, currently **v27** (`io::CURRENT_SCHEMA_VERSION`; v23 to v27, the motion model, are in `motion.md`, *Save format*). `schema.rs` defines a versioned DTO decoupled from the in-memory types.
 - `io::clip` writes a copied subtree for the system clipboard through the same `NodeDto` and `ImageDto` a file uses (`from_node`/`into_node`, `from_entry`/`into_entry` are lifted out of `DocumentDto` for this), so every normalization applies to a pasted layer too. Refuse a second projection beside `NodeDto`: a field added to one and not the other compiles, saves and loads.
 - The clipboard deliberately does **not** share the migration ladder. `io::clip::read` compares `schema_version` for equality and refuses anything else: a file is an archive and must open in a build written years later; a clipboard is a handoff between two processes running now. Do not route `clip` through `migrate.rs`.
 - `io::clip::read` carries envelope checks of its own (§15 D833–D836, D852):
@@ -81,6 +81,7 @@ Fields in that form, and the particular rule each adds:
 | `Stroke::sides`, `Stroke::dash_fit` | Skipped when whole-outline / unfitted. |
 | `Stroke::start`, `end`, `marker_size` | The variant name (`"OpenArrow"`), skipped at `None`; the size skipped at 1 and held to `marker::SIZE_RANGE` on load (`clamp_lengths`). The chosen value going in is tested as well as the default staying out (`tests/all/io.rs · a_strokes_markers_are_absent_until_an_end_is_marked`). Part of v18. |
 | `Stroke::end_cap`, `profile` | Skipped when none. `profile` is `{"points": [{t, left, right}…]}`, read also from a preset's name or a bare list, and held to 0–1 and sorted on load (`clamp_lengths`); an empty one loads as none. Part of v22. |
+| `Stroke::trim` | `{"start", "end"}`, skipped while it draws the whole outline (`Trim::is_full`); both held to 0–1 on load (`clamp_lengths`). Needs no bump of its own; the trim *track* is v27's (`motion.md`, *Save format*). |
 | `NodeDto::brush` | A live brush (`app-booleans.md`, *Apply brush*): `{"of": <wire id>, "mode": {"kind": "art" \| "scatter", …the card's options}, "visible": false}`, `visible` written only when the brush is hidden; skipped when none. The brush is not checked against the document (a link to a layer that is gone draws the path's strokes); one on a kind with no outline, or naming its own layer, is dropped on load. Part of v22. |
 | `Node::mask` | Skipped when false; normalized on load (`dto.mask && dto.kind.can_mask()`) to guard hand-edited files. |
 | `Node::mask_mode` | `skip_serializing_if = "is_shape_mask"`; loaded **without** gating on `mask`, since the mode is remembered while the mask is off. |

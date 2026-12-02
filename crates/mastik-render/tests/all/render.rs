@@ -1701,7 +1701,8 @@ fn a_thick_spiral_is_stroked_from_its_cut() {
     let (doc, res, _) = round_capped(kind.clone(), width);
     let whole = mastik_core::geometry::local_path(&kind).unwrap();
     let none = mastik_core::Markers::NONE;
-    let cut = mastik_core::geometry::stroked_path(&kind, &whole, width, none);
+    let cut =
+        mastik_core::geometry::stroked_path(&kind, &whole, width, none, mastik_core::Trim::FULL);
     let (first, start) = (
         whole.elements()[0].end_point().unwrap(),
         cut.elements()[0].end_point().unwrap(),

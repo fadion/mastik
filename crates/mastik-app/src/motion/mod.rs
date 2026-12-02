@@ -418,10 +418,10 @@ fn folds(n: &mastik_core::Node, op: &Operation) -> bool {
 }
 
 /// The absolute properties of layer `id` that `ops` reach, over its fields
-/// after them: each fill's colour, each stroke's colour and width, each effect's
-/// shadow numbers and colour or blur radius, the radius, the size, opacity and
-/// visibility. A property of another kind than its item is skipped by
-/// `design_value`.
+/// after them: each fill's colour, each stroke's colour, width and trim, each
+/// effect's shadow numbers and colour or blur radius, the radius, the size,
+/// opacity and visibility. A property of another kind than its item is skipped
+/// by `design_value`.
 fn written_properties(id: NodeId, ops: &[Operation], f: &keying::Fields) -> Vec<Property> {
     let mut out = Vec::new();
     for op in ops {
@@ -433,7 +433,12 @@ fn written_properties(id: NodeId, ops: &[Operation], f: &keying::Fields) -> Vec<
             }
             Operation::SetStrokes { id: i, .. } if *i == id => {
                 for s in &f.strokes {
-                    out.extend([Property::StrokeColor(s.id), Property::StrokeWidth(s.id)]);
+                    out.extend([
+                        Property::StrokeColor(s.id),
+                        Property::StrokeWidth(s.id),
+                        Property::TrimStart(s.id),
+                        Property::TrimEnd(s.id),
+                    ]);
                 }
             }
             Operation::SetEffects { id: i, .. } if *i == id => {

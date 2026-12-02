@@ -1028,6 +1028,7 @@ impl Builder<'_> {
                     end,
                     marker_size: 1.0,
                     profile: None,
+                    trim: crate::node::Trim::FULL,
                     visible: b(s, "isEnabled"),
                 })
             })

@@ -972,6 +972,7 @@ impl Builder<'_> {
                     end: marker,
                     marker_size: 1.0,
                     profile: None,
+                    trim: crate::node::Trim::FULL,
                     visible: p.get("visible").and_then(Value::as_bool) != Some(false),
                 })
             })

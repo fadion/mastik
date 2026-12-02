@@ -2644,7 +2644,7 @@ pub fn stroke_ink(kind: &NodeKind, shape: &kurbo::BezPath, s: &Stroke) -> Option
     // is never laid per side.
     let profiled: Option<Vec<Vec<[f64; 2]>>> = match s.drawn_profile(kind) {
         Some(profile) => {
-            let path = crate::geometry::stroked_path(kind, shape, s.width, markers);
+            let path = crate::geometry::stroked_path(kind, shape, s.width, markers, s.trim);
             let dashes = crate::geometry::resolved_dashes(s, s.width, &path);
             let laid = crate::profile::Laid {
                 width: if align == StrokeAlign::Center {
@@ -2672,7 +2672,7 @@ pub fn stroke_ink(kind: &NodeKind, shape: &kurbo::BezPath, s: &Stroke) -> Option
     match crate::geometry::effective_sides(kind, s).per_side(s.width) {
         _ if profiled.is_some() => {}
         None => lay(
-            &crate::geometry::stroked_path(kind, shape, s.width, markers),
+            &crate::geometry::stroked_path(kind, shape, s.width, markers, s.trim),
             s.width,
         ),
         Some(sides) => {
@@ -2687,15 +2687,16 @@ pub fn stroke_ink(kind: &NodeKind, shape: &kurbo::BezPath, s: &Stroke) -> Option
     use i_overlay::core::overlay_rule::OverlayRule;
     use i_overlay::float::simplify::SimplifyShape;
     use i_overlay::float::single::SingleFloatOverlay;
-    let heads: Vec<Vec<[f64; 2]>> = crate::geometry::marker_ink(kind, shape, s.width, markers)
-        .map(|ink| {
-            let tol = OFFSET_FLATTEN.min(thinnest / 8.0);
-            crate::geometry::subpaths(&ink)
-                .iter()
-                .filter_map(|sub| polyline(sub, Flatten::chords(tol), 3))
-                .collect()
-        })
-        .unwrap_or_default();
+    let heads: Vec<Vec<[f64; 2]>> =
+        crate::geometry::marker_ink(kind, shape, s.width, markers, s.trim)
+            .map(|ink| {
+                let tol = OFFSET_FLATTEN.min(thinnest / 8.0);
+                crate::geometry::subpaths(&ink)
+                    .iter()
+                    .filter_map(|sub| polyline(sub, Flatten::chords(tol), 3))
+                    .collect()
+            })
+            .unwrap_or_default();
     // i_overlay asserts on bounds it cannot scale, so a panic draws nothing.
     let shapes = std::panic::catch_unwind(|| {
         let mut band: Vec<Vec<[f64; 2]>> = profiled.unwrap_or_default();

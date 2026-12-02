@@ -726,6 +726,44 @@ fn the_rest_of_the_keyable_set_is_refused_where_css_cannot_play_it() {
     );
 }
 
+/// A stroke's trim is keyable until the stroke is dashed, which CSS trims with,
+/// and a track's value at the design time is what the field stores.
+///
+/// flip: `field_keyable` letting a dashed stroke's trim through → fails at
+/// "refused once dashed".
+#[test]
+fn a_strokes_trim_is_keyable_until_it_is_dashed() {
+    let mut f = fixture();
+    let (s, _, _) = dressed(&mut f);
+    let card = f.card;
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    assert_eq!(ok(&f.doc, Property::TrimStart(s)), Ok(()));
+    assert_eq!(ok(&f.doc, Property::TrimEnd(s)), Ok(()));
+    let track = numbers(&mut f.ids, Property::TrimEnd(s), &[(0, 0.25), (500, 1.0)]);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let ops = keying::settle_node(&f.doc, &res, card, vec![track], 0, false);
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let trim = f.doc.get(card).unwrap().paint().strokes[0].trim;
+    assert_eq!(
+        (trim.start, trim.end),
+        (0.0, 0.25),
+        "the design holds the key"
+    );
+    let mut dashed = f.doc.get(card).unwrap().paint().strokes.clone();
+    dashed[0].value.dashes = vec![4.0, 2.0];
+    f.doc
+        .apply(&Transaction(vec![Operation::SetStrokes {
+            id: card,
+            strokes: dashed,
+        }]))
+        .unwrap();
+    assert_eq!(
+        ok(&f.doc, Property::TrimStart(s)),
+        Err(Refusal::Dashed),
+        "refused once dashed"
+    );
+}
+
 /// An edit of a keyed number outside Motion mode shifts its track by the change
 /// (a stroke's width, the radius, the width); a colour or visibility edit
 /// becomes the track's key at the design time.

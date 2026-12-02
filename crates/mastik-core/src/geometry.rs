@@ -696,21 +696,24 @@ fn spiral_path(size: Size, turns: f64) -> BezPath {
 }
 
 /// The path a stroke `width` wide is laid along: `shape`, except that a spiral's
-/// path starts where it first bends no tighter than half the width, and that
-/// `markers` whose heads trim cut its ends back (`crate::marker::trimmed`).
+/// path starts where it first bends no tighter than half the width, that it is
+/// cut to `trim` ([`trimmed_path`]), and that `markers` whose heads trim cut its
+/// ends back (`crate::marker::trimmed`).
 ///
 /// Inward of there every point within half the width of the curve leaves a cusp
-/// on the stroke's inner edge, a spike any stroker draws. Render, Outline stroke,
-/// SVG, Penpot and Sketch export all lay this path, so they agree. A spiral tighter than that
-/// all the way out keeps its whole path.
+/// on the stroke's inner edge, a spike any stroker draws. Render, Outline stroke
+/// and SVG lay this path, so they agree; Penpot and Sketch lay the spiral's cut
+/// alone (`svg::spiral_for_one_path`). A spiral tighter than that all the way out
+/// keeps its whole path.
 pub fn stroked_path<'a>(
     kind: &NodeKind,
     shape: &'a BezPath,
     width: f64,
     markers: crate::marker::Markers,
+    trim: crate::node::Trim,
 ) -> std::borrow::Cow<'a, BezPath> {
     use std::borrow::Cow;
-    let laid = laid_path(kind, shape, width);
+    let laid = laid_trimmed(kind, shape, width, trim);
     if markers.is_none() || !crate::marker::drawn_on(kind) {
         return laid;
     }
@@ -723,17 +726,19 @@ pub fn stroked_path<'a>(
 }
 
 /// The markers a stroke `width` wide draws on `shape`, as one path to fill
-/// non-zero, placed on [`stroked_path`]'s path before it is trimmed.
+/// non-zero, placed on [`stroked_path`]'s path before the heads cut it back,
+/// at the ends `trim` draws.
 pub fn marker_ink(
     kind: &NodeKind,
     shape: &BezPath,
     width: f64,
     markers: crate::marker::Markers,
+    trim: crate::node::Trim,
 ) -> Option<BezPath> {
     if markers.is_none() || !crate::marker::drawn_on(kind) {
         return None;
     }
-    crate::marker::ink(&laid_path(kind, shape, width), width, markers)
+    crate::marker::ink(&laid_trimmed(kind, shape, width, trim), width, markers)
 }
 
 /// The markers placed on `shape` for a stroke `width` wide, as [`marker_ink`]
@@ -743,11 +748,115 @@ pub fn placed_markers(
     shape: &BezPath,
     width: f64,
     markers: crate::marker::Markers,
+    trim: crate::node::Trim,
 ) -> Vec<crate::marker::Placed> {
     if markers.is_none() || !crate::marker::drawn_on(kind) {
         return Vec::new();
     }
-    crate::marker::placed(&laid_path(kind, shape, width), width, markers)
+    crate::marker::placed(&laid_trimmed(kind, shape, width, trim), width, markers)
+}
+
+/// [`laid_path`] cut to the stretch `trim` draws.
+fn laid_trimmed<'a>(
+    kind: &NodeKind,
+    shape: &'a BezPath,
+    width: f64,
+    trim: crate::node::Trim,
+) -> std::borrow::Cow<'a, BezPath> {
+    use std::borrow::Cow;
+    match laid_path(kind, shape, width) {
+        Cow::Borrowed(p) => trimmed_path(p, trim),
+        Cow::Owned(p) => Cow::Owned(trimmed_path(&p, trim).into_owned()),
+    }
+}
+
+/// The stretch of `path` that `trim` draws, its length measured across the
+/// subpaths in order as one, as SVG's `pathLength` measures it. A closed
+/// subpath cut opens; one wholly inside the stretch keeps its close. The whole
+/// path comes back borrowed when the trim is full.
+pub fn trimmed_path(path: &BezPath, trim: crate::node::Trim) -> std::borrow::Cow<'_, BezPath> {
+    use std::borrow::Cow;
+    if trim.is_full() {
+        return Cow::Borrowed(path);
+    }
+    // Each subpath's segments, with whether it closes.
+    let mut subpaths: Vec<(Vec<(PathSeg, f64)>, bool)> = Vec::new();
+    let (mut start, mut at) = (Point::ZERO, Point::ZERO);
+    for el in path.elements() {
+        let seg = match *el {
+            PathEl::MoveTo(p) => {
+                subpaths.push((Vec::new(), false));
+                (start, at) = (p, p);
+                continue;
+            }
+            PathEl::LineTo(p) => PathSeg::Line(kurbo::Line::new(at, p)),
+            PathEl::QuadTo(a, p) => PathSeg::Quad(kurbo::QuadBez::new(at, a, p)),
+            PathEl::CurveTo(a, b, p) => PathSeg::Cubic(kurbo::CubicBez::new(at, a, b, p)),
+            PathEl::ClosePath => {
+                if let Some(last) = subpaths.last_mut() {
+                    last.1 = true;
+                    if at.distance(start) > EPS {
+                        last.0
+                            .push((PathSeg::Line(kurbo::Line::new(at, start)), 0.0));
+                    }
+                }
+                at = start;
+                continue;
+            }
+        };
+        at = seg.end();
+        if let Some(last) = subpaths.last_mut() {
+            last.0.push((seg, 0.0));
+        }
+    }
+    let mut total = 0.0;
+    for (segs, _) in &mut subpaths {
+        for (seg, len) in segs.iter_mut() {
+            *len = seg.arclen(ARCLEN_ACC);
+            total += *len;
+        }
+    }
+    let (lo, hi) = trim.span();
+    let mut out = BezPath::new();
+    if total <= 0.0 || hi <= lo {
+        return Cow::Owned(out);
+    }
+    let (lo, hi) = (lo * total, hi * total);
+    let mut walked = 0.0;
+    for (segs, closed) in subpaths {
+        let length: f64 = segs.iter().map(|(_, l)| l).sum();
+        let whole = walked >= lo && walked + length <= hi;
+        let mut open = false;
+        for (seg, len) in segs {
+            let (a, b) = (walked, walked + len);
+            walked = b;
+            if b <= lo || a >= hi || len <= 0.0 {
+                continue;
+            }
+            let t0 = match lo > a {
+                true => seg.inv_arclen(lo - a, ARCLEN_ACC),
+                false => 0.0,
+            };
+            let t1 = match hi < b {
+                true => seg.inv_arclen(hi - a, ARCLEN_ACC),
+                false => 1.0,
+            };
+            let piece = seg.subsegment(t0..t1);
+            if !open {
+                out.move_to(piece.start());
+                open = true;
+            }
+            match piece {
+                PathSeg::Line(l) => out.line_to(l.p1),
+                PathSeg::Quad(q) => out.quad_to(q.p1, q.p2),
+                PathSeg::Cubic(c) => out.curve_to(c.p1, c.p2, c.p3),
+            }
+        }
+        if whole && closed && open {
+            out.close_path();
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// [`stroked_path`] before the markers trim it: the spiral's cut alone.
@@ -1805,7 +1914,7 @@ fn marked_bounds(local: Rect, kind: &NodeKind, paint: &Paint) -> Rect {
         .strokes
         .iter()
         .filter(marked)
-        .filter_map(|s| marker_ink(kind, &path, s.width, s.markers()))
+        .filter_map(|s| marker_ink(kind, &path, s.width, s.markers(), s.trim))
         .fold(local, |r, heads| r.union(heads.bounding_box()))
 }
 
@@ -2053,7 +2162,7 @@ fn markers_hit(paint: &Paint, kind: &NodeKind, p: Point, slop: f64) -> bool {
         return false;
     };
     paint.strokes.iter().filter(marked).any(|s| {
-        marker_ink(kind, &path, s.width, s.markers())
+        marker_ink(kind, &path, s.width, s.markers(), s.trim)
             .is_some_and(|ink| winding(&ink, p) != 0 || near_outline(&ink, p, slop))
     })
 }
@@ -2198,6 +2307,50 @@ fn distance_point_segment(p: Point, a: Point, b: Point) -> f64 {
 mod tests {
     use super::*;
     use kurbo::Size;
+
+    /// A trim cuts the outline at its fractions of the length measured across
+    /// every subpath in order, opens a closed subpath it cuts, and leaves the
+    /// whole path alone at full.
+    ///
+    /// flip: `trimmed_path` measuring each subpath on its own → fails at "the
+    /// second square only".
+    #[test]
+    fn a_trim_cuts_the_outline_by_its_length() {
+        use crate::node::Trim;
+        let square = |x: f64| Rect::new(x, 0.0, x + 10.0, 10.0).to_path(TOLERANCE);
+        let mut two = square(0.0);
+        two.extend(square(100.0).iter());
+        assert!(matches!(
+            trimmed_path(&two, Trim::FULL),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let half = trimmed_path(
+            &two,
+            Trim {
+                start: 0.5,
+                end: 1.0,
+            },
+        );
+        let b = half.bounding_box();
+        assert!(
+            (b.x0 - 100.0).abs() < 1e-6 && (b.x1 - 110.0).abs() < 1e-6,
+            "the second square only: {b:?}"
+        );
+        assert!(
+            half.elements().contains(&PathEl::ClosePath),
+            "kept whole, so still closed"
+        );
+        // A quarter of the first square, from its start: one side, open.
+        let side = trimmed_path(
+            &two,
+            Trim {
+                start: 0.125,
+                end: 0.0,
+            },
+        );
+        assert!((side.perimeter(TOLERANCE) - 10.0).abs() < 1e-3, "{side:?}");
+        assert!(!side.elements().contains(&PathEl::ClosePath), "cut open");
+    }
 
     fn rect(radii: RoundedRectRadii) -> NodeKind {
         NodeKind::Rect {
@@ -3281,7 +3434,13 @@ mod tests {
             turns: 3.5,
         };
         let shape = local_path(&kind).unwrap();
-        let laid = stroked_path(&kind, &shape, 21.0, crate::marker::Markers::NONE);
+        let laid = stroked_path(
+            &kind,
+            &shape,
+            21.0,
+            crate::marker::Markers::NONE,
+            crate::node::Trim::FULL,
+        );
         assert!(
             matches!(laid, std::borrow::Cow::Owned(_)),
             "a thick stroke cuts"
@@ -3316,7 +3475,13 @@ mod tests {
         );
         // A hairline opens out at once, so it keeps the path.
         assert!(matches!(
-            stroked_path(&kind, &shape, 1.0, crate::marker::Markers::NONE),
+            stroked_path(
+                &kind,
+                &shape,
+                1.0,
+                crate::marker::Markers::NONE,
+                crate::node::Trim::FULL
+            ),
             std::borrow::Cow::Borrowed(_)
         ));
         let line = NodeKind::Line {
@@ -3324,7 +3489,13 @@ mod tests {
         };
         let lp = local_path(&line).unwrap();
         assert!(matches!(
-            stroked_path(&line, &lp, 50.0, crate::marker::Markers::NONE),
+            stroked_path(
+                &line,
+                &lp,
+                50.0,
+                crate::marker::Markers::NONE,
+                crate::node::Trim::FULL
+            ),
             std::borrow::Cow::Borrowed(_)
         ));
     }

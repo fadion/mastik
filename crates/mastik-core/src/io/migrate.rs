@@ -54,6 +54,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             23 => migrate_23_to_24(&mut value),
             24 => migrate_24_to_25(&mut value),
             25 => migrate_25_to_26(&mut value),
+            26 => migrate_26_to_27(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -592,6 +593,20 @@ fn migrate_25_to_26(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(26u32);
+    }
+}
+
+/// v26 → v27: a stroke's trim track (`Property::TrimStart`, `TrimEnd`). A
+/// number only: a v26 file keys none, and the older build would drop such a
+/// track on load.
+fn migrate_26_to_27(value: &mut Value) {
+    value["schema_version"] = Value::from(27u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(27u32);
     }
 }
 

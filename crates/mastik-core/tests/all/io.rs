@@ -2437,6 +2437,41 @@ fn a_strokes_markers_are_absent_until_an_end_is_marked() {
     assert_eq!(doc, loaded);
 }
 
+/// A stroke's trim writes no key on the whole outline and round-trips once set.
+/// flip: `Stroke::trim` skipped by serde → fails at the loaded stroke's trim.
+#[test]
+fn a_strokes_trim_is_absent_until_it_is_trimmed() {
+    use mastik_core::Trim;
+    let (mut doc, _root) = rich_document();
+    let line = doc
+        .node_ids()
+        .find(|id| matches!(doc.get(*id).unwrap().kind(), NodeKind::Line { .. }))
+        .unwrap();
+    let set = |trim: Trim| {
+        Transaction(vec![Operation::SetStrokes {
+            id: line,
+            strokes: keyed_by_position([Stroke {
+                width: 2.0,
+                trim,
+                ..Default::default()
+            }]),
+        }])
+    };
+    doc.apply(&set(Trim::FULL)).unwrap();
+    let plain = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    assert!(!plain.contains("trim"), "a whole stroke writes no trim");
+    let trim = Trim {
+        start: 0.25,
+        end: 0.75,
+    };
+    doc.apply(&set(trim)).unwrap();
+    let text = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    let loaded = io::load(text.as_bytes()).unwrap();
+    let s = &loaded.get(line).unwrap().paint().strokes[0];
+    assert_eq!(s.trim, trim, "the loaded stroke's trim");
+    assert_eq!(doc, loaded);
+}
+
 /// The **fill rule** is additive on exactly the same terms (§15 D239), and one
 /// thing more: an `Exclude` boolean must write **no key at all**.
 ///

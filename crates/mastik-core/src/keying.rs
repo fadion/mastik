@@ -143,6 +143,10 @@ pub enum Refusal {
     OnPath,
     /// The layer turns or scales, which would turn a path it moved along.
     Turned,
+    /// The stroke is dashed, and CSS trims with the dash pattern.
+    Dashed,
+    /// The stroke is laid side by side, with no one outline to trim.
+    PerSide,
 }
 
 impl Refusal {
@@ -173,6 +177,11 @@ impl Refusal {
                 "the layer's rotation or scale is keyed; CSS turns and scales outside a path, \
                  so the path would turn too"
             }
+            Refusal::Dashed => {
+                "CSS trims a stroke with its dash pattern, so a dashed stroke's trim cannot be \
+                 keyed"
+            }
+            Refusal::PerSide => "a stroke laid side by side has no one outline to trim",
         }
     }
 
@@ -259,6 +268,16 @@ fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
         Property::StrokeWidth(item) => {
             let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
             unbound(s.width_var)
+        }
+        Property::TrimStart(item) | Property::TrimEnd(item) => {
+            let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
+            if !s.dashes.is_empty() {
+                return Err(Refusal::Dashed);
+            }
+            match crate::geometry::effective_sides(n.kind(), s).is_all() {
+                true => Ok(()),
+                false => Err(Refusal::PerSide),
+            }
         }
         Property::Radius => {
             radius_of(n.kind())?;
@@ -364,10 +383,15 @@ pub fn track_name(n: &crate::Node, property: Property) -> String {
                 place(fills.iter().position(|f| f.id == item), fills.len())
             )
         }
-        Property::StrokeColor(item) | Property::StrokeWidth(item) => {
+        Property::StrokeColor(item)
+        | Property::StrokeWidth(item)
+        | Property::TrimStart(item)
+        | Property::TrimEnd(item) => {
             let at = place(strokes.iter().position(|s| s.id == item), strokes.len());
             let what = match property {
                 Property::StrokeColor(_) => "colour",
+                Property::TrimStart(_) => "trim start",
+                Property::TrimEnd(_) => "trim end",
                 _ => "width",
             };
             format!("stroke{at} {what}")
@@ -409,6 +433,8 @@ impl Fields {
                 _ => None,
             },
             Property::StrokeWidth(item) => num(stroke_of(&self.strokes, item)?.width),
+            Property::TrimStart(item) => num(stroke_of(&self.strokes, item)?.trim.start),
+            Property::TrimEnd(item) => num(stroke_of(&self.strokes, item)?.trim.end),
             Property::Radius => radius_of(&self.kind).ok().map(Value::Number),
             Property::ShadowX(item) => num(shadow(item)?.offset.x),
             Property::ShadowY(item) => num(shadow(item)?.offset.y),
@@ -692,6 +718,17 @@ pub fn value_ops(
                     .find(|s| s.id == item && s.width_var.is_none())
                 {
                     set(&mut s.value.width, v, &mut strokes_changed);
+                }
+            }
+            (Property::TrimStart(item) | Property::TrimEnd(item), Value::Number(v)) => {
+                if let Some(s) = strokes.iter_mut().find(|s| s.id == item) {
+                    let v = v.clamp(0.0, 1.0);
+                    match property {
+                        Property::TrimStart(_) => {
+                            set(&mut s.value.trim.start, v, &mut strokes_changed)
+                        }
+                        _ => set(&mut s.value.trim.end, v, &mut strokes_changed),
+                    }
                 }
             }
             (

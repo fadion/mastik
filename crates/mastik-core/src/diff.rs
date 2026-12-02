@@ -1170,12 +1170,7 @@ fn track_keys(t: &crate::motion::Track) -> String {
             }
         }
         (Property::Rotation, V::Number(n)) => format!("{}°", number(n)),
-        (
-            Property::ScaleX | Property::ScaleY | Property::Opacity | Property::Path { .. },
-            V::Number(n),
-        ) => {
-            format!("{}%", number(n * 100.0))
-        }
+        (p, V::Number(n)) if p.is_fraction() => format!("{}%", number(n * 100.0)),
         (Property::Visible, V::Number(n)) => match n >= 0.5 {
             true => "shown".into(),
             false => "hidden".into(),

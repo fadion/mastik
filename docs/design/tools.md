@@ -438,7 +438,7 @@ answers while a selecting tool is up, the popover is open on a stroke that draws
 so the selection chrome steps aside as for a gradient.
 
 - **Marks.** Each profile point is a white dot on the path (laid along `geometry::stroked_path`, so
-  under the heads' trim) and a white diamond on each edge at the drawn width, joined by a line, each
+  on the stretch the stroke's trim draws and under the heads' cut) and a white diamond on each edge at the drawn width, joined by a line, each
   rimmed in `color::SELECT`. A ghost dot follows the pointer over the bare path. Under Inside or
   Outside alignment the stroke is laid at twice its width and clipped, so the one diamond sits on the
   side that shows, a whole side's width from the outline, and the clipped side has none.

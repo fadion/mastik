@@ -5754,7 +5754,10 @@ impl MastikApp {
                 let next = one(self.source_list(id, |n| &n.paint().fills), fills, item)?;
                 Operation::SetFills { id, fills: next }
             }
-            MotionProperty::StrokeColor(_) | MotionProperty::StrokeWidth(_) => {
+            MotionProperty::StrokeColor(_)
+            | MotionProperty::StrokeWidth(_)
+            | MotionProperty::TrimStart(_)
+            | MotionProperty::TrimEnd(_) => {
                 let strokes = &node.paint().strokes;
                 let next = one(self.source_list(id, |n| &n.paint().strokes), strokes, item)?;
                 Operation::SetStrokes { id, strokes: next }
@@ -7578,6 +7581,90 @@ impl MastikApp {
         out
     }
 
+    /// The stroke popover's Trim group: where along the outline the stroke starts
+    /// and stops drawing, in percent, each keyable on a layer's own stroke.
+    /// Dimmed, with its reason, on a stroke laid side by side, which has no one
+    /// outline to trim.
+    fn stroke_popover_trim(
+        &mut self,
+        ui: &mut egui::Ui,
+        inner: f32,
+        scope: PaintScope,
+        index: usize,
+        s: &Stroke,
+    ) {
+        const CELL: f32 = ui::CONTROL_H;
+        let per_side =
+            !s.sides.is_all() && self.stroke_rule(scope, mastik_core::geometry::stroke_sides_apply);
+        let group = ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
+            if per_side {
+                ui.disable();
+            }
+            ui::block_eyebrow(ui, "Trim");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let w = (inner - ui::CARD_COL_GAP) / 2.0;
+                for at_end in [false, true] {
+                    let (label, tip) = match at_end {
+                        false => ("Start", "Where along the outline the stroke starts"),
+                        true => ("End", "Where along the outline the stroke stops"),
+                    };
+                    let mut percent = match at_end {
+                        false => s.trim.start,
+                        true => s.trim.end,
+                    } * 100.0;
+                    let keyed = match (scope, self.session.doc.get(scope.anchor(self))) {
+                        (PaintScope::Node(id), Some(n)) => n.paint().strokes.get(index).map(|k| {
+                            let p = match at_end {
+                                false => MotionProperty::TrimStart(k.id),
+                                true => MotionProperty::TrimEnd(k.id),
+                            };
+                            (id, p)
+                        }),
+                        _ => None,
+                    };
+                    let key_mark = keyed.and_then(|(id, p)| self.key_mark(id, p));
+                    let tipped = key_mark.is_none();
+                    let (resp, act) = ui::value_field_keyed(
+                        ui,
+                        egui::vec2(w, CELL),
+                        Prefix::Label(label),
+                        None,
+                        key_mark,
+                        None,
+                        &mut percent,
+                        Scrub::whole(1.0).range(0.0..=100.0),
+                        |d| d.suffix("%").max_decimals(1),
+                    );
+                    let resp = match tipped {
+                        true => resp.on_hover_text(tip),
+                        false => resp,
+                    };
+                    if let (true, Some((id, p))) = (act.key, keyed) {
+                        self.motion_toggle_key(id, p);
+                    }
+                    self.stroke_valve(&resp, scope, index, move |st| {
+                        let v = (percent / 100.0).clamp(0.0, 1.0);
+                        match at_end {
+                            false => st.trim.start = v,
+                            true => st.trim.end = v,
+                        }
+                    });
+                }
+            });
+        });
+        // Through a claimant of its own, as the Ends group's reason is.
+        if per_side {
+            ui.interact(
+                group.response.rect,
+                ui.id().with("dimmed-trim-group"),
+                egui::Sense::empty(),
+            )
+            .on_hover_text("A stroke laid side by side has no one outline to trim");
+        }
+    }
+
     /// The stroke popover's Width group: one row of five silhouettes, *Even* and
     /// the four presets, and under a profile how to edit it on the canvas
     /// (`crate::width_handles`). A profile a handle has moved off every preset is
@@ -7829,6 +7916,9 @@ impl MastikApp {
                             });
                         }
                     }
+
+                    // --- the stretch of the outline it draws -------------------
+                    self.stroke_popover_trim(ui, inner, scope, index, s);
 
                     // --- the width along the path ------------------------------
                     if let Some(st) = self.stroke_popover_width(ui, inner, scope, s) {

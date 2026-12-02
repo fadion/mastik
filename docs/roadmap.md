@@ -22,12 +22,11 @@ main's timeline in the player, the playhead and plain HTML), component timelines
 view of its main's timeline with track overrides in the panel, two owners composed everywhere,
 detaching an instance, variant motion and state transitions in code, React and Vue), the rest of
 the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
-and the editor, with *Resizing keys · Size*), motion along a path, onion skin, a list's
+and the editor, with *Resizing keys · Size*), a stroke's trim, motion along a path, onion skin, a list's
 *Stagger*, the draggable ease graph and the MCP verbs are built (`design/motion.md`); the rules
 below go there as each part lands.
 
 **Next**, in order:
-- trim, which needs a `Stroke` field and goes through `pathLength`, refused with dashes;
 - gradient stops through `@property`;
 - animated SVG;
 - scroll-driven timelines through `animation-timeline`.

@@ -1393,7 +1393,7 @@ pub(crate) fn seconds(ms: f64) -> String {
 
 /// The properties an opened layer row lists, in the inspector's order: the
 /// transform, the size, opacity and visibility, the radius, each fill, each
-/// stroke's colour and width, and each shadow's and blur's numbers.
+/// stroke's colour, width and trim, and each shadow's and blur's numbers.
 fn row_properties(n: &mastik_core::Node) -> Vec<Property> {
     use mastik_core::effect::EffectKind;
     let mut props = vec![
@@ -1410,7 +1410,12 @@ fn row_properties(n: &mastik_core::Node) -> Vec<Property> {
     ];
     props.extend(n.paint().fills.iter().map(|f| Property::Fill(f.id)));
     for s in &n.paint().strokes {
-        props.extend([Property::StrokeColor(s.id), Property::StrokeWidth(s.id)]);
+        props.extend([
+            Property::StrokeColor(s.id),
+            Property::StrokeWidth(s.id),
+            Property::TrimStart(s.id),
+            Property::TrimEnd(s.id),
+        ]);
     }
     for e in n.effects() {
         match e.kind {
@@ -1436,12 +1441,7 @@ fn value_text(p: Property, v: Value) -> String {
     match (p, v) {
         (Property::X | Property::Y, Value::Number(n)) => format!("{n:+.1}"),
         (Property::Rotation, Value::Number(n)) => format!("{n:+.1}°"),
-        (
-            Property::ScaleX | Property::ScaleY | Property::Opacity | Property::Path { .. },
-            Value::Number(n),
-        ) => {
-            format!("{:.0}%", n * 100.0)
-        }
+        (p, Value::Number(n)) if p.is_fraction() => format!("{:.0}%", n * 100.0),
         (Property::Visible, Value::Number(n)) => match n >= 0.5 {
             true => "shown".into(),
             false => "hidden".into(),

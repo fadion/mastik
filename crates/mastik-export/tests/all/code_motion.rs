@@ -1358,6 +1358,153 @@ fn strokes_and_corners_animate_through_registered_properties() {
     );
 }
 
+/// A 1 s screen holding a ring whose stroke is trimmed to its first quarter, its
+/// trim's end keyed from there to the whole ring.
+fn trimmed_ring() -> Fixture {
+    use mastik_core::node::Stroke;
+    let mut ids = IdSource::new(0x5A);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let (board, ring) = (ids.mint(), ids.mint());
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(200.0, 200.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Stage".into()),
+        },
+        Operation::CreateNode {
+            id: ring,
+            parent: board,
+            index: 0,
+            kind: NodeKind::Ellipse {
+                size: Size::new(100.0, 100.0),
+                arc: Default::default(),
+            },
+            transform: Some(Affine::translate((50.0, 50.0))),
+            name: Some("Ring".into()),
+        },
+        Operation::SetStrokes {
+            id: ring,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::from_rgba8(0, 0, 255, 255)).into(),
+                width: 4.0,
+                trim: mastik_core::Trim {
+                    start: 0.0,
+                    end: 0.25,
+                },
+                ..Stroke::default()
+            }]),
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let item = doc.get(ring).unwrap().paint().strokes[0].id;
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: ring,
+        tracks: keyed_by_position([track(
+            Property::TrimEnd(item),
+            &[(0, n(0.25), lin), (1000, n(1.0), lin)],
+        )]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    Fixture {
+        doc,
+        res,
+        board,
+        keyed: true,
+    }
+}
+
+/// A ring whose stroke's trim is keyed is written as inline SVG whose stroke
+/// draws its whole outline through a one-dash pattern over `pathLength="1"`,
+/// read from `--m-trim-start` and `--m-trim-end`, which the picture's element
+/// animates and its stroke inherits; the static SVG writer draws the trim cut.
+///
+/// flip: `stroke_attr` leaving out the dash pattern for a listed stroke → fails
+/// at "the dash reads the trim".
+#[test]
+fn a_keyed_trim_plays_through_the_dash_pattern() {
+    let Fixture {
+        doc, res, board, ..
+    } = trimmed_ring();
+    let out = Target::Html.export(&doc, &res, &[board]);
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains("@property --m-trim-end {\n  syntax: '<number>';\n  inherits: true;"),
+        "registered, inherited: {css}"
+    );
+    assert!(
+        css.contains("@keyframes ring-trim-end {\n  0% { --m-trim-end: 0.25; }\n  100% { --m-trim-end: 1; }\n}"),
+        "{css}"
+    );
+    assert!(rule(&css, ".ring").contains("--m-trim-end: 0.25;"), "{css}");
+    let html = file(&out, "index.html");
+    assert!(
+        html.contains(r#"pathLength="1""#)
+            && html.contains(
+                "stroke-dasharray: calc(var(--m-trim-end, 0.25) - var(--m-trim-start, 0)) 2"
+            ),
+        "the dash reads the trim: {html}"
+    );
+    assert!(
+        !out.motion.iter().any(|m| m.contains("left out")),
+        "{:?}",
+        out.motion
+    );
+    let svg = mastik_export::svg::svg_with(&doc, &res, &[board], mastik_core::ExportText::Live);
+    assert!(
+        !svg.svg.contains("pathLength"),
+        "the static writer draws the cut: {}",
+        svg.svg
+    );
+}
+
+/// In a browser asking for reduced motion, the trimmed ring's dash pattern
+/// draws the quarter the canvas cuts. Skipped without a browser, except on CI.
+///
+/// flip: `stroke_attr` writing the dash's gap as 0 → fails at "the trim at
+/// rest", the whole ring drawn.
+#[test]
+fn a_trimmed_ring_at_rest_is_the_design() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let f = trimmed_ring();
+    let dir = std::env::temp_dir().join(format!(
+        "mastik-code-trim-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let found = mastik_export::code::fidelity::check(&f.doc, &f.res, &[f.board], &browser, &dir)
+        .expect("the check runs");
+    assert!(found.holds(), "the trim at rest: {found:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A drop shadow's offset, blur and colour and an even blur's radius each
 /// animate a registered property composed inside the one `filter` or
 /// `backdrop-filter`, a radius halved into CSS's deviation; a shadow's spread,

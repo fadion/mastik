@@ -1844,7 +1844,55 @@ pub struct Stroke {
     /// box by the width stays conservative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::WidthProfile>,
+    /// The share of the outline the stroke is drawn along
+    /// ([`crate::geometry::trimmed_path`]); the whole outline by default.
+    #[serde(default, skip_serializing_if = "Trim::is_full")]
+    pub trim: Trim,
     pub visible: bool,
+}
+
+/// The stretch of an outline a stroke is drawn along, as fractions of its
+/// length measured across its subpaths in order: CSS's `pathLength` with a
+/// one-dash `stroke-dasharray`. The stroke draws between the two, whichever is
+/// larger; heads sit at the ends it draws.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Trim {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Trim {
+    /// The whole outline.
+    pub const FULL: Trim = Trim {
+        start: 0.0,
+        end: 1.0,
+    };
+
+    /// Whether this is the default, the whole outline from its start, and so is
+    /// left out of the file. A reversed whole (`1 → 0`) is written, so a track
+    /// keyed down to it reloads as it was.
+    pub fn is_full(&self) -> bool {
+        self.start == 0.0 && self.end == 1.0
+    }
+
+    /// The drawn stretch, low end first, each held to `0..=1`.
+    pub fn span(&self) -> (f64, f64) {
+        let c = |v: f64| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let (a, b) = (c(self.start), c(self.end));
+        (a.min(b), a.max(b))
+    }
+}
+
+impl Default for Trim {
+    fn default() -> Self {
+        Trim::FULL
+    }
 }
 
 /// [`Stroke::marker_size`]'s default, 100%.
@@ -2069,6 +2117,12 @@ impl Stroke {
             [top, right, bottom, left].into_iter().for_each(c);
         }
         self.marker_size = crate::marker::clamped_size(self.marker_size);
+        let (start, end) = self.trim.span();
+        let (start, end) = match self.trim.start <= self.trim.end {
+            true => (start, end),
+            false => (end, start),
+        };
+        self.trim = Trim { start, end };
     }
 
     /// The markers this stroke draws at an open outline's ends, with what shapes
@@ -2181,6 +2235,7 @@ impl Default for Stroke {
             end: crate::marker::Marker::None,
             marker_size: unit_size(),
             profile: None,
+            trim: Trim::FULL,
             visible: true,
         }
     }

@@ -388,7 +388,7 @@ pub(super) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, 
 
 /// The custom property each of `tracks`' absolute tracks but opacity animates,
 /// for a field `node` can draw through one: its fills ([`fill_props`]), its
-/// first drawn stroke's colour and width, its first drop shadow's offset, blur
+/// first drawn stroke's colour, width and trim, its first drop shadow's offset, blur
 /// and colour, each even blur's radius, its corners, its size and its
 /// visibility. A track given none is left out; a shadow's spread always is.
 pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Property, &'static str)> {
@@ -424,6 +424,8 @@ pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Propert
         let name = match t.property {
             Property::StrokeColor(i) if Some(i) == stroke => "--m-stroke-color",
             Property::StrokeWidth(i) if Some(i) == stroke => "--m-stroke-width",
+            Property::TrimStart(i) if Some(i) == stroke => "--m-trim-start",
+            Property::TrimEnd(i) if Some(i) == stroke => "--m-trim-end",
             Property::ShadowX(i) if Some(i) == shadow => "--m-shadow-x",
             Property::ShadowY(i) if Some(i) == shadow => "--m-shadow-y",
             Property::ShadowBlur(i) if Some(i) == shadow => "--m-shadow-blur",
@@ -488,6 +490,8 @@ fn registration(property: &str) -> (&'static str, &'static str) {
         "--m-sx" | "--m-sy" | "--m-op" | "--p-sx" | "--p-sy" | "--p-op" => ("<number>", "1"),
         "--m-vis" => ("visible | hidden", "visible"),
         "--m-path" => ("<percentage>", "0%"),
+        "--m-trim-start" => ("<number>", "0"),
+        "--m-trim-end" => ("<number>", "1"),
         p if p.contains("color") => ("<color>", "transparent"),
         _ => ("<length>", "0px"),
     }
@@ -500,7 +504,14 @@ fn css_value(property: Property, value: Value) -> String {
     match (property, value) {
         (_, Value::Color(c)) => css::color(c, 1.0),
         (Property::Rotation, Value::Number(v)) => format!("{}deg", fmt(v)),
-        (Property::ScaleX | Property::ScaleY | Property::Opacity, Value::Number(v)) => fmt(v),
+        (
+            Property::ScaleX
+            | Property::ScaleY
+            | Property::Opacity
+            | Property::TrimStart(_)
+            | Property::TrimEnd(_),
+            Value::Number(v),
+        ) => fmt(v),
         (Property::Visible, Value::Number(v)) => match v >= 0.5 {
             true => "visible".into(),
             false => "hidden".into(),
@@ -1326,9 +1337,11 @@ pub(crate) fn stylesheet<'a>(roots: impl IntoIterator<Item = &'a Element>, wrap:
     }
     for p in &registered {
         let (syntax, initial) = registration(p);
+        // A trim is read by the stroke inside the picture's `<svg>`.
+        let inherits = p.starts_with("--m-trim");
         let _ = writeln!(
             out,
-            "@property {p} {{\n  syntax: '{syntax}';\n  inherits: false;\n  initial-value: {initial};\n}}"
+            "@property {p} {{\n  syntax: '{syntax}';\n  inherits: {inherits};\n  initial-value: {initial};\n}}"
         );
     }
     let indent = if wrap { "  " } else { "" };

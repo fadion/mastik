@@ -524,9 +524,7 @@ impl MastikApp {
 fn unit_of(p: Property) -> (f64, &'static str, usize) {
     match p {
         Property::Rotation => (1.0, "°", 2),
-        Property::ScaleX | Property::ScaleY | Property::Opacity | Property::Path { .. } => {
-            (100.0, "%", 0)
-        }
+        p if p.is_fraction() => (100.0, "%", 0),
         Property::Fill(_) | Property::StrokeColor(_) | Property::ShadowColor(_) => (1.0, "", 0),
         Property::Visible => (1.0, "", 0),
         _ => (1.0, "px", 2),

@@ -4577,11 +4577,13 @@ fn paint_strokes<P: ScenePainter>(
         if align == StrokeAlign::Center {
             for s in run {
                 let framing = framing_of(doc, s.brush.drawn(), frame);
-                let heads = geometry::marker_ink(kind, shape, s.width, s.markers());
-                // A snapped stroke is laid untrimmed, so one with heads is not snapped.
+                let heads = geometry::marker_ink(kind, shape, s.width, s.markers(), s.trim);
+                // A snapped stroke is laid untrimmed, so one with heads or a
+                // trim is not snapped.
                 let snapped = device
                     .filter(|_| {
                         heads.is_none()
+                            && s.trim.is_full()
                             && geometry::effective_sides(kind, s)
                                 .per_side(s.width)
                                 .is_none()
@@ -4674,7 +4676,7 @@ fn lay_sides<P: ScenePainter>(
 ) {
     match geometry::effective_sides(kind, s).per_side(s.width) {
         None => {
-            let laid = geometry::stroked_path(kind, shape, s.width, s.markers());
+            let laid = geometry::stroked_path(kind, shape, s.width, s.markers(), s.trim);
             match s.drawn_profile(kind) {
                 Some(profile) => lay_profiled(painter, at, &laid, s, profile, framing, doubled),
                 None => lay_dashed(painter, at, &laid, s, s.width, framing, doubled),

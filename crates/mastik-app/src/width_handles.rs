@@ -229,7 +229,8 @@ impl MastikApp {
         let drawn = self.session.doc.resolved_paint(id, node.paint());
         let width = drawn.strokes.get(index).map_or(stroke.width, |s| s.width);
         let path =
-            mastik_core::geometry::stroked_path(kind, &shape, width, stroke.markers()).into_owned();
+            mastik_core::geometry::stroked_path(kind, &shape, width, stroke.markers(), stroke.trim)
+                .into_owned();
         // An aligned stroke is laid at twice its width and clipped to the
         // outline's inside or outside, as `build::stroke_ink` draws it.
         let align = match mastik_core::geometry::stroke_align_applies(kind) {

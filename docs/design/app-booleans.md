@@ -162,7 +162,7 @@ Lock and the proportion lock are dropped deliberately. None of the four has a ch
 - **The geometry is the ink as drawn** (`build::stroke_ink`, mirroring `scene::paint_strokes`): the
   drawn width (`Document::resolved_paint`), per-side strokes, dash patterns
   (`geometry::dash_fit_pieces`, `resolved_dashes`, cut with `kurbo::dash`), each end's cap, joins
-  and mitre limit, the path trimmed under its arrowheads and its markers united with the band into
+  and mitre limit, the path cut to the stroke's trim and under its arrowheads and its markers united with the band into
   one shape. An inside or outside stroke is laid at twice the width, then intersected with or
   subtracted from the shape. A profiled stroke's band is `profile::ink`'s pieces (§5.3), laid along
   the whole trimmed path and flattened, in place of the per-width laying.
