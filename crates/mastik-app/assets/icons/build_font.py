@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["fonttools>=4.50", "skia-pathops>=0.8"]
+# ///
 """Build `assets/fonts/MastikIcons.ttf` from `glyphs.json`.
 
 Each glyph is drawn on a 16-unit grid: `stroke` is a centreline stroked at 1 unit with
@@ -6,11 +10,12 @@ out of the result (the gaps between a filled hand's fingers), and `transform` (o
 `translate`, `rotate` or `matrix`) applies to all three. The grid maps onto a 1024-unit em with an
 ascent of 960, so an icon fills the em box the way the rest of the chrome expects.
 
-Needs fontTools and skia-pathops. On this repository's Windows machines, run it in WSL:
+Run it with uv, the same on Windows, macOS and Linux, from the repository root:
 
-    python3 -m venv ~/iconfont-venv
-    ~/iconfont-venv/bin/pip install fonttools skia-pathops
-    ~/iconfont-venv/bin/python -I crates/mastik-app/assets/icons/build_font.py
+    uv run crates/mastik-app/assets/icons/build_font.py
+
+The block above names its Python and its packages (fontTools, skia-pathops); uv fetches
+both into its own cache on the first run, so neither a system Python nor a venv is needed.
 """
 
 import json

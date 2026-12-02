@@ -2402,7 +2402,7 @@ mod tests {
         assert!(
             font.windows(stamp.len()).any(|w| w == stamp.as_bytes()),
             "MastikIcons.ttf was not built from the current glyphs.json (want \
-             `{stamp}`); rebuild it with assets/icons/build_font.py"
+             `{stamp}`); rebuild it with `uv run crates/mastik-app/assets/icons/build_font.py`"
         );
     }
 

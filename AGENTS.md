@@ -89,7 +89,8 @@ everywhere. Then say so and change it everywhere.
 - **Icons come from the icon font.** Reuse a glyph that already means the thing: the
   same concept wears the same glyph everywhere, and one glyph never means two things. A new
   glyph follows the *Drawing rules* in `app-chrome.md` and should be legible at the size it
-  is drawn. Then rebuild the font.
+  is drawn. Then rebuild the font: `uv run crates/mastik-app/assets/icons/build_font.py`,
+  the same on every platform.
 - **Behave like the neighbours, too.** Match the existing hover and disabled states, the
   cursors, the tooltips' wording, the focus and keyboard behaviour (Escape, Enter, arrows,
   Tab), the undo step names, the status-line messages and the empty-state text. A control

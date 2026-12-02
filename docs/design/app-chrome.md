@@ -22,7 +22,7 @@ How `mastik-app` draws its window and panels: the toolkit choice, the shared wid
 ### Icons (`theme::icon`)
 
 - **The app draws every icon from its own font**, `assets/fonts/MastikIcons.ttf` (family *Mastik Icons*), which `theme::install` registers as the `mastik-icons` family; `theme::icon_text` and `theme::icon_font` set a glyph in it. Each `theme::icon` constant holds a Private Use Area codepoint.
-- **The source is `assets/icons/glyphs.json`**: per icon, its name (the constant in lower kebab, `FOLDER_SIMPLE` → `folder-simple`), its codepoint and SVG path data on a 16-unit grid — `stroke` (a centreline stroked at 1 unit, round caps and joins), optional `fill`, optional `cut` (stroked the same way and taken out of the fill), optional `transform`. `assets/icons/build_font.py` builds the TTF from it (fontTools and skia-pathops; run in WSL, as its header says). A changed glyph means a rebuilt font.
+- **The source is `assets/icons/glyphs.json`**: per icon, its name (the constant in lower kebab, `FOLDER_SIMPLE` → `folder-simple`), its codepoint and SVG path data on a 16-unit grid — `stroke` (a centreline stroked at 1 unit, round caps and joins), optional `fill`, optional `cut` (stroked the same way and taken out of the fill), optional `transform`. `assets/icons/build_font.py` builds the TTF from it (`uv run crates/mastik-app/assets/icons/build_font.py` on any platform: the script declares its Python and packages, which uv fetches). A changed glyph means a rebuilt font.
 - **Drawing rules:**
   - 16 px grid, 1 px margin: everything inside 14×14.
   - One stroke, 1 px, round caps and joins, centred on a half pixel so a straight line covers one pixel row at 100%. A drawing that turns on a single stem uses the 7.5 axis.
