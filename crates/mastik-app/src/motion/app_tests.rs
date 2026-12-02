@@ -1144,3 +1144,122 @@ fn the_length_menu_sets_a_preset() {
         "the preset is the length"
     );
 }
+
+/// One canvas frame of 800×600 given `events`, a tenth of a second after the last.
+fn canvas_frame(f: &mut F, events: Vec<egui::Event>) {
+    let time = f.ctx.input(|i| i.time) + 0.1;
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        )),
+        time: Some(time),
+        events,
+        ..Default::default()
+    };
+    let app = &mut f.app;
+    let _ = f.ctx.run_ui(input, |ui| {
+        app.motion_tick(ui.ctx());
+        app.canvas_ui(ui);
+    });
+}
+
+/// A canvas drag in world space from `from` to `to`, in eight steps. The move
+/// starts from the first step, so it carries the layer 7/8 of the way.
+fn canvas_drag(f: &mut F, from: mastik_core::kurbo::Point, to: mastik_core::kurbo::Point) {
+    let rect = f.app.canvas_rect;
+    let at = |app: &MastikApp, w| app.to_screen(w, rect, 1.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let start = at(&f.app, from);
+    canvas_frame(f, vec![egui::Event::PointerMoved(start)]);
+    canvas_frame(f, vec![button(start, true)]);
+    for step in 1..=8 {
+        let w = from + (to - from) * (f64::from(step) / 8.0);
+        let p = at(&f.app, w);
+        canvas_frame(f, vec![egui::Event::PointerMoved(p)]);
+    }
+    let end = at(&f.app, to);
+    canvas_frame(f, vec![button(end, false)]);
+    canvas_frame(f, Vec::new());
+}
+
+/// A canvas move of a posed layer lands from where it is drawn: a card keyed
+/// far right, dragged left at the playhead, stays in its frame even though its
+/// stored place moved as far would leave it.
+/// flip: `move_destination` measuring the stored bounds → fails at "stays in
+/// its frame".
+#[test]
+fn a_posed_layer_moves_from_where_it_is_drawn() {
+    use mastik_core::kurbo::{Point, Vec2};
+    let mut f = fixture();
+    let mut tracks = f.app.session.doc.get(f.card).unwrap().tracks().to_vec();
+    tracks[0].value.keys[1].value = Value::Number(300.0);
+    let card = f.card;
+    f.app.session.adopt_document(
+        {
+            let mut doc = f.app.session.doc.clone();
+            doc.apply(&Transaction(vec![Operation::SetTracks {
+                id: card,
+                tracks,
+            }]))
+            .unwrap();
+            doc
+        },
+        None,
+    );
+    f.app.session.selection.set_one(card);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.camera.center = Point::new(200.0, 200.0);
+    f.app.session.camera.zoom = 1.0;
+    for _ in 0..2 {
+        canvas_frame(&mut f, Vec::new());
+    }
+    assert_eq!(drawn_x(&f), 320.0, "the fixture draws the card at its key");
+    let from = Point::new(370.0, 55.0);
+    // By -227.5 to x 92.5, clear of every snap; the stored place moved as far
+    // is at -207.5, out of the frame.
+    canvas_drag(&mut f, from, from - Vec2::new(260.0, 0.0));
+    assert_eq!(
+        f.app.session.doc.get(card).and_then(|n| n.parent()),
+        Some(f.screen),
+        "stays in its frame"
+    );
+    assert!(
+        (drawn_x(&f) - 92.5).abs() <= 0.5,
+        "drawn where it was dropped: {}",
+        drawn_x(&f)
+    );
+}
+
+/// A commit at the playhead draws the layer posed under its new design at
+/// once, not for a frame at the old pose.
+/// flip: `clear_preview` keeping the old playhead layer → fails at "posed
+/// under the new design".
+#[test]
+fn a_commit_at_the_playhead_poses_the_new_design_at_once() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.motion_tick(&f.ctx.clone());
+    let design = f.app.session.doc.get(f.card).unwrap().transform();
+    let y = |f: &F| {
+        f.app
+            .session
+            .preview_world_transform(f.card)
+            .unwrap()
+            .translation()
+            .y
+    };
+    assert_eq!(y(&f), 30.0, "the fixture's card");
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetTransform {
+        id: f.card,
+        transform: Affine::translate((0.0, 10.0)) * design,
+    }])));
+    assert_eq!(y(&f), 40.0, "posed under the new design");
+}

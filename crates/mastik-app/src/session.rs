@@ -1687,13 +1687,7 @@ impl EditorSession {
     /// scope or the document moved. A live gesture keeps its preview until its
     /// next frame lays it over the new layer.
     pub(crate) fn refresh_playhead(&mut self) {
-        let ops = self
-            .motion
-            .at()
-            .map(|(owner, _)| {
-                crate::motion::playhead_ops(&self.doc, &self.resolved, owner, self.motion.playhead)
-            })
-            .filter(|tx| !tx.0.is_empty());
+        let ops = self.playhead_now();
         if ops == self.playhead {
             return;
         }
@@ -1708,6 +1702,17 @@ impl EditorSession {
                 self.drawn = next_revision();
             }
         }
+    }
+
+    /// The playhead's layer as the document stands now: the scope posed at the
+    /// playhead, `None` outside Motion mode or with nothing to pose.
+    fn playhead_now(&self) -> Option<Transaction> {
+        self.motion
+            .at()
+            .map(|(owner, _)| {
+                crate::motion::playhead_ops(&self.doc, &self.resolved, owner, self.motion.playhead)
+            })
+            .filter(|tx| !tx.0.is_empty())
     }
 
     /// [`Self::clear_preview`] for a **cancelled gesture**, which must spare a live
@@ -1745,6 +1750,9 @@ impl EditorSession {
     /// `adopt_document`, `fonts_changed` and the end of a canvas drag.
     /// [`Self::clear_gesture_preview`] is the one that spares the session.
     pub fn clear_preview(&mut self) {
+        // Posed again first: after a commit the old layer draws the new design
+        // under the old tracks, which flashes for a frame until the next tick.
+        self.playhead = self.playhead_now();
         self.overrides = self.playhead_overrides();
         self.drawn = next_revision();
         self.session_preview = None;

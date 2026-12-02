@@ -755,7 +755,9 @@ the exported page and a take's video (`play.md`).
   moves.
 - **It is a standing preview under every gesture's.** `set_preview` and `set_session_preview`
   lay their transaction over it (`under_playhead`), and `clear_preview` falls back to it
-  (`playhead_overrides`), so ending a gesture never drops the pose. A gesture's preview is drawn
+  (`playhead_overrides`), so ending a gesture never drops the pose. `clear_preview` poses the
+  scope again first (`playhead_now`): a commit clears the preview, and the old layer would draw
+  the new design under the old tracks for a frame. A gesture's preview is drawn
   as its commit will key it (`motion::preview_ops`: the rewrite below with throwaway ids, each
   layer it keys drawn at the playhead under its new tracks); a text session's is drawn as it
   stands.
@@ -764,7 +766,9 @@ the exported page and a take's video (`play.md`).
   placement onto the committed layer (`EditorSession::unposed_world`).
 - **Snapping follows the pose too** (`EditorSession::playhead_bounds`): a layer the playhead
   poses, and everything under it, is a snap target where it is drawn (`canvas::shape_targets`),
-  and a move's own box starts from where the playhead draws the selection (`snapped_move`).
+  and a move's own box starts from where the playhead draws the selection (`snapped_move`). The
+  frame a move lands in is judged from there too (`move_destination`), or a layer keyed far
+  from its design would leave its frame when its stored place moved out of it.
   Point snapping, outlines and baselines still read the stored geometry.
 
 ### The commit-door rewrite

@@ -4370,7 +4370,7 @@ impl MastikApp {
     /// frame hop, and a layer in a frame inside a group only between that group's
     /// frames. Shared with [`Self::draw_frame_drop_outline`].
     fn move_destination(&self, id: NodeId, delta: Vec2) -> Option<NodeId> {
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let doc = &self.session.doc;
         let root = self.session.page;
         let node = doc.get(id)?;
         let parent = node.parent();
@@ -4387,7 +4387,8 @@ impl MastikApp {
         if !can_hop {
             return None;
         }
-        let landed = res.world_bounds(id)? + delta;
+        // Where it is drawn: in Motion mode a posed layer lands from the playhead's place.
+        let landed = self.session.playhead_bounds(id)? + delta;
         // An in-flow item leaves its layout only when the pointer does: its box
         // may overflow the frame, while the pointer is shared by a block's items.
         if build::is_flex_item(doc, id)
