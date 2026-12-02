@@ -629,7 +629,7 @@ impl MastikApp {
             return;
         }
         // The drag edge lights as the layers panel's does, after the same dwell.
-        self.timeline_edge = crate::app::fold_panel_edge(ui, "timeline", true, self.timeline_edge);
+        self.timeline_edge = crate::app::fold_panel_edge(ui, "timeline", self.timeline_edge);
         let style = crate::app::retune_panel_edge(ui, self.timeline_edge.lit());
         let inner_style = style.clone();
         let shown = egui::Panel::bottom("timeline")

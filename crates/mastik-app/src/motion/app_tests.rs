@@ -1197,9 +1197,10 @@ fn an_empty_timeline_keeps_its_dragged_height() {
 }
 
 /// The panel's top edge lights as the layers panel's does: not as the pointer
-/// arrives, but once it has rested there.
-/// flip: `fold_panel_edge` reading the right edge for the timeline → fails at
-/// "lit after the dwell".
+/// arrives, but once it has rested there, anywhere egui shows the resize
+/// cursor — here 6pt inside the panel, past the 3pt grab radius.
+/// flip: `fold_panel_edge` measuring the band as the grab radius about the edge
+/// → fails at "lit after the dwell".
 #[test]
 fn the_timelines_edge_lights_after_a_rest() {
     let mut f = fixture();
@@ -1225,7 +1226,7 @@ fn the_timelines_edge_lights_after_a_rest() {
     at_time(
         &mut f,
         0.1,
-        vec![egui::Event::PointerMoved(egui::pos2(700.0, top))],
+        vec![egui::Event::PointerMoved(egui::pos2(950.0, top + 6.0))],
     );
     at_time(&mut f, 0.15, vec![]);
     assert!(!f.app.timeline_edge.lit(), "dark as the pointer arrives");

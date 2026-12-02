@@ -1781,7 +1781,7 @@ pub enum ChromeHold {
 }
 
 /// How long the pointer rests on the layers panel's drag edge before it lights, so a
-/// pointer merely crossing the 7pt band does not light it.
+/// pointer merely crossing the edge does not light it.
 const EDGE_DWELL: f64 = 0.2;
 
 /// Whether the layers panel's drag edge is lit, and since when (seconds on
@@ -1831,34 +1831,25 @@ impl EdgeDwell {
 }
 
 /// One frame of a resizable `egui::Panel`'s `dwell`, its inputs gathered from the
-/// `Context`: the band is egui's grab radius plus half a point about the panel's
-/// moving edge (`top`'s, else its right), read off last frame's `PanelState`, not
-/// the private `__resize` response. Called only while the panel is drawn, so a
-/// hidden panel's dwell freezes.
-pub(crate) fn fold_panel_edge(
-    ui: &egui::Ui,
-    panel: &str,
-    top: bool,
-    dwell: EdgeDwell,
-) -> EdgeDwell {
+/// `Context`. The band is wherever egui's own edge widget was hovered last frame:
+/// its hit test reaches past the grab radius by the interact radius, so a band
+/// measured from the grab radius alone left a strip that showed the resize
+/// cursor and never lit. Called only while the panel is drawn, so a hidden
+/// panel's dwell freezes.
+pub(crate) fn fold_panel_edge(ui: &egui::Ui, panel: &str, dwell: EdgeDwell) -> EdgeDwell {
     let ctx = ui.ctx();
-    let reach = ui.style().interaction.resize_grab_radius_side + 0.5;
-    let rect = egui::PanelState::load(ctx, egui::Id::new(panel)).map(|s| s.outer_rect);
-    let (now, pos, pressed, down) = ctx.input(|i| {
+    let (now, pressed, down) = ctx.input(|i| {
         (
             i.time,
-            i.pointer.hover_pos(),
             i.pointer.button_pressed(egui::PointerButton::Primary),
             // Primary, not `any_down` (a middle-button pan would hold the edge lit).
             i.pointer.button_down(egui::PointerButton::Primary),
         )
     });
-    // No rect before the panel stored one: the band is empty.
-    let in_band = match (rect, pos) {
-        (Some(r), Some(p)) if top => (p.y - r.top()).abs() <= reach && r.x_range().contains(p.x),
-        (Some(r), Some(p)) => (p.x - r.right()).abs() <= reach,
-        _ => false,
-    };
+    // egui names the edge's widget `<panel id>.with("__resize")`.
+    let in_band = ctx
+        .read_response(egui::Id::new(panel).with("__resize"))
+        .is_some_and(|r| r.hovered() || r.dragged());
     let next = dwell.advance(now, in_band, pressed, down);
     if let Some(due) = next.due() {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
@@ -10149,7 +10140,7 @@ impl MastikApp {
         // The drag edge's lit states, retuned to the accent border colours on the parent
         // ui (restored after: the rail, canvas and inspector still draw into it). Hover
         // lights only after `EDGE_DWELL`, by handing egui the resting edge's colour until then.
-        self.layers_edge = fold_panel_edge(ui, "layers", false, self.layers_edge);
+        self.layers_edge = fold_panel_edge(ui, "layers", self.layers_edge);
         let style = retune_panel_edge(ui, self.layers_edge.lit());
         let inner_style = style.clone();
         let shown = egui::Panel::left("layers")
