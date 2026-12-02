@@ -28,8 +28,82 @@ along a path, onion skin, a list's
 below go there as each part lands.
 
 **Next**, in order:
-- animated SVG;
-- scroll-driven timelines through `animation-timeline`.
+
+- **Animated SVG.** An SVG export can play the timelines its layer holds, in CSS inside the
+  file, so it needs no script and moves wherever the SVG is shown, `<img>` included.
+  - **An opt-in per spec**: `ExportSpec::motion`, *Still* (the default, today's bytes) or
+    *Animated*, a fourth `ui::segmented_tipped` pair in the export card's *SVG settings* after
+    *viewBox*, unavailable while nothing under the subjects is keyed (*Nothing here is
+    animated*). The CLI takes `--animated` with `--svg` only. *Copy as SVG*, the PDF's SVG and
+    code export's inline SVG stay still. Kept, inert, under other formats, as `colour` is; a
+    schema bump, since an older build would drop it.
+  - **The same CSS as code export, not a mirror of it.** The SVG writer takes its keyframes,
+    property names, clock and reduced-motion wrap from the code export's motion builder, and
+    writes only the placement itself: a `<style>` of `@property`, `@keyframes` and rules on the
+    elements' ids, each element's transform split about its pivot as code export splits it, with
+    `transform-box: fill-box` where the pivot asks. Which tracks play is `motion::scope` over the
+    subject: a screen's timeline on load, an instance's main's on the instance's clock.
+  - **What it carries**: x, y, rotation and scale, opacity, visibility, a solid fill's and a
+    stroke's colour, a stroke's width, the first stroke's trim (`Defs::trims`, already the SVG
+    writer's) and a gradient stop's colour. Size, radius, shadows, blurs and a path are left out
+    and reported in `svg::Export`'s lists, as `STILLED` is, and the card names them under the
+    pair. A scroll-driven timeline is left out: a picture has no scroll.
+  - Checked in Chrome, Safari and Firefox both inline and as `<img>`, where `@property` is the
+    piece to prove; at rest the file draws the still file's picture.
+- **Scroll-driven timelines through `animation-timeline`.** A timeline can follow the scroll
+  instead of time, and code export plays it with no script.
+  - **The drive is the timeline's**: `Timeline::drive`, `Time` (the default),
+    `Scroll { frame: Option<LayerId>, from, to }` (the screen's own scroll or one of its scrolling
+    frames; `None` on a main is the nearest scrolling frame above each use) or `View(ViewRange)`
+    (a main's timeline only, each use its own subject; *As it enters*, *While it crosses*, *As it
+    leaves*, *While fully in view*: CSS's `entry`, `cover`, `exit`, `contain`). `start` is read
+    only over time, and stays its own field because an instance's clock shares `Start`.
+    `Timeline::check` refuses `to ≤ from`, a non-finite number and `View` on a screen's timeline.
+    A named frame gone or no longer scrolling holds the design, as a scroll effect's does. Schema
+    v29, `drive` skipped at `Time`; the snapshot carries it, additive.
+  - **Keys keep their milliseconds**; the range is laid over the length, as CSS lays keyframe
+    percentages over `animation-range`, so the evaluator, the doors and the tracks' format do
+    not change, and a range change stretches the keys.
+  - **The header**: one *Plays* dropdown replaces the start dropdown, its time starts under an
+    *Over time* eyebrow, then *With the scroll* and *In view* (dimmed on a screen, *In view
+    follows each use of a component as it scrolls past. Make this a component to use it*;
+    *With the scroll* dimmed with *Nothing on this screen scrolls*). Under scroll the playhead
+    and length slot hold the scroller (`layer_combo`, the screen then its scrolling frames) and
+    *From* and *To* in px; a new drive starts at 0 to the screen's height less the device's, else
+    0 to 600. Steps: *Timeline plays with the scroll*, *Timeline range*, *Timeline scroller*.
+  - **Disabled with their reason, not removed**: play and loop (*This timeline follows the
+    scroll. Scroll in the player to play it*), the fps snap (keys snap to whole px, in view to
+    whole percent), the instance's *Motion* card's clock (*<Main> plays in view: each use runs it
+    as it scrolls past, so there is no clock to set*), and a list's *Stagger* (*The rows follow
+    the scroll, so there is nothing to wait*), which code export leaves out and reports.
+  - **The panel** reads in px of the scroller's offset (in view, percent of the range); a key
+    sits at `from + ms / length × (to − from)` and a drag or the Key card writes the ms landing on
+    a whole px. The canvas never scrolls the frame: the playhead poses, and a dashed box on the
+    scroller shows the view at that offset. A nested use of an in-view main shows its bar as
+    *plays <Main> · in view · as it enters*, unticked.
+  - **In view is a main's only.** A plain layer's reveal is a component; revisit if dogfooding
+    finds the component step is the friction. The scroll effect stays as the prototype's
+    per-layer setting; writing it to code export the same way is a later slice.
+  - **The player**: an owner's time is `length × clamp((offset − from) / (to − from), 0, 1)`, in
+    view the share of its range the use's drawn root has crossed; poses still go down before the
+    scroll's patches. The screen's own offset is `Playing::stage_y`, so under *Fit* it holds at
+    *From*. A screen shown again reads the offset it opens at; *Reduce motion* holds the design;
+    `Player::has_timelines` counts these owners.
+  - **Code export** first writes a scrolling frame as a scroll container (`overflow` on its axis;
+    today it is a clipped box). Then the same keyframes with `animation-duration: auto`,
+    `animation-timeline` and `animation-range` written after the `animation` shorthand, which
+    resets them: `scroll(root block)` for the screen's own scroll, a named `scroll-timeline`
+    (`--m-<class>`) on a frame with `timeline-scope` on the screen when a keyed layer sits
+    outside it, `scroll(nearest block)` on a main, and on an in-view main a `view-timeline` its
+    root names (the nearest name wins, so nested uses keep their own). All of it inside
+    `@supports (animation-timeline: scroll())` and the reduced-motion wrap. *Sticky* and *Fixed*
+    pins are reported, not written, until a later slice. A `code_motion_scroll` test scrolls
+    Chrome to three offsets and compares each with the player's pose. If Firefox lacks
+    `timeline-scope`, report it rather than hoist the timeline.
+  - **MCP, diff**: `set_timeline` takes `drive` (`"time"`, `{"scroll": {"frame", "from",
+    "to"}}`, `{"view": "enter"}`); `set_track` keys stay in ms and its result echoes each key's
+    px. Diff lines: *motion plays: after the transition → with Feed's scroll, 0–600 px*, *motion
+    range: …*.
 
 ## Later · Player
 
