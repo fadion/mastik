@@ -160,7 +160,12 @@ impl MastikApp {
         };
         let ms_of = |shown: f64| (shown - a) / b;
         let was = (a + f64::from(first.ms) * b).round();
-        let mut ms = was;
+        // Both land on release, so a scrub holds its number until then.
+        let (time_held, value_held) = (
+            egui::Id::new("motion-key-time"),
+            egui::Id::new("motion-key-value"),
+        );
+        let mut ms = motion::panel::scrub_held(ui, time_held, was);
         let mut out: Option<Transaction> = None;
         let mut name = if refs.len() == 1 {
             "Move key"
@@ -193,6 +198,7 @@ impl MastikApp {
                 true => "When the keys sit on the timeline: a time moves every one there",
                 false => "When the key sits on the timeline",
             });
+            self.hold_scrub(ui, time_held, &rt, ms);
             // Compared in the unit shown, so a place that rounds back to
             // itself moves nothing.
             let to = ms_of(ms.round()).round().max(0.0) as u32;
@@ -211,7 +217,7 @@ impl MastikApp {
                 (Some(nums), Some((_, p))) => {
                     let (scale, unit, digits) = unit_of(*p);
                     let mixed = nums.iter().any(|n| (n - nums[0]).abs() > 1e-9);
-                    let mut shown = nums[0] * scale;
+                    let mut shown = motion::panel::scrub_held(ui, value_held, nums[0] * scale);
                     let rv = ui::value_field_suffixed(
                         ui,
                         egui::vec2(half, ui::CONTROL_H),
@@ -233,6 +239,7 @@ impl MastikApp {
                         Some(_) => "The key's offset from the design",
                         None => "The key's value",
                     });
+                    self.hold_scrub(ui, value_held, &rv, shown);
                     let mut nv = shown / scale;
                     if let Some(r) = p.range() {
                         nv = nv.clamp(*r.start(), *r.end());

@@ -1144,7 +1144,7 @@ impl MastikApp {
     /// presets; under a scroll the range, *From* and *To* in px; in view, which
     /// stretch of the view. Answers a new timeline and its step's name.
     fn length_menu(
-        &self,
+        &mut self,
         ui: &mut egui::Ui,
         t: &Timeline,
         editable: bool,
@@ -1168,12 +1168,16 @@ impl MastikApp {
                             tooltip: "",
                         }),
                         &mut len,
-                        ui::Scrub::fine(0.05, 2).range(0.001..=600.0),
+                        // Whole seconds under the hand; a fraction is typed.
+                        ui::Scrub::whole(0.1).range(0.001..=600.0),
                         |d| d.custom_formatter(ui::number(2)),
                     )
                     .0
                     .on_hover_text(tip);
-                    hold_scrub(ui, held, &resp, len);
+                    if resp.dragged() {
+                        len = len.max(1.0);
+                    }
+                    self.hold_scrub(ui, held, &resp, len);
                     let typed = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
                     let mut to = (typed != t.length_ms && !resp.dragged() && !resp.has_focus())
                         .then_some(typed);
@@ -1228,7 +1232,7 @@ impl MastikApp {
                             0 => "Where on the scroll the timeline starts",
                             _ => "Where on the scroll the timeline ends; the keys stretch over the range",
                         });
-                        hold_scrub(ui, held[i], &resp, ends[i]);
+                        self.hold_scrub(ui, held[i], &resp, ends[i]);
                         engaged |= resp.dragged() || resp.has_focus();
                     }
                     let [f, to2] = ends.map(f64::round);
@@ -2048,22 +2052,35 @@ fn header_menu<R>(
         .map(|r| r.inner)
 }
 
-/// A header field's value this pass: the one its scrub holds under `id`, else
-/// `stored`. A field reset to the stored value every pass would scrub only
-/// the pass's own movement, since the timeline commits on release alone.
-fn scrub_held(ui: &egui::Ui, id: egui::Id, stored: f64) -> f64 {
+/// The value this pass of a field that lands on release: the one its scrub
+/// holds under `id`, else `stored`. A field reset to the stored value every
+/// pass would scrub only the pass's own movement.
+pub(crate) fn scrub_held(ui: &egui::Ui, id: egui::Id, stored: f64) -> f64 {
     ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(stored)
 }
 
-/// Keep `value` under `id` while `resp`'s scrub lasts, and drop it after, for
-/// [`scrub_held`] to hand back.
-fn hold_scrub(ui: &egui::Ui, id: egui::Id, resp: &egui::Response, value: f64) {
-    ui.data_mut(|d| match resp.dragged() {
-        true => {
-            d.insert_temp(id, value);
+impl MastikApp {
+    /// Keep `value` under `id` while `resp`'s scrub lasts, for [`scrub_held`] to
+    /// hand back, and drop it after. While it lasts the scrub is a gesture in
+    /// flight, so `Escape` or a right-click calls it off and puts the stored
+    /// number back, rather than closing the menu or card around it.
+    pub(crate) fn hold_scrub(
+        &mut self,
+        ui: &egui::Ui,
+        id: egui::Id,
+        resp: &egui::Response,
+        value: f64,
+    ) {
+        if resp.dragged() && !self.gesture_cancelled {
+            ui.data_mut(|d| d.insert_temp(id, value));
+            self.in_flight.held_scrub = Some(id);
+        } else {
+            ui.data_mut(|d| d.remove::<f64>(id));
+            if self.in_flight.held_scrub == Some(id) {
+                self.in_flight.held_scrub = None;
+            }
         }
-        false => d.remove::<f64>(id),
-    });
+    }
 }
 
 /// `ms` on `t` as the panel writes a place: seconds over time, a whole px of

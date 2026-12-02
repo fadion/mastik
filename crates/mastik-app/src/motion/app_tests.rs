@@ -1510,3 +1510,149 @@ fn a_commit_at_the_playhead_poses_the_new_design_at_once() {
     }])));
     assert_eq!(y(&f), 40.0, "posed under the new design");
 }
+
+/// Every text the full app drew this pass, with its rect.
+fn texts(out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+    fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match s {
+            egui::Shape::Text(t) => {
+                out.push((t.galley.text().to_owned(), t.visual_bounding_rect()))
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    out.shapes.iter().for_each(|c| walk(&c.shape, &mut v));
+    v
+}
+
+/// `Escape` mid-scrub of the Length field puts the length back and leaves the
+/// menu open; the scrub moves in whole seconds.
+/// flip: `hold_scrub` not arming `InFlight::held_scrub` → fails at "the menu
+/// stays open".
+#[test]
+fn escape_mid_length_scrub_keeps_the_menu() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let before = f.app.motion_timeline().unwrap_or_default().length_ms;
+    let face = crate::motion::panel::seconds(f64::from(before));
+    let head = texts(&out)
+        .into_iter()
+        .find(|(t, _)| *t == face)
+        .map(|(_, r)| r.center())
+        .expect("face");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(head)]);
+    pass(&f.ctx, &mut f.app, vec![button(head, true)]);
+    pass(&f.ctx, &mut f.app, vec![button(head, false)]);
+    let out = pass(&f.ctx, &mut f.app, vec![]);
+    let field = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Length")
+        .map(|(_, r)| r.center())
+        .expect("field");
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(field)]);
+    pass(&f.ctx, &mut f.app, vec![button(field, true)]);
+    let mut at = field;
+    for _ in 0..20 {
+        at.x += 5.0;
+        pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(at)]);
+    }
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let open = |o: &egui::FullOutput| texts(o).iter().any(|(t, _)| t == "Length");
+    let len = |f: &F| f.app.motion_timeline().map(|t| t.length_ms);
+    // The field's number: the one text beside the Length label on its row.
+    let shown = |o: &egui::FullOutput| {
+        texts(o)
+            .into_iter()
+            .find(|(t, r)| (r.center().y - field.y).abs() < 4.0 && t.parse::<f64>().is_ok())
+            .map(|(t, _)| t)
+    };
+    let o = pass(&f.ctx, &mut f.app, vec![]);
+    let mid = shown(&o).expect("the scrubbed number");
+    assert!(
+        !mid.contains('.') && mid != "1",
+        "the scrub moved in whole seconds: {mid}"
+    );
+    pass(&f.ctx, &mut f.app, vec![escape]);
+    for _ in 0..2 {
+        pass(&f.ctx, &mut f.app, vec![]);
+    }
+    pass(&f.ctx, &mut f.app, vec![button(at, false)]);
+    let o = pass(&f.ctx, &mut f.app, vec![]);
+    assert!(open(&o), "the menu stays open");
+    assert_eq!(
+        shown(&o).as_deref(),
+        Some("1"),
+        "the field shows the length again"
+    );
+    assert_eq!(len(&f), Some(before), "the length is put back");
+}
+
+/// A scrub of the Key card's Time carries the key along the whole drag and
+/// moves it on release, rather than snapping back to the stored time each pass.
+/// flip: `key_time_value` without `scrub_held` → fails at "the key moved with
+/// the whole drag".
+#[test]
+fn scrubbing_a_keys_time_moves_it() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    f.app.session.motion.selected = vec![crate::motion::KeyRef {
+        node: f.card,
+        track,
+        ms: 500,
+    }];
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let field = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Time")
+        .map(|(_, r)| r.center())
+        .expect("the Key card's Time");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(field)]);
+    pass(&f.ctx, &mut f.app, vec![button(field, true)]);
+    let mut at = field;
+    for _ in 0..20 {
+        at.x += 4.0;
+        pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(at)]);
+    }
+    pass(&f.ctx, &mut f.app, vec![button(at, false)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    let keys: Vec<u32> = f.app.session.doc.get(f.card).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.ms)
+        .collect();
+    // 80 points at 2.5 ms a point.
+    assert!(
+        keys[1] >= 650,
+        "the key moved with the whole drag: {keys:?}"
+    );
+}

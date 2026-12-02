@@ -296,6 +296,11 @@ pub(crate) struct InFlight {
     /// well draws the key on its kind's last band to keep the drag alive; a
     /// release the band still missed drops the preview it set with this.
     pub(crate) well_band: Option<(NodeId, (u8, usize))>,
+    /// The `egui` data key a field that lands on release holds its scrubbed
+    /// number under (`motion::panel::hold_scrub`). egui drops its own drag on
+    /// `Escape` before the app sees the press, so this is what tells the cancel a
+    /// scrub was live, and what it drops to put the stored number back.
+    pub(crate) held_scrub: Option<egui::Id>,
 }
 
 impl InFlight {
@@ -515,6 +520,13 @@ mod in_flight_tests {
                 "well_band",
                 InFlight {
                     well_band: Some((id, (1, 0))),
+                    ..Default::default()
+                },
+            ),
+            (
+                "held_scrub",
+                InFlight {
+                    held_scrub: Some(egui::Id::new("held")),
                     ..Default::default()
                 },
             ),
@@ -3662,6 +3674,7 @@ impl MastikApp {
         self.in_flight.retouch_scrub = None;
         self.in_flight.vision_scrub = None;
         self.in_flight.track_drag = None;
+        self.in_flight.held_scrub = None;
         // Released where their panel was not drawn: nothing of theirs lands later.
         // An edge or well band drag still held owned the preview its valve never
         // got to clear.
@@ -3846,6 +3859,10 @@ impl MastikApp {
         }
         // And prototype mode's held number: its field shows the saved one again.
         self.proto.scrub = None;
+        // And a field that lands on release: it shows the stored number again.
+        if let Some(id) = self.in_flight.held_scrub.take() {
+            ctx.data_mut(|d| d.remove::<f64>(id));
+        }
         // And a scrub that commits as it goes (the List card's *Rows*): its steps
         // are taken back and the redo it held aside put back, unless another step
         // landed over them.
