@@ -1145,6 +1145,223 @@ fn the_length_menu_sets_a_preset() {
     );
 }
 
+/// The panel with no timeline to show keeps the height it is dragged to, and
+/// its note sits at the names' inset.
+/// flip: `timeline_panel` without the content's minimum size → fails at "keeps
+/// the dragged height".
+#[test]
+fn an_empty_timeline_keeps_its_dragged_height() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.scope = None;
+    let p = panel_frame(&mut f, vec![]);
+    let note = p
+        .texts
+        .iter()
+        .find(|(t, _)| t.starts_with("Select a layer in a top-level frame"))
+        .map(|(_, r)| *r)
+        .expect("the note");
+    assert!(
+        note.left() >= crate::ui::CARD_MARGIN_X,
+        "inset from the edge: {note:?}"
+    );
+    let height = |f: &F| {
+        egui::PanelState::load(&f.ctx, egui::Id::new("timeline"))
+            .map(|s| s.outer_rect.height())
+            .unwrap_or_default()
+    };
+    let before = height(&f);
+    let top = 400.0 - before;
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let mut at = egui::pos2(700.0, top);
+    panel_frame(&mut f, vec![egui::Event::PointerMoved(at)]);
+    panel_frame(&mut f, vec![button(at, true)]);
+    for _ in 0..8 {
+        at.y -= 10.0;
+        panel_frame(&mut f, vec![egui::Event::PointerMoved(at)]);
+    }
+    panel_frame(&mut f, vec![button(at, false)]);
+    for _ in 0..3 {
+        panel_frame(&mut f, vec![]);
+    }
+    assert!(
+        (height(&f) - (before + 80.0)).abs() < 1.0,
+        "keeps the dragged height: {before} → {}",
+        height(&f)
+    );
+}
+
+/// The panel's top edge lights as the layers panel's does: not as the pointer
+/// arrives, but once it has rested there.
+/// flip: `fold_panel_edge` reading the right edge for the timeline → fails at
+/// "lit after the dwell".
+#[test]
+fn the_timelines_edge_lights_after_a_rest() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let at_time = |f: &mut F, t: f64, events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 400.0),
+            )),
+            time: Some(t),
+            events,
+            ..Default::default()
+        };
+        let app = &mut f.app;
+        let _ = f.ctx.run_ui(input, |ui| app.timeline_panel(ui));
+    };
+    at_time(&mut f, 0.0, vec![]);
+    let top = egui::PanelState::load(&f.ctx, egui::Id::new("timeline"))
+        .expect("the panel's rect")
+        .outer_rect
+        .top();
+    at_time(
+        &mut f,
+        0.1,
+        vec![egui::Event::PointerMoved(egui::pos2(700.0, top))],
+    );
+    at_time(&mut f, 0.15, vec![]);
+    assert!(!f.app.timeline_edge.lit(), "dark as the pointer arrives");
+    at_time(&mut f, 0.5, vec![]);
+    assert!(f.app.timeline_edge.lit(), "lit after the dwell");
+}
+
+/// A row's name in the timeline selects its layer.
+/// flip: `timeline_body` dropping `LaneAct::Select` → fails at "the screen's row
+/// selects it".
+#[test]
+fn a_rows_name_selects_its_layer() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    panel_frame(&mut f, vec![]);
+    let p = panel_frame(&mut f, vec![]);
+    let row = |p: &Painted, name: &str| {
+        p.texts
+            .iter()
+            .filter(|(t, _)| t == name)
+            .map(|(_, r)| r.center())
+            .next_back()
+            .unwrap_or_else(|| panic!("{name}'s row: {:?}", p.texts))
+    };
+    let screen = row(&p, "Screen");
+    panel_click(&mut f, screen);
+    assert_eq!(
+        f.app.session.selection.ids(),
+        &[f.screen],
+        "the screen's row selects it"
+    );
+}
+
+/// The rows scroll under the ruler by the wheel when they overflow the panel.
+/// flip: `timeline_body` ignoring the wheel → fails at "the wheel scrolls".
+#[test]
+fn the_rows_scroll_under_the_ruler() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.open = vec![f.card];
+    panel_frame(&mut f, vec![]);
+    let p = panel_frame(&mut f, vec![]);
+    let (_, name) = p
+        .texts
+        .iter()
+        .find(|(t, _)| t == "Card")
+        .expect("the card's row");
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -60.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+    };
+    panel_frame(&mut f, vec![egui::Event::PointerMoved(name.center())]);
+    for _ in 0..30 {
+        panel_frame(&mut f, vec![wheel.clone()]);
+    }
+    assert!(f.app.session.motion.scroll > 0.0, "the wheel scrolls");
+    // It stops at the last row.
+    for _ in 0..200 {
+        panel_frame(&mut f, vec![wheel.clone()]);
+    }
+    let end = f.app.session.motion.scroll;
+    for _ in 0..20 {
+        panel_frame(&mut f, vec![wheel.clone()]);
+    }
+    assert_eq!(f.app.session.motion.scroll, end, "held at the last row");
+    assert!(end < 2000.0, "short of the wheel's whole run: {end}");
+}
+
+/// The ruler's last label fits in the panel: the lanes end short of the edge
+/// by the label's width.
+/// flip: `timeline_body` without the `tail` → fails at "fits".
+#[test]
+fn the_rulers_last_label_fits() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    panel_frame(&mut f, vec![]);
+    let p = panel_frame(&mut f, vec![]);
+    let len = f.app.motion_timeline().unwrap_or_default().length_ms;
+    let last = crate::motion::panel::seconds(f64::from(len));
+    let r = p
+        .texts
+        .iter()
+        .filter(|(t, _)| *t == last)
+        .map(|(_, r)| *r)
+        .min_by(|a, b| a.top().total_cmp(&b.top()).reverse())
+        .expect("the last mark");
+    assert!(
+        r.right() <= 1400.0 - crate::ui::CARD_MARGIN_X + 0.5,
+        "fits: {r:?}"
+    );
+}
+
+/// Scrubbing the Length field moves the length on release; the field is not
+/// put back to the stored length each pass.
+/// flip: `length_menu` without `scrub_held` → fails at "the scrub set it".
+#[test]
+fn scrubbing_the_length_sets_it() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let p = panel_frame(&mut f, vec![]);
+    let before = f.app.motion_timeline().unwrap_or_default().length_ms;
+    let face = crate::motion::panel::seconds(f64::from(before));
+    let head = p
+        .texts
+        .iter()
+        .find(|(t, _)| *t == face)
+        .map(|(_, r)| r.center())
+        .expect("the length's face");
+    let open = panel_click(&mut f, head);
+    let field = open
+        .texts
+        .iter()
+        .find(|(t, _)| t == "Length")
+        .map(|(_, r)| r.center())
+        .expect("the Length field");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    panel_frame(&mut f, vec![egui::Event::PointerMoved(field)]);
+    panel_frame(&mut f, vec![button(field, true)]);
+    let mut at = field;
+    for _ in 0..20 {
+        at.x += 5.0;
+        panel_frame(&mut f, vec![egui::Event::PointerMoved(at)]);
+    }
+    panel_frame(&mut f, vec![button(at, false)]);
+    panel_frame(&mut f, vec![]);
+    let after = f.app.motion_timeline().unwrap_or_default().length_ms;
+    assert!(after > before + 50, "the scrub set it: {before} → {after}");
+}
+
 /// One canvas frame of 800×600 given `events`, a tenth of a second after the last.
 fn canvas_frame(f: &mut F, events: Vec<egui::Event>) {
     let time = f.ctx.input(|i| i.time) + 0.1;
@@ -1186,6 +1403,35 @@ fn canvas_drag(f: &mut F, from: mastik_core::kurbo::Point, to: mastik_core::kurb
     let end = at(&f.app, to);
     canvas_frame(f, vec![button(end, false)]);
     canvas_frame(f, Vec::new());
+}
+
+/// The timeline opening or resized under the canvas covers it, not pans it: the
+/// world point at the canvas's top-left stays there as its bottom edge moves.
+/// flip: `canvas_ui` without the bottom-edge camera shift → fails at "the top
+/// stays put".
+#[test]
+fn a_shorter_canvas_keeps_its_top_where_it_was() {
+    use mastik_core::kurbo::Point;
+    let mut f = fixture();
+    f.app.session.camera.center = Point::new(200.0, 200.0);
+    f.app.session.camera.zoom = 2.0;
+    let mut top = Vec::new();
+    for h in [600.0, 600.0, 380.0, 520.0] {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, h),
+            )),
+            ..Default::default()
+        };
+        let app = &mut f.app;
+        let _ = f.ctx.run_ui(input, |ui| app.canvas_ui(ui));
+        let rect = f.app.canvas_rect;
+        top.push(f.app.to_world(rect.min, rect, 1.0));
+    }
+    for t in &top[1..] {
+        assert!((t.y - top[0].y).abs() < 1e-9, "the top stays put: {top:?}");
+    }
 }
 
 /// A canvas move of a posed layer lands from where it is drawn: a card keyed

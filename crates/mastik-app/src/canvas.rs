@@ -2304,10 +2304,18 @@ impl MastikApp {
         let (resp, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         let rect = resp.rect;
         let ppp = ui.ctx().pixels_per_point();
+        let was = (self.canvas_rect, self.canvas_px.1);
         self.canvas_px = (
             ((rect.width() * ppp).round() as u32).max(1),
             ((rect.height() * ppp).round() as u32).max(1),
         );
+        // Only the bottom edge moved (the timeline opened, closed or was resized):
+        // the panel covers the canvas rather than pushing it, so the world under
+        // the top edge stays put. The camera is centred, so it moves half the change.
+        if was.0.min == rect.min && was.0.width() == rect.width() && was.0.height() > 0.0 {
+            let grew = f64::from(self.canvas_px.1) - f64::from(was.1);
+            self.session.camera.center.y += grew / 2.0 / self.session.camera.zoom;
+        }
         self.canvas_ppp = ppp;
         // `fold_chrome_hold` runs before this and reads the previous frame's.
         self.canvas_rect = rect;

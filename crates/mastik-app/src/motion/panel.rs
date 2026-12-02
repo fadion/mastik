@@ -23,6 +23,11 @@ const DEFAULT_H: f32 = 220.0;
 const NAMES_W: f32 = 200.0;
 /// The time ruler over the lanes.
 const RULER_H: f32 = 20.0;
+/// Added after the header's rule, before Auto-key: a menu face before the rule
+/// carries its own inset, a field button after it none, so the gaps look even.
+const RULE_AIR: f32 = 2.0;
+/// A ruler mark's label starts this far after its tick.
+const RULER_LABEL_DX: f32 = 3.0;
 /// How near a key the playhead snaps, in points.
 const SNAP_PX: f32 = 6.0;
 /// A key's diamond, centre to point.
@@ -109,6 +114,9 @@ enum LaneAct {
     /// An overridden instance field's ↺, from its track row.
     Reset(Transaction),
     GoMain(NodeId),
+    /// A row's name clicked: select its layer, or with Shift or the command key
+    /// add it to the selection or take it out.
+    Select(NodeId, bool),
 }
 
 /// The panel's drag in flight: keys taken by their diamond, moved by whole ms.
@@ -620,13 +628,20 @@ impl MastikApp {
         if !self.motion_mode() {
             return;
         }
+        // The drag edge lights as the layers panel's does, after the same dwell.
+        self.timeline_edge = crate::app::fold_panel_edge(ui, "timeline", true, self.timeline_edge);
+        let style = crate::app::retune_panel_edge(ui, self.timeline_edge.lit());
+        let inner_style = style.clone();
         let shown = egui::Panel::bottom("timeline")
             .default_size(DEFAULT_H)
             .size_range(MIN_H..=f32::INFINITY)
             .resizable(true)
             .frame(ui::panel_frame(color::panel(), 0, 0))
             .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
+                ui.set_style(inner_style);
+                // The whole height the drag gives, or a panel with little in it
+                // would store its content's height and spring back on release.
+                ui.set_min_size(ui.available_size());
                 // The band ends at the rule: no item spacing under the row.
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -635,6 +650,7 @@ impl MastikApp {
                 });
                 self.timeline_body(ui);
             });
+        ui.set_style(style);
         let rect = shown.response.rect;
         // The panel holds the keyboard from a press in it until one outside.
         let press = ui.ctx().input(|i| {
@@ -650,8 +666,8 @@ impl MastikApp {
 
     /// The header, one row centred on its band: the scope's breadcrumb over the
     /// names; the controls — play, loop, the time over the length, Auto-key,
-    /// onion skin and what a resize keys; and against the right edge, past a
-    /// rule, the timeline's settings — its scroller under a scroll, the frame
+    /// onion skin and what a resize keys; and against the right edge the
+    /// timeline's settings — its scroller under a scroll, the frame
     /// grid, the design time and what it plays with — each a menu.
     fn timeline_header(&mut self, ui: &mut egui::Ui) {
         let doc = &self.session.doc;
@@ -779,6 +795,8 @@ impl MastikApp {
                 step = name;
             }
             ui::rule(ui, ui::CONTROL_H);
+            // The menus before the rule carry their own air; the buttons after it do not.
+            ui.add_space(RULE_AIR);
             let auto = self.session.motion.auto_key;
             if ui::field_button(
                 ui,
@@ -906,7 +924,6 @@ impl MastikApp {
                     set = Some(next);
                     step = name;
                 }
-                ui::rule(ui, ui::CONTROL_H);
             });
         });
         let Some(owner) = scope.filter(|_| theirs.is_none()) else {
@@ -1139,7 +1156,8 @@ impl MastikApp {
                 let len_face = face(&seconds(f64::from(t.length_ms))).monospace();
                 header_menu(ui, "motion-length", len_face, tip, editable, why, |ui| {
                     ui.set_width(LENGTH_MENU_W);
-                    let mut len = f64::from(t.length_ms) / 1000.0;
+                    let held = egui::Id::new("motion-length-held");
+                    let mut len = scrub_held(ui, held, f64::from(t.length_ms) / 1000.0);
                     let resp = ui::value_field_suffixed(
                         ui,
                         egui::vec2(ui.available_width(), ui::MENU_ROW_H),
@@ -1155,6 +1173,7 @@ impl MastikApp {
                     )
                     .0
                     .on_hover_text(tip);
+                    hold_scrub(ui, held, &resp, len);
                     let typed = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
                     let mut to = (typed != t.length_ms && !resp.dragged() && !resp.has_focus())
                         .then_some(typed);
@@ -1186,8 +1205,10 @@ impl MastikApp {
                 let tip = "The stretch of scroll the timeline spans; the keys stretch over it";
                 header_menu(ui, "motion-range", range, tip, editable, why, |ui| {
                     ui.set_width(LENGTH_MENU_W);
-                    let mut out = None;
-                    let mut ends = [from, to];
+                    let held = ["From", "To"].map(|l| egui::Id::new(("motion-range-held", l)));
+                    let mut ends = [scrub_held(ui, held[0], from), scrub_held(ui, held[1], to)];
+                    // Either end held: a scrub of one keeps the other's row from committing it.
+                    let mut engaged = false;
                     for (i, label) in ["From", "To"].into_iter().enumerate() {
                         let resp = ui::value_field_suffixed(
                             ui,
@@ -1207,22 +1228,21 @@ impl MastikApp {
                             0 => "Where on the scroll the timeline starts",
                             _ => "Where on the scroll the timeline ends; the keys stretch over the range",
                         });
-                        let [f, to2] = ends.map(f64::round);
-                        if (f, to2) != (from, to) && to2 > f && !resp.dragged() && !resp.has_focus() {
-                            out = Some((
-                                Timeline {
-                                    drive: Drive::Scroll {
-                                        frame,
-                                        from: f,
-                                        to: to2,
-                                    },
-                                    ..*t
-                                },
-                                "Timeline range",
-                            ));
-                        }
+                        hold_scrub(ui, held[i], &resp, ends[i]);
+                        engaged |= resp.dragged() || resp.has_focus();
                     }
-                    out
+                    let [f, to2] = ends.map(f64::round);
+                    ((f, to2) != (from, to) && to2 > f && !engaged).then_some((
+                        Timeline {
+                            drive: Drive::Scroll {
+                                frame,
+                                from: f,
+                                to: to2,
+                            },
+                            ..*t
+                        },
+                        "Timeline range",
+                    ))
                 })
                 .flatten()
             }
@@ -1268,10 +1288,22 @@ impl MastikApp {
     /// The names column and the lanes, under the header.
     fn timeline_body(&mut self, ui: &mut egui::Ui) {
         let Some(owner) = self.session.motion.scope else {
-            ui::empty_note(
-                ui,
-                "Select a layer in a top-level frame or a main component to see its timeline",
-            );
+            // At the names' inset, a row's height down, as a list's empty note.
+            let inset = (ui::CARD_MARGIN_X + NAME_LEAD) as i8;
+            let gap = ((ui::MENU_ROW_H - ui::SMALL_PT) / 2.0).round() as i8;
+            egui::Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: inset,
+                    right: inset,
+                    top: gap,
+                    bottom: 0,
+                })
+                .show(ui, |ui| {
+                    ui::empty_note(
+                        ui,
+                        "Select a layer in a top-level frame or a main component to see its timeline",
+                    );
+                });
             return;
         };
         let t = self.motion_timeline().unwrap_or_default();
@@ -1282,16 +1314,35 @@ impl MastikApp {
         let lanes =
             egui::Rect::from_min_max(egui::pos2(area.left() + NAMES_W, area.top()), area.max);
         let ruler = egui::Rect::from_min_size(lanes.min, egui::vec2(lanes.width(), RULER_H));
-        let lane_w = (lanes.width() - 2.0 * KEY_R - ui::CARD_MARGIN_X).max(1.0);
-        let x0 = lanes.left() + KEY_R + 4.0;
         let len = f64::from(t.length_ms.max(1));
+        let ruler_font = egui::FontId::monospace(ui::CAPTION_PT);
+        // The ruler's and the playhead's, over the whole body; the rows' is `painter`.
+        let top = ui.painter_at(area);
+        // Room past the end for the last mark's label, which starts after its tick.
+        let tail = top
+            .layout_no_wrap(place(&t, len), ruler_font.clone(), theme::text::faint())
+            .size()
+            .x
+            + RULER_LABEL_DX;
+        let lane_w = (lanes.width() - 2.0 * KEY_R - ui::CARD_MARGIN_X - tail).max(1.0);
+        let x0 = lanes.left() + KEY_R + 4.0;
         let x_of = move |ms: f64| x0 + (ms / len) as f32 * lane_w;
         let ms_of = move |x: f32| (f64::from((x - x0) / lane_w) * len).clamp(0.0, len);
-        let painter = ui.painter_at(area);
+        // The rows scroll under the ruler, by the wheel, with no bar.
+        let view = egui::Rect::from_min_max(egui::pos2(area.left(), ruler.bottom()), area.max);
+        let row_h = ui::MENU_ROW_H;
+        let reach = (rows.len() as f32 * row_h - view.height()).max(0.0);
+        let mut scroll = self.session.motion.scroll;
+        if ui.rect_contains_pointer(view) {
+            scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        let scroll = scroll.clamp(0.0, reach);
+        self.session.motion.scroll = scroll;
+        let painter = ui.painter_at(view);
 
         // The ruler, at round numbers of what the timeline follows: seconds,
         // px of the scroller's offset, or percent of the view range.
-        painter.rect_filled(ruler, 0, color::panel());
+        top.rect_filled(ruler, 0, color::panel());
         let marks: Vec<f64> = match t.drive {
             mastik_core::motion::Drive::Time => {
                 let step = nice_step(len);
@@ -1321,25 +1372,27 @@ impl MastikApp {
         };
         for ms in marks {
             let x = x_of(ms);
-            painter.line_segment(
+            top.line_segment(
                 [
                     egui::pos2(x, ruler.bottom() - 5.0),
                     egui::pos2(x, ruler.bottom()),
                 ],
                 egui::Stroke::new(1.0, color::divider()),
             );
-            painter.text(
-                egui::pos2(x + 3.0, ruler.center().y - 2.0),
+            top.text(
+                egui::pos2(x + RULER_LABEL_DX, ruler.center().y - 2.0),
                 egui::Align2::LEFT_CENTER,
                 place(&t, ms),
-                egui::FontId::monospace(ui::CAPTION_PT),
+                ruler_font.clone(),
                 theme::text::faint(),
             );
         }
 
-        // Rows: names on the left, lanes on the right.
-        let row_h = ui::MENU_ROW_H;
-        let mut y = ruler.bottom();
+        // Rows: names on the left, lanes on the right, clipped under the ruler,
+        // their widgets too, so a row scrolled under it takes no click.
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(view.intersect(clip));
+        let mut y = view.top() - scroll;
         let at = self.session.motion.playhead;
         let mut act: Option<LaneAct> = None;
         let mut key_rects: Vec<(egui::Rect, KeyRef)> = Vec::new();
@@ -1347,7 +1400,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let picked = self.session.selection.ids().to_vec();
         let selected_keys = self.session.motion.selected.clone();
-        for row in &rows {
+        for (i, row) in rows.iter().enumerate() {
             if y > area.bottom() {
                 break;
             }
@@ -1355,14 +1408,28 @@ impl MastikApp {
                 egui::pos2(area.left(), y),
                 egui::vec2(area.width(), row_h),
             );
+            if band.bottom() <= view.top() {
+                y += row_h;
+                continue;
+            }
             let (id, depth) = match *row {
                 Row::Layer { id, depth } | Row::Track { id, depth, .. } => (id, depth),
             };
             let Some(n) = doc.get(id) else { continue };
-            if let Row::Layer { .. } = row
-                && picked.contains(&id)
-            {
-                ui::list_row_ground(&painter, band, true, false);
+            // The names column selects the row's layer, as the layers tree does;
+            // taken before the caret, the key and the slot, which win over it.
+            let names = egui::Rect::from_min_max(
+                band.min,
+                egui::pos2(area.left() + NAMES_W, band.bottom()),
+            );
+            let row_r = ui.interact(names, ui.id().with(("motion-row", i)), egui::Sense::click());
+            if row_r.clicked() {
+                let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+                act = Some(LaneAct::Select(id, add));
+            }
+            let lit = matches!(row, Row::Layer { .. }) && picked.contains(&id);
+            if lit || row_r.hovered() {
+                ui::list_row_ground(&painter, band, lit, row_r.hovered());
             }
             let name_x = area.left() + ui::CARD_MARGIN_X + depth as f32 * INDENT;
             match *row {
@@ -1602,19 +1669,24 @@ impl MastikApp {
                             _ => theme::text::strong(),
                         };
                         ui::diamond(&painter, c, KEY_R, !past, ink);
-                        key_rects.push((
-                            egui::Rect::from_center_size(c, egui::vec2(KEY_R * 3.0, row_h)),
-                            key,
-                        ));
+                        // A key scrolled under the ruler is not there to pick.
+                        if view.contains(c) {
+                            key_rects.push((
+                                egui::Rect::from_center_size(c, egui::vec2(KEY_R * 3.0, row_h)),
+                                key,
+                            ));
+                        }
                     }
                 }
             }
             y += row_h;
         }
+        ui.set_clip_rect(clip);
+        ui::scroll_fade_top(ui, view, scroll, color::panel());
 
         // The design time, and the end of the timeline.
         let dx = x_of(f64::from(t.design_ms));
-        painter.line_segment(
+        top.line_segment(
             [
                 egui::pos2(dx, ruler.bottom()),
                 egui::pos2(dx, area.bottom()),
@@ -1623,12 +1695,12 @@ impl MastikApp {
         );
         // The playhead, its head in the ruler.
         let px = x_of(at);
-        painter.line_segment(
+        top.line_segment(
             [egui::pos2(px, ruler.top()), egui::pos2(px, area.bottom())],
             egui::Stroke::new(1.0, color::accent()),
         );
         ui::diamond(
-            &painter,
+            &top,
             egui::pos2(px, ruler.top() + 6.0),
             5.0,
             true,
@@ -1773,6 +1845,8 @@ impl MastikApp {
             Some(LaneAct::Key(id, property)) => self.motion_toggle_key(id, property),
             Some(LaneAct::Reset(tx)) => self.commit_reset(tx),
             Some(LaneAct::GoMain(main)) => self.select_main(main),
+            Some(LaneAct::Select(id, true)) => self.session.selection.toggle(id),
+            Some(LaneAct::Select(id, false)) => self.session.selection.set_one(id),
             Some(LaneAct::Toggle(id)) => {
                 let open = &mut self.session.motion.open;
                 match open.contains(&id) {
@@ -1972,6 +2046,24 @@ fn header_menu<R>(
             add(ui)
         })
         .map(|r| r.inner)
+}
+
+/// A header field's value this pass: the one its scrub holds under `id`, else
+/// `stored`. A field reset to the stored value every pass would scrub only
+/// the pass's own movement, since the timeline commits on release alone.
+fn scrub_held(ui: &egui::Ui, id: egui::Id, stored: f64) -> f64 {
+    ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(stored)
+}
+
+/// Keep `value` under `id` while `resp`'s scrub lasts, and drop it after, for
+/// [`scrub_held`] to hand back.
+fn hold_scrub(ui: &egui::Ui, id: egui::Id, resp: &egui::Response, value: f64) {
+    ui.data_mut(|d| match resp.dragged() {
+        true => {
+            d.insert_temp(id, value);
+        }
+        false => d.remove::<f64>(id),
+    });
 }
 
 /// `ms` on `t` as the panel writes a place: seconds over time, a whole px of

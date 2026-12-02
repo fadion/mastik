@@ -954,6 +954,8 @@ pub struct MastikApp {
     pub(crate) history_pane: crate::panels::history::HistoryState,
     /// Whether the panel's drag edge is lit, and since when.
     pub(crate) layers_edge: EdgeDwell,
+    /// The timeline panel's top drag edge, as `layers_edge`.
+    pub(crate) timeline_edge: EdgeDwell,
     /// Set when the window manager asked to close and there are unsaved edits.
     pub(crate) confirming_close: bool,
     /// The open documents' tabs (`crate::tabs`).
@@ -1828,6 +1830,58 @@ impl EdgeDwell {
     }
 }
 
+/// One frame of a resizable `egui::Panel`'s `dwell`, its inputs gathered from the
+/// `Context`: the band is egui's grab radius plus half a point about the panel's
+/// moving edge (`top`'s, else its right), read off last frame's `PanelState`, not
+/// the private `__resize` response. Called only while the panel is drawn, so a
+/// hidden panel's dwell freezes.
+pub(crate) fn fold_panel_edge(
+    ui: &egui::Ui,
+    panel: &str,
+    top: bool,
+    dwell: EdgeDwell,
+) -> EdgeDwell {
+    let ctx = ui.ctx();
+    let reach = ui.style().interaction.resize_grab_radius_side + 0.5;
+    let rect = egui::PanelState::load(ctx, egui::Id::new(panel)).map(|s| s.outer_rect);
+    let (now, pos, pressed, down) = ctx.input(|i| {
+        (
+            i.time,
+            i.pointer.hover_pos(),
+            i.pointer.button_pressed(egui::PointerButton::Primary),
+            // Primary, not `any_down` (a middle-button pan would hold the edge lit).
+            i.pointer.button_down(egui::PointerButton::Primary),
+        )
+    });
+    // No rect before the panel stored one: the band is empty.
+    let in_band = match (rect, pos) {
+        (Some(r), Some(p)) if top => (p.y - r.top()).abs() <= reach && r.x_range().contains(p.x),
+        (Some(r), Some(p)) => (p.x - r.right()).abs() <= reach,
+        _ => false,
+    };
+    let next = dwell.advance(now, in_band, pressed, down);
+    if let Some(due) = next.due() {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
+    }
+    next
+}
+
+/// Retune the parent `ui` so a resizable panel's drag edge lights as the layers
+/// panel's: the resting divider until `lit`, then `accent_700`, and `accent` while
+/// dragged. Answers the style as it was, which the panel's content sets (or its text
+/// would go accent-blue) and the parent gets back after the panel.
+pub(crate) fn retune_panel_edge(ui: &mut egui::Ui, lit: bool) -> std::sync::Arc<egui::Style> {
+    let style = ui.style().clone();
+    let w = &mut ui.style_mut().visuals.widgets;
+    let hover = match lit {
+        true => color::accent_700(),
+        false => color::divider(),
+    };
+    w.hovered.fg_stroke = egui::Stroke::new(1.0, hover);
+    w.active.fg_stroke = egui::Stroke::new(1.0, color::accent());
+    style
+}
+
 /// How long a first opacity digit waits for a second one (`docs/shortcuts.md` §2).
 const OPACITY_DIGIT_WINDOW: f64 = 0.6;
 
@@ -2140,6 +2194,7 @@ impl MastikApp {
             layer_filter: None,
             layer_drag: None,
             layers_edge: EdgeDwell::default(),
+            timeline_edge: EdgeDwell::default(),
             confirming_close: false,
             // The starter document in a tab of its own; `open_at_launch` starts
             // the window with none.
@@ -10094,18 +10149,9 @@ impl MastikApp {
         // The drag edge's lit states, retuned to the accent border colours on the parent
         // ui (restored after: the rail, canvas and inspector still draw into it). Hover
         // lights only after `EDGE_DWELL`, by handing egui the resting edge's colour until then.
-        self.fold_layers_edge(ui);
-        let style = ui.style().clone();
+        self.layers_edge = fold_panel_edge(ui, "layers", false, self.layers_edge);
+        let style = retune_panel_edge(ui, self.layers_edge.lit());
         let inner_style = style.clone();
-        {
-            let w = &mut ui.style_mut().visuals.widgets;
-            let hover = match self.layers_edge.lit() {
-                true => color::accent_700(),
-                false => color::divider(),
-            };
-            w.hovered.fg_stroke = egui::Stroke::new(1.0, hover);
-            w.active.fg_stroke = egui::Stroke::new(1.0, color::accent());
-        }
         let shown = egui::Panel::left("layers")
             // `default_size` before `size_range`, which then clamps a hand-edited value.
             .default_size(self.prefs.layers_width)
@@ -10327,33 +10373,6 @@ impl MastikApp {
             });
         ui.set_style(style);
         self.remember_layers_width(ui.ctx(), shown.response.rect.width(), room);
-    }
-
-    /// Gather [`EdgeDwell::advance`]'s inputs from the `Context` and do nothing else.
-    /// The band comes from public numbers (`PanelState`'s rect from last frame, egui's
-    /// grab radius plus half a point), not the private `__resize` response. Runs only
-    /// while the panel is drawn, so a hidden panel freezes `layers_edge`.
-    fn fold_layers_edge(&mut self, ui: &egui::Ui) {
-        let ctx = ui.ctx();
-        let reach = ui.style().interaction.resize_grab_radius_side + 0.5;
-        let edge = egui::PanelState::load(ctx, egui::Id::new("layers"))
-            .map(|s| s.outer_rect.right())
-            .unwrap_or(f32::NAN);
-        let (now, pos, pressed, down) = ctx.input(|i| {
-            (
-                i.time,
-                i.pointer.hover_pos(),
-                i.pointer.button_pressed(egui::PointerButton::Primary),
-                // Primary, not `any_down` (a middle-button pan would hold the edge lit).
-                i.pointer.button_down(egui::PointerButton::Primary),
-            )
-        });
-        // `NAN` before the panel stored a rect: the band is empty.
-        let in_band = pos.is_some_and(|p| (p.x - edge).abs() <= reach);
-        self.layers_edge = self.layers_edge.advance(now, in_band, pressed, down);
-        if let Some(due) = self.layers_edge.due() {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
-        }
     }
 
     /// Persist a dragged panel width, once per gesture and only when the *user* changed

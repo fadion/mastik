@@ -63,6 +63,8 @@ pub(crate) struct Motion {
     pub focused: bool,
     /// Rows opened into one row per track.
     pub open: Vec<NodeId>,
+    /// How far the rows under the ruler are scrolled, in points.
+    pub scroll: f32,
     /// The Key card's colour, as typed and not yet committed, for its first key.
     pub colour_draft: Option<crate::ui::Draft<KeyRef>>,
     /// Code export's refusals for the selected layers (`mastik_export::motion_blocker`),

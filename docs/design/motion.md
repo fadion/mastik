@@ -830,6 +830,11 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **The app's first bottom panel**, `egui::Panel::bottom("timeline")`, drawn after the side panels
   so it spans the canvas only; the inspector floats over the canvas and so ends above it.
   Resizable, at least `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare.
+  Its top edge lights as the layers panel's does, after the same dwell (`app::fold_panel_edge`,
+  `app::retune_panel_edge`). Its content takes the whole dragged height, or a panel with little
+  in it would store its content's height and spring back on release. It covers the canvas
+  rather than pushing it: when only the canvas's bottom edge moves, `canvas_ui` shifts the
+  centred camera by half the change, so the world at the canvas's top stays put.
 - **The header** (`timeline_header`) is one row centred in a band `ui::CONTROL_H` + 12 tall
   (`HEADER_H`), with no item spacing down to the rule under it, so the row has 6 pt above and
   below. Left to right:
@@ -841,7 +846,7 @@ Each is one step, every layer it touches settled by `settle_node`.
     `icon::RECORD`, the Danger face while on), *Onion skin* (`icon::ONION_SKIN`, On while on) and
     what a resize keys, a two-glyph `ui::segmented` of `icon::RESIZE` (scale) and
     `icon::ARROWS_OUT` (size), the glyphs the canvas names its Scale and Resize steps by.
-  - *The settings*, against the right edge after a `ui::rule`: the scroller (under a scroll only),
+  - *The settings*, against the right edge: the scroller (under a scroll only),
     the fps snap (*60 fps*, *30 fps*, *No snap*), the design time (its face *Design at the start*,
     *at the end* or *at* a place; its rows *At the start*, *At the end*, *At the playhead, <place>*)
     and *Plays*. Each is a text-and-caret menu (`header_menu`: `ui::menu_head`, the top bar's zoom
@@ -874,7 +879,12 @@ Each is one step, every layer it touches settled by `settle_node`.
   whole pixels while the timeline follows the scroll* (in view *… to whole percent while the
   timeline plays in view*).
 - **Rows nest as the layers pane's** (`motion::members`: the scope's subtree, short of nested
-  owners and an instance's inside), beside a 200-wide names column under a ruler. A layer row
+  owners and an instance's inside), beside a 200-wide names column under a ruler. The rows
+  scroll under the ruler by the wheel, with no bar and `ui::scroll_fade_top` under the ruler;
+  the lanes end short of the right edge by the last mark's label. A row's name selects its
+  layer, as the layers tree does, Shift or the command key adding or taking it out; with no
+  scope the panel says *Select a layer in a top-level frame or a main component to see its
+  timeline* at the names' inset. A layer row
   shows a diamond at each time any of its tracks keys, and opens into one row per keyable
   property (`row_properties`): x, y, rotation, scale x and y, width, height, opacity, visibility,
   radius, each fill and, under a gradient fill, each stop's colour (`panel::stop_properties`),
