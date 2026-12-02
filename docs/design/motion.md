@@ -281,7 +281,12 @@ compose both, but for a React or Vue use (*Two owners in code*).
   `from + ms / length × (to − from)` rounded to a whole px under a scroll, a whole percent of the
   range in view. The panel's header picks the drive and its range, and what has no meaning under
   a scroll is disabled with its reason, never removed (*The timeline panel*, *The instance's
-  Motion card*). The canvas never scrolls the frame: the playhead poses the layers as at any time.
+  Motion card*). The canvas never scrolls the frame: the playhead poses the layers as at any time,
+  and in Motion mode a dashed box in the playhead's accent on the scroller shows the view at the
+  playhead's offset, with *View at 240 px* on a pill (`motion::scroll_view`,
+  `draw_scroll_view`): as tall as the page's device on the screen's own scroll (turned under
+  landscape; the screen's height with no device), the frame's own size on a scrolling frame. A
+  main's nearest scroller is each use's own, so a main shows none.
 - **Code export plays it with no script**, through `animation-timeline` (*Export*, *Scroll-driven
   timelines in code*); an animated SVG holds it at the design.
 - **Compare** says what plays as one line, *motion plays*: over time the start's words, under
@@ -865,6 +870,9 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **A nested instance whose main has keys shows a read-only bar drawn from its clock**
   (`instance_bar`): from its delay, each pass at its speed with a tick where the next begins,
   labelled *plays Main · 1.60 s · forever · +270 ms · 2×*. A double-click on it goes to its main.
+  A use of a main that follows the scroll or the view plays as it scrolls, not on this clock: its
+  bar spans the lane with no ticks, *plays Main · in view · as it enters* or *plays Main · with
+  the scroll*.
 - **Play** runs the playhead in real time, as many passes as the timeline repeats (forever,
   *n*, or once), then stops at the end.
 - **The keys** are in `shortcuts.md` §8e. They are read and spent before the keymap, so

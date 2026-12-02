@@ -896,3 +896,88 @@ fn a_scroll_drive_reads_in_px_and_snaps_to_whole_ones() {
     assert_eq!(place(&time, 500.0), "0.50 s");
     assert_eq!(grid_ms(&time), Some(1000.0 / 60.0));
 }
+
+/// The canvas's view box under a scroll drive: on a scrolling frame, the
+/// frame's own size at the playhead's offset; on the screen's own scroll, the
+/// device's height, turned under landscape; none over time or on a main's
+/// nearest scroller.
+///
+/// flip: `scroll_view` laying the offset over `to` alone, without `from` →
+/// fails at "half way through 100–300".
+#[test]
+fn the_view_box_stands_at_the_playheads_offset() {
+    use mastik_core::motion::{Drive, Timeline};
+    use mastik_core::prototype::{LayerPlay, PagePlay, ScrollAxis};
+    let mut f = fixture();
+    let (card, screen) = (f.card, f.screen);
+    let drive = |frame| Operation::SetTimeline {
+        id: screen,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame,
+                from: 100.0,
+                to: 300.0,
+            },
+            ..Timeline::default()
+        }),
+    };
+    let tx = Transaction(vec![
+        Operation::SetPlay {
+            id: card,
+            play: LayerPlay {
+                scroll: ScrollAxis::Vertical,
+                ..LayerPlay::default()
+            },
+        },
+        drive(Some(card)),
+    ]);
+    apply(&mut f, tx);
+    assert_eq!(
+        scroll_view(&f.doc, screen, 500.0),
+        Some((card, Rect::new(0.0, 200.0, 100.0, 250.0))),
+        "half way through 100–300, the card's own height"
+    );
+    apply(&mut f, Transaction(vec![drive(None)]));
+    assert_eq!(
+        scroll_view(&f.doc, screen, 1000.0),
+        Some((screen, Rect::new(0.0, 300.0, 400.0, 700.0))),
+        "no device: the screen's own height"
+    );
+    let page = f.doc.first_page();
+    let device = |landscape| Operation::SetPagePlay {
+        id: page,
+        play: PagePlay {
+            device: Some("iPhone 16e".into()),
+            landscape,
+            ..PagePlay::default()
+        },
+    };
+    apply(&mut f, Transaction(vec![device(false)]));
+    assert_eq!(
+        scroll_view(&f.doc, screen, 0.0).map(|(_, r)| r.height()),
+        Some(844.0)
+    );
+    apply(&mut f, Transaction(vec![device(true)]));
+    assert_eq!(
+        scroll_view(&f.doc, screen, 0.0).map(|(_, r)| r.height()),
+        Some(390.0),
+        "turned"
+    );
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetComponent {
+            id: screen,
+            component: true,
+        }]),
+    );
+    assert_eq!(scroll_view(&f.doc, screen, 0.0), None, "each use's own");
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline::default()),
+        }]),
+    );
+    assert_eq!(scroll_view(&f.doc, screen, 0.0), None, "over time");
+}

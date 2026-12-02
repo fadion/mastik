@@ -9453,6 +9453,43 @@ impl MastikApp {
         }
     }
 
+    /// In Motion mode on a timeline that follows the scroll, the view at the
+    /// playhead's offset, dashed in the playhead's accent on the scroller with
+    /// its offset on a pill: the canvas never scrolls the frame itself.
+    fn draw_scroll_view(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
+        let Some((scope, at)) = self.session.motion.at() else {
+            return;
+        };
+        let doc = &self.session.doc;
+        let Some((scroller, view)) = crate::motion::scroll_view(doc, scope, f64::from(at)) else {
+            return;
+        };
+        let Some(world) = self.session.preview_world_transform(scroller) else {
+            return;
+        };
+        let stroke = egui::Stroke::new(1.5, color::accent());
+        let path = world * mastik_core::kurbo::Shape::to_path(&view, 0.1);
+        for sub in self.flatten_to_screen(&path, rect, ppp) {
+            painter.extend(sub.dashed(stroke, 6.0, 4.0));
+        }
+        let offset = match view.y0 {
+            0.0 => view.x0,
+            y => y,
+        };
+        let corner = self.to_screen(
+            world * mastik_core::kurbo::Point::new(view.x1, view.y0),
+            rect,
+            ppp,
+        );
+        crate::ui::canvas_pill(
+            painter,
+            corner + egui::vec2(-4.0, 4.0),
+            egui::Align2::RIGHT_TOP,
+            &format!("View at {} px", offset.round()),
+            color::accent(),
+        );
+    }
+
     /// While a pattern waits for its source, the layer under the pointer it would
     /// tile, ringed in the accent; a layer it cannot tile stays unringed and the
     /// status line says why.
@@ -12052,6 +12089,7 @@ impl MastikApp {
         self.draw_warp(painter, rect, ppp);
         self.draw_blend_spine(painter, rect, ppp, resp);
         self.draw_onion_skin(painter, rect, ppp);
+        self.draw_scroll_view(painter, rect, ppp);
         self.draw_pattern_pick(painter, rect, ppp, resp);
         self.draw_brush_path(painter, rect, ppp, resp);
 

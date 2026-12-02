@@ -712,3 +712,154 @@ fn a_move_of_an_instance_keyed_by_both_owners_keys_its_own_side() {
         drawn(&f)
     );
 }
+
+/// On a timeline following the screen's own scroll, the canvas shows the view
+/// at the playhead's offset, named on its pill; over time it shows none.
+///
+/// flip: `canvas_ui` not calling `draw_scroll_view` → fails at "the view's
+/// pill".
+#[test]
+fn the_canvas_shows_the_view_at_the_playheads_offset() {
+    use mastik_core::motion::{Drive, Timeline};
+    let mut f = fixture();
+    let screen = f.screen;
+    let timeline = |drive| {
+        Transaction(vec![Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive,
+                ..Timeline::default()
+            }),
+        }])
+    };
+    let scroll = timeline(Drive::Scroll {
+        frame: None,
+        from: 0.0,
+        to: 400.0,
+    });
+    assert!(f.app.session.commit(scroll));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    let texts = |f: &mut F| {
+        fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        };
+        let out = f.ctx.run_ui(input, |ui| f.app.canvas_ui(ui));
+        let mut v = Vec::new();
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+        v
+    };
+    let shown = texts(&mut f);
+    assert!(
+        shown.iter().any(|t| t == "View at 200 px"),
+        "the view's pill: {shown:?}"
+    );
+    assert!(f.app.session.commit(timeline(Drive::Time)));
+    assert!(!texts(&mut f).iter().any(|t| t.starts_with("View at")));
+}
+
+/// A nested use of a main that plays in view shows its bar in the screen's
+/// panel as what it follows, not a clock's passes.
+///
+/// flip: `instance_bar` reading an in-view main by its clock → fails at "the
+/// bar says it plays in view".
+#[test]
+fn a_nested_in_view_use_says_what_it_follows() {
+    use mastik_core::motion::{Drive, Timeline, ViewRange};
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let (main, dot) = (f.app.session.ids.mint(), f.app.session.ids.mint());
+    let track = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 1000,
+                    value: Value::Number(1.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    let frame = |id, parent, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(80.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((600.0, 0.0))),
+        name: Some(name.into()),
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(main, page, "Reveal"),
+        frame(dot, main, "Dot"),
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![track],
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                drive: Drive::View(ViewRange::Enter),
+                ..Timeline::default()
+            }),
+        },
+    ])));
+    let (tx, _) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        f.screen,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    f.app.session.selection.set_one(f.card);
+    f.app.set_motion_mode(true);
+    assert_eq!(f.app.session.motion.scope, Some(f.screen));
+    fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 400.0));
+    let input = egui::RawInput {
+        screen_rect: Some(rect),
+        ..Default::default()
+    };
+    let out = f.ctx.run_ui(input, |ui| f.app.timeline_panel(ui));
+    let mut shown = Vec::new();
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut shown));
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "plays Reveal · in view · as it enters"),
+        "the bar says it plays in view: {shown:?}"
+    );
+}

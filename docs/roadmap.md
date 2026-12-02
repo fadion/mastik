@@ -25,17 +25,11 @@ the keyable set (stroke, radius, shadows, blur, size and visibility, in the play
 and the editor, with *Resizing keys · Size*), a stroke's trim, a gradient stop's colour, motion
 along a path, onion skin, a list's
 *Stagger*, the draggable ease graph, the MCP verbs, animated SVG, and scroll-driven timelines'
-model, save format, MCP, compare, player, code export and timeline panel are built
+model, save format, MCP, compare, player, code export and editor are built
 (`design/motion.md`); the rules below go there as each part lands.
 
 **Next**, in order:
 
-- **Scroll-driven timelines: the rest of the editor.** The header, the panel's places and the
-  disabled controls are built (`design/motion.md`, *Scroll-driven timelines*, *The timeline
-  panel*); left:
-  - **The canvas**: a dashed box on the scroller shows the view at the playhead's offset.
-  - **A nested use of an in-view main** shows its bar in the panel as *plays <Main> · in view ·
-    as it enters*, unticked.
 - **Code export: what a scrolling frame's children do besides scroll.** *Sticky* and *Fixed* pins
   are neither written nor reported; report them until they are written. The prototype's per-layer
   scroll effect is not written either; write it through `animation-timeline` as a scroll-driven

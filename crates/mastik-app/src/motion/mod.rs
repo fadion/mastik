@@ -1045,6 +1045,60 @@ pub(crate) fn path_choices(doc: &Document, scope: NodeId, id: NodeId) -> Vec<Nod
         .collect()
 }
 
+/// Where the view stands at `ms` on a timeline that follows the scroll: the
+/// scroller and the view's rect in its own space, at the offset the playhead
+/// reads, as tall as the page's device on the screen's own scroll (else the
+/// screen) and as the frame on a scrolling frame. `None` over time, in view,
+/// on a main's nearest scroller (each use has its own), or when the named
+/// frame is gone or no longer scrolls.
+pub(crate) fn scroll_view(doc: &Document, scope: NodeId, ms: f64) -> Option<(NodeId, Rect)> {
+    use mastik_core::motion::Drive;
+    use mastik_core::prototype::ScrollAxis;
+    let owner = doc.get(scope)?;
+    let t = owner.timeline().filter(|t| t.check().is_ok())?;
+    let Drive::Scroll { frame, from, to } = t.drive else {
+        return None;
+    };
+    let scroller = match frame {
+        Some(f) => f,
+        None if owner.component() => return None,
+        None => scope,
+    };
+    let node = doc.get(scroller)?;
+    let size = node.kind().box_size()?;
+    let axis = match frame {
+        Some(_) => node.play().scroll,
+        None => ScrollAxis::Vertical,
+    };
+    let share = (ms / f64::from(t.length_ms.max(1))).clamp(0.0, 1.0);
+    let offset = from + share * (to - from);
+    match axis {
+        ScrollAxis::None => None,
+        ScrollAxis::Horizontal => Some((
+            scroller,
+            Rect::new(offset, 0.0, offset + size.width, size.height),
+        )),
+        ScrollAxis::Vertical | ScrollAxis::Both => {
+            let view = match frame {
+                Some(_) => size.height,
+                None => device_height(doc, scope).unwrap_or(size.height),
+            };
+            Some((scroller, Rect::new(0.0, offset, size.width, offset + view)))
+        }
+    }
+}
+
+/// The height of the device `screen`'s page plays on, turned when the page is
+/// landscape; `None` with no device.
+pub(crate) fn device_height(doc: &Document, screen: NodeId) -> Option<f64> {
+    let play = &doc.page(doc.page_of(screen)?)?.play;
+    let d = mastik_core::presets::device_size(play.device.as_deref()?)?;
+    Some(match play.landscape {
+        true => d.width,
+        false => d.height,
+    })
+}
+
 /// How many keys onion skin outlines each side of the playhead.
 pub(crate) const ONION_KEYS: usize = 2;
 

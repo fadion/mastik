@@ -49,16 +49,11 @@ fn scrolling_frames_in(doc: &mastik_core::Document, owner: NodeId) -> Vec<NodeId
 /// How far `screen` runs past its page's device, down, in px: what the
 /// stage's own scroll can travel. 0 with no device or a screen no taller.
 fn screen_overflow(doc: &mastik_core::Document, screen: NodeId) -> f64 {
-    let device = doc
-        .page_of(screen)
-        .and_then(|p| doc.page(p))
-        .and_then(|p| p.play.device.as_deref())
-        .and_then(mastik_core::presets::device_size);
     let height = doc
         .get(screen)
         .and_then(|n| n.kind().box_size())
         .map_or(0.0, |s| s.height);
-    device.map_or(0.0, |d| (height - d.height).max(0.0))
+    super::device_height(doc, screen).map_or(0.0, |d| (height - d).max(0.0))
 }
 /// Indent per level of the rows' nesting, as the layers pane's.
 const INDENT: f32 = 12.0;
@@ -1650,6 +1645,28 @@ impl MastikApp {
             .get(main)
             .map(|n| n.name().to_string())
             .unwrap_or_default();
+        // A main that follows the scroll or the view plays as the use scrolls,
+        // never on this timeline's clock: a bar across the lane, no ticks.
+        let follows = match mt.drive {
+            Drive::Time => None,
+            Drive::Scroll { .. } => Some("with the scroll".to_string()),
+            Drive::View(r) => Some(format!("in view · {}", r.label().to_lowercase())),
+        };
+        if let Some(follows) = follows {
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(x0, band.top() + 4.0),
+                egui::pos2(x0 + lane_w, band.bottom() - 4.0),
+            );
+            painter.rect_filled(bar, 3, color::accent_a(30));
+            painter.text(
+                bar.left_center() + egui::vec2(6.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                format!("plays {name} · {follows}"),
+                egui::FontId::proportional(ui::CAPTION_PT),
+                theme::text::muted(),
+            );
+            return Some((bar, main));
+        }
         // The instance's own clock: from its delay, each pass at its speed.
         let clock = doc.get(id)?.clock().over(&mt);
         let pass = f64::from(mt.length_ms) / clock.speed;
