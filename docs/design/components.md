@@ -989,7 +989,7 @@ never raw fields) on every instance of the main.
   paths, the first variant's first. So a reorder of same-named slots in one variant keeps the showing
   on the layers picked and binds nothing in the others.
 - An instance's card draws, after its own rows, one group per shown instance (`shown_nested`, layers
-  order, recursing so two levels flatten under a › path), headed by the layer and the main it shows now
+  order, recursing so two levels flatten under one path), headed by a `ui::crumb` of the layers' path and the main it shows now
   (a group follows an outer swap); rows are `instance_rows` = `own_rows` + `shown_groups`, but **never
   a Swap row**. Several instances match groups by layer name path; *Different mains* where the slot
   disagrees; a group an outer boolean hides dims read-only (`hidden_by`).

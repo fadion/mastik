@@ -1655,7 +1655,7 @@ impl MastikApp {
         for g in groups {
             ui.add_space(4.0);
             // 4M's sub-heading: the instance's hexagon, then the path in the row
-            // labels' type with its › and the main a step fainter.
+            // labels' type and the main a step fainter.
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(
@@ -1663,27 +1663,14 @@ impl MastikApp {
                         .font(theme::icon_font(14.0))
                         .color(theme::text::muted()),
                 );
-                for (i, name) in g.path.iter().enumerate() {
-                    if i > 0 {
-                        ui.label(
-                            egui::RichText::new("›")
-                                .size(ui::CONTROL_PT)
-                                .color(theme::text::dim()),
-                        );
-                    }
-                    ui.label(
-                        egui::RichText::new(name)
-                            .size(ui::CONTROL_PT)
-                            .color(theme::text::muted()),
-                    );
-                }
-                if let Some(main) = &g.main {
-                    ui.label(
-                        egui::RichText::new(format!("· {main}"))
-                            .size(ui::CONTROL_PT)
-                            .color(theme::text::dim()),
-                    );
-                }
+                let path: Vec<&str> = g.path.iter().map(String::as_str).collect();
+                ui::crumb(
+                    ui,
+                    &path,
+                    g.main.as_deref(),
+                    ui::CONTROL_PT,
+                    theme::text::muted(),
+                );
             });
             if g.main.is_none() {
                 note(ui, icon::STACK, "Different mains");

@@ -5563,8 +5563,8 @@ mod tests {
             "the group's row: {painted:?}"
         );
         assert!(
-            painted.contains(&"· Badge".to_string()),
-            "the group's main: {painted:?}"
+            painted.iter().any(|t| t.ends_with(" · Badge")),
+            "the group's main, after its path: {painted:?}"
         );
         assert!(painted.contains(&"1 property".to_string()), "{painted:?}");
         assert!(
@@ -5628,7 +5628,7 @@ mod tests {
         let out = settle(&mut n.app, &ctx);
         let painted: Vec<String> = texts(&out).into_iter().map(|(t, _)| t).collect();
         assert!(
-            painted.contains(&"· Badges".to_string()),
+            painted.iter().any(|t| t.ends_with(" · Badges")),
             "the group names the set: {painted:?}"
         );
         assert!(

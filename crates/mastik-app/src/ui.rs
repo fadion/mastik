@@ -2763,6 +2763,57 @@ pub fn head_drop(ui: &mut egui::Ui, d: HeadDrop<'_>) -> egui::Response {
     resp.on_hover_text(d.tooltip)
 }
 
+/// A path of names at `pt` in `ink`, each step an [`icon::CARET_RIGHT`] in
+/// `text::dim()` with [`CRUMB_GAP`] either side, then `tail` after ` · ` in
+/// `text::dim()`: the timeline's scope, a Variants group's instance. One line,
+/// cut with an ellipsis at the room the `Ui` has; cut, the whole is its tooltip.
+pub fn crumb(
+    ui: &mut egui::Ui,
+    parts: &[&str],
+    tail: Option<&str>,
+    pt: f32,
+    ink: egui::Color32,
+) -> egui::Response {
+    let format = |font: egui::FontId, color| egui::TextFormat {
+        font_id: font,
+        color,
+        valign: egui::Align::Center,
+        ..Default::default()
+    };
+    let mut job = egui::text::LayoutJob::default();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            job.append(
+                icon::CARET_RIGHT,
+                CRUMB_GAP,
+                format(theme::icon_font(pt - 1.0), theme::text::dim()),
+            );
+        }
+        let lead = if i > 0 { CRUMB_GAP } else { 0.0 };
+        job.append(part, lead, format(egui::FontId::proportional(pt), ink));
+    }
+    if let Some(tail) = tail {
+        job.append(
+            &format!(" · {tail}"),
+            0.0,
+            format(egui::FontId::proportional(pt), theme::text::dim()),
+        );
+    }
+    let whole = job.clone();
+    job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width().max(0.0));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    let cut = galley.elided;
+    ui.painter().galley(rect.min, galley, ink);
+    match cut {
+        true => resp.on_hover_text(whole),
+        false => resp,
+    }
+}
+
+/// The air either side of a [`crumb`]'s caret.
+const CRUMB_GAP: f32 = 4.0;
+
 /// Horizontal inset between a [`field_frame`]'s hairline and its contents; [`grip`]
 /// claims that band as part of its hit target.
 pub const FIELD_PAD_X: f32 = 9.0;
