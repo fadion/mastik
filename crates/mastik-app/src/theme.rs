@@ -1390,6 +1390,9 @@ pub mod icon {
     /// The timeline's *Loop*: a closed run with its arrowhead. Not
     /// [`ARROWS_CLOCKWISE`], which reverses.
     pub const LOOP: &str = "\u{f0b2}";
+    /// The timeline's *Onion skin*: a ring in front of the two it overlaps, the
+    /// selection at the keys before and after the playhead.
+    pub const ONION_SKIN: &str = "\u{f0b3}";
     /// The **glass** effect's row glyph: a rounded pane with a highlight arc in
     /// its top-left corner. Not [`SQUARE_DOTS`], the background blur it extends.
     pub const GLASS: &str = "\u{f099}";
@@ -1409,7 +1412,8 @@ pub mod icon {
     pub const OVERLAY_SWAP: &str = "\u{f08e}";
     /// A prototype's *Conditional*: a decision diamond branching two ways.
     pub const CONDITIONAL: &str = "\u{f08f}";
-    /// The player's *Record a take*: a ring round a filled dot.
+    /// Recording: the player's *Record a take* and the timeline's *Auto-key*,
+    /// which records each edit as a key. A ring round a filled dot.
     pub const RECORD: &str = "\u{f090}";
     /// A device a prototype plays on: a handset with its speaker slot. The
     /// player's *Play on a phone* and the page's *Device* dropdown. Not
@@ -1719,6 +1723,7 @@ pub mod icon {
         ("motion", MOTION),
         ("keyframe", KEYFRAME),
         ("loop", LOOP),
+        ("onion-skin", ONION_SKIN),
         ("table", TABLE),
         ("visual-centre", VISUAL_CENTRE),
         ("size-preview", SIZE_PREVIEW),
