@@ -487,7 +487,8 @@ impl<'d> Differ<'d> {
             v
         };
         self.compare(&[], "", &saved(sa, na), &saved(sb, nb), out);
-        motion_changes(na, nb, out);
+        let name = |id: NodeId| self.names.get(&id.to_wire()).cloned();
+        motion_changes(na, nb, &name, out);
     }
 
     /// The entries under `b_root` in `b`, top first as the Layers panel lists
@@ -990,8 +991,13 @@ fn transform_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
 /// A layer's motion, each line's `what` starting *motion*: a track by its
 /// property, said as its keys (`0 s: 0, 0.5 s: 40`) or, when only its eases
 /// differ, *ease changed*; a timeline's settings by name.
-fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
-    use crate::motion::{Snap, Timeline};
+fn motion_changes(
+    a: &Node,
+    b: &Node,
+    name: &dyn Fn(NodeId) -> Option<String>,
+    out: &mut Vec<Change>,
+) {
+    use crate::motion::{Drive, Snap, Timeline};
     let tracks = |n: &Node| -> Vec<(crate::ItemId, String, Option<String>)> {
         n.tracks()
             .iter()
@@ -1048,8 +1054,29 @@ fn motion_changes(a: &Node, b: &Node, out: &mut Vec<Change>) {
     said("repeat", p, q);
     let (p, q) = t(|t| direction_word(t.direction).into());
     said("direction", p, q);
-    let (p, q) = t(|t| start_word(t.start).into());
-    said("start", p, q);
+    // What the time follows, the start's word over time; a scroll range is
+    // said with a change of what plays, else on its own line.
+    let plays = |t: &Timeline, range: bool| match t.drive {
+        Drive::Time => start_word(t.start).to_string(),
+        Drive::Scroll { frame, from, to } => {
+            let by = match frame.and_then(name) {
+                Some(n) => format!("with {n}'s scroll"),
+                None => "with the scroll".to_string(),
+            };
+            match range {
+                true => format!("{by}, {}", range_word(from, to)),
+                false => by,
+            }
+        }
+        Drive::View(r) => format!("in view, {}", r.label().to_lowercase()),
+    };
+    if plays(&x, false) != plays(&y, false) {
+        said("plays", plays(&x, true), plays(&y, true));
+    } else if let (Drive::Scroll { from, to, .. }, Drive::Scroll { from: f, to: t, .. }) =
+        (x.drive, y.drive)
+    {
+        said("range", range_word(from, to), range_word(f, t));
+    }
     let (p, q) = t(|t| {
         match t.snap {
             Snap::Fps60 => "60 fps",
@@ -1142,6 +1169,11 @@ fn direction_word(d: crate::motion::Direction) -> &'static str {
         Direction::Alternate => "alternate",
         Direction::AlternateReverse => "alternate reverse",
     }
+}
+
+/// A scroll range as the diff says it: *0–600 px*.
+fn range_word(from: f64, to: f64) -> String {
+    format!("{}–{} px", number(from), number(to))
 }
 
 fn start_word(s: crate::motion::Start) -> &'static str {

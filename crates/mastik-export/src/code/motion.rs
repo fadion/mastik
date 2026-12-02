@@ -17,7 +17,7 @@ use super::dom::{Alt, Child, Classes, Element, When};
 use crate::svg::fmt;
 use mastik_core::kurbo::{Affine, Point, Vec2};
 use mastik_core::motion::{
-    Clock, Direction, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
+    Clock, Direction, Drive, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
 };
 use mastik_core::prototype::{Action, Easing, Timing, Transition, TransitionKind};
 use mastik_core::{Document, ItemId, Keyed, Node, NodeId, component};
@@ -75,6 +75,85 @@ pub(crate) struct Motion {
     /// An instance root keyed by both owners: the timeline around it, played
     /// beside this one, its main's, in the same rule.
     pub beside: Option<Box<Motion>>,
+    /// What its progress follows: the clock, or a scroll or view timeline.
+    pub follows: Follows,
+}
+
+/// What an animation's progress follows.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) enum Follows {
+    /// Time, on the clock its rule writes.
+    #[default]
+    Time,
+    /// A scroll-driven timeline: the `animation-timeline` and `animation-range`
+    /// it is played on, and the named timeline the screen brings into scope
+    /// (`timeline-scope`) so layers outside its scroller can read it.
+    Scroll {
+        timeline: String,
+        range: String,
+        scope: Option<String>,
+    },
+}
+
+impl Follows {
+    /// What `drive` follows for a layer in `owner`'s timeline: `main` when the
+    /// owner is a main, whose scroll is each use's nearest scroller and whose
+    /// view is the use's own. `named` gives a frame's scroll timeline its
+    /// name and axis, or `None` when that frame is gone or does not scroll.
+    pub(crate) fn of(
+        drive: Drive,
+        main: bool,
+        named: impl Fn(NodeId) -> Option<(String, &'static str)>,
+    ) -> Option<Follows> {
+        // Units on both ends, a zero included: a range reads as two offsets.
+        let px = |from: f64, to: f64| format!("{}px {}px", fmt(from), fmt(to));
+        Some(match drive {
+            Drive::Time => Follows::Time,
+            Drive::Scroll {
+                frame: None,
+                from,
+                to,
+            } => Follows::Scroll {
+                timeline: match main {
+                    true => "scroll(nearest block)".into(),
+                    false => "scroll(root block)".into(),
+                },
+                range: px(from, to),
+                scope: None,
+            },
+            Drive::Scroll {
+                frame: Some(f),
+                from,
+                to,
+            } => {
+                let (name, _) = named(f)?;
+                Follows::Scroll {
+                    timeline: name.clone(),
+                    range: px(from, to),
+                    scope: Some(name),
+                }
+            }
+            Drive::View(r) if main => Follows::Scroll {
+                timeline: VIEW_TIMELINE.into(),
+                range: format!("{0} 0% {0} 100%", r.css()),
+                scope: None,
+            },
+            Drive::View(_) => return None,
+        })
+    }
+}
+
+/// The view timeline an in-view main's root names, which the layers inside it
+/// read; the nearest name wins, so a nested use follows its own.
+pub(crate) const VIEW_TIMELINE: &str = "--m-view";
+
+/// The name a scrolling frame's scroll timeline takes: `--m-` and the frame's
+/// name, with its id so two frames of one name keep theirs.
+pub(crate) fn scroll_timeline_name(doc: &Document, frame: NodeId) -> Option<String> {
+    let n = doc.get(frame)?;
+    let slug = super::dom::slug(n.name());
+    let serial = frame.to_wire().replace(':', "-");
+    Some(format!("--m-{slug}-{serial}"))
 }
 
 /// Where an element's animation takes its clock from.
@@ -946,6 +1025,20 @@ pub(super) fn write_transform(
 /// property on the use (`--m-delay`, `--m-iter`, `--m-dir`, `--m-speed`,
 /// `--m-fill`) with the timeline's own as the fallback.
 fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
+    // A scroll is the clock: no length, delay or repeat, the range laid over
+    // the keyframes' percentages.
+    if let Follows::Scroll {
+        timeline, range, ..
+    } = &m.follows
+    {
+        return vec![
+            ("animation-duration", "auto".into()),
+            ("animation-timing-function", "linear".into()),
+            ("animation-fill-mode", "both".into()),
+            ("animation-timeline", timeline.clone()),
+            ("animation-range", range.clone()),
+        ];
+    }
     let c = &m.clock;
     let Words {
         iter,
@@ -1016,11 +1109,22 @@ fn all_decls(m: &Motion) -> Vec<(&'static str, String)> {
             names.push(n);
         }
     }
+    // A longhand one side leaves out takes its initial value for that side.
     let value = |decls: &[(&'static str, String)], n: &str| {
-        decls
-            .iter()
-            .find(|(q, _)| *q == n)
-            .map_or_else(|| "running".to_string(), |(_, v)| v.clone())
+        decls.iter().find(|(q, _)| *q == n).map_or_else(
+            || {
+                match n {
+                    "animation-timeline" => "auto",
+                    "animation-range" => "normal",
+                    "animation-delay" => "0s",
+                    "animation-iteration-count" => "1",
+                    "animation-direction" => "normal",
+                    _ => "running",
+                }
+                .to_string()
+            },
+            |(_, v)| v.clone(),
+        )
     };
     names
         .into_iter()
@@ -1324,8 +1428,24 @@ pub(crate) fn sheet<'a>(
     inherit_all: bool,
 ) -> String {
     let mut rules: Vec<Rule> = Vec::new();
+    // Each root bringing its frames' named scroll timelines into scope.
+    let mut scopes: Vec<(String, Vec<String>)> = Vec::new();
     for root in roots {
+        let first = rules.len();
         rules_of(root, root, 0, &mut rules);
+        let mut names: Vec<String> = Vec::new();
+        for m in rules[first..].iter().filter_map(|r| r.motion.as_ref()) {
+            for f in std::iter::once(&m.follows).chain(m.beside.iter().map(|b| &b.follows)) {
+                if let Follows::Scroll { scope: Some(n), .. } = f
+                    && !names.contains(n)
+                {
+                    names.push(n.clone());
+                }
+            }
+        }
+        if !names.is_empty() {
+            scopes.push((root.class.clone(), names));
+        }
         // An interaction state's timeline plays under the state's selector.
         for r in root.state_rules() {
             let Some(m) = &r.state.motion else { continue };
@@ -1376,16 +1496,23 @@ pub(crate) fn sheet<'a>(
             "@property {p} {{\n  syntax: '{syntax}';\n  inherits: {inherits};\n  initial-value: {initial};\n}}"
         );
     }
-    let indent = if wrap { "  " } else { "" };
+    let outer = if wrap { "  " } else { "" };
     if wrap {
         out.push_str("@media (prefers-reduced-motion: no-preference) {\n");
     }
-    for r in &rules {
+    let scrolled = |r: &Rule| {
+        r.motion.as_ref().is_some_and(|m| {
+            std::iter::once(&m.follows)
+                .chain(m.beside.iter().map(|b| &b.follows))
+                .any(|f| matches!(f, Follows::Scroll { .. }))
+        })
+    };
+    let write_rule = |out: &mut String, r: &Rule, indent: &str| {
         let selector = r.selector.replace('\n', &format!("\n{indent}"));
         let _ = writeln!(out, "{indent}{selector} {{");
         let Some(m) = &r.motion else {
             let _ = writeln!(out, "{indent}  animation-name: none;\n{indent}}}");
-            continue;
+            return;
         };
         let names: Vec<String> = m
             .all_anims()
@@ -1396,6 +1523,25 @@ pub(crate) fn sheet<'a>(
             let _ = writeln!(out, "{indent}  {p}: {v};");
         }
         let _ = writeln!(out, "{indent}}}");
+    };
+    for r in rules.iter().filter(|r| !scrolled(r)) {
+        write_rule(&mut out, r, outer);
+    }
+    // A browser without scroll-driven animations keeps the design.
+    if rules.iter().any(scrolled) {
+        let inner = format!("{outer}  ");
+        let _ = writeln!(out, "{outer}@supports (animation-timeline: scroll()) {{");
+        for (class, names) in &scopes {
+            let _ = writeln!(
+                out,
+                "{inner}.{class} {{\n{inner}  timeline-scope: {};\n{inner}}}",
+                names.join(", ")
+            );
+        }
+        for r in rules.iter().filter(|r| scrolled(r)) {
+            write_rule(&mut out, r, &inner);
+        }
+        let _ = writeln!(out, "{outer}}}");
     }
     if wrap {
         out.push_str("}\n");
@@ -1640,6 +1786,7 @@ mod tests {
             reads: Reads::Instance,
             wait_ms: 0,
             beside: None,
+            follows: Follows::Time,
         };
         let mut dot = Element::new("div", "dot".into());
         dot.motion = Some(Box::new(motion(500)));

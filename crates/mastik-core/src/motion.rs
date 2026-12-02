@@ -417,6 +417,13 @@ pub enum MotionError {
     BadRepeat,
     #[error("an instance plays at a speed from 0.1× to 10×, with a delay of at most 10 minutes")]
     BadClock,
+    #[error("a scroll range is two finite offsets, its end past its start")]
+    BadRange,
+    #[error(
+        "in view follows each use of a component as it scrolls past; a screen's timeline \
+         follows its scroll or the clock"
+    )]
+    ViewOnScreen,
 }
 
 /// Checks a layer's tracks as the door takes them: keys present, in strict time
@@ -571,6 +578,112 @@ pub struct Timeline {
     pub direction: Direction,
     #[serde(default, skip_serializing_if = "is_default")]
     pub start: Start,
+    /// What its time follows: the clock, a scroller's offset, or each use's
+    /// way through the view. `start` is read only over time; it stays a field
+    /// of its own because an instance's clock shares [`Start`].
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub drive: Drive,
+}
+
+/// What a timeline's time follows. The keys keep their milliseconds either way:
+/// a scroll range is laid over the length as CSS lays keyframe percentages over
+/// `animation-range`, so a range change stretches the keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Drive {
+    /// The clock, from when its owner is shown.
+    #[default]
+    Time,
+    /// A scroller's offset from `from` to `to` px, down, or across for a frame
+    /// that scrolls only sideways. `frame` names one of the screen's scrolling
+    /// frames; `None` is the screen's own scroll, or on a main the nearest
+    /// scrolling frame above each use. A named frame gone or no longer
+    /// scrolling holds the design, as a scroll effect's does.
+    Scroll {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "crate::prototype::wire_opt"
+        )]
+        frame: Option<NodeId>,
+        from: f64,
+        to: f64,
+    },
+    /// Each use of a main, as it crosses its scroller's view over `ViewRange`:
+    /// a main's timeline only.
+    View(ViewRange),
+}
+
+impl Drive {
+    /// Whether the timeline plays over time.
+    pub fn is_time(&self) -> bool {
+        matches!(self, Drive::Time)
+    }
+}
+
+/// Which stretch of a use's way through the view a timeline spans: CSS's view
+/// timeline ranges.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ViewRange {
+    /// From its top edge reaching the bottom of the view to its whole height
+    /// inside (`entry`).
+    #[default]
+    Enter,
+    /// From first showing to last showing (`cover`).
+    Cover,
+    /// From its top edge reaching the top of the view until it has gone (`exit`).
+    Exit,
+    /// While all of it is inside the view (`contain`).
+    Contain,
+}
+
+impl ViewRange {
+    /// Every range, in the order the header lists them.
+    pub const ALL: [ViewRange; 4] = [
+        ViewRange::Enter,
+        ViewRange::Cover,
+        ViewRange::Exit,
+        ViewRange::Contain,
+    ];
+
+    /// CSS's name for the range.
+    pub fn css(self) -> &'static str {
+        match self {
+            ViewRange::Enter => "entry",
+            ViewRange::Cover => "cover",
+            ViewRange::Exit => "exit",
+            ViewRange::Contain => "contain",
+        }
+    }
+
+    /// How the header and the diff name it.
+    pub fn label(self) -> &'static str {
+        match self {
+            ViewRange::Enter => "As it enters",
+            ViewRange::Cover => "While it crosses",
+            ViewRange::Exit => "As it leaves",
+            ViewRange::Contain => "While fully in view",
+        }
+    }
+
+    /// The share of the range a subject `top` px from the top of a view
+    /// `view` tall, `height` tall itself, has crossed, 0–1, the view's top at
+    /// 0. The subject comes in at the view's bottom and leaves at its top, as
+    /// CSS measures a block view timeline.
+    pub fn progress(self, top: f64, height: f64, view: f64) -> f64 {
+        // Each range as (start, end) on how far the subject's top has risen
+        // from the view's bottom.
+        let risen = view - top;
+        let (start, end) = match self {
+            ViewRange::Enter => (0.0, height.min(view)),
+            ViewRange::Cover => (0.0, view + height),
+            ViewRange::Exit => (view.max(height), view + height),
+            ViewRange::Contain => (height.min(view), view.max(height)),
+        };
+        match end - start {
+            span if span <= f64::EPSILON => f64::from(u8::from(risen >= end)),
+            span => ((risen - start) / span).clamp(0.0, 1.0),
+        }
+    }
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -591,6 +704,7 @@ impl Default for Timeline {
             repeat: Repeat::default(),
             direction: Direction::default(),
             start: Start::default(),
+            drive: Drive::Time,
         }
     }
 }
@@ -601,6 +715,11 @@ impl Timeline {
         if self.length_ms == 0 || self.length_ms > MAX_LENGTH_MS || self.design_ms > self.length_ms
         {
             return Err(MotionError::BadLength);
+        }
+        if let Drive::Scroll { from, to, .. } = self.drive
+            && !(from.is_finite() && to.is_finite() && to > from)
+        {
+            return Err(MotionError::BadRange);
         }
         match self.repeat {
             Repeat::Times(0) | Repeat::Hold => Err(MotionError::BadRepeat),

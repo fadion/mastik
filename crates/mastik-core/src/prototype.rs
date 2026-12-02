@@ -51,7 +51,7 @@ pub(crate) mod wire {
 }
 
 /// An optional layer id in its wire form; skipped when `None`.
-mod wire_opt {
+pub(crate) mod wire_opt {
     use crate::id::NodeId;
     use serde::{Deserializer, Serializer};
 

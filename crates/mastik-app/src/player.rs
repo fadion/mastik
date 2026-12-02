@@ -1731,6 +1731,13 @@ impl crate::app::MastikApp {
         // the wheel the prototype leaves unused moves it.
         let overflow = (size.y - room.y).max(0.0);
         p.stage_y = p.stage_y.clamp(0.0, overflow);
+        // A timeline following the screen's own scroll reads it in the
+        // screen's units; under *Fit* nothing overflows, so it holds at 0.
+        if scale > 0.0 {
+            let view = room.y.min(size.y) / scale;
+            p.player
+                .set_stage_scroll(f64::from(p.stage_y / scale), f64::from(view));
+        }
         let screen = screen.translate(egui::vec2(0.0, -p.stage_y));
         let ground =
             crate::ui::color_to_egui(crate::session::page_ground(p.player.document(), scene.page));

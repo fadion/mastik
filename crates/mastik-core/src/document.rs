@@ -3561,6 +3561,10 @@ impl Document {
     ) -> Result<Operation, OpError> {
         if let Some(t) = timeline {
             t.check().map_err(OpError::BadMotion)?;
+            let main = self.nodes.get(&id).is_some_and(|n| n.component());
+            if matches!(t.drive, crate::motion::Drive::View(_)) && !main {
+                return Err(OpError::BadMotion(crate::motion::MotionError::ViewOnScreen));
+            }
         }
         let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;
         let old = std::mem::replace(&mut node.timeline, *timeline);

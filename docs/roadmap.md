@@ -24,26 +24,18 @@ detaching an instance, variant motion and state transitions in code, React and V
 the keyable set (stroke, radius, shadows, blur, size and visibility, in the player, code export
 and the editor, with *Resizing keys · Size*), a stroke's trim, a gradient stop's colour, motion
 along a path, onion skin, a list's
-*Stagger*, the draggable ease graph, the MCP verbs and animated SVG are built
+*Stagger*, the draggable ease graph, the MCP verbs, animated SVG, and scroll-driven timelines'
+model, save format, MCP, compare, player and code export are built
 (`design/motion.md`); the rules below go there as each part lands.
 
 **Next**, in order:
 
-- **Check animated SVG in Firefox, inline and as `<img>`.**
-- **Scroll-driven timelines through `animation-timeline`.** A timeline can follow the scroll
-  instead of time, and code export plays it with no script.
-  - **The drive is the timeline's**: `Timeline::drive`, `Time` (the default),
-    `Scroll { frame: Option<LayerId>, from, to }` (the screen's own scroll or one of its scrolling
-    frames; `None` on a main is the nearest scrolling frame above each use) or `View(ViewRange)`
-    (a main's timeline only, each use its own subject; *As it enters*, *While it crosses*, *As it
-    leaves*, *While fully in view*: CSS's `entry`, `cover`, `exit`, `contain`). `start` is read
-    only over time, and stays its own field because an instance's clock shares `Start`.
-    `Timeline::check` refuses `to ≤ from`, a non-finite number and `View` on a screen's timeline.
-    A named frame gone or no longer scrolling holds the design, as a scroll effect's does. Schema
-    v30, `drive` skipped at `Time`; the snapshot carries it, additive.
-  - **Keys keep their milliseconds**; the range is laid over the length, as CSS lays keyframe
-    percentages over `animation-range`, so the evaluator, the doors and the tracks' format do
-    not change, and a range change stretches the keys.
+- **Check animated SVG in Firefox, inline and as `<img>`, and scroll-driven code export** for
+  `timeline-scope` and `animation-range`. If Firefox lacks `timeline-scope`, report it rather than
+  hoist the timeline.
+- **Scroll-driven timelines: the editor and `set_track`.** The drive, its doors, MCP, compare,
+  the player and code export are built (`design/motion.md`, *Scroll-driven timelines*); what is
+  left lets the editor set it.
   - **The header**: one *Plays* dropdown replaces the start dropdown, its time starts under an
     *Over time* eyebrow, then *With the scroll* and *In view* (dimmed on a screen, *In view
     follows each use of a component as it scrolls past. Make this a component to use it*;
@@ -54,37 +46,18 @@ along a path, onion skin, a list's
   - **Disabled with their reason, not removed**: play and loop (*This timeline follows the
     scroll. Scroll in the player to play it*), the fps snap (keys snap to whole px, in view to
     whole percent), the instance's *Motion* card's clock (*<Main> plays in view: each use runs it
-    as it scrolls past, so there is no clock to set*), and a list's *Stagger* (*The rows follow
-    the scroll, so there is nothing to wait*), which code export leaves out and reports.
+    as it scrolls past, so there is no clock to set*), and the List card's *Stagger* (*The rows
+    follow the scroll, so there is nothing to wait*).
   - **The panel** reads in px of the scroller's offset (in view, percent of the range); a key
     sits at `from + ms / length × (to − from)` and a drag or the Key card writes the ms landing on
     a whole px. The canvas never scrolls the frame: the playhead poses, and a dashed box on the
     scroller shows the view at that offset. A nested use of an in-view main shows its bar as
     *plays <Main> · in view · as it enters*, unticked.
-  - **In view is a main's only.** A plain layer's reveal is a component; revisit if dogfooding
-    finds the component step is the friction. The scroll effect stays as the prototype's
-    per-layer setting; writing it to code export the same way is a later slice.
-  - **The player**: an owner's time is `length × clamp((offset − from) / (to − from), 0, 1)`, in
-    view the share of its range the use's drawn root has crossed; poses still go down before the
-    scroll's patches. The screen's own offset is `Playing::stage_y`, so under *Fit* it holds at
-    *From*. A screen shown again reads the offset it opens at; *Reduce motion* holds the design;
-    `Player::has_timelines` counts these owners.
-  - **Code export** first writes a scrolling frame as a scroll container (`overflow` on its axis;
-    today it is a clipped box). Then the same keyframes with `animation-duration: auto`,
-    `animation-timeline` and `animation-range` written after the `animation` shorthand, which
-    resets them: `scroll(root block)` for the screen's own scroll, a named `scroll-timeline`
-    (`--m-<class>`) on a frame with `timeline-scope` on the screen when a keyed layer sits
-    outside it, `scroll(nearest block)` on a main, and on an in-view main a `view-timeline` its
-    root names (the nearest name wins, so nested uses keep their own). All of it inside
-    `@supports (animation-timeline: scroll())` and the reduced-motion wrap. *Sticky* and *Fixed*
-    pins are reported, not written, until a later slice. A `code_motion_scroll` test scrolls
-    Chrome to three offsets and compares each with the player's pose. If Firefox lacks
-    `timeline-scope`, report it rather than hoist the timeline. An animated SVG holds a
-    scroll-driven timeline at the design and lists it in `held`: a picture has no scroll.
-  - **MCP, diff**: `set_timeline` takes `drive` (`"time"`, `{"scroll": {"frame", "from",
-    "to"}}`, `{"view": "enter"}`); `set_track` keys stay in ms and its result echoes each key's
-    px. Diff lines: *motion plays: after the transition → with Feed's scroll, 0–600 px*, *motion
-    range: …*.
+  - **`set_track` under a scroll drive**: keys stay in ms, and its result echoes each key's px.
+- **Code export: what a scrolling frame's children do besides scroll.** *Sticky* and *Fixed* pins
+  are neither written nor reported; report them until they are written. The prototype's per-layer
+  scroll effect is not written either; write it through `animation-timeline` as a scroll-driven
+  timeline is (`design/motion.md`, *Scroll-driven timelines in code*).
 
 ## Later · Player
 

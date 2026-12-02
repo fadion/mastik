@@ -874,6 +874,52 @@ fn motion_is_reported_per_layer_in_its_own_words() {
     );
 }
 
+/// What a timeline plays reads as *motion plays*, its scroller by name and its
+/// range with it, and a range changed alone as *motion range*.
+///
+/// flip: `motion_changes` saying the range only on its own line → fails at
+/// "the range rides the change".
+#[test]
+fn a_timeline_that_follows_the_scroll_reads_as_what_it_plays() {
+    use mastik_core::motion::{Drive, Timeline};
+    let f = fixture();
+    let scroll = |from, to| Operation::SetTimeline {
+        id: f.card,
+        timeline: Some(Timeline {
+            drive: Drive::Scroll {
+                frame: Some(f.bg),
+                from,
+                to,
+            },
+            ..Timeline::default()
+        }),
+    };
+    let over_time = edited(
+        &f,
+        vec![Operation::SetTimeline {
+            id: f.card,
+            timeline: Some(Timeline::default()),
+        }],
+    );
+    let a = edited(&f, vec![scroll(0.0, 600.0)]);
+    assert_eq!(
+        layer(&diff(&over_time, &a), &["Card"])
+            .expect("Card")
+            .changes,
+        [change(
+            "motion plays",
+            "after the transition",
+            "with Bg's scroll, 0–600 px"
+        )],
+        "the range rides the change"
+    );
+    let b = edited(&f, vec![scroll(0.0, 400.0)]);
+    assert_eq!(
+        layer(&diff(&a, &b), &["Card"]).expect("Card").changes,
+        [change("motion range", "0–600 px", "0–400 px")]
+    );
+}
+
 /// An instance's clock reads setting by setting, one it leaves to the timeline
 /// as *the timeline's*.
 ///

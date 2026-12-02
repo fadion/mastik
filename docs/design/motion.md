@@ -26,8 +26,8 @@ Open work, the slices still to land, is in `roadmap.md`, *Next · Animations*.
 - **The owner stores the timeline's settings**, `Node::timeline: Option<Timeline>`, written by
   `SetTimeline`: `length_ms` (1 ms to 10 minutes, `motion::MAX_LENGTH_MS`), `design_ms` (within
   the length), the frame grid `snap` (60 fps, 30 fps or off), `repeat` (once, *n* times, forever),
-  `direction` (CSS's four) and `start` (after the transition, the default, or with it).
-  `Timeline::check` is the door's predicate; *Hold* is an instance's clock only. An owner with
+  `direction` (CSS's four), `start` (after the transition, the default, or with it) and `drive`
+  (what its time follows, *Scroll-driven timelines*). `Timeline::check` is the door's predicate; *Hold* is an instance's clock only. An owner with
   tracks under it and no timeline plays `Timeline::default()`: one second, designed at 0.
 - **A copy never keeps a timeline** (`Node::make_copy_of`): an instance plays its main's through
   its link, and `SetTimeline` is `Mode::Skip` in propagation. Duplicate and paste keep it, as they
@@ -217,7 +217,8 @@ compose both, but for a React or Vue use (*Two owners in code*).
 - **A held clock is unmoved**: *Hold* shows the frame its negative delay picks, whatever the
   elapsed time, so the stagger never shifts it.
 - **The player, the playhead and code export apply it alike** (*Play*, *The playhead*, *The
-  clock* under *Export*).
+  clock* under *Export*). Under a scroll-driven timeline there is no stagger: the player ignores
+  it and code export leaves it out and reports it.
 
 ### Motion along a path
 
@@ -245,6 +246,42 @@ compose both, but for a React or Vue use (*Two owners in code*).
   distance from the track at its own side's design time (`keying::design_ms_of`), and
   `keying::follow` adds it. `keying::pose_ops` (the playhead), the player's `pose_now` and the
   commit-door rewrite all go through it.
+
+### Scroll-driven timelines
+
+- **What a timeline's time follows is the timeline's**: `Timeline::drive: Drive`, skipped at
+  `Time`.
+
+  | `Drive` | Time follows |
+  | --- | --- |
+  | `Time` (default) | the clock, from when its owner is shown |
+  | `Scroll { frame, from, to }` | a scroller's offset from `from` to `to` px, down, or across for a frame that scrolls only sideways. `frame` is one of the screen's scrolling frames; `None` is the screen's own scroll, or on a main the nearest scrolling frame above each use |
+  | `View(ViewRange)` | each use of a main as it crosses its scroller's view; a main's timeline only, each use its own subject |
+
+- **`ViewRange` is CSS's view timeline ranges**: `Enter`, `Cover`, `Exit`, `Contain`, whose
+  `css()` is `entry`, `cover`, `exit`, `contain` and `label()` *As it enters*, *While it
+  crosses*, *As it leaves*, *While fully in view*. `progress(top, height, view)` measures a block
+  view timeline as CSS does: the subject's top down from the view's top, each range on how far
+  that top has risen from the view's bottom (enter 0..min(h,v), cover 0..v+h, exit
+  max(v,h)..v+h, contain min(h,v)..max(v,h)).
+- **Keys keep their milliseconds**: the range is laid over the length as CSS lays keyframe
+  percentages over `animation-range`, so the evaluator, the doors and the tracks' format are
+  those of time, and a range change stretches the keys.
+- **`start` is read only over time**, and stays its own field because an instance's clock shares
+  `Start`.
+- **The doors**: `Timeline::check` refuses a scroll range that is not two finite numbers with
+  `to > from` (`MotionError::BadRange`); `op_set_timeline` and `set_timeline` refuse `View` on a
+  layer that is not a main (`MotionError::ViewOnScreen`). The loader drops a timeline `check`
+  refuses but does not ask whether an in-view one's owner is a main; the player holds such a
+  timeline at the design.
+- **In view is a main's only.** A plain layer's reveal is a component; revisit if dogfooding finds
+  the component step is the friction. The scroll effect stays the prototype's per-layer setting.
+- **Code export plays it with no script**, through `animation-timeline` (*Export*, *Scroll-driven
+  timelines in code*); an animated SVG holds it at the design.
+- **Compare** says what plays as one line, *motion plays*: over time the start's words, under
+  scroll *with Feed's scroll* (the frame by name) or *with the scroll*, with *, 0–600 px* when
+  what plays changes, in view *in view, as it enters*. A range changed alone reads *motion range:
+  0–600 px → 0–400 px*.
 
 ## Evaluation
 
@@ -419,6 +456,50 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   and per main written as a component (*main “Liked”: 1 track, written as 1 @keyframes, played on
   each use's clock*), then each layer's sampled, cut, approximated or left-out tracks and why.
 
+### Scroll-driven timelines in code
+
+- **A scrolling frame is a scroll container** (`Walk::scroll_container`): a frame whose
+  `LayerPlay::scroll` is not `None` writes `overflow: hidden auto` (vertical), `auto hidden`
+  (horizontal) or `auto` (both), and `scrollbar-width: none`, since the canvas draws no
+  scrollbar. When a timeline follows it, it names `scroll-timeline: <name> block|inline`, the
+  name `--m-<slug of its name>-<its id>` (`scroll_timeline_name`; the id keeps two frames of one
+  name apart), and the screen's page root brings every such name into scope (`timeline-scope`)
+  so layers outside the frame read it.
+- **What a timeline follows** (`code::motion::Follows`, on each `Motion` and its `beside`;
+  `Follows::of`):
+
+  | Drive | `animation-timeline` | `animation-range` |
+  | --- | --- | --- |
+  | Scroll, the screen's own | `scroll(root block)`: a code export page is one screen, so its scroll is the page's | `<from>px <to>px`, units on both ends |
+  | Scroll, on a main | `scroll(nearest block)` | the same |
+  | Scroll, a named frame | the frame's scroll timeline | the same |
+  | View, on a main | `--m-view` (`VIEW_TIMELINE`) | `<range> 0% <range> 100%` (`entry 0% entry 100%`) |
+
+  An in-view main's root names `view-timeline: --m-view block`: an instance root written inline,
+  or the main written as its component, so a use sets nothing. The nearest name wins, so a nested
+  use follows its own.
+- **Held at the design and reported**: a timeline following a frame that is gone or no longer
+  scrolls, and one in view on anything but a main. A main's timeline naming a frame is written to
+  follow each use's nearest scroller, and reported. A list row under a scroll keeps no stagger
+  (*Stagger left out: the rows follow the scroll*).
+- **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
+  `animation-timing-function: linear`, `animation-fill-mode: both`, the timeline and the range;
+  no delay or repeat. The keyframes are those a timeline over time writes. The sheet writes
+  longhands, never the `animation` shorthand, so nothing resets the timeline after it; in a rule
+  played by two owners, a longhand one leaves out takes its initial value in that owner's place
+  in the list (`all_decls`).
+- **Only where the browser can** (`motion::sheet`): every rule whose motion or `beside` follows a
+  scroll sits inside `@supports (animation-timeline: scroll())`, the `timeline-scope` rules first,
+  itself inside the reduced-motion wrap when that is on. Elsewhere the static rule draws the
+  design.
+- **The report's lead line** says what drives it: *played with Feed's scroll from 0 to 600 px*,
+  *with the page's scroll*, on a main *with each use's nearest scroll*, or *as each use enters
+  view* (*while each use crosses the view*, *as each use leaves view*, *while each use is fully in
+  view*).
+- **Checked in Chrome**: `code_motion_scroll.rs`'s `the_browser_plays_the_scroll_as_the_evaluator_does`
+  scrolls a feed to 0, 150 and 300 px and compares the header's opacity with `motion::pose` at
+  the matching time.
+
 ### Animated SVG
 
 An SVG whose spec asks `ExportSpec::motion: SvgMotion::Animated` plays its layers' timelines in
@@ -462,7 +543,8 @@ still. `svg::animates` says whether anything under a spec's subject moves.
 - **Held at the design**, each in `svg::Export::held` as `Layer: property`: size, radius,
   shadows, blurs and paths; a colour under `currentColor`; a width or trim under outlined
   strokes; a fill that is not a visible solid; a stroke past the first; a layer whose keys play
-  on no timeline. Nothing inside a pattern's tiles moves.
+  on no timeline, or on one that follows a scroll or a view, since a picture has no scroll.
+  Nothing inside a pattern's tiles moves.
 - **Browsers.** Checked in Chrome and Safari, as `<img>` and inline: at a frozen moment the
   offsets, an interpolated colour and opacity, a stop's colour and a visibility key match the
   expected values in both, so `@property` interpolates inside `<img>`.
@@ -550,7 +632,19 @@ the exported page and a take's video (`play.md`).
 - **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
   or a `rebase`, keeps them running. The re-clone cuts every move short, so a clock still waiting
   for one starts then. An owner an edit removed loses its clock. `timelines_due`
-  reads each owner's clock (delay, speed, passes); a held one redraws nothing.
+  reads each owner's clock (delay, speed, passes); a held one redraws nothing, and a
+  scroll-driven one asks for no frames, since time moves nothing.
+- **A scroll-driven owner's time is its scroller's** (*Scroll-driven timelines*): `length ×
+  clamp((offset − from) / (to − from), 0, 1)` (`Player::scrolled_share`), in view
+  `ViewRange::progress` of the use's drawn root, its world bounds, against its scroller's view
+  (`Player::in_view`): the nearest scrolling frame above the use (`scroller_above`), else the
+  stage. The clock is not read, though the owner still holds a clock entry to be shown, and a
+  list's stagger is ignored. A named frame gone or not scrolling holds the design, as a scroll
+  effect's does; a frame named on a main is resolved to the use's own through
+  `prototype::resolve_target`. The screen's own scroll is the stage's: the window gives
+  `Player::set_stage_scroll(offset, view)` every frame from `Playing::stage_y`, in the screen's
+  units with the room's height, so under *Fit* it holds at 0, at *From*. A screen shown again
+  reads the offset it opens at.
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
   setting and no *Play timeline* action, and GIF and video fills keep their own clock. Each owner
@@ -579,8 +673,9 @@ the exported page and a take's video (`play.md`).
   scroll effect, and its visibility (`shown_now`): a layer its track shows is hit, one it hides
   is not.
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
-  nothing animating. A take records it at its start and whenever it is given, and `restart`
-  keeps it. `Player::has_timelines` answers whether there is anything for it to hold. The app's
+  nothing animating, scroll-driven ones too. A take records it at its start and whenever it is
+  given, and `restart` keeps it. `Player::has_timelines` answers whether there is anything for it
+  to hold, scroll-driven owners counted. The app's
   player bar and the exported page's bar each carry a *Reduce motion* switch, starting from the
   system's setting (`prototyping-player.md`, `prototyping-export.md`).
 
@@ -853,6 +948,10 @@ Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
   rounding them to the file's precision leaves the pose off its pivot. The composition is pinned
   by `the_group_transform_is_the_composed_pose`; the places are not, since that test never goes
   through a file's precision.
+- **A browser test of a scroll timeline reads a screenshot, never `--dump-dom`.** A scroll
+  timeline moves only at a rendered frame, which `--dump-dom` never runs, so a DOM probe always
+  reads the timeline's start whatever the offset.
+  `the_browser_plays_the_scroll_as_the_evaluator_does` reads the header's ink from a screenshot.
 
 ## Save format
 
@@ -860,7 +959,8 @@ Schema v23 adds `NodeDto::tracks` and `NodeDto::timeline`, v24 `NodeDto::clock`,
 empty, v25 the track properties past opacity and fill (stroke, radius, shadow, blur, size,
 visibility), v26 the path track (`{"Path": {"layer": <wire id>, "turn": true}}`, `turn`
 skipped when false), v27 the trim tracks (`{"TrimStart": <item>}`, `{"TrimEnd": <item>}`) and
-v28 the stop colour track (`{"StopColor": {"fill": <item>, "stop": <place>}}`) and v29 an
-export spec's `motion` (skipped at `Still`), each of which an older build would drop on load; the loader drops a clock
-the door would refuse. Each bump is a number only, applied to a
+v28 the stop colour track (`{"StopColor": {"fill": <item>, "stop": <place>}}`), v29 an
+export spec's `motion` (skipped at `Still`) and v30 `Timeline::drive` (skipped at `Time`, so an
+older build plays those keys over time), each of which an older build would drop on
+load; the loader drops a clock the door would refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.

@@ -98,6 +98,89 @@ fn tracks_and_a_timeline_round_trip_through_the_file() {
     );
 }
 
+/// A scroll drive saves and loads as it was, a timeline over time writes no
+/// `drive` at all, and the door refuses an empty range and in view on a
+/// screen's timeline.
+///
+/// flip: `op_set_timeline` without its in-view check → fails at "a screen
+/// follows no view".
+#[test]
+fn a_drive_round_trips_and_the_door_checks_it() {
+    use mastik_core::motion::{Drive, ViewRange};
+    let (mut doc, _, screen, card) = screen();
+    let over_time = Timeline::default();
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: screen,
+        timeline: Some(over_time),
+    }]))
+    .expect("taken");
+    let text = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    assert!(!text.contains("drive"), "skipped over time");
+    let scrolled = Timeline {
+        drive: Drive::Scroll {
+            frame: Some(card),
+            from: 0.0,
+            to: 600.0,
+        },
+        ..Timeline::default()
+    };
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: screen,
+        timeline: Some(scrolled),
+    }]))
+    .expect("taken");
+    assert_eq!(
+        round_trip(&doc).get(screen).unwrap().timeline(),
+        Some(&scrolled)
+    );
+    let refused = |drive: Drive| {
+        let t = Timeline {
+            drive,
+            ..Timeline::default()
+        };
+        doc.clone()
+            .apply(&Transaction(vec![Operation::SetTimeline {
+                id: screen,
+                timeline: Some(t),
+            }]))
+            .err()
+    };
+    assert!(
+        matches!(
+            refused(Drive::View(ViewRange::Cover)),
+            Some(OpError::BadMotion(MotionError::ViewOnScreen))
+        ),
+        "a screen follows no view"
+    );
+    assert!(matches!(
+        refused(Drive::Scroll {
+            frame: None,
+            from: 40.0,
+            to: 40.0
+        }),
+        Some(OpError::BadMotion(MotionError::BadRange))
+    ));
+}
+
+/// A view range's progress follows CSS's block view timeline: a 100 px card in
+/// a 400 px view enters over its own height, crosses over both, and is fully in
+/// view between.
+#[test]
+fn a_view_range_measures_as_css_does() {
+    use mastik_core::motion::ViewRange;
+    let at = |r: ViewRange, top: f64| r.progress(top, 100.0, 400.0);
+    // Its top at the view's bottom, then fully in, then its bottom at the top.
+    assert_eq!(at(ViewRange::Enter, 400.0), 0.0);
+    assert_eq!(at(ViewRange::Enter, 350.0), 0.5);
+    assert_eq!(at(ViewRange::Enter, 300.0), 1.0);
+    assert_eq!(at(ViewRange::Cover, 150.0), 0.5);
+    assert_eq!(at(ViewRange::Contain, 300.0), 0.0);
+    assert_eq!(at(ViewRange::Contain, 0.0), 1.0);
+    assert_eq!(at(ViewRange::Exit, 0.0), 0.0);
+    assert_eq!(at(ViewRange::Exit, -50.0), 0.5);
+    assert_eq!(at(ViewRange::Exit, -100.0), 1.0);
+}
+
 /// A file holding a track the door would refuse loads, without that track.
 ///
 /// flip: `NodeDto::into_node` keeping every track → fails at "the bad track is

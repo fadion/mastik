@@ -13,8 +13,9 @@ use crate::anim::{Look, Patches};
 use crate::motion::{At, pose, timeline_at};
 use crate::player::Player;
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
-use mastik_core::motion::{Pose, Property, Repeat, Start, Timeline, Track, Value, compose};
+use mastik_core::motion::{Drive, Pose, Property, Repeat, Start, Timeline, Track, Value, compose};
 use mastik_core::op::{GeometryPatch, Operation};
+use mastik_core::prototype::ScrollAxis;
 use mastik_core::{Effect, Keyed, NodeId, Paint, geometry, keying, local_box};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
@@ -41,6 +42,19 @@ pub(crate) struct Timelines {
     pub(crate) layers: FxHashMap<NodeId, Vec<(NodeId, bool)>>,
     /// The person asked for reduced motion: every timeline shows the design.
     pub(crate) reduce: bool,
+    /// How far the stage has scrolled the shown screen, and how tall the room
+    /// it shows is, both in the screen's units: a screen's own scroll, which a
+    /// timeline following it reads. The window sets them each frame.
+    pub(crate) stage: (f64, f64),
+}
+
+/// What a scroll-driven timeline reads its offset from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scroller {
+    /// The screen's own scroll on the stage.
+    Stage,
+    /// A scrolling frame's.
+    Frame(NodeId),
 }
 
 impl Player {
@@ -54,6 +68,13 @@ impl Player {
     /// switch has to act on.
     pub fn has_timelines(&self) -> bool {
         !self.timelines.layers.is_empty()
+    }
+
+    /// The stage's scroll of the shown screen, `offset` down from its top, and
+    /// the height of the room it shows, in the screen's units: what a timeline
+    /// following the screen's own scroll reads. Under *Fit* the offset is 0.
+    pub fn set_stage_scroll(&mut self, offset: f64, view: f64) {
+        self.timelines.stage = (offset.max(0.0), view.max(0.0));
     }
 
     /// Find the layers whose tracks play, each with its owners: a top-level
@@ -238,15 +259,110 @@ impl Player {
         if self.timelines.reduce {
             return None;
         }
-        let elapsed = match self.timelines.clocks.get(&owner)? {
+        let clock_now = self.timelines.clocks.get(&owner)?;
+        let (timeline, clock, _) = self.played_by(owner);
+        let length = f64::from(timeline.length_ms);
+        // A scroll is the clock: the length laid over the range, as CSS lays
+        // keyframe percentages over `animation-range`.
+        if !timeline.drive.is_time() {
+            let share = self.scrolled_share(owner, timeline.drive)?;
+            return Some((length * share, length));
+        }
+        let elapsed = match clock_now {
             Clock::Running { start } => self.now - start,
             Clock::Left { elapsed } => *elapsed,
         } - late;
-        let (timeline, clock, _) = self.played_by(owner);
-        let length = f64::from(timeline.length_ms);
         match timeline_at(&clock, length, elapsed) {
             At::Design => None,
             At::Ms(ms) => Some((ms, length)),
+        }
+    }
+
+    /// How far through its range a scroll-driven `owner` stands, 0–1: its
+    /// scroller's offset over `from`–`to`, or in view the share of its range
+    /// the use has crossed. `None` holds the design: a named frame gone or no
+    /// longer scrolling, or in view on anything but a main's use.
+    fn scrolled_share(&self, owner: NodeId, drive: Drive) -> Option<f64> {
+        let root = self.is_instance_root(owner);
+        match drive {
+            Drive::Time => None,
+            Drive::Scroll { frame, from, to } => {
+                let scroller = match frame {
+                    Some(f) => {
+                        let f = match root {
+                            true => mastik_core::prototype::resolve_target(&self.doc, owner, f),
+                            false => f,
+                        };
+                        (self.scrolls(f) != ScrollAxis::None).then_some(Scroller::Frame(f))?
+                    }
+                    None if root => self.scroller_above(owner),
+                    None => Scroller::Stage,
+                };
+                let along = self.offset_along(scroller);
+                Some(match to - from {
+                    span if span <= f64::EPSILON => f64::from(u8::from(along >= to)),
+                    span => ((along - from) / span).clamp(0.0, 1.0),
+                })
+            }
+            Drive::View(range) => {
+                if !root {
+                    return None;
+                }
+                let (top, height, view) = self.in_view(owner)?;
+                Some(range.progress(top, height, view))
+            }
+        }
+    }
+
+    /// The nearest scrolling frame above `id`, else the screen's own scroll.
+    fn scroller_above(&self, id: NodeId) -> Scroller {
+        let mut at = self.doc.get(id).and_then(|n| n.parent());
+        while let Some(f) = at {
+            if self.scrolls(f) != ScrollAxis::None {
+                return Scroller::Frame(f);
+            }
+            at = self.doc.get(f).and_then(|n| n.parent());
+        }
+        Scroller::Stage
+    }
+
+    /// The offset `scroller` has scrolled along its axis: down, or across for
+    /// a frame that scrolls only sideways.
+    fn offset_along(&self, scroller: Scroller) -> f64 {
+        match scroller {
+            Scroller::Stage => self.timelines.stage.0,
+            Scroller::Frame(f) => {
+                let offset = self.scroll_offset(f);
+                match self.scrolls(f) {
+                    ScrollAxis::Horizontal => offset.x,
+                    _ => offset.y,
+                }
+            }
+        }
+    }
+
+    /// Where the use `root` sits in its scroller's view now, down from the
+    /// view's top, its height, and the view's height, all in world units.
+    fn in_view(&self, root: NodeId) -> Option<(f64, f64, f64)> {
+        let drawn = self.res.world_bounds(root)?;
+        match self.scroller_above(root) {
+            Scroller::Frame(f) => {
+                let frame = self.res.world_bounds(f)?;
+                let top = drawn.min_y() - frame.min_y() - self.scroll_offset(f).y;
+                Some((top, drawn.height(), frame.height()))
+            }
+            Scroller::Stage => {
+                let screen = self
+                    .top_frame(root)
+                    .and_then(|s| self.res.world_bounds(s))?;
+                let (offset, room) = self.timelines.stage;
+                let view = if room > 0.0 { room } else { screen.height() };
+                Some((
+                    drawn.min_y() - screen.min_y() - offset,
+                    drawn.height(),
+                    view,
+                ))
+            }
         }
     }
 
@@ -461,6 +577,10 @@ impl Player {
                 continue;
             }
             let (timeline, clock, _) = self.played_by(*owner);
+            // A scroll redraws what follows it; time asks for nothing.
+            if !timeline.drive.is_time() {
+                continue;
+            }
             let passes = match clock.repeat {
                 Repeat::Times(n) => f64::from(n.max(1)),
                 Repeat::Forever => f64::INFINITY,

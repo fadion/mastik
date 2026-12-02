@@ -16,6 +16,7 @@ mod code_elements;
 mod code_fidelity;
 mod code_motion;
 mod code_motion_path;
+mod code_motion_scroll;
 mod code_motion_states;
 mod code_states;
 mod code_text_styles;

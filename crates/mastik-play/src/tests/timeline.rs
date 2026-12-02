@@ -852,3 +852,143 @@ fn a_layer_plays_along_its_path() {
     let (_, at) = drawn(&p, card);
     assert!((at.expect("posed") - Vec2::new(100.0, 50.0)).hypot() < 1e-3);
 }
+
+/// A scrolling screen A (200×100, 500 tall inside) whose *Title* fades in over
+/// a 1 s timeline driven by `drive` of A's id.
+fn scrolled(drive: impl Fn(NodeId) -> mastik_core::motion::Drive) -> (Fx, NodeId, NodeId) {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    fx.play_settings(
+        a,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let title = fx.rect(a, "Title", 10.0, 10.0, 100.0, 40.0);
+    fx.rect(a, "Long", 0.0, 100.0, 10.0, 400.0);
+    keyed(
+        &mut fx,
+        title,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: drive(a),
+            ..Timeline::default()
+        }),
+    }]);
+    (fx, a, title)
+}
+
+/// A timeline following a frame's scroll stands at its offset's share of the
+/// range, whatever time it is, and asks for no frames of its own; reduced
+/// motion holds the design.
+///
+/// flip: `Player::timeline_ms` reading the clock for a scroll drive → fails at
+/// "at the top, the first key".
+#[test]
+fn a_timeline_follows_its_frames_scroll() {
+    use mastik_core::motion::Drive;
+    let (fx, a, title) = scrolled(|a| Drive::Scroll {
+        frame: Some(a),
+        from: 0.0,
+        to: 200.0,
+    });
+    let mut p = fx.play(a);
+    p.tick(5000.0);
+    assert!(close(drawn(&p, title).0, 0.0), "at the top, the first key");
+    p.input(Input::Wheel {
+        at: Point::new(20.0, 20.0),
+        delta: Vec2::new(0.0, 50.0),
+    });
+    assert_eq!(
+        p.scroll_offset(a),
+        Vec2::new(0.0, 50.0),
+        "fixture: scrolled"
+    );
+    p.tick(16.0);
+    assert!(
+        close(drawn(&p, title).0, 0.25),
+        "a quarter of the way down: {:?}",
+        drawn(&p, title).0
+    );
+    assert!(!p.is_animating(), "time moves nothing");
+    p.input(Input::ReduceMotion(true));
+    assert_eq!(drawn(&p, title).0, None, "the design");
+}
+
+/// A timeline following the screen's own scroll reads the stage's offset, which
+/// the window sets.
+///
+/// flip: `Player::offset_along` reading 0 for the stage → fails at "half way".
+#[test]
+fn a_timeline_follows_the_stages_scroll() {
+    use mastik_core::motion::Drive;
+    let (fx, a, title) = scrolled(|_| Drive::Scroll {
+        frame: None,
+        from: 100.0,
+        to: 300.0,
+    });
+    let mut p = fx.play(a);
+    p.set_stage_scroll(200.0, 100.0);
+    p.tick(16.0);
+    assert!(
+        close(drawn(&p, title).0, 0.5),
+        "half way: {:?}",
+        drawn(&p, title).0
+    );
+    p.set_stage_scroll(0.0, 100.0);
+    p.tick(16.0);
+    assert!(
+        close(drawn(&p, title).0, 0.0),
+        "held at From above the range"
+    );
+}
+
+/// An instance of a main whose timeline plays in view stands at the share of
+/// its range its own use has crossed: a 30 px tall button just below a 100 px
+/// view is half in once the stage has scrolled 25 px.
+///
+/// flip: `ViewRange::progress` measuring from the view's top rather than its
+/// bottom → fails at "below the view, the first key".
+#[test]
+fn an_in_view_main_follows_each_use_through_the_view() {
+    use mastik_core::motion::{Drive, ViewRange};
+    let (mut fx, a, instance, [rest, ..]) = super::button_set();
+    keyed(
+        &mut fx,
+        rest,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![
+        Operation::SetTimeline {
+            id: rest,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive: Drive::View(ViewRange::Enter),
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTransform {
+            id: instance,
+            transform: Affine::translate((10.0, 110.0)),
+        },
+    ]);
+    let mut p = fx.play(a);
+    p.set_stage_scroll(0.0, 100.0);
+    p.tick(16.0);
+    assert!(
+        close(drawn(&p, instance).0, 0.0),
+        "below the view, the first key"
+    );
+    p.set_stage_scroll(25.0, 100.0);
+    p.tick(16.0);
+    assert!(
+        close(drawn(&p, instance).0, 0.5),
+        "half entered: {:?}",
+        drawn(&p, instance).0
+    );
+}

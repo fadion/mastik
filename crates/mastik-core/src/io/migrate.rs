@@ -57,6 +57,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             26 => migrate_26_to_27(&mut value),
             27 => migrate_27_to_28(&mut value),
             28 => migrate_28_to_29(&mut value),
+            29 => migrate_29_to_30(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -637,6 +638,20 @@ fn migrate_28_to_29(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(29u32);
+    }
+}
+
+/// v29 → v30: a timeline's `drive` (`motion::Drive`), skipped over time. A
+/// number only: a v29 file's timelines all play over time, and the older build
+/// would drop the drive and play the keys over time.
+fn migrate_29_to_30(value: &mut Value) {
+    value["schema_version"] = Value::from(30u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(30u32);
     }
 }
 

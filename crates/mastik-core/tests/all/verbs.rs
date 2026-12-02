@@ -9537,6 +9537,67 @@ fn set_timeline_writes_an_owners_settings_and_refuses_a_non_owner() {
     assert_eq!(timeline(&doc), None, "cleared");
 }
 
+/// `set_timeline`'s `drive` takes the short forms — `{"scroll": {…}}`,
+/// `{"view": "entry"}`, `"time"` — and refuses an empty range and in view on a
+/// screen's timeline, which only a main may follow.
+///
+/// flip: `set_timeline` without its in-view check → fails at "a screen
+/// follows no view".
+#[test]
+fn set_timeline_takes_a_drive_in_its_short_forms() {
+    use mastik_core::motion::{Drive, ViewRange};
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, main, _] = motion_page(&mut doc, &mut ids, page);
+    let s = screen.to_wire();
+    let drive = |doc: &Document, id: NodeId| doc.get(id).unwrap().timeline().unwrap().drive;
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "drive": { "scroll": {
+            "frame": card.to_wire(), "from": 0, "to": 600 } } } }),
+    );
+    assert_eq!(
+        drive(&doc, screen),
+        Drive::Scroll {
+            frame: Some(card),
+            from: 0.0,
+            to: 600.0
+        }
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "drive": { "view": "entry" } } }),
+    );
+    assert_eq!(drive(&doc, main), Drive::View(ViewRange::Enter));
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "drive": "time" } }),
+    );
+    assert_eq!(drive(&doc, main), Drive::Time);
+    let bad = refused_why(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "drive": { "view": "cover" } } }),
+    );
+    assert!(
+        bad.contains("each use of a component"),
+        "a screen follows no view: {bad}"
+    );
+    let bad = refused_why(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "drive": { "scroll": { "from": 50, "to": 50 } } } }),
+    );
+    assert!(bad.contains("its end past its start"), "{bad}");
+}
+
 /// `set_track` writes one track whole, in the snapshot's shape and the short
 /// forms, keeps its id when written again, and removes it with `keys: null`; on
 /// an instance root it keys the timeline around it unless told otherwise.

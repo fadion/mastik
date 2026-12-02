@@ -126,6 +126,7 @@ pub(crate) fn plan(
             reads: Reads::Fixed,
             wait_ms: 0,
             beside: None,
+            follows: Default::default(),
         };
         let ctx = Ctx {
             doc,
@@ -148,6 +149,7 @@ pub(crate) fn plan(
                     reads: Reads::Fixed,
                     wait_ms: 0,
                     beside: (!around.anims.is_empty()).then(|| Box::new(around)),
+                    follows: Default::default(),
                 }
             }
             None => around,
@@ -221,6 +223,13 @@ impl Layer {
     ) -> Vec<Anim> {
         let (doc, node) = (ctx.doc, ctx.node);
         let name = node.name().to_string();
+        // A picture has no scroll: a timeline following one holds the design.
+        if !timeline.drive.is_time() {
+            for t in tracks {
+                out.hold(&name, t.property);
+            }
+            return Vec::new();
+        }
         let paint = node.paint();
         let first_stroke = paint
             .strokes

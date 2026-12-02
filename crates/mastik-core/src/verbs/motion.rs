@@ -15,7 +15,8 @@ use crate::item::Keyed;
 use crate::keying::{self, Refusal};
 use crate::motion::eval::sample;
 use crate::motion::{
-    Direction, Ends, InstanceClock, Key, Property, Repeat, Snap, Start, Timeline, Track, Value,
+    Direction, Drive, Ends, InstanceClock, Key, Property, Repeat, Snap, Start, Timeline, Track,
+    Value,
 };
 use crate::op::Operation;
 use serde::{Deserialize, Deserializer};
@@ -45,6 +46,43 @@ struct TimelineIn {
     direction: Option<Option<Direction>>,
     #[serde(default, deserialize_with = "patched")]
     start: Option<Option<Start>>,
+    #[serde(default, deserialize_with = "patched")]
+    drive: Option<Option<Drive>>,
+}
+
+/// A drive in the short forms: `"time"`, `{"scroll": {"frame", "from", "to"}}`
+/// and `{"view": "enter"}` (or `cover`, `exit`, `contain`, CSS's `entry` too),
+/// read as the snapshot writes them.
+fn loosen_drive(v: &mut Json) {
+    let Some(d) = v.get_mut("drive") else { return };
+    let title = |s: &str| {
+        let mut c = s.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect::<String>())
+            .unwrap_or_default()
+    };
+    match d {
+        Json::String(s) => *d = Json::String(title(&s.to_lowercase())),
+        Json::Object(map) if map.len() == 1 => {
+            let (k, inner) = map
+                .iter()
+                .next()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .unwrap();
+            let inner = match (k.to_lowercase().as_str(), inner) {
+                ("view", Json::String(r)) => {
+                    let r = match r.to_lowercase().as_str() {
+                        "entry" => "enter".to_string(),
+                        other => other.to_string(),
+                    };
+                    Json::String(title(&r))
+                }
+                (_, other) => other,
+            };
+            *d = serde_json::json!({ title(&k.to_lowercase()): inner });
+        }
+        _ => {}
+    }
 }
 
 /// `set_instance_motion`'s `clock`: the settings it gives, each `null` to follow
@@ -86,6 +124,7 @@ fn loosen_repeat(v: &mut Json) {
 pub(super) fn timeline_patch(v: &Json) -> Result<Json, String> {
     let mut v = v.clone();
     loosen_repeat(&mut v);
+    loosen_drive(&mut v);
     settle::<TimelineIn>("Timeline", v)
 }
 
@@ -353,6 +392,7 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
                 repeat: over(base.repeat, patch.repeat, new.repeat),
                 direction: over(base.direction, patch.direction, new.direction),
                 start: over(base.start, patch.start, new.start),
+                drive: over(base.drive, patch.drive, new.drive),
             })
         }
     };
@@ -363,6 +403,10 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     }
     if let Some(t) = &next {
         t.check().map_err(|e| a.invalid("timeline", e))?;
+        let main = ctx.doc.get(id).is_some_and(|n| n.component());
+        if matches!(t.drive, Drive::View(_)) && !main {
+            return Err(a.invalid("timeline", crate::motion::MotionError::ViewOnScreen));
+        }
     }
     let design_ms = next.unwrap_or_default().design_ms;
     let mut ops = vec![Operation::SetTimeline { id, timeline: next }];

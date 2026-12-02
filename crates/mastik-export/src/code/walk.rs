@@ -301,6 +301,7 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         }
     }
     // Each screen's timeline leads the motion it reports.
+    use mastik_core::motion::{Drive, ViewRange};
     let played: Vec<String> = walk
         .timelines
         .iter()
@@ -317,9 +318,29 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
                 c => format!(", {c} instance clocks"),
             };
             let what = format!("{tracks}{clocks}, written as {n} @keyframes");
+            let drive = s.timeline().map(|t| t.drive).unwrap_or_default();
+            let played = match (drive, s.component()) {
+                (Drive::Time, true) => "played on each use's clock".to_string(),
+                (Drive::Time, false) => "played on load".to_string(),
+                (Drive::Scroll { frame, from, to }, main) => {
+                    let by = match frame.and_then(|f| doc.get(f)) {
+                        Some(f) if !main => format!("with {}'s scroll", f.name()),
+                        _ if main => "with each use's nearest scroll".to_string(),
+                        _ => "with the page's scroll".to_string(),
+                    };
+                    format!("played {by} from {} to {} px", fmt(from), fmt(to))
+                }
+                (Drive::View(r), _) => match r {
+                    ViewRange::Enter => "played as each use enters view",
+                    ViewRange::Cover => "played while each use crosses the view",
+                    ViewRange::Exit => "played as each use leaves view",
+                    ViewRange::Contain => "played while each use is fully in view",
+                }
+                .to_string(),
+            };
             Some(match s.component() {
-                true => format!("main {}: {what}, played on each use's clock", label(s)),
-                false => format!("{} {}: {what}, played on load", kind_word(s), label(s)),
+                true => format!("main {}: {what}, {played}", label(s)),
+                false => format!("{} {}: {what}, {played}", kind_word(s), label(s)),
             })
         })
         .collect();
@@ -727,6 +748,21 @@ impl Walk<'_> {
             let screen = self.counted(node.id());
             self.count(screen, 0, 1);
         }
+        // An in-view main's root names the view timeline the layers inside it
+        // read: a use written inline, or the main written as its component.
+        let in_view = |main: NodeId| {
+            doc.get(main)
+                .and_then(Node::timeline)
+                .is_some_and(|t| matches!(t.drive, mastik_core::motion::Drive::View(_)))
+        };
+        let names_view = match (root, self.shown) {
+            (true, _) if !used => component::main_of(doc, node.id()).is_some_and(in_view),
+            (_, Some(shown)) => shown == node.id() && in_view(shown),
+            _ => false,
+        };
+        if names_view {
+            el.set("view-timeline", format!("{} block", motion::VIEW_TIMELINE));
+        }
         let Some(screen) = scope.screen else { return };
         if used && (scope.screen == Some(node.id()) || el.instance.is_none()) {
             // The use's placement wins over its root's own rule, so it carries
@@ -840,6 +876,16 @@ impl Walk<'_> {
             let at = center - top_left;
             el.set("transform-origin", format!("{} {}", px(at.x), px(at.y)));
         }
+        // What each owner's progress follows; a named frame gone or not
+        // scrolling holds the design, as the player holds it.
+        let follows = self.follows(node, &timeline, scope.main.is_some());
+        let own_follows = match scope.own_main.filter(|_| both) {
+            Some(main) => self.follows(node, &timeline_of(main), true),
+            None => Some(motion::Follows::Time),
+        };
+        let (Some(follows), Some(own_follows)) = (follows, own_follows) else {
+            return;
+        };
         let counted = self.counted(screen);
         self.count(counted, anims.len() + own_anims.len(), 0);
         let parent = motion::Motion {
@@ -857,6 +903,7 @@ impl Walk<'_> {
                 false => 0,
             },
             beside: None,
+            follows,
         };
         el.motion = Some(Box::new(match scope.own_main.filter(|_| both) {
             // Its main's timeline, on the clock it sets itself, with the one
@@ -870,10 +917,102 @@ impl Walk<'_> {
                     reads: motion::Reads::Instance,
                     wait_ms: 0,
                     beside: (!parent.anims.is_empty()).then(|| Box::new(parent)),
+                    follows: own_follows,
                 }
             }
             None => parent,
         }));
+    }
+
+    /// Writes a scrolling frame as a scroll container on its axis, with no
+    /// scrollbar, which the canvas never draws; and, when a timeline follows
+    /// it, the scroll timeline that timeline names.
+    fn scroll_container(&mut self, el: &mut Element, node: &Node) {
+        use mastik_core::prototype::ScrollAxis;
+        let (overflow, axis) = match node.play().scroll {
+            ScrollAxis::None => return,
+            ScrollAxis::Vertical => ("hidden auto", "block"),
+            ScrollAxis::Horizontal => ("auto hidden", "inline"),
+            ScrollAxis::Both => ("auto", "block"),
+        };
+        el.set("overflow", overflow);
+        el.set("scrollbar-width", "none");
+        let id = node.id();
+        let doc = self.doc;
+        let followed = doc.node_ids().any(|x| {
+            doc.get(x).and_then(Node::timeline).is_some_and(|t| {
+                matches!(t.drive, mastik_core::motion::Drive::Scroll { frame: Some(f), .. } if f == id)
+            })
+        });
+        if followed && let Some(name) = motion::scroll_timeline_name(doc, id) {
+            el.set("scroll-timeline", format!("{name} {axis}"));
+        }
+    }
+
+    /// What `node`'s tracks on `timeline` follow (`main`: a main's timeline),
+    /// `None` when they hold the design, with the report saying why. A list
+    /// row under a scroll keeps no stagger.
+    fn follows(
+        &mut self,
+        node: &Node,
+        timeline: &mastik_core::motion::Timeline,
+        main: bool,
+    ) -> Option<motion::Follows> {
+        use mastik_core::motion::Drive;
+        let doc = self.doc;
+        let who = format!("{} {}", kind_word(node), label(node));
+        let named = |f: NodeId| {
+            let n = doc.get(f)?;
+            let axis = match n.play().scroll {
+                mastik_core::prototype::ScrollAxis::None => return None,
+                mastik_core::prototype::ScrollAxis::Horizontal => "inline",
+                _ => "block",
+            };
+            Some((motion::scroll_timeline_name(doc, f)?, axis))
+        };
+        if let Drive::Scroll {
+            frame: Some(f),
+            from,
+            to,
+        } = timeline.drive
+            && main
+        {
+            self.report.motion(format!(
+                "{who}: its component's timeline follows {}, a frame inside the component; \
+                 it is written to follow each use's nearest scroller",
+                doc.get(f).map_or_else(|| "a frame".into(), label)
+            ));
+            let nearest = Drive::Scroll {
+                frame: None,
+                from,
+                to,
+            };
+            return motion::Follows::of(nearest, true, named);
+        }
+        let follows = motion::Follows::of(timeline.drive, main, named);
+        match (&follows, timeline.drive) {
+            (None, Drive::Scroll { frame: Some(f), .. }) => {
+                self.report.motion(format!(
+                    "{who}: its timeline follows {}, which no longer scrolls, so it holds the design",
+                    doc.get(f).map_or_else(|| "a frame that is gone".into(), label)
+                ));
+            }
+            (None, _) => {
+                self.report.motion(format!(
+                    "{who}: its timeline plays in view, which only a component's uses can, so it \
+                     holds the design"
+                ));
+            }
+            (Some(motion::Follows::Scroll { .. }), _)
+                if mastik_core::list::stagger_of(doc, node.id()) > 0.0 =>
+            {
+                self.report.motion(format!(
+                    "{who}: Stagger left out: the rows follow the scroll"
+                ));
+            }
+            _ => {}
+        }
+        follows
     }
 
     /// One owner's `tracks` on `node`'s element `el`, drawn as `placed`, as
@@ -2703,6 +2842,7 @@ impl Walk<'_> {
                         el.set("isolation", "isolate");
                     }
                 }
+                self.scroll_container(&mut el, node);
                 self.border_radius(&mut el, node, *size, *corner_radii, *corner_smoothing);
                 over_children = self.paint(&mut el, node, *size);
                 under_children = self.video_fill(&el, node, *size);
