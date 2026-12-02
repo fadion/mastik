@@ -891,7 +891,10 @@ Over the layer's own cards while keys are picked (`panels/keys.rs`). Its head na
 (*Card x · 0.20 s → 1.00 s*, its times read as places: px under a scroll, percent in view) or
 counts several (*3 keys*).
 
-- ***Time*** (ms) and ***Value*** (px, °, %) show what the picked keys share and *Mixed*
+- ***Time*** reads and types in ms over time, in whole px of the scroller's offset under a scroll
+  and in whole percent of the range in view, writing the ms that lands on that whole one; a place
+  that rounds back to itself moves nothing.
+- ***Time*** and ***Value*** (px, °, %) show what the picked keys share and *Mixed*
   (`ui::MIXED_WORD`) where they differ, as the inspector does for several layers
   (`key_time_value`). A time takes every picked key there (`set_key_times`, step *Move key* /
   *Move keys*); a value gives every picked key that value (step *Key value*).

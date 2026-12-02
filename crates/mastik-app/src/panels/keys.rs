@@ -146,7 +146,21 @@ impl MastikApp {
                 _ => None,
             })
             .collect();
-        let mut ms = f64::from(first.ms);
+        // A key's time reads in what the timeline follows: ms over time, px of
+        // the scroller's offset under a scroll, percent of the range in view.
+        let t = self.motion_timeline().unwrap_or_default();
+        let len = f64::from(t.length_ms.max(1));
+        // Each is `a + ms × b`.
+        let (unit, a, b) = match t.drive {
+            mastik_core::motion::Drive::Time => ("ms", 0.0, 1.0),
+            mastik_core::motion::Drive::Scroll { from, to, .. } => {
+                ("px", from, (to - from).max(1.0) / len)
+            }
+            mastik_core::motion::Drive::View(_) => ("%", 0.0, 100.0 / len),
+        };
+        let ms_of = |shown: f64| (shown - a) / b;
+        let was = (a + f64::from(first.ms) * b).round();
+        let mut ms = was;
         let mut out: Option<Transaction> = None;
         let mut name = if refs.len() == 1 {
             "Move key"
@@ -160,12 +174,15 @@ impl MastikApp {
                 egui::vec2(half, ui::CONTROL_H),
                 Prefix::Label("Time"),
                 Some(ui::Suffix {
-                    text: "ms",
+                    text: unit,
                     clickable: false,
                     tooltip: "",
                 }),
                 &mut ms,
-                Scrub::whole(5.0).range(0.0..=600_000.0),
+                match t.drive.is_time() {
+                    true => Scrub::whole(5.0).range(0.0..=600_000.0),
+                    false => Scrub::whole(1.0).range(-100_000.0..=100_000.0),
+                },
                 move |d| match time_mixed {
                     true => d.custom_formatter(|_, _| ui::MIXED_WORD.into()),
                     false => d.custom_formatter(ui::number(0)),
@@ -176,8 +193,10 @@ impl MastikApp {
                 true => "When the keys sit on the timeline: a time moves every one there",
                 false => "When the key sits on the timeline",
             });
-            let to = ms.round().max(0.0) as u32;
-            if to != first.ms && !rt.dragged() && !rt.has_focus() {
+            // Compared in the unit shown, so a place that rounds back to
+            // itself moves nothing.
+            let to = ms_of(ms.round()).round().max(0.0) as u32;
+            if ms.round() != was && to != first.ms && !rt.dragged() && !rt.has_focus() {
                 let (tx, moved) = motion::set_key_times(
                     &self.session.doc,
                     &self.session.resolved,

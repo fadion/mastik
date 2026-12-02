@@ -37,8 +37,6 @@ model, save format, MCP, compare, player, code export and timeline panel are bui
   disabled controls are built (`design/motion.md`, *Scroll-driven timelines*, *The timeline
   panel*); left:
   - **The canvas**: a dashed box on the scroller shows the view at the playhead's offset.
-  - **The Key card's *Time*** reads and types in px under a scroll and in percent in view,
-    writing the ms that lands on a whole one; it still types ms.
   - **A nested use of an in-view main** shows its bar in the panel as *plays <Main> · in view ·
     as it enters*, unticked.
 - **Code export: what a scrolling frame's children do besides scroll.** *Sticky* and *Fixed* pins
