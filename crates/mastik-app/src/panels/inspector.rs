@@ -4908,9 +4908,7 @@ impl MastikApp {
                 if let (true, Some(m)) = (act_x.reset, &marks.x) {
                     app.commit_reset(m.tx.clone());
                 }
-                if act_x.key {
-                    app.motion_toggle_key(id, MotionProperty::X);
-                }
+                app.motion_field_act(id, MotionProperty::X, act_x);
                 // A world-space nudge, so the corner lands on the typed number whatever the basis.
                 let tx = app.place_at(
                     id,
@@ -4936,9 +4934,7 @@ impl MastikApp {
                 if let (true, Some(m)) = (act_y.reset, &marks.y) {
                     app.commit_reset(m.tx.clone());
                 }
-                if act_y.key {
-                    app.motion_toggle_key(id, MotionProperty::Y);
-                }
+                app.motion_field_act(id, MotionProperty::Y, act_y);
                 let ty = app.place_at(
                     id,
                     Affine::translate(Vec2::new(0.0, y - shown.y)) * Affine::new(world),
@@ -5099,9 +5095,7 @@ impl MastikApp {
                                     app.key_mark(id, property),
                                 );
                                 app.reset_marked(e.reset, mark);
-                                if e.key {
-                                    app.motion_toggle_key(id, property);
-                                }
+                                app.motion_field_act(id, property, e.key);
                                 if let Some(p) = e.picked {
                                     picks.push((horizontal, p));
                                 }
@@ -5126,9 +5120,7 @@ impl MastikApp {
                                 if let (true, Some(m)) = (act.reset, mark) {
                                     app.commit_reset(m.tx.clone());
                                 }
-                                if act.key {
-                                    app.motion_toggle_key(id, property);
-                                }
+                                app.motion_field_act(id, property, act);
                                 let moved = super::layout::edited(&r, v != drawn);
                                 (r, moved)
                             }
@@ -5275,9 +5267,7 @@ impl MastikApp {
                 if let (true, Some(m)) = (act_r.reset, &marks.r) {
                     app.commit_reset(m.tx.clone());
                 }
-                if act_r.key {
-                    app.motion_toggle_key(id, MotionProperty::Rotation);
-                }
+                app.motion_field_act(id, MotionProperty::Rotation, act_r);
                 let (base, from) = AngleScrub::reference(latch, at_rest, Affine::new(world));
                 let tr = app.place_at(
                     id,
@@ -5379,7 +5369,7 @@ impl MastikApp {
             return;
         }
         if act.key {
-            self.motion_toggle_key(id, MotionProperty::ScaleX);
+            self.motion_field_act(id, MotionProperty::ScaleX, act);
             return;
         }
         let tx = crate::motion::scale_keys(
@@ -5801,9 +5791,7 @@ impl MastikApp {
             Some(_) => ro,
         };
         self.reset_marked(act.reset, mark);
-        if act.key {
-            self.motion_toggle_key(id, MotionProperty::Opacity);
-        }
+        self.motion_field_act(id, MotionProperty::Opacity, act);
         self.named_valve(
             "Opacity",
             icon::CHECKERBOARD,
@@ -6018,9 +6006,7 @@ impl MastikApp {
                         |d| d.custom_formatter(ui::number(2)),
                     );
                     app.reset_marked(act.reset, &marks.radius);
-                    if act.key {
-                        app.motion_toggle_key(id, MotionProperty::Radius);
-                    }
+                    app.motion_field_act(id, MotionProperty::Radius, act);
                     // Seeded from one corner of a disagreeing set, it may not write
                     // until moved, or a bare click would flatten the other corners.
                     if shared.is_some() || r != seed {
@@ -6262,9 +6248,7 @@ impl MastikApp {
             false => rr,
         };
         self.reset_marked(act.reset, mark);
-        if act.key {
-            self.motion_toggle_key(id, MotionProperty::Radius);
-        }
+        self.motion_field_act(id, MotionProperty::Radius, act);
         self.named_valve(
             "Corner radius",
             icon::CORNERS_OUT,
@@ -7070,8 +7054,8 @@ impl MastikApp {
                         true => rw.on_hover_text("Stroke weight"),
                         false => rw,
                     };
-                    if let (true, Some((id, p, _))) = (act.key, keyed) {
-                        self.motion_toggle_key(id, p);
+                    if let Some((id, p, _)) = keyed {
+                        self.motion_field_act(id, p, act);
                     }
                     if let Some(k) = key {
                         self.field_doors(ui, k, &rw);
@@ -7639,8 +7623,8 @@ impl MastikApp {
                         true => resp.on_hover_text(tip),
                         false => resp,
                     };
-                    if let (true, Some((id, p))) = (act.key, keyed) {
-                        self.motion_toggle_key(id, p);
+                    if let Some((id, p)) = keyed {
+                        self.motion_field_act(id, p, act);
                     }
                     self.stroke_valve(&resp, scope, index, move |st| {
                         let v = (percent / 100.0).clamp(0.0, 1.0);
@@ -11706,8 +11690,8 @@ impl MastikApp {
             Scrub::whole(0.5).range(range),
             |d| d.custom_formatter(ui::number(2)),
         );
-        if let (true, Some((id, p))) = (act.key, keyed) {
-            self.motion_toggle_key(id, p);
+        if let Some((id, p)) = keyed {
+            self.motion_field_act(id, p, act);
         }
         // Unmoved from the committed number (not `drawn`, which on a release frame
         // is the preview) writes nothing, or every bound layer would detach. Moved,

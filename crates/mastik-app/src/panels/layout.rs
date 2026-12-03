@@ -707,8 +707,8 @@ pub(crate) struct SizeEdit {
     pub typed: Option<f64>,
     /// The override mark's ↺ was clicked.
     pub reset: bool,
-    /// The key in the prefix slot was clicked (Motion mode).
-    pub key: bool,
+    /// What the field's key was asked to do (Motion mode).
+    pub key: ui::SlotAct,
 }
 
 /// A value field whose unit is a **menu of sizing modes**.
@@ -816,7 +816,7 @@ pub(crate) fn size_field(
         picked,
         typed,
         reset: act.reset,
-        key: act.key,
+        key: act,
     }
 }
 

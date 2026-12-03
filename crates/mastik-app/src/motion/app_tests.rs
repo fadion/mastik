@@ -287,10 +287,10 @@ fn a_field_key_starts_a_track_and_a_second_click_takes_the_key_off() {
     assert_eq!(keys(&f), Some(vec![0, 250]), "two keys");
     f.app.motion_toggle_key(f.card, Property::Opacity);
     assert_eq!(keys(&f), Some(vec![0]));
-    assert!(matches!(
+    assert_eq!(
         f.app.key_mark(f.card, Property::Opacity),
         Some(crate::ui::KeyMark::Keyed { at_key: false })
-    ));
+    );
 }
 
 /// `,` and `.` step a frame on the grid, `[` and `]` jump between keys.

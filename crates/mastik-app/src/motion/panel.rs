@@ -474,6 +474,14 @@ impl MastikApp {
         }
     }
 
+    /// What a keyable field asked of `property` on `id`: its key toggled at the
+    /// playhead.
+    pub(crate) fn motion_field_act(&mut self, id: NodeId, property: Property, act: ui::SlotAct) {
+        if act.key {
+            self.motion_toggle_key(id, property);
+        }
+    }
+
     /// A field's key: toggle `property`'s key on `id` at the playhead.
     pub(crate) fn motion_toggle_key(&mut self, id: NodeId, property: Property) {
         if let Some(ui::KeyMark::Refused(why)) = self.key_mark(id, property) {

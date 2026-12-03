@@ -77,8 +77,8 @@ playhead, shown last in the card for a layer on the scope's timeline. A `RESIZE`
 percentage keys scale x and y together (`motion::scale_keys`, step *Key scale*), type, strokes
 and radii growing with it as CSS `scale` plays them. At the design time it is disabled, *At the
 design time a layer's scale is its size: resize it, or move the playhead*. X, Y and rotation
-read the layer as the playhead draws it and key through the commit door; their prefixes carry
-the key (`motion.md`, *Keys on fields*).
+read the layer as the playhead draws it and key through the commit door; their key sits at
+the field's far end (`motion.md`, *Keys on fields*).
 
 **Rotation and skew** share a row at X/Y widths. Below, five equal buttons (`ui::field_button_sized`):
 turn 90° counter-clockwise, turn 90° clockwise, flip H, flip V, *Repeat…*. The last

@@ -910,7 +910,7 @@ Each is one step, every layer it touches settled by `settle_node`.
   wears `icon::INSTANCE_LOCAL`, *This instance's own — not in the main*. Editing any key of a
   copy's track overrides the whole track.
 - **An overridden instance field's ↺ is in its track row too**, when the track has no override
-  mark of its own, since in Motion mode the field's prefix is its key: an x, y, rotation, width,
+  mark of its own, so the timeline resets what it shows without a trip to the card: an x, y, rotation, width,
   height, radius or opacity row whose field an instance overrides shows the override dot, ↺ with
   the field's tooltip, and the same click and menu (`MastikApp::track_reset`, `commit_reset`). A
   fill's, stop colour's, stroke's, shadow's or blur's row reads its item in the list as the card's
@@ -947,7 +947,8 @@ Each is one step, every layer it touches settled by `settle_node`.
 ### Keys on fields
 
 - **A keyable field is `ui::value_field_keyed`** (`app-chrome.md`, *Shared rules*), given its
-  `KeyMark` by `MastikApp::key_mark`: none outside Motion mode or off the scope's timeline.
+  `KeyMark` by `MastikApp::key_mark`: none outside Motion mode or off the scope's timeline. Its key's
+  click reaches `MastikApp::motion_field_act`.
   These key: Transform's X, Y, rotation, W and H, opacity, a stroke's weight, the stroke
   popover's *Trim* Start and End on a layer's own stroke, the linked radius,
   a shadow's X, Y, Blur and Spread, a blur's radius and Motion mode's *Scale*. Linked scale x and

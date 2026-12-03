@@ -5830,9 +5830,10 @@ pub fn value_field_unit_marked<N: egui::emath::Numeric>(
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, Option<egui::Response>, bool) {
     let mut v = value.to_f64();
-    let (resp, unit, reset, _) = value_field_f64_marked(
+    let (resp, unit, act) = value_field_f64_marked(
         ui, size, prefix, suffix, None, mark, None, &mut v, scrub, build,
     );
+    let reset = act.reset;
     // Only on a real change, so an `f32` field keeps no round-trip error.
     if v != value.to_f64() {
         *value = N::from_f64(v);
@@ -5840,21 +5841,22 @@ pub fn value_field_unit_marked<N: egui::emath::Numeric>(
     (resp, unit, reset)
 }
 
-/// A field's key state in Motion mode, drawn in its prefix slot. A keyable field
-/// gives the slot to the key: a click with no drag toggles it, a drag still
-/// scrubs, and an override's ↺ moves to the right-click menu.
+/// A field's key state in Motion mode, drawn at the field's far end in place of a
+/// `px` unit ([`KEY_TAKES_UNIT`]) and hidden while the number is typed into. The
+/// prefix keeps its label, its scrub and an override's ↺. On a keyable field the
+/// unit is inert, a label: what it would open is not for Motion mode.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyMark<'a> {
-    /// Keyable, with no track: on hover the prefix becomes a hollow diamond.
+    /// Keyable, with no track: a hollow diamond on hover.
     Free,
-    /// Keyed: the field tinted, its label in the accent, a small diamond where
-    /// an override's dot goes, filled while a key sits at the playhead.
+    /// Keyed: the field washed in the accent and its diamond always shown, filled
+    /// while a key sits at the playhead.
     Keyed { at_key: bool },
-    /// Not keyable: the prefix stays, and its tooltip says why.
+    /// Not keyable: no diamond, and the prefix's tooltip says why.
     Refused(&'a str),
 }
 
-/// What a [`value_field_keyed`]'s prefix slot was asked to do.
+/// What a [`value_field_keyed`]'s prefix and key were asked to do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SlotAct {
     /// The override's ↺: its click, or the right-click menu's reset.
@@ -5862,6 +5864,18 @@ pub struct SlotAct {
     /// The key: add one at the playhead, or remove the one there.
     pub key: bool,
 }
+
+/// The unit a keyable field's key takes the place of in Motion mode: `px`, which
+/// a length has unless it says otherwise, so the number reads the same without
+/// it. Any other unit stays, beside the key.
+pub const KEY_TAKES_UNIT: &str = "px";
+
+/// Width of a value field's key button: the timeline row's key's, so the two
+/// diamonds match.
+const KEY_SLOT_W: f32 = 18.0;
+
+/// A field's key diamond, from its centre to each point: the timeline row's.
+const KEY_R: f32 = 4.0;
 
 /// Draws `f` with every control under it refusing a key for `why`, while `why`
 /// is given (Motion mode, over a card no track can reach): a value field shows
@@ -5919,13 +5933,13 @@ pub fn value_field_keyed<N: egui::emath::Numeric>(
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, SlotAct) {
     let mut v = value.to_f64();
-    let (resp, _, reset, key) = value_field_f64_marked(
+    let (resp, _, act) = value_field_f64_marked(
         ui, size, prefix, suffix, None, mark, key, &mut v, scrub, build,
     );
     if v != value.to_f64() {
         *value = N::from_f64(v);
     }
-    (resp, SlotAct { reset, key })
+    (resp, act)
 }
 
 /// [`value_field_keyed`] handing back the clickable unit's own response too, as
@@ -5943,19 +5957,13 @@ pub fn value_field_unit_keyed<N: egui::emath::Numeric>(
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, Option<egui::Response>, SlotAct) {
     let mut v = value.to_f64();
-    let (resp, unit, reset, key) = value_field_f64_marked(
+    let (resp, unit, act) = value_field_f64_marked(
         ui, size, prefix, suffix, None, mark, key, &mut v, scrub, build,
     );
     if v != value.to_f64() {
         *value = N::from_f64(v);
     }
-    (resp, unit, SlotAct { reset, key })
-}
-
-/// A key's small diamond, where an override's [`override_dot`] goes: filled at
-/// a key, hollow between keys.
-pub fn key_dot(p: &egui::Painter, at: egui::Pos2, filled: bool, ink: egui::Color32) {
-    diamond(p, at, 2.75, filled, ink);
+    (resp, unit, act)
 }
 
 /// A diamond `r` from its centre to each point, filled or drawn as a 1-pt line.
@@ -6121,10 +6129,10 @@ pub fn value_field_marked(
     scrub: Scrub,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, bool) {
-    let (resp, _, reset, _) = value_field_f64_marked(
+    let (resp, _, act) = value_field_f64_marked(
         ui, size, prefix, None, None, mark, None, value, scrub, build,
     );
-    (resp, reset)
+    (resp, act.reset)
 }
 
 /// Height of a [`badge_field`], the size badge's own pill height.
@@ -6267,14 +6275,14 @@ fn value_field_f64(
     scrub: Scrub,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> (egui::Response, Option<egui::Response>) {
-    let (resp, unit, _, _) = value_field_f64_marked(
+    let (resp, unit, _) = value_field_f64_marked(
         ui, size, prefix, suffix, meter, mark, None, value, scrub, build,
     );
     (resp, unit)
 }
 
-/// [`value_field_f64`], also answering whether a marked field's ↺ was clicked
-/// ([`FieldMark`]).
+/// [`value_field_f64`], also answering what a marked field's ↺ ([`FieldMark`])
+/// and a keyable field's key ([`KeyMark`]) were asked to do.
 #[allow(clippy::too_many_arguments)]
 fn value_field_f64_marked(
     ui: &mut egui::Ui,
@@ -6287,11 +6295,9 @@ fn value_field_f64_marked(
     value: &mut f64,
     scrub: Scrub,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
-) -> (egui::Response, Option<egui::Response>, bool, bool) {
-    let mut reset = false;
-    let mut keyed = false;
+) -> (egui::Response, Option<egui::Response>, SlotAct) {
+    let mut act = SlotAct::default();
     let key = key.or_else(|| refused(ui).map(KeyMark::Refused));
-    // A keyable field gives its slot to the key; a refused one keeps its prefix.
     let slot_key = key.filter(|k| !matches!(k, KeyMark::Refused(_)));
     let scope = ui.scope(|ui| {
         field_row(ui, size, |ui| {
@@ -6318,11 +6324,31 @@ fn value_field_f64_marked(
             // `Button` only, so the glyph would vanish on focus
             // (`focusing_a_value_field_outlines_the_row_and_leaves_the_value_put`).
             // The unit's strip at the far end is reserved the same way.
+            let strip_id = ui.auto_id_with("prefix-scrub");
+            let key_id = strip_id.with("key");
+            // Last frame's: whether the number is typed into is known only once it
+            // is laid out, and the key must give its room back before then.
+            let typing_id = strip_id.with("typing");
+            let was_typing = ui.data(|d| d.get_temp::<bool>(typing_id)).unwrap_or(false);
+            let key_focus = ui.memory(|m| m.has_focus(key_id));
+            let row_rect = egui::Rect::from_min_size(
+                ui.cursor().min - egui::vec2(FIELD_PAD_X, 0.0),
+                egui::vec2(full + FIELD_PAD_X * 2.0, inner_h),
+            );
+            let over = key_focus || ui.rect_contains_pointer(row_rect);
+            let animated = matches!(slot_key, Some(KeyMark::Keyed { .. }));
+            let key_shown = slot_key.is_some() && !was_typing && (over || animated);
+            let key_w = match key_shown {
+                true => KEY_SLOT_W,
+                false => 0.0,
+            };
+            let suffix = suffix.filter(|s| !(key_shown && s.text == KEY_TAKES_UNIT));
             let trail = suffix.map(|s| {
                 // `PLACEHOLDER` defers the colour to paint time; an unset colour
                 // becomes the style's white. Cut to the room the digits leave: a
                 // long unit made the number's box negative, and egui panics on that.
-                let room = (full - inset - UNIT_DIGITS_MIN - PREFIX_GAP + SUFFIX_BLEED).max(0.0);
+                let room =
+                    (full - inset - UNIT_DIGITS_MIN - PREFIX_GAP + SUFFIX_BLEED - key_w).max(0.0);
                 let galley = egui::WidgetText::from(
                     egui::RichText::new(s.text)
                         .size(SUFFIX_PT)
@@ -6336,10 +6362,13 @@ fn value_field_f64_marked(
                 );
                 (s, galley)
             });
-            let trail_w = trail
-                .as_ref()
-                .map(|(_, g)| (g.size().x - SUFFIX_BLEED + PREFIX_GAP).round())
-                .unwrap_or(0.0);
+            // The unit and the key side by side, hanging `SUFFIX_BLEED` into the
+            // field's padding as the unit alone does.
+            let ink_w = trail.as_ref().map_or(0.0, |(_, g)| g.size().x) + key_w;
+            let trail_w = match ink_w > 0.0 {
+                true => (ink_w - SUFFIX_BLEED + PREFIX_GAP).round(),
+                false => 0.0,
+            };
 
             ui.spacing_mut().button_padding.x = 0.0;
             // Every gap here is measured by hand, so egui adds none.
@@ -6409,12 +6438,11 @@ fn value_field_f64_marked(
                     egui::epaint::RectShape::filled(bar, corner, meter_wash()),
                 );
             }
-            let strip_id = ui.auto_id_with("prefix-scrub");
             // A scrub strip is no tab stop (the number is); a marked field's ↺ is
             // one, ahead of the number, so the keyboard can reset it too. It stays
             // one while focused, or the reset would drop the focus with the mark.
             let keyboard = ui.memory(|m| m.has_focus(strip_id));
-            let pressable = mark.is_some() || slot_key.is_some();
+            let pressable = mark.is_some();
             let lead_resp = ui.interact(
                 strip,
                 strip_id,
@@ -6423,33 +6451,20 @@ fn value_field_f64_marked(
                     false => egui::Sense::CLICK | egui::Sense::DRAG,
                 },
             );
-            // The plain arrow while the slot is a ↺ or a key, unless dragging.
+            // The plain arrow while the slot is a ↺, unless dragging.
             let cursor = match pressable {
                 true if !lead_resp.dragged() => egui::CursorIcon::Default,
                 _ => egui::CursorIcon::ResizeHorizontal,
             };
             let lead_resp = lead_resp.on_hover_cursor(cursor);
-            let lead_resp = match (slot_key, mark, key) {
-                // The key has the click; an override's ↺ is the right-click menu's.
-                (Some(k), m, _) => {
-                    if lead_resp.clicked() {
-                        keyed = true;
-                    }
-                    if m.is_some() && mark_menu(&lead_resp) {
-                        reset = true;
-                    }
-                    lead_resp.on_hover_text(match k {
-                        KeyMark::Keyed { at_key: true } => "Remove the key at the playhead",
-                        _ => "Add a key at the playhead",
-                    })
-                }
-                (None, Some(m), _) => {
+            let lead_resp = match (mark, key) {
+                (Some(m), _) => {
                     if lead_resp.clicked() || mark_menu(&lead_resp) {
-                        reset = true;
+                        act.reset = true;
                     }
                     lead_resp.on_hover_text(m.tip)
                 }
-                (None, None, Some(KeyMark::Refused(why))) => {
+                (None, Some(KeyMark::Refused(why))) => {
                     lead_resp.on_hover_text(format!("Not keyable: {why}"))
                 }
                 _ => lead_resp,
@@ -6494,6 +6509,10 @@ fn value_field_f64_marked(
             let number_id = boxed.next_auto_id();
             let typing = boxed.memory(|m| m.has_focus(number_id))
                 && egui::TextEdit::load_state(boxed.ctx(), number_id).is_some();
+            if typing != was_typing {
+                ui.data_mut(|d| d.insert_temp(typing_id, typing));
+                ui.ctx().request_repaint();
+            }
             if !typing {
                 boxed.shrink_clip_rect(digits);
             }
@@ -6518,83 +6537,59 @@ fn value_field_f64_marked(
             }
             // Painted after the value, so a selection block cannot land on the label.
             let at = egui::pos2(strip.left(), prefix_top(&lead, resp.rect.center().y));
-            let hovered = reset_focused || ui.rect_contains_pointer(strip.union(digits));
-            if let Some(k) = slot_key {
-                let ink = match k {
-                    KeyMark::Keyed { .. } => theme::color::accent_200(),
-                    _ => theme::text::faint(),
-                };
-                if let KeyMark::Keyed { .. } = k {
-                    // The tint: the whole field, under its hairline.
-                    let wash = egui::Rect::from_min_size(
-                        strip.min - egui::vec2(FIELD_PAD_X, 0.0),
-                        egui::vec2(full + FIELD_PAD_X * 2.0, inner_h),
+            if animated {
+                // The tint: the whole field, under its hairline.
+                ui.painter()
+                    .rect_filled(row_rect, 5, theme::color::accent_a(18));
+            }
+            match mark {
+                None => {
+                    ui.painter().galley(at, lead, theme::text::faint());
+                }
+                // The box, not the number's rect, which a long number runs past.
+                Some(_) if reset_focused || ui.rect_contains_pointer(strip.union(digits)) => {
+                    ui.painter().text(
+                        strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
+                        egui::Align2::CENTER_CENTER,
+                        icon::ARROW_COUNTER_CLOCKWISE,
+                        theme::icon_font(12.0),
+                        theme::text::strong(),
                     );
-                    ui.painter()
-                        .rect_filled(wash, 5, theme::color::accent_a(18));
                 }
-                let centre = strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0);
-                match (k, hovered) {
-                    // The button: hollow to add a key, filled to remove the one here.
-                    (_, true) => diamond(
-                        ui.painter(),
-                        centre,
-                        4.5,
-                        k == KeyMark::Keyed { at_key: true },
-                        match k {
-                            KeyMark::Keyed { .. } => ink,
-                            _ => theme::text::strong(),
-                        },
-                    ),
-                    (KeyMark::Keyed { at_key }, false) => {
-                        let w = lead.size().x;
-                        ui.painter().galley(at, lead, ink);
-                        key_dot(ui.painter(), at + egui::vec2(w + 3.0, 3.5), at_key, ink);
-                    }
-                    _ => {
-                        ui.painter().galley(at, lead, theme::text::faint());
-                    }
+                Some(_) => {
+                    let w = lead.size().x;
+                    ui.painter().galley(at, lead, theme::text::strong());
+                    override_dot(ui.painter(), at + egui::vec2(w + 1.5, 3.0));
                 }
-            } else {
-                match mark {
-                    None => {
-                        ui.painter().galley(at, lead, theme::text::faint());
-                    }
-                    // The box, not the number's rect, which a long number runs past.
-                    Some(_) if reset_focused || ui.rect_contains_pointer(strip.union(digits)) => {
-                        ui.painter().text(
-                            strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
-                            egui::Align2::CENTER_CENTER,
-                            icon::ARROW_COUNTER_CLOCKWISE,
-                            theme::icon_font(12.0),
-                            theme::text::strong(),
-                        );
-                    }
-                    Some(_) => {
-                        let w = lead.size().x;
-                        ui.painter().galley(at, lead, theme::text::strong());
-                        override_dot(ui.painter(), at + egui::vec2(w + 1.5, 3.0));
-                    }
-                }
+            }
+
+            if trail_w > 0.0 {
+                // Allocated, not just painted into: `field_frame` shrink-wraps.
+                ui.allocate_exact_size(egui::vec2(trail_w, inner_h), egui::Sense::empty());
+            }
+            let band = egui::Rect::from_min_max(
+                egui::pos2(row_rect.left(), resp.rect.top()),
+                egui::pos2(
+                    full_rect_right(ui) + SUFFIX_BLEED,
+                    resp.rect.top() + inner_h,
+                ),
+            );
+            if let Some(k) = slot_key.filter(|_| key_shown) {
+                act.key = key_slot(ui, band, k, key_id);
             }
 
             let mut unit = None;
             if let Some((s, galley)) = trail {
-                // Allocated, not just painted into: `field_frame` shrink-wraps.
-                ui.allocate_exact_size(egui::vec2(trail_w, inner_h), egui::Sense::empty());
-                let band = egui::Rect::from_min_size(
-                    egui::pos2(full_rect_right(ui) - trail_w, resp.rect.top()),
-                    egui::vec2(trail_w, inner_h),
-                );
                 // Text that lights up, not a chip (`%` and `px` do not fill a box
-                // alike); it hangs `SUFFIX_BLEED` into the field's padding.
-                let text_right = band.right() + SUFFIX_BLEED;
+                // alike); it hangs `SUFFIX_BLEED` into the field's padding, or sits
+                // left of the key.
+                let text_right = band.right() - key_w;
                 let hit_rect = egui::Rect::from_min_max(
                     egui::pos2(text_right - galley.size().x - SUFFIX_HIT_PAD, band.top()),
                     egui::pos2(text_right + SUFFIX_HIT_PAD, band.bottom()),
                 );
                 let mut ink = theme::text::faint();
-                if s.clickable {
+                if s.clickable && slot_key.is_none() {
                     // Sensed before it is painted, so the ink is this frame's answer;
                     // wide, since two characters are small to aim at. A tab stop after
                     // the number: some units (a size's Fixed, Hug, Fill) have no other way in.
@@ -6628,13 +6623,35 @@ fn value_field_f64_marked(
     // The row paints the typing edge (`framed_row`): the number's focus only, as a
     // focused ↺ is keyboard focus, which the ring shows.
     let (resp, unit) = scope.inner;
-    (resp, unit, reset, keyed)
+    (resp, unit, act)
 }
 
 /// The right edge of the content box the unit sits against; `ui.cursor()` has
 /// already advanced past the number.
 fn full_rect_right(ui: &egui::Ui) -> f32 {
     ui.max_rect().right()
+}
+
+/// A value field's key at the right end of `band`, answering whether it was clicked.
+fn key_slot(ui: &mut egui::Ui, band: egui::Rect, k: KeyMark<'_>, key_id: egui::Id) -> bool {
+    let rect =
+        egui::Rect::from_min_max(egui::pos2(band.right() - KEY_SLOT_W, band.top()), band.max);
+    let at_key = matches!(k, KeyMark::Keyed { at_key: true, .. });
+    let hit = ui
+        .interact(rect, key_id, egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::Default)
+        .on_hover_text(match at_key {
+            true => "Remove the key at the playhead",
+            false => "Add a key at the playhead",
+        });
+    // The timeline row's inks, so a field's key and its row's look alike.
+    let ink = match (hit.hovered() || hit.has_focus(), k) {
+        (true, _) => theme::text::strong(),
+        (false, KeyMark::Keyed { .. }) => color::accent_200(),
+        (false, _) => theme::text::faint(),
+    };
+    diamond(ui.painter(), rect.center(), KEY_R, at_key, ink);
+    hit.clicked()
 }
 
 /// A flat icon button (tool-rail / top-bar chrome). Paints its own ground so it
@@ -15544,6 +15561,79 @@ mod transform_row_tests {
             "the field grew to {} for a {w} slot",
             rects[0].width()
         );
+    }
+
+    /// One half-row field with a clickable `unit`, drawn at rest with `key`:
+    /// whether the unit's text was painted, and whether it answered as a button.
+    fn keyed_frame(ctx: &egui::Context, key: Option<KeyMark<'static>>, unit: &str) -> (bool, bool) {
+        let mut clickable = false;
+        let full = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(CARD);
+            let mut v = 120.0_f64;
+            let (_, u, _) = value_field_unit_keyed(
+                ui,
+                egui::vec2((CARD - GAP) / 2.0, H),
+                Prefix::Text("W"),
+                Some(Suffix {
+                    text: unit,
+                    clickable: true,
+                    tooltip: "",
+                }),
+                key,
+                None,
+                &mut v,
+                Scrub::whole(0.5),
+                |d| d,
+            );
+            clickable = u.is_some();
+        });
+        let drawn = full
+            .shapes
+            .iter()
+            .any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == unit));
+        (drawn, clickable)
+    }
+
+    fn keyed_ctx() -> egui::Context {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        ctx
+    }
+
+    /// A keyed field's key takes the place of `px` but not of `%`, and a field
+    /// with no track keeps its `px` until hovered.
+    ///
+    /// flip: `value_field_f64_marked` keeping the suffix whatever the key → fails at "px yields".
+    #[test]
+    fn a_keyed_fields_key_takes_the_place_of_px_and_not_of_percent() {
+        let ctx = keyed_ctx();
+        let keyed = Some(KeyMark::Keyed { at_key: true });
+        assert!(
+            keyed_frame(&ctx, Some(KeyMark::Free), "px").0,
+            "a field with no track shows its px at rest"
+        );
+        assert!(
+            !keyed_frame(&ctx, keyed, "px").0,
+            "px yields to a keyed field's key"
+        );
+        assert!(keyed_frame(&ctx, keyed, "%").0, "% stays beside the key");
+    }
+
+    /// A keyable field's unit is a label, never a button, in Motion mode; outside
+    /// it the same unit is clickable.
+    ///
+    /// flip: `value_field_f64_marked` sensing the unit whatever the key → fails at "inert".
+    #[test]
+    fn a_keyable_fields_unit_is_inert() {
+        let ctx = keyed_ctx();
+        assert!(
+            keyed_frame(&ctx, None, "px").1,
+            "outside Motion mode the unit is a button"
+        );
+        let (drawn, clickable) = keyed_frame(&ctx, Some(KeyMark::Free), "px");
+        assert!(drawn, "the unit is drawn at rest");
+        assert!(!clickable, "a keyable field's unit is inert");
     }
 
     /// Tab goes from one field's digits to the next field's, then to a clickable
