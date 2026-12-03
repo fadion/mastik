@@ -113,6 +113,10 @@ fn key_color([r, g, b, a]: [u8; 4]) -> mastik_core::peniko::Color {
 /// The vertical pitch between every control in image editing's card — the
 /// panel's own row gap.
 const IMAGE_CARD_GAP: f32 = ui::CARD_ROW_GAP;
+/// Decimals the Transform card's rotation and skew show: one, so a signed angle
+/// fits the third of the row it shares with Scale. What is typed keeps its
+/// precision, and a click in and out writes nothing.
+const ANGLE_DIGITS: usize = 1;
 /// The air under each family's replace dropdown in *Missing fonts*, before the
 /// next family's name.
 const MISSING_FONT_GAP: f32 = ui::CARD_ROW_GAP;
@@ -4335,13 +4339,17 @@ impl MastikApp {
         let mut shown = base.unwrap_or(0.0) + live;
         let before = shown;
         let mixed = base.is_none();
-        let unit = if angular { "°" } else { "" };
+        let (unit, digits) = if angular {
+            ("°", ANGLE_DIGITS)
+        } else {
+            ("", 2)
+        };
         let resp = value_field(ui, size, prefix, &mut shown, Scrub::whole(0.5), move |d| {
             d.custom_formatter(move |v, _| {
                 if mixed {
                     "Mixed".to_string()
                 } else {
-                    format!("{}{unit}", crate::ui::number(2)(v, 0..=0))
+                    format!("{}{unit}", crate::ui::number(digits)(v, 0..=0))
                 }
             })
             // `expr::eval` drops the degree sign when the text is parsed back.
@@ -5265,7 +5273,7 @@ impl MastikApp {
                     marks.r.as_ref().map(Mark::field),
                     &mut angle_deg,
                     Scrub::whole(0.5),
-                    |d| d.suffix("°").custom_formatter(ui::number(2)),
+                    |d| d.suffix("°").custom_formatter(ui::number(ANGLE_DIGITS)),
                 );
                 let ra = match (&marks.r, key_r) {
                     (None, None) => ra.on_hover_text("Rotate about the transform origin"),
@@ -5302,7 +5310,7 @@ impl MastikApp {
                     // Short of a quarter turn, where the matrix collapses.
                     Scrub::whole(0.5)
                         .range(-tools::MAX_SKEW.to_degrees()..=tools::MAX_SKEW.to_degrees()),
-                    |d| d.suffix("°").custom_formatter(ui::number(2)),
+                    |d| d.suffix("°").custom_formatter(ui::number(ANGLE_DIGITS)),
                 )
                 .on_hover_text(crate::input::keys(
                     "Lean the layer sideways — Ctrl+drag a side does the same",
@@ -18826,6 +18834,88 @@ mod scale_row_tests {
         );
         assert!(without > 0.0, "fixture: the card drawn");
         assert_eq!(with, without, "the Scale tool adds no row");
+    }
+
+    /// Rotation shows one decimal, and a click in and out of it writes nothing:
+    /// egui sets the shown text back on focus loss, which must not round the
+    /// stored angle to what is shown.
+    ///
+    /// flip: `ANGLE_DIGITS` at 2 → fails at "shown with one decimal". The no-write half
+    /// has no flip of its own here: it holds on the field and valve's existing guards.
+    #[test]
+    fn a_rounded_angle_survives_a_click_in_and_out() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let (mut app, ids) = app_with_rects(&ctx, 1, false);
+        let id = ids[0];
+        let turn = Affine::rotate(37.48_f64.to_radians());
+        app.session
+            .commit(Transaction(vec![Operation::SetTransform {
+                id,
+                transform: turn,
+            }]));
+        let angle = |app: &MastikApp| {
+            let w = app.session.resolved.world_transform(id).unwrap();
+            build::Basis::of(w).orientation.angle.to_degrees()
+        };
+        let depth0 = app.session.history.undo_depth();
+        let run = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let world = app
+                .session
+                .resolved
+                .world_transform(id)
+                .unwrap_or(Affine::IDENTITY)
+                .as_coeffs();
+            let size0 = authored(app, id);
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(280.0, 900.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.inspector_transform(ui, id, world, Some(size0)),
+            )
+        };
+        let mut out = run(&mut app, Vec::new());
+        for _ in 0..2 {
+            out = run(&mut app, Vec::new());
+        }
+        let mut shown = None;
+        fn walk(s: &egui::Shape, shown: &mut Option<egui::Rect>) {
+            match s {
+                egui::Shape::Text(t) if t.galley.text() == "37.5" => {
+                    *shown = Some(t.visual_bounding_rect())
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, shown)),
+                _ => {}
+            }
+        }
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut shown));
+        let at = shown.expect("shown with one decimal").center();
+        let click = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut app, vec![egui::Event::PointerMoved(at)]);
+        run(&mut app, vec![click(at, true)]);
+        run(&mut app, vec![click(at, false)]);
+        run(&mut app, Vec::new());
+        assert!(ctx.memory(|m| m.focused()).is_some(), "fixture: focused");
+        let away = egui::pos2(5.0, 850.0);
+        run(&mut app, vec![click(away, true)]);
+        run(&mut app, vec![click(away, false)]);
+        run(&mut app, Vec::new());
+        assert!(
+            (angle(&app) - 37.48).abs() < 1e-6,
+            "the stored angle kept: {}",
+            angle(&app)
+        );
+        assert_eq!(app.session.history.undo_depth(), depth0, "and no step");
     }
     /// A typed value lands when the field is clicked away from, not only on `Enter`: egui's
     /// write-back can arrive a frame after focus is lost, and the shared valve must not lose the

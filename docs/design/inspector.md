@@ -83,7 +83,8 @@ the playhead draws it and key through the commit door; their key sits at the fie
 (`motion.md`, *Keys on fields*).
 
 **Rotation, skew and scale** share a row, each a third of it (`MastikApp::third`, measured at the
-row's start before its two gaps are charged). Below, five equal buttons (`ui::field_button_sized`):
+row's start before its two gaps are charged). Rotation and skew show one decimal
+(`ANGLE_DIGITS`), so a signed angle fits its third; a typed angle keeps its precision. Below, five equal buttons (`ui::field_button_sized`):
 turn 90° counter-clockwise, turn 90° clockwise, flip H, flip V, *Repeat…*. The last
 opens and closes the Repeat card (`tools.md`), On while it is up and Disabled with
 `repeat_refusal`'s reason as its tooltip. It wears the glyph of the way it opens on
