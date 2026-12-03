@@ -833,13 +833,19 @@ Each is one step, every layer it touches settled by `settle_node`.
 ### The timeline panel
 
 - **The app's first bottom panel**, `egui::Panel::bottom("timeline")`, drawn after the side panels
-  so it spans the canvas only; the inspector floats over the canvas and so ends above it.
-  Resizable, at least `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare.
-  Its top edge lights as the layers panel's does, after the same dwell (`app::fold_panel_edge`,
+  so it spans the canvas only, under the inspector's floating cards. Resizable, at least
+  `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare. Its top edge lights as the layers panel's does, after the same dwell (`app::fold_panel_edge`,
   `app::retune_panel_edge`). Its content takes the whole dragged height, or a panel with little
   in it would store its content's height and spring back on release. It covers the canvas
   rather than pushing it: when only the canvas's bottom edge moves, `canvas_ui` shifts the
   centred camera by half the change, so the world at the canvas's top stays put.
+- **The pointer decides whether the cards or the timeline are in front** where the cards cover
+  the panel's right end (`MastikApp::timeline_front`, read by `inspector_panel` against the
+  `timeline_rect` that `timeline_panel` sets). In the panel where no card covers it, the timeline
+  is in front: the inspector's column stops at the panel's top. Outside the panel the cards are
+  whole again. Over a card that covers the panel nothing changes, so a pointer coming down the
+  cards into the part over the panel keeps them whole. Nothing swaps while a pointer button is
+  down.
 - **The header** (`timeline_header`) is one row centred in a band `ui::CONTROL_H` + 12 tall
   (`HEADER_H`), with no item spacing down to the rule under it, so the row has 6 pt above and
   below. Left to right:
@@ -890,7 +896,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   layer, as the layers tree does, Shift or the command key adding or taking it out; with no
   scope the panel says *Select a layer in a top-level frame or a main component to see its
   timeline* at the names' inset. A layer row
-  shows a diamond at each time any of its tracks keys, and opens into one row per keyable
+  shows a diamond at each time any of its tracks keys, standing for every key there (*The
+  lanes*), and opens into one row per keyable
   property (`row_properties`): x, y, rotation, scale x and y, width, height, opacity, visibility,
   radius, each fill and, under a gradient fill, each stop's colour (`panel::stop_properties`),
   each stroke's colour, width, trim start and trim end, each shadow's x, y, blur, spread and
@@ -922,11 +929,19 @@ Each is one step, every layer it touches settled by `settle_node`.
   which the timeline then starts away from. The design time is a faint line; the playhead an accent line with a
   diamond head.
 - **The lanes**: a click or drag scrubs, snapping to a key within 6 px, else to the fps grid, or
-  under a scroll or in view to `panel::grid_ms`'s whole px or percent. *Shift+Space* does nothing
-  while the timeline follows the scroll, as the disabled play button says. A
-  press on a key picks it (`Shift` adds); dragging picked keys moves them; `Shift`+drag on empty
-  lane picks by box. A click on a key, plain or with `Shift`, also opens the Key popover on it;
-  a drag's start or a box does not, and a box closes it.
+  under a scroll or in view to `panel::grid_ms`'s whole px or percent. Play's keys do nothing
+  while the timeline follows the scroll, as the disabled play button says.
+  - *A key is taken by a press* within `KEY_REACH` (9 pt) either side of its centre, the row's
+    full height; where reaches overlap the nearest key wins (`panel::key_hit`). A drag's start is
+    read at the press point (*Traps*).
+  - *A press picks the key* (`Shift` adds or takes it out); dragging picked keys moves them.
+  - *A layer row's diamond is every key its tracks have at that time* (`KeyHit` with `summary`):
+    a click picks them all, `Shift` adds or takes them out as a group, a drag moves them together
+    (W and H at once), and `Delete` or `Shift+F6` clears them as any picked keys. It is in the
+    accent while all of them are picked.
+  - *A box*: a drag on empty lane under the command key draws one that replaces the picked keys,
+    under `Shift` one that adds to them. Under the command key a press on a key boxes too, rather
+    than dragging it. A box over a layer row's diamond takes its tracks' keys.
 - **The grid** (`panel::grid_ms`) is a frame over time, one px of the range under a scroll and one
   percent in view: a key drag, the arrows' nudge and the playhead's `,` / `.` step by it. The
   ruler marks round places, at most 12: seconds, px from 10, 25, 50, 100, 200, 250, 500, 1000
@@ -969,8 +984,9 @@ Each is one step, every layer it touches settled by `settle_node`.
 ### The Key popover
 
 The picked keys' rows, hung over a key in the timeline (`panels/keys.rs`, `key_popover`, drawn
-by `timeline_panel` after the lanes). A click on a key opens it (`Motion::popover`, the layer
-and track it hangs from); the inspector shows no key rows.
+by `timeline_panel` after the lanes). Only a plain click on a track's key opens it
+(`Motion::popover`, the layer and track it hangs from); a drag's start leaves it as it is. The
+inspector shows no key rows.
 
 - **Placed on its key**: an `egui::Area` on `ui::menu_frame(ui::POPOVER_PAD)`, `app::POPOVER_W`
   wide, its foot centred `ui::MENU_GAP` over the key and kept on screen (`constrain_to`). Each
@@ -981,7 +997,8 @@ and track it hangs from); the inspector shows no key rows.
   (`ui::settle_size`), and it holds `Tab` (`ui::hold_tab`).
 - **It closes** on its ×, on `Escape` (`ui::keep_popover_escape`, `ui::popover_escaped`) and on a
   click away (`panels::dismissed_by_click`, the key counting as its head); the keys stay picked.
-  A click on empty lane clears the picked keys and so closes it too.
+  A click on empty lane clears the picked keys and so closes it too. A `Shift`+click on a key
+  (adding or taking out), a click on a layer row's diamond and a box put it away.
 - **The head** is `ui::popover_head_glyph` with `icon::KEYFRAME` and *Key*. Under it a muted line
   names one key (*Card x · 0.20 s → 1.00 s*, its times read as places: px under a scroll, percent
   in view) or counts several (*3 keys*).
@@ -1087,6 +1104,9 @@ Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
   timeline moves only at a rendered frame, which `--dump-dom` never runs, so a DOM probe always
   reads the timeline's start whatever the offset.
   `the_browser_plays_the_scroll_as_the_evaluator_does` reads the header's ink from a screenshot.
+- **A key drag starts at `press_origin`, not at the pointer.** By the time egui calls a press a
+  drag the pointer can be off a small key, and reading it there turns the key drag into a scrub.
+  Pinned by `a_drag_pressed_beside_a_key_moves_it`.
 
 ## Save format
 

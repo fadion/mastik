@@ -429,6 +429,7 @@ consumed, so the keymap's layer actions never also read it.
 | `,` / `.` | the playhead one frame back / forward on the fps grid (a millisecond with no snap) |
 | `[` / `]` | the playhead to the previous / next key. Bare brackets are otherwise the retouch brush's, live in its mode alone; shifted comma and period would not do, as they type `;` and `:` on German and Nordic layouts |
 | `Shift+Space` | play / pause. `canvas::space_down` ignores `Space` under `Shift`, so it never pans |
+| `Space` tap | play / pause: a bare `Space` pressed and released within `SPACE_TAP_S` (0.25 s) with no pointer button down meanwhile (`MastikApp::space_tapped`). Held, it pans the canvas (`canvas::space_down`); a press during the hold makes it a pan, so it never plays |
 
 While the timeline panel has focus (a press in it; a press outside gives it up):
 
@@ -437,6 +438,10 @@ While the timeline panel has focus (a press in it; a press outside gives it up):
 | `Home` / `End` | the playhead to the start / end |
 | `←` / `→` | the picked keys one frame earlier / later; `Shift`: ten frames |
 | `Delete` · `Backspace` | clear the picked keys |
+
+In the lanes, a press on a key picks it and `Shift` adds or takes it out; a drag on empty lane
+under the command key boxes keys, replacing the picked ones, and under `Shift` adds to them
+(`design/motion.md`, *The timeline panel*).
 
 ## 9. Gesture modifiers
 

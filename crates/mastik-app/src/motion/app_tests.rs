@@ -1860,3 +1860,319 @@ fn scrubbing_a_keys_time_moves_it() {
         "the key moved with the whole drag: {keys:?}"
     );
 }
+
+/// One whole app frame, as `repeat::tests::pass`, with `mods` held.
+fn held_pass(f: &mut F, events: Vec<egui::Event>, mods: egui::Modifiers) -> egui::FullOutput {
+    let mut frame = eframe::Frame::_new_kittest();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1320.0, 820.0),
+        )),
+        modifiers: mods,
+        events,
+        ..Default::default()
+    };
+    f.ctx
+        .run_ui(input, |ui| eframe::App::ui(&mut f.app, ui, &mut frame))
+}
+
+fn press(pos: egui::Pos2, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers,
+    }
+}
+
+/// The card's x and y tracks, each keyed at 0 and 500 ms.
+fn key_x_and_y(f: &mut F) {
+    let mut ids = IdSource::new(0x7A);
+    let mut track = |property| {
+        Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: [(0, 0.0), (500, 40.0)]
+                    .map(|(ms, v)| Key {
+                        ms,
+                        value: Value::Number(v),
+                        ease: Ease::default(),
+                    })
+                    .to_vec(),
+                by_parent: false,
+            },
+        )
+    };
+    let tracks = vec![track(Property::X), track(Property::Y)];
+    f.app.session.commit(Transaction(vec![Operation::SetTracks {
+        id: f.card,
+        tracks,
+    }]));
+}
+
+/// The lanes' places, after a few settled frames with the card opened: the x
+/// of a key at 0 and at 500 ms, and the centre y of the card's row and its x row.
+struct Lanes {
+    at0: f32,
+    at500: f32,
+    layer: f32,
+    x_row: f32,
+}
+
+fn lanes(f: &mut F) -> Lanes {
+    f.app.set_motion_mode(true);
+    f.app.session.motion.open.push(f.card);
+    let mut out = held_pass(f, vec![], egui::Modifiers::NONE);
+    for _ in 0..3 {
+        out = held_pass(f, vec![], egui::Modifiers::NONE);
+    }
+    let t = texts(&out);
+    let tick = |label: &str| {
+        t.iter()
+            .find(|(s, _)| s == label)
+            .map(|(_, r)| (r.left() - 3.0, r.bottom()))
+            .unwrap_or_else(|| panic!("the ruler's {label}"))
+    };
+    let ((at0, ruler), (at500, _)) = (tick("0.00 s"), tick("0.50 s"));
+    let row = |name: &str| {
+        t.iter()
+            .find(|(s, r)| s == name && r.top() > ruler)
+            .map(|(_, r)| r.center().y)
+            .unwrap_or_else(|| panic!("the {name} row"))
+    };
+    Lanes {
+        at0,
+        at500,
+        layer: row("Card"),
+        x_row: row("x"),
+    }
+}
+
+fn key_times(f: &F) -> Vec<Vec<u32>> {
+    f.app
+        .session
+        .doc
+        .get(f.card)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.keys.iter().map(|k| k.ms).collect())
+        .collect()
+}
+
+/// A drag pressed beside a key's diamond, rather than on it, takes the key:
+/// the press point decides, not where the pointer is once it counts as a drag.
+/// flip: `timeline_body` taking the drag's start from the pointer rather than
+/// `press_origin` → fails at "the key moved".
+#[test]
+fn a_drag_pressed_beside_a_key_moves_it() {
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let mut at = egui::pos2(l.at500 + 6.0, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    for _ in 0..15 {
+        at.x += 4.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let keys = key_times(&f);
+    // 60 points on, about 80 ms at this lane's scale; a scrub would leave it.
+    assert!(keys[0][1] >= 550, "the key moved: {keys:?}");
+}
+
+/// A Shift+click that picks a second key puts the Key popover away.
+/// flip: `LaneAct::Pick` opening the popover under Shift → fails at "no popover
+/// for two keys".
+#[test]
+fn shift_picking_a_second_key_closes_the_popover() {
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+    let a = egui::pos2(l.at500, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(a)], none);
+    held_pass(&mut f, vec![press(a, true, none)], none);
+    held_pass(&mut f, vec![press(a, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    assert!(
+        f.app.session.motion.popover.is_some(),
+        "fixture: a click opens it"
+    );
+    let b = egui::pos2(l.at0, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(b)], shift);
+    held_pass(&mut f, vec![press(b, true, shift)], shift);
+    held_pass(&mut f, vec![press(b, false, shift)], shift);
+    held_pass(&mut f, vec![], none);
+    assert_eq!(f.app.session.motion.selected.len(), 2, "both picked");
+    assert!(
+        f.app.session.motion.popover.is_none(),
+        "no popover for two keys"
+    );
+}
+
+/// A layer row's diamond picks every key its tracks have at that time, opens no
+/// popover, and a drag on it moves them all.
+/// flip: the layer row's summary not pushing a `KeyHit` → fails at "the layer's
+/// diamond picks x's and y's key".
+#[test]
+fn a_layer_rows_key_picks_and_moves_every_track_at_its_time() {
+    let mut f = fixture();
+    key_x_and_y(&mut f);
+    let l = lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let k = egui::pos2(l.at500, l.layer);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(k)], none);
+    held_pass(&mut f, vec![press(k, true, none)], none);
+    held_pass(&mut f, vec![press(k, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let picked = &f.app.session.motion.selected;
+    assert_eq!(picked.len(), 2, "the layer's diamond picks x's and y's key");
+    assert!(
+        picked.iter().all(|k| k.ms == 500),
+        "at its time: {picked:?}"
+    );
+    assert!(
+        f.app.session.motion.popover.is_none(),
+        "and opens no popover"
+    );
+    let mut at = k;
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    for _ in 0..15 {
+        at.x += 4.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let keys = key_times(&f);
+    assert!(
+        keys.iter().all(|t| t[0] == 0 && t[1] >= 550),
+        "both tracks' keys moved together: {keys:?}"
+    );
+}
+
+/// A drag under the command key boxes keys, a layer row's diamond taking its
+/// tracks' keys; under Shift the box adds to what is picked.
+/// flip: `timeline_body` starting a box only under Shift → fails at "a command
+/// drag boxes the keys".
+#[test]
+fn a_command_drag_boxes_keys_and_shift_adds() {
+    let mut f = fixture();
+    key_x_and_y(&mut f);
+    let l = lanes(&mut f);
+    let (none, cmd, shift) = (
+        egui::Modifiers::NONE,
+        egui::Modifiers::COMMAND,
+        egui::Modifiers::SHIFT,
+    );
+    let drag = |f: &mut F, from: egui::Pos2, to: egui::Pos2, m| {
+        held_pass(f, vec![egui::Event::PointerMoved(from)], m);
+        held_pass(f, vec![press(from, true, m)], m);
+        let mid = from + (to - from) / 2.0;
+        held_pass(f, vec![egui::Event::PointerMoved(mid)], m);
+        held_pass(f, vec![egui::Event::PointerMoved(to)], m);
+        held_pass(f, vec![press(to, false, m)], m);
+        held_pass(f, vec![], none);
+    };
+    // Over the 500 ms column on the layer row only.
+    let from = egui::pos2(l.at500 - 20.0, l.layer - 8.0);
+    let to = egui::pos2(l.at500 + 20.0, l.layer + 8.0);
+    drag(&mut f, from, to, cmd);
+    assert_eq!(
+        f.app.session.motion.selected.len(),
+        2,
+        "a command drag boxes the keys"
+    );
+    assert_eq!(f.app.session.motion.playhead, 0.0, "and does not scrub");
+    // The 0 ms key on the x row, added.
+    let from = egui::pos2(l.at0 + 12.0, l.x_row - 8.0);
+    let to = egui::pos2(l.at0 - 12.0, l.x_row + 8.0);
+    drag(&mut f, from, to, shift);
+    let picked = &f.app.session.motion.selected;
+    assert_eq!(picked.len(), 3, "Shift adds the box: {picked:?}");
+}
+
+/// A tap of `Space` plays and a second stops; a held `Space` with a press
+/// (a pan) does neither.
+/// flip: `space_tapped` ignoring a press during the hold → fails at "a pan does
+/// not play".
+#[test]
+fn a_space_tap_plays_and_a_pan_does_not() {
+    let mut f = fixture();
+    lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let space = |pressed| egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    held_pass(&mut f, vec![space(true)], none);
+    held_pass(&mut f, vec![space(false)], none);
+    assert!(f.app.session.motion.playing.is_some(), "a tap plays");
+    held_pass(&mut f, vec![space(true)], none);
+    held_pass(&mut f, vec![space(false)], none);
+    assert!(f.app.session.motion.playing.is_none(), "a second tap stops");
+    let c = egui::pos2(300.0, 200.0);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(c)], none);
+    held_pass(&mut f, vec![space(true)], none);
+    held_pass(&mut f, vec![press(c, true, none)], none);
+    held_pass(&mut f, vec![press(c, false, none)], none);
+    held_pass(&mut f, vec![space(false)], none);
+    assert!(
+        f.app.session.motion.playing.is_none(),
+        "a pan does not play"
+    );
+}
+
+/// With the pointer in the timeline where no card covers it, the inspector's
+/// cards stop at the panel's top; outside the panel they reach down over it
+/// again; and a pointer coming down the cards into the panel keeps them whole.
+/// flip: `timeline_front` never setting the flag → fails at "the timeline comes
+/// in front".
+#[test]
+fn the_timeline_comes_in_front_of_the_cards_under_the_pointer() {
+    let mut f = fixture();
+    lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let cards = |f: &F| {
+        f.ctx
+            .memory(|m| m.area_rect(egui::Id::new("inspector")))
+            .expect("the inspector drawn")
+    };
+    let panel = f.app.timeline_rect.expect("the timeline drawn");
+    let at = |f: &mut F, p| {
+        for _ in 0..3 {
+            held_pass(f, vec![egui::Event::PointerMoved(p)], none);
+        }
+    };
+    // Over the canvas: the cards in front, and reaching under the timeline.
+    at(&mut f, egui::pos2(300.0, 200.0));
+    let whole = cards(&f);
+    assert!(
+        whole.bottom() > panel.top() + 20.0,
+        "fixture: the cards reach over the timeline: {whole:?} against {panel:?}"
+    );
+    // Down the cards into the part of them over the panel: still in front.
+    at(&mut f, egui::pos2(whole.center().x, panel.top() - 10.0));
+    at(&mut f, egui::pos2(whole.center().x, panel.top() + 10.0));
+    assert!(
+        !f.app.timeline_front,
+        "a pointer down the cards keeps them in front"
+    );
+    // Into the lanes: the timeline in front.
+    at(&mut f, egui::pos2(500.0, panel.center().y));
+    assert!(f.app.timeline_front, "the timeline comes in front");
+    let short = cards(&f);
+    assert!(
+        short.bottom() <= panel.top() + 0.5,
+        "the cards stop at the timeline: {short:?}"
+    );
+    // Out over the canvas: the cards again.
+    at(&mut f, egui::pos2(300.0, 200.0));
+    assert!(cards(&f).bottom() > panel.top() + 20.0, "back in front");
+}

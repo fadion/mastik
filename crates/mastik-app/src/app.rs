@@ -968,6 +968,15 @@ pub struct MastikApp {
     pub(crate) layers_edge: EdgeDwell,
     /// The timeline panel's top drag edge, as `layers_edge`.
     pub(crate) timeline_edge: EdgeDwell,
+    /// Where the timeline panel was drawn this frame; `None` while it is not.
+    pub(crate) timeline_rect: Option<egui::Rect>,
+    /// The timeline is in front of the inspector's cards, which stop at its top:
+    /// the pointer came into the panel somewhere no card covered
+    /// ([`Self::timeline_front`]).
+    pub(crate) timeline_front: bool,
+    /// When a bare `Space` went down in Motion mode, and whether a press or a
+    /// pan since made it a hold rather than a tap (`MastikApp::motion_keys`).
+    pub(crate) space_tap: Option<(f64, bool)>,
     /// The onion skin's copies as last built, with what they were built from
     /// (`MastikApp::onion_ghosts`).
     pub(crate) onion: Option<crate::motion::Onion>,
@@ -2201,6 +2210,9 @@ impl MastikApp {
             layer_drag: None,
             layers_edge: EdgeDwell::default(),
             timeline_edge: EdgeDwell::default(),
+            timeline_rect: None,
+            timeline_front: false,
+            space_tap: None,
             onion: None,
             confirming_close: false,
             // The starter document in a tab of its own; `open_at_launch` starts
@@ -2915,6 +2927,7 @@ impl MastikApp {
         // Motion mode's scope, clock, keys and playhead, then its timeline under the
         // canvas: after the side panels, so it spans the canvas alone.
         self.motion_tick(&ctx);
+        self.timeline_rect = None;
         if !self.focus && self.session.compare.is_none() {
             self.timeline_panel(ui);
         }
@@ -10516,7 +10529,10 @@ impl MastikApp {
         self.cards_shown = std::mem::take(&mut self.cards_drawn);
         self.transform_card = None;
         let screen = ctx.input(|i| i.content_rect());
-        let column = Self::inspector_column(screen);
+        let mut column = Self::inspector_column(screen);
+        if let Some(top) = self.timeline_front(ctx) {
+            column.max.y = column.max.y.min(top).max(column.min.y);
+        }
 
         // A focused field keeps the selection it was showing until it lets go of focus,
         // so a canvas click that changes the selection commits its typed text to its own
@@ -10570,6 +10586,31 @@ impl MastikApp {
         if let Some(now) = shown {
             self.session.selection = now;
         }
+    }
+
+    /// Where the inspector's cards stop while the timeline is in front of them:
+    /// the panel's top, or `None` while the cards are in front.
+    ///
+    /// The pointer decides, held while a button is down so nothing swaps
+    /// mid-drag: outside the panel the cards are in front; inside it, where no
+    /// card covers it, the timeline is; over a card that covers the panel, it
+    /// stays as it was, so a pointer coming down the cards keeps them in front.
+    pub(crate) fn timeline_front(&mut self, ctx: &egui::Context) -> Option<f32> {
+        let Some(panel) = self.timeline_rect else {
+            self.timeline_front = false;
+            return None;
+        };
+        let (pointer, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.any_down()));
+        // Last frame's, already short of the panel while it is in front.
+        let cards = ctx.memory(|m| m.area_rect(egui::Id::new("inspector")));
+        if !down && let Some(p) = pointer {
+            if !panel.contains(p) {
+                self.timeline_front = false;
+            } else if !cards.is_some_and(|c| c.contains(p)) {
+                self.timeline_front = true;
+            }
+        }
+        self.timeline_front.then_some(panel.top())
     }
 
     /// Advance [`ChromeHold`] one frame: pick up whatever the last pass's value fields

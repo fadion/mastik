@@ -32,6 +32,11 @@ const RULER_LABEL_DX: f32 = 3.0;
 const SNAP_PX: f32 = 6.0;
 /// A key's diamond, centre to point.
 const KEY_R: f32 = 4.5;
+/// How far either side of a key's centre a press takes it: wider than the
+/// diamond, so a key is easy to grab; where reaches overlap the nearest wins.
+const KEY_REACH: f32 = 9.0;
+/// The longest a `Space` press lasts and still plays rather than pans, in seconds.
+const SPACE_TAP_S: f64 = 0.25;
 /// The header's band: a control and 6 pt above and below it, the row centred
 /// on it and the rule directly under it.
 const HEADER_H: f32 = ui::CONTROL_H + 12.0;
@@ -106,10 +111,11 @@ const INDENT: f32 = 12.0;
 /// What the lanes were asked this frame.
 enum LaneAct {
     Scrub(f64),
-    /// A key pressed: picked alone, or with Shift added or taken out; a click
-    /// rather than a drag's start opens the Key popover on it.
-    Pick(KeyRef, bool, bool),
-    Box(Vec<KeyRef>),
+    /// A key pressed: picked alone, or with Shift added or taken out; a plain
+    /// click on a track's key, rather than a drag's start, opens the Key popover.
+    Pick(KeyHit, bool, bool),
+    /// A box drawn over the lanes: its keys, and whether they join the picked ones.
+    Box(Vec<KeyRef>, bool),
     Drag(i64, bool),
     Toggle(NodeId),
     Key(NodeId, Property),
@@ -127,6 +133,24 @@ pub(crate) struct KeyDrag {
     from_x: f32,
     delta: i64,
     copy: bool,
+}
+
+/// A diamond the lanes drew, and the keys a press on it takes: one on a track's
+/// row; on a layer's row, every key its tracks have at that time.
+#[derive(Clone, Debug)]
+struct KeyHit {
+    rect: egui::Rect,
+    keys: Vec<KeyRef>,
+    /// A layer row's diamond, which opens no popover.
+    summary: bool,
+}
+
+/// The diamond nearest `p` within its reach, if any.
+fn key_hit(hits: &[KeyHit], p: egui::Pos2) -> Option<&KeyHit> {
+    hits.iter().filter(|h| h.rect.contains(p)).min_by(|a, b| {
+        let d = |h: &KeyHit| (h.rect.center().x - p.x).abs();
+        d(a).total_cmp(&d(b))
+    })
 }
 
 /// A row of the lanes: a layer, or one of its tracks.
@@ -267,7 +291,11 @@ impl MastikApp {
     /// the arrows and `Delete` act on the picked keys.
     pub(crate) fn motion_keys(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() || self.session.motion.scope.is_none() {
+            self.space_tap = None;
             return;
+        }
+        if self.space_tapped(ctx) {
+            self.motion_toggle_play();
         }
         use egui::{Key, Modifiers};
         let focused = self.session.motion.focused;
@@ -315,6 +343,46 @@ impl MastikApp {
                 self.motion_clear_keys();
             }
         }
+    }
+
+    /// Whether a bare `Space` was tapped this frame: released within
+    /// [`SPACE_TAP_S`] of its press with no pointer button down meanwhile. A
+    /// held `Space` pans the canvas (`canvas::space_down`), so a tap is the
+    /// only `Space` that can play.
+    fn space_tapped(&mut self, ctx: &egui::Context) -> bool {
+        let (now, down, events) = ctx.input(|i| {
+            let events: Vec<(bool, bool)> = i
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Key {
+                        key: egui::Key::Space,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } => Some((*pressed, modifiers.is_none())),
+                    _ => None,
+                })
+                .collect();
+            (i.time, i.pointer.any_down(), events)
+        });
+        if down && let Some((_, held)) = &mut self.space_tap {
+            *held = true;
+        }
+        let mut tapped = false;
+        for (pressed, bare) in events {
+            match pressed {
+                true => self.space_tap = bare.then_some((now, down)),
+                false => {
+                    tapped = self
+                        .space_tap
+                        .take()
+                        .is_some_and(|(at, held)| !held && now - at <= SPACE_TAP_S);
+                }
+            }
+        }
+        tapped
     }
 
     /// The scope's timeline settings, the default a first key makes when it has none.
@@ -672,6 +740,7 @@ impl MastikApp {
         // Over the key the lanes just placed it on.
         self.key_popover(&ui.ctx().clone());
         let rect = shown.response.rect;
+        self.timeline_rect = Some(rect);
         // The panel holds the keyboard from a press in it until one outside.
         let press = ui.ctx().input(|i| {
             i.pointer
@@ -1424,7 +1493,7 @@ impl MastikApp {
         let mut y = view.top() - scroll;
         let at = self.session.motion.playhead;
         let mut act: Option<LaneAct> = None;
-        let mut key_rects: Vec<(egui::Rect, KeyRef)> = Vec::new();
+        let mut key_rects: Vec<KeyHit> = Vec::new();
         let mut bars: Vec<(egui::Rect, NodeId)> = Vec::new();
         let doc = &self.session.doc;
         let picked = self.session.selection.ids().to_vec();
@@ -1504,19 +1573,38 @@ impl MastikApp {
                         egui::FontId::proportional(ui::SMALL_PT),
                         theme::text::strong(),
                     );
-                    // The layer's summary: a diamond at each time any track keys.
+                    // The layer's summary: a diamond at each time any track keys,
+                    // which picks every key there, lit while all of them are picked.
                     let bp = keying::by_parent_in(doc, id, owner);
-                    let mut times: Vec<u32> = n
-                        .tracks()
-                        .iter()
-                        .filter(|t| t.by_parent == bp)
-                        .flat_map(|t| t.keys.iter().map(|k| k.ms))
-                        .collect();
-                    times.sort_unstable();
-                    times.dedup();
-                    for ms in times {
+                    let mut times: std::collections::BTreeMap<u32, Vec<KeyRef>> =
+                        std::collections::BTreeMap::new();
+                    for tr in n.tracks().iter().filter(|t| t.by_parent == bp) {
+                        for k in &tr.keys {
+                            times.entry(k.ms).or_default().push(KeyRef {
+                                node: id,
+                                track: tr.id,
+                                ms: k.ms,
+                            });
+                        }
+                    }
+                    for (ms, keys) in times {
                         let c = egui::pos2(x_of(f64::from(ms)), band.center().y);
-                        ui::diamond(&painter, c, KEY_R - 1.0, true, theme::text::muted());
+                        let on = keys.iter().all(|k| selected_keys.contains(k));
+                        let ink = match on {
+                            true => color::accent(),
+                            false => theme::text::muted(),
+                        };
+                        ui::diamond(&painter, c, KEY_R - 1.0, true, ink);
+                        if view.contains(c) {
+                            key_rects.push(KeyHit {
+                                rect: egui::Rect::from_center_size(
+                                    c,
+                                    egui::vec2(KEY_REACH * 2.0, row_h),
+                                ),
+                                keys,
+                                summary: true,
+                            });
+                        }
                     }
                     // A nested instance plays its main's timeline on its own clock.
                     if id != owner && mastik_core::component::instance_root(doc, id) == Some(id) {
@@ -1703,10 +1791,14 @@ impl MastikApp {
                         ui::diamond(&painter, c, KEY_R, !past, ink);
                         // A key scrolled under the ruler is not there to pick.
                         if view.contains(c) {
-                            key_rects.push((
-                                egui::Rect::from_center_size(c, egui::vec2(KEY_R * 3.0, row_h)),
-                                key,
-                            ));
+                            key_rects.push(KeyHit {
+                                rect: egui::Rect::from_center_size(
+                                    c,
+                                    egui::vec2(KEY_REACH * 2.0, row_h),
+                                ),
+                                keys: vec![key],
+                                summary: false,
+                            });
                         }
                     }
                 }
@@ -1740,21 +1832,21 @@ impl MastikApp {
         );
 
         // Input over the lanes: a key's press picks or drags it; elsewhere a click
-        // or drag scrubs, and Shift+drag draws a box of keys.
+        // or drag scrubs, and a drag under Shift (adding) or the command key draws
+        // a box of keys.
         let resp = ui.interact(
             lanes,
             ui.id().with("motion-lanes"),
             egui::Sense::click_and_drag(),
         );
-        let shift = ui.input(|i| i.modifiers.shift);
-        let alt = ui.input(|i| i.modifiers.alt);
+        let (shift, command, alt) =
+            ui.input(|i| (i.modifiers.shift, i.modifiers.command, i.modifiers.alt));
         let pointer = resp.interact_pointer_pos();
-        let on_key = |p: egui::Pos2| {
-            key_rects
-                .iter()
-                .find(|(r, _)| r.contains(p))
-                .map(|(_, k)| *k)
-        };
+        // A drag starts where the button went down, not where it has moved to by
+        // the time egui calls it a drag, which can be off a small key.
+        let origin = ui.input(|i| i.pointer.press_origin());
+        let on_key = |p: egui::Pos2| key_hit(&key_rects, p);
+        let all_on = |h: &KeyHit| h.keys.iter().all(|k| selected_keys.contains(k));
         let drag_id = ui.id().with("motion-key-drag");
         let box_id = ui.id().with("motion-key-box");
         // A double-click on an instance's bar goes to its main, whose keys these are.
@@ -1765,11 +1857,11 @@ impl MastikApp {
             act = Some(LaneAct::GoMain(*main));
         }
         if resp.drag_started()
-            && let Some(p) = resp.interact_pointer_pos()
+            && let Some(p) = origin.or(pointer)
         {
-            if let Some(k) = on_key(p) {
-                if !selected_keys.contains(&k) {
-                    act = Some(LaneAct::Pick(k, shift, false));
+            if let Some(hit) = on_key(p).filter(|_| !command) {
+                if !all_on(hit) {
+                    act = Some(LaneAct::Pick(hit.clone(), shift, false));
                 }
                 ui.data_mut(|d| {
                     d.insert_temp(
@@ -1781,12 +1873,12 @@ impl MastikApp {
                         },
                     );
                 });
-            } else if shift {
-                ui.data_mut(|d| d.insert_temp(box_id, p));
+            } else if shift || command {
+                ui.data_mut(|d| d.insert_temp(box_id, (p, shift)));
             }
         }
         let dragging = ui.data(|d| d.get_temp::<KeyDrag>(drag_id));
-        let boxing = ui.data(|d| d.get_temp::<egui::Pos2>(box_id));
+        let boxing = ui.data(|d| d.get_temp::<(egui::Pos2, bool)>(box_id));
         if let (Some(mut drag), Some(p)) = (dragging.clone(), pointer) {
             let raw = ms_of(p.x) - ms_of(drag.from_x);
             drag.delta = match grid_ms(&t) {
@@ -1795,20 +1887,23 @@ impl MastikApp {
             };
             ui.data_mut(|d| d.insert_temp(drag_id, drag.clone()));
             // The keys' new places, as ghosts.
-            for (r, k) in &key_rects {
-                if selected_keys.contains(k) {
-                    let x = x_of((f64::from(k.ms) + drag.delta as f64).max(0.0));
-                    ui::diamond(
-                        &painter,
-                        egui::pos2(x, r.center().y),
-                        KEY_R,
-                        false,
-                        color::accent(),
-                    );
-                }
+            for h in key_rects.iter().filter(|h| all_on(h)) {
+                let ms = h.keys.first().map_or(0, |k| k.ms);
+                let x = x_of((f64::from(ms) + drag.delta as f64).max(0.0));
+                let r = match h.summary {
+                    true => KEY_R - 1.0,
+                    false => KEY_R,
+                };
+                ui::diamond(
+                    &painter,
+                    egui::pos2(x, h.rect.center().y),
+                    r,
+                    false,
+                    color::accent(),
+                );
             }
         }
-        if let (Some(from), Some(p)) = (boxing, pointer) {
+        if let (Some((from, _)), Some(p)) = (boxing, pointer) {
             let r = egui::Rect::from_two_pos(from, p);
             painter.rect_stroke(
                 r,
@@ -1821,15 +1916,18 @@ impl MastikApp {
             if let Some(drag) = dragging {
                 ui.data_mut(|d| d.remove::<KeyDrag>(drag_id));
                 act = Some(LaneAct::Drag(drag.delta, drag.copy));
-            } else if let (Some(from), Some(p)) = (boxing, pointer) {
-                ui.data_mut(|d| d.remove::<egui::Pos2>(box_id));
+            } else if let (Some((from, add)), Some(p)) = (boxing, pointer) {
+                ui.data_mut(|d| d.remove::<(egui::Pos2, bool)>(box_id));
                 let r = egui::Rect::from_two_pos(from, p);
-                let keys = key_rects
-                    .iter()
-                    .filter(|(kr, _)| r.contains(kr.center()))
-                    .map(|(_, k)| *k)
-                    .collect();
-                act = Some(LaneAct::Box(keys));
+                let mut keys: Vec<KeyRef> = Vec::new();
+                for h in key_rects.iter().filter(|h| r.contains(h.rect.center())) {
+                    for k in &h.keys {
+                        if !keys.contains(k) {
+                            keys.push(*k);
+                        }
+                    }
+                }
+                act = Some(LaneAct::Box(keys, add));
             }
         } else if dragging.is_none()
             && boxing.is_none()
@@ -1837,12 +1935,12 @@ impl MastikApp {
             && let Some(p) = pointer
         {
             match (resp.clicked(), on_key(p)) {
-                (true, Some(k)) => act = Some(LaneAct::Pick(k, shift, true)),
+                (true, Some(hit)) => act = Some(LaneAct::Pick(hit.clone(), shift, true)),
                 _ => {
                     // Snapped to a key within reach, else to the fps grid.
                     let near = key_rects
                         .iter()
-                        .map(|(r, k)| (r.center().x, k.ms))
+                        .filter_map(|h| Some((h.rect.center().x, h.keys.first()?.ms)))
                         .filter(|(x, _)| (x - p.x).abs() <= SNAP_PX)
                         .min_by(|a, b| (a.0 - p.x).abs().total_cmp(&(b.0 - p.x).abs()));
                     let ms = match near {
@@ -1864,20 +1962,41 @@ impl MastikApp {
                     self.session.motion.selected.clear();
                 }
             }
-            Some(LaneAct::Pick(k, add, click)) => {
+            Some(LaneAct::Pick(hit, add, click)) => {
                 let m = &mut self.session.motion;
-                match (add, m.selected.contains(&k)) {
-                    (true, true) => m.selected.retain(|x| *x != k),
-                    (true, false) => m.selected.push(k),
-                    (false, _) => m.selected = vec![k],
+                let on = hit.keys.iter().all(|k| m.selected.contains(k));
+                match (add, on) {
+                    (true, true) => m.selected.retain(|x| !hit.keys.contains(x)),
+                    (true, false) => {
+                        for k in &hit.keys {
+                            if !m.selected.contains(k) {
+                                m.selected.push(*k);
+                            }
+                        }
+                    }
+                    (false, _) => m.selected = hit.keys.clone(),
                 }
-                if click {
-                    m.popover = Some((k.node, k.track));
-                }
+                // Only a plain click on a track's key opens the popover; picking
+                // more with Shift, or a layer's keys, puts it away.
+                m.popover = match (click, add, hit.summary, hit.keys.first()) {
+                    (true, false, false, Some(k)) => Some((k.node, k.track)),
+                    (true, ..) => None,
+                    _ => m.popover,
+                };
             }
-            Some(LaneAct::Box(keys)) => {
-                self.session.motion.selected = keys;
-                self.session.motion.popover = None;
+            Some(LaneAct::Box(keys, add)) => {
+                let m = &mut self.session.motion;
+                match add {
+                    true => {
+                        for k in keys {
+                            if !m.selected.contains(&k) {
+                                m.selected.push(k);
+                            }
+                        }
+                    }
+                    false => m.selected = keys,
+                }
+                m.popover = None;
             }
             Some(LaneAct::Drag(delta, copy)) => self.motion_move_keys(delta, copy),
             Some(LaneAct::Key(id, property)) => self.motion_toggle_key(id, property),
@@ -1899,12 +2018,17 @@ impl MastikApp {
         // these rects) it closes.
         let m = &mut self.session.motion;
         let picked = |k: &KeyRef| m.selected.contains(k);
-        m.popover_at = m.popover.and_then(|(node, track)| {
+        let track_keys = || {
             key_rects
                 .iter()
+                .filter(|h| !h.summary)
+                .filter_map(|h| Some((h.rect, *h.keys.first()?)))
+        };
+        m.popover_at = m.popover.and_then(|(node, track)| {
+            track_keys()
                 .find(|(_, k)| k.node == node && k.track == track && picked(k))
-                .or_else(|| key_rects.iter().find(|(_, k)| picked(k)))
-                .map(|(r, _)| *r)
+                .or_else(|| track_keys().find(|(_, k)| picked(k)))
+                .map(|(r, _)| r)
         });
         if m.popover_at.is_none() {
             m.popover = None;
