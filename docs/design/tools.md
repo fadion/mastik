@@ -486,7 +486,7 @@ different verb on the handles.
 - Only `Tool::scaling()` differs; `canvas::resize_opts` passes it into `edit::Resize`.
 - **Proportional by default.** `canvas::keep_ratio` treats the tool as locked, so Shift releases it. Released, scalar properties take the geometric mean of the two factors.
 - **Cursor.** At rest the arrow wears the Scale badge (`canvas::rest_cursor`), the tool's only warning that the gestures differ; a modifier's badge replaces it, and over a handle the resize arrows win.
-- **Numeric door.** The Transform card's Scale % row appears only while the tool is held (`inspector.md`).
+- **Numeric door.** The Transform card's Scale % field, beside rotation and skew under any tool (`inspector.md`).
 
 **Adding a `Tool` variant is found by the compiler; adding a `NodeKind` is not.** Every predicate
 over `Tool` is an exhaustive `match` (the cursor, `create_tx`), a `matches!` allow-list
@@ -678,7 +678,7 @@ delta. Each application is one undo step, *Transform again*; the status says *Ro
   the first subject's world transform, and for a scale its size along its own axes (`again::own_size`:
   the local box times its transform's scale), before the commit, compared after. The layers panel's drop is named *Reorder* or *Move layer*,
   not *Move*, so the shift a layout gives a dropped layer teaches nothing. So the canvas drags, the arrow keys, the Transform card's fields and quarter turns, the
-  Scale row and the Scale tool's handle drags (named *Scale*, not *Resize*) teach it without each
+  Scale field and the Scale tool's handle drags (named *Scale*, not *Resize*) teach it without each
   door saying so. A step named otherwise teaches nothing: `Resize` (a handle drag under any other
   tool, W/H, `Ctrl`+arrows) and *Transform again* itself, so repeating leaves the step what it was.
 - **What is kept** is `Session::last_transform`, per document, in memory, across selection changes:

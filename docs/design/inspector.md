@@ -15,7 +15,7 @@ Colors and Missing fonts. The Type card is in `type-panel.md`.
   each tab shows its own.
 - **Motion mode adds and replaces nothing** (`motion.md`, *Editor*): the *Motion* card over one
   selected instance root (`panels/clock.rs`), the *Motion path* card (`panels/motion_path.rs`),
-  Transform's *Scale* row, and key marks on the keyable fields (`ui::value_field_keyed`). Picked
+  Transform's *Scale* keying scale at the playhead, and key marks on the keyable fields (`ui::value_field_keyed`). Picked
   keys are edited in the timeline's Key popover, not in the inspector.
 - **Nothing selected:** the current page — a page card in the identity card's place (`page_header`: the page's name, renamed here as in the Pages section; *Page n of m*; its mode rows (`styles-variables.md`, *Frame mode rows*); the *Draft* switch; no eye or lock, a page not being a layer), then its Appearance card (the page's ground as drawn, the theme's canvas for a page with no colour of its own; picking writes `SetPageGround { ground: Some(..) }`, and the reset clears the page's own colour with `ground: None`, dead while it has none), then *Missing fonts* while the document has any.
 - **Single layer:** identity, *Frame templates* (frames only), Align, Transform, Position, Item, Container, *Layout grid*, Appearance, Type (text), Fill, Stroke, Effects, *Credit* (only on a layer carrying one), Export.
@@ -63,24 +63,27 @@ frame with a layout; `auto` for a group with one; `%` for an in-flow kind that l
 member is in flow. The hover suggests dragging only when every member is an in-flow item of one
 container (`inspector::drags_as_a_block`). `inspector::laid_out_xy` answers both gate and hover.
 
-**The Scale row** appears only while the Scale tool is held: a percentage in W's slot, with `0.5x`
-and `2x` buttons filling the row.
+**Scale** (`inspector::scale_field`) is a permanent field, under any tool: a `RESIZE`-prefixed
+percentage, the third of the angle row, on the single and the multi card alike. Disabled when the
+selection has no union box.
 
 - It passes `edit::Scaling::Photographic`, so strokes, radii and font size scale with the layer. Every W/H path passes `Resize::geometry`.
-- **No stored scale.** The field is a verb with a live readout: it applies against the committed box every frame and returns to 100 when the valve closes or the row disappears. The write is `inspector::scale_tx`, resizing the union from `Handle::BottomRight` so the top-left holds, through the ordinary edit valve.
+- **No stored scale.** The field is a verb with a live readout: while it reads other than 100 it applies against the committed box every frame (at 100 it builds nothing, `scale_tx` walking every descendant), and it returns to 100 when the valve closes. The Motion slot below builds its keys only mid-edit and on the frame the edit ends. The write is `inspector::scale_tx`, resizing the union from `Handle::BottomRight` so the top-left holds, through the ordinary edit valve, step *Scale*.
 - During a canvas Scale drag it reads `canvas::live_scale_pct`, the geometric mean of the previewed and committed factors, and commits nothing.
-- `0.5x`/`2x` are `ui::label_button` at `FieldButton::Off`, straight to `commit_edit`; never shown as selected.
-- **Named rows.** Because the row comes and goes, every row from it downwards is drawn through `inspector::transform_row` and identified by name; positional ids would renumber and lose half-typed `DragValue` state.
+- **Named rows.** Rows come and go, so every row is drawn through `inspector::transform_row` and identified by name; positional ids would renumber and lose half-typed `DragValue` state.
 
-**Motion mode's Scale** (`motion_scale_row`) is another thing: the layer's scale track at the
-playhead, shown last in the card for a layer on the scope's timeline. A `RESIZE`-prefixed
-percentage keys scale x and y together (`motion::scale_keys`, step *Key scale*), type, strokes
-and radii growing with it as CSS `scale` plays them. At the design time it is disabled, *At the
-design time a layer's scale is its size: resize it, or move the playhead*. X, Y and rotation
-read the layer as the playhead draws it and key through the commit door; their key sits at
-the field's far end (`motion.md`, *Keys on fields*).
+**In Motion mode, off the design time, for a layer on the scope's timeline** the same slot is
+`motion_scale_field`: the layer's scale track at the playhead, keying scale x and y together
+(`motion::scale_keys`, step *Key scale*) with its key mark, type, strokes and radii growing with it
+as CSS `scale` plays them; disabled with the refusal when the key mark refuses. At the design time,
+off the timeline and on the multi card it is the verb above, since at the design time a layer's
+scale is its size. While engaged (dragged or focused) it holds the typed or scrubbed percentage in
+egui temp data (*Traps*). X, Y and rotation read the layer as
+the playhead draws it and key through the commit door; their key sits at the field's far end
+(`motion.md`, *Keys on fields*).
 
-**Rotation and skew** share a row at X/Y widths. Below, five equal buttons (`ui::field_button_sized`):
+**Rotation, skew and scale** share a row, each a third of it (`MastikApp::third`, measured at the
+row's start before its two gaps are charged). Below, five equal buttons (`ui::field_button_sized`):
 turn 90° counter-clockwise, turn 90° clockwise, flip H, flip V, *Repeat…*. The last
 opens and closes the Repeat card (`tools.md`), On while it is up and Disabled with
 `repeat_refusal`'s reason as its tooltip. It wears the glyph of the way it opens on
@@ -415,6 +418,7 @@ The document's families this machine can never have, and a replace-all for each
 - **Synced-selection edges.** `paint_subject_changed` consumes its edge. Each card that opens and closes on the subject (Fill, Stroke, Effects, Export, Layout grid) needs its own `synced_selection` entry.
 - **Inherited spacing.** A scope's `item_spacing` does not apply before its first item. Spacing inside `paint_unit` must be explicit.
 - **Over the map, not in it.** The grid map's area name field is drawn in a `ui.new_child` that allocates nothing. `Ui::put` looks the same but moves the card's cursor up to the area, and every later row is laid over the map (`naming_an_area_leaves_the_rows_under_the_map`).
+- **Motion Scale holds its own number.** `motion_scale_field` reads the track from the committed document, so without the held percentage the field shows the old scale on the frame the edit ends and the valve commits it: typing 200% keys 100% (`typing_a_scale_at_the_playhead_keys_it`).
 - **Committed-tree reads.** Template lighting, grid agreement and Group Colors keys read the committed document. Reading the preview mid-drag gives the wrong answer.
 - **Effect write from the picker.** `PaintSlot::Effect(i, _)` must read each subject's own list, never clone the anchor's. The picker outlives the card's agreement.
 - **The stripes ground's base goes in last.** Every rect `pattern_ops` makes is inserted at index 0, under the ones before, so the light base is made after the stripes; made first, it covers them and the ground reads as plain grey (`the_stripes_ground_shows_its_stripes`).

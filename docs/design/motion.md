@@ -726,7 +726,7 @@ the exported page and a take's video (`play.md`).
 ### Motion mode
 
 - **Motion mode adds to design mode and replaces nothing**: the timeline panel and its Key
-  popover, the instance's *Motion* card, the *Motion path* card, Transform's *Scale* and key marks on
+  popover, the instance's *Motion* card, the *Motion path* card, Transform's *Scale* keying at the playhead and key marks on
   fields. Its top-bar switch
   (`icon::MOTION`) sits after undo and redo with a rule each side, before Prototype mode and
   *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
@@ -966,7 +966,7 @@ Each is one step, every layer it touches settled by `settle_node`.
   click reaches `MastikApp::motion_field_act`.
   These key: Transform's X, Y, rotation, W and H, opacity, a stroke's weight, the stroke
   popover's *Trim* Start and End on a layer's own stroke, the linked radius,
-  a shadow's X, Y, Blur and Spread, a blur's radius and Motion mode's *Scale*. Linked scale x and
+  a shadow's X, Y, Blur and Spread, a blur's radius and Transform's *Scale*. Linked scale x and
   y key together.
 - **A refused field carries its reason**: gap, padding and path points (`not_keyable`), a
   per-corner field, a polygon's or star's radius, a progressive blur's ends, and the weight of a
@@ -977,9 +977,10 @@ Each is one step, every layer it touches settled by `settle_node`.
   `key_row`): a fill's, a stroke's and a shadow's
   colour, and the visibility eye, whose tooltip gives its refusal. On a gradient fill the row keys
   the stop the picker has selected, else the first.
-- **Transform's *Scale*** (Motion mode only, in the Transform card's last row) is the layer's
-  scale at the playhead, x and y together; at the design time it is disabled, *At the design time
-  a layer's scale is its size*.
+- **Transform's *Scale*** (the third of the angle row) is, off the design time and for a layer on
+  the scope's timeline, the layer's scale at the playhead, x and y together
+  (`motion_scale_field`). At the design time it scales the selection as outside Motion mode,
+  since there a layer's scale is its size (`inspector.md`, *Transform*).
 
 ### The Key popover
 

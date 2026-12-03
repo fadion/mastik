@@ -457,6 +457,74 @@ fn resizing_keys_picks_scale_or_size() {
     assert_eq!(scale, None);
 }
 
+/// A percentage typed into Transform's Scale off the design time keys the
+/// layer's scale at the playhead with that value, and the field sits on the
+/// rotation row.
+///
+/// flip: `motion_scale_field` without its held value → fails at "the typed 200%
+/// keyed".
+#[test]
+fn typing_a_scale_at_the_playhead_keys_it() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let t = texts(&out);
+    // The angle row's two `°` suffixes and Scale's `%` beside them.
+    let degrees: Vec<egui::Rect> = t
+        .iter()
+        .filter(|(s, r)| s == "°" && r.left() > 900.0)
+        .map(|(_, r)| *r)
+        .collect();
+    assert_eq!(degrees.len(), 2, "fixture: rotation and skew {degrees:?}");
+    let field = t
+        .iter()
+        .filter(|(s, r)| s == "%" && (r.top() - degrees[0].top()).abs() < 2.0)
+        .map(|(_, r)| *r)
+        .next()
+        .expect("Scale on the rotation row");
+    let at = field.center() - egui::vec2(20.0, 0.0);
+    let click = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(at)]);
+    pass(&f.ctx, &mut f.app, vec![click(true)]);
+    pass(&f.ctx, &mut f.app, vec![click(false)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert!(f.ctx.memory(|m| m.focused()).is_some(), "fixture: focused");
+    for ch in "200".chars() {
+        pass(&f.ctx, &mut f.app, vec![egui::Event::Text(ch.to_string())]);
+    }
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    pass(&f.ctx, &mut f.app, vec![enter]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    let scale = f
+        .app
+        .session
+        .doc
+        .get(f.card)
+        .unwrap()
+        .tracks()
+        .iter()
+        .find(|t| t.property == Property::ScaleX)
+        .and_then(|t| t.key_at(250))
+        .and_then(|k| k.value.number());
+    assert_eq!(scale, Some(2.0), "the typed 200% keyed");
+}
+
 /// Scale's key keys x and y together, and takes both off together.
 ///
 /// flip: `toggle_key` keying the clicked property alone → fails at "y with it".

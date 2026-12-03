@@ -3921,7 +3921,7 @@ impl MastikApp {
     }
     /// One row of a Transform card, identified by name rather than position.
     ///
-    /// The optional Scale row would otherwise renumber every row beneath it, and a
+    /// A row that comes and goes would otherwise renumber every row beneath it, and a
     /// `DragValue`'s half-typed text would pass to the wrong field. `UiBuilder::id`,
     /// not `id_salt`, as in `carried_unit`.
     fn transform_row<R>(
@@ -3937,6 +3937,12 @@ impl MastikApp {
         .inner
     }
 
+    /// A third of a Transform row, measured at the row's start before its
+    /// two gaps are charged: the angle row's rotation, skew and scale.
+    fn third(ui: &egui::Ui) -> egui::Vec2 {
+        egui::vec2((ui.available_width() - 2.0 * ui::CARD_COL_GAP) / 3.0, 28.0)
+    }
+
     /// Whether a canvas handle drag is scaling the selection right now — the one
     /// state in which the Scale field is a readout rather than a control.
     fn canvas_scaling(&self) -> bool {
@@ -3945,7 +3951,7 @@ impl MastikApp {
     }
 
     /// The outermost members of the selection and the world box they share — the
-    /// reduction `align_target` makes, and the box `scale_row` and multi W/H resize.
+    /// reduction `align_target` makes, and the box `scale_field` and multi W/H resize.
     pub(crate) fn selection_union(&self) -> Option<(Vec<NodeId>, mastik_core::kurbo::Rect)> {
         let roots = build::outermost(&self.session.doc, self.session.selection.ids());
         let union = roots
@@ -3983,56 +3989,56 @@ impl MastikApp {
         ))
     }
 
-    /// The Transform card's Scale row: one percentage, photographic (strokes,
-    /// radii and type scale too), over the selection's union box, in W's slot.
-    ///
-    /// Returns the field's `Response` when drawn, for the tests to drive.
-    fn scale_row(&mut self, ui: &mut egui::Ui, fw: f32) -> Option<egui::Response> {
-        // Only while the Scale tool is held, so it never reads as an ordinary resize.
-        if self.tool != crate::tools::Tool::Scale || self.selection_union().is_none() {
-            // Forget an uncommitted percentage when the row goes away.
-            self.scale_pct = 100.0;
-            return None;
+    /// The Transform card's Scale, the third of its angle row: in Motion mode,
+    /// off the design time, for a layer on the timeline, `node`'s scale track
+    /// at the playhead ([`Self::motion_scale_field`]); otherwise a percentage
+    /// applied to the selection's union box, photographically (strokes, radii
+    /// and type scale too), back at 100 once applied.
+    fn scale_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: egui::Vec2,
+        node: Option<NodeId>,
+    ) -> egui::Response {
+        let off_design = crate::motion::Ctx::of(&self.session.doc, &self.session.motion)
+            .is_some_and(|cx| cx.at != cx.design_ms);
+        if let Some(id) = node
+            && off_design
+            && let Some(resp) = self.motion_scale_field(ui, size, id)
+        {
+            return resp;
         }
-        Some(Self::transform_row(ui, "scale", |ui| {
-            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            // Measured at the row's start, before the gaps are charged.
-            let cell = (ui.available_width() - fw - ui::CARD_COL_GAP * 2.0) / 2.0;
-            let mut pct = self.scale_pct;
-            let resp = value_field(
+        let some = self.selection_union().is_some();
+        let mut pct = self.scale_pct;
+        let resp = ui::disable_unless(ui, some, |ui| {
+            value_field(
                 ui,
-                egui::vec2(fw, 28.0),
+                size,
                 Prefix::Icon(icon::RESIZE),
                 &mut pct,
                 // Whole units: this resets to 100 after every commit.
                 Scrub::whole(0.5).range(1.0..=10_000.0),
                 |d| d.suffix("%").custom_formatter(ui::number(2)),
             )
-            .on_hover_text("Scale the selection — strokes, corner radii and type scale with it");
-            self.scale_pct = pct;
-            if let Some(tx) = self.scale_tx(pct) {
-                self.named_valve("Scale", icon::RESIZE, &resp, tx);
-            }
-            // Back to 100 once the valve has closed (`pct` applies to the committed
-            // box every frame), and not while a canvas handle drag writes the readout.
-            if !resp.dragged() && !resp.has_focus() && !self.canvas_scaling() {
-                self.scale_pct = 100.0;
-            }
-            // Halve and double: plain buttons, since a scale is applied and gone.
-            for (label, factor) in [("0.5x", 0.5_f64), ("2x", 2.0)] {
-                let hit = ui::label_button(ui, label, egui::vec2(cell, 28.0), ui::FieldButton::Off)
-                    .on_hover_text(format!(
-                        "Scale the selection to {label} its current size — strokes, \
-                         corner radii and type with it"
-                    ))
-                    .clicked();
-                if hit && let Some(tx) = self.scale_tx(factor * 100.0) {
-                    self.session.name_step("Scale", icon::RESIZE);
-                    self.commit_edit(tx);
-                }
-            }
-            resp
-        }))
+        })
+        .inner
+        .on_hover_text("Scale the selection — strokes, corner radii and type scale with it");
+        self.scale_pct = pct;
+        // At 100 there is nothing to apply, and `scale_tx` walks every descendant:
+        // the valve still runs, on an empty edit, so its latch sees every frame.
+        let tx = match (pct - 100.0).abs() > 1e-9 {
+            true => self.scale_tx(pct),
+            false => some.then(Transaction::default),
+        };
+        if let Some(tx) = tx {
+            self.named_valve("Scale", icon::RESIZE, &resp, tx);
+        }
+        // Back to 100 once the valve has closed (`pct` applies to the committed
+        // box every frame), and not while a canvas handle drag writes the readout.
+        if !resp.dragged() && !resp.has_focus() && !self.canvas_scaling() {
+            self.scale_pct = 100.0;
+        }
+        resp
     }
 
     /// The Transform panel for several layers at once.
@@ -4131,25 +4137,26 @@ impl MastikApp {
                     app.commit_edit(tx);
                 }
             });
-            app.scale_row(ui, fw);
             let rotation = app.shared_angle(MultiField::Rotation);
             let skew = app.shared_angle(MultiField::Skew);
             Self::transform_row(ui, "rot", |ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let third = Self::third(ui);
                 app.multi_number(
                     ui,
-                    row,
+                    third,
                     MultiField::Rotation,
                     Prefix::Icon(icon::ROTATION),
                     rotation.map(shown_degrees),
                 );
                 app.multi_number(
                     ui,
-                    row,
+                    third,
                     MultiField::Skew,
                     Prefix::Icon(icon::SKEW),
                     skew.map(shown_degrees),
                 );
+                app.scale_field(ui, third, None);
             });
             Self::quarters_row(app, ui, TurnScope::Selection);
         });
@@ -5221,7 +5228,6 @@ impl MastikApp {
                     }
                 });
             }
-            app.scale_row(ui, fw);
             // Angles are read through `Basis`, not `atan2(b, a)`, which would lose a
             // mirror or misread a shear; the residual ancestor scale is multiplied
             // back on, or a nudge would resize. The round trip is exact only for an
@@ -5240,6 +5246,7 @@ impl MastikApp {
             };
             Self::transform_row(ui, "rot", |ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let third = Self::third(ui);
                 // A line's rotation is the world start-to-end angle; its direction
                 // lives in the endpoint, not the basis.
                 let line_angle = shown_line;
@@ -5251,7 +5258,7 @@ impl MastikApp {
                 let key_r = app.key_mark(id, MotionProperty::Rotation);
                 let (ra, act_r) = ui::value_field_keyed(
                     ui,
-                    row,
+                    third,
                     Prefix::Icon(icon::ROTATION),
                     None,
                     key_r,
@@ -5289,7 +5296,7 @@ impl MastikApp {
                 let mut skew_deg = shown_degrees(split.orientation.skew);
                 let rs = value_field(
                     ui,
-                    row,
+                    third,
                     Prefix::Icon(icon::SKEW),
                     &mut skew_deg,
                     // Short of a quarter turn, where the matrix collapses.
@@ -5312,26 +5319,29 @@ impl MastikApp {
                     false => Transaction::default(),
                 };
                 app.named_valve("Skew", icon::SKEW, &rs, ts);
+                app.scale_field(ui, third, Some(id));
             });
             Self::quarters_row(app, ui, TurnScope::Node(id));
-            app.motion_scale_row(ui, id, row);
         });
         if toggled {
             self.show_pivot = !self.show_pivot;
         }
     }
 
-    /// Motion mode's *Scale*: the layer's scale at the playhead, x and y keyed
-    /// together. Absent outside Motion mode and for a layer off the timeline; at
-    /// the design time it is disabled, the design's scale being its size.
-    fn motion_scale_row(&mut self, ui: &mut egui::Ui, id: NodeId, row: egui::Vec2) {
-        let Some(key) = self.key_mark(id, MotionProperty::ScaleX) else {
-            return;
-        };
-        let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
-            return;
-        };
-        let at_design = cx.at == cx.design_ms;
+    /// Motion mode's *Scale*: `id`'s scale at the playhead, x and y keyed
+    /// together. `None` outside Motion mode and for a layer off the timeline.
+    ///
+    /// The typed or scrubbed percentage is held while the field is engaged: the
+    /// track is read from the committed document, so on the frame the edit ends
+    /// the field would otherwise show, and commit, the scale it had before.
+    fn motion_scale_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: egui::Vec2,
+        id: NodeId,
+    ) -> Option<egui::Response> {
+        let cx = crate::motion::Ctx::of(&self.session.doc, &self.session.motion)?;
+        let key = self.key_mark(id, MotionProperty::ScaleX)?;
         let refused = matches!(key, ui::KeyMark::Refused(_));
         let now = crate::motion::value_at(
             &self.session.doc,
@@ -5342,11 +5352,13 @@ impl MastikApp {
         )
         .and_then(|v| v.number())
         .unwrap_or(1.0);
-        let mut pct = now * 100.0;
-        let field = ui::disable_unless(ui, !at_design && !refused, |ui| {
+        let held = egui::Id::new(("motion-scale-held", id));
+        let was_held = ui.data(|d| d.get_temp::<f64>(held));
+        let mut pct = was_held.unwrap_or(now * 100.0);
+        let field = ui::disable_unless(ui, !refused, |ui| {
             ui::value_field_keyed(
                 ui,
-                row,
+                size,
                 Prefix::Icon(icon::RESIZE),
                 None,
                 Some(key),
@@ -5357,30 +5369,36 @@ impl MastikApp {
             )
         });
         let (resp, act) = field.inner;
-        let resp = match at_design {
-            true => resp.on_disabled_hover_text(
-                "At the design time a layer's scale is its size: resize it, or move the playhead",
-            ),
-            false => {
-                resp.on_hover_text("Scale at the playhead — type, strokes and radii grow with it")
+        let resp =
+            resp.on_hover_text("Scale at the playhead — type, strokes and radii grow with it");
+        let engaged = resp.dragged() || resp.has_focus();
+        ui.data_mut(|d| match engaged {
+            true => {
+                d.insert_temp(held, pct);
             }
-        };
-        if at_design || refused {
-            return;
+            false => d.remove::<f64>(held),
+        });
+        if refused {
+            return Some(resp);
         }
         if act.key {
             self.motion_field_act(id, MotionProperty::ScaleX, act);
-            return;
+            return Some(resp);
         }
-        let tx = crate::motion::scale_keys(
-            &self.session.doc,
-            &self.session.resolved,
-            &mut self.session.ids,
-            cx,
-            id,
-            (pct / 100.0).max(0.01),
-        );
+        // Built only mid-edit and on the frame it ends, as the valve reads it.
+        let tx = match engaged || was_held.is_some() {
+            true => crate::motion::scale_keys(
+                &self.session.doc,
+                &self.session.resolved,
+                &mut self.session.ids,
+                cx,
+                id,
+                (pct / 100.0).max(0.01),
+            ),
+            false => Transaction::default(),
+        };
         self.named_valve("Key scale", icon::KEYFRAME, &resp, tx);
+        Some(resp)
     }
 
     /// Turn `id` a whole quarter about its transform origin, read from the
@@ -18761,11 +18779,13 @@ mod scale_row_tests {
         );
     }
 
-    /// The Scale row costs the card exactly one row: 37 points, a 28pt row plus the 9 between
-    /// rows. A geometry test beside the id probe, since giving `MastikApp::transform_row`'s
-    /// `UiBuilder` the row's layout directly keeps ids right but inflates every row.
+    /// The Scale field shares the angle row under every tool: the card is as tall with the
+    /// Scale tool held as without.
+    ///
+    /// flip: `scale_field` drawn in a row of its own under the Scale tool → fails at "the Scale
+    /// tool adds no row".
     #[test]
-    fn the_scale_row_costs_the_card_one_row() {
+    fn the_scale_field_costs_the_card_no_row() {
         use mastik_core::kurbo::Affine;
         fn card_height(tool: crate::tools::Tool) -> f32 {
             let ctx = egui::Context::default();
@@ -18804,11 +18824,8 @@ mod scale_row_tests {
             card_height(crate::tools::Tool::Scale),
             card_height(crate::tools::Tool::Select),
         );
-        assert_eq!(
-            with - without,
-            37.0,
-            "the Scale row should cost one row and its gap: {with} armed against              {without} not"
-        );
+        assert!(without > 0.0, "fixture: the card drawn");
+        assert_eq!(with, without, "the Scale tool adds no row");
     }
     /// A typed value lands when the field is clicked away from, not only on `Enter`: egui's
     /// write-back can arrive a frame after focus is lost, and the shared valve must not lose the
@@ -18833,15 +18850,13 @@ mod scale_row_tests {
                     ..Default::default()
                 },
                 |ui| {
-                    got = app.scale_row(ui, 120.0).map(|r| r.rect);
+                    got = Some(app.scale_field(ui, egui::vec2(120.0, 28.0), None).rect);
                 },
             );
             got
         };
         for _ in 0..2 {
-            at = run(&mut app, Vec::new())
-                .expect("the row to be drawn under the Scale tool")
-                .center();
+            at = run(&mut app, Vec::new()).expect("the field drawn").center();
         }
         let click = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
             pos,
@@ -18900,7 +18915,7 @@ mod scale_row_tests {
                     ..Default::default()
                 },
                 |ui| {
-                    got = app.scale_row(ui, 120.0).map(|r| r.rect);
+                    got = Some(app.scale_field(ui, egui::vec2(120.0, 28.0), None).rect);
                 },
             );
             let _ = pos;
@@ -18909,7 +18924,7 @@ mod scale_row_tests {
 
         for _ in 0..2 {
             at = run(app, Vec::new(), None)
-                .expect("the row to be drawn under the Scale tool")
+                .expect("the field drawn")
                 .center();
         }
 
@@ -19042,7 +19057,7 @@ mod scale_row_tests {
                     events,
                     ..Default::default()
                 },
-                |ui| got = app.scale_row(ui, 120.0).map(|r| r.rect),
+                |ui| got = Some(app.scale_field(ui, egui::vec2(120.0, 28.0), None).rect),
             );
             got
         };
@@ -19164,7 +19179,7 @@ mod scale_row_tests {
         );
     }
 
-    /// `0.5x` then `2x` puts a set back where it started (sizes, positions and stroke widths).
+    /// Scaling to 50% then 200% puts a set back where it started (sizes, positions and stroke widths).
     /// It does not pin the anchor (any consistently held point round trips);
     /// `a_selection_scales_about_its_union_and_the_gap_grows_too` does. Two rects, as one
     /// layer's union is its box.
@@ -19199,49 +19214,7 @@ mod scale_row_tests {
             .collect();
         assert_eq!(
             after, before,
-            "0.5x then 2x is a round trip: the held corner is the same corner both times"
-        );
-    }
-
-    /// The Scale row is there only while the Scale tool is: a permanent percentage under W and H
-    /// would read as an ordinary resize, and this one takes strokes, radii and type with it.
-    ///
-    /// flip: the tool test dropped → the row measures the same height under Select as under Scale.
-    #[test]
-    fn the_scale_row_is_offered_only_while_the_scale_tool_is_held() {
-        fn height(tool: crate::tools::Tool) -> f32 {
-            let ctx = egui::Context::default();
-            crate::theme::install(&ctx);
-            let (mut app, _) = app_with_rects(&ctx, 1, false);
-            app.tool = tool;
-            let mut h = 0.0;
-            // Two passes, so ids and sizes are stored.
-            for _ in 0..2 {
-                let _ = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(280.0, 900.0),
-                        )),
-                        ..Default::default()
-                    },
-                    |ui| {
-                        let before = ui.min_rect().height();
-                        app.scale_row(ui, 120.0);
-                        h = ui.min_rect().height() - before;
-                    },
-                );
-            }
-            h
-        }
-        assert_eq!(
-            height(crate::tools::Tool::Select),
-            0.0,
-            "Select draws no scale row"
-        );
-        assert!(
-            height(crate::tools::Tool::Scale) > 0.0,
-            "and Scale draws one"
+            "50% then 200% is a round trip: the held corner is the same corner both times"
         );
     }
 
