@@ -691,10 +691,16 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         }
         _ => None,
     };
-    let said: Vec<String> = [moved, past, places, unplaced(doc, owner)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let said: Vec<String> = [
+        moved,
+        past,
+        cut_spring(&track),
+        places,
+        unplaced(doc, owner),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     Ok(saying_all(Done::ops(ops), &said))
 }
 
@@ -736,7 +742,36 @@ pub(super) fn set_instance_motion(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Don
         return Err(VerbError::Nothing("That is how it plays already"));
     }
     next.check().map_err(|e| a.invalid("clock", e))?;
-    Ok(Done::ops(vec![Operation::SetClock { id, clock: next }]))
+    let done = Done::ops(vec![Operation::SetClock { id, clock: next }]);
+    // Under a scroll or view drive the player reads no clock.
+    let timeline = keying::timeline_of(ctx.doc, id);
+    Ok(match timeline.drive.is_time() || next.is_empty() {
+        true => done,
+        false => done.saying(
+            "Its main's timeline follows a scroll or the view, not time, so this clock is not \
+             read there: its delay, speed and passes do nothing until the timeline plays over time"
+                .to_owned(),
+        ),
+    })
+}
+
+/// What `track` says of a spring that the next key cuts short: the first key
+/// whose spring settles after the next key starts, which ends it with a jump.
+fn cut_spring(track: &Track) -> Option<String> {
+    track.keys.windows(2).find_map(|pair| {
+        let settles = crate::motion::eval::settle_ms(&pair[0].ease)?;
+        let span = f64::from(pair[1].ms - pair[0].ms);
+        (settles > span + 1.0).then(|| {
+            format!(
+                "the spring from {} ms settles in {} ms, but the next key, at {} ms, cuts it \
+                 there with a jump: space the keys {} ms apart, or stiffen or damp the spring",
+                pair[0].ms,
+                settles.round(),
+                pair[1].ms,
+                settles.round()
+            )
+        })
+    })
 }
 
 /// The settings a patch model's example gives.

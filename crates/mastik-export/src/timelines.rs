@@ -255,13 +255,16 @@ fn track_notes(track: &Track, timeline: &Timeline) -> Vec<String> {
     out
 }
 
-/// The keys as a sentence: *−40 px at 0 ms, ease out to 0 px at 400 ms*.
+/// The keys as a sentence: *−40 px at 0 ms, ease out to 0 px at 400 ms*; a
+/// stretch where nothing changes reads *held until 200 ms*.
 fn keys_words(track: &Track) -> String {
     let mut out = String::new();
     for (i, k) in track.keys.iter().enumerate() {
         let here = format!("{} at {} ms", value_words(track.property, k.value), k.ms);
         if i == 0 {
             out.push_str(&here);
+        } else if track.keys[i - 1].value == k.value {
+            out.push_str(&format!(", held until {} ms", k.ms));
         } else {
             let ease = &track.keys[i - 1].ease;
             let how = match track.property.is_held() {

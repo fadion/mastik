@@ -10292,3 +10292,46 @@ fn a_bare_item_property_keys_the_layers_only_one() {
     );
     assert!(why.contains("a stroke's id"), "{why}");
 }
+
+/// A motion write says what will not play as written: a spring the next key
+/// cuts short, and an instance clock under a view drive, which is not read.
+///
+/// flip: `set_track` leaving out `cut_spring` → fails at "the cut spring".
+#[test]
+fn a_motion_write_says_what_will_not_play_as_written() {
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, main, inst] = motion_page(&mut doc, &mut ids, page);
+    let said = |doc: &Document, ids: &mut IdSource, tool: &str, args: Value| {
+        answer(doc, ids, tool, args)
+            .ok()
+            .and_then(|d| d.said)
+            .unwrap_or_default()
+    };
+    let spring = json!({ "Spring": { "mass": 1, "stiffness": 100, "damping": 10 } });
+    let cut = said(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "X", "keys": [
+            { "ms": 0, "value": 0, "ease": spring }, { "ms": 100, "value": 10 },
+        ] }),
+    );
+    assert!(
+        cut.contains("the next key, at 100 ms, cuts it"),
+        "the cut spring: {cut}"
+    );
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "drive": { "view": "enter" } } }),
+    );
+    let clock = said(
+        &doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": inst.to_wire(), "clock": { "delay_ms": 100 } }),
+    );
+    assert!(clock.contains("this clock is not read"), "{clock}");
+}

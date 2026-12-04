@@ -7152,7 +7152,7 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "keys",
                 ParamKind::Model("[Key]"),
-                "`ms`, `value` (a number, or `\"#rrggbb\"`) and `ease` to the next: a curve (`\"EaseOut\"`, the default; `{\"Cubic\": […]}`), `{\"Spring\": {…}}`, `{\"Steps\": {count, jump}}` or `\"Hold\"`",
+                "`ms`, `value` (a number, or `\"#rrggbb\"`) and `ease` to the next: a curve (`\"EaseOut\"`, the default; `{\"Cubic\": […]}`), `{\"Spring\": {…}}`, `{\"Steps\": {count, jump}}` or `\"Hold\"`; before the first key its value holds",
             ),
             opt(
                 "by_parent",

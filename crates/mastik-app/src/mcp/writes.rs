@@ -1186,6 +1186,11 @@ mod tests {
             card_row["tracks"][0]["property"], "X",
             "as set_track takes it"
         );
+        assert_eq!(
+            card_row["tracks"][1]["says"],
+            "0% at 0 ms, ease out to 100% at 400 ms, held until 1200 ms",
+            "a stretch where nothing changes is held"
+        );
         assert_eq!(screen["at"][0]["layers"][0]["values"]["opacity"], "0%");
         assert_eq!(screen["at"][1]["layers"][0]["values"]["opacity"], "100%");
         assert_eq!(screen["at"][1]["layers"][0]["values"]["x"], "40 px");
