@@ -49,6 +49,13 @@ Ideas worth weighing, not yet decided or scheduled.
   verb registry that Command Mode and MCP share — which is worth more than the 2.6 MB
   (`design/prototyping-export.md` *The browser build*).
 
+- **A timeline that starts over time when its use enters the view.** Agents dogfooding motion
+  keep asking for cards that stagger as they come into view: a view drive scrubs each use by its
+  place, so no clock is read and a per-use delay does nothing (`design/motion.md`, *Play*). A
+  start on entering the view, then played over time on the use's clock, would let the delay
+  apply. The tension: code export plays motion with no script, and CSS's own trigger for this
+  (`animation-trigger`) is not yet in browsers, so it would need a script or wait for CSS.
+
 - **A control channel into the running app.** Loopback only: read UI state, drive tools with
   synthetic pointer and key events, and screenshot the window. Agents never launch the GUI because
   the window takes the user's mouse and keyboard; a window that accepts input only through the

@@ -75,6 +75,9 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A per-use delay on a view- or scroll-driven timeline.** Under such a drive the clock is
   not read (`motion.md`, *Play*): each use's own way through the view is its time, which
   staggers uses at different heights by itself; the motion read says when a clock does nothing.
+- **Making a component that leaves an instance in its place.** A main is made where the layer
+  sits, as the editor's *Create component* does; an instance placed after it is the way to keep
+  one on the page.
 - **Keys on a fill bound to a variable.** A bound field is the variable's, so it is not keyable
   until detached, as in the editor; the refusal says so.
 - **A main exported on its own playing its loop, or an animated SVG padded past its frame.**
