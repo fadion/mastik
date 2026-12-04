@@ -12,7 +12,10 @@ The tester is a separate `claude -p` process, not an `Agent` subagent. A subagen
 session's MCP connection, and with it a tool list read from an older build. A fresh process reads
 the tools of the build it was started on.
 
-`scripts/run-tester.ps1` does one run's mechanics. This session does the judging.
+`scripts/run_tester.py` does one run's mechanics, the same on macOS, Windows and Linux: run it
+with `uv run .claude/skills/mcp-dogfood/scripts/run_tester.py`, written `run_tester.py` below.
+This session does the judging. `mastik` below is the fresh build, `target/release/mastik`
+(`mastik.exe` on Windows).
 
 ## Arguments
 
@@ -22,11 +25,11 @@ the tools of the build it was started on.
 - **"all tools":** the tester's proxy lists every tool (`--tools all`), not the core set. By
   default it sees what a person's agent sees.
 - **A brief** in quotes is used for every run instead of the pool. Write it to a file in the
-  scratchpad and pass `-BriefFile`. Under "prototypes" it needs both halves, the surface then
+  scratchpad and pass `--brief-file`. Under "prototypes" it needs both halves, the surface then
   `Prototype:` and the prototype, as the pool's entries have, and under "motion" the surface
   then `Motion:`; the script refuses one without.
 - **"brief N":** the pool's entry numbered *N* in its briefs file, for every run, as
-  `-BriefIndex <N - 1>`. It replaces the start offset of Phase 0.
+  `--brief-index <N - 1>`. It replaces the start offset of Phase 0.
 - **"prototypes":** the runs dogfood prototyping instead of page design, on a surface built
   first. Follow *Prototypes* below; everything else in this file holds.
 - **"motion":** the runs dogfood keyframe motion, on a surface built first. Follow *Motion*
@@ -40,14 +43,18 @@ half-finished change.
 
 1. **Check the tree with `git status --short`.** It must be clean apart from this skill's own
    folder. Other uncommitted work means someone has something in flight: stop and ask.
-2. **List the hosts** with `run-tester.ps1 -Check`. If a Mastik window is listed, ask the person
+2. **List the hosts** with `run_tester.py --check`. If a Mastik window is listed, ask the person
    to close it, and never close it yourself. The proxy prefers the window, so the tester would
    edit their open window, running whatever build the window was started from.
-3. **Don't call this session's own `mastik` MCP tools while the loop runs.** That proxy is a
-   stale copy in `%LOCALAPPDATA%\Mastik-mcp`.
-4. **Read `rejected.md`.** Its findings were judged and declined. A run that reports one again
+3. **Don't call this session's own `mastik` MCP tools while the loop runs.** Where this
+   session has them, that proxy is a stale copy (`%LOCALAPPDATA%\Mastik-mcp` on Windows, or
+   the folder `MASTIK_MCP_COPY` names), whose serves the script may stop.
+4. **The `claude` CLI needs a sign-in of its own.** A session in the desktop app signs in
+   through the app, which the tester's `claude -p` does not share, so the script refuses (exit
+   1) until `claude auth login` has been run in a terminal. Signing in is the person's to do.
+5. **Read `rejected.md`.** Its findings were judged and declined. A run that reports one again
    does not count it as new.
-5. **Pick a start offset**, unless "brief N" was given: a random number from 0 to one less than
+6. **Pick a start offset**, unless "brief N" was given: a random number from 0 to one less than
    the pool's size (8 entries in `briefs.md`, 5 in `briefs-prototype.md` and in
    `briefs-motion.md`), kept for this
    invocation. Run *n* uses brief `offset + n - 1`, so runs rotate and a second invocation does
@@ -58,23 +65,23 @@ half-finished change.
 
 Start the run in the background with `run_in_background`, and wait for the notification:
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/mcp-dogfood/scripts/run-tester.ps1 -Run <n> -BriefIndex <offset + n - 1> -Out <scratchpad>\dogfood\run<n> [-AllTools] [-BriefFile <path>] [-Photos <folder>]
+```bash
+uv run .claude/skills/mcp-dogfood/scripts/run_tester.py --run <n> --brief-index <offset + n - 1> --out <scratchpad>/dogfood/run<n> [--all-tools] [--brief-file <path>] [--photos <folder>]
 ```
 
 **What the script does.** It:
 - stops the serves from the fresh build or from the MCP copy. It refuses with exit 4 if a serve
   from any other install is running, because that is someone's work;
-- builds `target\release`;
+- builds `target/release`;
 - seeds `page.mastik` with an empty Luau script through `mastik run`;
-- copies in photos from `-Photos`, else `$env:MASTIK_DOGFOOD_PHOTOS`, and names them in the
+- copies in photos from `--photos`, else `MASTIK_DOGFOOD_PHOTOS`, and names them in the
   prompt. With none, pass 2 has nothing to place, and the script warns;
 - starts a `serve` from the fresh build for the tester's proxy to find;
 - runs the tester on `tester.md`, from the run folder, with:
   - no user or project settings and no skills;
   - only the MCP tools and ToolSearch;
   - the model alias `opus`;
-  - a $20 budget (`-BudgetUsd`).
+  - a $20 budget (`--budget-usd`).
 
 **Exit codes:**
 
@@ -109,12 +116,12 @@ Validate every finding in `findings.json`:
 2. **Reproduce it on the fresh build.** The normal route is a test: the call's arguments put
    through the verb or handler in `mastik-core/tests/all/verbs.rs` or `mastik-app`'s `mcp` tests,
    asserting the answer the tester saw. Once flip-checked it is the fix's test as well. Keep a
-   small headless run, with `-BriefFile` holding two or three lines that make only that call,
+   small headless run, with `--brief-file` holding two or three lines that make only that call,
    for a finding that needs a live session: the tool list, the proxy, short ids, a host's
    state. This session's MCP is stale, and the transcript's ids are short ids (`n48c_36`),
    which only the proxy's connection reads.
 
-   For a batch write there is an offline route: `target\release\mastik.exe run <steps.json> --in
+   For a batch write there is an offline route: `mastik run <steps.json> --in
    <copy of page.mastik> -o out.mastik`. It needs full ids from `mastik inspect <file> outline`.
    It also starts from the finished page, not from the state the call saw.
 3. **Judge it.**
@@ -162,7 +169,7 @@ For each finding that holds, most damaging first:
 3. **Run the gates once per run**, with `rust-verify`, after the run's fixes are all in. A red
    gate sends you back to the fix it names, then the gates run again.
 4. **Re-test a fix that needed a headless reproduction** on a build that has it.
-   `run-tester.ps1 -NoBuild` skips the build when you have just built. A fix whose
+   `run_tester.py --no-build` skips the build when you have just built. A fix whose
    reproduction is its test was re-tested by the gates.
 5. **Commit the run's fixes** with the `commit` skill, unless "no commits" was given: grouped
    into two or three logical commits (one per tool or subsystem the fixes touch), each
@@ -187,43 +194,43 @@ At the end:
 - say what stopped the loop;
 - show the last run's `page.png` with SendUserFile where that tool exists; otherwise give its
   path;
-- confirm with `run-tester.ps1 -Check` that no serve is left running.
+- confirm with `run_tester.py --check` that no serve is left running.
 
 ## Prototypes
 
 A prototype needs a design to play, so a `prototypes` invocation builds one first and every run
 starts from a copy of it. Its briefs are `briefs-prototype.md`: each entry is a **surface**
 (screens, a component with interaction variants, data tables, variables) and a **prototype** to
-make on it. Pass `-Prototypes` to every `run-tester.ps1` call.
+make on it. Pass `--prototypes` to every `run_tester.py` call.
 
 **Phase 0 adds the setup**, after picking the offset:
 
 1. **Build the surface** in the background, as a headless run like any other, never an `Agent`
    subagent: one would share this session's stale MCP (Phase 0, step 3).
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/mcp-dogfood/scripts/run-tester.ps1 -Prototypes -Setup -BriefIndex <offset> -Out <scratchpad>\dogfood\setup
+   ```bash
+   uv run .claude/skills/mcp-dogfood/scripts/run_tester.py --prototypes --setup --brief-index <offset> --out <scratchpad>/dogfood/setup
    ```
 
    It runs `setup.md`, which asks for the static design and no interactions, and leaves the
    setup agent's manifest in `surface.json`. Exit 6 means no manifest: read `answer.json` and
    run it again.
 2. **Check the surface**, not the manifest's word for it, with the fresh build:
-   `target\release\mastik.exe inspect <setup>\page.mastik` with `outline` (one top-level frame
+   `mastik inspect <setup>/page.mastik` with `outline` (one top-level frame
    per screen), `components` (a main or set with variants), `tables` (each table the brief
    names, with rows) and `variables`. A surface short of any of these tests nothing in the runs
    after it: run the setup again rather than start them.
 3. **Look at the setup's `page.png`.** The surface's own trouble with the tools is page
    design's, which the plain loop covers: leave it out of this loop's findings.
 
-**Each run** uses the same brief, `-BriefIndex <offset>`, and starts from the surface,
-`-Seed <setup>\page.mastik`, so a finding that goes away after a fix went away because of the
+**Each run** uses the same brief, `--brief-index <offset>`, and starts from the surface,
+`--seed <setup>/page.mastik`, so a finding that goes away after a fix went away because of the
 fix, not because of a different design. The script rebuilds before each run; the surface is a
 saved document, which the new build reads. Switching the brief (Phase 4) means a new setup run
 for the new entry, in its own folder, and the runs after it seed from that surface.
 
 **A finished run** is judged by the prototype, which `page.png` does not show. Read it with
-`mastik.exe inspect <run>\page.mastik prototype` (`get_prototype`): every flow reaches the
+`mastik inspect <run>/page.mastik prototype` (`get_prototype`): every flow reaches the
 screens the brief links, the interactions read as the brief asks, and `holds` is empty. A
 run is clean only when that holds as well as the rest of *A run is clean*.
 
@@ -235,8 +242,8 @@ plays is a finding only where `get_prototype` or a read could have told it and d
 
 Motion runs like *Prototypes*, with these differences. Its briefs are `briefs-motion.md`: each
 entry is a **surface** (screens, a component placed as several instances, a component with
-variants, stroked paths, a scrolling frame) and the **motion** to give it. Pass `-Motion`, not
-`-Prototypes`, to every `run-tester.ps1` call. The setup pass runs `setup-motion.md`, which asks
+variants, stroked paths, a scrolling frame) and the **motion** to give it. Pass `--motion`, not
+`--prototypes`, to every `run_tester.py` call. The setup pass runs `setup-motion.md`, which asks
 for the static design with no keys, timelines or interactions.
 
 **Check the surface** with `outline` (one top-level frame per screen, the instances placed) and
@@ -245,12 +252,12 @@ the brief moves tests nothing in the runs after it: run the setup again.
 
 **A finished run** is judged by its motion, which `page.png` does not show:
 
-- **Read it** with `mastik.exe inspect <run>\page.mastik motion --at 0,<mid>,<end>`
+- **Read it** with `mastik inspect <run>/page.mastik motion --at 0,<mid>,<end>`
   (`get_motion`), the times taken from each timeline's `says`. Each timeline the brief names
   is there with its tracks, an entrance moves from somewhere at 0 and is settled by its end,
   a stagger shows growing delays in `instances`, and `notes` is empty.
 - **Look at it** where the read cannot settle what it shows (an order, a path followed, a
-  colour): `mastik.exe export <run>\page.mastik --svg --animated --frames -o target\probe\motion`,
+  colour): `mastik export <run>/page.mastik --svg --animated --frames -o target/probe/motion`,
   served by `probe-static` (`probe-static-mac` on a Mac) and opened in the browser pane. There,
   `document.getAnimations()` paused at a `currentTime` gives a still at any moment.
 

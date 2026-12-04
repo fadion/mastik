@@ -2,7 +2,7 @@
 
 The pool and passes for a `prototypes` run (`SKILL.md`, *Prototypes*). Each brief has two halves
 on one entry: what the setup pass builds (**Surface:**), and what the tester makes play on it
-(**Prototype:**). `run-tester.ps1` splits an entry at `Prototype:`. A new brief should need
+(**Prototype:**). `run_tester.py` splits an entry at `Prototype:`. A new brief should need
 every pass below, and its surface should hold what its prototype needs: the screens, a
 component with interaction variants, a data table and variables.
 

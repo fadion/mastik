@@ -2,7 +2,7 @@
 
 The pool and passes for a `motion` run (`SKILL.md`, *Motion*). Each brief has two halves on one
 entry: what the setup pass builds (**Surface:**), and what the tester makes move on it
-(**Motion:**). `run-tester.ps1` splits an entry at `Motion:`. A new brief should need every
+(**Motion:**). `run_tester.py` splits an entry at `Motion:`. A new brief should need every
 pass below, and its surface should hold what its motion needs: screens, a component placed as
 several instances, a component with variants, a stroked path, and a frame that scrolls.
 

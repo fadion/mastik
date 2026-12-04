@@ -64,3 +64,11 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   call gave, which the refusal is about.
 - **`print` showing a Luau table's contents.** Luau prints a table as its address; that is
   the language's, not a tool's.
+- **An export written to disk, or a whole screen's code past the answer budget.** The tools
+  write nothing to disk by design, and an answer past 100 KB is refused naming `ids`, which
+  export one part at a time.
+- **A gradient stop's colour track played by code export.** The export says it leaves that
+  track out where the stop is not drawn as a CSS gradient's colour; a stated limit, not a slip.
+- **A still of the page at a time, or a motion read composing every instance's clock.** There
+  is no play tool by design; the motion read samples each timeline on its own time and lists
+  each instance's delay and speed beside it, which is the arithmetic a stagger needs.
