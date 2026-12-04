@@ -11,10 +11,11 @@
   stale serve cannot answer it. A window or a foreign serve showing up during the run makes the
   run invalid.
 
-  -Prototypes reads briefs-prototype.md, whose entries are a surface and a prototype. With
-  -Setup the run is the setup pass instead: it builds the entry's surface from setup.md and
-  leaves its manifest in surface.json. Without -Setup, -Seed starts the run from that surface
-  (a copy of the setup run's page.mastik) instead of an empty document.
+  -Prototypes reads briefs-prototype.md, whose entries are a surface and a prototype; -Motion
+  reads briefs-motion.md, whose entries are a surface and its motion. With -Setup the run is
+  the setup pass instead: it builds the entry's surface from setup.md (setup-motion.md under
+  -Motion) and leaves its manifest in surface.json. Without -Setup, -Seed starts the run from
+  that surface (a copy of the setup run's page.mastik) instead of an empty document.
 
   Exit codes: 0 a report was collected; 1 the script failed; 3 a window is running;
   4 a serve from another build is running; 5 a window or foreign host appeared during the run;
@@ -26,6 +27,7 @@ param(
     [int]$BriefIndex = -1,
     [string]$BriefFile,
     [switch]$Prototypes,
+    [switch]$Motion,
     [switch]$Setup,
     [string]$Seed,
     [switch]$AllTools,
@@ -124,9 +126,16 @@ if ($hosts | Where-Object Host -eq 'window') {
     Stop-Run 3 'a Mastik window is running; the tester would edit it. Ask the person to close it.'
 }
 
-if ($Setup -and -not $Prototypes) { Stop-Run 1 '-Setup builds a prototype surface; give -Prototypes too' }
+if ($Prototypes -and $Motion) { Stop-Run 1 'give -Prototypes or -Motion, not both' }
+# A surfaced mode: its briefs, the word its entries split at, its setup prompt and its job.
+$mode = if ($Prototypes) {
+    @{ Briefs = 'briefs-prototype.md'; Half = 'Prototype'; Setup = 'setup.md'; Job = 'make it play' }
+} elseif ($Motion) {
+    @{ Briefs = 'briefs-motion.md'; Half = 'Motion'; Setup = 'setup-motion.md'; Job = 'make it move' }
+} else { $null }
+if ($Setup -and -not $mode) { Stop-Run 1 '-Setup builds a surface; give -Prototypes or -Motion too' }
 if ($Seed -and -not (Test-Path $Seed)) { Stop-Run 1 "no seed document at $Seed" }
-$briefsName = if ($Prototypes) { 'briefs-prototype.md' } else { 'briefs.md' }
+$briefsName = if ($mode) { $mode.Briefs } else { 'briefs.md' }
 $briefs = [IO.File]::ReadAllText((Join-Path $skill $briefsName), $utf8)
 $pool = @(Get-Entries $briefs 'Pool')
 if ($BriefFile) {
@@ -136,16 +145,17 @@ if ($BriefFile) {
 } else {
     Stop-Run 1 'give -BriefIndex <n> or -BriefFile <path>'
 }
-# A prototype entry is its surface, then its prototype after `Prototype:`; a
-# brief file under -Prototypes must carry both halves too.
+# A surfaced entry is its surface, then its job after `Prototype:` or `Motion:`;
+# a brief file under -Prototypes or -Motion must carry both halves too.
 $surface = ''
-if ($Prototypes) {
-    $halves = $brief -split '\s*Prototype:\s*', 2
+if ($mode) {
+    $half = $mode.Half
+    $halves = $brief -split "\s*${half}:\s*", 2
     $which = if ($BriefFile) { $BriefFile } else { "brief $BriefIndex" }
-    if ($halves.Count -lt 2) { Stop-Run 1 "$which has no 'Prototype:' half" }
+    if ($halves.Count -lt 2) { Stop-Run 1 "$which has no '${half}:' half" }
     $surface = ($halves[0] -replace '^Surface:\s*', '').Trim()
     $brief = "The document already holds this design, made in an earlier session: $surface " +
-        "Don't redesign it: read it, then make it play. $($halves[1].Trim())"
+        "Don't redesign it: read it, then $($mode.Job). $($halves[1].Trim())"
 }
 $passes = @(Get-Entries $briefs 'The passes')
 $passText = (0..($passes.Count - 1) | ForEach-Object { "$($_ + 1). $($passes[$_])" }) -join "`n"
@@ -188,7 +198,7 @@ if ($photoNames.Count -gt 0) {
 }
 
 if ($Setup) {
-    $prompt = [IO.File]::ReadAllText((Join-Path $skill 'setup.md'), $utf8)
+    $prompt = [IO.File]::ReadAllText((Join-Path $skill $mode.Setup), $utf8)
     $prompt = $prompt.Replace('{{SURFACE}}', $surface).Replace('{{PHOTOS}}', $photoText)
 } else {
     $prompt = [IO.File]::ReadAllText((Join-Path $skill 'tester.md'), $utf8)

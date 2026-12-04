@@ -1,6 +1,6 @@
 ---
 name: mcp-dogfood
-description: Mastik's MCP self-improvement loop — a headless Opus tester designs a realistic page through the MCP of a fresh build, reports where the tools got in its way, and this session validates each finding, fixes what holds, rebuilds and runs again. Takes the number of runs ("/mcp-dogfood 5 runs"; default 3, at most 10) and stops early after a run with no meaningful findings; "prototypes" runs the loop on prototyping instead, on a surface a setup pass builds first. Use when the user asks to dogfood, exercise, stress or improve the MCP tools by using them, or to "run the MCP loop". Not for reviewing MCP code without using it (that's /code-review) or for one tool's bug the user already named.
+description: Mastik's MCP self-improvement loop — a headless Opus tester designs a realistic page through the MCP of a fresh build, reports where the tools got in its way, and this session validates each finding, fixes what holds, rebuilds and runs again. Takes the number of runs ("/mcp-dogfood 5 runs"; default 3, at most 10) and stops early after a run with no meaningful findings; "prototypes" or "motion" runs the loop on prototyping or on animation instead, on a surface a setup pass builds first. Use when the user asks to dogfood, exercise, stress or improve the MCP tools by using them, or to "run the MCP loop". Not for reviewing MCP code without using it (that's /code-review) or for one tool's bug the user already named.
 ---
 
 # The MCP dogfood loop
@@ -23,11 +23,14 @@ the tools of the build it was started on.
   default it sees what a person's agent sees.
 - **A brief** in quotes is used for every run instead of the pool. Write it to a file in the
   scratchpad and pass `-BriefFile`. Under "prototypes" it needs both halves, the surface then
-  `Prototype:` and the prototype, as the pool's entries have; the script refuses one without.
+  `Prototype:` and the prototype, as the pool's entries have, and under "motion" the surface
+  then `Motion:`; the script refuses one without.
 - **"brief N":** the pool's entry numbered *N* in its briefs file, for every run, as
   `-BriefIndex <N - 1>`. It replaces the start offset of Phase 0.
 - **"prototypes":** the runs dogfood prototyping instead of page design, on a surface built
   first. Follow *Prototypes* below; everything else in this file holds.
+- **"motion":** the runs dogfood keyframe motion, on a surface built first. Follow *Motion*
+  below; everything else in this file holds.
 
 Without "no commits", invoking this skill is the ask to commit. A run's fixes are committed
 through the `commit` skill before the next run starts, so a later run never tests a
@@ -45,7 +48,8 @@ half-finished change.
 4. **Read `rejected.md`.** Its findings were judged and declined. A run that reports one again
    does not count it as new.
 5. **Pick a start offset**, unless "brief N" was given: a random number from 0 to one less than
-   the pool's size (8 entries in `briefs.md`, 5 in `briefs-prototype.md`), kept for this
+   the pool's size (8 entries in `briefs.md`, 5 in `briefs-prototype.md` and in
+   `briefs-motion.md`), kept for this
    invocation. Run *n* uses brief `offset + n - 1`, so runs rotate and a second invocation does
    not replay the first. The script wraps an index past the pool's end, so a larger offset
    repeats an entry rather than reaching a new one.
@@ -227,11 +231,40 @@ run is clean only when that holds as well as the rest of *A run is clean*.
 design (`docs/design/mcp.md`). A finding that the tester could not check how its prototype
 plays is a finding only where `get_prototype` or a read could have told it and did not.
 
+## Motion
+
+Motion runs like *Prototypes*, with these differences. Its briefs are `briefs-motion.md`: each
+entry is a **surface** (screens, a component placed as several instances, a component with
+variants, stroked paths, a scrolling frame) and the **motion** to give it. Pass `-Motion`, not
+`-Prototypes`, to every `run-tester.ps1` call. The setup pass runs `setup-motion.md`, which asks
+for the static design with no keys, timelines or interactions.
+
+**Check the surface** with `outline` (one top-level frame per screen, the instances placed) and
+`components` (each main the brief names, a set with its variants). A surface missing a part
+the brief moves tests nothing in the runs after it: run the setup again.
+
+**A finished run** is judged by its motion, which `page.png` does not show:
+
+- **Read it** with `mastik.exe inspect <run>\page.mastik motion --at 0,<mid>,<end>`
+  (`get_motion`), the times taken from each timeline's `says`. Each timeline the brief names
+  is there with its tracks, an entrance moves from somewhere at 0 and is settled by its end,
+  a stagger shows growing delays in `instances`, and `notes` is empty.
+- **Look at it** where the read cannot settle what it shows (an order, a path followed, a
+  colour): `mastik.exe export <run>\page.mastik --svg --animated --frames -o target\probe\motion`,
+  served by `probe-static` (`probe-static-mac` on a Mac) and opened in the browser pane. There,
+  `document.getAnimations()` paused at a `currentTime` gives a still at any moment.
+
+**What is not offered** is not a finding: agents have no play tool and no video export, and
+only what CSS `@keyframes` can play is keyable, so text that counts and paths that morph are
+out (`docs/design/motion.md`, `docs/non-goals.md`). A finding that the tester could not tell
+how its motion plays is a finding only where `get_motion` could have told it and did not.
+
 ## Keeping the skill current
 
 - **The tester prompt names no tool.** It asks for capabilities, so tools can be merged and
   renamed without the skill going stale.
-- **When a brief stops reaching an area,** change `briefs.md`, or `briefs-prototype.md` for
-  prototyping. The script reads their `## Pool` and `## The passes` lists, so keep those
-  headings, and a prototype entry's `Prototype:`, where it splits the entry.
+- **When a brief stops reaching an area,** change `briefs.md`, `briefs-prototype.md` for
+  prototyping or `briefs-motion.md` for motion. The script reads their `## Pool` and `## The
+  passes` lists, so keep those headings, and an entry's `Prototype:` or `Motion:`, where it
+  splits the entry.
 - **When the CLI used for reproducing changes,** edit Phase 2.
