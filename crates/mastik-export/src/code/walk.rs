@@ -801,6 +801,8 @@ impl Walk<'_> {
         // A root setting its own clock reads the one around it otherwise: a
         // screen's as written, an instance's through `--p-*` from its parent.
         let reads = match (scope.main, sets_clock) {
+            // A root playing its own main's timeline reads the clock it sets itself.
+            (Some(_), _) if scope.screen == Some(node.id()) => motion::Reads::Instance,
             (Some(_), true) => {
                 self.parent_clock = Some(timeline.clock());
                 motion::Reads::Parent

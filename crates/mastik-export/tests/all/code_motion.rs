@@ -704,6 +704,73 @@ fn an_instance_plays_its_mains_timeline_on_its_clock() {
     );
 }
 
+/// An instance whose root its main keys plays that root's tracks on the clock
+/// it sets itself, so a use's delay holds its root back too, not only what is
+/// inside it.
+///
+/// flip: `Walk::animate` reading such a root as `Reads::Parent` → fails at "the
+/// root waits its own delay".
+#[test]
+fn a_root_its_main_keys_plays_on_its_own_clock() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x45);
+    let page = f.doc.first_page();
+    let main = ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Tile".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: main,
+                tracks: keyed_by_position([track(
+                    Property::Opacity,
+                    &[
+                        (0, Value::Number(0.0), Ease::default()),
+                        (400, Value::Number(1.0), Ease::default()),
+                    ],
+                )]),
+            },
+        ]))
+        .unwrap();
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, main, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetClock {
+            id: instance,
+            clock: InstanceClock {
+                delay_ms: Some(700),
+                ..InstanceClock::default()
+            },
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    assert!(css.contains("--m-delay: 700ms;"), "the use's delay: {css}");
+    let animated = rule(&css, "  .tile");
+    assert!(
+        animated.contains("animation-delay: var(--m-delay, 0ms);"),
+        "the root waits its own delay: {animated}"
+    );
+    assert!(!css.contains("--p-delay"), "no clock passed down: {css}");
+}
+
 /// A nested instance keyed by the main around it plays on the outer instance's
 /// clock, over that main's timeline, never the screen's.
 ///
