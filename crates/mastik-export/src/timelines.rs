@@ -36,15 +36,31 @@ pub fn read(doc: &Document, only: Option<NodeId>, at: &[u32]) -> Result<Json, St
         .map(|(owner, layers)| owner_json(doc, *owner, layers, at, &mut notes))
         .collect();
     let moving: Vec<NodeId> = groups.iter().map(|(o, _)| *o).collect();
-    let instances: Vec<Json> = all_nodes(doc)
+    let roots: Vec<(NodeId, NodeId)> = all_nodes(doc)
         .filter(|&id| mastik_core::component::instance_root(doc, id) == Some(id))
-        .filter_map(|id| {
-            let main = mastik_core::component::main_of(doc, id)?;
+        .filter_map(|id| Some((id, mastik_core::component::main_of(doc, id)?)))
+        .collect();
+    let instances: Vec<Json> = roots
+        .iter()
+        .filter_map(|&(id, main)| {
             let around = keying::owner(doc, id);
             let shown = scope.is_none_or(|s| s == main || Some(s) == around);
-            (moving.contains(&main) && shown).then(|| instance_json(doc, id, main, around))
+            (moving.contains(&main) && shown)
+                .then(|| instance_json(doc, id, main, around, &mut notes))
         })
         .collect();
+    // A main's timeline plays only through its instances; a variant's plays
+    // once an instance switches to it, so only a plain main is named.
+    for &main in &moving {
+        let plain = doc.get(main).is_some_and(|n| n.component())
+            && mastik_core::variant::set_of(doc, main).is_none();
+        if plain && !roots.iter().any(|&(_, m)| m == main) {
+            notes.push(format!(
+                "“{}” moves, but a main's timeline plays only through its instances, and it has none",
+                name(doc, main)
+            ));
+        }
+    }
     let mut out = json!({ "timelines": timelines });
     if !instances.is_empty() {
         out["instances"] = json!(instances);
@@ -332,24 +348,33 @@ fn timeline_words(doc: &Document, t: &Timeline) -> String {
             }
             parts.push(start_words(t.start).into());
         }
+        drive => parts.extend(drive_words(doc, drive)),
+    }
+    parts.push(format!("designed at {} ms", t.design_ms));
+    parts.join(", ")
+}
+
+/// What a scroll- or view-driven timeline's time follows, in words; `None`
+/// over time.
+fn drive_words(doc: &Document, drive: &Drive) -> Option<String> {
+    match drive {
+        Drive::Time => None,
         Drive::Scroll { frame, from, to } => {
             let scroller = match frame {
                 Some(f) => format!("“{}”", name(doc, *f)),
                 None => "its scroller".into(),
             };
-            parts.push(format!(
+            Some(format!(
                 "following the scroll of {scroller} from {} to {} px",
                 number(*from),
                 number(*to)
-            ));
+            ))
         }
-        Drive::View(range) => parts.push(format!(
+        Drive::View(range) => Some(format!(
             "following each use through the view: {}",
             range.label().to_lowercase()
         )),
     }
-    parts.push(format!("designed at {} ms", t.design_ms));
-    parts.join(", ")
 }
 
 fn repeat_words(r: Repeat) -> String {
@@ -378,8 +403,15 @@ fn start_words(s: Start) -> &'static str {
 }
 
 /// An instance that plays its main's timeline: which, how its clock plays it,
-/// and the timeline it sits on, so a stagger reads in one place.
-fn instance_json(doc: &Document, id: NodeId, main: NodeId, around: Option<NodeId>) -> Json {
+/// and the timeline it sits on, so a stagger reads in one place. Under a scroll
+/// or view drive the clock is not read, which a clock of its own is noted for.
+fn instance_json(
+    doc: &Document,
+    id: NodeId,
+    main: NodeId,
+    around: Option<NodeId>,
+    notes: &mut Vec<String>,
+) -> Json {
     let timeline = keying::timeline_of(doc, id);
     let own: &InstanceClock = doc.get(id).map(|n| n.clock()).unwrap_or(&EMPTY_CLOCK);
     let clock = own.over(&timeline);
@@ -388,7 +420,19 @@ fn instance_json(doc: &Document, id: NodeId, main: NodeId, around: Option<NodeId
         name(doc, main),
         timeline.length_ms
     )];
-    if clock.repeat == Repeat::Hold {
+    if let Some(follows) = drive_words(doc, &timeline.drive) {
+        parts.push(follows);
+        if !own.is_empty() {
+            notes.push(format!(
+                "“{}”'s clock is not read, so its delay and speed do nothing, since “{}” {}",
+                name(doc, id),
+                name(doc, main),
+                drive_words(doc, &timeline.drive)
+                    .unwrap_or_default()
+                    .replacen("following", "follows", 1)
+            ));
+        }
+    } else if clock.repeat == Repeat::Hold {
         parts.push(format!("held at {} ms", number(-f64::from(clock.delay_ms))));
     } else {
         parts.push(repeat_words(clock.repeat));

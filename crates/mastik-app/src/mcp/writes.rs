@@ -1077,7 +1077,8 @@ mod tests {
     }
 
     /// `get_motion` says each timeline, track and instance clock in words,
-    /// samples the tracks at the times asked, names a key past the length, and
+    /// samples the tracks at the times asked, notes a key past the length, a
+    /// moving main with no instance and a clock a view drive does not read, and
     /// `id` narrows it to an instance's main.
     ///
     /// flip: `track_notes` without its past-the-length note → fails at "the late
@@ -1208,6 +1209,50 @@ mod tests {
             "plays “Spinner” (1000 ms), forever, 100 ms late, after the transition"
         );
 
+        // A moving main with no instance plays nowhere, which the read says.
+        let badge = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": s, "kind": kind, "name": "Badge" }),
+        )["created"][0]
+            .clone();
+        ok_call(&mut docs, "make_component", json!({ "nodes": [badge] }));
+        key(
+            &mut docs,
+            &mut ok_call,
+            &badge,
+            "Opacity",
+            json!([
+                { "ms": 0, "value": 0 }, { "ms": 300, "value": 1 },
+            ]),
+        );
+        let alone = ok_call(&mut docs, "get_motion", json!({}))["notes"].to_string();
+        assert!(
+            alone.contains("moves, but a main's timeline plays only through its instances"),
+            "plays nowhere: {alone}"
+        );
+
+        // Under a view drive the clock is not read, which the read says.
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": spinner, "timeline": { "drive": { "view": "enter" } } }),
+        );
+        let viewed = ok_call(&mut docs, "get_motion", json!({}));
+        let instance = &viewed["instances"][0];
+        assert!(
+            instance["says"]
+                .as_str()
+                .unwrap()
+                .contains("through the view: as it enters"),
+            "{instance}"
+        );
+        assert!(
+            viewed["notes"].to_string().contains("clock is not read"),
+            "the delay does nothing: {}",
+            viewed["notes"]
+        );
+
         let only = ok_call(&mut docs, "get_motion", json!({ "id": inst }));
         let names: Vec<&Value> = only["timelines"]
             .as_array()
@@ -1216,5 +1261,45 @@ mod tests {
             .map(|t| &t["name"])
             .collect();
         assert_eq!(names, [&json!("Spinner")], "the instance's main: {only}");
+    }
+
+    /// `export_svg` of a layer that moves says the SVG is still and how to get
+    /// one that plays; a still layer's answer says nothing of motion.
+    ///
+    /// flip: `export_svg` never adding `motion` → fails at "says it is still".
+    #[test]
+    fn export_svg_says_when_what_it_drew_moves() {
+        use crate::mcp::tests::screen;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let still = screen(&mut engine, &mut docs, 1, "Still");
+        let mut ok_call = |docs: &mut One, tool: &str, args: Value| {
+            let out = call(&mut engine, docs, 1, tool, args);
+            ok(&out).clone()
+        };
+        let card = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": s, "kind": mastik_core::verbs::example("NodeKind").unwrap(), "name": "Card" }),
+        )["created"][0]
+            .clone();
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": card, "property": "Opacity", "keys": [
+                { "ms": 0, "value": 0 }, { "ms": 400, "value": 1 },
+            ] }),
+        );
+        let moving = ok_call(&mut docs, "export_svg", json!({ "id": s }));
+        assert!(
+            moving["motion"]
+                .as_str()
+                .is_some_and(|m| m.contains("Animated")),
+            "says it is still: {}",
+            moving["motion"]
+        );
+        let still = ok_call(&mut docs, "export_svg", json!({ "id": still }));
+        assert!(still.get("motion").is_none(), "{}", still["motion"]);
     }
 }

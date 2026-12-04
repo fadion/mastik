@@ -185,7 +185,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "export_svg",
-        doc: "A page or a layer as SVG text.",
+        doc: "A page or layer as still SVG; `motion` says if it moves.",
         params: &[param(
             "id",
             ParamKind::Node,

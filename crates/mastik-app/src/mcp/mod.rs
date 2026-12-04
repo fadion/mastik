@@ -1636,7 +1636,28 @@ fn run(conn: &Connection, s: &mut EditorSession, call: &Call) -> Result<Answer, 
                 "The SVG",
                 "export one layer with `id`, or look with `export_png`",
             )?;
-            json(json!({ "svg": svg }))
+            // The read is a still; where what it drew moves, it says how to get the motion.
+            let subjects = match id {
+                Some(id) if !is_page(s, id) => vec![id],
+                _ => {
+                    let page = page_of(s, id)?;
+                    s.doc
+                        .get(page)
+                        .map(|p| p.children().to_vec())
+                        .unwrap_or_default()
+                }
+            };
+            let mut answer = json!({ "svg": svg });
+            if subjects
+                .iter()
+                .any(|&n| mastik_export::svg::animates(&s.doc, &s.resolved, n))
+            {
+                answer["motion"] = json!(
+                    "This SVG is still, though its layers move: an SVG export setting with \
+                     `motion: \"Animated\"` (`set_exports`, then `run_exports`) plays their timelines"
+                );
+            }
+            json(answer)
         }
         "export_png" if index(args, "since").is_some() => {
             diff::export_png_since(conn, s, args, index(args, "since").unwrap_or_default())
