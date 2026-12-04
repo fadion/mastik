@@ -72,6 +72,9 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A view- or scroll-driven clock for a section of a screen.** In view is a main's only by
   design (`motion.md`, *Scroll-driven timelines*): a reveal is a component, each use its own
   subject; a screen's timeline follows time or one scroller.
+- **A per-use delay on a view- or scroll-driven timeline.** Under such a drive the clock is
+  not read (`motion.md`, *Play*): each use's own way through the view is its time, which
+  staggers uses at different heights by itself; the motion read says when a clock does nothing.
 - **Keys on a fill bound to a variable.** A bound field is the variable's, so it is not keyable
   until detached, as in the editor; the refusal says so.
 - **A main exported on its own playing its loop, or an animated SVG padded past its frame.**
