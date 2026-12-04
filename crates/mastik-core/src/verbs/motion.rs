@@ -189,9 +189,68 @@ fn loosen_ease(ease: &mut Json) {
     *ease = read;
 }
 
-/// `v` read as a track's property, its word put right.
+/// `v` read as a track's property, its word put right. A word naming an item
+/// passes as written: `set_track` reads it as the layer's one such item
+/// ([`sole_item`]), or refuses it with its form.
 pub(super) fn property_in(v: &Json) -> Result<Json, String> {
+    if v.as_str().is_some_and(|w| ITEM_WORDS.contains(&w)) {
+        return Ok(v.clone());
+    }
     settle::<Property>("TrackProperty", v.clone())
+}
+
+/// The properties naming an item that [`sole_item`] reads as a word alone.
+const ITEM_WORDS: [&str; 11] = [
+    "Fill",
+    "StrokeColor",
+    "StrokeWidth",
+    "TrimStart",
+    "TrimEnd",
+    "ShadowX",
+    "ShadowY",
+    "ShadowBlur",
+    "ShadowSpread",
+    "ShadowColor",
+    "Blur",
+];
+
+/// A property naming an item, written as its bare word, read as the layer's
+/// one item of that kind; `None` where `word` names no item or the layer has
+/// none or several, which the refusal then shows the form of.
+fn sole_item(n: &crate::Node, word: &str) -> Option<Property> {
+    use crate::effect::EffectKind;
+    let one = |ids: Vec<crate::item::ItemId>| match ids.as_slice() {
+        [id] => Some(*id),
+        _ => None,
+    };
+    let fills = || one(n.paint().fills.iter().map(|f| f.id).collect());
+    let strokes = || one(n.paint().strokes.iter().map(|s| s.id).collect());
+    let effects = |shadow: bool| {
+        one(n
+            .effects()
+            .iter()
+            .filter(|e| match e.kind {
+                EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => shadow,
+                EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. } => !shadow,
+                _ => false,
+            })
+            .map(|e| e.id)
+            .collect())
+    };
+    Some(match word {
+        "Fill" => Property::Fill(fills()?),
+        "StrokeColor" => Property::StrokeColor(strokes()?),
+        "StrokeWidth" => Property::StrokeWidth(strokes()?),
+        "TrimStart" => Property::TrimStart(strokes()?),
+        "TrimEnd" => Property::TrimEnd(strokes()?),
+        "ShadowX" => Property::ShadowX(effects(true)?),
+        "ShadowY" => Property::ShadowY(effects(true)?),
+        "ShadowBlur" => Property::ShadowBlur(effects(true)?),
+        "ShadowSpread" => Property::ShadowSpread(effects(true)?),
+        "ShadowColor" => Property::ShadowColor(effects(true)?),
+        "Blur" => Property::Blur(effects(false)?),
+        _ => return None,
+    })
 }
 
 /// How a property that names an item or a layer is written, for a refusal of
@@ -423,6 +482,29 @@ fn retime_ops(
     (ops, moved)
 }
 
+/// What an answer says when `owner` is a plain main with no instance: its
+/// timeline plays only through its instances, so nothing plays it yet. A
+/// variant's plays once an instance switches to it, so it is not named.
+fn unplaced(doc: &Document, owner: NodeId) -> Option<String> {
+    let n = doc.get(owner)?;
+    let plain = n.component() && crate::variant::set_of(doc, owner).is_none();
+    (plain && crate::component::instances_of(doc, owner).is_empty()).then(|| {
+        format!(
+            "“{}” is a main with no instance, and a main's timeline plays only through its \
+             instances: place one where it should play",
+            n.name()
+        )
+    })
+}
+
+/// `done` saying each of `said`, joined, where there is any.
+fn saying_all(done: Done, said: &[String]) -> Done {
+    match said.is_empty() {
+        true => done,
+        false => done.saying(said.join(". ")),
+    }
+}
+
 /// `set_timeline`: an owner's timeline settings, given in part over its own, or
 /// cleared with `null`.
 pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
@@ -466,21 +548,32 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     }
     let design_ms = next.unwrap_or_default().design_ms;
     let mut ops = vec![Operation::SetTimeline { id, timeline: next }];
+    let mut said: Vec<String> = next
+        .and_then(|_| unplaced(ctx.doc, id))
+        .into_iter()
+        .collect();
     if design_ms == own.unwrap_or_default().design_ms {
-        return Ok(Done::ops(ops));
+        return Ok(saying_all(Done::ops(ops), &said));
     }
     if let Some(why) = retime_breaks(ctx.doc, id, design_ms) {
         return Err(a.invalid("timeline", why));
     }
     let (settled, moved) = retime_ops(ctx.doc, ctx.res, id, design_ms);
     ops.extend(settled);
-    Ok(match moved {
-        0 => Done::ops(ops),
-        n => Done::ops(ops).saying(format!(
-            "{} now what the timeline shows at {design_ms} ms, the new design time",
-            super::plural(n, "keyed layer's design is", "keyed layers' designs are"),
-        )),
-    })
+    if moved > 0 {
+        said.insert(
+            0,
+            format!(
+                "{} now what the timeline shows at {design_ms} ms, the new design time",
+                super::plural(
+                    moved,
+                    "keyed layer's design is",
+                    "keyed layers' designs are"
+                ),
+            ),
+        );
+    }
+    Ok(saying_all(Done::ops(ops), &said))
 }
 
 /// `set_track`: one property's track on a layer, written whole or removed with
@@ -489,7 +582,24 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let doc = ctx.doc;
     let id = a.layer(doc, "node")?;
     let n = super::node(ctx, id)?;
-    let property: Property = a.model("property")?;
+    // A bare word naming an item is the layer's one item of that kind.
+    let word = a
+        .get("property")
+        .and_then(Json::as_str)
+        .filter(|w| ITEM_WORDS.contains(w));
+    let property: Property = match word {
+        Some(w) => sole_item(n, w).ok_or_else(|| {
+            a.invalid(
+                "property",
+                format!(
+                    "`{w}` alone names the layer's only item of its kind, and this layer has \
+                     none or several: write it as {}",
+                    property_form(w).unwrap_or_default()
+                ),
+            )
+        })?,
+        None => a.model("property")?,
+    };
     let root = keying::by_parent(doc, id);
     let by_parent = a.bool("by_parent").unwrap_or(root);
     if by_parent && !root {
@@ -581,11 +691,11 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         }
         _ => None,
     };
-    let said: Vec<String> = [moved, past, places].into_iter().flatten().collect();
-    Ok(match said.is_empty() {
-        true => Done::ops(ops),
-        false => Done::ops(ops).saying(said.join(". ")),
-    })
+    let said: Vec<String> = [moved, past, places, unplaced(doc, owner)]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(saying_all(Done::ops(ops), &said))
 }
 
 /// `set_instance_motion`: how an instance root plays its main's timeline, given

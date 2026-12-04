@@ -10214,3 +10214,81 @@ fn a_strokes_paint_may_be_a_bare_colour() {
         serde_json::to_value(Color::WHITE).unwrap()
     );
 }
+
+/// Keying a plain main with no instance says its timeline plays nowhere until
+/// one is placed, and stops saying so once one is.
+///
+/// flip: `unplaced` answering `None` → fails at "says it plays nowhere".
+#[test]
+fn keying_a_main_with_no_instance_says_it_plays_nowhere() {
+    let (mut doc, mut ids, page) = blank();
+    let (main, _) = main_component(&mut doc, &mut ids, page, "Badge", 60.0);
+    let key = json!({ "node": main.to_wire(), "property": "Opacity", "keys": [
+        { "ms": 0, "value": 0 }, { "ms": 300, "value": 1 },
+    ] });
+    let said = |doc: &Document, ids: &mut IdSource, tool: &str, args: &Value| {
+        answer(doc, ids, tool, args.clone())
+            .ok()
+            .and_then(|d| d.said)
+            .unwrap_or_default()
+    };
+    let alone = said(&doc, &mut ids, "set_track", &key);
+    assert!(
+        alone.contains("“Badge” is a main with no instance"),
+        "says it plays nowhere: {alone}"
+    );
+    let timeline = json!({ "node": main.to_wire(), "timeline": { "length_ms": 600 } });
+    assert!(said(&doc, &mut ids, "set_timeline", &timeline).contains("no instance"));
+    run(
+        &mut doc,
+        &mut ids,
+        "create_instance",
+        json!({ "main": main.to_wire(), "parent": page.to_wire() }),
+    );
+    let placed = said(&doc, &mut ids, "set_track", &key);
+    assert!(!placed.contains("no instance"), "{placed}");
+}
+
+/// A track property naming an item, written as its word alone, keys the
+/// layer's one item of that kind; with two, the word is refused with its form.
+///
+/// flip: `sole_item` finding no item → fails at the first `set_track`, refused.
+#[test]
+fn a_bare_item_property_keys_the_layers_only_one() {
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, ..] = motion_page(&mut doc, &mut ids, page);
+    let c = card.to_wire();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_strokes",
+        json!({ "nodes": [c], "strokes": ["#000000"] }),
+    );
+    let keys = json!([{ "ms": 0, "value": 0 }, { "ms": 400, "value": 1 }]);
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "TrimEnd", "keys": keys }),
+    );
+    let n = doc.get(card).unwrap();
+    let stroke = n.paint().strokes[0].id;
+    assert_eq!(
+        n.tracks()[0].property,
+        mastik_core::motion::Property::TrimEnd(stroke),
+        "the only stroke"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_strokes",
+        json!({ "nodes": [c], "strokes": ["#000000", "#ffffff"] }),
+    );
+    let why = refused_why(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "StrokeWidth", "keys": keys }),
+    );
+    assert!(why.contains("a stroke's id"), "{why}");
+}
