@@ -10,7 +10,7 @@ use mastik_core::motion::{
     Direction, Drive, Ease, InstanceClock, Jump, Property, Repeat, Start, Timeline, Track, Value,
 };
 use mastik_core::prototype::Easing;
-use mastik_core::{Document, NodeId};
+use mastik_core::{Document, NodeId, Resolved};
 use serde_json::{Value as Json, json};
 
 /// The most times one read samples.
@@ -18,7 +18,12 @@ pub const MAX_AT: usize = 12;
 
 /// The answer for the document, or for the one timeline `only` is on (its
 /// owner, or an instance's main), each owner sampled at `at` ms.
-pub fn read(doc: &Document, only: Option<NodeId>, at: &[u32]) -> Result<Json, String> {
+pub fn read(
+    doc: &Document,
+    res: &Resolved,
+    only: Option<NodeId>,
+    at: &[u32],
+) -> Result<Json, String> {
     if at.len() > MAX_AT {
         return Err(format!("`at` takes at most {MAX_AT} times"));
     }
@@ -33,7 +38,7 @@ pub fn read(doc: &Document, only: Option<NodeId>, at: &[u32]) -> Result<Json, St
     let mut notes = Vec::new();
     let timelines: Vec<Json> = groups
         .iter()
-        .map(|(owner, layers)| owner_json(doc, *owner, layers, at, &mut notes))
+        .map(|(owner, layers)| owner_json(doc, res, *owner, layers, at, &mut notes))
         .collect();
     let moving: Vec<NodeId> = groups.iter().map(|(o, _)| *o).collect();
     let roots: Vec<(NodeId, NodeId)> = all_nodes(doc)
@@ -137,8 +142,69 @@ fn name(doc: &Document, id: NodeId) -> String {
     doc.get(id).map(|n| n.name().to_owned()).unwrap_or_default()
 }
 
+/// What a frame that clips cuts of `layer`'s x and y keys: the first clipping
+/// frame between it and `owner` (the owner too when it is a main, a screen's
+/// edge being where an entrance comes from) that its keyed offsets carry it
+/// past, by how far. `None` where it stays inside, or starts outside already.
+fn clipped(
+    doc: &Document,
+    res: &Resolved,
+    owner: NodeId,
+    layer: NodeId,
+    tracks: &[&Track],
+) -> Option<String> {
+    let reach = |p: Property| {
+        let values = tracks
+            .iter()
+            .filter(|t| t.property == p)
+            .flat_map(|t| t.keys.iter().filter_map(|k| k.value.number()));
+        values.fold((0.0_f64, 0.0_f64), |(lo, hi), v| (lo.min(v), hi.max(v)))
+    };
+    let ((x_lo, x_hi), (y_lo, y_hi)) = (reach(Property::X), reach(Property::Y));
+    // The owner itself moves within whatever holds it, which is no frame of its timeline's.
+    if layer == owner || (x_lo == 0.0 && x_hi == 0.0 && y_lo == 0.0 && y_hi == 0.0) {
+        return None;
+    }
+    let owner_clips = doc.get(owner).is_some_and(|n| n.component());
+    let mut at = doc.get(layer)?.parent();
+    let frame = loop {
+        let n = doc.get(at?)?;
+        let last = n.id() == owner;
+        if n.clip() && n.kind().clips_children() && (!last || owner_clips) {
+            break n.id();
+        }
+        if last {
+            return None;
+        }
+        at = n.parent();
+    };
+    let (b, clip) = (res.world_bounds(layer)?, res.world_bounds(frame)?);
+    if b.x0 < clip.x0 - 0.5 || b.x1 > clip.x1 + 0.5 || b.y0 < clip.y0 - 0.5 || b.y1 > clip.y1 + 0.5
+    {
+        return None;
+    }
+    let past = [
+        clip.x0 - (b.x0 + x_lo),
+        b.x1 + x_hi - clip.x1,
+        clip.y0 - (b.y0 + y_lo),
+        b.y1 + y_hi - clip.y1,
+    ]
+    .into_iter()
+    .fold(0.0_f64, f64::max);
+    (past > 0.5).then(|| {
+        format!(
+            "“{}” moves up to {} px outside “{}”, which clips it there: keep the motion inside, \
+             or turn the frame's clipping off",
+            name(doc, layer),
+            number(past),
+            name(doc, frame)
+        )
+    })
+}
+
 fn owner_json(
     doc: &Document,
+    res: &Resolved,
     owner: NodeId,
     layers: &[NodeId],
     at: &[u32],
@@ -192,12 +258,14 @@ fn owner_json(
                 })
                 .collect::<Vec<_>>()
         );
+        notes.extend(clipped(doc, res, owner, layer, &tracks));
         rows.push((row, n, tracks));
     }
     if !at.is_empty() {
         out["at"] = json!(
             at.iter()
                 .map(|&ms| {
+                    let on = on_timeline(&timeline, ms);
                     let layers: Vec<Json> = rows
                         .iter()
                         .map(|(row, n, tracks)| {
@@ -205,13 +273,17 @@ fn owner_json(
                             for t in tracks {
                                 values.insert(
                                     keying::track_name(n, t.property),
-                                    json!(value_words(t.property, sampled(t, ms))),
+                                    json!(value_words(t.property, sampled(t, on))),
                                 );
                             }
                             json!({ "id": row["id"], "name": row["name"], "values": values })
                         })
                         .collect();
-                    json!({ "ms": ms, "layers": layers })
+                    let mut sample = json!({ "ms": ms, "layers": layers });
+                    if (on - f64::from(ms)).abs() > 0.5 {
+                        sample["on_timeline_ms"] = json!(on.round());
+                    }
+                    sample
                 })
                 .collect::<Vec<_>>()
         );
@@ -220,10 +292,26 @@ fn owner_json(
     out
 }
 
+/// Where on `timeline` it stands `ms` after it starts over time: through its
+/// repeat and direction, as the player plays it, the design once a single pass
+/// has ended without filling. Under a scroll or view drive `ms` is the place on
+/// the timeline itself.
+fn on_timeline(timeline: &Timeline, ms: u32) -> f64 {
+    use mastik_core::motion::eval::{At, timeline_at};
+    let ms = f64::from(ms);
+    if !timeline.drive.is_time() {
+        return ms;
+    }
+    match timeline_at(&timeline.clock(), f64::from(timeline.length_ms), ms) {
+        At::Ms(t) => t,
+        At::Design => f64::from(timeline.design_ms),
+    }
+}
+
 /// `track`'s value `ms` into its timeline, held within the property's range as
 /// the player holds a spring's overshoot.
-fn sampled(track: &Track, ms: u32) -> Value {
-    match sample(track, f64::from(ms)) {
+fn sampled(track: &Track, ms: f64) -> Value {
+    match sample(track, ms) {
         Value::Number(v) => Value::Number(
             track
                 .property

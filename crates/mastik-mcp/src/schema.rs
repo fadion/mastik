@@ -288,7 +288,7 @@ pub static TOOLS: &[Tool] = &[
                 "at",
                 ParamKind::Model("[Ms]"),
                 false,
-                "Times in ms to sample every track at, at most 12.",
+                "Ms since each timeline starts, repeats in; max 12.",
             ),
         ],
     },

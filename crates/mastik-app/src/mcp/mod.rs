@@ -1724,7 +1724,7 @@ fn run(conn: &Connection, s: &mut EditorSession, call: &Call) -> Result<Answer, 
         "get_table" => json(reads::table(&s.doc, args)?),
         "list_scripts" => json(reads::named(reads::scripts(&s.doc), "scripts", args)),
         "get_prototype" => json(reads::prototype(&s.doc)),
-        "get_motion" => json(reads::motion(&s.doc, args)?),
+        "get_motion" => json(reads::motion(&s.doc, &s.resolved, args)?),
         tool if inspect::TOOLS.contains(&tool) => inspect::run(s, tool, args),
         tool if context::TOOLS.contains(&tool) => context::run(s, tool, args),
         "run_script" => run_script(conn, s, &call.client, args),
@@ -1796,7 +1796,7 @@ pub(crate) fn run_offline(
         "list_styles" => return Ok(reads::named(reads::styles(&s.doc), "styles", args)),
         "list_tables" => return Ok(reads::tables(&s.doc)),
         "get_prototype" => return Ok(reads::prototype(&s.doc)),
-        "get_motion" => return reads::motion(&s.doc, args),
+        "get_motion" => return reads::motion(&s.doc, &s.resolved, args),
         other => return Err(format!("`{other}` is not run outside a connection")),
     };
     match answer {
