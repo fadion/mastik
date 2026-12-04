@@ -776,6 +776,13 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
     {
         map.insert("brush".into(), c);
     }
+    // A bare colour under `paint`, the name `get_node` reads one under.
+    if !map.contains_key("brush")
+        && let Some(Value::String(_)) = map.get("paint")
+        && let Some(c) = map.remove("paint")
+    {
+        map.insert("brush".into(), c);
+    }
     // Bound to a variable by its id, as `bind_variable` names one: the brush
     // the snapshot's `bindings` stand for.
     if !map.contains_key("brush")

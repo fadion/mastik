@@ -4,8 +4,9 @@
 //!
 //! The stored design is the timeline at its design time, and these verbs keep it
 //! so as the editor does: a track or a design-time move that says otherwise
-//! moves the design (`keying::settle_node`), and the answer says how. Only a
-//! scale off 1 at the design time is refused, since no design holds a scale.
+//! moves the design (`keying::settle_node`), and the answer says how. Only what
+//! no design holds is refused at the design time: a scale off 1, and an offset
+//! on a layer its parent's flex or grid places.
 
 use super::{Args, Ctx, Done, VerbError, loose, settle};
 use crate::Resolved;
@@ -315,6 +316,37 @@ fn scale_breaks(track: &Track, design_ms: u32) -> Option<String> {
     ))
 }
 
+/// Why an x or y `track` of `id` cannot be settled at `design_ms`: it gives an
+/// offset there, which settling would move into the design, but its parent's
+/// flex or grid places it and keeps no design position of its own. `None` for
+/// any other track or layer.
+fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
+    if !matches!(track.property, Property::X | Property::Y) {
+        return None;
+    }
+    let view = crate::resolve::DocView(doc);
+    if !(crate::container::parent_lays_out(&view, id) && crate::container::in_flow(&view, id)) {
+        return None;
+    }
+    let got = sample(track, f64::from(design_ms));
+    if same(got, Value::Number(0.0)) {
+        return None;
+    }
+    Some(format!(
+        "at the design time, {design_ms} ms, the {} track gives {} px, but its parent's layout \
+         places this layer, so no design holds an offset: key 0 there, the offsets counted from \
+         where the layout puts it, or move the design time with `set_timeline`'s `design_ms`",
+        track.property.word(),
+        shown(got)
+    ))
+}
+
+/// Why `track` of `id` cannot be settled at `design_ms`: a scale off 1 or a
+/// laid-out layer's offset there, neither of which a design holds.
+fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
+    scale_breaks(track, design_ms).or_else(|| layout_breaks(doc, id, track, design_ms))
+}
+
 /// Every layer whose tracks play on `owner`'s timeline, with those tracks: its
 /// subtree short of nested owners and the inside of instances.
 fn keyed_members(doc: &Document, owner: NodeId) -> Vec<(NodeId, Vec<Track>)> {
@@ -345,20 +377,21 @@ fn keyed_members(doc: &Document, owner: NodeId) -> Vec<(NodeId, Vec<Track>)> {
     out
 }
 
-/// Why moving `owner`'s design time to `design_ms` would leave a keyed layer's
-/// scale off 1 there, which no design can hold, or `None`.
+/// Why moving `owner`'s design time to `design_ms` would leave a keyed layer
+/// with a scale off 1 or a laid-out offset there, which no design can hold, or
+/// `None`.
 fn retime_breaks(doc: &Document, owner: NodeId, design_ms: u32) -> Option<String> {
     keyed_members(doc, owner)
         .into_iter()
         .find_map(|(id, tracks)| {
             tracks.iter().find_map(|t| {
-                scale_breaks(t, design_ms).map(|why| {
+                design_breaks(doc, id, t, design_ms).map(|why| {
                     let name = doc
                         .get(id)
                         .map(|n| n.name().to_string())
                         .unwrap_or_default();
                     format!(
-                        "moving the design time would leave “{name}” (`{}`) scaled at its design: \
+                        "moving the design time would leave “{name}” (`{}`) off its design: \
                      {why}",
                         id.to_wire()
                     )
@@ -509,7 +542,7 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     }
     crate::motion::check(&tracks).map_err(|e| a.invalid("keys", e))?;
     let timeline = keying::timeline_of(doc, owner);
-    if let Some(why) = scale_breaks(&track, timeline.design_ms) {
+    if let Some(why) = design_breaks(doc, id, &track, timeline.design_ms) {
         return Err(a.invalid("keys", why));
     }
     let moved = design_moves(doc, id, &track, timeline.design_ms);

@@ -10119,3 +10119,98 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         "a track's key: {key}"
     );
 }
+
+/// An x or y track off 0 at the design time on a layer its parent's flex places
+/// is refused, since no design holds that offset, and so is a design-time move
+/// that would leave one; a track at 0 there is written and keeps its keys.
+///
+/// flip: `design_breaks` without `layout_breaks` → fails at "the laid-out
+/// offset is refused", the track re-zeroed to −4 → 0.
+#[test]
+fn a_laid_out_layers_offset_at_the_design_time_is_refused() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, ..] = motion_page(&mut doc, &mut ids, page);
+    let row = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": screen.to_wire(), "kind": frame(120.0, 40.0), "name": "Row" }),
+    )[0];
+    let arrow = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": row.to_wire(), "kind": rect(10.0, 10.0), "name": "Arrow" }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [row.to_wire()], "display": { "Flex": { "padding": 10 } } }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "length_ms": 320, "design_ms": 320 } }),
+    );
+    let key_x = |keys: Value| json!({ "node": arrow.to_wire(), "property": "X", "keys": keys });
+
+    let why = refused_why(
+        &doc,
+        &mut ids,
+        "set_track",
+        key_x(json!([{ "ms": 0, "value": 0 }, { "ms": 320, "value": 4 }])),
+    );
+    assert!(
+        why.contains("its parent's layout places this layer"),
+        "the laid-out offset is refused: {why}"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        key_x(json!([{ "ms": 0, "value": -4 }, { "ms": 320, "value": 0 }])),
+    );
+    let keys: Vec<f64> = doc.get(arrow).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .filter_map(|k| k.value.number())
+        .collect();
+    assert_eq!(keys, [-4.0, 0.0], "a track at 0 there is kept as written");
+    let why = refused_why(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "design_ms": 0 } }),
+    );
+    assert!(why.contains("“Arrow”") && why.contains("gives -4"), "{why}");
+}
+
+/// A stroke written with a bare colour under `paint`, the name `get_node` reads
+/// its colour under, is that colour.
+///
+/// flip: `loosen_paint` without its `paint` arm → fails at `set_strokes`, missing
+/// field `brush`.
+#[test]
+fn a_strokes_paint_may_be_a_bare_colour() {
+    let (mut doc, mut ids, page) = blank();
+    let r = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(10.0, 10.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_strokes",
+        json!({ "nodes": [r.to_wire()], "strokes": [{ "paint": "#ffffff", "width": 2 }] }),
+    );
+    let stroke = &doc.get(r).unwrap().paint().strokes[0];
+    assert_eq!(stroke.width, 2.0);
+    assert_eq!(
+        serde_json::to_value(&stroke.brush).unwrap()["Solid"],
+        serde_json::to_value(Color::WHITE).unwrap()
+    );
+}
