@@ -193,6 +193,29 @@ pub(super) fn property_in(v: &Json) -> Result<Json, String> {
     settle::<Property>("TrackProperty", v.clone())
 }
 
+/// How a property that names an item or a layer is written, for a refusal of
+/// one written without it; `None` for a bare word or no property at all.
+pub(super) fn property_form(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Fill" => "`{\"Fill\": <a solid fill's id>}`",
+        "StopColor" => {
+            "`{\"StopColor\": {\"fill\": <a gradient fill's id>, \"stop\": 0}}`, the stop counted from 0"
+        }
+        "StrokeColor" | "StrokeWidth" => {
+            "`{\"StrokeColor\": <a stroke's id>}`, a stroke's id from `get_node`'s `strokes`"
+        }
+        "TrimStart" | "TrimEnd" => {
+            "`{\"TrimEnd\": <a stroke's id>}`, 0–1 of the outline, a stroke's id from `get_node`'s `strokes`"
+        }
+        "ShadowX" | "ShadowY" | "ShadowBlur" | "ShadowSpread" | "ShadowColor" => {
+            "`{\"ShadowBlur\": <a shadow's id>}`, an effect's id from `get_node`'s `effects`"
+        }
+        "Blur" => "`{\"Blur\": <a blur's id>}`, an effect's id from `get_node`'s `effects`",
+        "Path" => "`{\"Path\": {\"layer\": <the path layer's id>, \"turn\": false}}`",
+        _ => return None,
+    })
+}
+
 /// Why `id` owns no timeline, naming where its motion is set instead.
 fn not_an_owner(doc: &Document, id: NodeId) -> String {
     let n = doc.get(id);

@@ -10067,3 +10067,55 @@ fn set_instance_motion_writes_an_instances_clock() {
         json!({ "node": i, "clock": null }),
     ));
 }
+
+/// A motion argument written short of its form is refused with the form to
+/// write: a track property naming an item without it, a timeline field that is
+/// none listing `drive` among every field, and an export setting listing
+/// `motion`; `describe_tools`' model lookup answers the motion models.
+///
+/// flip: `model_fields` without its `Timeline` arm → fails at "drive is named".
+#[test]
+fn a_motion_argument_short_of_its_form_is_refused_with_it() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, ..] = motion_page(&mut doc, &mut ids, page);
+    let (s, c) = (screen.to_wire(), card.to_wire());
+    let track = |doc: &Document, ids: &mut IdSource, property: Value| {
+        refused_why(
+            doc,
+            ids,
+            "set_track",
+            json!({ "node": c, "property": property, "keys": [{ "ms": 0, "value": 0 }] }),
+        )
+    };
+    let trim = track(&doc, &mut ids, json!("TrimEnd"));
+    assert!(trim.contains("{\"TrimEnd\": <a stroke's id>}"), "{trim}");
+    let fill = serde_json::to_value(doc.get(card).unwrap().paint().fills[0].id).unwrap();
+    let stop = track(&doc, &mut ids, json!({ "StopColor": { "fill": fill } }));
+    assert!(stop.contains("\"stop\": 0"), "{stop}");
+    let stop = track(&doc, &mut ids, json!({ "StopColor": fill }));
+    assert!(stop.contains("{\"StopColor\": {\"fill\""), "{stop}");
+
+    let field = refused_why(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "driver": "scroll" } }),
+    );
+    assert!(field.contains("`drive`"), "drive is named: {field}");
+    let field = refused_why(
+        &doc,
+        &mut ids,
+        "set_exports",
+        json!({ "nodes": [c], "exports": [{ "format": "Svg", "animated": true }] }),
+    );
+    assert!(field.contains("`motion`"), "{field}");
+
+    for name in ["TrackProperty", "Timeline", "InstanceClock", "[Key]"] {
+        assert!(verbs::model_shape(name).is_some(), "{name} is described");
+    }
+    let key = verbs::model_shape("[Key]").unwrap();
+    assert!(
+        key["fields"].to_string().contains("ease"),
+        "a track's key: {key}"
+    );
+}

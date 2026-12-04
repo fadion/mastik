@@ -1092,6 +1092,11 @@ fn explain(model: &str, v: &Value, miss: &Miss) -> String {
     const OUT_OF_FLOW: &str = "inside a flex or grid frame a child leaves the flow, as CSS \
          `position: absolute` does, by its `insets`, as `{\"top\": 12, \"right\": \"5%\"}` \
          (`set_insets` on a layer already there)";
+    if model == "TrackProperty"
+        && let Some(form) = named.as_deref().and_then(motion::property_form)
+    {
+        return format!("{said}; write it as {form}");
+    }
     if model == "Tree" && matches!(named.as_deref(), Some("at" | "x" | "y" | "position")) {
         return format!(
             "{said}; a tree places a child by `transform`, as [1, 0, 0, 1, x, y], \
@@ -1250,6 +1255,9 @@ fn model_fields(
         ("LayoutItem", []) => struct_fields::<crate::container::LayoutItem>(),
         ("Insets", []) => struct_fields::<Insets>(),
         ("ChartOptions", []) => struct_fields::<crate::chart::Options>(),
+        ("Timeline", []) => struct_fields::<crate::motion::Timeline>(),
+        ("InstanceClock", []) => struct_fields::<crate::motion::InstanceClock>(),
+        ("[ExportSpec]", [Some(Step::Index(_))]) => struct_fields::<ExportSpec>(),
         ("Display", [_]) => match at.and_then(Value::as_object).map(|m| m.keys().next()) {
             Some(Some(k)) if k == "Flex" => struct_fields::<Flex>(),
             Some(Some(k)) if k == "Grid" => struct_fields::<Grid>(),
@@ -1467,6 +1475,14 @@ pub fn model_shape(name: &str) -> Option<Value> {
     }
     let bare = name.trim_start_matches('[').trim_end_matches(']');
     let mut shape = match bare {
+        // A track's key, not the key trigger: only its list's name reaches it.
+        "Key" if name == "[Key]" => fields::<crate::motion::Key>(),
+        "TrackProperty" => variants::<crate::motion::Property>(),
+        "Timeline" => fields::<crate::motion::Timeline>(),
+        "InstanceClock" => fields::<crate::motion::InstanceClock>(),
+        "Ease" => variants::<crate::motion::Ease>(),
+        "Drive" => variants::<crate::motion::Drive>(),
+        "ExportSpec" => fields::<ExportSpec>(),
         "Reaction" => fields::<p::Reaction>(),
         "Trigger" => variants::<p::Trigger>(),
         "Action" => variants::<p::Action>(),
@@ -1509,7 +1525,8 @@ pub fn model_shape(name: &str) -> Option<Value> {
         }
     }?;
     let model = match bare {
-        "Reaction" | "Flow" => format!("[{bare}]"),
+        "Reaction" | "Flow" | "ExportSpec" => format!("[{bare}]"),
+        "Key" if name == "[Key]" => name.to_owned(),
         _ => bare.to_owned(),
     };
     if let Some(e) = example(&model) {
@@ -6981,7 +6998,11 @@ pub static VERBS: &[Verb] = &[
         doc: "Replace layers' export settings",
         params: &[
             req("nodes", NODES, "the layers"),
-            req("exports", ParamKind::Model("[ExportSpec]"), "the settings"),
+            req(
+                "exports",
+                ParamKind::Model("[ExportSpec]"),
+                "the settings; an SVG's `motion: \"Animated\"` plays its timelines",
+            ),
         ],
         run: |ctx, a| {
             let exports = a.model::<Vec<ExportSpec>>("exports")?;
@@ -7113,7 +7134,7 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "timeline",
                 ParamKind::Model("Timeline"),
-                "`length_ms`, `design_ms` (the time the stored design shows), `snap` (`Fps60`, `Fps30`, `Off`), `repeat` (`Once`, a count, `Forever`), `direction` (`Normal`, `Reverse`, `Alternate`, `AlternateReverse`), `start` (`AfterTransition`, `WithTransition`)",
+                "`length_ms`, `design_ms` (the time the stored design shows), `snap` (`Fps60`, `Fps30`, `Off`), `repeat` (`Once`, a count, `Forever`), `direction` (`Normal`, `Reverse`, `Alternate`, `AlternateReverse`), `start` (`AfterTransition`, `WithTransition`), `drive` (`\"time\"`, `{\"scroll\": {\"frame\", \"from\", \"to\"}}` in px, a main's `{\"view\": \"enter\"}`)",
             ),
         ],
         run: motion::set_timeline,
@@ -7126,7 +7147,7 @@ pub static VERBS: &[Verb] = &[
             req(
                 "property",
                 ParamKind::Model("TrackProperty"),
-                "`X`, `Y` (px offsets), `Rotation` (degrees), `ScaleX`, `ScaleY` (factors, 1 at the design time), `Opacity` (0–1), `Radius` (linked corners), `Width`, `Height`, `Visible` (1 or 0, held); by item id: `{\"Fill\": id}`, `{\"StrokeColor\": id}` (solid), `{\"StrokeWidth\": id}`, `{\"ShadowX\"|\"ShadowY\"|\"ShadowBlur\"|\"ShadowSpread\"|\"ShadowColor\": id}`, `{\"Blur\": id}` (an even blur); `{\"Path\": {\"layer\": id, \"turn\": bool}}` (0–1 along its outline; no rotation or scale beside it)",
+                "`X`, `Y` (px offsets), `Rotation` (degrees), `ScaleX`, `ScaleY` (factors, 1 at the design time), `Opacity` (0–1), `Radius` (linked corners), `Width`, `Height`, `Visible` (1 or 0, held); by item id: `{\"Fill\": id}`, `{\"StrokeColor\": id}` (solid), `{\"StrokeWidth\": id}`, `{\"ShadowX\"|\"ShadowY\"|\"ShadowBlur\"|\"ShadowSpread\"|\"ShadowColor\": id}`, `{\"Blur\": id}` (an even blur), `{\"TrimStart\"|\"TrimEnd\": id}` (0–1); `{\"StopColor\": {\"fill\": id, \"stop\": n}}`; `{\"Path\": {\"layer\": id, \"turn\": bool}}` (0–1 along its outline; no rotation or scale beside it)",
             ),
             opt(
                 "keys",
