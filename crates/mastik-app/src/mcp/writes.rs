@@ -107,6 +107,14 @@ pub(super) fn write(
     {
         let r = |v: f64| (v * 10.0).round() / 10.0;
         answer = json!({ "at": [r(corner.x), r(corner.y)] });
+        // A flex or grid parent places it from now on, so `at` is the layout's
+        // and a move would be refused: the answer says so before one is tried.
+        if mastik_core::build::is_flex_item(&s.doc, id) {
+            answer["laid_out"] = json!(
+                "Its new parent's layout places it, so `at` is where the layout put it and a \
+                 move is refused: reorder it with `reorder`, or pin it with `set_insets`"
+            );
+        }
     }
     Ok(Answer::Json(answer))
 }
@@ -518,6 +526,27 @@ mod tests {
         let after = docs.session.doc.get(id).unwrap().transform();
         let moved = (after.translation() - before.translation()).hypot();
         assert!(moved < 0.06, "moves nothing: {moved}");
+
+        // Into a flex frame the answer says its layout places the layer, and
+        // into a free one it says nothing of layout.
+        // flip: the `reparent` arm never adding `laid_out` → fails at "laid out".
+        assert!(ok(&out).get("laid_out").is_none(), "a free frame");
+        let flex = json!({ "nodes": [frame], "display": { "Flex": {} } });
+        ok(&call(&mut engine, &mut docs, 1, "set_display", flex));
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "reparent",
+            json!({ "node": dot, "parent": frame }),
+        );
+        assert!(
+            ok(&out)["laid_out"]
+                .as_str()
+                .is_some_and(|s| s.contains("layout places it")),
+            "laid out: {:?}",
+            out.structured
+        );
     }
 
     /// `bytes` in base64, as `add_image` takes a file.
@@ -1266,6 +1295,42 @@ mod tests {
             .map(|t| &t["name"])
             .collect();
         assert_eq!(names, [&json!("Spinner")], "the instance's main: {only}");
+
+        // Over time again, alternating forever: 1500 ms in is 500 ms on the way back.
+        // flip: `on_timeline` returning `ms` as given → fails at "the way back".
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": spinner, "timeline": {
+                "drive": null, "repeat": "Forever", "direction": "Alternate",
+            } }),
+        );
+        let looped = ok_call(
+            &mut docs,
+            "get_motion",
+            json!({ "id": spinner, "at": [1500] }),
+        );
+        let sample = &looped["timelines"][0]["at"][0];
+        assert_eq!(sample["on_timeline_ms"], 500.0, "the way back: {sample}");
+        assert_eq!(
+            sample["layers"][0]["values"]["rotation"], "180°",
+            "{sample}"
+        );
+
+        // A key carrying a layer out of the main that clips it is noted.
+        // flip: `clipped` answering `None` → fails at "outside the main".
+        key(
+            &mut docs,
+            &mut ok_call,
+            &dot,
+            "X",
+            json!([{ "ms": 0, "value": 0 }, { "ms": 500, "value": 5000 }]),
+        );
+        let notes = ok_call(&mut docs, "get_motion", json!({}))["notes"].to_string();
+        assert!(
+            notes.contains("outside “Spinner”"),
+            "outside the main: {notes}"
+        );
     }
 
     /// `export_svg` of a layer that moves says the SVG is still and how to get

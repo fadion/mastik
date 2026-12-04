@@ -383,8 +383,7 @@ fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> O
     if !matches!(track.property, Property::X | Property::Y) {
         return None;
     }
-    let view = crate::resolve::DocView(doc);
-    if !(crate::container::parent_lays_out(&view, id) && crate::container::in_flow(&view, id)) {
+    if !crate::build::is_flex_item(doc, id) {
         return None;
     }
     let got = sample(track, f64::from(design_ms));
@@ -764,11 +763,12 @@ fn cut_spring(track: &Track) -> Option<String> {
         (settles > span + 1.0).then(|| {
             format!(
                 "the spring from {} ms settles in {} ms, but the next key, at {} ms, cuts it \
-                 there with a jump: space the keys {} ms apart, or stiffen or damp the spring",
+                 there with a jump: put the next key at {} ms or later, or stiffen or damp the \
+                 spring",
                 pair[0].ms,
                 settles.round(),
                 pair[1].ms,
-                settles.round()
+                (f64::from(pair[0].ms) + settles).ceil()
             )
         })
     })
