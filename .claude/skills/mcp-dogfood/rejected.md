@@ -69,6 +69,14 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   export one part at a time.
 - **A gradient stop's colour track played by code export.** The export says it leaves that
   track out where the stop is not drawn as a CSS gradient's colour; a stated limit, not a slip.
+- **A view- or scroll-driven clock for a section of a screen.** In view is a main's only by
+  design (`motion.md`, *Scroll-driven timelines*): a reveal is a component, each use its own
+  subject; a screen's timeline follows time or one scroller.
+- **Keys on a fill bound to a variable.** A bound field is the variable's, so it is not keyable
+  until detached, as in the editor; the refusal says so.
+- **A main exported on its own playing its loop, or an animated SVG padded past its frame.**
+  A main's timeline plays through its instances on a screen (`motion::scope`), and a frame
+  clips what moves inside it as it clips anything else.
 - **A still of the page at a time, or a motion read composing every instance's clock.** There
   is no play tool by design; the motion read samples each timeline on its own time and lists
   each instance's delay and speed beside it, which is the arithmetic a stagger needs.
