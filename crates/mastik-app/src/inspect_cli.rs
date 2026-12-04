@@ -1,5 +1,5 @@
 //! `mastik inspect` — the MCP's reads of one document, as JSON on stdout:
-//! `get_outline`, `design_context`, `get_prototype` and the `list_*` reads, answered by the MCP's
+//! `get_outline`, `design_context`, `get_prototype`, `get_motion` and the `list_*` reads, answered by the MCP's
 //! own code (`mcp::run_offline`) without its answer budget.
 
 use crate::session::EditorSession;
@@ -10,7 +10,8 @@ pub(crate) const USAGE: &str = "usage: mastik inspect <file.mastik> outline [--p
      [--depth <n>] [--limit <n>]\n       \
      mastik inspect <file.mastik> context [--page <name|n>] [--layer <name|id>]\n       \
      mastik inspect <file.mastik> components|variables|styles [--query <text>]\n       \
-     mastik inspect <file.mastik> tables|prototype";
+     mastik inspect <file.mastik> tables|prototype\n       \
+     mastik inspect <file.mastik> motion [--layer <name|id>] [--at <ms,ms,…>]";
 
 /// A parsed `mastik inspect` command line.
 #[derive(Debug, PartialEq)]
@@ -39,9 +40,10 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
         "styles" => "list_styles",
         "tables" => "list_tables",
         "prototype" => "get_prototype",
+        "motion" => "get_motion",
         other => return Err(format!("no read {other:?}\n{USAGE}")),
     };
-    let on_page = matches!(tool, "get_outline" | "design_context");
+    let on_page = matches!(tool, "get_outline" | "design_context" | "get_motion");
     let mut inspect = Inspect {
         file: file.clone(),
         tool,
@@ -56,6 +58,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
             "--page" | "--layer" => on_page,
             "--depth" | "--limit" => tool == "get_outline",
             "--query" => matches!(tool, "list_components" | "list_variables" | "list_styles"),
+            "--at" => tool == "get_motion",
             _ => false,
         };
         if !takes {
@@ -72,6 +75,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
             "--layer" => inspect.layer = Some(value),
             "--query" => {
                 inspect.args.insert("query".into(), json!(value));
+            }
+            "--at" => {
+                let times = value
+                    .split(',')
+                    .map(|t| t.trim().parse::<u32>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| format!("--at wants whole ms, comma-separated\n{USAGE}"))?;
+                inspect.args.insert("at".into(), json!(times));
             }
             _ => {
                 let n: u64 = value
@@ -137,6 +148,11 @@ mod tests {
             "get_prototype"
         );
         assert!(inspect(&["a.mastik", "tables", "--query", "x"]).is_err());
+        let i = inspect(&["a.mastik", "motion", "--at", "0, 300", "--layer", "Card"]).unwrap();
+        assert_eq!(i.tool, "get_motion");
+        assert_eq!(i.args["at"], json!([0, 300]));
+        assert!(inspect(&["a.mastik", "motion", "--at", "soon"]).is_err());
+        assert!(inspect(&["a.mastik", "prototype", "--at", "0"]).is_err());
         assert!(inspect(&["a.mastik"]).is_err());
     }
 
@@ -168,7 +184,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `tables` and `prototype` answer from a file, as the MCP reads them.
+    /// `tables`, `prototype` and `motion` answer from a file, as the MCP reads them.
     ///
     /// flip: `mcp::run_offline` without its `get_prototype` arm → fails at "the
     /// prototype".
@@ -186,6 +202,9 @@ mod tests {
         let prototype = read("prototype").expect("the prototype");
         let prototype: Value = serde_json::from_str(&prototype).unwrap();
         assert_eq!(prototype["flows"], json!([]), "{prototype}");
+        let motion = read("motion").expect("the motion");
+        let motion: Value = serde_json::from_str(&motion).unwrap();
+        assert_eq!(motion["timelines"], json!([]), "{motion}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

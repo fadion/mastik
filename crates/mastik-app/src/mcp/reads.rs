@@ -326,6 +326,23 @@ fn holds_said(doc: &Document) -> Vec<String> {
         .collect()
 }
 
+/// `get_motion`: `mastik_export::timelines::read` on the timeline `id` is on,
+/// else every one, sampled at `at` (a list of ms, or one).
+pub(super) fn motion(doc: &Document, args: &Value) -> Result<Value, String> {
+    let only = super::node(args, "id")?;
+    let ms = |v: &Value| {
+        v.as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("`at`: {v} is not a time in whole ms"))
+    };
+    let at = match args.get("at") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) => list.iter().map(ms).collect::<Result<_, _>>()?,
+        Some(one) => vec![ms(one)?],
+    };
+    mastik_export::timelines::read(doc, only, &at)
+}
+
 /// `get_prototype`: every flow with its starting modes and values and the
 /// frames it reaches, starting frame first; each of those frames once, with its
 /// interactions and inputs in the flow map's words, a list's row read once for

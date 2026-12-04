@@ -654,6 +654,7 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
             read_model::<Vec<std::collections::BTreeMap<String, tables::CellIn>>>(v).map(|_| ()),
         ),
         "[RowNumber]" => checked(read_model::<Vec<usize>>(v).map(|_| ())),
+        "[Ms]" => checked(read_model::<Vec<u32>>(v).map(|_| ())),
         "TableColumns" => checked(read_model::<tables::ColumnEdits>(v).map(|_| ())),
         "ListRows" => checked(read_model::<crate::list::Rows>(v).map(|_| ())),
         "ListFill" => {
@@ -677,6 +678,7 @@ fn as_written(model: &str) -> bool {
             | "[TableCell]"
             | "[TableRow]"
             | "[RowNumber]"
+            | "[Ms]"
             | "TableColumns"
             | "ListRows"
             | "ListFill"
@@ -1875,6 +1877,7 @@ pub fn example(model: &str) -> Option<Value> {
         "[TableCell]" => serde_json::json!([{ "row": 1, "column": "Price", "value": "14" }]),
         "[TableRow]" => serde_json::json!([{ "Name": "Silk", "Price": "30" }]),
         "[RowNumber]" => serde_json::json!([3]),
+        "[Ms]" => serde_json::json!([0, 300]),
         "TableColumns" => serde_json::json!({
             "add": ["Stock"], "rename": { "Price": "Price (€)" }, "delete": ["Notes"],
         }),

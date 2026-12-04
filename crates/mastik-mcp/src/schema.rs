@@ -275,6 +275,24 @@ pub static TOOLS: &[Tool] = &[
         params: &[],
     },
     Tool {
+        name: "get_motion",
+        doc: "The motion in words: each timeline (a screen's, main's or variant's) with its settings and each keyed layer's tracks (`property` as `set_track` takes it; x and y are offsets from the design); `instances`, each playing its main's timeline, with its clock; `notes`, what never plays; with `at`, each track's value at those times.",
+        params: &[
+            param(
+                "id",
+                ParamKind::Node,
+                false,
+                "Only the timeline this layer is on; an instance's is its main's.",
+            ),
+            param(
+                "at",
+                ParamKind::Model("[Ms]"),
+                false,
+                "Times in ms to sample every track at, at most 12.",
+            ),
+        ],
+    },
+    Tool {
         name: "list_components",
         doc: "Every main component and variant set: id, name, page, description and documentation link; a variant's set and values, a set's properties.",
         params: &[QUERY_NAME],
@@ -997,9 +1015,8 @@ fn model_type(model: &str) -> Option<&'static str> {
         "Steps" | "Region" | "Quad" | "[CharAttr]" | "[Effect]" | "[ExportSpec]" | "[Fill]"
         | "[Guide]" | "[Hex]" | "[LayoutGrid]" | "[Name]" | "[Node]" | "[ParaAttr]"
         | "[Stroke]" | "[Reaction]" | "[Flow]" | "[Key]" | "TableRows" | "[ColumnName]"
-        | "[TableCell]" | "[TableRow]" | "[RowNumber]" | "ListSort" | "[ChartReference]" => {
-            Some("array")
-        }
+        | "[TableCell]" | "[TableRow]" | "[RowNumber]" | "[Ms]" | "ListSort"
+        | "[ChartReference]" => Some("array"),
         "Props" | "Args" | "Tree" | "ChartMapping" | "ChartOptions" | "ChartColours"
         | "ChartSeries" | "ChartHighlight" | "KitModeMap" | "DtcgFile" | "BlockStyle"
         | "ParagraphStyle" | "TextStyle" | "LayoutItem" | "RepeatLine" | "RepeatGrid"
@@ -1232,6 +1249,7 @@ mod tests {
             "[TableCell]",
             "[TableRow]",
             "[RowNumber]",
+            "[Ms]",
             "TableColumns",
             "ListFill",
             "ListFilter",
@@ -1280,7 +1298,7 @@ mod tests {
     #[test]
     fn the_tool_list_stays_within_its_budget() {
         const CORE_BUDGET: usize = 29_000;
-        const ALL_BUDGET: usize = 135_200;
+        const ALL_BUDGET: usize = 135_900;
         let core = listed_bytes(crate::tools::CORE.iter());
         assert!(
             core <= CORE_BUDGET,

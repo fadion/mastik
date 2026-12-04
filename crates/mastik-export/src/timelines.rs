@@ -1,0 +1,437 @@
+//! `get_motion`: every timeline in a document as data, each said in words: its
+//! settings, each keyed layer's tracks, the instances that play a main's
+//! timeline on their own clock, what never plays, and the values each track
+//! holds at the times asked for. An agent has no player, so this read is how
+//! it checks the motion it wrote (`docs/design/mcp.md`, *Motion*).
+
+use mastik_core::keying;
+use mastik_core::motion::eval::sample;
+use mastik_core::motion::{
+    Direction, Drive, Ease, InstanceClock, Jump, Property, Repeat, Start, Timeline, Track, Value,
+};
+use mastik_core::prototype::Easing;
+use mastik_core::{Document, NodeId};
+use serde_json::{Value as Json, json};
+
+/// The most times one read samples.
+pub const MAX_AT: usize = 12;
+
+/// The answer for the document, or for the one timeline `only` is on (its
+/// owner, or an instance's main), each owner sampled at `at` ms.
+pub fn read(doc: &Document, only: Option<NodeId>, at: &[u32]) -> Result<Json, String> {
+    if at.len() > MAX_AT {
+        return Err(format!("`at` takes at most {MAX_AT} times"));
+    }
+    let scope = match only {
+        Some(id) => Some(scope_of(doc, id)?),
+        None => None,
+    };
+    let groups: Vec<(NodeId, Vec<NodeId>)> = groups(doc)
+        .into_iter()
+        .filter(|(owner, _)| scope.is_none_or(|s| s == *owner))
+        .collect();
+    let mut notes = Vec::new();
+    let timelines: Vec<Json> = groups
+        .iter()
+        .map(|(owner, layers)| owner_json(doc, *owner, layers, at, &mut notes))
+        .collect();
+    let moving: Vec<NodeId> = groups.iter().map(|(o, _)| *o).collect();
+    let instances: Vec<Json> = all_nodes(doc)
+        .filter(|&id| mastik_core::component::instance_root(doc, id) == Some(id))
+        .filter_map(|id| {
+            let main = mastik_core::component::main_of(doc, id)?;
+            let around = keying::owner(doc, id);
+            let shown = scope.is_none_or(|s| s == main || Some(s) == around);
+            (moving.contains(&main) && shown).then(|| instance_json(doc, id, main, around))
+        })
+        .collect();
+    let mut out = json!({ "timelines": timelines });
+    if !instances.is_empty() {
+        out["instances"] = json!(instances);
+    }
+    if !notes.is_empty() {
+        out["notes"] = json!(notes);
+    }
+    Ok(out)
+}
+
+/// The timeline `id` is read on: its own as an owner, its main's as an
+/// instance root, else the one it is keyed on.
+fn scope_of(doc: &Document, id: NodeId) -> Result<NodeId, String> {
+    let wire = id.to_wire();
+    if doc.get(id).is_none() {
+        return Err(format!("no layer `{wire}`"));
+    }
+    if keying::is_owner(doc, id) {
+        return Ok(id);
+    }
+    if mastik_core::component::instance_root(doc, id) == Some(id)
+        && let Some(main) = mastik_core::component::main_of(doc, id)
+    {
+        return Ok(main);
+    }
+    keying::owner(doc, id).ok_or_else(|| {
+        format!(
+            "`{wire}` is on no timeline: a timeline belongs to a top-level frame or a main, and the inside of an instance plays its main's"
+        )
+    })
+}
+
+fn all_nodes(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
+    doc.page_ids()
+        .flat_map(|page| mastik_core::subtree_nodes(doc, &[page]))
+}
+
+/// Each owner with settings of its own or a layer keyed on it, in document
+/// order, with those layers. A layer inside an instance is left out: its tracks
+/// are its main's, read on the main.
+fn groups(doc: &Document) -> Vec<(NodeId, Vec<NodeId>)> {
+    let mut out: Vec<(NodeId, Vec<NodeId>)> = Vec::new();
+    let entry = |out: &mut Vec<(NodeId, Vec<NodeId>)>, owner: NodeId| -> usize {
+        match out.iter().position(|(o, _)| *o == owner) {
+            Some(i) => i,
+            None => {
+                out.push((owner, Vec::new()));
+                out.len() - 1
+            }
+        }
+    };
+    for id in all_nodes(doc) {
+        let Some(n) = doc.get(id) else { continue };
+        if n.timeline().is_some() && keying::is_owner(doc, id) {
+            entry(&mut out, id);
+        }
+        let side = keying::by_parent(doc, id);
+        if !n.tracks().iter().any(|t| t.by_parent == side) {
+            continue;
+        }
+        if let Some(owner) = keying::owner(doc, id) {
+            let i = entry(&mut out, owner);
+            out[i].1.push(id);
+        }
+    }
+    out
+}
+
+fn named(doc: &Document, id: NodeId) -> Json {
+    json!({ "id": id.to_wire(), "name": name(doc, id) })
+}
+
+fn name(doc: &Document, id: NodeId) -> String {
+    doc.get(id).map(|n| n.name().to_owned()).unwrap_or_default()
+}
+
+fn owner_json(
+    doc: &Document,
+    owner: NodeId,
+    layers: &[NodeId],
+    at: &[u32],
+    notes: &mut Vec<String>,
+) -> Json {
+    let own = doc.get(owner).and_then(|n| n.timeline().copied());
+    let timeline = own.unwrap_or_default();
+    let set = mastik_core::variant::set_of(doc, owner);
+    let kind = match (set, doc.get(owner).is_some_and(|n| n.component())) {
+        (Some(_), _) => "variant",
+        (None, true) => "component",
+        (None, false) => "screen",
+    };
+    let mut says = timeline_words(doc, &timeline);
+    if own.is_none() {
+        says.push_str(" (no settings of its own: the default)");
+    }
+    let mut out = named(doc, owner);
+    out["kind"] = json!(kind);
+    if let Some(set) = set {
+        out["set"] = named(doc, set);
+    }
+    out["says"] = json!(says);
+    let mut rows = Vec::new();
+    for &layer in layers {
+        let Some(n) = doc.get(layer) else { continue };
+        let side = keying::by_parent(doc, layer);
+        let tracks: Vec<&Track> = n
+            .tracks()
+            .iter()
+            .filter(|t| t.by_parent == side)
+            .map(|t| &t.value)
+            .collect();
+        let mut row = named(doc, layer);
+        if side {
+            row["by_parent"] = json!(true);
+        }
+        row["tracks"] = json!(
+            tracks
+                .iter()
+                .map(|t| {
+                    let track = keying::track_name(n, t.property);
+                    for note in track_notes(t, &timeline) {
+                        notes.push(format!("“{}” {track}: {note}", n.name()));
+                    }
+                    json!({
+                        "property": serde_json::to_value(t.property).unwrap_or_default(),
+                        "track": track,
+                        "says": keys_words(t),
+                    })
+                })
+                .collect::<Vec<_>>()
+        );
+        rows.push((row, n, tracks));
+    }
+    if !at.is_empty() {
+        out["at"] = json!(
+            at.iter()
+                .map(|&ms| {
+                    let layers: Vec<Json> = rows
+                        .iter()
+                        .map(|(row, n, tracks)| {
+                            let mut values = serde_json::Map::new();
+                            for t in tracks {
+                                values.insert(
+                                    keying::track_name(n, t.property),
+                                    json!(value_words(t.property, sampled(t, ms))),
+                                );
+                            }
+                            json!({ "id": row["id"], "name": row["name"], "values": values })
+                        })
+                        .collect();
+                    json!({ "ms": ms, "layers": layers })
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    out["layers"] = json!(rows.into_iter().map(|(row, ..)| row).collect::<Vec<_>>());
+    out
+}
+
+/// `track`'s value `ms` into its timeline, held within the property's range as
+/// the player holds a spring's overshoot.
+fn sampled(track: &Track, ms: u32) -> Value {
+    match sample(track, f64::from(ms)) {
+        Value::Number(v) => Value::Number(
+            track
+                .property
+                .range()
+                .map_or(v, |r| v.clamp(*r.start(), *r.end())),
+        ),
+        c => c,
+    }
+}
+
+/// What in `track` never plays on `timeline`: a key past its length, and a
+/// track whose keys all hold one value.
+fn track_notes(track: &Track, timeline: &Timeline) -> Vec<String> {
+    let mut out = Vec::new();
+    for k in track.keys.iter().filter(|k| k.ms > timeline.length_ms) {
+        out.push(format!(
+            "the key at {} ms is past the timeline's {} ms and never plays",
+            k.ms, timeline.length_ms
+        ));
+    }
+    if let Some(first) = track.keys.first()
+        && track.keys.iter().all(|k| k.value == first.value)
+    {
+        out.push(format!(
+            "never changes: every key is {}",
+            value_words(track.property, first.value)
+        ));
+    }
+    out
+}
+
+/// The keys as a sentence: *−40 px at 0 ms, ease out to 0 px at 400 ms*.
+fn keys_words(track: &Track) -> String {
+    let mut out = String::new();
+    for (i, k) in track.keys.iter().enumerate() {
+        let here = format!("{} at {} ms", value_words(track.property, k.value), k.ms);
+        if i == 0 {
+            out.push_str(&here);
+        } else {
+            let ease = &track.keys[i - 1].ease;
+            let how = match track.property.is_held() {
+                true => "jumping".to_owned(),
+                false => ease_words(ease),
+            };
+            out.push_str(&format!(", {how} to {here}"));
+        }
+    }
+    if track.keys.len() == 1 {
+        out.push_str(", its only key");
+    }
+    out
+}
+
+fn ease_words(ease: &Ease) -> String {
+    match *ease {
+        Ease::Curve(c) => match c {
+            Easing::Linear => "linear".into(),
+            Easing::Ease => "ease".into(),
+            Easing::EaseIn => "ease in".into(),
+            Easing::EaseOut => "ease out".into(),
+            Easing::EaseInOut => "ease in and out".into(),
+            Easing::Cubic([a, b, c, d]) => format!(
+                "cubic-bezier({}, {}, {}, {})",
+                number(a),
+                number(b),
+                number(c),
+                number(d)
+            ),
+        },
+        Ease::Spring { .. } => match mastik_core::motion::eval::settle_ms(ease) {
+            Some(ms) => format!("a spring that settles in {} ms", ms.round()),
+            None => "a spring".into(),
+        },
+        Ease::Steps {
+            count: 1,
+            jump: Jump::End,
+        } => "holding, then jumping".into(),
+        Ease::Steps { count, jump } => {
+            let jump = match jump {
+                Jump::Start => "start",
+                Jump::End => "end",
+                Jump::None => "none",
+                Jump::Both => "both",
+            };
+            format!("steps({count}, jump-{jump})")
+        }
+    }
+}
+
+/// A key's value as the panels show it: a fraction as a percent, a length in
+/// px, a turn in degrees, visibility in words, a colour as hex.
+fn value_words(property: Property, value: Value) -> String {
+    match value {
+        Value::Color(c) => {
+            let [r, g, b, a] = c.to_rgba8().to_u8_array();
+            match a {
+                255 => format!("#{r:02x}{g:02x}{b:02x}"),
+                _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+            }
+        }
+        Value::Number(v) => match property {
+            Property::Visible => match v >= 0.5 {
+                true => "shown".into(),
+                false => "hidden".into(),
+            },
+            Property::Rotation => format!("{}°", number(v)),
+            p if p.is_fraction() => format!("{}%", number(v * 100.0)),
+            _ => format!("{} px", number(v)),
+        },
+    }
+}
+
+/// A timeline's settings as a sentence: *1200 ms, forever, alternating, after
+/// the transition, designed at 0 ms*.
+fn timeline_words(doc: &Document, t: &Timeline) -> String {
+    let mut parts = vec![format!("{} ms", t.length_ms)];
+    match &t.drive {
+        Drive::Time => {
+            parts.push(repeat_words(t.repeat));
+            if let Some(d) = direction_words(t.direction) {
+                parts.push(d.into());
+            }
+            parts.push(start_words(t.start).into());
+        }
+        Drive::Scroll { frame, from, to } => {
+            let scroller = match frame {
+                Some(f) => format!("“{}”", name(doc, *f)),
+                None => "its scroller".into(),
+            };
+            parts.push(format!(
+                "following the scroll of {scroller} from {} to {} px",
+                number(*from),
+                number(*to)
+            ));
+        }
+        Drive::View(range) => parts.push(format!(
+            "following each use through the view: {}",
+            range.label().to_lowercase()
+        )),
+    }
+    parts.push(format!("designed at {} ms", t.design_ms));
+    parts.join(", ")
+}
+
+fn repeat_words(r: Repeat) -> String {
+    match r {
+        Repeat::Once => "once".into(),
+        Repeat::Times(n) => format!("{n} times"),
+        Repeat::Forever => "forever".into(),
+        Repeat::Hold => "held".into(),
+    }
+}
+
+fn direction_words(d: Direction) -> Option<&'static str> {
+    match d {
+        Direction::Normal => None,
+        Direction::Reverse => Some("reversed"),
+        Direction::Alternate => Some("alternating"),
+        Direction::AlternateReverse => Some("alternating, from the end"),
+    }
+}
+
+fn start_words(s: Start) -> &'static str {
+    match s {
+        Start::AfterTransition => "after the transition",
+        Start::WithTransition => "with the transition",
+    }
+}
+
+/// An instance that plays its main's timeline: which, how its clock plays it,
+/// and the timeline it sits on, so a stagger reads in one place.
+fn instance_json(doc: &Document, id: NodeId, main: NodeId, around: Option<NodeId>) -> Json {
+    let timeline = keying::timeline_of(doc, id);
+    let own: &InstanceClock = doc.get(id).map(|n| n.clock()).unwrap_or(&EMPTY_CLOCK);
+    let clock = own.over(&timeline);
+    let mut parts = vec![format!(
+        "plays “{}” ({} ms)",
+        name(doc, main),
+        timeline.length_ms
+    )];
+    if clock.repeat == Repeat::Hold {
+        parts.push(format!("held at {} ms", number(-f64::from(clock.delay_ms))));
+    } else {
+        parts.push(repeat_words(clock.repeat));
+        if let Some(d) = direction_words(clock.direction) {
+            parts.push(d.into());
+        }
+        match clock.delay_ms {
+            0 => {}
+            d if d > 0 => parts.push(format!("{d} ms late")),
+            d => parts.push(format!("starting {} ms in", -d)),
+        }
+        if (clock.speed - 1.0).abs() > f64::EPSILON {
+            parts.push(format!("at {}× speed", number(clock.speed)));
+        }
+        parts.push(start_words(own.start_over(&timeline)).into());
+    }
+    let mut out = named(doc, id);
+    out["main"] = named(doc, main);
+    if let Some(around) = around {
+        out["on"] = named(doc, around);
+    }
+    out["says"] = json!(parts.join(", "));
+    if !own.is_empty() {
+        out["clock"] = serde_json::to_value(own).unwrap_or_default();
+    }
+    out
+}
+
+static EMPTY_CLOCK: InstanceClock = InstanceClock {
+    start: None,
+    delay_ms: None,
+    repeat: None,
+    direction: None,
+    speed: None,
+    ends: None,
+};
+
+/// A number written whole or with at most two decimals, never `-0`.
+fn number(n: f64) -> String {
+    let s = format!("{n:.2}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    match s {
+        "-0" => "0".into(),
+        s => s.into(),
+    }
+}

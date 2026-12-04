@@ -48,7 +48,8 @@ A prototype is fields: `set` writes a layer's `reactions` and `play` and a page'
 table, list, script and prototype export tools are reached through `describe_tools` and \
 `call`. A reaction names a variable, mode, script, table or column by its name. There is no \
 play tool: check a prototype with `get_prototype`, which writes every link out in words and \
-names what holds the export.";
+names what holds the export, and motion with `get_motion`, which says each timeline and track \
+in words and, with `at`, what each track holds at those times.";
 
 /// One piece of a tool's answer.
 #[derive(Debug, Clone, PartialEq)]

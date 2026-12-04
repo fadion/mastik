@@ -1075,4 +1075,146 @@ mod tests {
         );
         assert!(why.contains("not an instance"), "{why}");
     }
+
+    /// `get_motion` says each timeline, track and instance clock in words,
+    /// samples the tracks at the times asked, names a key past the length, and
+    /// `id` narrows it to an instance's main.
+    ///
+    /// flip: `track_notes` without its past-the-length note → fails at "the late
+    /// key".
+    #[test]
+    fn get_motion_says_the_timelines_tracks_and_clocks() {
+        use crate::mcp::tests::screen;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let spinner = screen(&mut engine, &mut docs, 1, "Spinner");
+        let mut ok_call = |docs: &mut One, tool: &str, args: Value| {
+            let out = call(&mut engine, docs, 1, tool, args);
+            ok(&out).clone()
+        };
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let card = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": s, "kind": kind, "name": "Card" }),
+        )["created"][0]
+            .clone();
+        let dot = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": spinner, "kind": kind, "name": "Dot" }),
+        )["created"][0]
+            .clone();
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": s, "timeline": { "length_ms": 1000 } }),
+        );
+        let key = |docs: &mut One,
+                   ok_call: &mut dyn FnMut(&mut One, &str, Value) -> Value,
+                   node: &Value,
+                   property: &str,
+                   keys: Value| {
+            ok_call(
+                docs,
+                "set_track",
+                json!({ "node": node, "property": property, "keys": keys }),
+            );
+        };
+        key(
+            &mut docs,
+            &mut ok_call,
+            &card,
+            "X",
+            json!([
+                { "ms": 0, "value": -40 }, { "ms": 400, "value": 0 },
+            ]),
+        );
+        key(
+            &mut docs,
+            &mut ok_call,
+            &card,
+            "Opacity",
+            json!([
+                { "ms": 0, "value": 0 }, { "ms": 400, "value": 1, "ease": "Linear" },
+                { "ms": 1200, "value": 1 },
+            ]),
+        );
+        key(
+            &mut docs,
+            &mut ok_call,
+            &dot,
+            "Rotation",
+            json!([
+                { "ms": 0, "value": 0, "ease": "Linear" }, { "ms": 1000, "value": 360 },
+            ]),
+        );
+        ok_call(&mut docs, "make_component", json!({ "nodes": [spinner] }));
+        let inst = ok_call(
+            &mut docs,
+            "create_instance",
+            json!({ "main": spinner, "parent": s }),
+        )["created"][0]
+            .clone();
+        ok_call(
+            &mut docs,
+            "set_instance_motion",
+            json!({ "node": inst, "clock": { "delay_ms": 100, "repeat": "Forever" } }),
+        );
+
+        let read = ok_call(&mut docs, "get_motion", json!({ "at": [0, 400] }));
+        let screen = &read["timelines"][0];
+        assert_eq!(screen["name"], "Screen", "{read}");
+        assert_eq!(screen["kind"], "screen");
+        assert!(
+            screen["says"]
+                .as_str()
+                .unwrap()
+                .starts_with("1000 ms, once"),
+            "{read}"
+        );
+        let card_row = &screen["layers"][0];
+        assert_eq!(card_row["name"], "Card");
+        // The offset is re-zeroed at the design time, 0 ms, as `set_track` settles it.
+        assert_eq!(
+            card_row["tracks"][0]["says"], "0 px at 0 ms, ease out to 40 px at 400 ms",
+            "{read}"
+        );
+        assert_eq!(
+            card_row["tracks"][0]["property"], "X",
+            "as set_track takes it"
+        );
+        assert_eq!(screen["at"][0]["layers"][0]["values"]["opacity"], "0%");
+        assert_eq!(screen["at"][1]["layers"][0]["values"]["opacity"], "100%");
+        assert_eq!(screen["at"][1]["layers"][0]["values"]["x"], "40 px");
+        let notes = read["notes"].to_string();
+        assert!(
+            notes.contains("1200 ms is past the timeline's 1000 ms"),
+            "the late key: {notes}"
+        );
+        let main = &read["timelines"][1];
+        assert_eq!(main["name"], "Spinner");
+        assert_eq!(main["kind"], "component");
+        assert!(
+            main["says"].as_str().unwrap().contains("the default"),
+            "{read}"
+        );
+        let instance = &read["instances"][0];
+        assert_eq!(instance["main"]["name"], "Spinner", "{read}");
+        assert_eq!(instance["on"]["name"], "Screen");
+        assert_eq!(
+            instance["says"],
+            "plays “Spinner” (1000 ms), forever, 100 ms late, after the transition"
+        );
+
+        let only = ok_call(&mut docs, "get_motion", json!({ "id": inst }));
+        let names: Vec<&Value> = only["timelines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| &t["name"])
+            .collect();
+        assert_eq!(names, [&json!("Spinner")], "the instance's main: {only}");
+    }
 }
