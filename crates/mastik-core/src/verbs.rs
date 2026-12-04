@@ -1483,6 +1483,7 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "Ease" => variants::<crate::motion::Ease>(),
         "Drive" => variants::<crate::motion::Drive>(),
         "ExportSpec" => fields::<ExportSpec>(),
+        "NodeKind" => variants::<NodeKind>(),
         "Reaction" => fields::<p::Reaction>(),
         "Trigger" => variants::<p::Trigger>(),
         "Action" => variants::<p::Action>(),

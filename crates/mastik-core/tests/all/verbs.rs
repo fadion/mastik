@@ -10071,7 +10071,8 @@ fn set_instance_motion_writes_an_instances_clock() {
 /// A motion argument written short of its form is refused with the form to
 /// write: a track property naming an item without it, a timeline field that is
 /// none listing `drive` among every field, and an export setting listing
-/// `motion`; `describe_tools`' model lookup answers the motion models.
+/// `motion`; `describe_tools`' model lookup answers the motion models and a
+/// layer's kind.
 ///
 /// flip: `model_fields` without its `Timeline` arm → fails at "drive is named".
 #[test]
@@ -10110,7 +10111,13 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
     );
     assert!(field.contains("`motion`"), "{field}");
 
-    for name in ["TrackProperty", "Timeline", "InstanceClock", "[Key]"] {
+    for name in [
+        "TrackProperty",
+        "Timeline",
+        "InstanceClock",
+        "[Key]",
+        "NodeKind",
+    ] {
         assert!(verbs::model_shape(name).is_some(), "{name} is described");
     }
     let key = verbs::model_shape("[Key]").unwrap();
