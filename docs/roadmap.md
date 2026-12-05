@@ -7,13 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Later · Effects
-
-- **A shadow's offset handle on the canvas** while its effect popover is open, as a progressive
-  blur's ramp ends are (`tools.md`, `edited_ramp`). The popover's tile throws the shadow today
-  (`effect_tile`). Trigger: a shadow is asked to be set against the page it sits on, where the
-  tile's grounds are not enough; at low zoom the handle would cover the offset it sets.
-
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.

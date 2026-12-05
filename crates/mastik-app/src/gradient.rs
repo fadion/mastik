@@ -16,6 +16,11 @@
 //! a linear gradient's ends are; each end is filled grey by its radius. A drag
 //! writes the ramp on the layer's normalised box and commits one *Effects* step.
 //!
+//! **So is an open shadow**: its offset is a handle on a stem from the layer's
+//! centre, as on the popover's tile. A drag moves it by the pointer's travel from
+//! the press, so the handle never jumps to the pointer however far the zoom has
+//! shrunk the offset under it; a badge says the offset. One *Effects* step.
+//!
 //! **A pattern's face is the same mode** too: one tile outlined dashed, its corner
 //! a round handle that slides the pattern (snapping to the box's nine points) and
 //! its far corner a square one that scales it along the tile's diagonal (Shift
@@ -68,6 +73,8 @@ pub enum Grab {
     Origin,
     /// The first tile's far corner, which scales the tiles.
     TileCorner,
+    /// A shadow's centre: where its offset puts the layer's centre.
+    Offset,
 }
 
 /// The guide the stops sit on, in screen points; a pattern has none.
@@ -91,6 +98,12 @@ enum Edited {
         effect: Box<Effect>,
         radii: (f64, f64),
     },
+    /// Effect `index` of the layer, a shadow, as stored, and its offset as drawn.
+    Offset {
+        index: usize,
+        effect: Box<Effect>,
+        offset: Vec2,
+    },
 }
 
 /// The edited gradient laid out on screen for one frame.
@@ -99,6 +112,8 @@ struct Marks {
     edit: Edited,
     /// The layer's space to world.
     world: Affine,
+    /// Bound to a variable: the handles are drawn faded and take no press.
+    held: bool,
     handles: Vec<(Grab, egui::Pos2, Option<Color>)>,
     stops: Vec<(usize, egui::Pos2, Color)>,
     guide: Guide,
@@ -111,6 +126,9 @@ struct Marks {
 impl Marks {
     /// The handle or dot within [`PICK_PX`] of `at`, handles first.
     fn grab_at(&self, at: egui::Pos2) -> Option<Grab> {
+        if self.held {
+            return None;
+        }
         let nearest = |items: &mut dyn Iterator<Item = (Grab, egui::Pos2)>| {
             items
                 .map(|(g, p)| (g, p.distance(at)))
@@ -124,6 +142,9 @@ impl Marks {
 
     /// Whether `at` is on the guide's bare stretch, where a click adds a stop.
     fn on_guide(&self, at: egui::Pos2) -> bool {
+        if self.held {
+            return false;
+        }
         match self.guide {
             Guide::Segment(a, b) => crate::canvas::distance_to_segment(at, a, b) <= GUIDE_PICK_PX,
             Guide::Ring(c, r) => (at.distance(c) - r).abs() <= GUIDE_PICK_PX,
@@ -194,21 +215,74 @@ impl MastikApp {
         Some((id, index, effect.value.clone()))
     }
 
-    /// Whether gradient, mesh (`crate::mesh_handles`), ramp or width handles
-    /// (`crate::width_handles`) are on the canvas, which the selection's own
-    /// handles step aside for.
+    /// The shadow, drop or inner, whose popover is open, when its offset handle is
+    /// on the canvas: as [`Self::edited_ramp`] answers for a progressive blur.
+    pub(crate) fn edited_shadow(&self) -> Option<(NodeId, usize, Effect)> {
+        if self.mode != Mode::Normal || !self.selecting() {
+            return None;
+        }
+        let (id, index) = self.effect_menu?;
+        if self.session.selection.ids() != [id] {
+            return None;
+        }
+        let node = self.session.display_node(id)?;
+        let effect = node.effects().get(index)?;
+        shadow_of(&effect.kind)?;
+        Some((id, index, effect.value.clone()))
+    }
+
+    /// Whether gradient, mesh (`crate::mesh_handles`), ramp, shadow or width
+    /// handles (`crate::width_handles`) are on the canvas, which the selection's
+    /// own handles step aside for.
     pub(crate) fn gradient_handles_up(&self) -> bool {
         self.edited_gradient().is_some()
             || self.edited_mesh().is_some()
             || self.edited_ramp().is_some()
+            || self.edited_shadow().is_some()
             || self.edited_profile().is_some()
     }
 
     /// The handles on screen this frame: the picker's gradient's, else the open
-    /// progressive blur's ramp.
+    /// progressive blur's ramp or shadow's offset.
     fn gradient_marks(&self, rect: egui::Rect, ppp: f32) -> Option<Marks> {
         self.paint_marks(rect, ppp)
             .or_else(|| self.ramp_marks(rect, ppp))
+            .or_else(|| self.offset_marks(rect, ppp))
+    }
+
+    /// A shadow's offset as one handle at the layer's centre moved by it, on a stem
+    /// from the centre as the tile draws it; faded and still while bound.
+    fn offset_marks(&self, rect: egui::Rect, ppp: f32) -> Option<Marks> {
+        let (id, index, effect) = self.edited_shadow()?;
+        let world = self.session.preview_world_transform(id)?;
+        let centre = self.session.preview_local_box(id)?.center();
+        // The offset as drawn, a bound one read through its variable.
+        let node = self.session.display_node(id)?;
+        let drawn = self.session.doc.resolved_effects(id, node.effects());
+        let offset = shadow_of(&drawn.get(index)?.kind)?.offset;
+        let (c, at) = (
+            self.to_screen(world * centre, rect, ppp),
+            self.to_screen(world * (centre + offset), rect, ppp),
+        );
+        let held = self.offset_binding(&[id], index).is_some();
+        Some(Marks {
+            id,
+            world,
+            held,
+            handles: vec![(Grab::Offset, at, Some(offset_ink(held)))],
+            stops: Vec::new(),
+            guide: match at.distance(c) > 0.5 {
+                true => Guide::Segment(c, at),
+                false => Guide::None,
+            },
+            outline: Vec::new(),
+            tile: Vec::new(),
+            edit: Edited::Offset {
+                index,
+                effect: Box::new(effect),
+                offset,
+            },
+        })
     }
 
     /// A progressive blur's ramp as handles: its two ends on the layer's box, each
@@ -229,6 +303,7 @@ impl MastikApp {
         Some(Marks {
             id,
             world,
+            held: false,
             handles: vec![
                 (Grab::Start, to_s(a), Some(ramp_grey(start, most))),
                 (Grab::End, to_s(b), Some(ramp_grey(end, most))),
@@ -332,6 +407,7 @@ impl MastikApp {
                 brush: Box::new(brush),
             },
             world,
+            held: false,
             handles,
             stops: dots,
             guide,
@@ -367,7 +443,7 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<crate::cursor::Pointer> {
-        if matches!(self.drag, Drag::Gradient { .. } | Drag::BlurRamp { .. }) {
+        if matches!(self.drag, Drag::Gradient { .. } | Drag::EffectHandle { .. }) {
             return Some(crate::canvas::handle_cursor(true));
         }
         let m = self.gradient_marks(rect, ppp)?;
@@ -410,12 +486,15 @@ impl MastikApp {
                     from: brush,
                 }
             }
-            Edited::Ramp { index, effect, .. } => Drag::BlurRamp {
-                id: m.id,
-                index,
-                grab: g,
-                from: effect,
-            },
+            Edited::Ramp { index, effect, .. } | Edited::Offset { index, effect, .. } => {
+                Drag::EffectHandle {
+                    id: m.id,
+                    index,
+                    grab: g,
+                    from: effect,
+                    press: self.to_world(grab, rect, ppp),
+                }
+            }
         };
         true
     }
@@ -429,7 +508,9 @@ impl MastikApp {
             (Grab::Stop(i), _) => Some(i),
             (Grab::Start | Grab::Turn, _) | (Grab::Centre, PaintKind::Radial) => Some(0),
             (Grab::End | Grab::AxisA, _) => Some(last),
-            (Grab::Centre | Grab::AxisB | Grab::Origin | Grab::TileCorner, _) => None,
+            (Grab::Centre | Grab::AxisB | Grab::Origin | Grab::TileCorner | Grab::Offset, _) => {
+                None
+            }
         }
     }
 
@@ -635,6 +716,8 @@ impl MastikApp {
                 }
                 _ => from.clone(),
             },
+            // A shadow's handle, never a paint's.
+            Grab::Offset => from.clone(),
         };
         (next, None)
     }
@@ -762,8 +845,55 @@ impl MastikApp {
         out
     }
 
+    /// The effect a shadow's offset drag makes with the pointer at `world`,
+    /// re-derived from `from` (the effect at the press, `press` in the world): the
+    /// handle moved by the pointer's travel since the press, read as the tile's
+    /// throw reads it (`thrown`: whole units, Shift keeping one axis).
+    fn offset_drag_effect(
+        &self,
+        id: NodeId,
+        from: &Effect,
+        press: Point,
+        world: Point,
+        shift: bool,
+    ) -> Effect {
+        let (Some(xf), Some(b), Some(s)) = (
+            self.session
+                .preview_world_transform(id)
+                .filter(|t| mastik_core::build::affine_is_invertible(*t)),
+            self.session.preview_local_box(id),
+            shadow_of(&from.kind),
+        ) else {
+            return from.clone();
+        };
+        let held = xf * (b.center() + s.offset);
+        let offset = crate::panels::thrown(xf, b.center(), world + (held - press), s.offset, shift);
+        let mut out = from.clone();
+        if let mastik_core::EffectKind::DropShadow(s) | mastik_core::EffectKind::InnerShadow(s) =
+            &mut out.kind
+        {
+            s.offset = offset;
+        }
+        out
+    }
+
+    /// The effect a canvas handle's drag makes: a ramp end's or a shadow's offset.
+    fn handle_drag_effect(
+        &self,
+        (id, grab): (NodeId, Grab),
+        from: &Effect,
+        press: Point,
+        world: Point,
+        shift: bool,
+    ) -> Effect {
+        match grab {
+            Grab::Offset => self.offset_drag_effect(id, from, press, world, shift),
+            _ => self.ramp_drag_effect(id, grab, from, world, shift),
+        }
+    }
+
     /// The transaction writing effect `index` of `id` as `effect`.
-    fn ramp_tx(&self, id: NodeId, index: usize, effect: Effect) -> mastik_core::Transaction {
+    fn effect_tx(&self, id: NodeId, index: usize, effect: Effect) -> mastik_core::Transaction {
         let Some(node) = self.session.doc.get(id) else {
             return mastik_core::Transaction::default();
         };
@@ -775,38 +905,40 @@ impl MastikApp {
         mastik_core::Transaction(vec![mastik_core::Operation::SetEffects { id, effects }])
     }
 
-    /// Preview a ramp drag; `world` is the pointer.
-    pub(crate) fn update_ramp_drag(&mut self, world: Point, shift: bool) {
-        let Drag::BlurRamp {
+    /// Preview a ramp end's or a shadow offset's drag; `world` is the pointer.
+    pub(crate) fn update_handle_drag(&mut self, world: Point, shift: bool) {
+        let Drag::EffectHandle {
             id,
             index,
             grab,
             from,
+            press,
         } = &self.drag
         else {
             return;
         };
-        let (id, index, grab) = (*id, *index, *grab);
-        let next = self.ramp_drag_effect(id, grab, from, world, shift);
-        let tx = self.ramp_tx(id, index, next);
+        let (id, index, grab, press) = (*id, *index, *grab, *press);
+        let next = self.handle_drag_effect((id, grab), from, press, world, shift);
+        let tx = self.effect_tx(id, index, next);
         self.session.set_preview(&tx);
     }
 
-    /// Commit a ramp drag: one *Effects* step for the whole gesture.
-    pub(crate) fn finish_ramp_drag(
+    /// Commit a ramp end's or a shadow offset's drag: one *Effects* step for the
+    /// whole gesture.
+    pub(crate) fn finish_handle_drag(
         &mut self,
         (id, index, grab): (NodeId, usize, Grab),
-        from: &Effect,
+        (from, press): (&Effect, Point),
         world: Point,
         shift: bool,
     ) {
-        let next = self.ramp_drag_effect(id, grab, from, world, shift);
+        let next = self.handle_drag_effect((id, grab), from, press, world, shift);
         if next == *from {
             self.session.clear_preview();
             return;
         }
         let glyph = crate::panels::effect_glyph(&next.kind);
-        let tx = self.ramp_tx(id, index, next);
+        let tx = self.effect_tx(id, index, next);
         self.session.name_step("Effects", glyph);
         self.session.commit(tx);
     }
@@ -892,7 +1024,7 @@ impl MastikApp {
         }
         let stopped = match &m.edit {
             Edited::Paint { brush, .. } => self.stop_on_handle(brush, selected),
-            Edited::Ramp { .. } => None,
+            Edited::Ramp { .. } | Edited::Offset { .. } => None,
         };
         for (g, at, fill) in &m.handles {
             if stopped == Some(*g) {
@@ -916,7 +1048,7 @@ impl MastikApp {
                 _ => paint_round_handle(painter, *at, ink),
             }
         }
-        // A gradient's readout, or the dragged ramp end's radius.
+        // A gradient's readout, the dragged ramp end's radius, or the offset.
         let readout = match (&self.drag, &m.edit) {
             // A pattern's tile size and scale, either handle.
             (Drag::Gradient { .. }, Edited::Paint { brush, .. })
@@ -934,13 +1066,21 @@ impl MastikApp {
             (Drag::Gradient { grab, .. }, Edited::Paint { brush, .. }) => {
                 gradient_readout(brush, *grab)
             }
-            (Drag::BlurRamp { grab, .. }, Edited::Ramp { radii, .. }) => {
+            (Drag::EffectHandle { grab, .. }, Edited::Ramp { radii, .. }) => {
                 let r = if *grab == Grab::Start {
                     radii.0
                 } else {
                     radii.1
                 };
                 Some(crate::ui::number(2)(r, 0..=2))
+            }
+            (Drag::EffectHandle { .. }, Edited::Offset { offset, .. }) => {
+                let n = crate::ui::number(2);
+                Some(format!(
+                    "X {} · Y {}",
+                    n(offset.x, 0..=2),
+                    n(offset.y, 0..=2)
+                ))
             }
             _ => None,
         };
@@ -990,6 +1130,20 @@ pub(crate) fn paint_handle_halo(painter: &egui::Painter, at: egui::Pos2) {
 pub(crate) fn paint_round_handle(painter: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
     painter.circle_filled(at, HANDLE_R, ink);
     painter.circle_stroke(at, HANDLE_R, egui::Stroke::new(2.0, egui::Color32::WHITE));
+}
+
+/// A shadow's offset handle's fill, on the canvas and on the tile: white, or
+/// half faded while its X or Y is bound to a variable.
+pub(crate) fn offset_ink(held: bool) -> Color {
+    Color::WHITE.with_alpha(if held { 0.5 } else { 1.0 })
+}
+
+/// The shadow an effect kind casts, drop or inner.
+fn shadow_of(kind: &mastik_core::EffectKind) -> Option<&mastik_core::Shadow> {
+    match kind {
+        mastik_core::EffectKind::DropShadow(s) | mastik_core::EffectKind::InnerShadow(s) => Some(s),
+        _ => None,
+    }
 }
 
 /// The grey a ramp end's handle is filled with: white for no blur, darkening
@@ -1043,7 +1197,7 @@ fn gradient_readout(brush: &Brush, grab: Grab) -> Option<String> {
             ))
         }
         Grab::Turn => paint::sweep_geom(brush).map(|(_, deg)| format!("{deg:.0}°")),
-        Grab::Stop(_) | Grab::Centre | Grab::Origin | Grab::TileCorner => None,
+        Grab::Stop(_) | Grab::Centre | Grab::Origin | Grab::TileCorner | Grab::Offset => None,
     }
 }
 
@@ -1654,6 +1808,116 @@ mod canvas_tests {
             "an eighth about the end: {r:?}"
         );
         assert!(near(r.to, end), "the end stayed under Shift: {r:?}");
+    }
+
+    /// The ramp fixture's rect, its picker closed, carrying a drop shadow at
+    /// (10, 20) whose popover is open.
+    fn app_with_a_shadow(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let (mut app, id) = app_with_a_ramp(ctx);
+        app.picker = None;
+        app.session.commit(Transaction(vec![Operation::SetEffects {
+            id,
+            effects: mastik_core::keyed_by_position([Effect::new(
+                mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+                    offset: Vec2::new(10.0, 20.0),
+                    ..Default::default()
+                }),
+            )]),
+        }]));
+        app.effect_menu = Some((id, 0));
+        frame(ctx, &mut app, Vec::new(), Default::default());
+        (app, id)
+    }
+
+    fn offset(app: &MastikApp, id: NodeId) -> Vec2 {
+        match &app.session.doc.get(id).unwrap().effects()[0].kind {
+            mastik_core::EffectKind::DropShadow(s) => s.offset,
+            other => panic!("a drop shadow: {other:?}"),
+        }
+    }
+
+    /// At 25%, where the handle covers the offset it sets, a drag from 3 points
+    /// off the handle moves the offset by the pointer's travel alone, as one undo
+    /// step that leaves the rect where it was.
+    ///
+    /// flip: `offset_drag_effect` throwing to the pointer itself (no `held - press`)
+    /// → fails at the offset assertion (102 across, not 90).
+    #[test]
+    fn a_shadows_handle_moves_its_offset_by_the_pointers_travel() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_shadow(&ctx);
+        app.session.camera.zoom = 0.25;
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        assert!(app.edited_shadow().is_some(), "the handle is up");
+        assert!(app.gradient_handles_up(), "and the box steps aside");
+        let depth = app.session.history.undo_depth();
+        // The handle sits at (110, 70); 3 points right of it is 12 units at 25%.
+        let press = Point::new(122.0, 70.0);
+        drag(
+            &ctx,
+            &mut app,
+            press,
+            press + Vec2::new(80.0, 80.0),
+            Default::default(),
+        );
+        assert_eq!(offset(&app, id), Vec2::new(90.0, 100.0));
+        let node = app.session.doc.get(id).unwrap();
+        assert_eq!(node.transform(), Affine::IDENTITY, "the rect did not move");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
+    /// While X is bound to a variable the handle is drawn but takes no press: the
+    /// drag from it leaves the offset as stored.
+    ///
+    /// flip: `grab_at` without its `held` gate → fails at the offset assertion.
+    #[test]
+    fn a_bound_offset_handle_takes_no_press() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_shadow(&ctx);
+        let mut doc = app.session.doc.clone();
+        let mut ids = IdSource::new(0x6B0);
+        let (mode, var) = (ids.mint_mode(), ids.mint_var());
+        doc.apply(&Transaction(vec![
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: mastik_core::Mode {
+                    id: mode,
+                    name: "Default".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: mastik_core::Variable {
+                    id: var,
+                    name: "x".into(),
+                    kind: mastik_core::VarKind::Number,
+                    cells: [(mode, mastik_core::Cell::Number(10.0))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ]))
+        .expect("a variable");
+        let item = doc.get(id).unwrap().effects()[0].id;
+        let bind = mastik_core::bind_effect_ops(&doc, id, item, mastik_core::EFFECT_X, var);
+        doc.apply(&Transaction(bind)).expect("the binding");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        app.effect_menu = Some((id, 0));
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        assert!(app.edited_shadow().is_some(), "the handle is drawn");
+        let before = offset(&app, id);
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(110.0, 70.0),
+            Point::new(150.0, 90.0),
+            Default::default(),
+        );
+        assert_eq!(offset(&app, id), before);
     }
 
     /// A selected 200 × 100 rect at the origin filled with a pattern of a 20 × 10

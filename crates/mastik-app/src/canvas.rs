@@ -3863,8 +3863,8 @@ impl MastikApp {
             ui.ctx().request_repaint();
             return;
         }
-        if matches!(self.drag, Drag::BlurRamp { .. }) {
-            self.update_ramp_drag(world, shift);
+        if matches!(self.drag, Drag::EffectHandle { .. }) {
+            self.update_handle_drag(world, shift);
             ui.ctx().request_repaint();
             return;
         }
@@ -4017,7 +4017,7 @@ impl MastikApp {
             Drag::Gradient { .. }
             | Drag::Mesh { .. }
             | Drag::MeshPick { .. }
-            | Drag::BlurRamp { .. }
+            | Drag::EffectHandle { .. }
             | Drag::WidthPoint { .. }
             | Drag::CropPan { .. }
             | Drag::CropResize { .. }
@@ -4114,12 +4114,13 @@ impl MastikApp {
                 press,
             } => self.finish_mesh_drag(id, slot, grab, &from, press, world, (shift, alt)),
             Drag::MeshPick { origin } => self.finish_mesh_pick(origin, world),
-            Drag::BlurRamp {
+            Drag::EffectHandle {
                 id,
                 index,
                 grab,
                 from,
-            } => self.finish_ramp_drag((id, index, grab), &from, world, shift),
+                press,
+            } => self.finish_handle_drag((id, index, grab), (&from, press), world, shift),
             Drag::WidthPoint {
                 id,
                 index,

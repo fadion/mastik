@@ -187,7 +187,7 @@ fn carry(xf: Affine, v: Vec2) -> Vec2 {
 /// there, read in the layer's own space (`xf` its world transform, `centre` its
 /// box's centre) and rounded to whole units. Under Shift the axis that moved
 /// least since the press keeps `from`'s value, as a canvas drag holds one.
-pub(super) fn thrown(xf: Affine, centre: Point, world: Point, from: Vec2, shift: bool) -> Vec2 {
+pub(crate) fn thrown(xf: Affine, centre: Point, world: Point, from: Vec2, shift: bool) -> Vec2 {
     let reach = super::MAX_OFFSET;
     let v = xf.inverse() * world - centre;
     let mut v = Vec2::new(
@@ -1235,10 +1235,7 @@ impl MastikApp {
                     both(&|st| egui::Shape::line_segment([centre, at], st));
                 }
                 gradient::paint_handle_halo(&painter, at);
-                let ink = match bound {
-                    Some(_) => egui::Color32::WHITE.gamma_multiply(0.5),
-                    None => egui::Color32::WHITE,
-                };
+                let ink = ui::color_to_egui(gradient::offset_ink(bound.is_some()));
                 gradient::paint_round_handle(&painter, at, ink);
             }
             (
@@ -1495,7 +1492,7 @@ impl MastikApp {
 
     /// The first variable X or Y of effect `index` is bound to on any subject, by
     /// name, which holds the tile's handle still.
-    fn offset_binding(&self, subjects: &[NodeId], index: usize) -> Option<String> {
+    pub(crate) fn offset_binding(&self, subjects: &[NodeId], index: usize) -> Option<String> {
         let doc = &self.session.doc;
         subjects.iter().find_map(|id| {
             let e = doc.get(*id)?.effects().get(index)?;

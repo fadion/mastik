@@ -139,14 +139,16 @@ pub enum Drag {
     MeshPick {
         origin: Point,
     },
-    /// Dragging an end of the ramp of effect `index` of `id`, a progressive blur
-    /// whose popover is open (`crate::gradient`). Each frame re-derives from
-    /// `from`, the effect as stored at the press.
-    BlurRamp {
+    /// Dragging a canvas handle of effect `index` of `id` whose popover is open
+    /// (`crate::gradient`): a progressive blur's ramp end or a shadow's offset.
+    /// Each frame re-derives from `from`, the effect as stored at the press, and
+    /// `press`, where it landed in the world.
+    EffectHandle {
         id: NodeId,
         index: usize,
         grab: crate::gradient::Grab,
         from: Box<mastik_core::Effect>,
+        press: Point,
     },
     /// Dragging a width handle of stroke `index` of `id`, a profiled stroke whose
     /// popover is open (`crate::width_handles`). Each frame re-derives from

@@ -396,9 +396,20 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
   filled grey by its radius, darker for more (`ramp_grey`: data, so not a theme colour), with no
   stops. An end drags as a linear end does (`moved_end`, `box_snapped`: Shift holds it to eighths of a
   turn, else it snaps to the box's nine points) and is written back on the normalised box.
-  `Drag::BlurRamp` previews the stack and commits one *Effects* step.
+  `Drag::EffectHandle` previews the stack and commits one *Effects* step.
+- **A shadow's offset is the same mode** while its effect popover is open (`edited_shadow`, a drop
+  or inner shadow, the layer the whole selection): one white `HANDLE_R` handle where the offset puts
+  the layer's centre, on a stem from the centre (`offset_marks`), the tile's handle on the canvas.
+  **A drag moves the offset by the pointer's travel from the press, never to the pointer**
+  (`offset_drag_effect`, through the tile's `thrown`: the layer's space, whole units, Shift keeping
+  the axis that moved least). Every handle keeps its screen size at any zoom, so at low zoom the
+  handle covers the offset it sets: a throw to the pointer would jump by the press's distance from
+  the handle's centre over the zoom, up to 80 units at 10%; the readout carries the exact value. While X
+  or Y is bound the handle is drawn faded (`offset_ink`, shared with the tile) and arms nothing.
+  `Drag::EffectHandle` commits one *Effects* step.
 - A readout pill (the spacing handles' `paint_label`) shows angle and length, the radii (and turn),
-  the start angle, a pattern's tile as `W × H · S%`, or a ramp end's radius. Cursor: the arrow with a Dot badge over a handle or dot and through its drag, the
+  the start angle, a pattern's tile as `W × H · S%`, a ramp end's radius, or a shadow's offset as
+  `X x · Y y`. Cursor: the arrow with a Dot badge over a handle or dot and through its drag, the
   plain arrow over the bare guide, where the ghost dot is the affordance. A locked layer draws the handles and arms none
   of them.
 

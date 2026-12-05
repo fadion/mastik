@@ -61,6 +61,7 @@ pub(crate) use export::{
 pub(crate) use inspector::CropShape;
 pub(crate) use inspector::{
     CropAspect, IMAGE_FOLDED, ImageCard, MultiField, effect_glyph, image_fold_key, interacting,
+    thrown,
 };
 pub use layers::LayerDrag;
 /// The kind icon shared by the tree and the inspector header.

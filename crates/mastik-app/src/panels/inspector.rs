@@ -1004,6 +1004,7 @@ pub(super) fn popup_rule(ui: &mut egui::Ui) {
 }
 
 mod effect_tile;
+pub(crate) use effect_tile::thrown;
 
 /// An effect's blend mode combo, `width` wide and [`ui::CONTROL_H`] tall: a
 /// shadow's and a noise's. Pass through is left out, since an effect is no
@@ -12712,14 +12713,14 @@ impl MastikApp {
         ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         // `on_picker`: the shadow swatch's detached picker is a separate layer at
         // `Order::Middle`, so neither the overlay nor the menu term covers it. A
-        // progressive blur's ramp on the canvas counts too, as the picker's own
-        // gradient handles keep it open.
+        // progressive blur's ramp or a shadow's offset on the canvas counts too, as
+        // the picker's own gradient handles keep it open.
         let (rect, ppp) = (self.canvas_rect, self.canvas_ppp);
-        let on_ramp = self.edited_ramp().is_some()
+        let on_handle = (self.edited_ramp().is_some() || self.edited_shadow().is_some())
             && ctx
                 .pointer_interact_pos()
                 .is_some_and(|p| self.gradient_claims(p, rect, ppp));
-        let on_picker = on_ramp
+        let on_picker = on_handle
             || ctx
                 .pointer_interact_pos()
                 .and_then(|p| ctx.layer_id_at(p))
