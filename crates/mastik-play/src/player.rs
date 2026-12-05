@@ -488,6 +488,13 @@ impl Player {
         self.focus
     }
 
+    /// Whether a drag is under way that nothing in the prototype took — no
+    /// swipe, drag reaction, following layer or scrolling frame — so a shell
+    /// scrolls its own stage with it, as a phone's finger expects.
+    pub fn drag_left(&self) -> bool {
+        self.press.as_ref().is_some_and(|p| p.dragging && !p.taken)
+    }
+
     /// Whether anything will change without input: a transition, a timer, the
     /// hints' flash. A shell may stop ticking while this is false.
     pub fn is_moving(&self) -> bool {

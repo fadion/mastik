@@ -1751,6 +1751,38 @@ fn a_drag_scrolls_the_frame_that_scrolls_its_way() {
     );
 }
 
+/// A drag nothing in the prototype takes is left to the shell, for its stage;
+/// one a scrolling frame takes is not, and neither is a press not yet a drag.
+///
+/// flip: `pointer_move` never setting `taken` → fails at "the frame took it".
+#[test]
+fn a_drag_nothing_takes_is_left_to_the_shell() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    fx.rect(a, "Card", 0.0, 0.0, 200.0, 40.0);
+    let list = fx.node(a, "List", frame_kind(200.0, 40.0), (0.0, 60.0));
+    fx.rect(list, "Rows", 0.0, 0.0, 200.0, 200.0);
+    fx.play_settings(
+        list,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    p.input(Input::PointerDown(Point::new(100.0, 20.0)));
+    assert!(!p.drag_left(), "a press is no drag");
+    p.input(Input::PointerMove(Point::new(100.0, 5.0)));
+    assert!(p.drag_left(), "nothing took it");
+    p.input(Input::PointerUp(Point::new(100.0, 5.0)));
+    assert!(!p.drag_left(), "over once released");
+
+    p.input(Input::PointerDown(Point::new(100.0, 90.0)));
+    p.input(Input::PointerMove(Point::new(100.0, 70.0)));
+    assert!(!p.drag_left(), "the frame took it");
+    p.input(Input::PointerUp(Point::new(100.0, 70.0)));
+}
+
 // ── Motion ──────────────────────────────────────────────────────────────────
 
 /// Smart animate pairs layers by name: the paired one moves and resizes between

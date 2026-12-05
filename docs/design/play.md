@@ -66,6 +66,7 @@ pointer events back into it.
 | --- | --- |
 | `Player::new(doc, Start::Flow(r) \| Start::Frame(f), actor)` | Start; `StartError` when the flow or frame is not there |
 | `input(Input) -> bool` | Pointer move, down, up, leave; wheel; a key; text; a state-card value or mode; `Touch(bool)`, whether the pointer is a finger; `PlaySize`, as `set_play_size`; `ReduceMotion(bool)`, timelines held at their design (`motion.md`, *Play*). Answers whether the prototype used it, so an unused Escape goes back to the editor |
+| `drag_left()` | Whether a drag is under way that nothing in the prototype took, for a shell to scroll its own stage with |
 | `tick(ms)` | Advance time: timers, held clicks and long presses fire at their own times, motions move on |
 | `scene() -> Scene` | What to draw now |
 | `hotspots()` | The rectangles of the layers that take a person's act in the frame that takes input, for the hints |

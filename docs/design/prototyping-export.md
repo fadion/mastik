@@ -256,7 +256,10 @@ canvas, the drawing and the page around them.
 - **Input** goes to the engine in screen space, mapped back by the placement's scale: the
   canvas's pointer down, move, up, leave and cancel (captured during a press), the wheel
   (deltas in lines or pages made pixels; the page scrolls when no frame used it), and the
-  window's keys without Ctrl, Alt or Meta. A key is named as a key trigger records it (egui's
+  window's keys without Ctrl, Alt or Meta. The canvas takes every touch (`touch-action: none`),
+  so a finger's drag that nothing in the prototype takes (`Player::drag_left`: no swipe, drag
+  reaction, following layer or scrolling frame) scrolls the stage by the finger's travel, and
+  one lifted while moving flings it on, decaying, as a page does. A key is named as a key trigger records it (egui's
   `Key::name`: `Left`, `Space`, `Comma`); while an input is focused a printable key is text.
 - **Reduced motion**: `start` gives the engine `Input::ReduceMotion` from the browser's
   `prefers-reduced-motion`, and `play_flow` carries it to the flow it starts. `reduce_motion`,

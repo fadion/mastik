@@ -106,6 +106,9 @@ pub(crate) struct Press {
     pub(crate) spent: bool,
     /// Whether a swipe reaction took the drag, so nothing else moves with it.
     pub(crate) swipe: bool,
+    /// Whether anything in the prototype took the drag once it became one: a
+    /// swipe, a drag reaction, a following layer or a scrolling frame.
+    pub(crate) taken: bool,
 }
 
 /// A click held back because a second could still make it a double click.
@@ -474,6 +477,8 @@ impl Player {
                         press.scroll_start = self.scroll_offset(f);
                     }
                 }
+                press.taken =
+                    press.swipe || dragged || press.follower.is_some() || press.scroller.is_some();
                 used = true;
             }
             if let Some(f) = press.scroller {
@@ -535,6 +540,7 @@ impl Player {
             long,
             spent: false,
             swipe: false,
+            taken: false,
         });
         let mut used = self.fire(&chain, &|t| *t == Trigger::Press);
         used |= self.fire_while(&chain, true);

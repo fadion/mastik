@@ -1244,6 +1244,23 @@ const BOOT: &str = r##"(async () => {
       const t = e.pointerType === "touch";
       if (t !== touching) { touching = t; player.set_touch(t); }
     };
+    // The canvas takes every touch (`touch-action: none`), so a finger's drag
+    // the prototype leaves scrolls the stage here, flung on release as a page is.
+    let pan = null, fling = 0;
+    const panBy = (dx, dy) => { stage.scrollLeft -= dx; stage.scrollTop -= dy; };
+    const flingFrom = (vx, vy) => {
+      let last = performance.now();
+      const step = now => {
+        const dt = now - last;
+        last = now;
+        panBy(vx * dt, vy * dt);
+        const keep = Math.exp(-dt / 325);
+        vx *= keep;
+        vy *= keep;
+        fling = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+      };
+      fling = requestAnimationFrame(step);
+    };
     canvas.addEventListener("pointerdown", e => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -1253,6 +1270,11 @@ const BOOT: &str = r##"(async () => {
         showPanel();
         return after();
       }
+      cancelAnimationFrame(fling);
+      fling = 0;
+      pan = e.pointerType === "touch"
+        ? { x: e.clientX, y: e.clientY, t: e.timeStamp, vx: 0, vy: 0 }
+        : null;
       canvas.setPointerCapture(e.pointerId);
       commitComposition();
       player.pointer_down(...local(e));
@@ -1266,6 +1288,14 @@ const BOOT: &str = r##"(async () => {
         return after();
       }
       player.pointer_move(x, y);
+      if (pan && player.drag_left()) {
+        const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+        const dt = Math.max(1, e.timeStamp - pan.t);
+        panBy(dx, dy);
+        pan.vx = dx / dt;
+        pan.vy = dy / dt;
+      }
+      if (pan) Object.assign(pan, { x: e.clientX, y: e.clientY, t: e.timeStamp });
       canvas.style.cursor = player.over_hotspot(x, y) ? "pointer" : "";
       after();
     });
@@ -1279,6 +1309,11 @@ const BOOT: &str = r##"(async () => {
     };
     canvas.addEventListener("pointerup", e => {
       if (e.button !== 0 || inspecting) return;
+      // A finger lifted while still moving carries the stage on.
+      if (pan && e.timeStamp - pan.t < 80 && Math.hypot(pan.vx, pan.vy) > 0.1) {
+        flingFrom(pan.vx, pan.vy);
+      }
+      pan = null;
       player.pointer_up(...local(e));
       followFocus();
       after();
@@ -1318,7 +1353,7 @@ const BOOT: &str = r##"(async () => {
       followFocus();
       after();
     });
-    canvas.addEventListener("pointercancel", () => { player.pointer_leave(); after(); });
+    canvas.addEventListener("pointercancel", () => { pan = null; player.pointer_leave(); after(); });
     canvas.addEventListener("pointerleave", e => {
       if (inspecting) { over = ""; return after(); }
       if (canvas.hasPointerCapture(e.pointerId)) return;

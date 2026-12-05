@@ -420,6 +420,12 @@ impl Player {
         self.play.input(Input::PointerUp(at))
     }
 
+    /// Whether the drag under way is one the prototype left, for the page to
+    /// scroll the stage with: a finger meets `touch-action: none` on the canvas.
+    pub fn drag_left(&self) -> bool {
+        self.play.drag_left()
+    }
+
     pub fn pointer_leave(&mut self) -> bool {
         self.play.input(Input::PointerLeave)
     }
