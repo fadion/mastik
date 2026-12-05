@@ -7,6 +7,7 @@ use super::inspector::{
     FRAME_PRESETS, carried_unit, escaped, identity_card, identity_glyph, interacting,
 };
 use super::paint::{self, PaintSlot};
+use super::proto_picture::{self as pic, Gesture};
 use crate::app::MastikApp;
 use crate::preview::Drag;
 use crate::theme::{self, color, icon};
@@ -89,6 +90,30 @@ pub(crate) struct ProtoState {
     /// A library script's copy the popover's edit names, committed by the
     /// next [`MastikApp::write_reactions`] in the same step as that edit.
     pub script_in: Option<Operation>,
+    /// The Prototype card's last-touched control, by its layer: its drawing
+    /// lights the part that control sets and fades the rest.
+    pub touched: Option<(NodeId, Touched)>,
+}
+
+/// The part of a Prototype card drawing the last-touched control sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Touched {
+    Scroll(pic::ScrollPart),
+    Drag(pic::DragPart),
+}
+
+/// [`ui::labelled`] whose eyebrow is also lit while the drawing above lights
+/// what it sets: lit by the drawing or under the pointer.
+fn labelled_part<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    lit: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    match lit {
+        true => ui::labelled_lit(ui, label, true, add),
+        false => ui::labelled(ui, label, add),
+    }
 }
 
 /// One of prototype mode's marks on the canvas that a drag moves.
@@ -696,7 +721,8 @@ fn preview_id(ui: &egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug) -> eg
     ui.scope_id().with(("motion-preview", salt))
 }
 
-/// An overlay's positions, in the *Position* menu's order.
+/// An overlay's positions and their names, which the place well's dots and
+/// the name under it read.
 const OVERLAY_POSITIONS: [(OverlayPosition, &str); 8] = [
     (OverlayPosition::Centre, "Centre"),
     (OverlayPosition::TopLeft, "Top left"),
@@ -1331,6 +1357,45 @@ fn target_words(doc: &Document, holder: NodeId, a: &Action) -> (String, Option<&
         }
         Action::Back | Action::CloseOverlay { .. } => (String::new(), None),
     }
+}
+
+/// The tile an action's popover heads its transition with, named from the
+/// action: `None` for an action that moves nothing.
+fn action_picture(doc: &Document, holder: NodeId, a: &Action) -> Option<pic::ActionPicture> {
+    let here = screen_of(doc, holder).map_or_else(|| "This screen".into(), |s| name(doc, s));
+    let (to, _) = target_words(doc, holder, a);
+    let (family, from) = match a {
+        Action::Navigate { .. } => (pic::Family::Screen, here),
+        Action::OpenOverlay { settings, .. } | Action::SwapOverlay { settings, .. } => (
+            pic::Family::Overlay {
+                position: settings.position,
+                closing: false,
+                swap: matches!(a, Action::SwapOverlay { .. }),
+            },
+            here,
+        ),
+        Action::CloseOverlay { .. } => {
+            let family = pic::Family::Overlay {
+                position: OverlayPosition::Centre,
+                closing: true,
+                swap: false,
+            };
+            return Some(pic::ActionPicture {
+                family,
+                from: "Overlay".into(),
+                to: here,
+            });
+        }
+        Action::ScrollTo { .. } => (pic::Family::Scroll, here),
+        Action::ChangeState { instance, .. } => {
+            let inst = mastik_core::prototype::resolve_target(doc, holder, *instance);
+            let now = mastik_core::component::main_of(doc, inst)
+                .map_or_else(|| name(doc, inst), |m| name(doc, m));
+            (pic::Family::State, now)
+        }
+        _ => return None,
+    };
+    Some(pic::ActionPicture { family, from, to })
 }
 
 /// The row a row action acts on, as its row in the card says it.
@@ -2228,8 +2293,74 @@ const fn spring(mass: f64, stiffness: f64, damping: f64) -> Timing {
     }
 }
 
+/// A timing's motion as the graph and the thumbnails evaluate it; a curve's
+/// timing reads as its curve.
+fn spring_ease(t: Timing) -> mastik_core::motion::Ease {
+    use mastik_core::motion::Ease;
+    match t {
+        Timing::Spring {
+            mass,
+            stiffness,
+            damping,
+        } => Ease::Spring {
+            mass,
+            stiffness,
+            damping,
+        },
+        Timing::Ease { curve, .. } => Ease::Curve(curve),
+    }
+}
+
+/// A spring's three numbers as the feel menu notes them: *1 / 300 / 30*.
+fn spring_numbers(t: Timing) -> String {
+    match t {
+        Timing::Spring {
+            mass,
+            stiffness,
+            damping,
+        } => format!(
+            "{} / {} / {}",
+            ui::number(2)(mass, 0..=2),
+            ui::number(2)(stiffness, 0..=2),
+            ui::number(2)(damping, 0..=2)
+        ),
+        Timing::Ease { .. } => String::new(),
+    }
+}
+
+/// A spring's named feel, `None` for a custom one or a curve.
+fn spring_feel(t: Timing) -> Option<&'static str> {
+    SPRING_PRESETS
+        .iter()
+        .find(|(_, p)| *p == t)
+        .map(|(l, _)| *l)
+}
+
+/// An action's tile over its transition's rows, then its readout: played on
+/// the clock of the ease graph keyed `graph`, hovered or not.
+fn action_tile(
+    ui: &mut egui::Ui,
+    graph: egui::Id,
+    picture: &pic::ActionPicture,
+    t: Transition,
+    w: f32,
+) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, pic::PICTURE_H), egui::Sense::hover());
+    if resp.hovered() {
+        ui::ease_graph_play(ui.ctx(), graph);
+    }
+    let at = ui::ease_graph_progress(ui.ctx(), graph).map(|v| v as f32);
+    pic::paint_action_tile(&ui.painter_at(rect), rect, picture, t.kind, t.direction, at);
+    let timing = pic::timing_words(t.timing, spring_feel(t.timing));
+    let sentence = pic::tile_sentence(picture, t.kind, t.direction, &timing);
+    ui::readout_line(ui, w, ui::READOUT_H, &sentence);
+}
+
 /// How far under the layer that opens it a *Manual* overlay starts, in units.
 const MANUAL_OVERLAY_GAP: f64 = 8.0;
+/// The *Manual* button beside an overlay's place: room for its word at
+/// [`ui::CONTROL_PT`] and the button's insets.
+const MANUAL_BUTTON_W: f32 = 72.0;
 /// The width of the accent edge on the page's first flow's name field in the
 /// Flows card.
 const FIRST_FLOW_BAR: f32 = 3.0;
@@ -3803,6 +3934,9 @@ impl MastikApp {
                         "Drag a dot on the layer's edge onto a frame, or add an interaction with +",
                     );
                 }
+                if reactions.iter().any(|r| !r.actions.is_empty()) {
+                    app.interactions_head(ui, id, &reactions);
+                }
                 let states = source
                     .as_ref()
                     .map(|s| mastik_core::reset::item_states(s, &reactions));
@@ -3893,6 +4027,87 @@ impl MastikApp {
             // A copy prepared this frame with no edit to carry it is dropped.
             None => self.proto.script_in = None,
         }
+    }
+
+    /// The Interactions card's drawing and its readout: the layer on its
+    /// screen, a link to each place it leads, the picked block's lit, and the
+    /// actions with no place to go counted.
+    fn interactions_head(&self, ui: &mut egui::Ui, id: NodeId, reactions: &[Keyed<Reaction>]) {
+        let doc = &self.session.doc;
+        let picked = self.picked_block(id);
+        let mut reaches: Vec<(NodeId, pic::Reach)> = Vec::new();
+        let (mut more, mut missing) = (0, 0);
+        for r in reactions {
+            let lit = picked.is_none_or(|b| b == r.id);
+            let mut stack: Vec<(&Keyed<Action>, bool)> =
+                r.actions.iter().rev().map(|k| (k, false)).collect();
+            while let Some((k, conditional)) = stack.pop() {
+                let place = match &k.value {
+                    Action::Navigate { to, .. } => Some((*to, false)),
+                    Action::OpenOverlay { overlay, .. } | Action::SwapOverlay { overlay, .. } => {
+                        Some((*overlay, true))
+                    }
+                    Action::Conditional { .. } => {
+                        let nested: Vec<_> = k.value.nested().collect();
+                        stack.extend(nested.into_iter().rev().map(|n| (n, true)));
+                        continue;
+                    }
+                    _ => None,
+                };
+                let Some((to, overlay)) = place else {
+                    more += 1;
+                    continue;
+                };
+                let to = mastik_core::prototype::resolve_target(doc, id, to);
+                if doc.get(to).is_none() {
+                    missing += 1;
+                    continue;
+                }
+                match reaches.iter_mut().find(|(n, _)| *n == to) {
+                    Some((_, r)) => r.lit |= lit,
+                    None => reaches.push((
+                        to,
+                        pic::Reach {
+                            name: name(doc, to),
+                            overlay,
+                            conditional,
+                            lit,
+                        },
+                    )),
+                }
+            }
+        }
+        let reaches: Vec<pic::Reach> = reaches.into_iter().map(|(_, r)| r).collect();
+        let drawn = reaches.len().min(pic::REACH_MAX);
+        more += reaches.len() - drawn;
+        let screen = screen_of(doc, id);
+        let source = screen.map_or_else(|| "This screen".into(), |s| name(doc, s));
+        // The layer's box in its screen, 0 to 1 each way; a screen's own
+        // interactions draw it as a bar along its foot.
+        let unit = egui::Rect::from_min_max(egui::pos2(0.15, 0.78), egui::pos2(0.85, 0.88));
+        let layer = screen
+            .filter(|s| *s != id)
+            .and_then(|s| self.world_bounds(s).zip(self.world_bounds(id)))
+            .map_or(unit, |(s, l)| {
+                let u =
+                    |x: f64, lo: f64, span: f64| ((x - lo) / span.max(1.0)).clamp(0.0, 1.0) as f32;
+                egui::Rect::from_min_max(
+                    egui::pos2(u(l.x0, s.x0, s.width()), u(l.y0, s.y0, s.height())),
+                    egui::pos2(u(l.x1, s.x0, s.width()), u(l.y1, s.y0, s.height())),
+                )
+            });
+        let w = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, pic::PICTURE_H), egui::Sense::hover());
+        pic::paint_interactions(
+            &ui.painter_at(rect),
+            rect,
+            &source,
+            layer,
+            &reaches[..drawn],
+            more,
+        );
+        let sentence = pic::interactions_sentence(&name(doc, id), &reaches[..drawn], more, missing);
+        ui::readout_line(ui, w, ui::READOUT_H, &sentence);
     }
 
     /// One reaction's block: its trigger's row, then its actions.
@@ -4361,11 +4576,16 @@ impl MastikApp {
         let mut pick = None;
         let current = r.trigger.clone();
         let face = ui::glyph_and_text(icon::INTERACTION, &label);
-        // A row of the list, dimmed with its reason where it cannot apply.
-        let row = |ui: &mut egui::Ui, label: &str, on: bool, why: Option<&str>| {
+        // A row of the list wearing its gesture, dimmed with its reason where it
+        // cannot apply.
+        let row = |ui: &mut egui::Ui, g: Gesture, label: &str, on: bool, why: Option<&str>| {
+            let mark = move |p: &egui::Painter, r: egui::Rect, ink: egui::Color32| {
+                pic::paint_gesture(p, r, g, ink);
+            };
             let r = ui::menu_row(
                 ui,
                 ui::MenuRow::new("", label)
+                    .mark(&mark)
                     .selected(on)
                     .enabled(why.is_none()),
                 ui::MENU_ROW_H,
@@ -4385,14 +4605,14 @@ impl MastikApp {
                     Trigger::Swipe { .. } => "On swipe".into(),
                     _ => trigger_label(doc, id, &t),
                 };
-                if row(ui, &label, on, None).clicked() && !on {
+                if row(ui, Gesture::of(&t), &label, on, None).clicked() && !on {
                     pick = Some(TriggerPick::Set(t));
                 }
             }
             let follows = doc.get(id).is_some_and(|n| n.play().follow.is_some());
             let on = matches!(current, Trigger::Drop { .. });
             let why = (!follows).then_some("Only a layer that follows the drag drops");
-            if row(ui, "On drop", on, why).clicked() && !on {
+            if row(ui, Gesture::Drop, "On drop", on, why).clicked() && !on {
                 pick = Some(TriggerPick::Set(Trigger::Drop {
                     at: DropAt::Anywhere,
                 }));
@@ -4400,18 +4620,18 @@ impl MastikApp {
             ui::menu_sep(ui);
             ui::menu_eyebrow(ui, "Other");
             let on = matches!(current, Trigger::Key { .. });
-            if row(ui, "Key…", on, None).clicked() {
+            if row(ui, Gesture::Key, "Key…", on, None).clicked() {
                 pick = Some(TriggerPick::Key);
             }
             let on = matches!(current, Trigger::After { .. });
-            if row(ui, "After delay", on, None).clicked() && !on {
+            if row(ui, Gesture::After, "After delay", on, None).clicked() && !on {
                 pick = Some(TriggerPick::Set(Trigger::After { ms: 1000 }));
             }
             let on = matches!(current, Trigger::VariableChanges { .. });
             let why = first_var
                 .is_none()
                 .then_some("This document has no variables");
-            if row(ui, "When a variable changes", on, why).clicked()
+            if row(ui, Gesture::Variable, "When a variable changes", on, why).clicked()
                 && !on
                 && let Some(var) = first_var
             {
@@ -4419,7 +4639,7 @@ impl MastikApp {
             }
             let on = matches!(current, Trigger::TableChanges { .. });
             let why = first_table.is_none().then_some(NO_TABLES);
-            if row(ui, "When a table changes", on, why).clicked()
+            if row(ui, Gesture::Table, "When a table changes", on, why).clicked()
                 && !on
                 && let Some(table) = first_table
             {
@@ -4427,7 +4647,7 @@ impl MastikApp {
             }
             let on = matches!(current, Trigger::ScrollPast { .. });
             let why = first_scroller.is_none().then_some("No frame here scrolls");
-            if row(ui, "When scrolled past", on, why).clicked()
+            if row(ui, Gesture::ScrollPast, "When scrolled past", on, why).clicked()
                 && !on
                 && let Some(frame) = first_scroller
             {
@@ -4439,7 +4659,7 @@ impl MastikApp {
             }
             let on = matches!(current, Trigger::FrameOpens);
             let why = (!a_screen).then_some("Only a frame opens");
-            if row(ui, "When the frame opens", on, why).clicked() && !on {
+            if row(ui, Gesture::FrameOpens, "When the frame opens", on, why).clicked() && !on {
                 pick = Some(TriggerPick::Set(Trigger::FrameOpens));
             }
         });
@@ -4913,7 +5133,10 @@ impl MastikApp {
                     }
                     if let Some(t) = transition_of(&k.value) {
                         ui::card_rule(ui);
-                        if let Some(t2) = self.transition_fields(ui, ("tr", action), t, inner) {
+                        let picture = action_picture(&self.session.doc, id, &k.value);
+                        let fields =
+                            self.transition_fields(ui, ("tr", action), t, inner, picture.as_ref());
+                        if let Some(t2) = fields {
                             edit = Some((
                                 with_transition(&k.value, t2),
                                 "Set transition",
@@ -5692,30 +5915,48 @@ impl MastikApp {
     /// way), and its timing, a curve over a duration or a spring. Answers the
     /// transition changed: by a pick at once, by a number field once it lets go
     /// (held in [`ProtoState::scrub`] meanwhile).
-    pub(crate) fn transition_fields(
+    fn transition_fields(
         &mut self,
         ui: &mut egui::Ui,
         salt: impl std::hash::Hash + std::fmt::Debug + Copy,
         t: Transition,
         w: f32,
+        picture: Option<&pic::ActionPicture>,
     ) -> Option<Transition> {
         let mut out = None;
         let mut kind_pick = None;
+        // The tile plays on the graph's clock; instant has neither.
+        if let Some(p) = picture.filter(|_| t.kind != TransitionKind::Instant) {
+            action_tile(ui, preview_id(ui, salt), p, t, w);
+        }
         let kind = transition_label(t.kind);
-        ui::fitted_combo(ui, ("kind", salt), w, ui::combo_text(kind), kind, |ui| {
-            ui::menu_rows(ui);
-            for k in TRANSITION_KINDS {
-                if ui
-                    .selectable_label(k == t.kind, transition_label(k))
-                    .clicked()
-                    && k != t.kind
-                {
-                    kind_pick = Some(k);
+        let face = ui::fitted_combo(
+            ui,
+            ("kind", salt),
+            w,
+            ui::swatch_face_text(kind),
+            kind,
+            |ui| {
+                ui::menu_rows(ui);
+                for k in TRANSITION_KINDS {
+                    let mark = move |p: &egui::Painter, r: egui::Rect, ink: egui::Color32| {
+                        pic::paint_kind(p, r, k, ink);
+                    };
+                    let row = ui::MenuRow::new("", transition_label(k))
+                        .mark(&mark)
+                        .selected(k == t.kind);
+                    if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && k != t.kind {
+                        kind_pick = Some(k);
+                    }
                 }
-            }
-        })
+            },
+        )
         .response
         .on_hover_text("How the screen moves to the next");
+        let worn = move |p: &egui::Painter, r: egui::Rect, ink: egui::Color32| {
+            pic::paint_kind(p, r, t.kind, ink);
+        };
+        ui::face_mark(ui, face.rect, &worn);
         // A pick is answered, but every row below still draws from `t` this
         // frame, so the popover is never one frame short of its rows.
         if let Some(k) = kind_pick {
@@ -5829,9 +6070,9 @@ impl MastikApp {
                     ui.spacing_mut().item_spacing.x = COL;
                     let half = (w - COL) / 2.0;
                     let shown = easing_label(curve);
-                    let face = ui::combo_text(shown);
+                    let face = ui::swatch_face_text(shown);
                     let combo_w = if keys { w } else { half };
-                    ui::fitted_combo(ui, ("curve", salt), combo_w, face, shown, |ui| {
+                    let combo = ui::fitted_combo(ui, ("curve", salt), combo_w, face, shown, |ui| {
                         ui::menu_rows(ui);
                         let labels = EASINGS.iter().map(|(_, l)| *l);
                         ui.set_min_width(ui::menu_width(ui.ctx(), labels, true));
@@ -5851,6 +6092,10 @@ impl MastikApp {
                             }
                         }
                     });
+                    let worn = |p: &egui::Painter, r: egui::Rect, ink: egui::Color32| {
+                        ui::paint_ease_thumb(p, r, curve, ink)
+                    };
+                    ui::face_mark(ui, combo.response.rect, &worn);
                     if keys {
                         return;
                     }
@@ -5935,17 +6180,28 @@ impl MastikApp {
                     .find(|(_, p)| *p == t)
                     .map_or("Custom", |(l, _)| *l);
                 let mut preset = None;
-                ui::fitted_combo(
+                let face = ui::fitted_combo(
                     ui,
                     ("spring-feel", salt),
                     w,
-                    ui::combo_text(shown),
+                    match shown {
+                        "Custom" => ui::combo_text(shown),
+                        _ => ui::swatch_face_text(shown),
+                    },
                     shown,
                     |ui| {
                         ui::menu_rows(ui);
                         for (l, p) in SPRING_PRESETS {
                             let on = shown == l;
-                            if ui.selectable_label(on, l).clicked() && !on {
+                            let thumb = move |pa: &egui::Painter, r: egui::Rect, ink| {
+                                ui::paint_spring_thumb(pa, r, spring_ease(p), ink)
+                            };
+                            let numbers = spring_numbers(p);
+                            let row = ui::MenuRow::new("", l)
+                                .mark(&thumb)
+                                .note(&numbers)
+                                .selected(on);
+                            if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !on {
                                 preset = Some(p);
                             }
                         }
@@ -5953,6 +6209,13 @@ impl MastikApp {
                 )
                 .response
                 .on_hover_text("How the spring feels");
+                // A custom spring wears no feel's picture: nothing is lit.
+                if shown != "Custom" {
+                    let worn = move |pa: &egui::Painter, r: egui::Rect, ink| {
+                        ui::paint_spring_thumb(pa, r, spring_ease(t), ink)
+                    };
+                    ui::face_mark(ui, face.rect, &worn);
+                }
                 if let Some(p) = preset {
                     out = Some(p);
                 }
@@ -6046,23 +6309,73 @@ impl MastikApp {
             let same = |a: &OverlayPosition, b: &OverlayPosition| {
                 std::mem::discriminant(a) == std::mem::discriminant(b)
             };
-            let shown = OVERLAY_POSITIONS
-                .iter()
-                .find(|(p, _)| same(p, &o.position))
-                .map_or("Centre", |(_, l)| *l);
+            let label_of = |p: &OverlayPosition| {
+                OVERLAY_POSITIONS
+                    .iter()
+                    .find(|(x, _)| same(x, p))
+                    .map_or("Centre", |(_, l)| *l)
+            };
+            let shown = label_of(&o.position);
+            let manual = matches!(o.position, OverlayPosition::Manual { .. });
             let mut pick = None;
-            let face = ui::combo_text(shown);
-            ui::fitted_combo(ui, ("overlay-at", action), w, face, shown, |ui| {
-                ui::menu_rows(ui);
-                for (p, l) in OVERLAY_POSITIONS {
-                    let on = same(&p, &o.position);
-                    if ui.selectable_label(on, l).clicked() && !on {
-                        pick = Some(p);
-                    }
+            // The place is picked from dots on a stand-in screen; *Manual* is a
+            // choice of its own, placed on the canvas, since the tile is not to scale.
+            let size = egui::vec2(w, pic::PICTURE_H);
+            let dots = pic::PLACE_DOTS.map(|d| match d {
+                None => ui::WellDot::Hidden,
+                Some(p) if same(&p, &o.position) => ui::WellDot::Lit,
+                Some(_) => ui::WellDot::Off,
+            });
+            let tips = pic::PLACE_DOTS.map(|d| d.map_or_else(String::new, |p| label_of(&p).into()));
+            let placed = [pic::place_box(size, o.position)];
+            let well = ui::flow_well(
+                ui,
+                ui::FlowWell {
+                    size,
+                    kids: if manual { &[] } else { &placed },
+                    ghosts: if manual { &placed } else { &[] },
+                    faded: false,
+                    dots,
+                    dot_tips: &tips,
+                    dot_inset: 0.0,
+                    screen: Some(pic::place_screen(size)),
+                    bands: &[],
+                    mark: None,
+                    tip: "Where the frame shows over the screen",
+                },
+            );
+            if let Some(p) = well.picked.and_then(|i| pic::PLACE_DOTS[i])
+                && !same(&p, &o.position)
+            {
+                pick = Some(p);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = COL;
+                let button = MANUAL_BUTTON_W;
+                let (r, _) = ui.allocate_exact_size(
+                    egui::vec2(w - button - COL, ui::CONTROL_H),
+                    egui::Sense::hover(),
+                );
+                ui.painter().text(
+                    r.left_center(),
+                    egui::Align2::LEFT_CENTER,
+                    shown,
+                    egui::FontId::proportional(ui::CONTROL_PT),
+                    theme::text::dim(),
+                );
+                let state = FieldButton::on_if(manual);
+                let tip = match manual {
+                    true => "Placed by hand; pick a dot to place it by the screen",
+                    false => "Place it by hand, from the top-left of the layer that opens it",
+                };
+                let b = ui::label_button(ui, "Manual", egui::vec2(button, ui::CONTROL_H), state);
+                if b.on_hover_text(tip).clicked() {
+                    pick = Some(match manual {
+                        true => OverlayPosition::Centre,
+                        false => OverlayPosition::Manual { x: 0.0, y: 0.0 },
+                    });
                 }
-            })
-            .response
-            .on_hover_text("Where the frame shows over the screen");
+            });
             if let Some(p) = pick {
                 // *Manual* starts just under the layer that opens it, not over it.
                 let p = match p {
@@ -6590,8 +6903,26 @@ impl MastikApp {
         let mut select = None;
         self.panel(ui, "Prototype", None, |app, ui| {
             let w = ui.available_width();
+            let lit = app.proto.touched.filter(|(n, _)| *n == id).map(|(_, t)| t);
+            let scroll_lit = match lit {
+                Some(Touched::Scroll(p)) => Some(p),
+                _ => None,
+            };
+            let mut touch = None;
             if frame && app.card_fold(ui, "Prototype scrolling", "Scrolling") {
-                ui::labelled(ui, "Axis", |ui| {
+                let names: Vec<String> = pinned.iter().map(|(_, n, _)| n.clone()).collect();
+                let drawn = pic::ScrollPicture {
+                    axis: play.scroll,
+                    snap: play.snap,
+                    align: play.snap_align,
+                    pinned: &names,
+                };
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(w, pic::PICTURE_H), egui::Sense::hover());
+                pic::paint_scrolling(&ui.painter_at(rect), rect, &drawn, scroll_lit);
+                ui::readout_line(ui, w, ui::READOUT_H, &pic::scrolling_sentence(&drawn));
+                let part_lit = |p: pic::ScrollPart| scroll_lit == Some(p);
+                labelled_part(ui, "Axis", part_lit(pic::ScrollPart::Axis), |ui| {
                     let cur = [
                         ScrollAxis::None,
                         ScrollAxis::Vertical,
@@ -6618,6 +6949,9 @@ impl MastikApp {
                             )
                         },
                     );
+                    if pick.is_some() {
+                        touch = Some(Touched::Scroll(pic::ScrollPart::Axis));
+                    }
                     if let Some(i) = pick.filter(|i| *i != cur) {
                         let mut p = play.clone();
                         p.scroll = [
@@ -6632,7 +6966,7 @@ impl MastikApp {
                 // The children pinned in it, a list row each with its pin as the
                 // row's note; a click selects the child, whose card sets the pin.
                 if !pinned.is_empty() {
-                    ui::labelled(ui, "Pinned", |ui| {
+                    labelled_part(ui, "Pinned", part_lit(pic::ScrollPart::Pinned), |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (child, who, pin) in &pinned {
                             let word = if *pin == Pin::Fixed {
@@ -6641,10 +6975,12 @@ impl MastikApp {
                                 "Sticky"
                             };
                             let row = ui::MenuRow::new("", who).note(word);
-                            if ui::menu_row(ui, row, ui::MENU_ROW_H)
-                                .on_hover_text("Select this layer")
-                                .clicked()
-                            {
+                            let resp = ui::menu_row(ui, row, ui::MENU_ROW_H)
+                                .on_hover_text("Select this layer");
+                            if resp.hovered() {
+                                touch = Some(Touched::Scroll(pic::ScrollPart::Pinned));
+                            }
+                            if resp.clicked() {
                                 select = Some(*child);
                             }
                         }
@@ -6652,7 +6988,7 @@ impl MastikApp {
                 }
                 // Snap appears once the frame scrolls.
                 if play.scroll != ScrollAxis::None {
-                    ui::labelled(ui, "Snap", |ui| {
+                    labelled_part(ui, "Snap", part_lit(pic::ScrollPart::Snap), |ui| {
                         let snaps = [Snap::None, Snap::Children, Snap::Pages];
                         let cur = snaps.iter().position(|s| *s == play.snap).unwrap_or(0);
                         let pick = ui::segmented_tipped(
@@ -6671,6 +7007,9 @@ impl MastikApp {
                                 ui::segment_label(p, r, ["None", "Children", "Paging"][i], on)
                             },
                         );
+                        if pick.is_some() {
+                            touch = Some(Touched::Scroll(pic::ScrollPart::Snap));
+                        }
                         if let Some(i) = pick.filter(|i| *i != cur) {
                             let mut p = play.clone();
                             p.snap = snaps[i];
@@ -6699,6 +7038,9 @@ impl MastikApp {
                                     ui::segment_label(p, r, ["Start", "Centre", "End"][i], on)
                                 },
                             );
+                            if pick.is_some() {
+                                touch = Some(Touched::Scroll(pic::ScrollPart::Snap));
+                            }
                             if let Some(i) = pick.filter(|i| *i != cur) {
                                 let mut p = play.clone();
                                 p.snap_align = aligns[i];
@@ -6736,7 +7078,13 @@ impl MastikApp {
             }
             if parent.is_some() {
                 app.scroll_effect_section(ui, id, &play, w, &mut next);
-                app.dragging_section(ui, id, &play, w, &mut next);
+                let drag_lit = match lit {
+                    Some(Touched::Drag(p)) => Some(p),
+                    _ => None,
+                };
+                if let Some(p) = app.dragging_section(ui, id, &play, w, drag_lit, &mut next) {
+                    touch = Some(Touched::Drag(p));
+                }
             }
             if (text || instance) && app.card_fold(ui, "Prototype input", "Input") {
                 ui.scope(|ui| {
@@ -6808,6 +7156,9 @@ impl MastikApp {
                     ui::selection_note(ui, note);
                 });
             }
+            if let Some(t) = touch {
+                app.proto.touched = Some((id, t));
+            }
         });
         if let Some(child) = select {
             self.session.selection.set_one(child);
@@ -6823,20 +7174,43 @@ impl MastikApp {
     /// axis and range, its snap points as offsets from where it is drawn (the
     /// drawn place first, renamable and never removed), its release, and how it
     /// settles. The points come before *Release*, whose *Snaps* waits on one.
+    /// While it follows, a drawing heads the section, lighting `lit`, the part
+    /// the last-touched control sets; answers the part a control here touched.
     fn dragging_section(
         &mut self,
         ui: &mut egui::Ui,
         id: NodeId,
         play: &LayerPlay,
         w: f32,
+        lit: Option<pic::DragPart>,
         next: &mut Option<(LayerPlay, &'static str)>,
-    ) {
+    ) -> Option<pic::DragPart> {
         if !self.card_fold(ui, "Prototype dragging", "Dragging") {
-            return;
+            return None;
         }
+        let mut touch = None;
+        let part_lit = |p: pic::DragPart| lit == Some(p);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
             let on = play.follow.is_some();
+            if let Some(f) = &play.follow {
+                let mut points = vec![(f.drawn_name().to_string(), 0.0, 0.0)];
+                points.extend(
+                    f.points
+                        .iter()
+                        .map(|k| (k.value.name.clone(), k.value.x, k.value.y)),
+                );
+                let drawn = pic::DragPicture {
+                    axis: f.axis,
+                    range: f.range,
+                    release: f.release,
+                    points: &points,
+                };
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(w, pic::PICTURE_H), egui::Sense::hover());
+                pic::paint_dragging(&ui.painter_at(rect), rect, &drawn, lit);
+                ui::readout_line(ui, w, ui::READOUT_H, &pic::dragging_sentence(&drawn));
+            }
             if ui::switch_row(ui, "Follows the drag", on, crate::settings::SWITCH_H)
                 .on_hover_text("While playing, the layer moves with a drag that starts on it")
                 .clicked()
@@ -6860,7 +7234,7 @@ impl MastikApp {
             };
             // In *Scrolling*'s words and order; `None` reads as both, so it is
             // not offered.
-            ui::labelled(ui, "Axis", |ui| {
+            labelled_part(ui, "Axis", part_lit(pic::DragPart::Axis), |ui| {
                 let axes = [
                     ScrollAxis::Vertical,
                     ScrollAxis::Horizontal,
@@ -6883,11 +7257,14 @@ impl MastikApp {
                         ui::segment_label(p, r, ["Vertical", "Horizontal", "Both"][i], on)
                     },
                 );
+                if pick.is_some() {
+                    touch = Some(pic::DragPart::Axis);
+                }
                 if let Some(i) = pick.filter(|i| *i != cur) {
                     *next = Some((with(&|f| f.axis = axes[i]), "Dragging"));
                 }
             });
-            ui::labelled(ui, "Range", |ui| {
+            labelled_part(ui, "Range", part_lit(pic::DragPart::Range), |ui| {
                 let ranges = [FollowRange::Free, FollowRange::Parent, FollowRange::Points];
                 let cur = ranges.iter().position(|r| *r == f.range).unwrap_or(0);
                 let pick = ui::segmented_tipped(
@@ -6906,11 +7283,14 @@ impl MastikApp {
                         ui::segment_label(p, r, ["Free", "Within parent", "Snap points"][i], on)
                     },
                 );
+                if pick.is_some() {
+                    touch = Some(pic::DragPart::Range);
+                }
                 if let Some(i) = pick.filter(|i| *i != cur) {
                     *next = Some((with(&|f| f.range = ranges[i]), "Dragging"));
                 }
             });
-            ui::labelled(ui, "Snap points", |ui| {
+            labelled_part(ui, "Snap points", part_lit(pic::DragPart::Points), |ui| {
                 // Where it is drawn: renamed like the others, never removed.
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = COL;
@@ -6933,6 +7313,7 @@ impl MastikApp {
                     self.drag_point_row(ui, id, play, k, w, &mut gone);
                 }
                 if let Some(p) = gone {
+                    touch = Some(pic::DragPart::Points);
                     *next = Some((
                         with(&|f| f.points.retain(|k| k.id != p)),
                         "Remove snap point",
@@ -6942,6 +7323,7 @@ impl MastikApp {
                     .on_hover_text("Add a snap point")
                     .clicked()
                 {
+                    touch = Some(pic::DragPart::Points);
                     let item = self.session.ids.mint_item();
                     let point = new_drag_point(&f);
                     *next = Some((
@@ -6950,7 +7332,7 @@ impl MastikApp {
                     ));
                 }
             });
-            ui::labelled(ui, "Release", |ui| {
+            labelled_part(ui, "Release", part_lit(pic::DragPart::Release), |ui| {
                 let releases = [Release::Stays, Release::Returns, Release::Snaps];
                 let cur = releases.iter().position(|r| *r == f.release).unwrap_or(0);
                 let has_points = !f.points.is_empty();
@@ -6971,6 +7353,9 @@ impl MastikApp {
                     },
                     |p, i, r, on| ui::segment_label(p, r, ["Stays", "Returns", "Snaps"][i], on),
                 );
+                if pick.is_some() {
+                    touch = Some(pic::DragPart::Release);
+                }
                 if let Some(i) = pick.filter(|i| *i != cur) {
                     *next = Some((with(&|f| f.release = releases[i]), "Dragging"));
                 }
@@ -6979,11 +7364,12 @@ impl MastikApp {
             // point. The transition's timing rows, without a kind or a side; dim
             // while nothing settles, free and staying where it is let go.
             let still = f.range == FollowRange::Free && f.release == Release::Stays;
-            ui::labelled(ui, "Settle", |ui| {
+            labelled_part(ui, "Settle", part_lit(pic::DragPart::Settle), |ui| {
                 let fields = ui::disable_unless(ui, !still, |ui| {
                     self.timing_fields(ui, ("settle", id), f.settle, w, false)
                 });
                 if let Some(t) = fields.inner {
+                    touch = Some(pic::DragPart::Settle);
                     *next = Some((with(&|f| f.settle = t), "Dragging"));
                 }
                 if still {
@@ -6998,6 +7384,7 @@ impl MastikApp {
                 }
             });
         });
+        touch
     }
 
     /// The Prototype card's *With the scroll*: the scrolling frame the effect
@@ -7358,6 +7745,7 @@ impl MastikApp {
             None => ui::HeadAction::inert(icon::PLUS, "Add a frame to start a flow from"),
         };
         let mut next: Option<(Vec<Keyed<Flow>>, &'static str)> = None;
+        let mut play = None;
         let add = self.panel(ui, "Flows", Some(action), |app, ui| {
             if flows.is_empty() {
                 ui::empty_note(
@@ -7373,7 +7761,7 @@ impl MastikApp {
                 }
                 let row = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = COL;
-                    let w = ui.available_width() - ui::CONTROL_H - COL;
+                    let w = ui.available_width() - 2.0 * (ui::CONTROL_H + COL);
                     let half = (w - COL) / 2.0;
                     let key = DraftKey::FlowName(f.id);
                     // Private mode shows the name masked by its place, in a
@@ -7433,6 +7821,12 @@ impl MastikApp {
                             })
                             .collect();
                         next = Some((list, "Change flow"));
+                    }
+                    if ui::field_button(ui, icon::PLAY, ui::CONTROL_H, FieldButton::Off)
+                        .on_hover_text("Play this flow")
+                        .clicked()
+                    {
+                        play = Some(mastik_core::prototype::FlowRef { page, flow: f.id });
                     }
                     if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
                         .on_hover_text("Remove this flow")
@@ -7580,6 +7974,16 @@ impl MastikApp {
         if let Some((flows, label)) = next {
             self.session.name_step(label, icon::INTERACTION);
             self.commit_edit(Transaction(vec![Operation::SetFlows { id: page, flows }]));
+        }
+        // As the flow's chip on the canvas plays it: over the canvas.
+        if let Some(flow) = play {
+            let ctx = ui.ctx().clone();
+            self.play_at(
+                &ctx,
+                mastik_play::Start::Flow(flow),
+                crate::player::Place::Over,
+                false,
+            );
         }
     }
 
@@ -7840,7 +8244,8 @@ impl MastikApp {
                 }
             }
             ui::labelled(ui, "Default transition", |ui| {
-                if let Some(t) = app.transition_fields(ui, ("page-tr", page), play.transition, w) {
+                let fields = app.transition_fields(ui, ("page-tr", page), play.transition, w, None);
+                if let Some(t) = fields {
                     next = Some((
                         PagePlay {
                             transition: t,
@@ -11648,8 +12053,9 @@ mod tests {
         for _ in 0..3 {
             out = draw(&mut f.app, &ctx);
         }
+        // The last drawn: the card's diagram above names the target too.
         let baseline = |word: &str| {
-            out.shapes.iter().find_map(|c| match &c.shape {
+            out.shapes.iter().rev().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.job.text == word => {
                     Some(t.pos.y + ui::baseline_in(&t.galley))
                 }
@@ -11829,5 +12235,44 @@ mod tests {
             Some(1),
             "the card counts it"
         );
+    }
+
+    /// An action's tile is named from the action: a navigate from its screen
+    /// to its target, a state change from the instance's state to the next,
+    /// and an action that moves nothing has none.
+    /// flip: `action_picture` naming a navigate's `from` by the target →
+    /// fails at "from its screen".
+    #[test]
+    fn an_actions_tile_is_named_from_the_action() {
+        let ctx = crate::theme::test_context();
+        let f = fixture(&ctx);
+        let doc = &f.app.session.doc;
+        let t = Transition::default();
+        let nav = action_picture(
+            doc,
+            f.add,
+            &Action::Navigate {
+                to: f.cart,
+                transition: t,
+                keep_scroll: false,
+            },
+        )
+        .expect("a navigate has a tile");
+        assert_eq!(nav.family, pic::Family::Screen);
+        assert_eq!(nav.from, "Home", "from its screen");
+        assert_eq!(nav.to, "Cart");
+        let state = action_picture(
+            doc,
+            f.add,
+            &Action::ChangeState {
+                instance: f.inst,
+                to: f.main,
+                transition: t,
+            },
+        )
+        .expect("a state change has a tile");
+        assert_eq!(state.family, pic::Family::State);
+        assert_eq!(state.from, "Button", "the instance's own state");
+        assert!(action_picture(doc, f.add, &Action::Back).is_none());
     }
 }

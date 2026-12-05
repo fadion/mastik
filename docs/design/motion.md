@@ -1020,8 +1020,8 @@ inspector shows no key rows.
   the duration); a spring adds *Settles in N ms · locked*, its segment being its settle time;
   Steps is a count and a jump over a read-only graph. A new spring takes
   `panels::prototype::default_spring`.
-- **The curve** is picked from a menu of the presets and *Custom curve*, each row showing its
-  curve's thumbnail, and shaped on `ui::ease_graph`: dragging a handle writes that cubic to every
+- **The curve** is picked from a menu of the presets and *Custom curve*, each row and the face
+  showing its curve's thumbnail, and shaped on `ui::ease_graph`: dragging a handle writes that cubic to every
   picked key as one *Change ease* step, so a dragged preset becomes *Custom curve*. A key's
   segment lasts until the next key, which the graph does not know, so its curve plays over a
   nominal 600 ms (`EASE_PLAY_MS`).

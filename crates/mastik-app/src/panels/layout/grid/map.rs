@@ -1253,6 +1253,7 @@ impl MastikApp {
                             dots: dots(ji.map(item_place), ai.map(item_place)),
                             dot_tips: &items_tips,
                             dot_inset: 3.0,
+                            screen: None,
                             bands: &[],
                             mark: items_mark.as_ref().map(OverrideMark::field),
                             tip: &format!(
@@ -1407,6 +1408,7 @@ impl MastikApp {
                             dots: dots(x, y),
                             dot_tips: &content_tips,
                             dot_inset: 3.0,
+                            screen: None,
                             bands: &[],
                             mark: content_mark.as_ref().map(OverrideMark::field),
                             tip: &format!(
@@ -1833,6 +1835,7 @@ impl MastikApp {
                         dots: states,
                         dot_tips: &tips,
                         dot_inset: 3.0,
+                        screen: None,
                         bands: &[],
                         mark: m.as_ref().map(OverrideMark::field),
                         tip: "Where it sits in its own cell",

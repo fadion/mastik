@@ -3,7 +3,8 @@
 Where a prototype is made: prototype mode's inspector cards, the connectors and the link dots on
 the canvas, an instance's interactions, kit publishing, and what agents read and write. The saved
 model it edits is `prototyping-model.md`; the player is `play.md`. Code:
-`crates/mastik-app/src/panels/prototype.rs`, a link dot's drag in `canvas.rs` (`Drag::Link`).
+`crates/mastik-app/src/panels/prototype.rs`, its pictures in `panels/proto_picture.rs`, a link
+dot's drag in `canvas.rs` (`Drag::Link`).
 
 ## Prototype mode
 
@@ -46,6 +47,10 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   the value held in `ProtoState::scrub` and commits once when the field lets go. A right-click
   during the scrub calls it off and the field shows the saved value again (`proto_hold`,
   `cancel_gesture`).
+- **Pictures draw the idea, never the document's layers** (`proto_picture`): painted from theme
+  colours, names taken from the action and its targets, the stand-in screens not to scale. A
+  picture is a `PICTURE_H` (104) tile with a `ui::readout_line` sentence under it, or a
+  `MenuRow::mark` on a menu row where a row of cells would not fit.
 
 ## Interactions
 
@@ -55,6 +60,15 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   *Pressed*: a row each, *plays live*, its tooltip naming the value shown. The player switches
   those states with nothing authored (`play.md`), and the card says so, so no one writes *While
   hovering → Change to* for it.
+- **A drawing heads the card while the layer has any action** (`interactions_head`): the layer,
+  its real box placed in proportion, on a stand-in of its screen, and a link in the canvas's
+  link blue to each distinct frame or overlay it leads to (`Reach`), as a connector says it:
+  navigate solid, overlay dashed, inside a conditional dotted; `color::SELECT`, or
+  `color::SELECT_DIM` while another block is picked. At most `REACH_MAX` (3) places are drawn;
+  the actions with no place to go (*Set*, *Change to*, *Back*, *Close overlay*, *Scroll to*,
+  *Open link*, scripts, row actions) and the places past three are counted in a `+n` chip. A
+  missing target is not drawn; the readout says it (*Pay goes to Checkout and opens Promo
+  sheet; 2 more act on this screen; 1 target is missing*).
 - **One block per reaction**: the trigger's dropdown, `+` (add an action) and `⋯` (*Duplicate*
   in `COPY_SIMPLE`, the glyph the app's own Duplicate wears, a rule, then *Remove*, a danger row
   in `TRASH`, as its *Remove interaction* step is named), then its actions top to bottom; a
@@ -86,7 +100,9 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
 - **Triggers** are offered in two groups under `ui::menu_eyebrow`s, *Pointer* (*On click*, *On
   double click*, *On press*, *While pressing*, *On long press*, *On hover*, *While hovering*, *On
   leave*, *On drag*, *On swipe*, *On drop*) and *Other* (*Key…*, *After delay*, *When a variable
-  changes*, *When a table changes*, *When scrolled past*, *When the frame opens*). *On drop* needs a layer that follows
+  changes*, *When a table changes*, *When scrolled past*, *When the frame opens*), each row wearing its gesture as a
+  painted `MenuRow::mark` (`Gesture`, `paint_gesture`: a pointer on a target, the target dashed
+  for a hover, filled for a press). *On drop* needs a layer that follows
   the drag (*Only a layer that follows the drag drops*); *When the frame opens* is offered on a
   top-level frame only (*Only a frame opens*); *When a variable changes* needs a variable; *When a
   table changes* a table (*This document has no tables*); *When scrolled
@@ -212,15 +228,19 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
     typed over; with two cells or more the note *Every cell is worked out from the row as it was
     before the edit*.
 - ***Open overlay* and *Swap overlay* show how the frame shows** (`overlay_fields`, one
-  *Overlay* step): *Position* (the centre, the top and bottom thirds' left, centre and right, or
-  *Manual*), *Close on a click outside*, *Darken behind it* (black at 40% when turned on) and,
-  while it is on, the shade as a shadow's colour row is (`slot_color_row` over
+  *Overlay* step): *Position*, *Close on a click outside*, *Darken behind it* (black at 40% when
+  turned on) and, while it is on, the shade as a shadow's colour row is (`slot_color_row` over
   `PaintSlot::Backdrop`: the chip opening the picker, the hex, the opacity as its strength), its
   own *Overlay* step; `SetReactions` draws no preview, so a picker drag is held in
-  `InFlight::backdrop_paint`. *Manual* adds X and Y, from the top-left of the layer holding the
-  action, and starts just under that layer (X 0, Y its height plus `MANUAL_OVERLAY_GAP`, 8), and the
-  note *Drag the frame on the canvas to place it*: the fields are for the last point, the canvas
-  is where it is placed (*Placing an overlay*, below).
+  `InFlight::backdrop_paint`. *Position* is picked from dots on a stand-in screen in a
+  `ui::flow_well` (`PLACE_DOTS`: the centre and the top and bottom rows' left, centre and right;
+  the middle row's sides `WellDot::Hidden`), the overlay drawn at its place. Under it, the
+  position's name and a *Manual* `ui::label_button`, on while it holds. *Manual* adds X and Y,
+  from the top-left of the layer holding the action, and starts just under that layer (X 0, Y
+  its height plus `MANUAL_OVERLAY_GAP`, 8), and the note *Drag the frame on the canvas to place
+  it*: the well shows the overlay as a dashed ghost off to one side, since the stand-in is not to
+  scale; the fields are for the last point, the canvas is where it is placed (*Placing an
+  overlay*, below). *Manual* turned off goes back to the centre.
 - **Expressions show names.** The field writes a variable `{name}` and a table read
   `{Cart.rows}`, `{Products.3.Name}`, `{Cart.Line.sum}` or `{row.Qty}` (`Expr::with_names_in`)
   and stores ids (`Expr::from_names_in`), so a rename never breaks it (`play.md`,
@@ -249,17 +269,34 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   A press on the list keeps the field's focus and its draft. `Escape` closes the list alone,
   the field keeping its focus and text, and the list stays shut until the text changes; the
   action's popover goes on the next press.
-- **Transitions** (`transition_fields`, also the page's *Default transition*): the kind; for *Move in*,
+- **An action's tile heads its transition rows** (`action_tile`, `action_picture`) for *Navigate
+  to*, *Open*, *Swap* and *Close overlay*, *Scroll to* and *Change to*, under any kind but
+  *Instant*. One stand-in per family (`Family`): a screen to a screen; the overlay over the screen
+  at its position; content scrolling under a frame; a switch turning for *Change to*; and under
+  *Smart animate*, for a screen or a state, two screens with a layer growing into its place.
+  Its corners name the action's ends: from the holder's screen (*Change to*: the instance's
+  current state; *Close overlay*: *Overlay*, to the holder's screen) to the target. It plays on
+  the motion preview's clock (`ui::ease_graph_play`, `ui::ease_graph_progress`), held and
+  scrubbed values included: hovering the tile plays the graph, and the graph's progress drives
+  the tile. At rest a screen move sits partway, an overlay or a scroll at its end with an arrow.
+  The readout says who moves which way and its timing (`tile_sentence`: *Checkout pushes Cart
+  out to the left over 300 ms, easing out*); *Smart animate* and *Instant* say no timing. The
+  page's *Default transition* has no tile.
+- **Transitions** (`transition_fields`, also the page's *Default transition*): the kind, a
+  dropdown whose face and rows wear each kind's mark (`paint_kind`, the face through
+  `ui::face_mark`); for *Move in*,
   *Move out*, *Push* and *Slide* (`TransitionKind::is_directional`) and *Smart animate*, a
   direction segment of *None* and the four sides. *None* is live for *Smart animate* alone, whose
   unpaired layers fade under it and slide in from a side otherwise (`play.md`, *Motion*).
   *Dissolve* goes no way and has no direction row. Picking *Smart animate* sets *None*; picking a
   move, push or slide while *None* is set sets the left side. Then *Curve* | *Spring*. A curve is
   an easing from the CSS set or *Custom curve* with its four cubic-bezier numbers (both X within
-  0..1), and a *Duration*; a spring is a feel (`SPRING_PRESETS`: *Gentle* 1/120/20, *Quick*
-  1/300/30, *Bouncy* 1/400/12, *Slow* 1/80/18; *Custom* shown when none matches) over its mass,
-  stiffness and damping (*M*, *S*, *D*). Switching to *Spring* takes *Quick*, the drag settle's
-  default too. Fields sharing a line stand
+  0..1), and a *Duration*, the easing's face and rows wearing their curves (`ui::paint_ease_thumb`);
+  a spring is a feel (`SPRING_PRESETS`: *Gentle* 1/120/20, *Quick* 1/300/30, *Bouncy* 1/400/12,
+  *Slow* 1/80/18) over its mass, stiffness and damping (*M*, *S*, *D*), each feel's row wearing
+  its spring (`ui::paint_spring_thumb`) and noted with its numbers (*1 / 300 / 30*), and the face
+  the chosen one's; a spring matching no feel shows *Custom* with no mark. Switching to *Spring*
+  takes *Quick*, the drag settle's default too. Fields sharing a line stand
   `ui::CARD_COL_GAP` apart. Under them, **the motion preview** (`motion_preview`): the timing on
   `ui::ease_graph` (`app-chrome.md`, *Shared rules*), from `mastik_play::motion` so it is what
   plays, the range grown to show a spring's overshoot and a spring's landing ticked with a dotted
@@ -268,7 +305,7 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   with that cubic on release, one step, and its X and Y fields follow the drag meanwhile. A timing
   changed while it plays, or a field scrubbed, starts it over from what is held; on the frame a
   field lets go it draws the timing being written, not the saved one. *Instant* shows the kind
-  alone. A pick is answered without returning early: every row still draws that frame from the old value, so the popover is never one frame
+  alone: no tile and no timing rows. A pick is answered without returning early: every row still draws that frame from the old value, so the popover is never one frame
   short of its rows (an egui popup that shrinks does not grow back).
 
 ## The Prototype card
@@ -276,6 +313,14 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
 - **Each section of the card is headed by a `ui::fold_rule`** (`card_fold`, its fold kept in
   `collapsed_panels` as the List card's are): *Scrolling*, *In a scrolling frame*,
   *With the scroll*, *Dragging*, *Input*. The fields inside a section are `ui::labelled`.
+- ***Scrolling* (on a frame) and *Dragging* (while the layer follows the drag) open on a
+  drawing and its readout** (`paint_scrolling`, `paint_dragging`): *Scrolls up and down; each
+  child lands at the top. Top bar stays put*, *Follows the drag sideways and snaps to the nearer
+  of Open and Closed*. The drawing lights the part the last-touched control sets (`ScrollPart`:
+  *Axis*, *Pinned*, *Snap*; `DragPart`: *Axis*, *Range*, *Snap points*, *Release*, *Settle*) and
+  fades the rest to a fifth, as the chart anatomy does; with nothing touched nothing fades. That
+  control's eyebrow lights with it (`ui::labelled_lit`), the others keeping their hover light.
+  The last touched is kept per layer in `ProtoState::touched`.
 - **A frame**: *Scrolling*'s *Axis* (*None*, *Vertical*, *Horizontal*, *Both*), then *Pinned*,
   the children pinned in it, a `ui::menu_row` each with its pin as the row's note (*Top bar*,
   *Fixed*); a click selects the child, whose own card sets the pin. Once the frame scrolls,
@@ -339,8 +384,9 @@ model it edits is `prototyping-model.md`; the player is `play.md`. Code:
   frame has no layout (*Checkout's start frame has no layout; it keeps its children where
   drawn.*); it is quiet when nothing differs.
 - ***Flows***: one row per flow, its name (a `ui::Draft`, committed on leaving the field) and its
-  start among the page's frames, a `ui::field_button` `×` to remove (as every removal in the
-  tab is), each flow after the first a second `ui::CARD_ROW_GAP` below the one above. The first row, the flow Play opens
+  start among the page's frames, a `ui::field_button` in `PLAY` (*Play this flow*), which plays
+  it over the canvas as its chip does, and a `ui::field_button` `×` to remove (as every removal
+  in the tab is), each flow after the first a second `ui::CARD_ROW_GAP` below the one above. The first row, the flow Play opens
   with no frame selected, wears `accent_400` on its name field's leading edge: the field's own
   rounded outline, `FIRST_FLOW_BAR` (3) thick, kept to its left corners so it wraps them, tipped
   *Play opens this flow when no frame is selected*. With none, the card says *A flow is where the exported prototype starts; add one with

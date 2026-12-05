@@ -5714,6 +5714,19 @@ pub fn swatch_face_text(text: &str) -> egui::WidgetText {
     glyph_and_text_tinted(theme::icon::IMAGE, text, egui::Color32::TRANSPARENT)
 }
 
+/// A [`MenuRow::mark`]'s picture on a dropdown's closed face, at the glyph's
+/// place and in a glyph's ink, so the face wears what its chosen row wears (the
+/// ease menu's curve). The face's text is [`swatch_face_text`], which keeps the
+/// glyph's room clear.
+pub fn face_mark(ui: &egui::Ui, face: egui::Rect, mark: &RowPicture<'_>) {
+    let at = egui::pos2(
+        face.left() + ui.spacing().button_padding.x,
+        face.center().y - FACE_SWATCH / 2.0,
+    );
+    let rect = egui::Rect::from_min_size(at, egui::Vec2::splat(FACE_SWATCH));
+    mark(ui.painter(), rect, theme::text::faint());
+}
+
 /// [`swatch_face_text`]'s swatch, painted on the combo `face` (its response's
 /// rect) at the glyph's place: a [`FACE_SWATCH`] square, centred on the line.
 pub fn face_swatch(ui: &egui::Ui, face: egui::Rect, bg: egui::Color32, paint: Swatch<'_>) {
@@ -8968,6 +8981,9 @@ pub enum WellDot {
     Half,
     /// Where the children sit.
     Lit,
+    /// No dot: a place the picture does not offer (an overlay has no middle
+    /// row's sides). Drawn as nothing and takes no pointer.
+    Hidden,
 }
 
 /// A strip of a [`flow_well`] that scrubs a number — a padding side, a gap.
@@ -9017,8 +9033,13 @@ pub struct FlowWell<'a> {
     /// Screen order, left to right and top to bottom.
     pub dots: [WellDot; 9],
     pub dot_tips: &'a [String; 9],
-    /// How far in from the well's edge the dots' 3 × 3 grid starts.
+    /// How far in from the well's edge the dots' 3 × 3 grid starts; from the
+    /// `screen`'s edge when there is one.
     pub dot_inset: f32,
+    /// A stand-in screen, in the well's space, painted on the ground under the
+    /// boxes, with the dots on it rather than on the whole well: where an
+    /// overlay shows over a screen.
+    pub screen: Option<egui::Rect>,
     pub bands: &'a [WellBand],
     /// The override mark of what the dots set: its dot at the well's top right, its
     /// reset on the well's right-click menu.
@@ -9056,6 +9077,31 @@ pub fn well_ground(painter: &egui::Painter, rect: egui::Rect) {
     );
 }
 
+/// A stand-in of a screen in a picture: the faint text wash under a hairline at
+/// [`BUTTON_R`], with a status bar's stroke across its top; lit, the accent's
+/// wash and edge. `fade` multiplies it, for a part a picture does not light.
+/// Never the document's own frame: a picture draws the idea.
+pub fn paint_stand_in(painter: &egui::Painter, r: egui::Rect, lit: bool, fade: f32) {
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    let (fill, edge) = match lit {
+        true => (color::accent().gamma_multiply(0.14), color::accent_300()),
+        false => (theme::color::text_a(14), theme::color::text_a(64)),
+    };
+    painter.rect_filled(r, r5, fill.gamma_multiply(fade));
+    painter.rect_stroke(
+        r,
+        r5,
+        egui::Stroke::new(1.0, edge.gamma_multiply(fade)),
+        egui::StrokeKind::Inside,
+    );
+    let y = r.top() + 5.0;
+    let bar = egui::Rect::from_min_max(
+        egui::pos2(r.left() + r.width() * 0.32, y - 1.0),
+        egui::pos2(r.right() - r.width() * 0.32, y + 1.0),
+    );
+    painter.rect_filled(bar, 1.0, theme::color::text_a(46).gamma_multiply(fade));
+}
+
 /// A picture well's override mark: its dot at the well's top right, its tip
 /// under the well's own, and its reset on the well's right-click menu. Answers
 /// the well's response, tipped, and whether the reset was asked for.
@@ -9087,11 +9133,14 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     well_ground(&painter, rect);
     let at = |r: egui::Rect| r.translate(rect.min.to_vec2());
     let fade = if w.faded { WELL_FADE } else { 1.0 };
+    if let Some(s) = w.screen {
+        paint_stand_in(&painter, at(s), false, fade);
+    }
 
     // The dots' centres and the rects they take, known before anything under them
     // senses: egui hovers a drag target and a click target apart, so a band under a
     // dot would otherwise show its cursor over the dot.
-    let grid = rect.shrink(w.dot_inset);
+    let grid = w.screen.map_or(rect, at).shrink(w.dot_inset);
     let dot_mids: [egui::Pos2; 9] = std::array::from_fn(|i| {
         let slot = |lo: f32, len: f32, k: usize| {
             lo + WELL_DOT_CELL / 2.0 + (len - WELL_DOT_CELL) * k as f32 / 2.0
@@ -9104,7 +9153,8 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     let dot_hit =
         |i: usize| egui::Rect::from_center_size(dot_mids[i], egui::Vec2::splat(WELL_DOT_HIT));
     let pointer = ui.input(|i| i.pointer.hover_pos());
-    let on_dot = pointer.is_some_and(|p| (0..9).any(|i| dot_hit(i).contains(p)));
+    let on_dot = pointer
+        .is_some_and(|p| (0..9).any(|i| w.dots[i] != WellDot::Hidden && dot_hit(i).contains(p)));
 
     let mut bands = Vec::with_capacity(w.bands.len());
     for band in w.bands {
@@ -9164,6 +9214,9 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
     const LIT_R: f32 = 5.0;
     let mut picked = None;
     for (i, state) in w.dots.iter().enumerate() {
+        if *state == WellDot::Hidden {
+            continue;
+        }
         let mid = dot_mids[i];
         let d = ui.interact(dot_hit(i), resp.id.with(("dot", i)), egui::Sense::CLICK);
         if d.hovered() {
@@ -9186,6 +9239,7 @@ pub fn flow_well(ui: &mut egui::Ui, w: FlowWell<'_>) -> FlowWellOut {
                 };
                 painter.circle_filled(mid, DOT_R, ink);
             }
+            WellDot::Hidden => {}
         }
         if d.on_hover_text(&w.dot_tips[i]).clicked() {
             picked = Some(i);
@@ -11615,6 +11669,20 @@ pub fn ease_graph_held(ctx: &egui::Context, id: egui::Id) -> Option<[f64; 4]> {
         .map(|d| d.live)
 }
 
+/// Where the [`ease_graph`] keyed `id` had its motion last frame, 0 at the
+/// start and 1 at the end (a spring's overshoot past it), or `None` at rest: the
+/// one clock a picture over the graph plays on, held values included.
+pub fn ease_graph_progress(ctx: &egui::Context, id: egui::Id) -> Option<f64> {
+    ctx.data(|d| d.get_temp::<Option<f64>>(id.with("progress")))
+        .flatten()
+}
+
+/// Play the [`ease_graph`] keyed `id` this frame as if under the pointer: a
+/// picture drawn before it is hovered. Asked each frame it should play.
+pub fn ease_graph_play(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(id.with("asked"), true));
+}
+
 /// An ease drawn as its value over time in the accent, the target dashed so an
 /// overshoot shows, over a lane where a dot moves as the motion would; under the
 /// pointer both dots play, rest at the end and play again. A curve shows its
@@ -11810,7 +11878,9 @@ pub fn ease_graph(
     // a drag reshapes the curve without starting it over.
     let key = id.with("play");
     let now = ui.input(|i| i.time);
-    let played = match resp.hovered() || drag.is_some() {
+    // A picture drawn above the graph asks this frame ([`ease_graph_play`]).
+    let asked = ctx.data_mut(|d| d.remove_temp::<bool>(id.with("asked")).unwrap_or(false));
+    let played = match resp.hovered() || drag.is_some() || asked {
         true => {
             let kept = ctx.data(|d| d.get_temp::<(f64, Ease, f64)>(key));
             let start = match kept {
@@ -11839,6 +11909,8 @@ pub fn ease_graph(
         );
     }
     let at = |ms: f64| segment_progress(&shown, ms, total);
+    let progress = played.map(at);
+    ctx.data_mut(|d| d.insert_temp(id.with("progress"), progress));
     match played {
         Some(ms) => {
             let v = at(ms);
@@ -11888,6 +11960,74 @@ pub fn paint_ease_thumb(
         })
         .collect();
     p.add(egui::Shape::line(line, egui::Stroke::new(1.5, ink)));
+}
+
+/// A spring's thumbnail in `rect`, as [`paint_ease_thumb`] draws a curve's: its
+/// value until it settles, squeezed to fit the overshoot, so a bouncy feel
+/// shows its bounce in the feel menu.
+pub fn paint_spring_thumb(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    spring: mastik_core::motion::Ease,
+    ink: egui::Color32,
+) {
+    use mastik_core::motion::eval::{segment_progress, settle_ms};
+    const STEPS: usize = 24;
+    let total = settle_ms(&spring).unwrap_or(1000.0).max(1.0);
+    let vals: Vec<f64> = (0..=STEPS)
+        .map(|i| segment_progress(&spring, total * i as f64 / STEPS as f64, total))
+        .collect();
+    let (lo, hi) = vals
+        .iter()
+        .fold((0.0_f64, 1.0_f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    let box_ = rect.shrink(1.5);
+    let line = vals
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            egui::pos2(
+                box_.left() + i as f32 / STEPS as f32 * box_.width(),
+                box_.bottom() - ((v - lo) / (hi - lo)) as f32 * box_.height(),
+            )
+        })
+        .collect();
+    p.add(egui::Shape::line(line, egui::Stroke::new(1.5, ink)));
+}
+
+#[cfg(test)]
+mod ease_clock_tests {
+    use super::{ease_graph, ease_graph_play, ease_graph_progress};
+    use mastik_core::motion::Ease;
+    use mastik_core::prototype::Easing;
+
+    /// A picture asking the graph to play starts its clock with the pointer
+    /// away, and the graph rests again once nothing asks.
+    /// flip: `ease_graph` ignoring `asked` → fails at "a picture plays it".
+    #[test]
+    fn a_picture_plays_the_graphs_clock() {
+        let ctx = crate::theme::test_context();
+        let id = egui::Id::unique("clock");
+        let frame = |ask: bool, t: f64| {
+            let input = egui::RawInput {
+                time: Some(t),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                if ask {
+                    ease_graph_play(ui.ctx(), id);
+                }
+                ease_graph(ui, id, Ease::Curve(Easing::Linear), Some(300.0), 200.0);
+            });
+        };
+        frame(false, 0.0);
+        assert_eq!(ease_graph_progress(&ctx, id), None, "at rest unasked");
+        frame(true, 0.1);
+        frame(true, 0.25);
+        let at = ease_graph_progress(&ctx, id).expect("a picture plays it");
+        assert!(at > 0.0 && at <= 1.0, "partway: {at}");
+        frame(false, 0.3);
+        assert_eq!(ease_graph_progress(&ctx, id), None, "rests once let go");
+    }
 }
 
 #[cfg(test)]
@@ -12871,6 +13011,7 @@ mod tests {
                         dots: Default::default(),
                         dot_tips: &tips,
                         dot_inset: 4.0,
+                        screen: None,
                         bands,
                         mark: None,
                         tip: "",

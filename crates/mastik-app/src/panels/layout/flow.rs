@@ -588,6 +588,7 @@ impl MastikApp {
                 dots: dot_states(&first, justify, align),
                 dot_tips: &dot_tips,
                 dot_inset: (pic.pad[0].min(pic.pad[3]) - 6.0).max(2.0),
+                screen: None,
                 bands: &bands,
                 mark: well_mark.as_ref().map(OverrideMark::field),
                 tip: &css,
