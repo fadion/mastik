@@ -349,9 +349,9 @@ fn a_screen_posed_by_its_timeline_draws_posed() {
     assert_eq!(at(80, 50)[3], 0, "its right edge at 75");
 }
 
-/// A `PlayRaster` draws a window of the screen as the whole screen's render has
-/// it there, and a raster kept across a larger and a smaller draw leaves nothing
-/// of the one before.
+/// A `PlayRaster` draws a window of the screen, or a strip of rows off vello's
+/// own four-row strips, as the whole screen's render has it there, and a raster
+/// kept across a larger and a smaller draw leaves nothing of the one before.
 /// flip: `PlayRaster::render` drawing the whole screen whatever `vp.view` →
 /// fails at "the window".
 #[test]
@@ -421,5 +421,21 @@ fn a_play_raster_draws_its_window_as_the_whole_screen_has_it() {
     assert!(
         draw(&window) == crop,
         "shrunk back, nothing of the whole left"
+    );
+
+    // A strip of 23 rows from row 137, off vello's four-row strips, as a
+    // scrolled player draws what a shift uncovered.
+    let strip = mastik_render::Viewport {
+        view: mastik_core::kurbo::Rect::new(40.0, 68.5, 100.0, 80.0),
+        pixel_size: (120, 23),
+    };
+    let rows = &crop[37 * 120 * 4..60 * 120 * 4];
+    assert!(
+        rows.chunks(4).any(|px| px == [0, 0, 255, 255]),
+        "fixture: the strip crosses the blue dot"
+    );
+    assert!(
+        draw(&strip) == rows,
+        "a strip, as the window has those rows"
     );
 }

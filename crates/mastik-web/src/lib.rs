@@ -87,7 +87,7 @@ pub async fn start(
                 .get_context("2d")?
                 .ok_or_else(|| err(&"the canvas has no 2D context"))?
                 .dyn_into::<CanvasRenderingContext2d>()?;
-            Backend::Cpu(ctx, PlayRaster::default())
+            Backend::Cpu(ctx, PlayRaster::default(), PlayRaster::default())
         }
     };
     Ok(Player {
@@ -167,7 +167,9 @@ impl std::panic::RefUnwindSafe for Player {}
 
 enum Backend {
     Gpu(Box<Gpu>),
-    Cpu(CanvasRenderingContext2d, PlayRaster),
+    /// The 2D context, the window's raster, and the raster a scroll's strip is
+    /// drawn in, kept apart so neither is resized back and forth.
+    Cpu(CanvasRenderingContext2d, PlayRaster, PlayRaster),
 }
 
 #[wasm_bindgen]
@@ -347,7 +349,13 @@ impl Player {
             .map(|(.., w)| *w)
             .filter(|_| self.placed == Some(p));
         self.placed = Some(p);
-        let window = shell::window(&p, room, Vec2::new(stage_x, stage_y), dpr, last);
+        // While play moves every frame is drawn anyway, so only what shows is.
+        let overscan = match self.play.is_moving() {
+            true => 0.0,
+            false => shell::OVERSCAN,
+        };
+        let scroll = Vec2::new(stage_x, stage_y);
+        let window = shell::window(&p, room, scroll, dpr, overscan, last);
         let changed = !self.play.take_dirty().is_empty();
         // Moving pictures read the wall clock from the page's opening: the
         // engine's own stands still while nothing in the prototype moves.
@@ -373,15 +381,29 @@ impl Player {
                 view,
                 pixel_size: (px(view.width()), px(view.height())),
             };
-            let same = !changed
+            // The canvas still holds this picture, wherever its window was.
+            let kept = !changed
                 && self.drawn_pictures == pictures
-                && self.drawn.as_ref().is_some_and(|(s, px, w)| {
-                    *s == scene && *px == vp.pixel_size && *w == window_px
-                });
-            if !same {
-                self.draw(&scene, &vp)?;
-                self.drawn_pictures = pictures;
+                && self
+                    .drawn
+                    .as_ref()
+                    .is_some_and(|(s, px, _)| *s == scene && *px == vp.pixel_size);
+            // Device rows the window moved straight down (up when negative),
+            // when the old pixels sit on the new grid.
+            let rows = self
+                .drawn
+                .as_ref()
+                .map(|(.., was)| *was)
+                .filter(|was| kept && (was.x0, was.x1) == (w.x0, w.x1))
+                .filter(|_| (scale - p.scale * dpr).abs() < 1e-9)
+                .map(|was| ((w.y0 - was.y0) * dpr).round() as i64)
+                .filter(|r| r.unsigned_abs() < u64::from(vp.pixel_size.1));
+            match rows {
+                Some(0) => {}
+                Some(rows) => self.draw_shifted(&scene, &vp, rows, scale)?,
+                None => self.draw(&scene, &vp)?,
             }
+            self.drawn_pictures = pictures;
             self.drawn = Some((scene, vp.pixel_size, window_px));
         }
         // A moving picture on show keeps the page's frames coming.
@@ -681,7 +703,7 @@ impl Player {
         self.images.begin_draw();
         match &mut self.backend {
             Backend::Gpu(gpu) => gpu.draw(doc, res, vp, &self.images, scene),
-            Backend::Cpu(ctx, raster) => {
+            Backend::Cpu(ctx, raster, _) => {
                 let rgba = raster.render(doc, res, &self.images, scene, vp);
                 let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
                     wasm_bindgen::Clamped(rgba),
@@ -691,6 +713,49 @@ impl Player {
                 ctx.put_image_data(&data, 0.0, 0.0)
             }
         }
+    }
+
+    /// Draw `vp`, the canvas's own size, whose view moved `rows` device rows
+    /// down from the one drawn last (up when negative) at `scale` device pixels
+    /// a unit: on the CPU the canvas's pixels are shifted by as much and only
+    /// the strip they uncover is drawn, so a scroll costs its distance, not the
+    /// window; on WebGPU the whole view is drawn.
+    fn draw_shifted(
+        &mut self,
+        scene: &Scene,
+        vp: &Viewport,
+        rows: i64,
+        scale: f64,
+    ) -> Result<(), JsValue> {
+        if !matches!(self.backend, Backend::Cpu(..)) {
+            return self.draw(scene, vp);
+        }
+        let (width, height) = vp.pixel_size;
+        let n = rows.unsigned_abs() as u32;
+        // The uncovered rows: at the bottom for a move down, the top for one up.
+        let top = if rows > 0 { height - n } else { 0 };
+        let y = |row: u32| vp.view.y0 + f64::from(row) / scale;
+        let strip = Viewport {
+            view: Rect::new(vp.view.x0, y(top), vp.view.x1, y(top + n)),
+            pixel_size: (width, n),
+        };
+        let doc = self.play.document();
+        let res = self.play.resolved();
+        self.images.begin_draw();
+        let Backend::Cpu(ctx, _, strip_raster) = &mut self.backend else {
+            return Ok(());
+        };
+        // `copy`, so nothing of the old picture is left where the strip goes.
+        ctx.set_global_composite_operation("copy")?;
+        ctx.draw_image_with_html_canvas_element(&self.canvas, 0.0, -(rows as f64))?;
+        ctx.set_global_composite_operation("source-over")?;
+        let rgba = strip_raster.render(doc, res, &self.images, scene, &strip);
+        let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+            wasm_bindgen::Clamped(rgba),
+            width,
+            n,
+        )?;
+        ctx.put_image_data(&data, 0.0, f64::from(top))
     }
 }
 

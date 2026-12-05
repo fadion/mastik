@@ -86,11 +86,16 @@ renderer, so the page draws what the editor draws.
   side passes the device's largest texture, and on the CPU renderer neither side passes 32,767
   pixels and the area stays within Mobile Safari's 16.7 M: past either limit the canvas draws
   nothing, and a lower scale costs only sharpness.
-- **Only the part of the screen that shows is drawn** (`shell::window`): what the room
-  scrolled to shows of the screen, grown by a quarter of the room each way (`OVERSCAN`), held
-  to the screen and snapped out to whole device pixels. The window is kept while what shows
-  stays inside it, so a short scroll draws nothing; a longer one draws the new window. The
-  canvas is placed over the window alone, rounded only where it meets the screen's own corners,
+- **Only the part of the screen that shows is drawn** (`shell::window`): the room grown by a
+  quarter of itself each way (`OVERSCAN`), centred on what shows, held to the screen, one size
+  on whole device pixels wherever it sits. The window is kept while what shows stays inside it
+  with half the overscan to spare, so a scroll moves it in steps of about an eighth of the room.
+  On the CPU a step that only moves the window shifts the canvas's own pixels by as many device
+  rows (a `copy` draw of the canvas onto itself) and draws only the strip they uncover
+  (`Player::draw_shifted`, through a second `PlayRaster`), the same pixels a whole draw gives:
+  a scroll costs its distance, so it never stalls a frame long enough for the finger to jump.
+  While play moves (`Player::is_moving`) every frame is drawn anyway, so the window is what
+  shows, with no overscan. The canvas is placed over the window alone, rounded only where it meets the screen's own corners,
   while the hints canvas spans the whole screen and the pointer is read from its corner. A tall
   *Fill width* or *Actual size* screen so costs the room's pixels a frame, not the screen's,
   which matters most on a phone: a LAN address over HTTP is no secure context, so a phone gets

@@ -298,23 +298,26 @@ pub fn hint_density(p: &Placement, dpr: f64) -> f64 {
     draw_scale(p.screen, dpr.max(0.1), CANVAS_SIDE, CANVAS_AREA)
 }
 
-/// The share of the room a drawn window reaches past what shows, each way, so a
-/// scroll of less than that draws nothing new.
+/// The share of the room a drawn window reaches past what shows, each way, while
+/// nothing in play moves.
 pub const OVERSCAN: f64 = 0.25;
 
 /// The part of `p`'s screen the page draws, in CSS pixels from the screen's
-/// top-left: what a `room` scrolled to `scroll` shows of it, grown by
-/// [`OVERSCAN`] of the room each way and held to the screen, its inner edges on
-/// whole device pixels at `dpr`. `last`, the window drawn before, is kept while
-/// it still holds what shows. `None` when none of the screen shows.
+/// top-left: the room grown by `overscan` of itself each way, centred on what a
+/// `room` scrolled to `scroll` shows and held to the screen, on whole device
+/// pixels at `dpr`. `None` when none of the screen shows.
 ///
-/// A tall screen is drawn only where it shows, so a frame's cost is the room's,
-/// not the screen's; one that fits the room is drawn whole.
+/// `last`, the window drawn before, is kept while it is this size and still
+/// holds what shows with half the overscan to spare, so a scroll moves the
+/// window in steps of about half the overscan: each step one size, its pixels
+/// shifted and only the strip it uncovers drawn. A screen that fits the room is
+/// drawn whole, so a frame's cost is the room's, never a tall screen's.
 pub fn window(
     p: &Placement,
     room: Size,
     scroll: Vec2,
     dpr: f64,
+    overscan: f64,
     last: Option<Rect>,
 ) -> Option<Rect> {
     let screen = Rect::from_origin_size(Point::ZERO, p.screen);
@@ -323,20 +326,46 @@ pub fn window(
     if shows.width() <= 0.0 || shows.height() <= 0.0 {
         return None;
     }
-    if let Some(last) = last.filter(|l| l.contains_rect(shows)) {
-        return Some(last);
-    }
     let d = dpr.max(0.1);
-    let grown = shows
-        .inflate(room.width * OVERSCAN, room.height * OVERSCAN)
-        .intersect(screen);
-    let snapped = Rect::new(
-        (grown.x0 * d).floor() / d,
-        (grown.y0 * d).floor() / d,
-        (grown.x1 * d).ceil() / d,
-        (grown.y1 * d).ceil() / d,
+    let (x0, x1) = span(
+        view.x0,
+        view.x1,
+        p.screen.width,
+        room.width * (1.0 + 2.0 * overscan),
+        d,
     );
-    Some(snapped.intersect(screen))
+    let (y0, y1) = span(
+        view.y0,
+        view.y1,
+        p.screen.height,
+        room.height * (1.0 + 2.0 * overscan),
+        d,
+    );
+    let fresh = Rect::new(x0, y0, x1, y1);
+    let spare = shows
+        .inflate(room.width * overscan / 2.0, room.height * overscan / 2.0)
+        .intersect(screen);
+    match last {
+        Some(l) if l.size() == fresh.size() && l.contains_rect(spare) => Some(l),
+        _ => Some(fresh),
+    }
+}
+
+/// One axis of [`window`]: `len` round the centre of `view0..view1`, held to
+/// `0..screen`, its length and start on whole device pixels at `d`. The whole
+/// screen when `len` reaches it; at the far end it may pass the screen by less
+/// than a device pixel, so its start stays on the grid.
+fn span(view0: f64, view1: f64, screen: f64, len: f64, d: f64) -> (f64, f64) {
+    let len = (len * d).ceil() / d;
+    if len >= screen {
+        return (0.0, screen);
+    }
+    let start = ((view0 + view1 - len) / 2.0).clamp(0.0, screen - len);
+    let start = match start >= screen - len {
+        true => ((screen - len) * d).ceil() / d,
+        false => (start * d).floor() / d,
+    };
+    (start, start + len)
 }
 
 /// The text a DOM key types into a focused field: one printable character, or
@@ -414,16 +443,19 @@ mod tests {
         assert_eq!(p.at, Point::ZERO);
     }
 
-    /// A tall screen is drawn only round what the room shows, kept while a small
-    /// scroll stays inside it and moved by a long one; a screen that fits is
-    /// drawn whole, and one scrolled out of view not at all.
+    /// A tall screen is drawn only round what the room shows, one size wherever
+    /// it is, kept while a small scroll stays inside it with room to spare and
+    /// moved by a longer one; with no overscan it is what shows. A screen that
+    /// fits is drawn whole, and one scrolled out of view not at all.
     ///
-    /// flip: `window` answering the whole screen → fails at "the room's part".
+    /// flip: `window` answering the whole screen → fails at "the room's part";
+    /// `span` leaving its start off the grid and snapping its end → fails at
+    /// "one size".
     #[test]
     fn a_tall_screen_is_drawn_round_what_shows() {
         let room = Size::new(390.0, 844.0);
         let tall = place(Scaling::FillWidth, Size::new(390.0, 3800.0), room, false);
-        let at = |y: f64, last| window(&tall, room, Vec2::new(0.0, y), 3.0, last);
+        let at = |y: f64, last| window(&tall, room, Vec2::new(0.0, y), 3.0, OVERSCAN, last);
         let w = at(1000.0, None).expect("shows");
         // 844 tall, a quarter of the room above and below.
         assert_eq!(w, Rect::new(0.0, 789.0, 390.0, 2055.0), "the room's part");
@@ -432,11 +464,26 @@ mod tests {
         assert!(moved != w && moved.contains_rect(Rect::new(0.0, 1400.0, 390.0, 2244.0)));
         assert_eq!(
             at(0.0, None),
-            Some(Rect::new(0.0, 0.0, 390.0, 1055.0)),
+            Some(Rect::new(0.0, 0.0, 390.0, 1266.0)),
             "held to the screen's top"
         );
+        let end = at(2956.0, None).expect("shows");
+        assert!(
+            end.y1 >= 3800.0 && end.y1 - 3800.0 < 1.0 / 3.0,
+            "the end: {end:?}"
+        );
+        for y in [0.0, 333.3, 1000.1, 1400.0, 2956.0] {
+            let s = at(y, None).expect("shows").size();
+            assert!((s.height - 1266.0).abs() < 1e-9, "one size at {y}: {s:?}");
+        }
+        let still = window(&tall, room, Vec2::new(0.0, 1000.0), 3.0, 0.0, None);
+        assert_eq!(
+            still,
+            Some(Rect::new(0.0, 1000.0, 390.0, 1844.0)),
+            "what shows"
+        );
 
-        // Off a whole device pixel, its edges grow out to the next.
+        // Off a whole device pixel, its start falls back onto one.
         let w = at(1000.1, None).expect("shows");
         assert!(
             ((w.y0 * 3.0) - (w.y0 * 3.0).round()).abs() < 1e-9 && w.y0 <= 789.1,
@@ -445,7 +492,7 @@ mod tests {
 
         let fits = place(Scaling::Fit, PHONE, room, false);
         assert_eq!(
-            window(&fits, room, Vec2::ZERO, 3.0, None),
+            window(&fits, room, Vec2::ZERO, 3.0, OVERSCAN, None),
             Some(Rect::from_origin_size(Point::ZERO, fits.screen)),
             "a screen that fits, whole"
         );
