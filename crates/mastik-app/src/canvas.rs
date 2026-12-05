@@ -612,10 +612,11 @@ impl CanvasRenderer {
         gpu.target.as_ref().map(|t| t.id)
     }
 
-    /// Draw one frame of a prototype's play, `scene` over the played copy, at
-    /// `pixel_size` device pixels over `backdrop`, and return the texture to show.
-    /// Always drawn whole: the caller asks only when the scene or the copy moved.
-    /// `None` headless, or when the draw failed.
+    /// Draw one frame of a prototype's play, the `view` of `scene` (in screen
+    /// units) over the played copy, at `pixel_size` device pixels over
+    /// `backdrop`, and return the texture to show. Always drawn whole: the
+    /// caller asks only when the scene, the copy or the view moved. `None`
+    /// headless, or when the draw failed.
     ///
     /// The caller prepares the store, once a pass: each `prepare` ticks the
     /// store's frame clock, and an adjusted picture settles to full resolution
@@ -625,6 +626,7 @@ impl CanvasRenderer {
         doc: &Document,
         res: &Resolved,
         scene: &mastik_play::Scene,
+        view: KRect,
         pixel_size: (u32, u32),
         backdrop: Color,
     ) -> Option<egui::TextureId> {
@@ -636,10 +638,7 @@ impl CanvasRenderer {
         let gpu = self.gpu.as_mut()?;
         gpu.ensure_target(pixel_size);
         let target = gpu.target.as_ref()?;
-        let vp = mastik_render::Viewport {
-            view: KRect::from_origin_size((0.0, 0.0), scene.size),
-            pixel_size,
-        };
+        let vp = mastik_render::Viewport { view, pixel_size };
         let patches = mastik_render::play::overrides(doc, res, scene);
         gpu.vello
             .render_play(
@@ -29149,6 +29148,7 @@ mod redraw_tests {
                 &doc,
                 &res,
                 &scene,
+                KRect::from_origin_size((0.0, 0.0), scene.size),
                 (10, 10),
                 mastik_core::peniko::Color::WHITE,
             );

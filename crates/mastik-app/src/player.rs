@@ -158,8 +158,9 @@ pub(crate) struct Playing {
     /// The player's own renderer and texture; `None` headless.
     canvas: Option<CanvasRenderer>,
     texture: Option<egui::TextureId>,
-    /// What the texture holds: the scene and its pixel size.
-    drawn: Option<(Scene, (u32, u32))>,
+    /// What the texture holds: the scene, its pixel size and the view of the
+    /// screen it shows, in screen units.
+    drawn: Option<(Scene, (u32, u32), mastik_core::kurbo::Rect)>,
     /// The picture store's generation the texture was drawn at, so a moving
     /// picture's next frame redraws it.
     drawn_pictures: Option<u64>,
@@ -619,13 +620,20 @@ impl Playing {
         gave_back
     }
 
-    /// Draw the screen into `rect` at `pixels` device pixels, through the
-    /// player's own renderer when anything moved since the last draw.
+    /// Draw the screen, laid at `rect` at `scale` points per screen unit, through
+    /// the player's own renderer when anything moved since the last draw. Only
+    /// the part the stage shows is drawn ([`shown_window`]), so a tall screen
+    /// keeps full density and its texture stays the room's size.
     fn paint_screen(&mut self, ui: &egui::Ui, rect: egui::Rect, scale: f32, ground: egui::Color32) {
         let scene = self.player.scene();
         let ppp = ui.ctx().pixels_per_point();
         let limit = ui.ctx().input(|i| i.max_texture_side);
-        let px = screen_pixels(rect.size(), ppp, limit);
+        let window = shown_window(rect, ui.clip_rect(), scale, ppp);
+        let (at, view) = window.unwrap_or((egui::Rect::NOTHING, Default::default()));
+        let px = match window {
+            Some(_) => screen_pixels(at.size(), ppp, limit),
+            None => (0, 0),
+        };
         let moved = !self.player.take_dirty().is_empty();
         // Moving pictures play on the canvas's clock; *Pause animations* does
         // not reach the player, which shows the design as it runs. A video's
@@ -651,17 +659,18 @@ impl Playing {
             || self
                 .drawn
                 .as_ref()
-                .is_none_or(|(s, p)| *s != scene || *p != px);
+                .is_none_or(|(s, p, v)| *s != scene || *p != px || *v != view);
         if stale && let Some(canvas) = self.canvas.as_mut() {
             let backdrop = crate::session::page_ground(self.player.document(), scene.page);
             self.texture = canvas.render_play(
                 self.player.document(),
                 self.player.resolved(),
                 &scene,
+                view,
                 px,
                 backdrop,
             );
-            self.drawn = Some((scene.clone(), px));
+            self.drawn = Some((scene.clone(), px, view));
             self.drawn_pictures = Some(canvas.images().generation());
         }
         if self
@@ -681,9 +690,9 @@ impl Playing {
         }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, ground);
-        if let Some(tex) = self.texture {
+        if let Some(tex) = self.texture.filter(|_| window.is_some()) {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            painter.image(tex, rect, uv, egui::Color32::WHITE);
+            painter.image(tex, at, uv, egui::Color32::WHITE);
         }
         // The hints: every place that takes an act, outlined, while switched on or
         // flashing after a click on nothing. The canvas's selection blue at 2pt,
@@ -1300,16 +1309,46 @@ pub(crate) fn value_words(v: &Value) -> String {
     }
 }
 
-/// The device pixels a screen drawn at `size` points takes at `ppp`, scaled
-/// down as a whole so neither side passes `limit`, the device's largest
-/// texture side: past it the GPU refuses the texture and the app aborts. A
-/// screen that tall is drawn softer, stretched over its rect.
+/// The device pixels a window of the screen drawn at `size` points takes at
+/// `ppp`, scaled down as a whole so neither side passes `limit`, the device's
+/// largest texture side: past it the GPU refuses the texture and the app
+/// aborts. A window that large is drawn softer, stretched over its rect.
 fn screen_pixels(size: egui::Vec2, ppp: f32, limit: usize) -> (u32, u32) {
     let (w, h) = (size.x * ppp, size.y * ppp);
     let limit = limit.max(1) as f32;
     let shrink = (limit / w.max(h)).min(1.0);
     let side = |v: f32| ((v * shrink).round() as u32).clamp(1, limit as u32);
     (side(w), side(h))
+}
+
+/// The part of a screen laid at `rect`, `scale` points per screen unit, that
+/// `clip` shows: its rect in points, grown out to whole device pixels at `ppp`
+/// so the texture lands one texel to a pixel, and that rect in screen units.
+/// `None` when none of it shows.
+fn shown_window(
+    rect: egui::Rect,
+    clip: egui::Rect,
+    scale: f32,
+    ppp: f32,
+) -> Option<(egui::Rect, mastik_core::kurbo::Rect)> {
+    let shown = rect.intersect(clip);
+    if !shown.is_positive() || scale <= 0.0 || ppp <= 0.0 {
+        return None;
+    }
+    let at = egui::Rect::from_min_max(
+        ((shown.min.to_vec2() * ppp).floor() / ppp).to_pos2(),
+        ((shown.max.to_vec2() * ppp).ceil() / ppp).to_pos2(),
+    );
+    let units = |p: egui::Pos2| {
+        (
+            f64::from((p.x - rect.min.x) / scale),
+            f64::from((p.y - rect.min.y) / scale),
+        )
+    };
+    Some((
+        at,
+        mastik_core::kurbo::Rect::from_points(units(at.min), units(at.max)),
+    ))
 }
 
 /// Whether the document `p` plays is the one in front: its tab is active, or
@@ -2738,6 +2777,49 @@ mod tests {
         );
     }
 
+    /// A tall screen scrolled in the stage draws only the room it shows, at
+    /// full density, and its view is that room in screen units.
+    /// flip: `shown_window` answering the whole `rect` → fails at "the room".
+    #[test]
+    fn a_tall_screen_draws_only_the_room_it_shows() {
+        // 390 × 5000 at *Fill width* in a 1440 × 900 room at 200 %, scrolled
+        // 1000 pt down; the room starts at 40 pt.
+        let scale = 1440.0 / 390.0;
+        let room = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1440.0, 900.0));
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(0.0, 40.0 - 1000.0),
+            egui::vec2(1440.0, 5000.0 * scale),
+        );
+        let (at, view) = shown_window(rect, room, scale, 2.0).expect("it shows");
+        assert_eq!(at, room, "the room");
+        assert_eq!(
+            screen_pixels(at.size(), 2.0, 8192),
+            (2880, 1800),
+            "full density"
+        );
+        let units = 1000.0 / f64::from(scale);
+        assert!((view.y0 - units).abs() < 1e-3, "its top: {view:?}");
+        assert!(
+            (view.height() - 900.0 / f64::from(scale)).abs() < 1e-3,
+            "{view:?}"
+        );
+        assert!((view.width() - 390.0).abs() < 1e-3, "{view:?}");
+
+        // Half a device pixel off the grid grows out to whole pixels.
+        let off = room.translate(egui::vec2(0.25, 0.25));
+        let (at, _) = shown_window(rect.translate(egui::vec2(0.25, 0.25)), off, scale, 2.0)
+            .expect("it shows");
+        assert_eq!(at.min, egui::pos2(0.0, 40.0), "{at:?}");
+        assert_eq!(at.max, egui::pos2(1440.5, 940.5), "{at:?}");
+
+        // Scrolled out of the room entirely, nothing is drawn.
+        let gone = rect.translate(egui::vec2(0.0, -20_000.0));
+        assert!(
+            shown_window(gone, room, scale, 2.0).is_none(),
+            "out of view"
+        );
+    }
+
     /// A take recorded with private mode off is masked once it is turned on, and
     /// one recorded while private shows its name once it is off.
     /// flip: `TakeRec` keeping the name masked at record time → fails at
@@ -3291,7 +3373,7 @@ mod tests {
         app.session.selection.set_one(a);
         app.play(&ctx, Place::Over, false);
         let scene = app.playing.as_ref().expect("playing").player.scene();
-        app.playing.as_mut().expect("playing").drawn = Some((scene, (10, 10)));
+        app.playing.as_mut().expect("playing").drawn = Some((scene, (10, 10), Default::default()));
         app.session.history.keep_journal(false);
         app.follow_document(&ctx);
         let p = app.playing.as_ref().expect("still playing");

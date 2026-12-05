@@ -7,13 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Later · Player
-
-- **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the
-  device's largest texture side is scaled down and drawn softer (`design/prototyping-player.md`).
-  Rendering only the part of the screen the stage shows, at full density, bounds both the texture
-  and the per-frame cost. Needs a GPU-attended change and a check on a device.
-
 ## Later · Effects
 
 - **A shadow's offset handle on the canvas** while its effect popover is open, as a progressive

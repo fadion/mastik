@@ -206,11 +206,14 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
   control, which takes `STATE_CONTROL_SHARE` of the row. A value or mode set there is an input
   like any other.
 - **Private mode** masks the flow's and page's names in the card's head and the window's title.
-- Its texture is the player's own `CanvasRenderer`, drawn whole through
-  `mastik_render::play` whenever the scene or the copy changed. A screen whose drawn size passes
-  the device's largest texture side (`player::screen_pixels`) is drawn scaled down as a whole and
-  stretched over its rect, so a very tall *Fill width* or *Actual size* screen draws softer
-  rather than failing; drawing only the room the stage shows is open (`docs/roadmap.md`).
+- Its texture is the player's own `CanvasRenderer`, drawn through `mastik_render::play`
+  whenever the scene, the copy or the part of the screen the stage shows changed. Only that part
+  is drawn (`player::shown_window`): the screen's rect cut to the stage's clip and grown out to
+  whole device pixels, with the same rect in screen units as the render's view. So a tall
+  *Fill width* or *Actual size* screen keeps full density, its texture and its per-frame cost
+  stay the room's size, and scrolling the stage draws again. A window still past the device's
+  largest texture side (`player::screen_pixels`) is drawn scaled down as a whole and stretched
+  over its rect rather than failing.
 
 ## Exports from the player
 
