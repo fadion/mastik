@@ -10338,7 +10338,7 @@ impl MastikApp {
         let locked = !ui.is_enabled();
         let mut picked_tab: Option<ImageCard> = None;
         let mut close = false;
-        egui::Area::new(egui::Id::unique(("image-edit", id)))
+        let shown = egui::Area::new(egui::Id::unique(("image-edit", id)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
@@ -10969,6 +10969,9 @@ impl MastikApp {
                     }
                 });
             });
+        // Each tab stands its own height, and it is kept on screen by its size.
+        let menu = shown.response;
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         // No click-away and no `Escape` here: a canvas click is often the next crop
         // drag. Written after the `Area`, whose closure holds `&mut self`.
         if let Some(tab) = picked_tab {

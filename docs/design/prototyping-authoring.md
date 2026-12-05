@@ -253,9 +253,10 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   the middle row's sides `WellDot::Hidden`), the overlay drawn at its place. The arrow keys on
   the well step between the seven dots (`ui::arrow_keys`, `place_step`): from the lit dot, or
   the centre under *Manual*, over the middle row's missing sides to the next row that way, and
-  at an edge it stays. Under it, the position's name as the well's one-line `ui::readout_line`
-  and a *Manual* `ui::label_button`, its width measured (`ui::label_button_noted_w`), on while
-  it holds. *Manual* adds X and Y,
+  at an edge it stays. The places are named in the dots' tooltips only. In the well's lower
+  right, `TILE_INSET` in, sits a *Manual* `ui::label_button` (`MENU_ROW_H` tall, its width
+  measured by `ui::label_button_noted_w`), on while it holds: a child of the well's rect, so it
+  takes no row of its own, added after the well so it takes the pointer. *Manual* adds X and Y,
   from the top-left of the layer holding the action, and starts just under that layer (X 0, Y
   its height plus `MANUAL_OVERLAY_GAP`, 8), and the note *Drag the frame on the canvas to place
   it*: the well shows the overlay as a dashed ghost off to one side, since the stand-in is not to

@@ -987,13 +987,17 @@ pub(super) fn paint_interactions(
             egui::FontId::proportional(ui::SMALL_PT),
             theme::text::muted(),
         );
+        // Its ends are round, so the words keep a radius in from each side.
+        let h = galley.size().y + 2.0;
+        let pad = h / 2.0;
+        let size = egui::vec2(galley.size().x + 2.0 * pad, h);
         let chip = egui::Rect::from_min_size(
-            rect.right_bottom() - galley.size() - egui::vec2(14.0, 9.0),
-            galley.size() + egui::vec2(8.0, 2.0),
+            rect.right_bottom() - size - egui::vec2(ui::TILE_INSET, ui::TILE_INSET),
+            size,
         );
-        p.rect_filled(chip, chip.height() / 2.0, theme::color::text_a(23));
+        p.rect_filled(chip, pad, theme::color::text_a(23));
         p.galley(
-            chip.min + egui::vec2(4.0, 1.0),
+            chip.min + egui::vec2(pad, 1.0),
             galley,
             theme::text::muted(),
         );

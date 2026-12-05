@@ -1724,6 +1724,8 @@ impl MastikApp {
             .is_some_and(|l| l.id == super::picker::layer_id());
         // Recorded every frame, never from inside the short-circuiting `||`.
         let press_away = super::press_began_away(&ctx, menu.layer_id.id, menu.rect, head.rect);
+        // Its rows change with the format, and it is kept on screen by its size.
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         if close
             || super::dismissed_by_click(super::ClickAway {
                 // Primary only: a scrub (the JPEG quality) is cancelled with a

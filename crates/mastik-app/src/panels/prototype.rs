@@ -5232,6 +5232,8 @@ impl MastikApp {
                 });
             })
             .response;
+        // Its rows come and go (*Darken behind it*, *Manual*, a kind's timing).
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
         let press_away = super::press_began_away(&ctx, menu.layer_id.id, menu.rect, head.rect);
         let opening_click = std::mem::take(&mut self.proto.opened_on_canvas);
         if close
@@ -6415,7 +6417,6 @@ impl MastikApp {
                     .find(|(x, _)| same(x, p))
                     .map_or("Centre", |(_, l)| *l)
             };
-            let shown = label_of(&o.position);
             let manual = matches!(o.position, OverlayPosition::Manual { .. });
             let mut pick = None;
             // The place is picked from dots on a stand-in screen; *Manual* is a
@@ -6459,28 +6460,27 @@ impl MastikApp {
             {
                 pick = Some(p);
             }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = COL;
-                let button = ui::label_button_noted_w(ui.ctx(), "Manual", "");
-                // The well's readout: one line, level with the button.
-                ui.allocate_ui_with_layout(
-                    egui::vec2(w - button - COL, ui::CONTROL_H),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| ui::readout_line(ui, w - button - COL, ui::READOUT_H / 2.0, shown),
-                );
-                let state = FieldButton::on_if(manual);
-                let tip = match manual {
-                    true => "Placed by hand; pick a dot to place it by the screen",
-                    false => "Place it by hand, from the top-left of the layer that opens it",
-                };
-                let b = ui::label_button(ui, "Manual", egui::vec2(button, ui::CONTROL_H), state);
-                if b.on_hover_text(tip).clicked() {
-                    pick = Some(match manual {
-                        true => OverlayPosition::Centre,
-                        false => OverlayPosition::Manual { x: 0.0, y: 0.0 },
-                    });
-                }
-            });
+            // *Manual* in the well's lower right: a child of the well's rect,
+            // so it takes no room of its own, and added after the well, so it
+            // takes the pointer over it.
+            let size = egui::vec2(
+                ui::label_button_noted_w(ui.ctx(), "Manual", ""),
+                ui::MENU_ROW_H,
+            );
+            let at = egui::Align2::RIGHT_BOTTOM
+                .align_size_within_rect(size, well.resp.rect.shrink(ui::TILE_INSET));
+            let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(at));
+            let tip = match manual {
+                true => "Placed by hand; pick a dot to place it by the screen",
+                false => "Place it by hand, from the top-left of the layer that opens it",
+            };
+            let b = ui::label_button(&mut corner, "Manual", size, FieldButton::on_if(manual));
+            if b.on_hover_text(tip).clicked() {
+                pick = Some(match manual {
+                    true => OverlayPosition::Centre,
+                    false => OverlayPosition::Manual { x: 0.0, y: 0.0 },
+                });
+            }
             if let Some(p) = pick {
                 // *Manual* starts just under the layer that opens it, not over it.
                 let p = match p {
@@ -12519,5 +12519,56 @@ mod tests {
             (t.kind, t.direction),
             (TransitionKind::Push, Direction::Right)
         );
+    }
+
+    /// An open action popover that grows (*Darken behind it* turned on) lays
+    /// its frame out again before showing it, so the old size never shows;
+    /// unchanged, it lays out once.
+    /// flip: `action_popover` without `ui::settle_size` → fails at "laid out
+    /// again".
+    #[test]
+    fn a_popover_that_grows_is_laid_out_again() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        let cart = f.cart;
+        let overlay = |backdrop| Action::OpenOverlay {
+            overlay: cart,
+            settings: OverlaySettings {
+                backdrop,
+                ..OverlaySettings::default()
+            },
+            transition: Transition::default(),
+        };
+        let shut = overlay(None);
+        let open = one_action(&mut f, shut);
+        f.app.session.selection.set_one(f.add);
+        f.app.proto.open = Some(open);
+        let passes = |app: &mut MastikApp| {
+            let before = ctx.cumulative_pass_nr();
+            draw(app, &ctx);
+            ctx.cumulative_pass_nr() - before
+        };
+        for _ in 0..4 {
+            passes(&mut f.app);
+        }
+        assert_eq!(passes(&mut f.app), 1, "fixture: settled, laid out once");
+        let shade = Some(mastik_core::peniko::Color::from_rgba8(0, 0, 0, 102));
+        let darker = vec![Keyed::new(
+            item(10),
+            Reaction {
+                trigger: Trigger::Click,
+                actions: vec![keyed(1, overlay(shade))],
+            },
+        )];
+        assert!(
+            f.app
+                .session
+                .commit(Transaction(vec![Operation::SetReactions {
+                    id: f.add,
+                    reactions: darker,
+                }]))
+        );
+        assert_eq!(passes(&mut f.app), 2, "laid out again");
     }
 }
