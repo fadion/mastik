@@ -104,10 +104,14 @@ review, whose whole subject is a fixed set of commits. Findings still record the
 beside the line number (`crates/mastik-app/src/canvas.rs:5528 · fn snapped_point`), because a symbol
 survives an insertion above it and a line number does not.
 
-Measure the range, and put the numbers in the plan rather than estimating from them:
+Measure the range, and put the numbers in the plan rather than estimating from them. **Vendored
+crates are out of scope**: `crates/*/vendor/<crate>/` is upstream code carrying a small patch, and
+the pathspec below leaves it out of every count, slice and coverage check here. A bump of one shows
+up as its pin and `vendor/README.md`, which stay in; the review checks that the README still names
+the patch the vendored copy carries, and does not read the copy.
 
 ```bash
-git diff --stat <base>..HEAD | tail -1
+git diff --stat <base>..HEAD -- . ':(exclude)crates/*/vendor/*/*' | tail -1
 ```
 
 ```bash
@@ -115,7 +119,7 @@ git log --oneline <base>..HEAD
 ```
 
 ```bash
-git diff --numstat <base>..HEAD
+git diff --numstat <base>..HEAD -- . ':(exclude)crates/*/vendor/*/*'
 ```
 
 The ground has to be checkable, in this order. **This is the `release` skill's Phase 0 bar — keep
@@ -181,7 +185,8 @@ mechanically checkable, and the plan states the check:
   against it.
 - **Assign 2–4 lenses per slice**, not all of them to all of them.
 - **Coverage is verified mechanically before the plan is written**: every path in
-  `git diff --name-only <base>..HEAD` appears in **at least one** slice, and the plan says so with
+  `git diff --name-only <base>..HEAD -- . ':(exclude)crates/*/vendor/*/*'` appears in **at least
+  one** slice, and the plan says so with
   the file count. A file in no slice is the failure this catches, and prose like "the effects work"
   is not coverage. A file in several slices is expected, not a defect — but each appearance states
   which hunks it brings, so "covered" never means "somebody looked at the file".

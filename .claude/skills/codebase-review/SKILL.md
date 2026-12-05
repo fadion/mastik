@@ -206,8 +206,10 @@ modules excluded — they are 36% of this tree and would triple the pass count),
   user's words, and use 1 when they gave none. It sets no part of the slicing above: the slices,
   passes and invocation count come out the same at any `n`. `0` means no subagents: the session
   runs every pass itself. Rules: reference §7, *The `subagents` setting*.
-- **Verify coverage mechanically before showing the plan.** List every `.rs` file under `crates/`,
-  check each appears in exactly one slice, and state in the plan that it does. Prose like "the
+- **Verify coverage mechanically before showing the plan.** List every `.rs` file under `crates/`
+  but the vendored crates, `crates/*/vendor/` (upstream code carrying a small patch, which this
+  review does not read; `census.sh` leaves it out too), check each appears in exactly one slice,
+  and state in the plan that it does. Prose like "the
   panels" reads as coverage and isn't — that's how files go missing.
 
 Also define in the plan: the **triage schedule** (reference §6 — after Tier A, then every 6–8 slice

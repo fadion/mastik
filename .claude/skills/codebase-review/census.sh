@@ -19,6 +19,9 @@
 set -euo pipefail
 export LC_ALL=C
 SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+# Vendored crates (`crates/*/vendor/`) are upstream code carrying a small patch, which neither
+# review reads, so no row counts them. A pathspec `*` matches across `/` here.
+VENDOR=':(exclude)crates/*/vendor/*'
 
 # Prints path \t line \t class \t code \t comment \t raw for every line of the .rs files under
 # the directory given as `root`. `code` has comments removed and string / char contents
@@ -115,10 +118,12 @@ reclass() {
     { for (p in tm) if ($1 == p || (p ~ /\/$/ && index($1, p) == 1)) { $3 = "T"; break } print }' "$1" "$1"
 }
 
-# scan_dir DIR OUT: the classified lines of every .rs file under DIR/crates.
+# scan_dir DIR OUT: the classified lines of every .rs file under DIR/crates, the vendored
+# ones aside.
 scan_dir() {
   local tmp; tmp=$(mktemp)
-  find "$1/crates" -name '*.rs' -type f | sort | xargs awk -v root="$1" "$SCAN" > "$tmp"
+  find "$1/crates" -name '*.rs' -type f -not -path "$1/crates/*/vendor/*" | sort |
+    xargs awk -v root="$1" "$SCAN" > "$tmp"
   reclass "$tmp" > "$2"; rm -f "$tmp"
 }
 
@@ -203,7 +208,7 @@ row_partialeq() {
 # + numbered in HEAD and - in BASE. Hunk sizes are counted down so that a removed line
 # reading `-- x` is never taken for a file header.
 diff_lines() {
-  git diff -U0 --no-color --no-renames "$1" HEAD -- 'crates/*.rs' | awk -v OFS='\t' '
+  git diff -U0 --no-color --no-renames "$1" HEAD -- 'crates/*.rs' "$VENDOR" | awk -v OFS='\t' '
     ob + nb == 0 && /^--- / { old = substr($0, 5); sub(/^a\//, "", old); next }
     ob + nb == 0 && /^\+\+\+ / { new = substr($0, 5); sub(/^b\//, "", new); next }
     ob + nb == 0 && /^@@/ {
@@ -262,7 +267,8 @@ range_testdelta() {
 # New modules under crates/*/src, and how many lines of docs/architecture.md and docs/design/
 # name the file (`name.rs`, or `name/` for a mod.rs). A bare stem would match prose words.
 range_newmods() {
-  git diff --name-only --diff-filter=A --no-renames "$1" HEAD -- 'crates/*/src/*.rs' | while read -r f; do
+  git diff --name-only --diff-filter=A --no-renames "$1" HEAD -- 'crates/*/src/*.rs' "$VENDOR" |
+    while read -r f; do
     stem=${f##*/}; [ "$stem" = mod.rs ] && { stem=${f%/mod.rs}; stem=${stem##*/}/; }
     a=$(git show HEAD:docs/architecture.md | grep -cF "$stem" || true)
     d=$({ git grep -c -F "$stem" HEAD -- docs/design || true; } | awk -F: '{ s += $NF } END { print s + 0 }')
@@ -277,7 +283,7 @@ clippy_filter() {
 
 # Clippy's pedantic + nursery warnings in files the range changed (workspace, then per package).
 range_clippy() {
-  git diff --name-only "$1" HEAD -- 'crates/*.rs' > "$WORK/changed"
+  git diff --name-only "$1" HEAD -- 'crates/*.rs' "$VENDOR" > "$WORK/changed"
   { cargo clippy --workspace --all-targets --message-format=short -- -W clippy::pedantic -W clippy::nursery 2>&1
     # A crate the root manifest excludes (`mastik-web`, its own workspace) `-p` cannot name.
     for d in crates/*/; do
@@ -339,6 +345,10 @@ fn tail() {}
 RS
   printf 'fn in_outline() { Some(1).unwrap(); }\n' > "$d/crates/k/src/outline.rs"
   printf '#[allow(unused)]\nfn t() { Some(1).unwrap(); }\n' > "$d/crates/k/tests/it.rs"
+  # Vendored: every row would count these, and none may.
+  mkdir -p "$d/crates/k/vendor/v/src"
+  printf '#[allow(unused)]\n#[ignore]\nfn v(x: &[u8]) -> u8 { unsafe { x[0] } + Some(1).unwrap() }\n' \
+    > "$d/crates/k/vendor/v/src/lib.rs"
   scan_dir "$d" "$WORK/fx.scan"
   check() { # check <name> <expected> <actual>
     if [ "$2" = "$3" ]; then echo "ok    $1: $3"; else echo "FAIL  $1: expected [$2], got [$3]"; fail=1; fi
@@ -354,6 +364,7 @@ RS
   check "line 37 after the test items is P" P "$(cls 37 $L)"
   check "outline.rs pulled in by cfg(test) mod is T" T "$(cls 1 crates/k/src/outline.rs)"
   check "tests/ file is T" T "$(cls 2 crates/k/tests/it.rs)"
+  check "vendor/ is not scanned" 0 "$(grep -c '/vendor/' "$WORK/fx.scan" || true)"
   check "panics P (unwrap 1, expect 1, panic 1)" "total P 3, T 4" "$(row_panics "$WORK/fx.scan" | tail -1)"
   check "index: v[0] v[1..] only" "total P 2, T 0" "$(row_index "$WORK/fx.scan" | tail -1)"
   check "unsafe: the block, not the string" "total P 1, T 0" "$(row_unsafe "$WORK/fx.scan" | tail -1)"
@@ -392,6 +403,10 @@ mod tests {
 RS
   printf '/// [`x`]\n#[test]\nfn t() {}\n' > crates/k/tests/it.rs
   printf 'fn f() {}\n' > crates/k/src/fresh.rs; printf 'fn f() {}\n' > crates/k/src/lonely.rs
+  # Vendored, added: no range row may count it, and it is not a new module.
+  mkdir -p crates/k/vendor/v/src
+  printf '#[allow(unused)]\n#[ignore]\nfn v(x: &[u8]) -> u8 { x[0] + Some(1).unwrap() }\n' \
+    > crates/k/vendor/v/src/lib.rs
   git add -A; gc head
   range_join HEAD~1; added
   check "range panics: the added expect (P) and unwrap (T) only" "total P 1, T 1" "$(row_panics "$WORK/added" | tail -1)"

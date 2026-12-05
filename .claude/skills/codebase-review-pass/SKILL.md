@@ -59,7 +59,8 @@ Reference §7's loop, run until a stop condition fires. Per iteration:
 1. **Record the ground, don't assert it** — `git rev-parse --short HEAD` into this pass's row. The
    tree is deliberately unfrozen (`codebase-review/SKILL.md` Phase 0), so a moved `main` is normal
    and is **not** a stop condition. If it moved since the previous pass, run
-   `git diff --name-only <prev>..HEAD -- crates/` and note in the row which slices' files changed;
+   `git diff --name-only <prev>..HEAD -- crates/ ':(exclude)crates/*/vendor/*/*'` and note in the
+   row which slices' files changed;
    any finding already raised against one of them gets re-checked at the next triage, not now.
 2. **Audit the previous row** (§7), then the §5 integrity checks against its snapshot. Truncated,
    unverified, or short of what it reported ⇒ **re-run that pass instead of moving on**, and say

@@ -252,7 +252,7 @@ Per iteration:
 1. `git rev-parse HEAD`. On a frozen tree it must still match the ledger's SHA and a mismatch stops
    the loop. **On an unfrozen tree it is recorded, not asserted**: write it into the row, and if it
    moved since the previous pass, note which files changed
-   (`git diff --name-only <prev>..HEAD -- crates/`) — a finding already raised against one of them
+   (`git diff --name-only <prev>..HEAD -- crates/ ':(exclude)crates/*/vendor/*/*'`) — a finding already raised against one of them
    is a candidate for re-checking at the next triage rather than a reason to stop.
 2. **Audit the previous row.** Mechanical: the expected number of blocks with that pass's ID
    prefix landed, each carries Failure / Evidence / Confidence, "Not covered" is non-empty, the
