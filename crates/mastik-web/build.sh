@@ -67,7 +67,7 @@ if [ -n "${WASI_SDK:-}" ]; then
   CXXSTDLIB_wasm32_unknown_unknown=c++ \
   CFLAGS_wasm32_unknown_unknown="$flags" \
   CXXFLAGS_wasm32_unknown_unknown="$flags" \
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C panic=unwind -C target-feature=+exception-handling,+reference-types -L $shim -L $s/lib/wasm32-wasip1/eh -L $s/lib/wasm32-wasip1 -l static=c++ -l static=c++abi -l static=unwind -l static=wasi-emulated-process-clocks -l static=c -C link-arg=--allow-multiple-definition" \
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C panic=unwind -C target-feature=+exception-handling,+reference-types,+simd128 -L $shim -L $s/lib/wasm32-wasip1/eh -L $s/lib/wasm32-wasip1 -l static=c++ -l static=c++abi -l static=unwind -l static=wasi-emulated-process-clocks -l static=c -C link-arg=--allow-multiple-definition" \
   CARGO_TARGET_DIR="$target-scripts" cargo "${run[@]}" --features scripts
   if $check; then
     echo "the scripts player compiles"

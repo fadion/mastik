@@ -5,6 +5,9 @@
 # Unwinding in wasm is the exception-handling proposal, which every current
 # browser runs. Reference types too: wasm-bindgen catches a JavaScript exception
 # in wasm when the module unwinds, and keeps what it caught in an externref table.
+# SIMD128 (Safari 16.4, Chrome 91, Firefox 89) is the CPU renderer's speed on a
+# phone, which gets no WebGPU over a LAN page's plain HTTP: `vello_cpu`'s pinned
+# level is the target's baseline, SIMD128 once the feature is on.
 [build]
 target = "wasm32-unknown-unknown"
 # Beside the app's own build, under the ignored `target/`, never mixed with it.
@@ -15,7 +18,7 @@ rustflags = [
   "-C",
   "panic=unwind",
   "-C",
-  "target-feature=+exception-handling,+reference-types",
+  "target-feature=+exception-handling,+reference-types,+simd128",
 ]
 
 [unstable]

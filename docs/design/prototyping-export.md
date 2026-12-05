@@ -17,8 +17,12 @@ renderer, so the page draws what the editor draws.
   `flo_curves` and `i_overlay` is what keeps degenerate geometry from taking the process down,
   and a page is no different. Stable Rust's wasm32 std is built for abort and will not link a
   crate built to unwind, so the player is built on a pinned nightly with `-Zbuild-std` and
-  `-C panic=unwind -C target-feature=+exception-handling,+reference-types` (wasm exception
-  handling and reference types, which current Chrome, Edge, Firefox and Safari run). A
+  `-C panic=unwind -C target-feature=+exception-handling,+reference-types,+simd128` (wasm
+  exception handling and reference types, which current Chrome, Edge, Firefox and Safari run,
+  and SIMD128, from Safari 16.4, Chrome 91 and Firefox 89). SIMD128 is for the CPU renderer,
+  which a phone gets over the LAN's plain HTTP (no secure context, so no WebGPU): `vello_cpu`'s
+  pinned level is the target's baseline, which is SIMD128 once the feature is on, so the pin
+  still holds and a native export's pixels never move. A
   `catch_unwind` round a panic returns there as on the desktop; on stable, the same crate
   fails to link against std. wasm-bindgen catches a JavaScript exception in such a module
   through an externref table, which it sets up only when the module's `target_features`
