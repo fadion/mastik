@@ -13,9 +13,6 @@ true.
   blur's ramp ends are (`tools.md`, `edited_ramp`). The popover's tile throws the shadow today
   (`effect_tile`). Trigger: a shadow is asked to be set against the page it sits on, where the
   tile's grounds are not enough; at low zoom the handle would cover the offset it sets.
-- **A shadow cast from past the drawing limit under a turned, unevenly scaled layer.**
-  `effect::grow_to_escape` grows the buffer by column norms, which there can cut the shadow's far
-  tail. Reachable through a timeline's pose in play.
 
 ## Considerations
 

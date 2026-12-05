@@ -561,8 +561,9 @@ impl GpuScenePainter<'_> {
         );
         // The target grown by the escape, not the bare target (§15 D342).
         let escape = mastik_core::effect::buffer_escape(effects);
+        let linear = self.base * transform;
         let clipped =
-            mastik_core::effect::buffer_box_within(device, self.limit, escape, scale, self.budget);
+            mastik_core::effect::buffer_box_within(device, self.limit, escape, linear, self.budget);
         let (x0, y0) = (clipped.x0.floor(), clipped.y0.floor());
         // **The buffer is not always at device resolution** (§15 D395): a heavily
         // blurred layer is rasterized coarse (`effect::buffer_downscale`, as in
@@ -581,7 +582,7 @@ impl GpuScenePainter<'_> {
         };
         let h = if glass.is_some() { 2 * top } else { top };
         if !self.pinned {
-            let whole = mastik_core::effect::buffer_box(device, self.limit, escape, scale);
+            let whole = mastik_core::effect::buffer_box(device, self.limit, escape, linear);
             self.pinned =
                 clipped != whole || k != wanted || (whole != device && coarse(effects, scale, k));
         }

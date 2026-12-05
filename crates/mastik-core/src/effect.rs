@@ -1418,29 +1418,61 @@ pub fn escaped(bounds: kurbo::Rect, escape: Insets, world: kurbo::Affine) -> kur
 /// Grown, never shrunk: a large offset makes one inset negative, and pulling the
 /// target's edge inwards would cut the layer itself, which is drawn in this
 /// buffer too.
+///
+/// `linear` is the layer's map to device pixels (its translation is ignored).
 pub fn buffer_box(
     device_ink: kurbo::Rect,
     target: kurbo::Rect,
     escape: Insets,
-    scale: (f64, f64),
+    linear: kurbo::Affine,
 ) -> kurbo::Rect {
-    grow_to_escape(device_ink, target, escape, scale, 1.0)
+    grow_to_escape(device_ink, target, device_escape(escape, linear), 1.0)
 }
 
-/// [`buffer_box`] with the escape scaled by `t`, which is what
-/// [`buffer_box_within`] bisects on.
+/// A local `escape` carried to device pixels by `linear`, as the passes draw it:
+/// the offset turns with the layer (`shadow_shift` maps it through the whole
+/// linear part), while each blur and spread reaches along a device axis by that
+/// axis's column norm.
+///
+/// Read back as one offset and one radius, like [`escaped`]. A stack's escape is
+/// a union of shadows, each a radius `r` around an offset inside the local box,
+/// with `r` at most the box's smaller half-extent; the bound is the larger of the
+/// two readings at `r = 0` (the whole box mapped as a box) and at that largest
+/// `r` (the rest of the box mapped, plus `r` along the axis). Per-axis column
+/// norms alone miss the offset a turn carries onto the other axis.
+fn device_escape(escape: Insets, linear: kurbo::Affine) -> Insets {
+    let [a, b, c, d, _, _] = linear.as_coeffs();
+    let off = Vec2::new((escape.x1 - escape.x0) * 0.5, (escape.y1 - escape.y0) * 0.5);
+    let rad = Vec2::new((escape.x0 + escape.x1) * 0.5, (escape.y0 + escape.y1) * 0.5);
+    let r = rad.x.min(rad.y).max(0.0);
+    let half = |p: f64, q: f64, norm: f64| {
+        let boxed = p.abs() * rad.x + q.abs() * rad.y;
+        let axis = p.abs() * (rad.x - r) + q.abs() * (rad.y - r) + r * norm;
+        boxed.max(axis)
+    };
+    let h = Vec2::new(half(a, c, a.hypot(b)), half(b, d, c.hypot(d)));
+    let t = Vec2::new(a * off.x + c * off.y, b * off.x + d * off.y);
+    Insets {
+        x0: h.x - t.x,
+        y0: h.y - t.y,
+        x1: h.x + t.x,
+        y1: h.y + t.y,
+    }
+}
+
+/// The target grown by a **device** escape scaled by `t`, intersected with the
+/// ink: what [`buffer_box_within`] bisects on.
 fn grow_to_escape(
     device_ink: kurbo::Rect,
     target: kurbo::Rect,
     escape: Insets,
-    scale: (f64, f64),
     t: f64,
 ) -> kurbo::Rect {
     let grown = kurbo::Rect::new(
-        target.x0 - escape.x1.max(0.0) * scale.0 * t,
-        target.y0 - escape.y1.max(0.0) * scale.1 * t,
-        target.x1 + escape.x0.max(0.0) * scale.0 * t,
-        target.y1 + escape.y0.max(0.0) * scale.1 * t,
+        target.x0 - escape.x1.max(0.0) * t,
+        target.y0 - escape.y1.max(0.0) * t,
+        target.x1 + escape.x0.max(0.0) * t,
+        target.y1 + escape.y0.max(0.0) * t,
     );
     device_ink.intersect(grown)
 }
@@ -1464,10 +1496,11 @@ pub fn buffer_box_within(
     device_ink: kurbo::Rect,
     target: kurbo::Rect,
     escape: Insets,
-    scale: (f64, f64),
+    linear: kurbo::Affine,
     budget: f64,
 ) -> kurbo::Rect {
-    let full = grow_to_escape(device_ink, target, escape, scale, 1.0);
+    let escape = device_escape(escape, linear);
+    let full = grow_to_escape(device_ink, target, escape, 1.0);
     if full.area() <= budget {
         return full;
     }
@@ -1477,13 +1510,13 @@ pub fn buffer_box_within(
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     for _ in 0..20 {
         let mid = 0.5 * (lo + hi);
-        if grow_to_escape(device_ink, target, escape, scale, mid).area() <= budget {
+        if grow_to_escape(device_ink, target, escape, mid).area() <= budget {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    grow_to_escape(device_ink, target, escape, scale, lo)
+    grow_to_escape(device_ink, target, escape, lo)
 }
 
 /// How far a whole stack reaches outside the geometry it is applied to.
@@ -2344,8 +2377,8 @@ mod tests {
         let ink = kurbo::Rect::new(100.0, 100.0, 500.0, 400.0);
         let escape = Insets::uniform(60.0);
         assert_eq!(
-            buffer_box_within(ink, page, escape, (1.0, 1.0), 1920.0 * 1080.0),
-            buffer_box(ink, page, escape, (1.0, 1.0)),
+            buffer_box_within(ink, page, escape, kurbo::Affine::IDENTITY, 1920.0 * 1080.0),
+            buffer_box(ink, page, escape, kurbo::Affine::IDENTITY),
         );
     }
 
@@ -2361,7 +2394,13 @@ mod tests {
         let budget = 3520.0 * 1980.0;
         // The layer's ink is far bigger than the view, as at any deep zoom.
         let ink = kurbo::Rect::new(-40000.0, -40000.0, 40000.0, 40000.0);
-        let got = buffer_box_within(ink, page, Insets::uniform(27.0), (32.0, 32.0), budget);
+        let got = buffer_box_within(
+            ink,
+            page,
+            Insets::uniform(27.0),
+            kurbo::Affine::scale(32.0),
+            budget,
+        );
         assert!(
             got.area() <= budget,
             "buffer is {}x{} = {} against a budget of {budget}",
@@ -2385,13 +2424,53 @@ mod tests {
         let page = kurbo::Rect::new(0.0, 0.0, 1000.0, 1000.0);
         let ink = kurbo::Rect::new(-9000.0, -9000.0, 9000.0, 9000.0);
         let budget = 2_000_000.0;
-        let got = buffer_box_within(ink, page, Insets::uniform(500.0), (1.0, 1.0), budget);
+        let got = buffer_box_within(
+            ink,
+            page,
+            Insets::uniform(500.0),
+            kurbo::Affine::IDENTITY,
+            budget,
+        );
         assert!(got.area() <= budget, "{} over budget", got.area());
         assert!(
             got.area() > 0.99 * budget,
             "only {} of a {budget} budget was spent",
             got.area()
         );
+    }
+
+    /// A shadow cast onto the page from a layer past its right edge, under a turn
+    /// and an uneven scale, keeps its whole silhouette in the buffer: the local
+    /// offset `(0, 200)` lands 600 device pixels to the left.
+    ///
+    /// flip: `device_escape` scaling each inset by its axis's column norm → fails
+    /// at the silhouette assertion.
+    #[test]
+    fn a_turned_unevenly_scaled_layer_casts_its_shadow_from_past_the_page() {
+        let page = kurbo::Rect::new(0.0, 0.0, 1000.0, 1000.0);
+        // A scale of 3 across a 90° turn: local y runs to device −x at 3×.
+        let linear = kurbo::Affine::scale_non_uniform(3.0, 1.0)
+            * kurbo::Affine::rotate(std::f64::consts::FRAC_PI_2);
+        let shift = linear * kurbo::Point::new(0.0, 200.0);
+        assert!((shift.x + 600.0).abs() < 1e-9 && shift.y.abs() < 1e-9);
+        // A 100 × 100 layer, 300 × 100 on the device, right of the page.
+        let silhouette = kurbo::Rect::new(1200.0, 400.0, 1500.0, 500.0);
+        let ink = kurbo::Rect::new(500.0, 300.0, 1600.0, 600.0);
+        let fx = crate::keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow {
+            offset: Vec2::new(0.0, 200.0),
+            blur: 4.0,
+            spread: 0.0,
+            color: Color::BLACK,
+            blend: crate::BlendMode::Normal,
+        }))]);
+        let got = buffer_box(ink, page, buffer_escape(&fx), linear);
+        assert!(
+            got.contains_rect(silhouette),
+            "the silhouette {silhouette:?} must be in the buffer, got {got:?}"
+        );
+        // The axis-aligned control is the same box it always was.
+        let still = buffer_box(ink, page, Insets::uniform(30.0), kurbo::Affine::scale(2.0));
+        assert_eq!(still, ink.intersect(page.inflate(60.0, 60.0)));
     }
 
     fn progressive(radius: f64, end: f64) -> EffectKind {

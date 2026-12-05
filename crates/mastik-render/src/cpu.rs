@@ -862,11 +862,6 @@ impl CpuPainter<'_> {
         // The target grown by the escape: the silhouette is read from this buffer,
         // so clipping at the target's edge would cast a shadow from the visible
         // sliver of a half-scrolled layer (§15 D342).
-        let m0 = (self.base * transform).as_coeffs();
-        let s0 = (
-            (m0[0] * m0[0] + m0[1] * m0[1]).sqrt(),
-            (m0[2] * m0[2] + m0[3] * m0[3]).sqrt(),
-        );
         // The same budget the GPU backend holds a buffer to
         // (`effect::buffer_box_within`, §15 D402), so the two backends cannot
         // choose different buffer boxes for one drawing.
@@ -874,7 +869,7 @@ impl CpuPainter<'_> {
             device,
             limit,
             mastik_core::effect::buffer_escape(effects),
-            s0,
+            self.base * transform,
             self.root.width() as f64 * self.root.height() as f64,
         );
         // Rounded outward, so a fractional edge keeps the pixel it touches.
