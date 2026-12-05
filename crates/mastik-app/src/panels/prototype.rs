@@ -97,6 +97,21 @@ pub(crate) struct ProtoState {
     /// The frame whose *Pinned* rows the pointer was over last frame: its
     /// drawing lights the pinned bar while it lasts, as the eyebrow does.
     pub pinned_hover: Option<NodeId>,
+    /// The flow whose popover is open, on the current page.
+    pub flow_open: Option<ItemId>,
+    /// The flow whose name is being typed over in its row.
+    pub flow_rename: Option<ItemId>,
+}
+
+/// A Flows row being carried by its grip: the flow, where it was, where it
+/// would land, and last frame's row slots it is measured against.
+#[derive(PartialEq)]
+pub(crate) struct FlowDrag {
+    pub page: NodeId,
+    pub flow: ItemId,
+    pub from: usize,
+    pub to: usize,
+    pub slots: super::paint::Slots,
 }
 
 /// The part of a Prototype card drawing the last-touched control sets.
@@ -1731,6 +1746,179 @@ fn free_flow_name(flows: &[Keyed<Flow>]) -> String {
     format!("Flow {n}")
 }
 
+/// What a flow's row asked this frame.
+#[derive(Default)]
+struct FlowRowOut {
+    open: bool,
+    play: bool,
+    remove: bool,
+    /// Its grip began a drag.
+    grabbed: bool,
+    /// A new name typed over it in place.
+    renamed: Option<String>,
+}
+
+/// `flows` with the flow `id` changed by `edit`.
+fn with_flow(flows: &[Keyed<Flow>], id: ItemId, edit: impl FnOnce(&mut Flow)) -> Vec<Keyed<Flow>> {
+    let mut list = flows.to_vec();
+    if let Some(f) = list.iter_mut().find(|f| f.id == id) {
+        edit(&mut f.value);
+    }
+    list
+}
+
+/// What a flow starts with, as its row notes it: its modes by name, then its
+/// values by count, a middle dot between; empty with neither.
+fn flow_note(doc: &Document, f: &Flow) -> String {
+    let cols = switchable_collections(doc);
+    let mut parts: Vec<String> = f
+        .modes
+        .iter()
+        .filter_map(|m| {
+            cols.iter()
+                .find_map(|c| c.modes.iter().find(|x| x.0 == *m))
+                .map(|x| x.1.to_string())
+        })
+        .collect();
+    match f.values.len() {
+        0 => {}
+        1 => parts.push("1 value".into()),
+        n => parts.push(format!("{n} values")),
+    }
+    parts.join(" · ")
+}
+
+/// A variable's cell as typed into a starting value's field: a number, the
+/// text, `true` or `false`, a hex colour, `{name}` or `not {name}`.
+fn cell_shown(doc: &Document, cell: &Cell) -> String {
+    let var_name = |v: &VarId| doc.variables().get(*v).map_or("?", |x| x.name.as_str());
+    match cell {
+        Cell::Number(n) => format!("{n}"),
+        Cell::String(s) => s.clone(),
+        Cell::Boolean(b) => b.to_string(),
+        Cell::Color(c) => {
+            let [r, g, b, a] = c.to_rgba8().to_u8_array();
+            match a {
+                255 => format!("#{r:02x}{g:02x}{b:02x}"),
+                _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+            }
+        }
+        Cell::Alias(v) => format!("{{{}}}", var_name(v)),
+        Cell::Not(v) => format!("not {{{}}}", var_name(v)),
+    }
+}
+
+/// What a flow's `+` adds.
+#[derive(Clone, Debug, PartialEq)]
+enum StartPick {
+    /// A collection, at the mode the start frame does not read now.
+    Mode(ModeId),
+    /// A variable, at its value in its collection's first mode.
+    Value(VarId, Cell),
+}
+
+/// One row of a flow's `+` menu: what it adds, its name and note, and whether
+/// another row of the flow already sets it.
+#[derive(Clone, Debug, PartialEq)]
+struct StartChoice {
+    pick: StartPick,
+    label: String,
+    note: String,
+    taken: bool,
+}
+
+/// A flow's `+` menu: the collections, then the variables.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct StartChoices {
+    modes: Vec<StartChoice>,
+    values: Vec<StartChoice>,
+}
+
+impl StartChoices {
+    /// Nothing left to add.
+    fn is_empty(&self) -> bool {
+        self.modes.iter().chain(&self.values).all(|c| c.taken)
+    }
+}
+
+/// What a flow's `+` offers: each switchable collection at the mode the start
+/// frame does not read now (one with no other mode left out), each variable at
+/// its first mode's value; one the flow already sets is offered dimmed.
+fn flow_start_choices(doc: &Document, f: &Flow) -> StartChoices {
+    let t = doc.variables();
+    let modes = switchable_collections(doc)
+        .iter()
+        .filter_map(|c| {
+            let m = mode_not_read(doc, f.start, c)?;
+            let note = c.modes.iter().find(|x| x.0 == m)?.1.to_string();
+            Some(StartChoice {
+                pick: StartPick::Mode(m),
+                label: c.name.clone(),
+                note,
+                taken: f.modes.iter().any(|x| t.owner_of(*x) == Some(c.owner)),
+            })
+        })
+        .collect();
+    let values = t
+        .iter()
+        .filter_map(|v| {
+            let cell = starting_cell(t, v)?;
+            Some(StartChoice {
+                label: v.name.clone(),
+                note: cell_shown(doc, &cell),
+                taken: f.values.iter().any(|(x, _)| *x == v.id),
+                pick: StartPick::Value(v.id, cell),
+            })
+        })
+        .collect();
+    StartChoices { modes, values }
+}
+
+/// A flow's `+` menu under `button`: *Start in a mode*, then *Start with a
+/// value*, each row noting what it would start at; one already set dimmed with
+/// why. Answers a pick.
+fn flow_start_menu(button: &egui::Response, choices: &StartChoices) -> Option<StartPick> {
+    let mut picked = None;
+    egui::Popup::menu(button)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(ui::MENU_GAP)
+        .show(|ui| {
+            ui::popup_rows(ui);
+            let all = choices.modes.iter().chain(&choices.values);
+            let rows = all.map(|c| (c.label.as_str(), c.note.as_str()));
+            ui.set_width(ui::menu_noted_width(ui.ctx(), rows, true));
+            let groups = [
+                ("Start in a mode", icon::MODE, &choices.modes),
+                ("Start with a value", icon::BRACKETS_CURLY, &choices.values),
+            ];
+            let mut first = true;
+            for (head, glyph, rows) in groups {
+                if rows.is_empty() {
+                    continue;
+                }
+                if !first {
+                    ui::menu_sep(ui);
+                }
+                first = false;
+                ui::menu_eyebrow(ui, head);
+                for c in rows {
+                    let row = ui::MenuRow::new(glyph, &c.label)
+                        .note(&c.note)
+                        .enabled(!c.taken);
+                    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
+                    match c.taken {
+                        true => {
+                            resp.on_disabled_hover_text(TAKEN_AT_START);
+                        }
+                        false if resp.clicked() => picked = Some(c.pick.clone()),
+                        false => {}
+                    }
+                }
+            }
+        });
+    picked
+}
+
 /// A flow's starting value for `var` read from `typed` as the variable's kind
 /// reads: a finite number, the text as typed, exactly `true` or `false`, a
 /// colour (its typed alpha kept), or `{name}` for another variable of the same
@@ -2484,9 +2672,8 @@ fn action_tile(
 
 /// How far under the layer that opens it a *Manual* overlay starts, in units.
 const MANUAL_OVERLAY_GAP: f64 = 8.0;
-/// The width of the accent edge on the page's first flow's name field in the
-/// Flows card.
-const FIRST_FLOW_BAR: f32 = 3.0;
+/// Why a flow's starting mode or value is not offered: another row has it.
+const TAKEN_AT_START: &str = "Another row sets it as the flow starts";
 /// How much of the badges' blue a chip other than the page's first flow's
 /// keeps, so the flow Play opens stands out.
 const FLOW_CHIP_QUIET: f32 = 0.55;
@@ -3755,6 +3942,12 @@ impl MastikApp {
             .is_some_and(|(n, _)| !self.session.selection.contains(n))
         {
             self.proto.capture = None;
+        }
+        // The Flows card shows with nothing selected; a selection puts its
+        // popover and its rename away rather than keep them for later.
+        if !self.session.selection.is_empty() {
+            self.proto.flow_open = None;
+            self.proto.flow_rename = None;
         }
         match self.session.selection.single() {
             Some(id) if self.session.doc.get(id).is_some() => {
@@ -7851,8 +8044,9 @@ impl MastikApp {
         new_name(&typed, current)
     }
 
-    /// The page's *Flows*: one row per flow, its name and its start frame; `+`
-    /// adds one starting at the page's first frame.
+    /// The page's *Flows*: one row per flow, as an action row is (`flow_row`);
+    /// a click opens its popover (`flow_popover`), the grip moves it, the first
+    /// being the one Play opens. `+` adds one starting at the page's first frame.
     fn flows_card(&mut self, ui: &mut egui::Ui) {
         let page = self.session.page;
         let doc = &self.session.doc;
@@ -7862,8 +8056,13 @@ impl MastikApp {
             Some(_) => ui::HeadAction::new(icon::PLUS, "Add a flow"),
             None => ui::HeadAction::inert(icon::PLUS, "Add a frame to start a flow from"),
         };
+        // A flow undone or removed takes its popover and its rename with it.
+        let here = |f: Option<ItemId>| f.filter(|id| flows.iter().any(|x| x.id == *id));
+        self.proto.flow_open = here(self.proto.flow_open);
+        self.proto.flow_rename = here(self.proto.flow_rename);
         let mut next: Option<(Vec<Keyed<Flow>>, &'static str)> = None;
         let mut play = None;
+        let mut head = None;
         let add = self.panel(ui, "Flows", Some(action), |app, ui| {
             if flows.is_empty() {
                 ui::empty_note(
@@ -7871,211 +8070,90 @@ impl MastikApp {
                     "A flow is where the exported prototype starts; add one with +",
                 );
             }
-            for (n, f) in flows.iter().enumerate() {
-                // A second gap between one flow's starting values and the next
-                // flow, as between two strokes.
-                if n > 0 {
-                    ui.add_space(ui::CARD_ROW_GAP);
-                }
-                let row = ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = COL;
-                    let w = ui.available_width() - 2.0 * (ui::CONTROL_H + COL);
-                    let half = (w - COL) / 2.0;
-                    let key = DraftKey::FlowName(f.id);
-                    // Private mode shows the name masked by its place, in a
-                    // field that does not rename, as the page header does.
-                    let renamed = match crate::private::on() {
-                        true => {
-                            let mut shown = crate::private::flow(&f.name, n).into_owned();
-                            let field = ui
-                                .add_enabled_ui(false, |ui| {
-                                    ui::text_field(
-                                        ui,
-                                        egui::vec2(half, ui::CONTROL_H),
-                                        &mut shown,
-                                        "Flow name",
-                                    )
-                                })
-                                .inner;
-                            let id = egui::Id::unique(("masked-flow-name", f.id));
-                            if ui.interact(field.rect, id, egui::Sense::click()).clicked() {
-                                app.session.info(crate::private::DECLINE_RENAME);
-                            }
-                            None
-                        }
-                        false => app.name_draft_field(ui, key, &f.name, half, "Flow name", None),
-                    };
-                    if let Some(n) = renamed {
-                        let list = flows
-                            .iter()
-                            .map(|x| match x.id == f.id {
-                                true => x.map(|v| Flow {
-                                    name: n.clone(),
-                                    ..v.clone()
-                                }),
-                                false => x.clone(),
-                            })
-                            .collect();
-                        next = Some((list, "Rename flow"));
-                    }
-                    let doc = &app.session.doc;
-                    if let Some(s) = layer_combo(
-                        ui,
-                        doc,
-                        ("flow-start", f.id),
-                        Some(icon::FRAME),
-                        f.start,
-                        &frames,
-                        half,
-                    ) {
-                        let list = flows
-                            .iter()
-                            .map(|x| match x.id == f.id {
-                                true => x.map(|v| Flow {
-                                    start: s,
-                                    ..v.clone()
-                                }),
-                                false => x.clone(),
-                            })
-                            .collect();
-                        next = Some((list, "Change flow"));
-                    }
-                    if ui::field_button(ui, icon::PLAY, ui::CONTROL_H, FieldButton::Off)
-                        .on_hover_text("Play this flow")
-                        .clicked()
+            let n = flows.len();
+            let held =
+                |d: &FlowDrag| d.page == page && flows.get(d.from).is_some_and(|f| f.id == d.flow);
+            // Advanced against last frame's slots, before the rows are laid out.
+            let y = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| p.y);
+            let moved = app
+                .in_flight
+                .flow_drag
+                .as_mut()
+                .filter(|d| held(d))
+                .map(|d| {
+                    if let Some(y) = y
+                        && !d.slots.is_empty()
                     {
+                        d.to = paint::forward_landing(n, d.to.min(n - 1), d.slots.gap(y));
+                    }
+                    (d.from, d.to)
+                });
+            let carrying = moved.map(|(from, _)| from);
+            let mut slots = paint::Slots::default();
+            for index in paint::forward_order(n, moved) {
+                let f = &flows[index];
+                let open = app.proto.flow_open == Some(f.id);
+                let carried = carrying == Some(index);
+                let (_, rect) = carried_unit(ui, carried, ("flow", f.id), |ui| {
+                    let (row, resp) = app.flow_row(ui, f, index, open, n > 1);
+                    if row.grabbed {
+                        app.in_flight.flow_drag = Some(FlowDrag {
+                            page,
+                            flow: f.id,
+                            from: index,
+                            to: index,
+                            slots: paint::Slots::default(),
+                        });
+                        // Its popover's `Area` would not follow the row.
+                        app.proto.flow_open = None;
+                    }
+                    if row.open {
+                        app.proto.flow_open = (!open).then_some(f.id);
+                    }
+                    if row.play {
                         play = Some(mastik_core::prototype::FlowRef { page, flow: f.id });
                     }
-                    if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
-                        .on_hover_text("Remove this flow")
-                        .clicked()
-                    {
+                    if row.remove {
                         next = Some((
                             flows.iter().filter(|x| x.id != f.id).cloned().collect(),
                             "Remove flow",
                         ));
                     }
+                    if let Some(name) = row.renamed {
+                        next = Some((with_flow(&flows, f.id, |v| v.name = name), "Rename flow"));
+                    }
+                    if open && !carried {
+                        head = Some(resp);
+                    }
                 });
-                // The flow Play opens first wears the accent on its name field's
-                // leading edge, as its chip on the canvas wears the blue: the
-                // field's own outline, kept to its left corners so it wraps them.
-                if n == 0 {
-                    let r = row.response.rect;
-                    let field = egui::Rect::from_min_size(
-                        r.left_top(),
-                        egui::vec2(r.width(), ui::CONTROL_H),
-                    );
-                    let round = ui.visuals().widgets.inactive.corner_radius;
-                    let strip = field.with_max_x(field.left() + f32::from(round.nw));
-                    ui.painter().with_clip_rect(strip).rect_stroke(
-                        field,
-                        round,
-                        egui::Stroke::new(FIRST_FLOW_BAR, color::accent_400()),
-                        egui::StrokeKind::Inside,
-                    );
-                    ui.interact(
-                        r.with_max_x(r.left() + 6.0),
-                        ui.scope_id().with("first-flow"),
-                        egui::Sense::hover(),
-                    )
-                    .on_hover_text("Play opens this flow when no frame is selected");
-                }
-                if let Some(modes) = app.flow_modes(ui, f) {
-                    let list = flows
-                        .iter()
-                        .map(|x| match x.id == f.id {
-                            true => x.map(|v| Flow {
-                                modes: modes.0.clone(),
-                                ..v.clone()
-                            }),
-                            false => x.clone(),
-                        })
-                        .collect();
-                    next = Some((list, modes.1));
-                }
-                // The flow's starting values: each a variable and what it holds
-                // when the flow starts, typed as the variable's kind takes it.
-                let with_values = |values: Vec<(VarId, Cell)>| -> Vec<Keyed<Flow>> {
-                    flows
-                        .iter()
-                        .map(|x| match x.id == f.id {
-                            true => x.map(|v| Flow {
-                                values: values.clone(),
-                                ..v.clone()
-                            }),
-                            false => x.clone(),
-                        })
-                        .collect()
-                };
-                let set: Vec<VarId> = f.values.iter().map(|(v, _)| *v).collect();
-                for (i, (var, cell)) in f.values.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = COL;
-                        let w = ui.available_width() - ui::CONTROL_H - COL;
-                        let half = (w - COL) / 2.0;
-                        let picked = ui
-                            .allocate_ui(egui::vec2(half, ui::CONTROL_H), |ui| {
-                                app.variable_combo(
-                                    ui,
-                                    ("flow-value", f.id, i),
-                                    Some(*var),
-                                    None,
-                                    Some((&set, "Another row sets it as the flow starts")),
-                                )
-                            })
-                            .inner;
-                        if let Some(v) = picked {
-                            let mut values = f.values.clone();
-                            let vars = app.session.doc.variables();
-                            let start = vars.get(v).and_then(|x| starting_cell(vars, x));
-                            if let Some(c) = start {
-                                values[i] = (v, c);
-                                next = Some((with_values(values), "Change starting value"));
-                            }
-                        }
-                        if let Some(c) = app.flow_value_field(ui, f.id, *var, cell, half) {
-                            let mut values = f.values.clone();
-                            values[i].1 = c;
-                            next = Some((with_values(values), "Change starting value"));
-                        }
-                        if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
-                            .on_hover_text("Remove this starting value")
-                            .clicked()
-                        {
-                            let mut values = f.values.clone();
-                            values.remove(i);
-                            next = Some((with_values(values), "Remove starting value"));
-                        }
-                    });
-                }
-                // The first variable no starting value names yet, at its first
-                // mode's value.
-                let vars = app.session.doc.variables();
-                let unused = vars
-                    .iter()
-                    .find(|v| !set.contains(&v.id))
-                    .and_then(|v| Some((v.id, starting_cell(vars, v)?)));
-                if crate::settings::text_button(
-                    ui,
-                    "Add a starting value",
-                    match unused {
-                        Some(_) => ui::FieldButton::Off,
-                        None => ui::FieldButton::Disabled,
-                    },
-                )
-                .on_hover_text(match unused {
-                    Some(_) => "Set a variable as the flow starts",
-                    None => "Every variable has a starting value",
-                })
-                .clicked()
-                    && let Some(v) = unused
-                {
-                    let mut values = f.values.clone();
-                    values.push(v);
-                    next = Some((with_values(values), "Add starting value"));
-                }
+                slots.push(rect.top(), rect.bottom());
+            }
+            // The carried row's slots stay for next frame; its release is read
+            // from the pointer, a carried row's responses being empty.
+            let Some(d) = app.in_flight.flow_drag.as_mut().filter(|d| held(d)) else {
+                return;
+            };
+            d.slots = slots;
+            if ui.ctx().input(|i| i.pointer.primary_down()) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                ui.ctx().request_repaint();
+                return;
+            }
+            if let Some(d) = app.in_flight.flow_drag.take()
+                && d.to != d.from
+            {
+                let mut list = flows.clone();
+                let f = list.remove(d.from);
+                list.insert(d.to.min(list.len()), f);
+                next = Some((list, "Move flow"));
             }
         });
+        if let (Some(head), Some(open)) = (head, self.proto.flow_open)
+            && let Some(f) = flows.iter().find(|f| f.id == open)
+            && let Some(edit) = self.flow_popover(ui, &head, &flows, f, &frames)
+        {
+            next = Some(edit);
+        }
         if add && let Some(start) = frames.first().copied() {
             let mut list = flows.clone();
             list.push(Keyed::new(
@@ -8106,8 +8184,7 @@ impl MastikApp {
     }
 
     /// A flow's starting modes: each a collection and the mode it reads as the
-    /// flow starts, then *Add a starting mode*. Answers the new list and its
-    /// undo name.
+    /// flow starts, and `×`. Answers the new list and its undo name.
     fn flow_modes(
         &mut self,
         ui: &mut egui::Ui,
@@ -8158,34 +8235,348 @@ impl MastikApp {
                 }
             });
         }
-        // The first collection no starting mode names yet, at the mode the
-        // start frame does not read now.
-        let unused = cols
-            .iter()
-            .find(|c| !f.modes.iter().any(|m| t.owner_of(*m) == Some(c.owner)))
-            .and_then(|c| mode_not_read(doc, f.start, c));
-        let why = match (cols.is_empty(), unused) {
-            (true, _) => "No collection has a second mode",
-            (false, None) => "Every collection has a starting mode",
-            (false, Some(_)) => "Set a mode as the flow starts",
-        };
-        if crate::settings::text_button(
-            ui,
-            "Add a starting mode",
-            match unused {
-                Some(_) => ui::FieldButton::Off,
-                None => ui::FieldButton::Disabled,
-            },
-        )
-        .on_hover_text(why)
-        .clicked()
-            && let Some(m) = unused
-        {
-            let mut modes = f.modes.clone();
-            modes.push(m);
-            out = Some((modes, "Add starting mode"));
+        out
+    }
+
+    /// A flow's starting values: each a variable and what it holds when the
+    /// flow starts, typed as the variable's kind takes it, and `×`. Answers the
+    /// new list and its undo name.
+    fn flow_values(
+        &mut self,
+        ui: &mut egui::Ui,
+        f: &Keyed<Flow>,
+    ) -> Option<(Vec<(VarId, Cell)>, &'static str)> {
+        let mut out = None;
+        let set: Vec<VarId> = f.values.iter().map(|(v, _)| *v).collect();
+        for (i, (var, cell)) in f.values.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = COL;
+                let w = ui.available_width() - ui::CONTROL_H - COL;
+                let half = (w - COL) / 2.0;
+                let picked = ui
+                    .allocate_ui(egui::vec2(half, ui::CONTROL_H), |ui| {
+                        self.variable_combo(
+                            ui,
+                            ("flow-value", f.id, i),
+                            Some(*var),
+                            None,
+                            Some((&set, TAKEN_AT_START)),
+                        )
+                    })
+                    .inner;
+                if let Some(v) = picked {
+                    let vars = self.session.doc.variables();
+                    if let Some(c) = vars.get(v).and_then(|x| starting_cell(vars, x)) {
+                        let mut values = f.values.clone();
+                        values[i] = (v, c);
+                        out = Some((values, "Change starting value"));
+                    }
+                }
+                if let Some(c) = self.flow_value_field(ui, f.id, *var, cell, half) {
+                    let mut values = f.values.clone();
+                    values[i].1 = c;
+                    out = Some((values, "Change starting value"));
+                }
+                if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
+                    .on_hover_text("Remove this starting value")
+                    .clicked()
+                {
+                    let mut values = f.values.clone();
+                    values.remove(i);
+                    out = Some((values, "Remove starting value"));
+                }
+            });
         }
         out
+    }
+
+    /// One flow's row in the Flows card, an action row's anatomy: its grip,
+    /// its play glyph (in the accent on the flow Play opens), its name, its
+    /// start frame in accent ink (red and marked when gone), a faint note of
+    /// what it starts with, and `×`. A click opens its popover; a double-click
+    /// on its name types over it in place.
+    fn flow_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        f: &Keyed<Flow>,
+        index: usize,
+        open: bool,
+        reorderable: bool,
+    ) -> (FlowRowOut, egui::Response) {
+        let doc = &self.session.doc;
+        let shown = crate::private::flow(&f.name, index).into_owned();
+        let missing = doc.get(f.start).is_none();
+        let target = match missing {
+            true => "Missing frame".to_string(),
+            false => name(doc, f.start),
+        };
+        let note = flow_note(doc, &f.value);
+        let renaming = self.proto.flow_rename == Some(f.id);
+        let ctx = ui.ctx().clone();
+        let key = DraftKey::FlowName(f.id);
+        let mut text = ui::Draft::live(&mut self.proto.draft, &ctx, key)
+            .map_or(f.name.clone(), |d| d.text.clone());
+        let mut out = FlowRowOut::default();
+        let mut name_rect = egui::Rect::NOTHING;
+        let mut edit: Option<egui::Response> = None;
+        let size = egui::vec2(ui.available_width(), ui::CONTROL_H);
+        let (_, resp) = ui::field_row_pressable(ui, size, open, true, |ui, _| {
+            ui.spacing_mut().item_spacing.x = ui::LIST_ROW_GAP;
+            let g = ui::grip(ui, reorderable, size.y);
+            out.grabbed = g.drag_started();
+            // The flow Play opens wears the accent, as its chip on the canvas
+            // wears the badge blue.
+            let glyph = egui::Vec2::splat(ui::CLOSE_BUTTON_W);
+            let play = match index {
+                0 => ui::icon_button_lit(ui, icon::PLAY, glyph, ui::CLOSE_GLYPH_PT, true)
+                    .on_hover_text("Play this flow; Play opens it when no frame is selected"),
+                _ => ui::icon_button_sized(ui, icon::PLAY, glyph, ui::CLOSE_GLYPH_PT, false, true)
+                    .on_hover_text("Play this flow"),
+            };
+            out.play = play.clicked();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui::icon_button(
+                    ui,
+                    icon::X,
+                    ui::CLOSE_BUTTON_W,
+                    ui::CLOSE_GLYPH_PT,
+                    false,
+                    true,
+                )
+                .on_hover_text("Remove this flow")
+                .clicked()
+                {
+                    out.remove = true;
+                }
+                // What it starts with as a faint note, on the name's baseline;
+                // left out while the name is typed over, for the target's room.
+                if !note.is_empty() && !renaming {
+                    let note = egui::RichText::new(&note)
+                        .size(ui::CAPTION_PT)
+                        .color(theme::text::faint());
+                    ui::baseline_label(ui, note, ui::SMALL_PT, false);
+                }
+                let layout = egui::Layout::left_to_right(egui::Align::Center);
+                ui.with_layout(layout, |ui| {
+                    let room = ui.available_width();
+                    let h = ui.available_height();
+                    let label = egui::RichText::new(&shown)
+                        .size(ui::CONTROL_PT)
+                        .color(theme::text::strong());
+                    let name_w = egui::WidgetText::from(label.clone())
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Body,
+                        )
+                        .size()
+                        .x;
+                    // Typed over, the name takes the room the target leaves it.
+                    let w = match renaming {
+                        true => (room * 0.6).max(name_w),
+                        false => name_w.min(room * 0.6),
+                    };
+                    let r = ui.allocate_ui_with_layout(egui::vec2(w, h), layout, |ui| {
+                        if renaming {
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+                            let id = ui.scope_id().with(key);
+                            edit = Some(ui::inline_edit(ui, rect, &mut text, id));
+                        } else {
+                            ui::baseline_label(ui, label, ui::SMALL_PT, true);
+                        }
+                    });
+                    name_rect = r.response.rect;
+                    let ink = match missing {
+                        true => color::error(),
+                        false => color::accent_200(),
+                    };
+                    let arrow = egui::RichText::new("→")
+                        .size(ui::SMALL_PT)
+                        .color(theme::text::faint());
+                    ui::baseline_label(ui, arrow, ui::SMALL_PT, false);
+                    if missing {
+                        ui.label(theme::icon_text(icon::WARNING, ui::SMALL_PT, ink));
+                    }
+                    let to = egui::RichText::new(&target).size(ui::SMALL_PT).color(ink);
+                    ui.add(egui::Label::new(to).truncate());
+                });
+            });
+        });
+        let resp = resp.on_hover_text(match missing {
+            true => "Its start frame is gone: pick another, or undo the delete",
+            false => "Edit flow",
+        });
+        if let Some(e) = edit {
+            if !e.has_focus()
+                && !e.lost_focus()
+                && ui::Draft::live(&mut self.proto.draft, &ctx, key).is_none()
+            {
+                e.request_focus();
+            }
+            if let Some(typed) = ui::Draft::follow(&mut self.proto.draft, &e, key, &text) {
+                out.renamed = new_name(&typed, &f.name);
+            }
+            if e.lost_focus() {
+                self.proto.flow_rename = None;
+            }
+        } else if ui::double_clicked(ui, &resp)
+            && ctx
+                .pointer_latest_pos()
+                .is_some_and(|p| name_rect.contains(p))
+        {
+            // The double-click's first click opened the popover; renaming puts it away.
+            match crate::private::on() {
+                true => self.session.info(crate::private::DECLINE_RENAME),
+                false => {
+                    self.proto.flow_rename = Some(f.id);
+                    self.proto.flow_open = None;
+                }
+            }
+        } else if resp.clicked() {
+            out.open = true;
+        }
+        (out, resp)
+    }
+
+    /// A flow's popover, beside its row in the popover lane: its name and start
+    /// frame, then *As the flow starts*, its starting modes and values, with
+    /// one `+` adding either. Answers the flows rewritten and the step's name.
+    fn flow_popover(
+        &mut self,
+        ui: &mut egui::Ui,
+        head: &egui::Response,
+        flows: &[Keyed<Flow>],
+        f: &Keyed<Flow>,
+        frames: &[NodeId],
+    ) -> Option<(Vec<Keyed<Flow>>, &'static str)> {
+        let ctx = ui.ctx().clone();
+        let over_overlay = ctx
+            .pointer_interact_pos()
+            .and_then(|p| ctx.layer_id_at(p))
+            .is_some_and(|l| l.order >= egui::Order::Foreground);
+        let anchor = Self::popover_anchor(&ctx, head.rect, POP_W);
+        let index = flows.iter().position(|x| x.id == f.id).unwrap_or(0);
+        let title = crate::private::flow(&f.name, index).into_owned();
+        let mut close = false;
+        let mut edit: Option<(Vec<Keyed<Flow>>, &'static str)> = None;
+        let menu = egui::Area::new(egui::Id::unique(("flow-popover", f.id)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(anchor)
+            .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
+            .show(&ctx, |ui| {
+                ui::hold_tab(ui);
+                ui::menu_frame(ui::POPOVER_PAD).show(ui, |ui| {
+                    let inner = ui::menu_inner_w(POP_W, ui::POPOVER_PAD);
+                    ui.set_width(inner);
+                    ui.spacing_mut().item_spacing.y = ui::POPOVER_SECTION_GAP;
+                    if ui::popover_head_glyph(ui, Some(icon::PLAY), &title) {
+                        close = true;
+                    }
+                    ui::labelled(ui, "Name", |ui| {
+                        // Private mode shows the name masked, in a field that
+                        // does not rename, as the page header does.
+                        if crate::private::on() {
+                            let mut masked = title.clone();
+                            let field = ui
+                                .add_enabled_ui(false, |ui| {
+                                    ui::text_field(
+                                        ui,
+                                        egui::vec2(inner, ui::CONTROL_H),
+                                        &mut masked,
+                                        "Flow name",
+                                    )
+                                })
+                                .inner;
+                            let id = egui::Id::unique(("masked-flow-name", f.id));
+                            if ui.interact(field.rect, id, egui::Sense::click()).clicked() {
+                                self.session.info(crate::private::DECLINE_RENAME);
+                            }
+                        } else if let Some(n) = self.name_draft_field(
+                            ui,
+                            DraftKey::FlowName(f.id),
+                            &f.name,
+                            inner,
+                            "Flow name",
+                            None,
+                        ) {
+                            edit = Some((with_flow(flows, f.id, |v| v.name = n), "Rename flow"));
+                        }
+                    });
+                    ui::labelled(ui, "Start frame", |ui| {
+                        let doc = &self.session.doc;
+                        let salt = ("flow-start", f.id);
+                        let glyph = Some(icon::FRAME);
+                        if let Some(s) = layer_combo(ui, doc, salt, glyph, f.start, frames, inner) {
+                            edit = Some((with_flow(flows, f.id, |v| v.start = s), "Change flow"));
+                        }
+                    });
+                    ui::card_rule(ui);
+                    let choices = flow_start_choices(&self.session.doc, &f.value);
+                    let live = !choices.is_empty();
+                    let tip = match live {
+                        true => "Set a mode or a value as the flow starts",
+                        false => "Every collection and variable is set as the flow starts",
+                    };
+                    let (plus, _) = ui::labelled_glyph_act(
+                        ui,
+                        "As the flow starts",
+                        icon::PLUS,
+                        live,
+                        tip,
+                        |ui| {
+                            if f.modes.is_empty() && f.values.is_empty() {
+                                ui::empty_note(
+                                    ui,
+                                    "Starts with every mode and value as the frame reads them; \
+                                     add one with +",
+                                );
+                            }
+                            if let Some((modes, label)) = self.flow_modes(ui, f) {
+                                edit = Some((with_flow(flows, f.id, |v| v.modes = modes), label));
+                            }
+                            if let Some((values, label)) = self.flow_values(ui, f) {
+                                edit = Some((with_flow(flows, f.id, |v| v.values = values), label));
+                            }
+                        },
+                    );
+                    if live && let Some(pick) = flow_start_menu(&plus, &choices) {
+                        edit = Some(match pick {
+                            StartPick::Mode(m) => (
+                                with_flow(flows, f.id, |v| v.modes.push(m)),
+                                "Add starting mode",
+                            ),
+                            StartPick::Value(var, cell) => (
+                                with_flow(flows, f.id, |v| v.values.push((var, cell))),
+                                "Add starting value",
+                            ),
+                        });
+                    }
+                });
+            })
+            .response;
+        // Its rows come and go with what the flow starts with.
+        ui::settle_size(&ctx, menu.id.with("size"), menu.rect.size());
+        let press_away = super::press_began_away(&ctx, menu.layer_id.id, menu.rect, head.rect);
+        if close
+            || super::dismissed_by_click(super::ClickAway {
+                clicked: ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Primary)),
+                over_overlay,
+                on_menu: menu.contains_pointer(),
+                on_head: head.contains_pointer(),
+                on_picker: false,
+                in_gesture: ctx.dragged_id().is_some() || self.gesture_cancelled,
+                press_away,
+            })
+            // Asked after the body: its fields read the same press as given up.
+            || ui::popover_escaped(&ctx)
+        {
+            self.proto.flow_open = None;
+        } else {
+            ui::keep_popover_escape(&ctx);
+        }
+        edit
     }
 
     /// A flow's starting value for `var`, typed as its kind reads: a number, a
@@ -8201,26 +8592,7 @@ impl MastikApp {
     ) -> Option<Cell> {
         let doc = &self.session.doc;
         let kind = doc.variables().get(var).map(|v| v.kind)?;
-        let shown = match cell {
-            Cell::Number(n) => format!("{n}"),
-            Cell::String(s) => s.clone(),
-            Cell::Boolean(b) => b.to_string(),
-            Cell::Color(c) => {
-                let [r, g, b, a] = c.to_rgba8().to_u8_array();
-                match a {
-                    255 => format!("#{r:02x}{g:02x}{b:02x}"),
-                    _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
-                }
-            }
-            Cell::Alias(v) => format!(
-                "{{{}}}",
-                doc.variables().get(*v).map_or("?", |x| x.name.as_str())
-            ),
-            Cell::Not(v) => format!(
-                "not {{{}}}",
-                doc.variables().get(*v).map_or("?", |x| x.name.as_str())
-            ),
-        };
+        let shown = cell_shown(doc, cell);
         let key = DraftKey::FlowValue(flow, var);
         let ctx = ui.ctx().clone();
         let live = ui::Draft::live(&mut self.proto.draft, &ctx, key);
@@ -10005,9 +10377,9 @@ mod tests {
         );
     }
 
-    /// The Flows card's name field shows a flow's name masked by its place in
-    /// private mode, as every other flow name is.
-    /// flip: `flows_card` drawing `name_draft_field` in private mode → fails at
+    /// A flow's row shows its name masked by its place in private mode, as
+    /// every other flow name is.
+    /// flip: `flow_row` showing `f.name` rather than `private::flow` → fails at
     /// "masked in the card".
     #[test]
     fn the_flows_card_masks_a_flows_name() {
@@ -12570,5 +12942,241 @@ mod tests {
                 }]))
         );
         assert_eq!(passes(&mut f.app), 2, "laid out again");
+    }
+
+    /// `f`'s page with modes Light and Dark and variables *count* and *on*,
+    /// and flows *A*, *B* and *C* on its screens; answers Dark and *count*.
+    fn three_flows(f: &mut F) -> (ModeId, VarId) {
+        use mastik_core::variable::{CollectionId, Mode, Variable};
+        let [light, dark] = [(); 2].map(|_| f.app.session.ids.mint_mode());
+        let [count, on] = [(); 2].map(|_| f.app.session.ids.mint_var());
+        let var = |id, name: &str, kind, cell: Cell| Operation::AddVariable {
+            var: Variable {
+                id,
+                name: name.into(),
+                kind,
+                cells: [(light, cell.clone()), (dark, cell)].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        let mode = |id, name: &str, index| Operation::AddMode {
+            collection: CollectionId::FIRST,
+            mode: Mode {
+                id,
+                name: name.into(),
+            },
+            index,
+            cells: vec![],
+        };
+        let flow = |n: u32, name: &str, start| {
+            Keyed::new(
+                item(n),
+                Flow {
+                    name: name.into(),
+                    start,
+                    modes: Vec::new(),
+                    values: Vec::new(),
+                },
+            )
+        };
+        let page = f.app.session.page;
+        assert!(f.app.session.commit(Transaction(vec![
+            mode(light, "Light", 0),
+            mode(dark, "Dark", 1),
+            var(count, "count", VarKind::Number, Cell::Number(1.0)),
+            var(on, "on", VarKind::Boolean, Cell::Boolean(false)),
+            Operation::SetFlows {
+                id: page,
+                flows: vec![
+                    flow(1, "A", f.home),
+                    flow(2, "B", f.cart),
+                    flow(3, "C", f.home)
+                ],
+            },
+        ])));
+        f.app.session.prototype_mode = true;
+        f.app.session.selection.clear();
+        (dark, count)
+    }
+
+    /// A flow's note names its modes and counts its values; its `+` offers
+    /// what it does not set yet, and what it sets dimmed; with everything set
+    /// it offers nothing.
+    /// flip: `flow_start_choices` never marking a choice taken → fails at
+    /// "set already".
+    #[test]
+    fn a_flows_note_and_plus_follow_what_it_starts_with() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        let (dark, count) = three_flows(&mut f);
+        let doc = &f.app.session.doc;
+        let mut flow = Flow {
+            name: "A".into(),
+            start: f.home,
+            modes: vec![dark],
+            values: vec![(count, Cell::Number(3.0))],
+        };
+        assert_eq!(flow_note(doc, &flow), "Dark · 1 value");
+        let choices = flow_start_choices(doc, &flow);
+        assert_eq!(
+            choices.modes.len(),
+            1,
+            "the one collection, at the mode not read"
+        );
+        assert!(choices.modes[0].taken, "set already");
+        let note = |c: &StartChoices, name: &str| {
+            c.values
+                .iter()
+                .find(|x| x.label == name)
+                .map(|x| (x.note.clone(), x.taken))
+        };
+        assert_eq!(note(&choices, "count"), Some(("1".into(), true)));
+        assert_eq!(note(&choices, "on"), Some(("false".into(), false)));
+        assert!(!choices.is_empty());
+        flow.values.push((
+            doc.variables().iter().find(|v| v.name == "on").unwrap().id,
+            Cell::Boolean(true),
+        ));
+        assert!(flow_start_choices(doc, &flow).is_empty(), "nothing left");
+        assert_eq!(flow_note(doc, &flow), "Dark · 2 values");
+        flow.modes.clear();
+        flow.values.clear();
+        assert_eq!(flow_note(doc, &flow), "");
+    }
+
+    /// A flow carried to the bottom by its grip lands last on the release, in
+    /// one *Move flow* step, making the second the one Play opens; a cancelled
+    /// carry lands nothing.
+    /// flip: `flows_card` leaving `to` at `from` (no `forward_landing`) → fails
+    /// at "the first flow is now last".
+    #[test]
+    fn a_flow_dragged_to_the_bottom_lands_last() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        three_flows(&mut f);
+        let page = f.app.session.page;
+        let order = |app: &MastikApp| -> Vec<ItemId> {
+            app.session
+                .doc
+                .page(page)
+                .unwrap()
+                .flows
+                .iter()
+                .map(|k| k.id)
+                .collect()
+        };
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 2400.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                ui.set_max_width(280.0);
+                app.inspector_ui(ui)
+            });
+        };
+        let low = egui::pos2(100.0, 2300.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: low,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let carry = |app: &mut MastikApp| {
+            for _ in 0..3 {
+                frame(app, vec![]);
+            }
+            app.in_flight.flow_drag = Some(FlowDrag {
+                page,
+                flow: item(1),
+                from: 0,
+                to: 0,
+                slots: paint::Slots::default(),
+            });
+            frame(app, vec![egui::Event::PointerMoved(low), button(true)]);
+            frame(app, vec![]);
+        };
+        carry(&mut f.app);
+        assert!(f.app.cancel_gesture(&ctx), "a carried flow is a gesture");
+        frame(&mut f.app, vec![button(false)]);
+        assert_eq!(order(&f.app), vec![item(1), item(2), item(3)], "put back");
+        carry(&mut f.app);
+        let depth = f.app.session.history.undo_depth();
+        frame(&mut f.app, vec![button(false)]);
+        assert!(f.app.in_flight.flow_drag.is_none(), "the release ends it");
+        assert_eq!(
+            order(&f.app),
+            vec![item(2), item(3), item(1)],
+            "the first flow is now last"
+        );
+        assert_eq!(f.app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
+    /// A click on a flow's row opens its popover; a double-click on its name
+    /// puts the popover away and types over the name in place.
+    /// flip: `flow_row` reading a double-click as two clicks only → fails at
+    /// "renaming".
+    #[test]
+    fn a_flows_row_opens_on_a_click_and_renames_on_a_double_click() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        three_flows(&mut f);
+        let mut t = 0.0;
+        let mut frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            t += 0.016;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 2400.0),
+                )),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                ui.set_max_width(280.0);
+                app.inspector_ui(ui)
+            })
+        };
+        // Where the row draws *B*'s name.
+        let out = frame(&mut f.app, vec![]);
+        let at = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(x) if x.galley.text() == "B" => {
+                    Some(x.pos + x.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("fixture: B's row");
+        let click = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut f.app, vec![egui::Event::PointerMoved(at)]);
+        frame(&mut f.app, vec![click(true)]);
+        frame(&mut f.app, vec![click(false)]);
+        assert_eq!(f.app.proto.flow_open, Some(item(2)), "a click opens it");
+        for _ in 0..40 {
+            frame(&mut f.app, vec![]);
+        }
+        frame(&mut f.app, vec![click(true)]);
+        frame(&mut f.app, vec![click(false)]);
+        frame(&mut f.app, vec![click(true)]);
+        frame(&mut f.app, vec![click(false)]);
+        assert_eq!(f.app.proto.flow_rename, Some(item(2)), "renaming");
+        assert_eq!(f.app.proto.flow_open, None, "the popover put away");
     }
 }

@@ -261,6 +261,8 @@ pub(crate) struct InFlight {
     pub(crate) track_drag: Option<crate::panels::paint::TrackDrag>,
     /// An Interactions action being dragged up or down its list.
     pub(crate) action_drag: Option<crate::panels::prototype::ActionDrag>,
+    /// A Flows row being dragged up or down its card.
+    pub(crate) flow_drag: Option<crate::panels::prototype::FlowDrag>,
     /// The export setting being scrubbed (the JPEG quality, an SVG's precision), which
     /// spec it belongs to, and its in-flight value; `RenderOverrides` cannot preview
     /// `SetExports`, and committing every frame would make it uncancellable.
@@ -606,6 +608,19 @@ mod in_flight_tests {
                             reaction: mastik_core::item::ItemId(id),
                             action: mastik_core::item::ItemId(id),
                         },
+                        from: 0,
+                        to: 1,
+                        slots: Default::default(),
+                    }),
+                    ..Default::default()
+                },
+            ),
+            (
+                "flow_drag",
+                InFlight {
+                    flow_drag: Some(crate::panels::prototype::FlowDrag {
+                        page: id,
+                        flow: mastik_core::item::ItemId(id),
                         from: 0,
                         to: 1,
                         slots: Default::default(),
@@ -3810,6 +3825,7 @@ impl MastikApp {
         self.in_flight.effect_drag = None;
         self.in_flight.track_drag = None;
         self.in_flight.action_drag = None;
+        self.in_flight.flow_drag = None;
         // `gesture_cancelled` stops the release placing it.
         if let Some(p) = self.kit_picker.as_mut() {
             p.cancel_drag();

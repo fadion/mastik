@@ -820,6 +820,32 @@ fn with_an_overlay(ctx: &egui::Context) -> (MastikApp, crate::panels::prototype:
     (app, at)
 }
 
+/// [`with_auto_layout`]'s page in prototype mode with nothing selected and one
+/// flow starting at its frame; answers the flow, for its popover.
+fn with_a_flow(ctx: &egui::Context) -> (MastikApp, mastik_core::item::ItemId) {
+    let mut app = with_auto_layout(ctx);
+    let frame = app.session.selection.ids()[0];
+    let flow = app.session.ids.mint_item();
+    let page = app.session.page;
+    app.session
+        .try_commit(Transaction(vec![Operation::SetFlows {
+            id: page,
+            flows: vec![mastik_core::Keyed::new(
+                flow,
+                mastik_core::prototype::Flow {
+                    name: "Checkout".into(),
+                    start: frame,
+                    modes: Vec::new(),
+                    values: Vec::new(),
+                },
+            )],
+        }]))
+        .expect("a flow");
+    app.session.prototype_mode = true;
+    app.session.selection.clear();
+    (app, flow)
+}
+
 /// A selected component set, `Size: Small, Large` × `State: Default, Hover,
 /// Pressed`, two variants at Default, with Hover tied (and Pressed by its name),
 /// so the Variants card shows its noted chips and its Element row.
@@ -1379,12 +1405,14 @@ fn sweep_on(theme: Theme) {
     let (mut app, at) = with_an_overlay(&ctx);
     let found = opened(&ctx, &mut app, move |_, a| a.proto.open = Some(at));
     check("prototype overlay popover", app, found);
-    // Prototype mode with nothing selected: the page's *Prototype* and *Flows*.
-    let mut app = with_auto_layout(&ctx);
-    app.session.prototype_mode = true;
-    app.session.selection.clear();
+    // Prototype mode with nothing selected: the page's *Prototype* and *Flows*,
+    // a flow's row, then its popover.
+    let (mut app, _) = with_a_flow(&ctx);
     let found = inspector(&ctx, &mut app);
     check("prototype mode, the page", app, found);
+    let (mut app, flow) = with_a_flow(&ctx);
+    let found = opened(&ctx, &mut app, move |_, a| a.proto.flow_open = Some(flow));
+    check("prototype mode, a flow's popover", app, found);
     // Motion mode over a frame's layer: the timeline's header and lanes.
     let mut app = with_auto_layout(&ctx);
     let found = opened(&ctx, &mut app, |_, a| a.set_motion_mode(true));

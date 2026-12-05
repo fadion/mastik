@@ -429,23 +429,40 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   (either lays the screen out at a size of its own), names a flow whose start
   frame has no layout (*Checkout's start frame has no layout; it keeps its children where
   drawn.*); it is quiet when nothing differs.
-- ***Flows***: one row per flow, its name (a `ui::Draft`, committed on leaving the field) and its
-  start among the page's frames, a `ui::field_button` in `PLAY` (*Play this flow*), which plays
-  it over the canvas as its chip does, and a `ui::field_button` `×` to remove (as every removal
-  in the tab is), each flow after the first a second `ui::CARD_ROW_GAP` below the one above. The first row, the flow Play opens
-  with no frame selected, wears `accent_400` on its name field's leading edge: the field's own
-  rounded outline, `FIRST_FLOW_BAR` (3) thick, kept to its left corners so it wraps them, tipped
-  *Play opens this flow when no frame is selected*. With none, the card says *A flow is where the exported prototype starts; add one with
-  +*. `+` adds *Flow n* (`free_flow_name`: n the first number from the flow count plus one that
-  no flow is named by) starting at the page's first frame, dimmed with no frame. Under each flow, its starting modes (`flow_modes`): a row per
-  mode, its collection (as *Set mode*'s, less those another row names) and its mode, and `×`;
-  *Add a starting mode* adds the first collection not yet named, at a mode the start frame does
-  not read now, dimmed when none is left. Then its starting values: a row per value, the
-  variable (a variable dropdown, the ones another row sets shown disabled; a new pick starts at
-  its value in its collection's first mode), the value typed as
-  the variable's kind reads it (a number, text, `true` / `false`, a colour, or `{name}` for
-  another variable of that kind; refused and ringed when it does not read) and `×`; *Add a
-  starting value* adds the first variable not yet named, dimmed when every one is.
+- ***Flows***: one row per flow (`flow_row`), an action row's anatomy on a
+  `ui::field_row_pressable`: a grip, a play glyph (`ui::icon_button_sized`, *Play this flow*; on
+  the first flow, the one Play opens with no frame selected, `ui::icon_button_lit` in the accent
+  as its canvas chip wears the badge blue, tipped *Play this flow; Play opens it when no frame is
+  selected*), which plays it over the canvas as its chip does; its name at `CONTROL_PT`; `→` and
+  its start frame in `accent_200` at `SMALL_PT` (gone, *Missing frame* in red after the warning
+  glyph, the row tipped *Its start frame is gone: pick another, or undo the delete*); a faint
+  caption note of what it starts with (`flow_note`: its modes by name, then *1 value* / *n
+  values*, joined by ` · `; nothing with neither), and `×` (*Remove this flow*). The grip
+  carries the row as an action row's does (`InFlight::flow_drag`, the others making room); the
+  release moves it in one *Move flow* step, so dropping a flow first makes it the one Play
+  opens; a right-click or `Escape` puts it back. A double-click on the name types over it in
+  place (`ui::inline_edit` holding a `ui::Draft`, committed on leaving, the note left out
+  meanwhile for the target's room; `ProtoState::flow_rename`); private mode masks names as
+  *Flow n* and declines the rename. A click opens the flow's popover (`flow_popover`,
+  `ProtoState::flow_open`, the row in `field_row_active`'s hairline), in the popover lane as an
+  action's: its head (`PLAY` and the name, `×`), *Name* (the same draft), *Start frame* (the
+  page's frames), a rule, then *As the flow starts* with a `+` at its eyebrow's right
+  (`ui::labelled_glyph_act`): the starting modes (`flow_modes`: a row per mode, its collection,
+  as *Set mode*'s less those another row names, its mode, and `×`) and starting values
+  (`flow_values`: the variable, those another row sets disabled, a new pick starting at its
+  value in its collection's first mode; the value typed as the variable's kind reads it, a
+  number, text, `true` / `false`, a colour, or `{name}` for another variable of that kind,
+  refused and ringed when it does not read; and `×`), or with neither *Starts with every mode
+  and value as the frame reads them; add one with +*. The `+` opens one menu
+  (`flow_start_menu`, `flow_start_choices`): *Start in a mode*, each switchable collection
+  noting the mode it would start at (one the start frame does not read now), then *Start with a
+  value*, each variable noting the value it would start at; one the flow already sets is dimmed,
+  tipped *Another row sets it as the flow starts*. With nothing left, `+` is dimmed and tipped
+  *Every collection and variable is set as the flow starts*. The popover closes on a click away,
+  `Escape` or `×`, settles its size as it grows (`ui::settle_size`), and a selection puts it and
+  a rename away. With no flow, the card says *A flow is where the exported prototype starts; add
+  one with +*. `+` adds *Flow n* (`free_flow_name`: n the first number from the flow count plus
+  one that no flow is named by) starting at the page's first frame, dimmed with no frame.
 
 ## On the canvas
 

@@ -7987,15 +7987,28 @@ fn labelled_in<R>(
     labelled_with(ui, label, lit, None, add).1
 }
 
+/// What a labelled block's eyebrow carries at its right end: a word, or a
+/// glyph button for an act a word would crowd (the flow popover's `+`).
+#[derive(Clone, Copy)]
+enum EyebrowAct<'a> {
+    Word(&'a str),
+    Glyph(&'a str),
+}
+
+/// An eyebrow's glyph act: a box the eyebrow's height, its hit reaching
+/// [`EYEBROW_ACT_REACH`] past it, so it stands in the line without heightening it.
+const EYEBROW_ACT_BOX: f32 = 14.0;
+const EYEBROW_ACT_REACH: i8 = 4;
+
 /// The one scaffold under every labelled block: the eyebrow, lit by `lit` or
-/// under the pointer, with `act` — a word, whether it is live, and its tip — at
-/// its right end when given, then `add` at the card's row gap. Answers the act's
-/// response and what `add` answered.
+/// under the pointer, with `act` — a word or a glyph, whether it is live, and
+/// its tip — at its right end when given, then `add` at the card's row gap.
+/// Answers the act's response and what `add` answered.
 fn labelled_with<R>(
     ui: &mut egui::Ui,
     label: &str,
     lit: Option<bool>,
-    act: Option<(&str, bool, &str)>,
+    act: Option<(EyebrowAct<'_>, bool, &str)>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (Option<egui::Response>, R) {
     ui.scope(|ui| {
@@ -8007,7 +8020,7 @@ fn labelled_with<R>(
                 ui.label(eyebrow_lit(label, lit));
                 None
             }
-            Some((word, live, tip)) => {
+            Some((act, live, tip)) => {
                 let w = ui.available_width();
                 let row = ui.allocate_ui_with_layout(
                     egui::vec2(w, 0.0),
@@ -8015,7 +8028,22 @@ fn labelled_with<R>(
                     |ui| {
                         ui.label(eyebrow_lit(label, lit));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            word_link_live(ui, word, live).on_hover_text(tip)
+                            match act {
+                                EyebrowAct::Word(word) => {
+                                    word_link_live(ui, word, live).on_hover_text(tip)
+                                }
+                                // Not live, only dimmed: the caller ignores its click.
+                                EyebrowAct::Glyph(glyph) => icon_button_padded(
+                                    ui,
+                                    glyph,
+                                    egui::Vec2::splat(EYEBROW_ACT_BOX),
+                                    CLOSE_GLYPH_PT,
+                                    false,
+                                    live,
+                                    egui::Margin::same(EYEBROW_ACT_REACH),
+                                )
+                                .on_hover_text(tip),
+                            }
                         })
                         .inner
                     },
@@ -8047,7 +8075,25 @@ pub fn labelled_act<R>(
     tip: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (egui::Response, R) {
-    let (resp, inner) = labelled_with(ui, label, None, Some((act, live, tip)), add);
+    let act = Some((EyebrowAct::Word(act), live, tip));
+    let (resp, inner) = labelled_with(ui, label, None, act, add);
+    (resp.expect("an act was given"), inner)
+}
+
+/// [`labelled_act`] whose act is a glyph button rather than a word: an add
+/// (`+`) heading the list it adds to, as the flow popover's *As the flow
+/// starts*. Not `live`, it is dimmed and tipped with why, and the caller
+/// ignores its click.
+pub fn labelled_glyph_act<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    glyph: &str,
+    live: bool,
+    tip: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (egui::Response, R) {
+    let act = Some((EyebrowAct::Glyph(glyph), live, tip));
+    let (resp, inner) = labelled_with(ui, label, None, act, add);
     (resp.expect("an act was given"), inner)
 }
 
