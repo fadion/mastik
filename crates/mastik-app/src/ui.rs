@@ -8359,6 +8359,15 @@ pub fn grip(ui: &mut egui::Ui, enabled: bool, row_h: f32) -> egui::Response {
     resp
 }
 
+/// While a row is carried by its [`grip`] (a press still down), or a grid
+/// track chip by itself: the closed hand, as the open one shows over a grip,
+/// and a repaint, so what is carried follows the pointer. Every list that
+/// reorders by dragging asks it each frame of the carry.
+pub fn carry_cursor(ctx: &egui::Context) {
+    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+    ctx.request_repaint();
+}
+
 /// Whether a hairline `width` points wide wants its centre on a pixel centre
 /// rather than a pixel edge, at this display scale.
 ///

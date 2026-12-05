@@ -8218,7 +8218,7 @@ impl MastikApp {
             drag.slots = slots;
         }
         if ui.ctx().input(|i| i.pointer.primary_down()) {
-            ui.ctx().request_repaint();
+            ui::carry_cursor(ui.ctx());
             return None;
         }
         let drag = self.in_flight.paint_drag.take()?;
@@ -8262,7 +8262,7 @@ impl MastikApp {
             drag.slots = slots;
         }
         if ui.ctx().input(|i| i.pointer.primary_down()) {
-            ui.ctx().request_repaint();
+            ui::carry_cursor(ui.ctx());
             return None;
         }
         let drag = self.in_flight.effect_drag.take()?;
@@ -28619,9 +28619,11 @@ mod effect_reorder_tests {
 
     /// An Effects row carried below the last one lands at the bottom of the stack on
     /// release, in one undo step, and a picker on its shadow colour follows it; the
-    /// stack reads top-first, so the first effect becomes the last.
+    /// stack reads top-first, so the first effect becomes the last; while carried
+    /// it wears the closed hand.
     /// flip: `effect_order` built with `paint::display_order` (bottom-first) → fails
-    /// at the order.
+    /// at the order; `finish_effect_drag` without `ui::carry_cursor` → fails at
+    /// "the closed hand".
     #[test]
     fn an_effect_row_dragged_to_the_bottom_lands_last() {
         let ctx = crate::theme::test_context();
@@ -28675,10 +28677,10 @@ mod effect_reorder_tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
+            ctx.run_ui(input, |ui| {
                 ui.set_max_width(296.0);
                 app.inspector_ui(ui)
-            });
+            })
         };
         for _ in 0..3 {
             frame(&mut app, vec![]);
@@ -28703,7 +28705,12 @@ mod effect_reorder_tests {
             modifiers: Default::default(),
         };
         frame(&mut app, vec![egui::Event::PointerMoved(low), button(true)]);
-        frame(&mut app, vec![]);
+        let carried = frame(&mut app, vec![]);
+        assert_eq!(
+            carried.platform_output.cursor_icon,
+            egui::CursorIcon::Grabbing,
+            "the closed hand"
+        );
         let depth = app.session.history.undo_depth();
         frame(&mut app, vec![button(false)]);
         assert!(

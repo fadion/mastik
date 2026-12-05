@@ -5139,8 +5139,7 @@ impl MastikApp {
         };
         d.slots = slots;
         if ui.ctx().input(|i| i.pointer.primary_down()) {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            ui.ctx().request_repaint();
+            ui::carry_cursor(ui.ctx());
             return;
         }
         if let Some(d) = self.in_flight.action_drag.take()
@@ -8135,8 +8134,7 @@ impl MastikApp {
             };
             d.slots = slots;
             if ui.ctx().input(|i| i.pointer.primary_down()) {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                ui.ctx().request_repaint();
+                ui::carry_cursor(ui.ctx());
                 return;
             }
             if let Some(d) = app.in_flight.flow_drag.take()

@@ -906,7 +906,7 @@ impl MastikApp {
                         d.to = paint::forward_landing(n, d.from, slots.gap(v));
                     }
                     if ui.input(|i| i.pointer.primary_down()) {
-                        ui.ctx().request_repaint();
+                        ui::carry_cursor(ui.ctx());
                     } else if let Some(d) = self.in_flight.track_drag.take()
                         && d.to != d.from
                     {
