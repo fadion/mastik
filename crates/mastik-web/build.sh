@@ -37,10 +37,16 @@ else
 fi
 cd "$here"
 CARGO_TARGET_DIR="$target" cargo "${run[@]}"
+# The symbols go here rather than in the release profile, which strips only debug
+# info: a fully stripped module loses its `target_features` section, and
+# wasm-bindgen reads `reference-types` there to catch JavaScript exceptions in an
+# unwinding module.
+bindgen=(wasm-bindgen --target no-modules --no-typescript --remove-name-section
+  --remove-producers-section)
 if $check; then
   echo "the player compiles"
 else
-  wasm-bindgen --target no-modules --no-typescript --out-dir "$out" \
+  "${bindgen[@]}" --out-dir "$out" \
     "$target/wasm32-unknown-unknown/release/mastik_web.wasm"
   echo "wrote $out/mastik_web_bg.wasm and $out/mastik_web.js"
 fi
@@ -61,12 +67,12 @@ if [ -n "${WASI_SDK:-}" ]; then
   CXXSTDLIB_wasm32_unknown_unknown=c++ \
   CFLAGS_wasm32_unknown_unknown="$flags" \
   CXXFLAGS_wasm32_unknown_unknown="$flags" \
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C panic=unwind -C target-feature=+exception-handling -L $shim -L $s/lib/wasm32-wasip1/eh -L $s/lib/wasm32-wasip1 -l static=c++ -l static=c++abi -l static=unwind -l static=wasi-emulated-process-clocks -l static=c -C link-arg=--allow-multiple-definition" \
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C panic=unwind -C target-feature=+exception-handling,+reference-types -L $shim -L $s/lib/wasm32-wasip1/eh -L $s/lib/wasm32-wasip1 -l static=c++ -l static=c++abi -l static=unwind -l static=wasi-emulated-process-clocks -l static=c -C link-arg=--allow-multiple-definition" \
   CARGO_TARGET_DIR="$target-scripts" cargo "${run[@]}" --features scripts
   if $check; then
     echo "the scripts player compiles"
   else
-    wasm-bindgen --target no-modules --no-typescript --out-dir "$out-scripts" \
+    "${bindgen[@]}" --out-dir "$out-scripts" \
       "$target-scripts/wasm32-unknown-unknown/release/mastik_web.wasm"
     echo "wrote $out-scripts/mastik_web_bg.wasm and $out-scripts/mastik_web.js"
   fi

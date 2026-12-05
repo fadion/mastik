@@ -17,9 +17,14 @@ renderer, so the page draws what the editor draws.
   `flo_curves` and `i_overlay` is what keeps degenerate geometry from taking the process down,
   and a page is no different. Stable Rust's wasm32 std is built for abort and will not link a
   crate built to unwind, so the player is built on a pinned nightly with `-Zbuild-std` and
-  `-C panic=unwind -C target-feature=+exception-handling` (wasm exception handling, which
-  current Chrome, Edge, Firefox and Safari run). A `catch_unwind` round a panic returns there
-  as on the desktop; on stable, the same crate fails to link against std.
+  `-C panic=unwind -C target-feature=+exception-handling,+reference-types` (wasm exception
+  handling and reference types, which current Chrome, Edge, Firefox and Safari run). A
+  `catch_unwind` round a panic returns there as on the desktop; on stable, the same crate
+  fails to link against std. wasm-bindgen catches a JavaScript exception in such a module
+  through an externref table, which it sets up only when the module's `target_features`
+  section names `reference-types`; so the release profile strips debug info alone and
+  `build.sh` has wasm-bindgen drop the names, since a fully stripped module loses that
+  section and wasm-bindgen refuses it.
 - **`crates/mastik-web` is its own workspace**, excluded from the root one, with its own
   `rust-toolchain.toml` (the nightly), `.cargo/config.toml` (target, flags, `build-std`, a
   target dir under `target/web`) and `Cargo.lock`. Cargo reads those only when run in that

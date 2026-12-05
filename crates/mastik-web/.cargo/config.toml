@@ -3,14 +3,20 @@
 # The page unwinds as the desktop does: mastik-core's `catch_unwind` guards round
 # flo_curves and i_overlay need it, and a stable wasm32 std is built for abort.
 # Unwinding in wasm is the exception-handling proposal, which every current
-# browser runs.
+# browser runs. Reference types too: wasm-bindgen catches a JavaScript exception
+# in wasm when the module unwinds, and keeps what it caught in an externref table.
 [build]
 target = "wasm32-unknown-unknown"
 # Beside the app's own build, under the ignored `target/`, never mixed with it.
 target-dir = "../../target/web"
 
 [target.wasm32-unknown-unknown]
-rustflags = ["-C", "panic=unwind", "-C", "target-feature=+exception-handling"]
+rustflags = [
+  "-C",
+  "panic=unwind",
+  "-C",
+  "target-feature=+exception-handling,+reference-types",
+]
 
 [unstable]
 build-std = ["std", "panic_unwind"]

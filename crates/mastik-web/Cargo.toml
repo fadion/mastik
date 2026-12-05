@@ -21,11 +21,13 @@ scripts = ["mastik-play/scripts"]
 [workspace]
 
 # The wasm goes into every exported file, so it is built for size of download:
-# whole-program optimisation, no symbols. Unwinding stays (`.cargo/config.toml`).
+# whole-program optimisation, no debug info, and `build.sh` drops the names.
+# Not `strip = true`, which takes the `target_features` section wasm-bindgen
+# reads. Unwinding stays (`.cargo/config.toml`).
 [profile.release]
 lto = true
 codegen-units = 1
-strip = true
+strip = "debuginfo"
 [dependencies]
 mastik-core = { path = "../mastik-core" }
 # `scripts` only through this crate's own feature (`build.sh` builds both).
