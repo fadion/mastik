@@ -202,6 +202,69 @@ impl VelloCpuRenderer {
     }
 }
 
+/// A prototype player's CPU surface, kept from frame to frame: the render
+/// context, its resources and the pixmap are reused while the size holds, and the
+/// pixels straightened in place, so a frame allocates nothing of its own size.
+/// The pixels are [`VelloCpuRenderer::render_play_to_rgba`]'s for the same view.
+pub struct PlayRaster {
+    ctx: RenderContext,
+    resources: Resources,
+    pixmap: Pixmap,
+}
+
+impl Default for PlayRaster {
+    fn default() -> Self {
+        Self {
+            ctx: RenderContext::new_with(1, 1, export_settings()),
+            resources: Resources::new(),
+            pixmap: Pixmap::new(1, 1),
+        }
+    }
+}
+
+impl PlayRaster {
+    /// Draw `vp`'s view of `scene` over the played copy and answer its
+    /// straight-alpha RGBA8 pixels, `vp.pixel_size` (each side at least 1, at
+    /// most [`MAX_RASTER_SIDE`]).
+    pub fn render(
+        &mut self,
+        doc: &Document,
+        res: &Resolved,
+        images: &ImageStore,
+        scene: &mastik_play::Scene,
+        vp: &Viewport,
+    ) -> &[u8] {
+        let side = |v: u32| v.clamp(1, MAX_RASTER_SIDE) as u16;
+        let (w, h) = (side(vp.pixel_size.0), side(vp.pixel_size.1));
+        let vp = Viewport {
+            view: vp.view,
+            pixel_size: (u32::from(w), u32::from(h)),
+        };
+        self.ctx.reset_and_resize(w, h);
+        if (self.pixmap.width(), self.pixmap.height()) != (w, h) {
+            self.pixmap.resize(w, h);
+        }
+        let patches = crate::play::overrides(doc, res, scene);
+        {
+            let mut painter = CpuPainter {
+                images,
+                image_memo: FxHashMap::default(),
+                root: &mut self.ctx,
+                fx: Vec::new(),
+                base: scene::device_base(&vp),
+                resources: &mut self.resources,
+            };
+            crate::play::build(doc, res, &vp, &patches, scene, &mut painter);
+        }
+        self.ctx.flush();
+        self.ctx
+            .render_with(&mut self.pixmap, &mut self.resources, raster_settings());
+        let px = self.pixmap.data_as_u8_slice_mut();
+        color::straighten_rgba8(px);
+        px
+    }
+}
+
 /// The widest or tallest buffer `vello_cpu` can be asked for, in pixels.
 ///
 /// 65408 is `511 × 128`, both factors vello's (§15 D434, D586): the depth buffer

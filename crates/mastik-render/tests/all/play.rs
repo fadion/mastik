@@ -348,3 +348,78 @@ fn a_screen_posed_by_its_timeline_draws_posed() {
     assert_eq!(at(70, 70), vec![255, 0, 0, 255], "inside it");
     assert_eq!(at(80, 50)[3], 0, "its right edge at 75");
 }
+
+/// A `PlayRaster` draws a window of the screen as the whole screen's render has
+/// it there, and a raster kept across a larger and a smaller draw leaves nothing
+/// of the one before.
+/// flip: `PlayRaster::render` drawing the whole screen whatever `vp.view` →
+/// fails at "the window".
+#[test]
+fn a_play_raster_draws_its_window_as_the_whole_screen_has_it() {
+    let mut ids = IdSource::new(0x7E57);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let screen = frame(&mut doc, &mut ids, page, 300.0, [255, 255, 255]);
+    let mut ops = Vec::new();
+    let dots = [(10.0, 10.0, [255, 0, 0]), (60.0, 70.0, [0, 0, 255])];
+    for (i, (x, y, rgb)) in dots.into_iter().enumerate() {
+        let id = ids.mint();
+        ops.push(Operation::CreateNode {
+            id,
+            parent: screen,
+            index: i,
+            kind: NodeKind::Rect {
+                size: Size::new(25.0, 20.0),
+                corner_radii: RoundedRectRadii::from_single_radius(6.0),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((x, y))),
+            name: None,
+        });
+        ops.push(Operation::SetFills {
+            id,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255)).into(),
+                visible: true,
+            }]),
+        });
+    }
+    doc.apply(&Transaction(ops)).expect("two dots");
+    let p = Player::new(&doc, Start::Frame(screen), 0x91A7).expect("plays");
+    let (scene, images) = (p.scene(), ImageStore::new());
+    let (whole, w, _) = VelloCpuRenderer::new().render_play_to_rgba(
+        p.document(),
+        p.resolved(),
+        &images,
+        &scene,
+        2.0,
+    );
+    // Screen units 40..100 across, 50..100 down, at 2 pixels a unit.
+    let window = mastik_render::Viewport {
+        view: mastik_core::kurbo::Rect::new(40.0, 50.0, 100.0, 100.0),
+        pixel_size: (120, 100),
+    };
+    let crop: Vec<u8> = (100..200u32)
+        .flat_map(|y| {
+            let i = ((y * w + 80) * 4) as usize;
+            whole[i..i + 120 * 4].to_vec()
+        })
+        .collect();
+    assert!(
+        crop.chunks(4).any(|px| px == [0, 0, 255, 255]),
+        "fixture: the blue dot in the window"
+    );
+    let mut raster = mastik_render::PlayRaster::default();
+    let mut draw = |vp: &mastik_render::Viewport| {
+        raster
+            .render(p.document(), p.resolved(), &images, &scene, vp)
+            .to_vec()
+    };
+    assert!(draw(&window) == crop, "the window");
+    let all = mastik_render::play::viewport(&scene, 2.0);
+    assert!(draw(&all) == whole, "grown to the whole screen");
+    assert!(
+        draw(&window) == crop,
+        "shrunk back, nothing of the whole left"
+    );
+}

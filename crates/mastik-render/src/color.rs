@@ -215,30 +215,27 @@ pub fn framed_sampler(
 /// Convert a premultiplied-RGBA8 buffer (vello_cpu output) to straight-alpha
 /// RGBA8 (PNG's format).
 pub fn straight_rgba8_from_premul(premul: &[u8]) -> Vec<u8> {
-    let mut out = vec![0u8; premul.len()];
-    for (dst, px) in out
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(premul.as_chunks::<4>().0)
-    {
+    let mut out = premul.to_vec();
+    straighten_rgba8(&mut out);
+    out
+}
+
+/// [`straight_rgba8_from_premul`] in place, for a buffer kept from frame to frame.
+pub fn straighten_rgba8(buf: &mut [u8]) {
+    for px in buf.as_chunks_mut::<4>().0 {
         let a = px[3];
         if a == 0 {
-            // Fully transparent: leave color zeroed.
-            dst[3] = 0;
-        } else if a == 255 {
-            // Opaque: the division below gives each channel back unchanged.
-            *dst = *px;
-        } else {
-            for i in 0..3 {
+            // Fully transparent: colour zeroed.
+            *px = [0; 4];
+        } else if a < 255 {
+            for c in &mut px[..3] {
                 // Round-half-up division of (channel * 255) by alpha.
-                let v = (px[i] as u32 * 255 + a as u32 / 2) / a as u32;
-                dst[i] = v.min(255) as u8;
+                let v = (*c as u32 * 255 + a as u32 / 2) / a as u32;
+                *c = v.min(255) as u8;
             }
-            dst[3] = a;
         }
+        // Opaque: the division gives each channel back unchanged.
     }
-    out
 }
 
 #[cfg(test)]

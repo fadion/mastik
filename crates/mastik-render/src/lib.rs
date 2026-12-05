@@ -30,7 +30,9 @@ mod tight_stroke;
 pub mod video;
 pub mod vision;
 
-pub use cpu::{MAX_RASTER_SIDE, VelloCpuRenderer, rasterize_glyph_run, rasterize_paths};
+pub use cpu::{
+    MAX_RASTER_SIDE, PlayRaster, VelloCpuRenderer, rasterize_glyph_run, rasterize_paths,
+};
 pub use gpu::VelloGpuRenderer;
 pub use images::{
     ADJUSTED_BYTES, DECODED_BYTES, DecodeError, HISTOGRAM_BINS, ImageStore, PREVIEW_EDGE, Pixels,
