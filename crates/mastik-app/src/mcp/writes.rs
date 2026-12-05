@@ -549,6 +549,70 @@ mod tests {
         );
     }
 
+    /// A batch that inserts a frame into a flex parent and reparents a layer
+    /// into it keeps the layer where it was drawn: each step's commit lays out
+    /// before the next step reads the frame's box.
+    ///
+    /// flip: `reparent_preserving_world` reading the new parent's stored
+    /// transform → fails at "kept where drawn".
+    #[test]
+    fn reparent_in_a_batch_into_a_frame_a_flex_just_placed() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let mut insert = |kind: Value, x: f64, y: f64| {
+            let args = json!({ "parent": page, "tree": { "kind": kind }, "x": x, "y": y });
+            let out = call(&mut engine, &mut docs, 1, "insert_subtree", args);
+            ok(&out)["created"][0].as_str().unwrap().to_owned()
+        };
+        let row = insert(
+            json!({ "Artboard": { "size": { "width": 400, "height": 200 } } }),
+            0.0,
+            0.0,
+        );
+        let dot = insert(
+            json!({ "Rect": { "size": { "width": 10, "height": 10 } } }),
+            600.0,
+            300.0,
+        );
+        let flex = json!({ "nodes": [row], "display": { "Flex": {} } });
+        ok(&call(&mut engine, &mut docs, 1, "set_display", flex));
+        let id = NodeId::from_wire(&dot).unwrap();
+        let world = |docs: &One| docs.session.resolved.world_transform(id).unwrap();
+        let before = world(&docs);
+        let steps = json!([
+            { "tool": "insert_subtree", "as": "f", "args": {
+                "parent": row, "x": 300, "y": 120,
+                "tree": { "kind": { "Artboard": { "size": { "width": 100, "height": 100 } } } },
+            } },
+            { "tool": "reparent", "args": { "node": dot, "parent": "@f" } },
+        ]);
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "batch",
+            json!({ "steps": steps }),
+        );
+        let answers = ok(&out).clone();
+        let f = NodeId::from_wire(answers["steps"][0]["created"][0].as_str().unwrap()).unwrap();
+        let laid = docs
+            .session
+            .resolved
+            .world_transform(f)
+            .unwrap()
+            .translation();
+        let stored = docs.session.doc.get(f).unwrap().transform().translation();
+        assert!((laid - stored).hypot() > 100.0, "the flex moved the frame");
+        let moved = (world(&docs).translation() - before.translation()).hypot();
+        assert!(moved < 0.06, "kept where drawn: moved {moved}, {answers}");
+        assert_eq!(
+            answers["steps"][1]["at"],
+            json!([600.0, 300.0]),
+            "{answers}"
+        );
+    }
+
     /// `bytes` in base64, as `add_image` takes a file.
     fn base64(bytes: &[u8]) -> String {
         const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

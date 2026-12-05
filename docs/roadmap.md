@@ -7,15 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Next · MCP
-
-- **`reparent` keeping a layer where it was drawn, inside a batch, after an insert into a flex
-  frame.** A `batch` that inserts a frame into a flex parent and reparents a layer into it in a
-  later step places the layer by the new frame's stored position, not where the flex lays it out,
-  since layout runs when the batch commits: the layer lands offset by the frame's flex position
-  (an agent saw `at: [0, 48]` for a frame placed where the layer was). Find where `reparent`
-  reads its new parent's box mid-batch and lay out before it.
-
 ## Later · Player
 
 - **Draw only the room a tall screen shows.** The player renders a screen whole, and one past the
