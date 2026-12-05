@@ -21,8 +21,13 @@ const FADED: f32 = 0.2;
 const SCREEN: egui::Vec2 = egui::vec2(40.0, 68.0);
 /// Where a tile rests while nothing plays it: partway, so a move reads as one.
 const REST: f32 = 0.6;
-/// A drawn link's weight, and a lit one's.
+/// A drawn link's weight, and a lit one's: a step heavier, as a hovered
+/// connector on the canvas is.
 const LINK_W: f32 = 1.5;
+const LINK_LIT_W: f32 = 2.0;
+/// What a link of a block not picked keeps of the blue, as the canvas's dim
+/// connectors keep.
+const LINK_DIM: f32 = 0.55;
 
 fn faint_ink(a: f32) -> egui::Color32 {
     theme::color::text_a(64).gamma_multiply(a)
@@ -68,6 +73,16 @@ fn accent_box(p: &egui::Painter, r: egui::Rect, fade: f32) {
 fn arrow(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, ink: egui::Color32) {
     let stroke = egui::Stroke::new(1.25, ink);
     p.line_segment([a, b], stroke);
+    let d = (b - a).normalized();
+    let n = egui::vec2(-d.y, d.x);
+    p.line_segment([b, b - d * 4.0 + n * 3.0], stroke);
+    p.line_segment([b, b - d * 4.0 - n * 3.0], stroke);
+}
+
+/// [`arrow`] with its shaft dashed.
+fn dashed_arrow(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, ink: egui::Color32) {
+    let stroke = egui::Stroke::new(1.25, ink);
+    p.extend(egui::Shape::dashed_line(&[a, b], stroke, 3.0, 2.0));
     let d = (b - a).normalized();
     let n = egui::vec2(-d.y, d.x);
     p.line_segment([b, b - d * 4.0 + n * 3.0], stroke);
@@ -132,135 +147,160 @@ impl Gesture {
     }
 }
 
-/// A pointer's arrow with its tip at `tip`, `s` across.
-fn pointer(p: &egui::Painter, tip: egui::Pos2, s: f32, ink: egui::Color32) {
-    let pts = [
-        (0.0, 0.0),
-        (0.0, 1.0),
-        (0.27, 0.76),
-        (0.47, 1.12),
-        (0.62, 1.04),
-        (0.43, 0.68),
-        (0.76, 0.66),
-    ]
-    .map(|(x, y)| tip + egui::vec2(x, y) * s);
-    p.add(egui::Shape::closed_line(
-        pts.to_vec(),
-        egui::Stroke::new(1.1, ink),
-    ));
+/// The accent a mark's target wears; a dimmed row's mark (`ink` the disabled
+/// ink) stays in that one ink.
+fn mark_accent(ink: egui::Color32) -> egui::Color32 {
+    match ink == theme::text::disabled() {
+        true => ink,
+        false => color::accent_300(),
+    }
 }
 
-/// A gesture's mark in `r` (a menu row's glyph column) in `ink`: a pointer on
-/// a target, the target dashed for a hover, filled for a press.
+/// A pointer's arrow, filled, with its tip at `tip`, `s` tall: a head and a
+/// tail, each convex, since egui fills only a convex polygon.
+fn pointer(p: &egui::Painter, tip: egui::Pos2, s: f32, ink: egui::Color32) {
+    let at = |x: f32, y: f32| tip + egui::vec2(x, y) * s;
+    let head = vec![at(0.0, 0.0), at(0.0, 1.0), at(0.76, 0.66)];
+    let tail = vec![at(0.22, 0.7), at(0.45, 1.12), at(0.62, 1.04), at(0.4, 0.62)];
+    p.add(egui::Shape::convex_polygon(head, ink, egui::Stroke::NONE));
+    p.add(egui::Shape::convex_polygon(tail, ink, egui::Stroke::NONE));
+}
+
+/// An arc of `sweep` radians round `c` from `start`, in `stroke`.
+fn arc(p: &egui::Painter, c: egui::Pos2, r: f32, start: f32, sweep: f32, stroke: egui::Stroke) {
+    let pts = (0..=12)
+        .map(|i| {
+            let a = start + sweep * i as f32 / 12.0;
+            c + egui::vec2(a.cos(), a.sin()) * r
+        })
+        .collect();
+    p.add(egui::Shape::line(pts, stroke));
+}
+
+/// A gesture's mark in `r` (a menu row's glyph column): a pointer in `ink` on
+/// a target in the accent, dashed for a hover; a ring for a click, two for a
+/// double click, a dot for a press, an arc for a long press.
 pub(super) fn paint_gesture(p: &egui::Painter, r: egui::Rect, g: Gesture, ink: egui::Color32) {
     let s = egui::Stroke::new(1.1, ink);
+    let a = mark_accent(ink);
     let target = egui::Rect::from_min_size(r.min + egui::vec2(0.5, 0.5), egui::vec2(8.0, 8.0));
     let tip = target.center() + egui::vec2(1.0, 1.0);
-    let solid = |p: &egui::Painter| p.rect_stroke(target, 1.5, s, egui::StrokeKind::Inside);
-    let dashed = |p: &egui::Painter| ui::dashed_rect(p, target.shrink(0.5), s);
-    let filled = |p: &egui::Painter| {
-        p.rect_filled(target, 1.5, ink.gamma_multiply(0.45));
-        solid(p);
+    let solid = |p: &egui::Painter, t: egui::Rect| {
+        p.rect_filled(t, 1.5, a.gamma_multiply(0.35));
+        p.rect_stroke(t, 1.5, egui::Stroke::new(1.1, a), egui::StrokeKind::Inside);
+    };
+    let dashed = |p: &egui::Painter, t: egui::Rect| {
+        ui::dashed_rect(p, t.shrink(0.5), egui::Stroke::new(1.1, a));
     };
     match g {
         Gesture::Click => {
-            solid(p);
+            solid(p, target);
+            p.circle_stroke(tip, 3.2, s);
             pointer(p, tip, 7.0, ink);
         }
         Gesture::DoubleClick => {
-            solid(p);
-            p.rect_stroke(
-                target.translate(egui::vec2(2.0, 2.0)).shrink(2.5),
-                1.0,
-                s,
-                egui::StrokeKind::Inside,
-            );
+            solid(p, target);
+            p.circle_stroke(tip, 2.4, s);
+            p.circle_stroke(tip, 4.4, s);
             pointer(p, tip, 7.0, ink);
         }
         Gesture::Press => {
-            filled(p);
+            solid(p, target);
+            p.circle_filled(tip, 2.4, a);
             pointer(p, tip, 7.0, ink);
         }
         Gesture::PressWhile => {
-            filled(p);
+            solid(p, target);
             pointer(p, tip, 7.0, ink);
-            p.line_segment(
-                [
-                    egui::pos2(r.left() + 0.5, r.bottom() - 1.0),
-                    egui::pos2(r.left() + 6.0, r.bottom() - 1.0),
-                ],
-                s,
-            );
+            for y in [r.bottom() - 4.0, r.bottom() - 1.5] {
+                p.line_segment(
+                    [
+                        egui::pos2(r.right() - 5.0, y),
+                        egui::pos2(r.right() - 0.5, y),
+                    ],
+                    s,
+                );
+            }
         }
         Gesture::LongPress => {
-            solid(p);
+            solid(p, target);
+            arc(p, tip, 4.0, -std::f32::consts::FRAC_PI_2, 4.7, s);
             pointer(p, tip, 7.0, ink);
-            let c = egui::pos2(r.right() - 3.0, r.top() + 3.0);
-            p.circle_stroke(c, 2.6, s);
-            p.line_segment([c, c + egui::vec2(0.0, -1.6)], s);
         }
         Gesture::HoverEnter => {
-            dashed(p);
+            dashed(p, target);
             pointer(p, tip, 7.0, ink);
         }
         Gesture::HoverWhile => {
-            p.rect_filled(target, 1.5, ink.gamma_multiply(0.3));
-            dashed(p);
+            p.rect_filled(target, 1.5, a.gamma_multiply(0.25));
+            dashed(p, target);
             pointer(p, tip, 7.0, ink);
         }
         Gesture::HoverLeave => {
-            dashed(p);
-            pointer(p, target.right_bottom() + egui::vec2(2.0, 1.0), 6.0, ink);
-        }
-        Gesture::Drag => {
-            solid(p);
-            p.extend(egui::Shape::dotted_line(
-                &[target.center(), r.right_bottom() - egui::vec2(5.0, 5.0)],
-                ink,
-                2.5,
-                0.6,
-            ));
-            pointer(p, r.right_bottom() - egui::vec2(5.5, 6.5), 6.0, ink);
-        }
-        Gesture::Swipe => {
-            let y = r.center().y - 2.0;
+            solid(p, target);
             arrow(
                 p,
-                egui::pos2(r.right() - 1.0, y),
+                target.center(),
+                r.right_bottom() - egui::vec2(1.0, 1.0),
+                ink,
+            );
+        }
+        Gesture::Drag => {
+            let from =
+                egui::Rect::from_min_size(r.min + egui::vec2(0.5, 0.5), egui::vec2(6.0, 6.0));
+            let to = egui::Rect::from_min_size(r.min + egui::vec2(6.5, 5.5), egui::vec2(7.0, 7.0));
+            dashed(p, from);
+            solid(p, to);
+            pointer(p, to.center(), 6.0, ink);
+        }
+        Gesture::Swipe => {
+            let y = r.center().y;
+            arrow(
+                p,
+                egui::pos2(r.right() - 3.0, y),
                 egui::pos2(r.left() + 1.0, y),
                 ink,
             );
-            pointer(p, egui::pos2(r.center().x + 1.0, y + 1.5), 6.0, ink);
+            p.circle_filled(egui::pos2(r.right() - 2.0, y), 2.2, a);
         }
         Gesture::Drop => {
-            let well = egui::Rect::from_min_max(
-                egui::pos2(r.left() + 1.0, r.bottom() - 5.5),
-                egui::pos2(r.right() - 1.0, r.bottom() - 0.5),
+            let box_ = egui::Rect::from_center_size(
+                egui::pos2(r.center().x, r.top() + 4.0),
+                egui::vec2(8.0, 6.0),
             );
-            ui::dashed_rect(p, well, s);
-            arrow(
-                p,
-                egui::pos2(r.center().x, r.top() + 0.5),
-                egui::pos2(r.center().x, well.top() - 1.0),
+            solid(p, box_);
+            let c = egui::pos2(r.center().x, r.bottom() - 3.5);
+            let d = 3.0;
+            let diamond = vec![
+                c + egui::vec2(0.0, -d),
+                c + egui::vec2(d, 0.0),
+                c + egui::vec2(0.0, d),
+                c + egui::vec2(-d, 0.0),
+            ];
+            p.add(egui::Shape::closed_line(diamond, s));
+        }
+        Gesture::Key => {
+            let cap = r.shrink(1.0);
+            p.rect_stroke(cap, 2.5, s, egui::StrokeKind::Inside);
+            p.text(
+                cap.center(),
+                egui::Align2::CENTER_CENTER,
+                "K",
+                egui::FontId::proportional(ui::CAPTION_PT),
                 ink,
             );
         }
-        Gesture::Key => {
-            let cap = r.shrink2(egui::vec2(1.0, 2.0));
-            p.rect_stroke(cap, 2.5, s, egui::StrokeKind::Inside);
+        Gesture::After => {
+            let c = r.center() + egui::vec2(0.0, 1.0);
+            p.circle_stroke(c, 5.5, s);
             p.line_segment(
                 [
-                    egui::pos2(cap.left() + 4.0, cap.bottom() - 3.5),
-                    egui::pos2(cap.right() - 4.0, cap.bottom() - 3.5),
+                    egui::pos2(c.x - 1.5, r.top() + 0.5),
+                    egui::pos2(c.x + 1.5, r.top() + 0.5),
                 ],
                 s,
             );
-        }
-        Gesture::After => {
-            let c = r.center();
-            p.circle_stroke(c, 6.0, s);
-            p.line_segment([c, c + egui::vec2(0.0, -3.8)], s);
-            p.line_segment([c, c + egui::vec2(2.8, 0.0)], s);
+            p.line_segment([c, c + egui::vec2(0.0, -3.5)], egui::Stroke::new(1.1, a));
         }
         Gesture::Variable => {
             p.text(
@@ -318,25 +358,32 @@ pub(super) fn paint_gesture(p: &egui::Painter, r: egui::Rect, g: Gesture, ink: e
 
 // --- the transition kind's marks -------------------------------------------------
 
-/// A transition kind's mark in `r`: one screen at once, two crossing for a
-/// dissolve, the incoming one filled for a move.
+/// A transition kind's mark in `r`: the screen left in `ink`, the screen shown
+/// in the accent; one screen at once, two crossing for a dissolve, side by
+/// side for a push, the one on top for a move or a slide.
 pub(super) fn paint_kind(p: &egui::Painter, r: egui::Rect, k: TransitionKind, ink: egui::Color32) {
-    let s = egui::Stroke::new(1.1, ink);
-    let fill = ink.gamma_multiply(0.45);
-    let phone = egui::vec2(7.0, 12.0);
+    let a = mark_accent(ink);
+    let phone = egui::vec2(6.5, 12.0);
     let at = |dx: f32| egui::Rect::from_center_size(r.center() + egui::vec2(dx, 0.0), phone);
-    let outline = |q: egui::Rect| {
-        p.rect_stroke(q, 1.5, s, egui::StrokeKind::Inside);
+    // The screen left, its ground faint so the one shown can sit under it.
+    let left = |q: egui::Rect| {
+        p.rect_filled(q, 1.5, ink.gamma_multiply(0.2));
+        p.rect_stroke(
+            q,
+            1.5,
+            egui::Stroke::new(1.1, ink),
+            egui::StrokeKind::Inside,
+        );
     };
-    let solid = |q: egui::Rect| {
-        p.rect_filled(q, 1.5, fill);
-        outline(q);
+    let shown = |q: egui::Rect, fill: f32| {
+        p.rect_filled(q, 1.5, a.gamma_multiply(fill));
+        p.rect_stroke(q, 1.5, egui::Stroke::new(1.1, a), egui::StrokeKind::Inside);
     };
     match k {
-        TransitionKind::Instant => outline(at(0.0)),
+        TransitionKind::Instant => shown(at(0.0), 0.4),
         TransitionKind::Dissolve => {
-            outline(at(-2.0));
-            p.rect_filled(at(2.0), 1.5, fill);
+            left(at(-2.0));
+            shown(at(2.0), 0.2);
         }
         TransitionKind::SmartAnimate => {
             let small = egui::Rect::from_min_size(
@@ -347,35 +394,32 @@ pub(super) fn paint_kind(p: &egui::Painter, r: egui::Rect, k: TransitionKind, in
                 r.right_top() + egui::vec2(-8.5, 1.0),
                 egui::vec2(7.5, 7.5),
             );
-            p.rect_filled(small, 1.0, ink);
-            outline(big);
             p.extend(egui::Shape::dotted_line(
                 &[small.center(), big.center()],
                 ink,
                 2.2,
                 0.55,
             ));
+            p.rect_filled(small, 1.0, ink);
+            shown(big, 0.4);
         }
+        // A move keeps one screen still: the one shown comes over the one
+        // left, or the one left pulls away off the one shown.
         TransitionKind::MoveIn => {
-            let q = at(0.0);
-            outline(q);
-            solid(egui::Rect::from_min_max(
-                egui::pos2(q.left(), q.center().y),
-                q.max,
-            ));
+            left(at(0.0));
+            shown(at(3.5), 0.4);
         }
         TransitionKind::MoveOut => {
-            let q = at(-2.0);
-            solid(q);
-            outline(q.translate(egui::vec2(4.0, 0.0)).intersect(r));
+            shown(at(0.0), 0.4);
+            left(at(-3.5));
         }
         TransitionKind::Push => {
-            outline(at(-3.5));
-            solid(at(3.5));
+            left(at(-3.5));
+            shown(at(3.5), 0.4);
         }
         TransitionKind::Slide => {
-            outline(at(-2.5));
-            solid(at(2.5));
+            left(at(-1.0));
+            shown(at(3.0), 0.4);
         }
     }
 }
@@ -428,6 +472,52 @@ fn toward_side(d: Direction) -> &'static str {
     }
 }
 
+/// The side a move starts on, as a readout says it.
+fn on_side(d: Direction) -> &'static str {
+    match d {
+        Direction::Right => "from the right",
+        Direction::Up => "from the top",
+        Direction::Down => "from the bottom",
+        Direction::Left | Direction::None => "from the left",
+    }
+}
+
+/// The side across from `d`, a move's none read as the left, as the player
+/// reads it.
+fn opposite(d: Direction) -> Direction {
+    match d {
+        Direction::Left | Direction::None => Direction::Right,
+        Direction::Right => Direction::Left,
+        Direction::Up => Direction::Down,
+        Direction::Down => Direction::Up,
+    }
+}
+
+/// Where an overlay sits `t` of the way through its transition, in viewport
+/// sizes from its place, and its opacity: as the player moves it. Opening by a
+/// move out arrives from the side it names; closing plays the opening
+/// backwards, a move out as a move in from the other side.
+pub(super) fn overlay_motion(
+    kind: TransitionKind,
+    d: Direction,
+    closing: bool,
+    t: f32,
+) -> (egui::Vec2, f32) {
+    use TransitionKind as K;
+    let (kind, d, t) = match (closing, kind) {
+        (true, K::MoveOut) => (K::MoveIn, opposite(d), 1.0 - t),
+        (true, k) => (k, d, 1.0 - t),
+        (false, k) => (k, d, t),
+    };
+    let off = toward_vec(d) * (t - 1.0);
+    match kind {
+        K::Instant | K::SmartAnimate => (egui::Vec2::ZERO, 1.0),
+        K::Dissolve => (egui::Vec2::ZERO, t.clamp(0.0, 1.0)),
+        K::MoveIn | K::Push | K::Slide => (off, 1.0),
+        K::MoveOut => (-off, 1.0),
+    }
+}
+
 /// A timing as a readout says it: *over 300 ms, easing out*, *on a quick
 /// spring*. `feel` is a spring's named feel, `None` for a custom one.
 pub(super) fn timing_words(t: Timing, feel: Option<&str>) -> String {
@@ -473,22 +563,21 @@ pub(super) fn tile_sentence(
             K::Push => format!("{to} pushes {from} out {}", toward_side(d)),
             K::Slide => format!("{to} slides in {} over {from}", from_side(d)),
         },
+        // An overlay has no layers to pair: smart animate shows it at once.
         Family::Overlay { closing: true, .. } => match kind {
-            K::Instant => "Closes the overlay on top at once".into(),
+            K::Instant | K::SmartAnimate => "Closes the overlay on top at once".into(),
             K::Dissolve => "The overlay on top fades out".into(),
-            K::SmartAnimate => {
-                "The overlay on top closes; layers in both move, the rest fade".into()
+            // It leaves the way it came: a move in back out the side it came from.
+            K::MoveIn | K::Push | K::Slide => {
+                format!("The overlay on top moves out {}", toward_side(opposite(d)))
             }
-            K::MoveIn | K::Push | K::Slide | K::MoveOut => {
-                format!("The overlay on top moves out {}", toward_side(d))
-            }
+            K::MoveOut => format!("The overlay on top moves out {}", toward_side(d)),
         },
         Family::Overlay { swap, .. } => {
             let s = match kind {
-                K::Instant => format!("{to} opens at once"),
+                K::Instant | K::SmartAnimate => format!("{to} opens at once"),
                 K::Dissolve => format!("{to} fades in"),
-                K::SmartAnimate => format!("{to} opens; layers in both move, the rest fade"),
-                K::MoveOut => format!("{to} shows as {from} moves out {}", toward_side(d)),
+                K::MoveOut => format!("{to} moves in {}", on_side(d)),
                 K::MoveIn | K::Push | K::Slide => format!("{to} moves in {}", from_side(d)),
             };
             match swap {
@@ -557,9 +646,11 @@ pub(super) fn paint_action_tile(
     let v = egui::Rect::from_center_size(rect.center() + egui::vec2(0.0, 6.0), SCREEN);
     let dv = toward_vec(d);
     let shift = |k: f32| dv * egui::vec2(SCREEN.x + 6.0, SCREEN.y + 6.0) * k;
+    // Where it goes is lit, as the screen shown is.
     let corners = |p: &egui::Painter| {
         ui::tile_corner_label(p, rect, egui::Align2::LEFT_TOP, &pic.from);
-        ui::tile_corner_label(p, rect, egui::Align2::RIGHT_TOP, &pic.to);
+        let to_ink = color::accent_300();
+        ui::tile_corner_label_ink(p, rect, egui::Align2::RIGHT_TOP, &pic.to, to_ink);
     };
     // Drawn twice: whole but faint, then at full strength inside the viewport.
     let twice = |draw: &dyn Fn(&egui::Painter, f32)| {
@@ -647,31 +738,17 @@ pub(super) fn paint_action_tile(
         } => {
             screen(p, v, false, 1.0);
             let b = overlay_box(v, *position);
-            // How far it travels to be off the viewport, along the side it moves toward.
-            let off = dv * egui::vec2(SCREEN.x, SCREEN.y);
-            let k = match closing {
-                true => t,
-                false => 1.0 - t,
-            };
-            let (at, alpha) = match kind {
-                K::Dissolve | K::Instant | K::SmartAnimate => {
-                    (egui::Vec2::ZERO, 1.0 - k.clamp(0.0, 1.0))
-                }
-                // A move in comes from the side opposite the one it moves toward.
-                K::MoveIn | K::Push | K::Slide if !closing => (-off * k, 1.0),
-                _ => (off * k, 1.0),
-            };
+            let (unit, alpha) = overlay_motion(kind, d, *closing, t);
+            let at = unit * SCREEN;
             twice(&|q, fade| accent_box(q, b.translate(at), fade * alpha));
             edge(p);
-            if kind.is_directional() {
-                let a = egui::pos2(v.right() + 14.0, v.center().y);
-                let len = 14.0;
-                arrow(
-                    p,
-                    a - dv * (len / 2.0),
-                    a + dv * (len / 2.0),
-                    theme::text::muted(),
-                );
+            // The arrow is the way the motion goes, start to end.
+            let way =
+                overlay_motion(kind, d, *closing, 1.0).0 - overlay_motion(kind, d, *closing, 0.0).0;
+            if way.length() > 0.0 {
+                let mid = egui::pos2(v.right() + 14.0, v.center().y);
+                let half = way.normalized() * 7.0;
+                arrow(p, mid - half, mid + half, color::accent_300());
             }
         }
         Family::Scroll => {
@@ -702,7 +779,7 @@ pub(super) fn paint_action_tile(
                 p,
                 a + egui::vec2(0.0, 7.0),
                 a - egui::vec2(0.0, 7.0),
-                theme::text::muted(),
+                color::accent_300(),
             );
         }
         Family::State => {
@@ -735,7 +812,7 @@ pub(super) fn paint_action_tile(
                 p,
                 egui::pos2(a.right() + 12.0, a.center().y),
                 egui::pos2(b.left() - 12.0, b.center().y),
-                theme::text::muted(),
+                color::accent_300(),
             );
             knob(p, b, if playing { t } else { 1.0 }, true);
         }
@@ -760,18 +837,58 @@ pub(super) struct Reach {
 /// How many places the diagram draws; the rest join the chip's count.
 pub(super) const REACH_MAX: usize = 3;
 
+/// Where a layer's interactions lead, as the diagram and its readout say it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Leads {
+    /// Each place, once, in the order first reached; the first
+    /// [`REACH_MAX`] are drawn.
+    pub reaches: Vec<Reach>,
+    /// What leaves the screen with no place to draw: *goes back*, *closes the
+    /// overlay on top*, each once.
+    pub leaves: Vec<&'static str>,
+    /// The actions that change state on this screen: Set, Change to, Scroll
+    /// to, links, scripts, rows.
+    pub here: usize,
+    /// The places that are gone.
+    pub missing: usize,
+}
+
+impl Leads {
+    /// The places drawn.
+    pub(super) fn drawn(&self) -> &[Reach] {
+        &self.reaches[..self.reaches.len().min(REACH_MAX)]
+    }
+
+    /// The places past [`REACH_MAX`].
+    fn past(&self) -> usize {
+        self.reaches.len() - self.drawn().len()
+    }
+
+    /// What the chip counts: everything the diagram does not draw but a gone
+    /// target, which the readout names.
+    pub(super) fn chip(&self) -> usize {
+        self.past() + self.leaves.len() + self.here
+    }
+
+    /// Nothing to draw or say: a layer whose only action is an empty branch.
+    pub(super) fn is_empty(&self) -> bool {
+        self.reaches.is_empty() && self.leaves.is_empty() && self.here == 0 && self.missing == 0
+    }
+}
+
 /// The interactions card's head: the layer on a stand-in of its screen, a link
-/// to each frame or overlay it leads to in the canvas's link blue, the picked
-/// block's links lit, and the actions with no place to go counted in a chip.
+/// to each frame or overlay it leads to in the selection's blue, the picked
+/// block's links lit, and what is not drawn counted in a chip ([`Leads::chip`]).
 /// `layer` is the layer's box in its screen, 0 to 1 each way.
 pub(super) fn paint_interactions(
     p: &egui::Painter,
     rect: egui::Rect,
     source: &str,
     layer: egui::Rect,
-    reaches: &[Reach],
-    more: usize,
+    leads: &Leads,
 ) {
+    let reaches = leads.drawn();
+    let more = leads.chip();
     ui::well_ground(p, rect);
     let size = egui::vec2(36.0, 62.0);
     let top = rect.top() + 10.0;
@@ -793,17 +910,6 @@ pub(super) fn paint_interactions(
             true => theme::text::muted(),
             false => theme::text::faint(),
         };
-        let galley = p.layout(
-            text.to_owned(),
-            egui::FontId::proportional(ui::SMALL_PT),
-            ink,
-            r.width() + 18.0,
-        );
-        let mut job_w = galley.size().x;
-        if job_w > r.width() + 18.0 {
-            job_w = r.width() + 18.0;
-        }
-        let at = egui::pos2(r.center().x - job_w / 2.0, r.bottom() + 4.0);
         let mut job = egui::text::LayoutJob::simple_singleline(
             text.to_owned(),
             egui::FontId::proportional(ui::SMALL_PT),
@@ -815,10 +921,12 @@ pub(super) fn paint_interactions(
             break_anywhere: true,
             overflow_character: Some('…'),
         };
-        p.galley(at, p.layout_job(job), ink);
+        let galley = p.layout_job(job);
+        let at = egui::pos2(r.center().x - galley.size().x / 2.0, r.bottom() + 4.0);
+        p.galley(at, galley, ink);
     };
     label(p, src, source, true);
-    let shown = &reaches[..reaches.len().min(REACH_MAX)];
+    let shown = reaches;
     let x0 = src.right() + 40.0;
     let room = rect.right() - 12.0 - x0;
     let n = shown.len().max(1) as f32;
@@ -831,11 +939,10 @@ pub(super) fn paint_interactions(
     for (i, r) in shown.iter().enumerate() {
         let t = egui::Rect::from_min_size(egui::pos2(x0 + step * i as f32, top), size);
         let entry = egui::pos2(t.left(), t.top() + t.height() * (0.3 + 0.18 * i as f32));
-        let ink = match r.lit {
-            true => color::SELECT,
-            false => color::SELECT_DIM,
+        let (ink, w) = match r.lit {
+            true => (color::select_ink(), LINK_LIT_W),
+            false => (color::select_ink().gamma_multiply(LINK_DIM), LINK_W),
         };
-        let w = if r.lit { LINK_W + 0.5 } else { LINK_W };
         let c1 = dot + egui::vec2((entry.x - dot.x) * 0.5, 0.0);
         let c2 = entry - egui::vec2((entry.x - dot.x) * 0.5, 0.0);
         let curve = egui::epaint::CubicBezierShape::from_points_stroke(
@@ -859,7 +966,7 @@ pub(super) fn paint_interactions(
         }
         targets.push((t, r));
     }
-    p.circle_filled(dot, 3.0, color::SELECT);
+    p.circle_filled(dot, 3.0, color::select_ink());
     for (t, r) in targets {
         // On the well's own ground, so a link to a later place passes under it.
         p.rect_filled(t, ui::BUTTON_R, color::field());
@@ -893,44 +1000,47 @@ pub(super) fn paint_interactions(
     }
 }
 
-/// The interactions diagram's readout: where the layer leads, how many more
-/// actions stay on its screen, and how many targets are gone.
-pub(super) fn interactions_sentence(
-    layer: &str,
-    reaches: &[Reach],
-    more: usize,
-    missing: usize,
-) -> String {
-    let goes: Vec<String> = reaches
+/// The interactions diagram's readout: where the layer leads (the places
+/// drawn, then what leaves with no place, then how many more places), how
+/// many more actions change state on its screen, and how many targets are gone.
+pub(super) fn interactions_sentence(layer: &str, leads: &Leads) -> String {
+    let mut goes: Vec<String> = leads
+        .drawn()
         .iter()
         .map(|r| match r.overlay {
             true => format!("opens {}", r.name),
             false => format!("goes to {}", r.name),
         })
         .collect();
-    let mut parts = Vec::new();
-    let head = match goes.len() {
-        0 => None,
-        1 => Some(format!("{layer} {}", goes[0])),
-        n => Some(format!(
-            "{layer} {} and {}",
-            goes[..n - 1].join(", "),
-            goes[n - 1]
-        )),
-    };
-    match (head, more) {
-        (Some(h), 0) => parts.push(h),
-        (Some(h), m) => parts.push(format!("{h}; {m} more act on this screen")),
-        (None, 1) => parts.push(format!("{layer} acts on this screen")),
-        (None, m) => parts.push(format!("{layer}'s {m} actions act on this screen")),
-    }
-    let mut s = parts.join("");
-    match missing {
+    goes.extend(leads.leaves.iter().map(|l| (*l).to_string()));
+    match leads.past() {
         0 => {}
-        1 => s.push_str("; 1 target is missing"),
-        m => s.push_str(&format!("; {m} targets are missing")),
+        1 => goes.push("leads to 1 more place".into()),
+        n => goes.push(format!("leads to {n} more places")),
     }
-    s
+    let mut s = match goes.as_slice() {
+        [] => String::new(),
+        [one] => format!("{layer} {one}"),
+        [rest @ .., last] => format!("{layer} {} and {last}", rest.join(", ")),
+    };
+    let first = s.is_empty();
+    match (first, leads.here) {
+        (_, 0) => {}
+        (true, 1) => s = format!("{layer} changes state here"),
+        (true, n) => s = format!("{layer}'s {n} actions change state here"),
+        (false, 1) => s.push_str("; 1 more changes state here"),
+        (false, n) => s.push_str(&format!("; {n} more change state here")),
+    }
+    let gone = match leads.missing {
+        0 => None,
+        1 => Some("1 target is missing".to_string()),
+        n => Some(format!("{n} targets are missing")),
+    };
+    match (gone, s.is_empty()) {
+        (None, _) => s,
+        (Some(g), true) => format!("{layer}'s {g}"),
+        (Some(g), false) => format!("{s}; {g}"),
+    }
 }
 
 // --- the Prototype card's drawings -----------------------------------------------
@@ -1066,22 +1176,20 @@ pub(super) fn paint_scrolling(
         );
         accent_box(p, bar, pin_f);
     }
+    // Where a child lands: a dashed pointer at the line, as a snap reads.
     if let Some(at) = land_line {
-        let ink = color::SELECT.gamma_multiply(snap_f);
-        match across {
-            false => arrow(
-                p,
+        let ink = color::select_ink().gamma_multiply(snap_f);
+        let (a, b) = match across {
+            false => (
                 egui::pos2(v.left() - 18.0, at),
                 egui::pos2(v.left() - 3.0, at),
-                ink,
             ),
-            true => arrow(
-                p,
+            true => (
                 egui::pos2(at, v.top() - 14.0),
                 egui::pos2(at, v.top() - 3.0),
-                ink,
             ),
-        }
+        };
+        dashed_arrow(p, a, b, ink);
     }
     let ink = theme::text::muted().gamma_multiply(axis_f);
     if matches!(s.axis, ScrollAxis::Vertical | ScrollAxis::Both) {
@@ -1322,15 +1430,9 @@ pub(super) fn paint_dragging(
                 4.0,
                 0.8,
             ));
-            ui::dashed_rect(
-                p,
-                stop,
-                egui::Stroke::new(
-                    1.0,
-                    theme::text::muted().gamma_multiply(range_f.max(axis_f)),
-                ),
-            );
             accent_box(p, start, 1.0);
+            // Where it stops is where it is let go, at the parent's edge.
+            released(p, start, stop, d.release, range_f.max(release_f), release_f);
         }
         _ => {
             let box_ = egui::Rect::from_center_size(c, layer);
@@ -1345,6 +1447,43 @@ pub(super) fn paint_dragging(
                     }
                 }
             }
+            // Free and staying, nothing settles: no ghost to draw.
+            if d.release != Release::Stays {
+                let let_go = box_.translate(egui::vec2(64.0, 16.0));
+                released(p, box_, let_go, d.release, release_f, release_f);
+            }
+        }
+    }
+}
+
+/// Where a release leaves the layer let go at `let_go`: staying, there, as the
+/// layer; else a ghost there and an arrow back to `home`, where it is drawn.
+/// `ghost_f` and `arrow_f` are what each keeps of its ink.
+fn released(
+    p: &egui::Painter,
+    home: egui::Rect,
+    let_go: egui::Rect,
+    release: Release,
+    ghost_f: f32,
+    arrow_f: f32,
+) {
+    match release {
+        Release::Stays => accent_box(p, let_go, ghost_f),
+        Release::Returns | Release::Snaps => {
+            ui::dashed_rect(
+                p,
+                let_go,
+                egui::Stroke::new(1.0, theme::text::muted().gamma_multiply(ghost_f)),
+            );
+            let from = let_go.center_top();
+            let to = home.center_top();
+            let mid = from + (to - from) * 0.5 - egui::vec2(0.0, 14.0);
+            p.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
+                [from, mid, to],
+                false,
+                egui::Color32::TRANSPARENT,
+                egui::Stroke::new(1.25, theme::text::muted().gamma_multiply(arrow_f)),
+            ));
         }
     }
 }
@@ -1367,6 +1506,8 @@ pub(super) fn dragging_sentence(d: &DragPicture<'_>) -> String {
         }
         (Release::Stays, _) => s.push_str(" and stays where it is let go, within its range"),
         (Release::Returns, _) => s.push_str(" and goes back where it is drawn"),
+        // Its points all removed, the drawn place is the one left to snap to.
+        (Release::Snaps, [a]) => s.push_str(&format!(" and snaps back to {a}")),
         (Release::Snaps, [a, b]) => s.push_str(&format!(" and snaps to the nearer of {a} and {b}")),
         (Release::Snaps, n) => s.push_str(&format!(
             " and snaps to the nearest of its {} points",
@@ -1407,6 +1548,24 @@ pub(super) fn place_box(size: egui::Vec2, at: OverlayPosition) -> egui::Rect {
             egui::vec2(s.width() * 0.5, s.height() * 0.3),
         ),
         other => overlay_box(s, other),
+    }
+}
+
+/// The dot an arrow press moves to from dot `from` ([`PLACE_DOTS`]), `dx`
+/// across and `dy` down: over a side the middle row has none of, on to the
+/// next row; at the grid's edge, or with nothing that way, it stays.
+pub(super) fn place_step(from: usize, dx: i8, dy: i8) -> usize {
+    let (mut col, mut row) = ((from % 3) as i8, (from / 3) as i8);
+    loop {
+        let (c, r) = (col + dx, row + dy);
+        if !(0..3).contains(&c) || !(0..3).contains(&r) || (dx == 0 && dy == 0) {
+            return from;
+        }
+        (col, row) = (c, r);
+        let i = (row * 3 + col) as usize;
+        if PLACE_DOTS[i].is_some() {
+            return i;
+        }
     }
 }
 
@@ -1471,19 +1630,176 @@ mod tests {
         assert_eq!(s, "Layers in both states move to Checkout; the rest fade");
     }
 
-    /// The diagram's readout names where the layer goes, then the rest.
-    #[test]
-    fn the_diagram_says_where_the_layer_leads() {
-        let r = |name: &str, overlay| Reach {
+    fn reach(name: &str, overlay: bool) -> Reach {
+        Reach {
             name: name.into(),
             overlay,
             conditional: false,
             lit: true,
+        }
+    }
+
+    /// The diagram's readout names where the layer goes, then the rest.
+    #[test]
+    fn the_diagram_says_where_the_layer_leads() {
+        let leads = Leads {
+            reaches: vec![reach("Checkout", false), reach("Promo sheet", true)],
+            leaves: vec![],
+            here: 2,
+            missing: 1,
         };
-        let s = interactions_sentence("Pay", &[r("Checkout", false), r("Promo sheet", true)], 2, 1);
         assert_eq!(
-            s,
-            "Pay goes to Checkout and opens Promo sheet; 2 more act on this screen; 1 target is missing"
+            interactions_sentence("Pay", &leads),
+            "Pay goes to Checkout and opens Promo sheet; 2 more change state here; 1 target is missing"
+        );
+        assert_eq!(leads.chip(), 2);
+    }
+
+    /// Places past the third are places, not actions on this screen; Back
+    /// leaves; one more is singular; nothing but gone targets says so.
+    /// flip: `interactions_sentence` leaving out the places past the third →
+    /// fails at "more places".
+    #[test]
+    fn the_readout_counts_places_and_leaving_apart() {
+        let five = Leads {
+            reaches: ["A", "B", "C", "D", "E"].map(|n| reach(n, false)).to_vec(),
+            leaves: vec!["goes back"],
+            here: 1,
+            missing: 0,
+        };
+        assert_eq!(
+            interactions_sentence("Pay", &five),
+            "Pay goes to A, goes to B, goes to C, goes back and leads to 2 more places; \
+             1 more changes state here",
+            "more places"
+        );
+        assert_eq!(
+            five.chip(),
+            2 + 1 + 1,
+            "the chip counts all it does not draw"
+        );
+        let gone = Leads {
+            missing: 1,
+            ..Leads::default()
+        };
+        assert_eq!(
+            interactions_sentence("Pay", &gone),
+            "Pay's 1 target is missing"
+        );
+        assert!(Leads::default().is_empty());
+    }
+
+    /// An overlay moves as the player moves it: in from the far side of its
+    /// direction, a move out arriving from the side it names, and closing back
+    /// the way it came; the arrow and the sentence say the same.
+    /// flip: `overlay_motion` closing a move in toward its side → fails at
+    /// "a move in leaves the way it came".
+    #[test]
+    fn an_overlay_moves_as_the_player_moves_it() {
+        use TransitionKind as K;
+        let end_x = |k, closing, t| overlay_motion(k, Direction::Left, closing, t).0.x;
+        // Opening a move in toward the left: from the right, to its place.
+        assert_eq!(end_x(K::MoveIn, false, 0.0), 1.0);
+        assert_eq!(end_x(K::MoveIn, false, 1.0), 0.0);
+        // Opening a move out toward the left: from the left.
+        assert_eq!(
+            end_x(K::MoveOut, false, 0.0),
+            -1.0,
+            "a move out arrives from its side"
+        );
+        // Closing a move in: back out to the right, the way it came.
+        assert_eq!(
+            end_x(K::MoveIn, true, 1.0),
+            1.0,
+            "a move in leaves the way it came"
+        );
+        assert_eq!(end_x(K::Push, true, 1.0), 1.0);
+        // Closing a move out: out to the left, the side it names.
+        assert_eq!(end_x(K::MoveOut, true, 1.0), -1.0);
+        let o = |closing| ActionPicture {
+            family: Family::Overlay {
+                position: OverlayPosition::Centre,
+                closing,
+                swap: false,
+            },
+            from: "Cart".into(),
+            to: "Menu".into(),
+        };
+        assert_eq!(
+            tile_sentence(&o(true), K::MoveIn, Direction::Left, "over 1 ms"),
+            "The overlay on top moves out to the right over 1 ms"
+        );
+        assert_eq!(
+            tile_sentence(&o(false), K::MoveOut, Direction::Left, "over 1 ms"),
+            "Menu moves in from the left over 1 ms"
+        );
+        assert_eq!(
+            tile_sentence(&o(false), K::SmartAnimate, Direction::None, "x"),
+            "Menu opens at once",
+            "an overlay pairs no layers"
+        );
+    }
+
+    /// The arrows step between the seven places, over the middle row's sides.
+    #[test]
+    fn the_arrows_step_over_the_missing_sides() {
+        assert_eq!(
+            place_step(0, 0, 1),
+            6,
+            "top left down skips the missing side"
+        );
+        assert_eq!(place_step(4, 1, 0), 4, "the centre has no side to step to");
+        assert_eq!(place_step(1, 0, 1), 4);
+        assert_eq!(place_step(8, 1, 0), 8, "the edge stays");
+        assert_eq!(place_step(7, -1, 0), 6);
+    }
+
+    /// No picture panics on a degenerate input: a zero-size tile, empty names,
+    /// points that coincide, a drag with only its drawn point.
+    #[test]
+    fn degenerate_pictures_paint_without_panicking() {
+        let ctx = crate::theme::test_context();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let p = ui.painter();
+            let zero = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO);
+            let pic = ActionPicture {
+                family: Family::Scroll,
+                from: String::new(),
+                to: String::new(),
+            };
+            for t in [None, Some(-0.3), Some(1.4)] {
+                paint_action_tile(p, zero, &pic, TransitionKind::Push, Direction::None, t);
+            }
+            paint_interactions(p, zero, "", egui::Rect::ZERO, &Leads::default());
+            let same = [("A".to_string(), 5.0, 5.0), ("B".to_string(), 5.0, 5.0)];
+            let one = [("A".to_string(), 0.0, 0.0)];
+            for points in [&same[..], &one[..]] {
+                for range in [FollowRange::Free, FollowRange::Parent, FollowRange::Points] {
+                    let d = DragPicture {
+                        axis: ScrollAxis::Both,
+                        range,
+                        release: Release::Snaps,
+                        points,
+                    };
+                    paint_dragging(p, zero, &d, Some(DragPart::Release));
+                }
+            }
+        });
+    }
+
+    /// Snapping with only the drawn place left snaps back to it.
+    #[test]
+    fn a_snap_with_no_points_snaps_back() {
+        let one = [("Start".to_string(), 0.0, 0.0)];
+        let d = DragPicture {
+            axis: ScrollAxis::Vertical,
+            range: FollowRange::Free,
+            release: Release::Snaps,
+            points: &one,
+        };
+        assert_eq!(
+            dragging_sentence(&d),
+            "Follows the drag up and down and snaps back to Start"
         );
     }
 

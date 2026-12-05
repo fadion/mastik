@@ -786,6 +786,40 @@ fn with_an_interaction(ctx: &egui::Context) -> (MastikApp, crate::panels::protot
     (app, at)
 }
 
+/// [`with_an_interaction`] whose click opens its frame as an overlay instead,
+/// so its popover shows the overlay's place well.
+fn with_an_overlay(ctx: &egui::Context) -> (MastikApp, crate::panels::prototype::ActionAt) {
+    use mastik_core::prototype::{Action, Reaction, Transition, Trigger};
+    let (mut app, at) = with_an_interaction(ctx);
+    let frame = app.session.selection.ids()[0];
+    let frame = app
+        .session
+        .doc
+        .get(frame)
+        .and_then(|n| n.parent())
+        .expect("its frame");
+    app.session
+        .try_commit(Transaction(vec![Operation::SetReactions {
+            id: at.node,
+            reactions: vec![mastik_core::Keyed::new(
+                at.reaction,
+                Reaction {
+                    trigger: Trigger::Click,
+                    actions: vec![mastik_core::Keyed::new(
+                        at.action,
+                        Action::OpenOverlay {
+                            overlay: frame,
+                            settings: Default::default(),
+                            transition: Transition::default(),
+                        },
+                    )],
+                },
+            )],
+        }]))
+        .expect("an overlay");
+    (app, at)
+}
+
 /// A selected component set, `Size: Small, Large` × `State: Default, Hover,
 /// Pressed`, two variants at Default, with Hover tied (and Pressed by its name),
 /// so the Variants card shows its noted chips and its Element row.
@@ -1341,6 +1375,10 @@ fn sweep_on(theme: Theme) {
     let (mut app, at) = with_an_interaction(&ctx);
     let found = opened(&ctx, &mut app, move |_, a| a.proto.open = Some(at));
     check("prototype action popover", app, found);
+    // An overlay's popover: the place well and its *Manual* button.
+    let (mut app, at) = with_an_overlay(&ctx);
+    let found = opened(&ctx, &mut app, move |_, a| a.proto.open = Some(at));
+    check("prototype overlay popover", app, found);
     // Prototype mode with nothing selected: the page's *Prototype* and *Flows*.
     let mut app = with_auto_layout(&ctx);
     app.session.prototype_mode = true;

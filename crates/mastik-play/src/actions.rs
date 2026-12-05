@@ -1158,8 +1158,9 @@ fn bool_value(values: &[String], on: bool) -> Option<String> {
 }
 
 /// `t` played backwards: a move in becomes a move out from the other side, a
-/// push or slide comes from the other side.
-pub(crate) fn reversed(t: Transition) -> Transition {
+/// push or slide comes from the other side. *Back* plays the navigation that
+/// came here this way; the editor's Back tile draws it so.
+pub fn reversed(t: Transition) -> Transition {
     let kind = match t.kind {
         TransitionKind::MoveIn => TransitionKind::MoveOut,
         TransitionKind::MoveOut => TransitionKind::MoveIn,

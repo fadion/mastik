@@ -5727,6 +5727,34 @@ pub fn face_mark(ui: &egui::Ui, face: egui::Rect, mark: &RowPicture<'_>) {
     mark(ui.painter(), rect, theme::text::faint());
 }
 
+/// A note at a dropdown face's right end, before its chevron, in the faint ink
+/// and caption size a [`MenuRow::note`] wears: what the choice belongs to
+/// (Change to's instance). Painted only when it fits beside the face's
+/// `shown` text, led by a glyph when `glyph`; answers whether it was, so the
+/// caller can say it elsewhere when not.
+pub fn face_note(ui: &egui::Ui, face: egui::Rect, glyph: bool, shown: &str, note: &str) -> bool {
+    let s = ui.spacing();
+    let lead = match glyph {
+        true => CONTROL_GLYPH_PT + 7.0,
+        false => 0.0,
+    };
+    let room = face.width() - 2.0 * s.button_padding.x - s.icon_spacing - s.icon_width - lead;
+    let ctx = ui.ctx();
+    let note_w = text_width(ctx, note, CAPTION_PT);
+    if text_width(ctx, shown, CONTROL_PT) + MENU_ACCEL_GAP + note_w > room {
+        return false;
+    }
+    let right = face.right() - s.button_padding.x - s.icon_width - s.icon_spacing;
+    ui.painter().text(
+        egui::pos2(right, face.center().y),
+        egui::Align2::RIGHT_CENTER,
+        note,
+        egui::FontId::proportional(CAPTION_PT),
+        theme::text::faint(),
+    );
+    true
+}
+
 /// [`swatch_face_text`]'s swatch, painted on the combo `face` (its response's
 /// rect) at the glyph's place: a [`FACE_SWATCH`] square, centred on the line.
 pub fn face_swatch(ui: &egui::Ui, face: egui::Rect, bg: egui::Color32, paint: Swatch<'_>) {
@@ -8956,13 +8984,25 @@ pub fn tile_corner_label(
     align: egui::Align2,
     text: &str,
 ) {
+    tile_corner_label_ink(painter, tile, align, text, theme::text::faint());
+}
+
+/// [`tile_corner_label`] in `ink`: a prototype action's tile lights the name
+/// of where it goes in the accent, as the screen shown is lit.
+pub fn tile_corner_label_ink(
+    painter: &egui::Painter,
+    tile: egui::Rect,
+    align: egui::Align2,
+    text: &str,
+    ink: egui::Color32,
+) {
     let inner = tile.shrink(TILE_INSET);
     painter.text(
         align.pos_in_rect(&inner),
         align,
         text,
         egui::FontId::proportional(SMALL_PT),
-        theme::text::faint(),
+        ink,
     );
 }
 
@@ -12027,6 +12067,80 @@ mod ease_clock_tests {
         assert!(at > 0.0 && at <= 1.0, "partway: {at}");
         frame(false, 0.3);
         assert_eq!(ease_graph_progress(&ctx, id), None, "rests once let go");
+    }
+}
+
+#[cfg(test)]
+mod well_tests {
+    use super::{FlowWell, WellDot, flow_well};
+
+    /// Clicks at a well's dot `i` and answers what the well picked.
+    fn click_dot(i: usize, dots: [WellDot; 9]) -> Option<usize> {
+        let ctx = crate::theme::test_context();
+        let tips: [String; 9] = Default::default();
+        let size = egui::vec2(200.0, 100.0);
+        let mut picked = None;
+        let mut rect = egui::Rect::NOTHING;
+        // As `flow_well` places a dot: centred in its cell, the cells spread.
+        let mid = |r: egui::Rect| {
+            let slot = |lo: f32, len: f32, k: usize| lo + 9.0 + (len - 18.0) * k as f32 / 2.0;
+            egui::pos2(
+                slot(r.left(), r.width(), i % 3),
+                slot(r.top(), r.height(), i / 3),
+            )
+        };
+        for step in 0..4 {
+            let at = mid(rect);
+            let events = match step {
+                1 => vec![egui::Event::PointerMoved(at)],
+                2 | 3 => vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: step == 2,
+                    modifiers: Default::default(),
+                }],
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                let out = flow_well(
+                    ui,
+                    FlowWell {
+                        size,
+                        kids: &[],
+                        ghosts: &[],
+                        faded: false,
+                        dots,
+                        dot_tips: &tips,
+                        dot_inset: 0.0,
+                        screen: None,
+                        bands: &[],
+                        mark: None,
+                        tip: "",
+                    },
+                );
+                rect = out.resp.rect;
+                picked = picked.or(out.picked);
+            });
+        }
+        picked
+    }
+
+    /// A hidden dot takes no click; a shown one in its place does.
+    /// flip: `flow_well` sensing a `Hidden` dot → fails at "hidden".
+    #[test]
+    fn a_hidden_dot_takes_no_click() {
+        let mut dots = [WellDot::Off; 9];
+        assert_eq!(
+            click_dot(3, dots),
+            Some(3),
+            "fixture: a shown dot is picked"
+        );
+        dots[3] = WellDot::Hidden;
+        assert_eq!(click_dot(3, dots), None, "hidden");
     }
 }
 

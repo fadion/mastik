@@ -60,15 +60,25 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   *Pressed*: a row each, *plays live*, its tooltip naming the value shown. The player switches
   those states with nothing authored (`play.md`), and the card says so, so no one writes *While
   hovering → Change to* for it.
-- **A drawing heads the card while the layer has any action** (`interactions_head`): the layer,
-  its real box placed in proportion, on a stand-in of its screen, and a link in the canvas's
-  link blue to each distinct frame or overlay it leads to (`Reach`), as a connector says it:
-  navigate solid, overlay dashed, inside a conditional dotted; `color::SELECT`, or
-  `color::SELECT_DIM` while another block is picked. At most `REACH_MAX` (3) places are drawn;
-  the actions with no place to go (*Set*, *Change to*, *Back*, *Close overlay*, *Scroll to*,
-  *Open link*, scripts, row actions) and the places past three are counted in a `+n` chip. A
-  missing target is not drawn; the readout says it (*Pay goes to Checkout and opens Promo
-  sheet; 2 more act on this screen; 1 target is missing*).
+- **A drawing heads the card while the layer has anything to say** (`interactions_head`, over
+  `leads_of`'s `Leads`; a layer whose only action is an empty branch has none): the layer, its
+  real box placed in proportion, on a stand-in of its screen, and a link to each distinct frame
+  or overlay it leads to (`Reach`), as a connector says it: navigate solid, overlay dashed,
+  dotted only when every way there is inside a conditional (a place reached both in and out of
+  a branch is solid). The links wear `color::select_ink()`, the selection's blue in the
+  chrome's theme, at 0.55 while another block is picked; not the canvas's `SELECT`. At most
+  `REACH_MAX` (3) places are drawn. The readout counts three things apart:
+  - *leaves*, *Back* and *Close overlay*: said in its head clause, once each (*goes back*,
+    *closes the overlay on top*);
+  - *here*, the actions that change state on this screen (*Set*, *Change to*, *Scroll to*,
+    *Set mode*, *Open link*, scripts, row actions): *2 more change state here*, *1 more
+    changes state here*, or alone *Pay changes state here*;
+  - places past the third: *leads to N more places*.
+
+  The `+n` chip counts all that is not drawn but a gone target: past places, leaves and here.
+  A gone target is in the readout alone (*Pay goes to Checkout, opens Promo sheet and goes
+  back; 2 more change state here; 1 target is missing*; with nothing else, *Pay's 1 target is
+  missing*).
 - **One block per reaction**: the trigger's dropdown, `+` (add an action) and `⋯` (*Duplicate*
   in `COPY_SIMPLE`, the glyph the app's own Duplicate wears, a rule, then *Remove*, a danger row
   in `TRASH`, as its *Remove interaction* step is named), then its actions top to bottom; a
@@ -101,8 +111,12 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   double click*, *On press*, *While pressing*, *On long press*, *On hover*, *While hovering*, *On
   leave*, *On drag*, *On swipe*, *On drop*) and *Other* (*Key…*, *After delay*, *When a variable
   changes*, *When a table changes*, *When scrolled past*, *When the frame opens*), each row wearing its gesture as a
-  painted `MenuRow::mark` (`Gesture`, `paint_gesture`: a pointer on a target, the target dashed
-  for a hover, filled for a press). *On drop* needs a layer that follows
+  painted `MenuRow::mark` (`Gesture`, `paint_gesture`): a filled pointer in the row's ink on a
+  target in the accent, with a ring for a click, two for a double click, a dot for a press, `=`
+  for while pressing, an arc for a long press; the target dashed for a hover, an arrow leaving
+  it for a leave, a dashed origin and the moved box for a drag, an arrow with a touch dot for a
+  swipe, a box over a diamond for a drop, a keycap with *K*, a stopwatch for *After delay*.
+  *On drop* needs a layer that follows
   the drag (*Only a layer that follows the drag drops*); *When the frame opens* is offered on a
   top-level frame only (*Only a frame opens*); *When a variable changes* needs a variable; *When a
   table changes* a table (*This document has no tables*); *When scrolled
@@ -159,8 +173,9 @@ dot's drag in `canvas.rs` (`Drag::Link`).
     there, else *Opened row*; *Add row* at the end with no cells.
 
   It opens its popover at once, except *Back*, which has nothing to set.
-- **An action is one row**, a `ui::field_row_pressable` that opens its popover (*Back*'s opens
-  none, having nothing to set, and says what it does under the pointer), laid out as an Effects
+- **An action is one row**, a `ui::field_row_pressable` that opens its popover (*Back*'s, with
+  nothing to set, shows its note and the tile of the way back, and its row says what it does
+  under the pointer), laid out as an Effects
   row is (`ui::LIST_ROW_GAP`, the glyph at `CONTROL_GLYPH_PT`, the verb at `CONTROL_PT`): a grip,
   its glyph, its verb, its target in accent ink at `SMALL_PT`, its transition's kind alone (`transition_chip`; the
   timing and *Keeps scroll* are the popover's, for the room) as a faint caption note as a menu
@@ -195,7 +210,8 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   (*Back* has none: it keeps scroll as the navigation it undoes did); *Scroll to* a layer of the holder's screen; *Change to* a variant of the instance's
   set (`state_instance`; inside a main variant the instance is that main, which each of its
   instances reads as itself through `resolve_target`, so a looping state is authored on the
-  main); *Set variable* a variable, then *Set* / *Increment* / *Toggle* (*Increment* for a number,
+  main), its dropdown led by `CHANGE_STATE` and naming the instance at its face's right end
+  (`ui::face_note`), or, when the name does not fit there, in a *Switches “…”* note under it; *Set variable* a variable, then *Set* / *Increment* / *Toggle* (*Increment* for a number,
   *Toggle* for a boolean) and its expression or step; *Conditional* one expression per branch
   (`ui::labelled` *If* / *Else if*), *Add else if* (a `settings::text_button`, tipped *Add a
   branch tried when the ones above are not*) and a branch's `×`; *Open link* an address, refused unless `http` or `https`;
@@ -234,8 +250,12 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   own *Overlay* step; `SetReactions` draws no preview, so a picker drag is held in
   `InFlight::backdrop_paint`. *Position* is picked from dots on a stand-in screen in a
   `ui::flow_well` (`PLACE_DOTS`: the centre and the top and bottom rows' left, centre and right;
-  the middle row's sides `WellDot::Hidden`), the overlay drawn at its place. Under it, the
-  position's name and a *Manual* `ui::label_button`, on while it holds. *Manual* adds X and Y,
+  the middle row's sides `WellDot::Hidden`), the overlay drawn at its place. The arrow keys on
+  the well step between the seven dots (`ui::arrow_keys`, `place_step`): from the lit dot, or
+  the centre under *Manual*, over the middle row's missing sides to the next row that way, and
+  at an edge it stays. Under it, the position's name as the well's one-line `ui::readout_line`
+  and a *Manual* `ui::label_button`, its width measured (`ui::label_button_noted_w`), on while
+  it holds. *Manual* adds X and Y,
   from the top-left of the layer holding the action, and starts just under that layer (X 0, Y
   its height plus `MANUAL_OVERLAY_GAP`, 8), and the note *Drag the frame on the canvas to place
   it*: the well shows the overlay as a dashed ghost off to one side, since the stand-in is not to
@@ -275,16 +295,32 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   at its position; content scrolling under a frame; a switch turning for *Change to*; and under
   *Smart animate*, for a screen or a state, two screens with a layer growing into its place.
   Its corners name the action's ends: from the holder's screen (*Change to*: the instance's
-  current state; *Close overlay*: *Overlay*, to the holder's screen) to the target. It plays on
+  current state; *Close overlay*: *Overlay*, to the holder's screen) to the target, whose name
+  is in the accent (`ui::tile_corner_label_ink`), as the screen shown is lit. It plays on
   the motion preview's clock (`ui::ease_graph_play`, `ui::ease_graph_progress`), held and
   scrubbed values included: hovering the tile plays the graph, and the graph's progress drives
-  the tile. At rest a screen move sits partway, an overlay or a scroll at its end with an arrow.
+  the tile. At rest a screen move sits partway, an overlay or a scroll at its end with an arrow
+  in the accent. An overlay moves as the player moves it (`overlay_motion`, after
+  `mastik_play`'s `overlay_layer` and its closing rule): opening, a move in, push or slide comes
+  in from the side opposite its direction, and a move out arrives from the side it names;
+  closing plays the opening backwards, so a move in, push or slide leaves back the way it came
+  and a move out leaves toward its side. The overlay's arrow is that motion, start to end. Under
+  *Smart animate* an overlay shows at once, since the player pairs no layers over a screen.
   The readout says who moves which way and its timing (`tile_sentence`: *Checkout pushes Cart
-  out to the left over 300 ms, easing out*); *Smart animate* and *Instant* say no timing. The
-  page's *Default transition* has no tile.
+  out to the left over 300 ms, easing out*, *Menu moves in from the left*, *The overlay on top
+  moves out to the right*, *Menu opens at once*, *Closes the overlay on top at once*); *Smart
+  animate* and *Instant* say no timing. It follows a timing being scrubbed: the timing rows
+  store the timing they show under the graph's id (`graph.with("shown")`), which the tile,
+  drawn above them, reads a frame later. The page's *Default transition* has no tile.
+- ***Back* has a still tile** (`back_picture`): it has no transition rows, so its popover shows,
+  under its note and a rule, a Screen tile of the first navigation that comes to the holder's
+  screen played backwards as the player plays a *Back* (`mastik_play::reversed`), from that
+  screen to the one it left; with none, the page's default transition reversed, to *The screen
+  before*. No tile when that transition is *Instant*.
 - **Transitions** (`transition_fields`, also the page's *Default transition*): the kind, a
   dropdown whose face and rows wear each kind's mark (`paint_kind`, the face through
-  `ui::face_mark`); for *Move in*,
+  `ui::face_mark`: the screen left in the row's ink, the screen shown in the accent; a dimmed
+  row's mark, gesture or kind, stays in its one ink, `mark_accent`); for *Move in*,
   *Move out*, *Push* and *Slide* (`TransitionKind::is_directional`) and *Smart animate*, a
   direction segment of *None* and the four sides. *None* is live for *Smart animate* alone, whose
   unpaired layers fade under it and slide in from a side otherwise (`play.md`, *Motion*).
@@ -295,7 +331,8 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   a spring is a feel (`SPRING_PRESETS`: *Gentle* 1/120/20, *Quick* 1/300/30, *Bouncy* 1/400/12,
   *Slow* 1/80/18) over its mass, stiffness and damping (*M*, *S*, *D*), each feel's row wearing
   its spring (`ui::paint_spring_thumb`) and noted with its numbers (*1 / 300 / 30*), and the face
-  the chosen one's; a spring matching no feel shows *Custom* with no mark. Switching to *Spring*
+  the chosen one's; a spring matching no feel shows *Custom* with no mark, the mark's room kept empty so the word
+  lines up with the pictured faces'. Switching to *Spring*
   takes *Quick*, the drag settle's default too. Fields sharing a line stand
   `ui::CARD_COL_GAP` apart. Under them, **the motion preview** (`motion_preview`): the timing on
   `ui::ease_graph` (`app-chrome.md`, *Shared rules*), from `mastik_play::motion` so it is what
@@ -320,7 +357,15 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   *Axis*, *Pinned*, *Snap*; `DragPart`: *Axis*, *Range*, *Snap points*, *Release*, *Settle*) and
   fades the rest to a fifth, as the chart anatomy does; with nothing touched nothing fades. That
   control's eyebrow lights with it (`ui::labelled_lit`), the others keeping their hover light.
-  The last touched is kept per layer in `ProtoState::touched`.
+  The last touched is kept for one layer at a time, keyed by tab and layer
+  (`ProtoState::touched`), so touching another layer's card takes it. *Pinned* is never stored:
+  it lights only while the pointer is over a *Pinned* row (`ProtoState::pinned_hover`). A press
+  anywhere in the snap points rows or the *Settle* rows touches them (a name, X, Y, a scrub),
+  not only a committed change (`pressed_in`).
+  Under *Free* and *Within parent* the dragging drawing draws the release (`released`): staying,
+  the layer where it is let go; returning or snapping, a dashed ghost there and an arrow home.
+  *Free* with *Stays* draws none, since nothing settles. *Snaps* with only the drawn point left
+  reads *snaps back to Start* (the drawn point's name).
 - **A frame**: *Scrolling*'s *Axis* (*None*, *Vertical*, *Horizontal*, *Both*), then *Pinned*,
   the children pinned in it, a `ui::menu_row` each with its pin as the row's note (*Top bar*,
   *Fixed*); a click selects the child, whose own card sets the pin. Once the frame scrolls,
