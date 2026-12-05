@@ -86,6 +86,19 @@ renderer, so the page draws what the editor draws.
   side passes the device's largest texture, and on the CPU renderer neither side passes 32,767
   pixels and the area stays within Mobile Safari's 16.7 M: past either limit the canvas draws
   nothing, and a lower scale costs only sharpness.
+- **Only the part of the screen that shows is drawn** (`shell::window`): what the room
+  scrolled to shows of the screen, grown by a quarter of the room each way (`OVERSCAN`), held
+  to the screen and snapped out to whole device pixels. The window is kept while what shows
+  stays inside it, so a short scroll draws nothing; a longer one draws the new window. The
+  canvas is placed over the window alone, rounded only where it meets the screen's own corners,
+  while the hints canvas spans the whole screen and the pointer is read from its corner. A tall
+  *Fill width* or *Actual size* screen so costs the room's pixels a frame, not the screen's,
+  which matters most on a phone: a LAN address over HTTP is no secure context, so a phone gets
+  no WebGPU and draws on the CPU. A screen that fits the room is drawn whole.
+- **A frame that changes nothing is not drawn**: the scene, the pixel size, the window and the
+  pictures' generation are compared with the last drawn, the scene without its hints' flash,
+  which the hints canvas draws. The CPU renderer keeps its context, resources and pixmap from
+  frame to frame (`mastik_render::PlayRaster`) and straightens the pixels in place.
 - **Typing.** A canvas raises no on-screen keyboard, so while a text field has play's focus
   (`Player::focused`) the page holds the browser's focus in a hidden `<textarea>`, focused
   inside the tap that focused the field. Characters arrive as its `beforeinput`, and a

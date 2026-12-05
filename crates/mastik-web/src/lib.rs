@@ -15,12 +15,12 @@ mod video;
 #[cfg(feature = "scripts")]
 mod wasi;
 
-use mastik_core::kurbo::{Point, Rect, Size};
+use mastik_core::kurbo::{Point, Rect, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::prototype::FlowRef;
 use mastik_core::{Document, NodeId};
 use mastik_play::{Input, Request, Scene, Start};
-use mastik_render::{ImageStore, VelloCpuRenderer, VelloGpuRenderer, Viewport};
+use mastik_render::{ImageStore, PlayRaster, VelloGpuRenderer, Viewport};
 use shell::{CANVAS_AREA, CANVAS_SIDE, Placement};
 use wasm_bindgen::prelude::*;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
@@ -87,7 +87,7 @@ pub async fn start(
                 .get_context("2d")?
                 .ok_or_else(|| err(&"the canvas has no 2D context"))?
                 .dyn_into::<CanvasRenderingContext2d>()?;
-            Backend::Cpu(ctx, VelloCpuRenderer::new())
+            Backend::Cpu(ctx, PlayRaster::default())
         }
     };
     Ok(Player {
@@ -147,9 +147,11 @@ pub struct Player {
     flow: Option<usize>,
     /// Where the last frame put the screen, which maps the pointer back.
     placed: Option<Placement>,
-    /// The last scene drawn and its pixel size, to skip a frame that changes
-    /// nothing.
-    drawn: Option<(Scene, (u32, u32))>,
+    /// The last scene drawn, its pixel size and the window of the screen it
+    /// shows (`shell::window`, CSS pixels), to skip a frame that changes
+    /// nothing. The scene is held without its hints' flash, which the page's
+    /// hints canvas draws, not the renderer.
+    drawn: Option<(Scene, (u32, u32), Rect)>,
     /// The device turned from the bar, `Some(true)` on its side; `None`
     /// follows the page's own setting.
     turned: Option<bool>,
@@ -165,7 +167,7 @@ impl std::panic::RefUnwindSafe for Player {}
 
 enum Backend {
     Gpu(Box<Gpu>),
-    Cpu(CanvasRenderingContext2d, VelloCpuRenderer),
+    Cpu(CanvasRenderingContext2d, PlayRaster),
 }
 
 #[wasm_bindgen]
@@ -301,14 +303,17 @@ impl Player {
     /// pixels but `scale`; `moving` 1 while play changes without input;
     /// `hint_flash` the hints' flash strength, 0 for none; `hint_density` the
     /// device pixels per CSS pixel the page's 2D hints canvas is drawn at, `dpr`
-    /// lowered to the 2D canvas's limits). `stage_y` is how far the stage is
-    /// scrolled down, CSS pixels.
+    /// lowered to the 2D canvas's limits), then `[x, y, w, h]`, the window of
+    /// the screen the canvas holds (`shell::window`, CSS pixels from the
+    /// screen's top-left; all 0 when none of it shows). `stage_x` and `stage_y`
+    /// are how far the stage is scrolled, CSS pixels.
     pub fn frame(
         &mut self,
         ms: f64,
         room_w: f64,
         room_h: f64,
         dpr: f64,
+        stage_x: f64,
         stage_y: f64,
     ) -> Result<Vec<f64>, JsValue> {
         self.play.tick(ms);
@@ -330,9 +335,19 @@ impl Player {
             let view = room_h.min(p.screen.height) / p.scale;
             self.play.set_stage_scroll(offset, view);
         }
-        let scene = self.play.scene();
+        let mut scene = self.play.scene();
+        // The hints' flash moves every frame for a while after a tap on nothing,
+        // and the page's hints canvas draws it: kept out of the redraw test.
+        let flash = scene.hint_flash.take();
         let p = shell::place(scaling, scene.size, Size::new(room_w, room_h), device);
+        // A window drawn for another placement holds nothing of this one.
+        let last = self
+            .drawn
+            .as_ref()
+            .map(|(.., w)| *w)
+            .filter(|_| self.placed == Some(p));
         self.placed = Some(p);
+        let window = shell::window(&p, room, Vec2::new(stage_x, stage_y), dpr, last);
         let changed = !self.play.take_dirty().is_empty();
         // Moving pictures read the wall clock from the page's opening: the
         // engine's own stands still while nothing in the prototype moves.
@@ -347,23 +362,32 @@ impl Player {
             Backend::Gpu(gpu) => (gpu.device.limits().max_texture_dimension_2d, f64::INFINITY),
             Backend::Cpu(..) => (CANVAS_SIDE, CANVAS_AREA),
         };
-        let scale = shell::draw_scale(scene.size, p.scale * dpr.max(0.1), side, area);
-        let vp = mastik_render::play::viewport(&scene, scale);
-        let same = !changed
-            && self.drawn_pictures == pictures
-            && self
-                .drawn
-                .as_ref()
-                .is_some_and(|(s, px)| *s == scene && *px == vp.pixel_size);
-        if !same {
-            self.draw(&scene, &vp, scale)?;
-            self.drawn_pictures = pictures;
+        let window_px = window.unwrap_or(Rect::ZERO);
+        if let Some(w) = window {
+            // The window in screen units, drawn at the device's density.
+            let s = p.scale.max(f64::MIN_POSITIVE);
+            let view = Rect::new(w.x0 / s, w.y0 / s, w.x1 / s, w.y1 / s);
+            let scale = shell::draw_scale(view.size(), p.scale * dpr.max(0.1), side, area);
+            let px = |v: f64| ((v * scale).round() as u32).max(1);
+            let vp = Viewport {
+                view,
+                pixel_size: (px(view.width()), px(view.height())),
+            };
+            let same = !changed
+                && self.drawn_pictures == pictures
+                && self.drawn.as_ref().is_some_and(|(s, px, w)| {
+                    *s == scene && *px == vp.pixel_size && *w == window_px
+                });
+            if !same {
+                self.draw(&scene, &vp)?;
+                self.drawn_pictures = pictures;
+            }
+            self.drawn = Some((scene, vp.pixel_size, window_px));
         }
         // A moving picture on show keeps the page's frames coming.
         let moving = self.play.is_moving() || self.images.next_frame_in().is_some();
-        let flash = f64::from(scene.hint_flash.unwrap_or(0.0));
+        let flash = f64::from(flash.unwrap_or(0.0));
         let hint_density = shell::hint_density(&p, dpr);
-        self.drawn = Some((scene, vp.pixel_size));
         Ok(vec![
             p.scale,
             p.stage.width,
@@ -377,6 +401,10 @@ impl Player {
             f64::from(u8::from(moving)),
             flash,
             hint_density,
+            window_px.x0,
+            window_px.y0,
+            window_px.width(),
+            window_px.height(),
         ])
     }
 
@@ -514,7 +542,7 @@ impl Player {
     /// none. The frame itself counts, under its children.
     pub fn layer_at(&self, x: f64, y: f64) -> String {
         let at = self.at(x, y);
-        let Some((scene, _)) = &self.drawn else {
+        let Some((scene, ..)) = &self.drawn else {
             return String::new();
         };
         let Some(top) = scene.layers.last() else {
@@ -606,7 +634,7 @@ impl Player {
     /// the frame's place on screen and by every scrolling frame above it. `None`
     /// when no shown frame holds it.
     fn screen_rect(&self, id: NodeId) -> Option<Rect> {
-        let (scene, _) = self.drawn.as_ref()?;
+        let (scene, ..) = self.drawn.as_ref()?;
         let doc = self.play.document();
         let res = self.play.resolved();
         let chain: Vec<NodeId> =
@@ -641,9 +669,8 @@ impl Player {
         shell::to_screen(Point::new(x, y), self.scale())
     }
 
-    /// Draw `scene` at `scale` device pixels per screen unit, sizing the canvas's
-    /// backing store to `vp`.
-    fn draw(&mut self, scene: &Scene, vp: &Viewport, scale: f64) -> Result<(), JsValue> {
+    /// Draw `vp`'s view of `scene`, sizing the canvas's backing store to `vp`.
+    fn draw(&mut self, scene: &Scene, vp: &Viewport) -> Result<(), JsValue> {
         let (width, height) = vp.pixel_size;
         if (self.canvas.width(), self.canvas.height()) != (width, height) {
             self.canvas.set_width(width);
@@ -654,13 +681,12 @@ impl Player {
         self.images.begin_draw();
         match &mut self.backend {
             Backend::Gpu(gpu) => gpu.draw(doc, res, vp, &self.images, scene),
-            Backend::Cpu(ctx, renderer) => {
-                let (rgba, w, h) =
-                    renderer.render_play_to_rgba(doc, res, &self.images, scene, scale);
+            Backend::Cpu(ctx, raster) => {
+                let rgba = raster.render(doc, res, &self.images, scene, vp);
                 let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-                    wasm_bindgen::Clamped(&rgba),
-                    w,
-                    h,
+                    wasm_bindgen::Clamped(rgba),
+                    width,
+                    height,
                 )?;
                 ctx.put_image_data(&data, 0.0, 0.0)
             }

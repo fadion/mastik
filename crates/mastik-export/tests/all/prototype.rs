@@ -942,6 +942,10 @@ fn the_page_calls_the_player_with_its_arity_and_reads_frames_slots() {
             "f64::from(u8::from(moving))",
             "flash",
             "hint_density",
+            "window_px.x0",
+            "window_px.y0",
+            "window_px.width()",
+            "window_px.height()",
         ],
         "frame's slots"
     );
@@ -951,6 +955,7 @@ fn the_page_calls_the_player_with_its_arity_and_reads_frames_slots() {
         "if (p[9])",
         "drawHints(p[10])",
         "hintD = p[11];",
+        "const [wx, wy, ww, wh] = p.slice(12, 16);",
         "hints.height = Math.max(1, Math.round(h * hintD));",
     ] {
         assert!(html.contains(read), "the page reads frame's slots: {read}");

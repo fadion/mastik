@@ -1066,8 +1066,10 @@ const BOOT: &str = r##"(async () => {
       queued = false;
       const ms = last === null ? 0 : t - last;
       bringVideos();
-      const p = player.frame(ms, stage.clientWidth, stage.clientHeight, devicePixelRatio, stage.scrollTop);
+      const p = player.frame(ms, stage.clientWidth, stage.clientHeight, devicePixelRatio,
+        stage.scrollLeft, stage.scrollTop);
       place(p);
+      placeWindow(p);
       drawHints(p[10]);
       if (p[9]) { last = t; wake(); } else { last = null; restVideos(); }
     }
@@ -1085,15 +1087,35 @@ const BOOT: &str = r##"(async () => {
       const px = v => v + "px";
       room.style.width = px(sw);
       room.style.height = px(sh);
-      for (const c of [canvas, hints]) {
-        Object.assign(c.style, { left: px(x), top: px(y), width: px(w), height: px(h), borderRadius: px(r) });
-      }
+      Object.assign(hints.style, { left: px(x), top: px(y), width: px(w), height: px(h), borderRadius: px(r) });
       hints.width = Math.max(1, Math.round(w * hintD));
       hints.height = Math.max(1, Math.round(h * hintD));
       hintsShown = true;
       device.hidden = b === 0;
       Object.assign(device.style, {
         left: px(x - b), top: px(y - b), width: px(w + 2 * b), height: px(h + 2 * b), borderRadius: px(r + b),
+      });
+    }
+    // The canvas holds only the window of the screen the player drew (the part
+    // that shows, and some room round it), rounded where it meets the screen's
+    // own corners; the hints canvas spans the whole screen.
+    let windowed = null;
+    function placeWindow(p) {
+      const [, , , x, y, w, h, , r] = p;
+      const [wx, wy, ww, wh] = p.slice(12, 16);
+      const key = [x, y, w, h, r, wx, wy, ww, wh].join();
+      if (key === windowed) return;
+      windowed = key;
+      // `#screen`'s `display: block` outranks the `hidden` attribute.
+      canvas.style.visibility = ww <= 0 || wh <= 0 ? "hidden" : "";
+      const px = v => v + "px";
+      const top = wy <= 0, left = wx <= 0;
+      const bottom = wy + wh >= h - 0.5, right = wx + ww >= w - 0.5;
+      const round = on => (on ? px(r) : "0");
+      Object.assign(canvas.style, {
+        left: px(x + wx), top: px(y + wy), width: px(ww), height: px(wh),
+        borderRadius: [round(top && left), round(top && right), round(bottom && right),
+          round(bottom && left)].join(" "),
       });
     }
     function drawHints(flash) {
@@ -1233,8 +1255,10 @@ const BOOT: &str = r##"(async () => {
       clearTimeout(toastTimer);
       if (ms !== Infinity) toastTimer = setTimeout(() => { t.hidden = true; }, ms);
     }
+    // From the screen's top-left: the hints canvas spans the screen, the drawn
+    // canvas only its window.
     const local = e => {
-      const r = canvas.getBoundingClientRect();
+      const r = hints.getBoundingClientRect();
       return [e.clientX - r.left, e.clientY - r.top];
     };
 
