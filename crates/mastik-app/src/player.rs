@@ -625,7 +625,10 @@ impl Playing {
     /// the part the stage shows is drawn ([`shown_window`]), so a tall screen
     /// keeps full density and its texture stays the room's size.
     fn paint_screen(&mut self, ui: &egui::Ui, rect: egui::Rect, scale: f32, ground: egui::Color32) {
-        let scene = self.player.scene();
+        let mut scene = self.player.scene();
+        // The hints' flash moves every frame for a while after a click on
+        // nothing, and is painted over the texture: kept out of the redraw test.
+        let flash = scene.hint_flash.take();
         let ppp = ui.ctx().pixels_per_point();
         let limit = ui.ctx().input(|i| i.max_texture_side);
         let window = shown_window(rect, ui.clip_rect(), scale, ppp);
@@ -697,7 +700,7 @@ impl Playing {
         // The hints: every place that takes an act, outlined, while switched on or
         // flashing after a click on nothing. The canvas's selection blue at 2pt,
         // as the exported page draws them.
-        let strength = match (self.hints, scene.hint_flash) {
+        let strength = match (self.hints, flash) {
             (true, _) => 1.0,
             (false, Some(f)) => f,
             (false, None) => 0.0,
