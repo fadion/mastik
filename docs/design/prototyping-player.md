@@ -141,7 +141,8 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
     Mastik through Windows Firewall on this network, private or public, since Windows joins a new
     Wi-Fi as Public (elsewhere, to check both are on one network).
   - **The card**: the QR code (`qrcode`, painted dark on light in either theme), one line of help,
-    the link with *Copy* (*Copied the link*), *Following* — up to four rows of a dot (lit while
+    the link, cut short with its whole text as its one tip, beside a `ui::field_button` copy icon
+    tipped *Copy link* (*Copied the link*), *Following* — up to four rows of a dot (lit while
     the phone listens, grey while it sleeps, gone after a minute), its browser at its coarsest
     (*Android · Chrome*) and its frame (the page reports the frame's name; private mode draws
     the played document's screen of that name masked, `screen_shown`), folding into `ui::more_row`, *No phone yet* when empty,

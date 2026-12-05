@@ -1127,23 +1127,18 @@ impl Sharing {
             .wrap(),
         );
         ui.horizontal(|ui| {
-            let copy_w = 56.0;
+            // A cut label already tips its whole text; a second tip would stack.
             ui.add_sized(
-                egui::vec2(w - copy_w - 6.0, ui::CONTROL_H),
+                egui::vec2(w - ui::CONTROL_H - 6.0, ui::CONTROL_H),
                 egui::Label::new(
                     egui::RichText::new(&share.url)
                         .size(ui::SMALL_PT)
                         .color(theme::text::muted()),
                 )
                 .truncate(),
-            )
-            .on_hover_text(&share.url);
-            let b = ui::label_button(
-                ui,
-                "Copy",
-                egui::vec2(copy_w, ui::CONTROL_H),
-                ui::FieldButton::Off,
             );
+            let b = ui::field_button(ui, theme::icon::COPY, ui::CONTROL_H, ui::FieldButton::Off)
+                .on_hover_text("Copy link");
             if b.clicked() {
                 ui.ctx().copy_text(share.url.clone());
                 act = Some(CardAct::Copied);
