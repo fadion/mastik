@@ -18,10 +18,11 @@
 //! **The card never changes height**: the well and the readout are fixed, and
 //! *Lines* is always there, disabled with its reason until the children wrap.
 //!
-//! **On the Item card** the parent is drawn as it is, read-only
-//! (`ui::parent_well`): its real in-flow children where the layout put them,
-//! the selection lit, each child's growth past its base size hatched and one
-//! squeezed below it amber, with a sentence saying the item's share of the flow.
+//! **On the Item card** the parent is drawn as a representation, read-only
+//! (`ui::parent_well`): one stand-in box per in-flow child in flow order, never
+//! the frame's own proportions, the selection lit, a child grown past its base
+//! size drawn longer with its growth hatched and one squeezed below it amber,
+//! with a sentence saying the item's share of the flow.
 
 use super::*;
 use crate::ui::{WellBand, WellDot};
@@ -1010,8 +1011,26 @@ impl MastikApp {
 /// The Item card's picture of a flex parent: as tall as grid's *In its cell*.
 const ITEM_WELL_H: f32 = 64.0;
 
-/// Between the well's edge and the parent's box drawn in it.
+/// Between the well's edge and the stand-ins drawn in it.
 const ITEM_WELL_INSET: f32 = 6.0;
+
+/// The most stand-ins the Item card's well draws, those round the first subject
+/// past it: more would leave each too thin to read.
+const ITEM_DRAWN: usize = 8;
+
+/// A stand-in's length along the flow at most, (row, column): a column's runs
+/// down the well's short side.
+const ITEM_ALONG: (f32, f32) = (40.0, 10.0);
+
+/// A stand-in's thickness across the flow, (row, column).
+const ITEM_ACROSS: (f32, f32) = (28.0, 96.0);
+
+/// Between neighbouring stand-ins.
+const ITEM_GAP: f32 = 4.0;
+
+/// How much longer a grown child is drawn, the share of its base length that is
+/// hatched as its growth.
+const ITEM_GROWTH: f32 = 0.6;
 
 /// One in-flow child of a flex parent as the layout left it.
 #[derive(Clone, Debug, PartialEq)]
@@ -1082,50 +1101,81 @@ fn base_size(kind: &NodeKind, item: &LayoutItem, row: bool, inner: Option<f64>, 
     base
 }
 
-/// `kids` as the Item card's well draws them: the parent's box (`parent`) scaled
-/// to fill the well on each axis, as the grid map lays its tracks; `lit` ones in
-/// the accent; a grown child's growth past its base marked at the end of the flow
-/// it grew toward.
-fn item_kids(
-    kids: &[LaidKid],
-    parent: Size,
-    flex: &Flex,
-    lit: &[NodeId],
-    well: egui::Vec2,
-) -> Vec<ui::WellKid> {
+/// `kids` as the Item card's well draws them: a representation, not the frame.
+/// Each child is a stand-in of one size, in flow order from the flow's start (the
+/// far end for a reversed direction), centred across; `lit` ones in the accent; a
+/// grown child drawn [`ITEM_GROWTH`] longer, that part marked at the end of the
+/// flow it grew toward. Past [`ITEM_DRAWN`] children, those round the first lit.
+fn item_kids(kids: &[LaidKid], flex: &Flex, lit: &[NodeId], well: egui::Vec2) -> Vec<ui::WellKid> {
     let row = flex.direction.is_row();
     let rev = reversed(flex.direction);
+    let first = kids.iter().position(|k| lit.contains(&k.id)).unwrap_or(0);
+    let from = first
+        .saturating_sub(ITEM_DRAWN / 2)
+        .min(kids.len().saturating_sub(ITEM_DRAWN));
+    let shown = &kids[from..kids.len().min(from + ITEM_DRAWN)];
     let inner = well - egui::Vec2::splat(2.0 * ITEM_WELL_INSET);
-    let sx = inner.x / parent.width.max(1.0) as f32;
-    let sy = inner.y / parent.height.max(1.0) as f32;
-    kids.iter()
-        .map(|k| {
-            let min = egui::pos2(k.rect.x0 as f32 * sx, k.rect.y0 as f32 * sy);
-            let max = egui::pos2(k.rect.x1 as f32 * sx, k.rect.y1 as f32 * sy);
-            // At least 2 points each way, so a hairline child still shows.
-            let r = egui::Rect::from_min_size(
-                min + egui::Vec2::splat(ITEM_WELL_INSET),
-                (max - min).max(egui::Vec2::splat(2.0)),
-            );
-            let grown = k.grown(row).then(|| {
-                let base = k.base as f32 * if row { sx } else { sy };
+    let (room, thick) = if row {
+        (inner.x, inner.y)
+    } else {
+        (inner.y, inner.x)
+    };
+    let (most, across) = if row {
+        (ITEM_ALONG.0, ITEM_ACROSS.0)
+    } else {
+        (ITEM_ALONG.1, ITEM_ACROSS.1)
+    };
+    let weights: Vec<f32> = shown
+        .iter()
+        .map(|k| if k.grown(row) { 1.0 + ITEM_GROWTH } else { 1.0 })
+        .collect();
+    let gaps = ITEM_GAP * shown.len().saturating_sub(1) as f32;
+    let unit = ((room - gaps) / weights.iter().sum::<f32>().max(1.0)).clamp(1.0, most);
+    let across = across.min(thick);
+    let mid = ITEM_WELL_INSET + thick / 2.0;
+    let mut at = 0.0;
+    shown
+        .iter()
+        .zip(&weights)
+        .map(|(k, w)| {
+            let len = unit * w;
+            // Along the flow from its start, mirrored for a reversed direction.
+            let (a0, a1) = match rev {
+                false => (ITEM_WELL_INSET + at, ITEM_WELL_INSET + at + len),
+                true => (
+                    ITEM_WELL_INSET + room - at - len,
+                    ITEM_WELL_INSET + room - at,
+                ),
+            };
+            at += len + ITEM_GAP;
+            let (c0, c1) = (mid - across / 2.0, mid + across / 2.0);
+            let rect = match row {
+                true => egui::Rect::from_min_max(egui::pos2(a0, c0), egui::pos2(a1, c1)),
+                false => egui::Rect::from_min_max(egui::pos2(c0, a0), egui::pos2(c1, a1)),
+            };
+            let grown = (*w > 1.0).then(|| {
+                let base = unit;
                 match (row, rev) {
-                    (true, false) => {
-                        egui::Rect::from_min_max(egui::pos2(r.left() + base, r.top()), r.max)
-                    }
-                    (true, true) => {
-                        egui::Rect::from_min_max(r.min, egui::pos2(r.right() - base, r.bottom()))
-                    }
-                    (false, false) => {
-                        egui::Rect::from_min_max(egui::pos2(r.left(), r.top() + base), r.max)
-                    }
-                    (false, true) => {
-                        egui::Rect::from_min_max(r.min, egui::pos2(r.right(), r.bottom() - base))
-                    }
+                    (true, false) => egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + base, rect.top()),
+                        rect.max,
+                    ),
+                    (true, true) => egui::Rect::from_min_max(
+                        rect.min,
+                        egui::pos2(rect.right() - base, rect.bottom()),
+                    ),
+                    (false, false) => egui::Rect::from_min_max(
+                        egui::pos2(rect.left(), rect.top() + base),
+                        rect.max,
+                    ),
+                    (false, true) => egui::Rect::from_min_max(
+                        rect.min,
+                        egui::pos2(rect.right(), rect.bottom() - base),
+                    ),
                 }
             });
             ui::WellKid {
-                rect: r,
+                rect,
                 lit: lit.contains(&k.id),
                 grown,
                 squeezed: k.squeezed(row),
@@ -1271,7 +1321,7 @@ fn item_readout(
 
 impl MastikApp {
     /// The Item card's picture of a flex item's parent, read-only, and its readout:
-    /// the parent's in-flow children where the layout put them, the subjects lit.
+    /// a stand-in for each of the parent's in-flow children, the subjects lit.
     /// Spanning several parents, it draws the first subject's, faded, and says so.
     pub(super) fn item_well_rows(
         &self,
@@ -1291,11 +1341,11 @@ impl MastikApp {
                 parents.push(p);
             }
         }
-        let Some((frame, laid)) = self.laid_kids(parent, flex.direction.is_row()) else {
+        let Some(laid) = self.laid_kids(parent, flex.direction.is_row()) else {
             return;
         };
         let size = egui::vec2(full, ITEM_WELL_H);
-        let kids = item_kids(&laid, frame, flex, subjects, size);
+        let kids = item_kids(&laid, flex, subjects, size);
         let parent_name = crate::private::layer(doc, parent);
         let tip = format!(
             "{parent_name}, its parent. Solid is each child's base size; hatched, \
@@ -1325,9 +1375,9 @@ impl MastikApp {
         readout_line(ui, full, READOUT_H, &sentence);
     }
 
-    /// The flex `parent`'s size and its in-flow children as the preview lays
-    /// them, each with its base size along the flow (`row`).
-    pub(super) fn laid_kids(&self, parent: NodeId, row: bool) -> Option<(Size, Vec<LaidKid>)> {
+    /// The flex `parent`'s in-flow children as the preview lays them, each with
+    /// its base size along the flow (`row`).
+    pub(super) fn laid_kids(&self, parent: NodeId, row: bool) -> Option<Vec<LaidKid>> {
         let doc = &self.session.doc;
         let inner = self.content_extent(parent, row);
         let frame = self.session.preview_local_box(parent)?;
@@ -1356,7 +1406,7 @@ impl MastikApp {
                 })
             })
             .collect();
-        Some((frame.size(), laid))
+        Some(laid)
     }
 }
 
@@ -1578,25 +1628,35 @@ mod tests {
         }
     }
 
-    /// A grown child's growth is marked past its base at the end it grew toward
-    /// (the left in a reversed row), a child under its base is squeezed, and only
-    /// the subject is lit.
+    /// A grown child is drawn longer, its growth marked past its base at the end it
+    /// grew toward (the left in a reversed row, which starts at the right); a child
+    /// under its base is squeezed, and only the subject is lit.
     ///
     /// flip: `item_kids` ignoring `rev` → fails at *"row-reverse: grown at the left"*.
     #[test]
     fn the_item_picture_marks_growth_and_a_squeeze() {
-        let well = egui::vec2(300.0 + 2.0 * ITEM_WELL_INSET, 40.0 + 2.0 * ITEM_WELL_INSET);
-        let parent = Size::new(300.0, 40.0);
+        let well = egui::vec2(300.0, ITEM_WELL_H);
         let kids = [
             kid(1, 0.0, 200.0, 60.0, 1.0),
             kid(2, 200.0, 276.0, 160.0, 0.0),
         ];
-        let drawn = item_kids(&kids, parent, &Flex::default(), &[id(1)], well);
+        let drawn = item_kids(&kids, &Flex::default(), &[id(1)], well);
+        let (me, next) = (drawn[0].rect, drawn[1].rect);
         let grown = drawn[0].grown.expect("the first grew");
+        let base = ITEM_ALONG.0;
         assert!(
-            (grown.left() - (ITEM_WELL_INSET + 60.0)).abs() < 0.01
-                && (grown.right() - drawn[0].rect.right()).abs() < 0.01,
-            "row: grown past its 60 to its end: {grown:?}"
+            (me.left() - ITEM_WELL_INSET).abs() < 0.01
+                && (me.width() - base * (1.0 + ITEM_GROWTH)).abs() < 0.01,
+            "row: from the start, drawn longer: {me:?}"
+        );
+        assert!(
+            (grown.left() - (me.left() + base)).abs() < 0.01
+                && (grown.right() - me.right()).abs() < 0.01,
+            "row: grown past its base to its end: {grown:?}"
+        );
+        assert!(
+            (next.left() - (me.right() + ITEM_GAP)).abs() < 0.01,
+            "in flow order"
         );
         assert!(drawn[0].lit && !drawn[1].lit, "the subject lit");
         assert!(
@@ -1608,13 +1668,63 @@ mod tests {
             direction: FlexDirection::RowReverse,
             ..Flex::default()
         };
-        let drawn = item_kids(&kids, parent, &rev, &[], well);
+        let drawn = item_kids(&kids, &rev, &[], well);
+        let me = drawn[0].rect;
         let grown = drawn[0].grown.expect("the first grew");
         assert!(
-            (grown.left() - drawn[0].rect.left()).abs() < 0.01
-                && (grown.right() - (drawn[0].rect.right() - 60.0)).abs() < 0.01,
+            (me.right() - (well.x - ITEM_WELL_INSET)).abs() < 0.01,
+            "row-reverse: the first at the right: {me:?}"
+        );
+        assert!(
+            (grown.left() - me.left()).abs() < 0.01
+                && (grown.right() - (me.right() - base)).abs() < 0.01,
             "row-reverse: grown at the left: {grown:?}"
         );
+    }
+
+    /// A child's picture never takes the parent's proportions: three 44-tall
+    /// children of an 844-tall column are each a readable box, and past
+    /// `ITEM_DRAWN` children those round the subject are drawn, it among them.
+    ///
+    /// flip: `item_kids` sizing a stand-in by its laid length over the parent's →
+    /// fails at "readable".
+    #[test]
+    fn the_item_picture_is_a_representation_not_the_frame() {
+        let well = egui::vec2(300.0, ITEM_WELL_H);
+        let column = Flex {
+            direction: FlexDirection::Column,
+            ..Flex::default()
+        };
+        let tall = |seq: u64, y0: f64| LaidKid {
+            id: id(seq),
+            rect: mastik_core::kurbo::Rect::new(24.0, y0, 366.0, y0 + 44.0),
+            base: 44.0,
+            grow: 0.0,
+        };
+        let kids = [tall(1, 24.0), tall(2, 84.0), tall(3, 144.0)];
+        let drawn = item_kids(&kids, &column, &[id(3)], well);
+        for k in &drawn {
+            assert!(
+                k.rect.height() >= ITEM_ALONG.1 - 0.01 && k.rect.width() >= ITEM_ACROSS.1 - 0.01,
+                "readable: {:?}",
+                k.rect
+            );
+            assert!(
+                well.x > k.rect.right() && well.y > k.rect.bottom(),
+                "inside"
+            );
+        }
+        assert!(drawn[0].rect.top() < drawn[1].rect.top(), "down the column");
+
+        let many: Vec<LaidKid> = (1..=20).map(|s| kid(s, 0.0, 10.0, 10.0, 0.0)).collect();
+        let drawn = item_kids(&many, &Flex::default(), &[id(15)], well);
+        assert_eq!(drawn.len(), ITEM_DRAWN, "capped");
+        assert_eq!(
+            drawn.iter().filter(|k| k.lit).count(),
+            1,
+            "the subject drawn"
+        );
+        assert!(drawn.iter().all(|k| k.rect.right() < well.x), "inside");
     }
 
     /// The readout names a lone grower's start and its taking the rest, two

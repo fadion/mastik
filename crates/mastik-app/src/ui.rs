@@ -9253,8 +9253,8 @@ fn hatch(painter: &egui::Painter, r: egui::Rect, ink: egui::Color32) {
 }
 
 /// The Item card's read-only picture of a flex item's parent: [`flow_well`]'s
-/// ground and hairline, the parent's in-flow children where the layout put them,
-/// the selection lit. A child's growth past its base size is hatched, and a
+/// ground and hairline, the caller's boxes standing for the parent's in-flow
+/// children, the selection lit. A child's growth past its base size is hatched, and a
 /// child shrunk below it is drawn in the warning ink.
 ///
 /// Senses hover only, for `tip`; the children sense nothing.

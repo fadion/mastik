@@ -2997,8 +2997,7 @@ mod tests {
             ..
         } = scene();
         set_item(&mut app, a, |i| i.grow = 1.0);
-        let (size, kids) = app.laid_kids(frame, true).expect("a flex parent");
-        assert_eq!(size, Size::new(400.0, 200.0));
+        let kids = app.laid_kids(frame, true).expect("a flex parent");
         let me = kids.iter().find(|k| k.id == a).expect("a in the flow");
         assert!(
             (me.rect.x0 - 20.0).abs() < 0.01,
