@@ -172,7 +172,7 @@ pub(crate) const IMAGE_FOLDED: [&str; 3] = ["Image colour", "Image balance", "Im
 /// tab's body keeps so the card never changes height. Kept per kind, still or
 /// `moving`, since a moving picture's body is taller by its Poster rows.
 pub(super) fn image_body_h_id(moving: bool) -> egui::Id {
-    egui::Id::new(("image-card-body-h", moving))
+    egui::Id::unique(("image-card-body-h", moving))
 }
 
 /// The body height every tab keeps until the Settings tab has been drawn once and
@@ -496,7 +496,7 @@ const HIDDEN_OPACITY: f32 = 0.6;
 /// The blend-mode menu's popup id, one for the app: a preview is taken back
 /// whenever no menu under it is open ([`MastikApp::end_blend_preview`]).
 fn blend_menu_id() -> egui::Id {
-    egui::Id::new("blend-menu")
+    egui::Id::unique("blend-menu")
 }
 
 /// How far an effect's blur may be scrubbed or typed: core's cap, which the
@@ -860,7 +860,7 @@ fn paint_unit<S, A, B>(
 /// empty responses, so the release is read from the pointer
 /// ([`MastikApp::finish_paint_drag`]).
 ///
-/// `salt` identifies the entry through `UiBuilder::id`; `id_salt` would fold in the
+/// `salt` identifies the entry through `UiBuilder::scope_id`; `id_salt` would fold in the
 /// positional counter, so a reorder would move ids and drop focus.
 pub(super) fn carried_unit<R>(
     ui: &mut egui::Ui,
@@ -868,8 +868,8 @@ pub(super) fn carried_unit<R>(
     salt: impl std::hash::Hash + std::fmt::Debug,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, egui::Rect) {
-    let id = ui.id().with(salt);
-    let builder = egui::UiBuilder::new().id(id);
+    let id = ui.scope_id().with(salt);
+    let builder = egui::UiBuilder::new().scope_id(id);
     // Where in the entry it was taken, so a tall one (a conditional with its
     // branches) stays where it was held instead of centring on the pointer.
     let held = id.with("carried-grab");
@@ -3541,7 +3541,7 @@ impl MastikApp {
                 if !enabled {
                     ui.interact(
                         scoped.inner.rect,
-                        ui.id().with(("dimmed-spacing", matches!(axis, Axis::Y))),
+                        ui.scope_id().with(("dimmed-spacing", matches!(axis, Axis::Y))),
                         egui::Sense::empty(),
                     )
                     .on_hover_text(dimmed);
@@ -3926,16 +3926,16 @@ impl MastikApp {
     /// One row of a Transform card, identified by name rather than position.
     ///
     /// A row that comes and goes would otherwise renumber every row beneath it, and a
-    /// `DragValue`'s half-typed text would pass to the wrong field. `UiBuilder::id`,
+    /// `DragValue`'s half-typed text would pass to the wrong field. `UiBuilder::scope_id`,
     /// not `id_salt`, as in `carried_unit`.
     fn transform_row<R>(
         ui: &mut egui::Ui,
         name: &'static str,
         body: impl FnOnce(&mut egui::Ui) -> R,
     ) -> R {
-        let id = ui.id().with(name);
+        let id = ui.scope_id().with(name);
         // Wraps a `horizontal`: a bare `scope_builder` inherits the parent's whole `max_rect`.
-        ui.scope_builder(egui::UiBuilder::new().id(id), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
             ui.horizontal(body).inner
         })
         .inner
@@ -4092,7 +4092,7 @@ impl MastikApp {
                 // Beside the disabled scope, which reports no hover of its own.
                 ui.interact(
                     xy.response.rect,
-                    ui.id().with("multi-xy-laid-out"),
+                    ui.scope_id().with("multi-xy-laid-out"),
                     egui::Sense::hover(),
                 )
                 .on_hover_text(why);
@@ -4962,7 +4962,7 @@ impl MastikApp {
             if laid_out {
                 ui.interact(
                     xy.response.rect,
-                    ui.id().with("xy-laid-out"),
+                    ui.scope_id().with("xy-laid-out"),
                     egui::Sense::hover(),
                 )
                 .on_hover_text("Placed by its container's layout — drag it on the canvas to reorder");
@@ -5260,7 +5260,7 @@ impl MastikApp {
                 let line_angle = shown_line;
                 // The document's angle, shown only at rest; a gesture shows its latch.
                 let at_rest = shown_degrees(line_angle.unwrap_or(split.orientation.angle));
-                let scrub_id = egui::Id::new(("rotation-scrub", id));
+                let scrub_id = egui::Id::unique(("rotation-scrub", id));
                 let latch: Option<AngleScrub> = ui.data(|d| d.get_temp(scrub_id));
                 let mut angle_deg = latch.map_or(at_rest, |l| l.shown);
                 let key_r = app.key_mark(id, MotionProperty::Rotation);
@@ -5360,7 +5360,7 @@ impl MastikApp {
         )
         .and_then(|v| v.number())
         .unwrap_or(1.0);
-        let held = egui::Id::new(("motion-scale-held", id));
+        let held = egui::Id::unique(("motion-scale-held", id));
         let was_held = ui.data(|d| d.get_temp::<f64>(held));
         let mut pct = was_held.unwrap_or(now * 100.0);
         let field = ui::disable_unless(ui, !refused, |ui| {
@@ -7581,7 +7581,7 @@ impl MastikApp {
         if !applies {
             ui.interact(
                 group.response.rect,
-                ui.id().with("dimmed-ends-group"),
+                ui.scope_id().with("dimmed-ends-group"),
                 egui::Sense::empty(),
             )
             .on_hover_text("Only a line, an arc, a spiral or an open path has ends");
@@ -7666,7 +7666,7 @@ impl MastikApp {
         if per_side {
             ui.interact(
                 group.response.rect,
-                ui.id().with("dimmed-trim-group"),
+                ui.scope_id().with("dimmed-trim-group"),
                 egui::Sense::empty(),
             )
             .on_hover_text("A stroke laid side by side has no one outline to trim");
@@ -7737,7 +7737,7 @@ impl MastikApp {
         if per_side {
             ui.interact(
                 group.response.rect,
-                ui.id().with("dimmed-width-group"),
+                ui.scope_id().with("dimmed-width-group"),
                 egui::Sense::empty(),
             )
             .on_hover_text("A stroke with a width per side can't take a profile");
@@ -7776,7 +7776,7 @@ impl MastikApp {
         let anchor = Self::popover_anchor(&ctx, head.rect, MENU_W);
         let drawn_width = self.drawn_stroke_width(scope, s);
         let locked = !ui.is_enabled();
-        let menu = egui::Area::new(egui::Id::new(("stroke-menu", index)))
+        let menu = egui::Area::new(egui::Id::unique(("stroke-menu", index)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             // A low stroke row could otherwise hang the popover off the bottom.
@@ -8025,7 +8025,7 @@ impl MastikApp {
                     if !joins {
                         ui.interact(
                             join_row.response.rect,
-                            ui.id().with("dimmed-join-row"),
+                            ui.scope_id().with("dimmed-join-row"),
                             egui::Sense::empty(),
                         )
                         .on_hover_text("Only a shape with corners takes a join");
@@ -8129,7 +8129,7 @@ impl MastikApp {
                 ui,
                 f32::INFINITY,
                 egui::TextEdit::singleline(&mut text)
-                    .id(egui::Id::new(("stroke-dash-list", index)))
+                    .id(egui::Id::unique(("stroke-dash-list", index)))
                     .hint_text(egui::RichText::new("5, 10").size(ui::CONTROL_PT))
                     .font(font),
             )
@@ -10337,7 +10337,7 @@ impl MastikApp {
         let locked = !ui.is_enabled();
         let mut picked_tab: Option<ImageCard> = None;
         let mut close = false;
-        egui::Area::new(egui::Id::new(("image-edit", id)))
+        egui::Area::new(egui::Id::unique(("image-edit", id)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
@@ -10625,13 +10625,15 @@ impl MastikApp {
                         // A dimmed field's tooltip needs its own claimant.
                         for (live, salt, resp) in fields {
                             if !live {
-                                ui.interact(resp.rect, ui.id().with(salt), egui::Sense::empty())
-                                    .on_hover_text(match salt {
-                                        "dimmed-crop-scale" => {
-                                            "Scale — only Crop zooms the picture"
-                                        }
-                                        _ => "Tile — only Tile repeats the picture",
-                                    });
+                                ui.interact(
+                                    resp.rect,
+                                    ui.scope_id().with(salt),
+                                    egui::Sense::empty(),
+                                )
+                                .on_hover_text(match salt {
+                                    "dimmed-crop-scale" => "Scale — only Crop zooms the picture",
+                                    _ => "Tile — only Tile repeats the picture",
+                                });
                                 continue;
                             }
                             // Live fields only: the valve's `note_edit` would arm the chrome hide.
@@ -10811,11 +10813,15 @@ impl MastikApp {
                                     line(ui, second, ink);
                                 })
                                 .response;
-                            ui.interact(readout.rect, ui.id().with("weight"), egui::Sense::hover())
-                                .on_hover_text(
-                                    "How heavy the picture is in the file, and how small it \
+                            ui.interact(
+                                readout.rect,
+                                ui.scope_id().with("weight"),
+                                egui::Sense::hover(),
+                            )
+                            .on_hover_text(
+                                "How heavy the picture is in the file, and how small it \
                                      is drawn",
-                                );
+                            );
                         });
                     }
                     if card == ImageCard::Settings {
@@ -10933,7 +10939,7 @@ impl MastikApp {
                         ui::scroll_fade_top(
                             ui,
                             scrolled.inner_rect,
-                            scrolled.state.offset.y,
+                            scrolled.state.clamped_offset().y,
                             color::card(),
                         );
                         ui.scope(|ui| {
@@ -11154,7 +11160,7 @@ impl MastikApp {
             _ if mixed => "Mixed".to_string(),
             _ => hex_of(current),
         };
-        let edit_id = egui::Id::new(("paint-hex", id, format!("{slot:?}")));
+        let edit_id = egui::Id::unique(("paint-hex", id, format!("{slot:?}")));
         // `--name` is longer than any hex.
         let limit = if text.starts_with('-') {
             usize::MAX
@@ -11814,7 +11820,7 @@ impl MastikApp {
                             // The effect drawn, the way a fill row shows its colour.
                             let thumb = effect_tile::thumb(
                                 ui.ctx(),
-                                ui.id().with(("effect-thumb", index)),
+                                ui.scope_id().with(("effect-thumb", index)),
                                 &effect.kind,
                             );
                             let (chip, _) = ui.allocate_exact_size(
@@ -11894,7 +11900,7 @@ impl MastikApp {
                     let resp = ui
                         .interact(
                             hit,
-                            ui.id().with(("effect-row", index)),
+                            ui.scope_id().with(("effect-row", index)),
                             egui::Sense::click(),
                         )
                         .on_hover_text(format!(
@@ -11966,7 +11972,7 @@ impl MastikApp {
         let anchor = Self::popover_anchor(&ctx, head.rect, MENU_W);
         // The row's style lock, carried in: an `Area` does not inherit it.
         let locked = !ui.is_enabled();
-        let menu = egui::Area::new(egui::Id::new(("effect-menu", index)))
+        let menu = egui::Area::new(egui::Id::unique(("effect-menu", index)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             // A low row's popover would otherwise hang off the bottom.
@@ -13896,7 +13902,7 @@ impl MastikApp {
             }
             let whole = ui.interact(
                 hit,
-                ui.id().with(("panel-card", title)),
+                ui.scope_id().with(("panel-card", title)),
                 egui::Sense::click(),
             );
             clicks.toggled = whole.clicked();
@@ -14234,7 +14240,7 @@ pub(super) fn menu_action(
     // Salted by the label so rows keep distinct ids as they enable and disable.
     ui.interact(
         scoped.inner.rect,
-        ui.id().with(("dimmed-row", label)),
+        ui.scope_id().with(("dimmed-row", label)),
         egui::Sense::empty(),
     )
     .on_hover_text(tip(false));
@@ -14618,7 +14624,7 @@ fn inset_diagram(
     let centred_v = insets.margin_auto.top && insets.margin_auto.bottom;
     let mut clicked = None;
     for (edge, a, b, hit) in struts {
-        let id = ui.id().with(("inset-strut", inset_label(edge)));
+        let id = ui.scope_id().with(("inset-strut", inset_label(edge)));
         let resp = ui.interact(hit, id, egui::Sense::click());
         let pinned = inset_of(insets, edge).is_some();
         let by_default = match edge {
@@ -15223,7 +15229,7 @@ mod carry_tests {
     /// Lay out three 28px units, optionally carrying `carry`, and report the slot
     /// rects `carried_unit` hands back.
     fn slots(carry: Option<usize>, pointer: Option<egui::Pos2>) -> Vec<egui::Rect> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut out = Vec::new();
@@ -15253,7 +15259,7 @@ mod carry_tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn shrinking_a_paint_list_paints_no_warning_outline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         // The walk `inspector_fill` does: top of the stack first, salted by index.
@@ -15310,7 +15316,7 @@ mod carry_tests {
     /// The carried unit's ink moves to the pointer (compared against resting, as the translation happens after layout).
     #[test]
     fn a_carried_units_ink_follows_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let grounds = |carry: bool| -> Vec<egui::Rect> {
@@ -15359,7 +15365,7 @@ mod carry_tests {
     /// flip: `carried_unit` centring the unit on the pointer → fails at "held".
     #[test]
     fn a_tall_carried_unit_stays_where_it_was_held() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let tall = |ctx: &egui::Context, carry: bool, events: Vec<egui::Event>| {
             ctx.run_ui(
@@ -15522,7 +15528,7 @@ mod carry_id_tests {
     #[test]
     fn a_units_widget_ids_survive_the_rows_changing_places() {
         let ids = |order: [usize; 2]| -> Vec<(usize, egui::Id)> {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
             let mut out = Vec::new();
@@ -15698,7 +15704,7 @@ mod stroke_row_tests {
 
     /// A context with the theme's fonts installed.
     fn context() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx
@@ -15796,7 +15802,7 @@ mod stroke_row_tests {
                         at = Some(scoped.inner.rect.center());
                         let claim = ui.interact(
                             scoped.inner.rect,
-                            ui.id().with("dimmed-claim"),
+                            ui.scope_id().with("dimmed-claim"),
                             egui::Sense::empty(),
                         );
                         out = (
@@ -16155,8 +16161,8 @@ mod stroke_row_tests {
     /// Every state of a menu row is the same height and width, so nothing in a dropdown moves
     /// when the pointer crosses it, at several display scales.
     ///
-    /// egui 0.35 builds a `Button` frame from the widget state, so a resting row drops the
-    /// stroke from layout while a hovered or selected one keeps it. The painted height must
+    /// A row's frame comes from its widget state, so a stroke or margin that differed between
+    /// states would move the row on hover (`ui::popup_rows`). The painted height must
     /// be `ui::MENU_ROW_H` itself: a floor only raises, so this is the tripwire for a caller
     /// that leaves the padding alone. It covers rows egui sizes, not `ui::menu_item` rows.
     #[test]
@@ -16373,7 +16379,7 @@ mod polish_tests {
     /// `toggle_corner_disclosure` → fails at "per-corner closes smoothing".
     #[test]
     fn the_corner_disclosures_are_one_at_a_time() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = mastik_core::IdSource::new(0x6D3).mint();
         app.toggle_corner_disclosure(id, true);
@@ -16729,7 +16735,7 @@ mod mask_card_tests {
     /// flip: `mask_action`'s Release arm back to `.find(…)` in a `vec![]` → fails at "the button releases every mask the card reports".
     #[test]
     fn releasing_a_mask_releases_every_one_the_card_reports() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
         let group = t.add(root, NodeKind::Group);
@@ -16779,7 +16785,7 @@ mod mask_card_tests {
     /// flip: `convert_container` not selecting `new` → fails at "the frame is selected".
     #[test]
     fn a_group_turns_into_a_frame_and_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
         let group = t.add(root, NodeKind::Group);
@@ -16815,7 +16821,7 @@ mod mask_card_tests {
     /// dropdown is drawn".
     #[test]
     fn a_groups_kind_dropdown_sits_under_the_boolean_row_and_converts_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
@@ -16910,7 +16916,7 @@ mod mask_card_tests {
     /// "the Element row".
     #[test]
     fn a_frame_shows_its_element_and_its_tag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
@@ -16980,7 +16986,7 @@ mod mask_card_tests {
     /// fails at "the stale draft".
     #[test]
     fn a_link_address_draft_left_unseen_is_dropped() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
@@ -17048,7 +17054,7 @@ mod mask_card_tests {
     /// at "masked".
     #[test]
     fn private_mode_masks_a_link_address() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
@@ -17114,7 +17120,7 @@ mod mask_card_tests {
     /// flip: `page_changed` clearing `href_edit` → fails at "committed".
     #[test]
     fn a_typed_link_address_survives_a_page_switch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
@@ -17215,7 +17221,7 @@ mod mask_card_tests {
     /// frame fits its content".
     #[test]
     fn the_fit_button_resizes_a_frame_to_its_content() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
@@ -17315,7 +17321,7 @@ mod mask_card_tests {
     /// with the generic "cannot be wrapped" sentence (redundant for correctness, load-bearing for the message).
     #[test]
     fn every_mask_refusal_says_which_thing_to_fix() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
         let group = t.add(root, NodeKind::Group);
@@ -17397,7 +17403,7 @@ mod mask_card_tests {
     /// flip: both arms collapsed back to the count sentence → fails at the second assertion.
     #[test]
     fn every_boolean_refusal_says_which_thing_to_fix() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
         let group = t.add(root, NodeKind::Group);
@@ -17489,7 +17495,7 @@ mod mask_card_tests {
     /// flip: dropping `!lone_container &&` → fails at "a lone group is not something to group".
     #[test]
     fn a_lone_container_offers_ungroup_and_not_group() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let (mut t, root) = Tree::new();
         let group = t.add(root, NodeKind::Group);
@@ -17534,7 +17540,7 @@ mod identity_row_tests {
     use super::*;
 
     fn row_height(build: impl Fn(&mut egui::Ui)) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut h = 0.0;
         for _ in 0..3 {
@@ -17590,7 +17596,7 @@ mod identity_row_tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn the_inspector_name_still_offers_the_i_beam_it_is_editable_with() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut name = "Rectangle".to_string();
         let mut at = egui::Pos2::ZERO;
@@ -17639,8 +17645,8 @@ mod press_away_tests {
     /// Press at `from`, travel to `to`, release, asking `press_began_away` every frame (as the
     /// popover does, so its recording half runs). Returns the release frame's answer.
     fn dragged(from: egui::Pos2, to: egui::Pos2) -> bool {
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("card");
+        let ctx = crate::theme::test_context();
+        let id = egui::Id::unique("card");
         let btn = egui::PointerButton::Primary;
         let frame = |events: Vec<egui::Event>| {
             let _ = ctx.run_ui(
@@ -17690,11 +17696,11 @@ mod press_away_tests {
     /// Nothing recorded (the first click of a session) counts as away.
     #[test]
     fn a_context_that_has_seen_no_press_counts_as_away() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(Default::default(), |_| {});
         assert!(crate::panels::press_began_away(
             &ctx,
-            egui::Id::new("card"),
+            egui::Id::unique("card"),
             CARD,
             HEAD
         ));
@@ -17990,7 +17996,7 @@ mod line_length_tests {
 
         /// The size-row prefixes (`W`, `H`, `L`) the single-layer panel paints for `kind`, top down.
         fn size_prefixes(kind: NodeKind) -> Vec<String> {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let mut app = MastikApp::headless(&ctx);
             let mut ids = mastik_core::IdSource::new(1);
@@ -18084,7 +18090,7 @@ mod frame_fill_tests {
     /// The panel headers `inspector_single` paints for `kind`, top down, filtered from the
     /// galleys to the words that are panel titles here.
     fn panel_titles(kind: NodeKind) -> Vec<String> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -18183,7 +18189,7 @@ mod frame_fill_tests {
     /// `galleys` with a rectangle inside the subject filled with `inside`, or no child when empty.
     /// A child makes the *Group Colors* card appear.
     fn galleys_holding(kind: NodeKind, fills: Vec<Fill>, inside: Vec<Fill>) -> Vec<String> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -18417,7 +18423,7 @@ mod frame_fill_tests {
     /// fails at the length assertion (two `SetFills`); the other tests in the module stay green.
     #[test]
     fn the_group_colors_edit_reaches_exactly_the_layers_the_row_counted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -18510,7 +18516,7 @@ mod frame_fill_tests {
     /// flip: `retarget_after`'s `GroupColor` arm removed → fails at "the slot follows the colour it became".
     #[test]
     fn a_click_over_a_group_colors_row_takes_the_picker_with_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(11);
@@ -18723,7 +18729,7 @@ mod scale_row_tests {
     /// flip: `Resize::geometry(false, false)` as in the W field → box doubles, stroke stays at 2.
     #[test]
     fn scaling_takes_the_stroke_with_it_where_a_width_edit_does_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 1, true);
         let id = ids[0];
@@ -18757,7 +18763,7 @@ mod scale_row_tests {
     /// wrong. The fix is asserted by `typing_a_value_leaves_exactly_one_step_in_the_history`.
     #[test]
     fn scaling_compounds_which_is_why_a_commit_per_keystroke_was_wrong() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         let (mut typed, ids) = app_with_rects(&ctx, 1, false);
@@ -18796,7 +18802,7 @@ mod scale_row_tests {
     fn the_scale_field_costs_the_card_no_row() {
         use mastik_core::kurbo::Affine;
         fn card_height(tool: crate::tools::Tool) -> f32 {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let (mut app, ids) = app_with_rects(&ctx, 1, false);
             app.tool = tool;
@@ -18844,7 +18850,7 @@ mod scale_row_tests {
     /// has no flip of its own here: it holds on the field and valve's existing guards.
     #[test]
     fn a_rounded_angle_survives_a_click_in_and_out() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 1, false);
         let id = ids[0];
@@ -18922,7 +18928,7 @@ mod scale_row_tests {
     /// number (a bare `egui::DragValue` does).
     #[test]
     fn a_typed_value_lands_when_the_field_is_clicked_away_from() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 1, false);
         app.tool = crate::tools::Tool::Scale;
@@ -18982,7 +18988,7 @@ mod scale_row_tests {
     /// Drive the Scale field the way a hand does: focus it, type `text`, then press `finish`.
     /// Returns the rect's authored width afterwards.
     fn typed_into_the_field(text: &str, finish: egui::Key) -> f64 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 1, false);
         app.tool = crate::tools::Tool::Scale;
@@ -19052,7 +19058,7 @@ mod scale_row_tests {
     /// Driven on the Scale field, but the valve under test is the shared one.
     #[test]
     fn typing_a_value_leaves_exactly_one_step_in_the_history() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 1, false);
         app.tool = crate::tools::Tool::Scale;
@@ -19094,7 +19100,7 @@ mod scale_row_tests {
     /// through a preview, the only state where they differ, over two rects so the box is a union.
     #[test]
     fn the_field_reads_out_a_scale_that_is_still_a_preview() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = app_with_rects(&ctx, 2, false);
         assert_eq!(
@@ -19129,7 +19135,7 @@ mod scale_row_tests {
     /// flip: the latch moved back below the `gesture_cancelled` guard → the layer is scaled on the second pass after the cancel.
     #[test]
     fn a_cancelled_edit_does_not_commit_on_the_next_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 1, false);
         app.tool = crate::tools::Tool::Scale;
@@ -19253,7 +19259,7 @@ mod scale_row_tests {
             got.expect("the second row to hold a widget")
         }
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         assert_eq!(
             second_row_id(&ctx, true, true),
@@ -19275,7 +19281,7 @@ mod scale_row_tests {
     /// layer's union is its box.
     #[test]
     fn halving_then_doubling_puts_the_selection_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 2, true);
         let before: Vec<_> = ids
@@ -19312,7 +19318,7 @@ mod scale_row_tests {
     /// as with one layer every anchor lands in the same place.
     #[test]
     fn a_selection_scales_about_its_union_and_the_gap_grows_too() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ids) = app_with_rects(&ctx, 2, false);
         let left = app.session.resolved.world_bounds(ids[0]).expect("a box");
@@ -19438,9 +19444,6 @@ mod several_layer_binding_tests {
                     m.surrender_focus(id)
                 }
             });
-            if let Some(t) = typed {
-                ctx.data_mut(|d| d.insert_temp(id, t.to_string()));
-            }
         }
         let mut out = egui::Id::NULL;
         let _ = ctx.run_ui(
@@ -19449,6 +19452,21 @@ mod several_layer_binding_tests {
                     egui::Pos2::ZERO,
                     egui::vec2(320.0, 200.0),
                 )),
+                // Typed over the whole number: a focus given by code selects nothing.
+                events: typed
+                    .map(|t| {
+                        vec![
+                            egui::Event::Key {
+                                key: egui::Key::A,
+                                physical_key: None,
+                                pressed: true,
+                                repeat: false,
+                                modifiers: egui::Modifiers::COMMAND,
+                            },
+                            egui::Event::Text(t.to_string()),
+                        ]
+                    })
+                    .unwrap_or_default(),
                 ..Default::default()
             },
             |ui| {
@@ -19476,7 +19494,7 @@ mod several_layer_binding_tests {
     /// flip: the `Selection` arm handing every target the anchor's brush → fails "the Dark layer keeps its binding".
     #[test]
     fn a_percent_on_a_shared_bound_row_keeps_each_layers_binding() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xE8);
@@ -19586,7 +19604,7 @@ mod several_layer_binding_tests {
     /// The several-layer card marks a copy whose opacity is bound apart from its main.
     #[test]
     fn the_several_layer_card_marks_an_opacity_bound_apart() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids, var) = bound_pair(&ctx);
         let (frame, other) = (app.session.ids.mint(), app.session.ids.mint_var());
         let mode = app.session.doc.variables().modes().next().unwrap().id;
@@ -19654,7 +19672,7 @@ mod several_layer_binding_tests {
     /// A focus and a leave over several bound layers writes nothing, even under a frame in another mode.
     #[test]
     fn a_focus_and_a_leave_keeps_every_layers_binding() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids, var) = bound_pair(&ctx);
         let (dusk, frame_id) = (app.session.ids.mint_mode(), app.session.ids.mint());
         let root = app.session.doc.first_page();
@@ -19710,7 +19728,7 @@ mod several_layer_binding_tests {
     /// A number written over several layers keeps each layer's own item id.
     #[test]
     fn a_number_written_over_several_layers_keeps_their_item_ids() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids, _) = bound_pair(&ctx);
         let items: Vec<mastik_core::ItemId> = ids
             .iter()
@@ -19718,9 +19736,9 @@ mod several_layer_binding_tests {
             .collect();
         assert_ne!(items[0], items[1], "fixture: distinct item ids");
         let id = frame(&ctx, &mut app, &ids, None, None);
-        for _ in 0..2 {
-            frame(&ctx, &mut app, &ids, Some((id, true)), Some("9"));
-        }
+        // Focus, which selects the number, then a keystroke over it.
+        frame(&ctx, &mut app, &ids, Some((id, true)), None);
+        frame(&ctx, &mut app, &ids, Some((id, true)), Some("9"));
         for _ in 0..2 {
             frame(&ctx, &mut app, &ids, Some((id, false)), None);
         }
@@ -19802,7 +19820,7 @@ mod align_card_tests {
 
     /// The height the Align card occupies, drawn on the real panel.
     fn card_height(in_group: bool) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = app_with_pair(&ctx, in_group);
         let mut height = 0.0;
@@ -19843,7 +19861,7 @@ mod align_card_tests {
     /// raw selection length (three) while `align_target` measures after `build::outermost` (one).
     #[test]
     fn a_frame_selected_with_its_children_dims_the_card_too() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, right) = app_with_pair(&ctx, true);
         let group = app
@@ -19892,7 +19910,7 @@ mod align_card_tests {
     /// the control that proves align works at all. It pins the guard in `align`, not the card.
     #[test]
     fn align_moves_a_nested_layer_and_leaves_a_top_level_one_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         let (mut app, id) = app_with_pair(&ctx, false);
@@ -19993,7 +20011,7 @@ mod align_card_tests {
     /// flip: `align` ignoring `align_visual` → fails at "the centroid on the centre".
     #[test]
     fn align_centres_by_weight_while_the_toggle_is_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, play, _) = app_with_play(&ctx);
         app.align_visual = true;
@@ -20018,7 +20036,7 @@ mod align_card_tests {
     /// marked on the canvas: the key's centre is the target, not a mover.
     #[test]
     fn a_key_layer_is_the_target_and_not_marked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, play, square) = app_with_play(&ctx);
         app.session.selection.set(vec![play, square]);
@@ -20049,7 +20067,7 @@ mod align_card_tests {
     #[test]
     fn the_marks_stop_past_the_layers_they_would_weigh() {
         use crate::canvas::VISUAL_MARKS_MAX;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(2);
@@ -20124,7 +20142,7 @@ mod align_card_tests {
     /// flip: `visual_marks_shown` ignoring the drag → fails at "hidden while dragging".
     #[test]
     fn the_marks_hide_while_the_selection_moves() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, play, _) = app_with_play(&ctx);
         assert!(!app.visual_marks_shown(), "off with the toggle");
@@ -20209,7 +20227,7 @@ mod stroke_card_geometry_tests {
 
     /// The height the Stroke card occupies for a layer with `n` strokes.
     fn card_height(n: usize) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_with_strokes(&ctx, n);
         let mut height = 0.0;
@@ -20236,7 +20254,7 @@ mod stroke_card_geometry_tests {
     /// The card with nothing in its body: the header, the frame and the padding —
     /// everything whose height is not the stroke list.
     fn chrome_height() -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = app_with_strokes(&ctx, 0);
         let mut height = 0.0;
@@ -20291,7 +20309,7 @@ mod stroke_card_geometry_tests {
     /// A stroke unit's two rows end on the same x, a relation between rows rather than a number.
     #[test]
     fn a_stroke_units_two_rows_end_on_the_same_x() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_with_strokes(&ctx, 1);
         let mut rights: Vec<f32> = Vec::new();
@@ -20482,7 +20500,7 @@ mod effects_panel_tests {
 
     impl Card {
         fn new(kinds: Vec<EffectKind>) -> Self {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = MastikApp::headless(&ctx);
             let mut ids = mastik_core::IdSource::new(1);
@@ -21496,7 +21514,7 @@ mod effects_multi_tests {
     impl Card {
         /// Three rects, each given the stack `stacks[i]`, all selected.
         fn new(stacks: Vec<Vec<EffectKind>>) -> Self {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = MastikApp::headless(&ctx);
             let mut src = mastik_core::IdSource::new(1);
@@ -21877,7 +21895,7 @@ mod multi_lock_tests {
     /// Typing a width over a locked set carries the height, and over a mixed one does not.
     #[test]
     fn a_typed_width_over_a_locked_set_carries_the_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, a, b) = two_rects(&ctx);
         assert_eq!(
@@ -21908,7 +21926,7 @@ mod multi_lock_tests {
     /// The chain button sets, it does not toggle: over a mixed set one press locks every member.
     #[test]
     fn the_chain_button_drives_a_mixed_set_to_one_state_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx);
         lock(&mut app, &[a]);
         let locked = |app: &MastikApp, id| {
@@ -21952,7 +21970,7 @@ mod multi_lock_tests {
     /// anchored at the union's top-left, not its far edge, or the box would move instead of resize.
     #[test]
     fn a_typed_height_over_a_locked_set_carries_the_width() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx);
         lock(&mut app, &[a, b]);
         let tx = app.multi_transform_tx(MultiField::H, MultiEdit::Absolute(90.0));
@@ -22043,7 +22061,7 @@ mod multi_field_tests {
     /// X moves along x, Y along y, and neither resizes: `multi_transform_tx`'s arms pick the `Vec2` component.
     #[test]
     fn a_nudged_x_moves_the_union_sideways_and_a_nudged_y_moves_it_down() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, a, b) = turned(&ctx, 0.0, 0.0);
         let before = span(&app, a, b);
@@ -22094,7 +22112,7 @@ mod multi_field_tests {
     /// A nudge keeps the differences (0° and 40° become 5° and 45°); an absolute lands both at 30°.
     #[test]
     fn a_nudged_angle_keeps_the_differences_and_an_absolute_lands_them_together() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, a, b) = turned(&ctx, 0.0, 40.0);
         assert!(
@@ -22131,7 +22149,7 @@ mod multi_field_tests {
     /// 40 × 60 and turned a quarter turn measures 60 × 40, not 20 × 20.
     #[test]
     fn a_rotation_nudge_carries_each_layers_scale_rather_than_rebuilding_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _b) = two(
             &ctx,
             Affine::scale_non_uniform(2.0, 3.0),
@@ -22165,7 +22183,7 @@ mod multi_field_tests {
     /// inverse; unclamped, 200° would silently lean 20° (`tan` has period π).
     #[test]
     fn a_skew_past_the_limit_stops_at_max_skew() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = turned(&ctx, 0.0, 0.0);
         let tx = app.multi_transform_tx(MultiField::Skew, MultiEdit::Absolute(200.0));
         app.session.commit(tx);
@@ -22191,7 +22209,7 @@ mod multi_field_tests {
     /// `shared_angle` calls a set `Mixed` only past `EPS` (about 0.05°): bracketed at 0.04° and 0.06°.
     #[test]
     fn a_shared_angle_reports_mixed_only_past_what_the_field_can_show() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (app, _a, _b) = turned(&ctx, 0.0, 0.04);
         assert!(
@@ -22216,7 +22234,7 @@ mod multi_field_tests {
     /// from `Basis::of`, which would flatten a rank-1 layer even on a zero nudge.
     #[test]
     fn a_member_with_no_exact_basis_is_skipped_rather_than_flattened() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let rank_one = Affine::new([1.0, 2.0, 2.0, 4.0, 0.0, 0.0]);
         assert_eq!(rank_one.determinant(), 0.0, "the fixture is singular");
 
@@ -22392,7 +22410,7 @@ mod multi_valve_tests {
     /// arm in `multi_number` commits once on the falling edge.
     #[test]
     fn typing_a_multi_width_leaves_exactly_one_step_in_the_history() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b, at) = settled(&ctx);
         let depth0 = app.session.history.undo_depth();
         assert_eq!(union_width(&app), 100.0, "the fixture's union");
@@ -22425,7 +22443,7 @@ mod multi_valve_tests {
     /// the valve must refuse itself. The width assertion bites; the count does not.
     #[test]
     fn escape_abandons_a_typed_multi_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _a, _b, at) = settled(&ctx);
         let depth0 = app.session.history.undo_depth();
 
@@ -22458,7 +22476,7 @@ mod multi_valve_tests {
     /// `changes_nothing` transaction): green when any one is removed, so no evidence for any.
     #[test]
     fn a_bare_click_through_a_multi_field_commits_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _a, _b, at) = settled(&ctx);
         let depth0 = app.session.history.undo_depth();
         let dirty0 = app.session.is_dirty();
@@ -22486,7 +22504,7 @@ mod multi_valve_tests {
     /// member (`build::move_by_world`, `tools::resize_selection`). W and H share one guard.
     #[test]
     fn a_zero_nudge_builds_no_transaction_at_all() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _a, _b) = two_rects(&ctx);
         for field in [
             MultiField::X,
@@ -22515,7 +22533,7 @@ mod multi_valve_tests {
     /// the next field does not start from it; the last assertion sees the clear.
     #[test]
     fn a_scrubbed_multi_width_is_one_step_and_leaves_no_total_behind() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _a, _b, at) = settled(&ctx);
         let depth0 = app.session.history.undo_depth();
 
@@ -22587,7 +22605,7 @@ mod multi_valve_tests {
             out
         };
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx);
         let tx = mastik_core::set_corner_radius_all(&app.session.doc, &[a, b], 4.5);
         app.session.commit(tx);
@@ -22709,14 +22727,14 @@ mod rhythm_tests {
     /// Solid → fails at "shorter".
     #[test]
     fn the_stroke_popover_drops_the_pattern_rows_under_solid() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
         let id = painted_rect(&mut app);
         let _ = pass(&mut app, &ctx);
         app.stroke_menu = Some(0);
-        let area = egui::Id::new(("stroke-menu", 0usize));
+        let area = egui::Id::unique(("stroke-menu", 0usize));
         let mut heights = Vec::new();
         for style in DashStyle::ALL {
             let mut strokes = app.session.doc.get(id).unwrap().paint().strokes.to_vec();
@@ -22828,7 +22846,7 @@ mod rhythm_tests {
     /// texture, so its equality with the panel pitch is asserted at the end.
     #[test]
     fn every_panel_keeps_the_transform_cards_rhythm() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
@@ -23107,7 +23125,7 @@ mod rhythm_tests {
     /// disagreeing) and what the `+` does in each, as the Export panel does.
     #[test]
     fn a_multi_selection_of_frames_agrees_disagrees_or_has_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let cols = LayoutGrid::new(GridAxis::Columns);
@@ -23198,7 +23216,7 @@ mod rhythm_tests {
     /// frame's own box (Transform's W and H resize the set as a rigid body).
     #[test]
     fn a_template_over_several_frames_sets_each_of_their_own_boxes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
@@ -23250,7 +23268,7 @@ mod rhythm_tests {
     /// only grid 1 passes for a write that colours every entry.
     #[test]
     fn a_grids_colour_reads_writes_and_previews_through_its_own_slot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = frame_with_grids(&mut app, 2);
@@ -23338,7 +23356,7 @@ mod rhythm_tests {
     /// ground (a resting cell paints none).
     #[test]
     fn the_templates_panel_lights_the_frames_own_size_and_nothing_else() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let input = egui::RawInput {
@@ -23393,7 +23411,7 @@ mod rhythm_tests {
 
     /// The vertical gap between each pair of consecutive control rows of the Layout grid panel, drawn on its own.
     fn grid_panel_gaps(n: usize) -> Vec<f32> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
@@ -23466,7 +23484,7 @@ mod rhythm_tests {
     /// per-widget `enabled` flag, against the empty panel plus exactly two.
     #[test]
     fn switching_a_grid_off_leaves_only_its_eye_and_its_x_live() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let input = egui::RawInput {
@@ -23530,7 +23548,7 @@ mod rhythm_tests {
     /// A symptom guard over `ui::value_field_f64`'s `clamp_existing_to_range(false)`.
     #[test]
     fn drawing_the_grid_panel_does_not_repair_the_grid_it_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let input = egui::RawInput {
@@ -23823,7 +23841,7 @@ mod mixed_opacity_tests {
     /// harness reaches the field. The `Enter` is load-bearing.
     #[test]
     fn a_bare_click_through_a_mixed_opacity_field_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         click_the_opacity_field(&ctx, &mut app);
         assert_eq!(
@@ -23844,7 +23862,7 @@ mod mixed_opacity_tests {
         );
 
         // The control: the same events over an agreeing selection.
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (0.4, 0.4));
         click_the_opacity_field(&ctx, &mut app);
         assert_eq!((alpha_of(&app, a), alpha_of(&app, b)), (0.4, 0.4));
@@ -23855,7 +23873,7 @@ mod mixed_opacity_tests {
     /// hides it. One test, since the aim points are close and each confirms the other's.
     #[test]
     fn the_mixed_rows_x_clears_every_fill_and_its_eye_hides_them() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         let fills = |app: &MastikApp, id: NodeId| {
             app.session.doc.get(id).expect("node").paint().fills.len()
@@ -23885,7 +23903,7 @@ mod mixed_opacity_tests {
             "as one undo step, not one per layer"
         );
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.picker = Some(super::Picker::new(
             app.session.doc.first_page(),
@@ -23927,7 +23945,7 @@ mod paint_hex_field_tests {
     /// colour, the undo depth and whether the buffer survived. A fresh `egui::Context` per run, or
     /// the second run's click never takes focus.
     fn drive_exiting(typed: Option<&str>, exit: egui::Key) -> ([f32; 4], usize, bool) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xC0);
@@ -24234,7 +24252,7 @@ mod mixed_corner_radius_tests {
     /// A bare click through a mixed corner-radius field writes nothing; the drag control shows the aim is right.
     #[test]
     fn a_bare_click_through_a_mixed_corner_radius_field_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = one_rect(&ctx, RoundedRectRadii::new(10.0, 0.0, 0.0, 0.0));
         bare_click(&ctx, &mut app, id);
         assert_eq!(
@@ -24253,7 +24271,7 @@ mod mixed_corner_radius_tests {
             "nor an autosave and a crash-snapshot write"
         );
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = one_rect(&ctx, RoundedRectRadii::new(10.0, 0.0, 0.0, 0.0));
         drag(&ctx, &mut app, id, 60.0);
         assert_eq!(
@@ -24272,7 +24290,7 @@ mod mixed_corner_radius_tests {
     /// An agreeing set is untouched either way (`changes_nothing` absorbs the write): a control only.
     #[test]
     fn a_bare_click_through_an_agreeing_corner_radius_field_was_always_clean() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = one_rect(&ctx, RoundedRectRadii::from_single_radius(10.0));
         bare_click(&ctx, &mut app, id);
         assert_eq!(corners_of(&app, id), (10.0, 10.0, 10.0, 10.0));
@@ -24283,7 +24301,7 @@ mod mixed_corner_radius_tests {
     /// would drop every corner to nothing). Two fixtures use different corners.
     #[test]
     fn a_mixed_corner_radius_field_shows_the_largest_of_the_four() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let shown = |radii: RoundedRectRadii| -> Vec<String> {
             let (mut app, id) = one_rect(&ctx, radii);
@@ -24358,7 +24376,7 @@ mod dash_list_field_tests {
     use mastik_core::Stroke;
 
     fn field_id() -> egui::Id {
-        egui::Id::new(("stroke-dash-list", 0_usize))
+        egui::Id::unique(("stroke-dash-list", 0_usize))
     }
 
     /// Draw the dash field one frame, `focused` deciding whether it holds the keyboard.
@@ -24411,7 +24429,7 @@ mod dash_list_field_tests {
     /// flip: dropping the `text != dash_list_text(&s.dashes)` term → fails at the first `assert_eq!` after the frames.
     #[test]
     fn opening_the_dash_list_and_closing_it_does_not_round_the_numbers() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, s) = app_and_stroke(&ctx, vec![5.000_000_000_1, 10.0]);
 
         // The fixture's printed text does not parse back to the value it came from.
@@ -24433,7 +24451,7 @@ mod dash_list_field_tests {
     /// flip: `dash_list_field` paints its own `typing_edge` again → fails at "one".
     #[test]
     fn a_focused_dash_list_wears_one_typing_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, s) = app_and_stroke(&ctx, vec![4.0, 2.0]);
         let mut edges = 0;
         for pass in 0..3 {
@@ -24464,7 +24482,7 @@ mod dash_list_field_tests {
     /// The control: a typed change still lands.
     #[test]
     fn a_dash_list_the_user_retypes_still_reaches_the_stroke() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, s) = app_and_stroke(&ctx, vec![5.0, 10.0]);
         assert_eq!(frame(&ctx, &mut app, &s, true, None), None);
         let out = frame(&ctx, &mut app, &s, false, Some("5, 20"));
@@ -24529,7 +24547,7 @@ mod shipped_shared_readout_tests {
     /// flip: `build::RADIUS_AGREEMENT` = `0.0` → fails at the first assertion.
     #[test]
     fn the_radius_readout_agrees_to_the_tolerance_the_panel_ships() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
 
         let (app, _) = app_with_rects(&ctx, &[6.0, 6.0 + 1e-10], &[1.0, 1.0]);
@@ -24552,7 +24570,7 @@ mod shipped_shared_readout_tests {
     /// flip: `build::OPACITY_AGREEMENT` = `0.0` → fails at the first assertion.
     #[test]
     fn the_opacity_readout_agrees_to_the_tolerance_the_panel_ships() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
 
         let (app, _) = app_with_rects(&ctx, &[0.0, 0.0], &[0.5, 0.5 + 1e-7]);
@@ -24574,7 +24592,7 @@ mod shipped_shared_readout_tests {
     /// flip: deleting `spread.bare |= fills.is_empty()` from `shown_over_fills` → fails at the third assertion.
     #[test]
     fn a_layer_with_no_fill_disagrees_with_every_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let solid = |c: Color| Fill {
             brush: Brush::Solid(c).into(),
@@ -24617,7 +24635,7 @@ mod shipped_shared_readout_tests {
     /// flip: deleting `spread.bare |= …strokes.is_empty()` from `shown_over_strokes` → fails at the second width assertion.
     #[test]
     fn a_layer_with_no_stroke_has_not_got_the_others_width() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let four = Stroke {
             width: 4.0,
@@ -24757,7 +24775,7 @@ mod subject_tests {
     /// flip: dispatching on `selection.len()` before the guide arm → fails at the "Guide" assertion (the canvas panel is drawn).
     #[test]
     fn a_selected_guide_answers_the_whole_inspector() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, rect, v, _h) = stage(&ctx);
         app.session.selection.set(vec![rect]);
@@ -24794,7 +24812,7 @@ mod subject_tests {
     /// flip: dropping the `.then_some` in `guide_position_fields` → fails at the `Mixed` assertion.
     #[test]
     fn two_guides_on_one_axis_say_their_number_only_while_they_agree() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, _rect, v, _h) = stage(&ctx);
         let v2 = GuideId(mastik_core::IdSource::new(0x9000).mint());
@@ -24884,7 +24902,7 @@ mod subject_tests {
     /// flip: deleting the `if let` block in `guide_position_fields` → fails at the first assertion.
     #[test]
     fn a_position_drag_loses_its_target_when_the_axis_it_was_on_goes_away() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, _rect, v, h) = stage(&ctx);
         app.session.selection.toggle_guide(v);
@@ -24912,7 +24930,7 @@ mod subject_tests {
     /// flip: pointing the `0 =>` arm at `inspector_multi` → fails at the page card assertion.
     #[test]
     fn an_empty_selection_draws_the_canvas_and_its_ground() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _rect, _v, _h) = stage(&ctx);
         app.session.selection.clear();
         let empty = drawn(&ctx, &mut app);
@@ -24931,7 +24949,7 @@ mod subject_tests {
     /// flip: never taking the `edited_path` arm → fails at "Edit path"; deleting `self.inspector_align(ui)` from `inspector_points` → fails at ALIGN.
     #[test]
     fn arming_the_node_tool_over_a_path_changes_the_subject_to_its_points() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x9A7);
@@ -25035,7 +25053,7 @@ mod subject_tests {
     /// each suffice, so only removing both fails, at `1` against `0`.
     #[test]
     fn a_bare_click_through_a_guide_position_field_commits_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _rect, v, _h) = stage(&ctx);
         app.session.selection.toggle_guide(v);
 
@@ -25101,7 +25119,7 @@ mod subject_tests {
     /// flip: making it a `return` → fails at the Y assertion.
     #[test]
     fn a_cancelled_gesture_still_lays_out_the_field_after_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _rect, v, h) = stage(&ctx);
         app.session.selection.toggle_guide(v);
         app.session.selection.toggle_guide(h);
@@ -25130,7 +25148,7 @@ mod subject_tests {
     /// flip: `remove_all_guides` iterating `self.session.selection.guides()` instead of `doc.guides()` → fails at the count.
     #[test]
     fn remove_all_guides_takes_the_unselected_ones_too() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _rect, v, _h) = stage(&ctx);
         app.session.selection.toggle_guide(v);
         assert_eq!(
@@ -25220,7 +25238,7 @@ mod paint_write_tests {
     /// flip: `write_fill_list` handing the anchor's ids to every layer → fails at the second rect's id assertion.
     #[test]
     fn a_selection_fill_edit_keeps_each_layers_item_ids() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5A2);
@@ -25290,7 +25308,7 @@ mod paint_write_tests {
     #[test]
     fn every_list_writer_keeps_each_layers_ids_and_shares_an_added_one() {
         use mastik_core::{ExportFormat, ExportScale, ExportSpec, ItemId, Placement};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5A3);
@@ -25514,7 +25532,7 @@ mod paint_write_tests {
     /// flip: `if false && committed == …` in `strokes_tx` → fails at the first assertion.
     #[test]
     fn writing_the_stroke_list_that_is_already_there_builds_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = striped(&ctx, 3);
         let now = strokes(&app, id);
         assert_eq!(
@@ -25558,7 +25576,7 @@ mod paint_write_tests {
     /// flip: `moved` short-circuited to `Some(slot)` → fails at the picker assertions; the `stroke_menu`/`stroke_sides_open`/`stroke_dash_text` block bypasses `moved`.
     #[test]
     fn a_reorder_carries_the_paint_chrome_and_a_removal_drops_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, id) = striped(&ctx, 3);
         app.picker = Some(Picker::new(id, PaintSlot::Stroke(0), egui::Pos2::ZERO));
@@ -25640,7 +25658,7 @@ mod paint_write_tests {
     /// flip: dropping `.filter(|p| p.node == anchor)` → fails at the picker assertion; making the hex buffer's arm unconditional → fails at the hex assertion.
     #[test]
     fn paint_chrome_belonging_to_another_layer_is_left_where_it_is() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = striped(&ctx, 3);
         let elsewhere = mastik_core::IdSource::new(0xBEEF).mint();
 
@@ -25715,7 +25733,7 @@ mod paint_write_tests {
     /// flip: neutering the `if let Some(a) = picked` commit → fails at the first alignment assertion.
     #[test]
     fn the_mixed_alignment_cells_land_a_pick_on_every_stroke() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_stroked(&ctx, (StrokeAlign::Center, StrokeAlign::Inside));
         let align = |app: &MastikApp, id: NodeId| {
             app.session.doc.get(id).expect("node").paint().strokes[0].align
@@ -25779,7 +25797,7 @@ mod paint_write_tests {
             "as one undo step"
         );
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_stroked(&ctx, (StrokeAlign::Center, StrokeAlign::Inside));
         let pass = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let _ = ctx.run_ui(
@@ -25815,7 +25833,7 @@ mod paint_write_tests {
     /// flip: `align_cells`' `live` answering true on an open shape → fails at "dim cell".
     #[test]
     fn the_per_stroke_alignment_cells_land_a_pick() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = two_stroked(&ctx, (StrokeAlign::Center, StrokeAlign::Center));
         app.session.selection.set_one(a);
         let stroke = app.session.doc.get(a).expect("node").paint().strokes[0].clone();
@@ -25858,7 +25876,7 @@ mod paint_write_tests {
             "the pick is reported back to the caller"
         );
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = two_stroked(&ctx, (StrokeAlign::Center, StrokeAlign::Center));
         app.session.selection.set_one(a);
         let pass = |app: &mut MastikApp, events: Vec<egui::Event>| {
@@ -25892,7 +25910,7 @@ mod paint_write_tests {
 
         // An open shape: the Inside cell, first from the left, stays dim.
         let click = |aligns: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let inside = egui::pos2(14.0, 14.0);
             let mut picked = None;
@@ -25931,7 +25949,7 @@ mod paint_write_tests {
     /// flip: removing the `p.slot = to` write in `retarget_mixed_paint` → fails at the middle (agreed) case only.
     #[test]
     fn the_picker_leaves_the_mixed_row_only_once_the_mixed_row_has_gone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let red = mastik_core::peniko::Color::from_rgb8(220, 30, 30);
         let solid = |c| Fill {
             brush: Brush::Solid(c).into(),
@@ -26017,7 +26035,7 @@ mod paint_write_tests {
     /// flip: removing the `SelectionAll` branch of `retarget_after` → fails at the picker slot assertion.
     #[test]
     fn a_click_over_the_mixed_row_carries_the_picker_onto_the_row_that_replaces_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5A4);
@@ -26080,7 +26098,7 @@ mod paint_write_tests {
     /// flip: a `Selection` arm handed `&[]`, or a `Node` arm pointed at the first member → fails at that arm's assertion.
     #[test]
     fn a_selection_scoped_list_write_reaches_every_target_and_a_node_one_reaches_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5A5);
@@ -26152,7 +26170,7 @@ mod paint_write_tests {
     /// flip: restoring the bare `true` → fails at the second assertion.
     #[test]
     fn previewing_a_slot_that_has_nothing_to_write_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5A7);
@@ -26201,7 +26219,7 @@ mod paint_write_tests {
     /// flip: `selection.ids()` → `&[id]` → fails at the widening; reading the anchor's effects for every layer → fails at B's stack length.
     #[test]
     fn an_effect_colour_reaches_every_selected_layers_own_stack() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5A6);
@@ -26362,7 +26380,7 @@ mod mixed_spread_tests {
     /// flip: `!= Some(false)` → `== Some(true)` in `mixed_visible` → fails only at the one-showing-one-hidden case.
     #[test]
     fn the_mixed_eye_is_open_while_anything_in_the_selection_is_showing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let app = two(&ctx, vec![fill(1.0, true)], vec![fill(1.0, true)]);
         assert!(app.mixed_visible(PaintTarget::Fill), "both showing: open");
@@ -26385,7 +26403,7 @@ mod mixed_spread_tests {
     /// flip: deleting `spread.bare |= fills.is_empty()` → fails at the second `row.brush` assertion; the stroke twin keeps its own line.
     #[test]
     fn a_layer_with_no_paint_disagrees_with_the_one_that_has_some() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let app = two(&ctx, vec![fill(1.0, true)], vec![fill(1.0, true)]);
         let (_, row) = app.mixed_row(PaintTarget::Fill);
@@ -26416,7 +26434,7 @@ mod mixed_spread_tests {
     /// flip: replacing the byte map with `paint::alpha_of` itself → fails at the first assertion.
     #[test]
     fn two_alphas_that_print_the_same_are_not_mixed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let close = 0.5 + 1.0 / 2048.0;
         assert_ne!(close, 0.5_f32, "the fixture: two distinct f32 alphas");
         assert_eq!(
@@ -26450,7 +26468,7 @@ mod mixed_spread_tests {
     /// `shape_crop` keeping the old crop → fails at "nailed".
     #[test]
     fn a_quarter_turn_and_a_picked_shape_reframe_about_the_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x7A2);
@@ -26589,7 +26607,7 @@ mod mixed_spread_tests {
     /// flip: removing the `Selection`/`SelectionAll` decline in `image_pixels` → fails at the two selection slots.
     #[test]
     fn original_size_declines_over_a_selection_and_answers_for_one_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x1A6);
@@ -26713,7 +26731,7 @@ mod slot_decision_tests {
     /// flip: dropping `.filter(|k| ids.contains(k))` in `align_target` → fails at the union assertion.
     #[test]
     fn a_key_layer_that_outermost_drops_is_not_the_box_the_set_aligns_to() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, ids) = three(&ctx);
         app.session.selection.set_key(ids[1]);
@@ -26761,7 +26779,7 @@ mod slot_decision_tests {
     /// picture".
     #[test]
     fn reset_crop_puts_the_picture_back_as_placed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x5E7);
@@ -26870,7 +26888,7 @@ mod slot_decision_tests {
     /// flip: deleting the guard in `crop_seed` → fails at the two selection slots.
     #[test]
     fn crop_seed_declines_over_a_selection_and_answers_for_one_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x51F);
@@ -26929,7 +26947,7 @@ mod slot_decision_tests {
     /// flip: replacing the colourless arm with a solid black → fails at the blur assertion.
     #[test]
     fn an_effect_row_with_no_colour_answers_nothing_rather_than_a_placeholder() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = three(&ctx);
         let id = ids[0];
         let red = mastik_core::peniko::Color::from_rgb8(220, 30, 30);
@@ -26995,7 +27013,7 @@ mod template_cell_tests {
 
     /// The picture a template of `w` × `h` is drawn as, in points.
     fn picture(w: f64, h: f64) -> egui::Vec2 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let out = ctx.run_ui(
             egui::RawInput {
@@ -27065,7 +27083,7 @@ mod quarters_row_tests {
 
     /// The five button faces of one `quarters_row`, left to right, after two passes.
     fn buttons(scope: TurnScope) -> Vec<egui::Rect> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut out = None;
@@ -27204,7 +27222,7 @@ mod colour_panel_tests {
     /// The reset writing `Some(DEFAULT_CANVAS_BACKGROUND)` → fails at "the reset puts the ground back".
     #[test]
     fn the_canvas_reset_is_dead_on_the_default_and_puts_the_ground_back_otherwise() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = canvas_app(&ctx);
         crate::theme::apply(&ctx, crate::theme::color::Theme::Light);
         let ground = |app: &MastikApp| app.session.preview_ground().to_rgba8().to_u8_array();
@@ -27347,7 +27365,7 @@ mod select_by_color_lock_tests {
     /// dropping the `(n, l)` arm of the message match → fails at the text assertion only.
     #[test]
     fn the_reticle_counts_a_locked_layer_and_leaves_it_out_of_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, locked, c]) = fixture(&ctx, [false, true, false]);
 
         assert!(
@@ -27372,7 +27390,7 @@ mod select_by_color_lock_tests {
     /// Every match locked: the selection is left unchanged (not cleared) and the message says so.
     #[test]
     fn the_reticle_changes_nothing_when_every_match_is_locked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, b, c]) = fixture(&ctx, [true, true, true]);
         app.session.selection.set(vec![a]);
 
@@ -27393,7 +27411,7 @@ mod select_by_color_lock_tests {
     /// Nothing locked: the message carries no "— 0 locked" tail and the singular is spelled out.
     #[test]
     fn the_reticle_says_what_it_always_did_when_nothing_is_locked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, b, c]) = fixture(&ctx, [false, false, false]);
 
         app.select_by_color(vec![a, b, c]);
@@ -27414,7 +27432,7 @@ mod select_by_color_lock_tests {
     /// Reticle then `Delete` leaves the locked layer in the document (`delete_selection` reads no lock).
     #[test]
     fn the_reticle_then_delete_leaves_a_locked_layer_where_it_was() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, locked, c]) = fixture(&ctx, [false, true, false]);
 
         app.select_by_color(vec![a, locked, c]);
@@ -27441,7 +27459,7 @@ mod inset_card_tests {
     use mastik_core::kurbo::Rect as KRect;
 
     fn app_with_pinnable() -> (MastikApp, NodeId, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(7);
         let root = ids.mint();
@@ -27510,7 +27528,7 @@ mod inset_card_tests {
     /// flip: dropping `baked_placement` in `typed_inset_ops` → fails at "y kept" (120 against 0).
     #[test]
     fn a_typed_inset_on_an_in_flow_item_keeps_its_other_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(7);
         let (root, frame, a, b) = (ids.mint(), ids.mint(), ids.mint(), ids.mint());
@@ -27782,7 +27800,7 @@ mod inset_card_tests {
         );
 
         app.session.selection.set(vec![rect]);
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let _ = ctx.run_ui(Default::default(), |ui| {
@@ -27793,7 +27811,7 @@ mod inset_card_tests {
 
     /// How tall the Position card draws for the current selection; 0 when it is not drawn.
     fn card_height(app: &mut MastikApp) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut h = 0.0;
@@ -27907,7 +27925,7 @@ mod inset_card_tests {
     #[test]
     fn a_laid_groups_child_gets_the_card_and_pins_against_the_groups_box() {
         use mastik_core::container::{Display, Flex};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xAB);
         let root = ids.mint();
@@ -27992,7 +28010,7 @@ mod inset_card_tests {
     #[test]
     fn pinning_out_of_a_hugging_container_leaves_the_item_where_it_is() {
         use mastik_core::container::{Display, Flex};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xAD);
         let root = ids.mint();
@@ -28055,7 +28073,7 @@ mod inset_card_tests {
     #[test]
     fn centring_out_of_a_hugging_container_leaves_the_item_where_it_is() {
         use mastik_core::container::{Display, Flex};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xB0);
         let root = ids.mint();
@@ -28116,7 +28134,7 @@ mod inset_card_tests {
     fn unpinned_edges_read_auto_and_a_plain_frame_has_no_badge() {
         let (mut app, _frame, rect) = app_with_pinnable();
         app.toggle_pin(&[rect], Pin::Right, true);
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut out = ctx.run_ui(Default::default(), |_| {});
         for _ in 0..3 {
@@ -28286,7 +28304,7 @@ mod inset_card_tests {
     #[test]
     fn clicking_through_an_unpinned_inset_field_pins_nothing() {
         let (mut app, _frame, rect) = app_with_pinnable();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut time = 0.0;
         let before = drawn(&app, rect);
@@ -28325,7 +28343,7 @@ mod inset_card_tests {
     fn a_typed_inset_pins_it_and_its_unit_suffix_converts_it() {
         use mastik_core::LengthPct;
         let (mut app, _frame, rect) = app_with_pinnable();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut time = 0.0;
         let depth = app.session.history.undo_depth();
@@ -28387,7 +28405,7 @@ mod multi_xy_flex_tests {
     #[test]
     fn x_and_y_are_inert_over_a_selection_with_an_in_flow_item() {
         use mastik_core::container::{AlignItems, Display, Flex};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xAF);
@@ -28602,7 +28620,7 @@ mod effect_reorder_tests {
     /// at the order.
     #[test]
     fn an_effect_row_dragged_to_the_bottom_lands_last() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xEF0);
@@ -28828,7 +28846,7 @@ mod blend_menu_tests {
     /// flip: `blend_menu` skipping `set_preview` → fails at "Multiply previews".
     #[test]
     fn hovering_previews_and_a_click_commits_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, rect) = app(&ctx);
         frame(&mut app, &ctx, Vec::new());
         let out = frame(&mut app, &ctx, Vec::new());
@@ -28879,7 +28897,7 @@ mod blend_menu_tests {
     /// leaves "the old mode back" green.
     #[test]
     fn leaving_the_rows_or_escape_takes_the_preview_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, rect) = app(&ctx);
         frame(&mut app, &ctx, Vec::new());
         let out = frame(&mut app, &ctx, Vec::new());
@@ -28910,7 +28928,7 @@ mod blend_menu_tests {
     /// preview stays".
     #[test]
     fn the_preview_goes_without_the_sessions_and_with_the_chrome() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, rect) = app(&ctx);
         frame(&mut app, &ctx, Vec::new());
         let out = frame(&mut app, &ctx, Vec::new());
@@ -28947,7 +28965,7 @@ mod blend_menu_tests {
     /// reads it at the default.
     #[test]
     fn pass_through_is_offered_to_a_group_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, group, _) = app(&ctx);
         frame(&mut app, &ctx, Vec::new());
         let out = frame(&mut app, &ctx, Vec::new());
@@ -28989,7 +29007,7 @@ mod blend_menu_tests {
     /// layer's default back, Pass through on the group and Normal on the rect.
     #[test]
     fn the_chords_set_a_mode_and_three_restores_each_default() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, group, rect) = app(&ctx);
         app.session.selection.set(vec![group]);
         app.blend_chord(5);
@@ -29048,7 +29066,7 @@ mod image_card_tests {
     /// Opens the card on a picture, its fill bound to a style when `styled`, and
     /// clicks the ✕ beside the tabs.
     fn close_leaves_the_mode(styled: bool) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);

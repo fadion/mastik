@@ -162,7 +162,7 @@ tests and reasoning, or ask the user to look and say what to look for.
     widget before the first press. Plain egui widgets need ~40 idle frames between clicks.
   - **Never nest two `Context` accessors** (`ctx.data_mut(|d| … ctx.cumulative_pass_nr())`)
     — it deadlocks. Read into a local first.
-  - `UiBuilder::id` stabilises ids; `id_salt` does not.
+  - `UiBuilder::scope_id` stabilises ids; `id_salt` does not.
 - **Flip-check every new test**: break the fix the plausible way, predict which assertion
   fails, run it, put it back. A flip that does not bite is a coverage finding — say so in
   the test's doc. Name the mutation by function, not by the text removed (identical lines

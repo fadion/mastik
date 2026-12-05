@@ -231,7 +231,7 @@ pub fn rail_popup(
     height: f32,
     body: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
-    egui::Area::new(egui::Id::new(id))
+    egui::Area::new(egui::Id::unique(id))
         .order(egui::Order::Foreground)
         .constrain(false)
         .fixed_pos(anchor - egui::vec2(0.0, height))
@@ -487,8 +487,12 @@ pub fn note_line_tip(ui: &mut egui::Ui, glyph: &str, ink: egui::Color32, text: &
         .response
         .rect;
     // A scope's own response is never hovered, so the line is sensed on its rect.
-    ui.interact(rect, ui.id().with(("note-tip", text)), egui::Sense::hover())
-        .on_hover_text(tip);
+    ui.interact(
+        rect,
+        ui.scope_id().with(("note-tip", text)),
+        egui::Sense::hover(),
+    )
+    .on_hover_text(tip);
 }
 
 /// What a whole surface says when it is empty, where [`empty_note`] is too
@@ -1386,7 +1390,7 @@ pub fn card_lane(ctx: &egui::Context) -> Option<egui::Rect> {
 }
 
 fn card_lane_id() -> egui::Id {
-    egui::Id::new("card-lane")
+    egui::Id::unique("card-lane")
 }
 
 /// How far a movable card has been dragged from where it opens, how far it was
@@ -2494,7 +2498,7 @@ pub fn section_head_full(
         }
         let head = ui.interact(
             hit,
-            ui.id().with(("section-head", label)),
+            ui.scope_id().with(("section-head", label)),
             egui::Sense::click(),
         );
         clicks.toggled = head.clicked();
@@ -2516,7 +2520,7 @@ pub fn section_head_full(
         let target = sense.then(|| {
             ui.interact(
                 slot,
-                ui.id().with(("section-reset", label)),
+                ui.scope_id().with(("section-reset", label)),
                 egui::Sense::click(),
             )
         });
@@ -2549,7 +2553,7 @@ pub fn section_head_full(
                 clicks.toggled = false;
                 // The chip goes with the overrides; the keyboard lands on the head.
                 if target.has_focus() {
-                    let head = ui.id().with(("section-head", label));
+                    let head = ui.scope_id().with(("section-head", label));
                     ui.memory_mut(|m| m.request_focus(head));
                 }
             }
@@ -2566,7 +2570,7 @@ pub fn section_head_full(
 /// The key under which a card head notes where its body starts, read by
 /// [`fold_rule`].
 fn fold_first_id(ui: &egui::Ui) -> egui::Id {
-    ui.id().with("fold-first-at")
+    ui.scope_id().with("fold-first-at")
 }
 
 /// The override mark: a 4-pt neutral dot centred at `at`, on a card header, beside
@@ -2600,7 +2604,7 @@ pub enum ResetOrPush {
 
 /// The id [`request_push`] and [`take_push`] share.
 fn push_request_id() -> egui::Id {
-    egui::Id::new("mastik-push-request")
+    egui::Id::unique("mastik-push-request")
 }
 
 /// Turn the reset a mark reports this frame into a **push**: a field mark's ↺
@@ -2619,7 +2623,7 @@ pub fn take_push(ctx: &egui::Context) -> bool {
 }
 
 fn push_refusal_id() -> egui::Id {
-    egui::Id::new("mastik-push-refusal")
+    egui::Id::unique("mastik-push-refusal")
 }
 
 /// Say, for this frame's reset menus, why the selection cannot push to its
@@ -2702,6 +2706,31 @@ pub(crate) fn painted_override_dots(out: &egui::FullOutput) -> Vec<egui::Pos2> {
         walk(&s.shape, &mut v);
     }
     v
+}
+
+/// The rect of the first text shape `out` painted whose text is `want`, where the
+/// tessellator draws it: its position rounded to the pixel grid. A `TextEdit`
+/// rounds its own line before it paints and a label is rounded only here, so text
+/// is compared as drawn.
+#[cfg(test)]
+pub(crate) fn drawn_text(out: &egui::FullOutput, want: &str) -> egui::Rect {
+    out.shapes
+        .iter()
+        .find_map(|cs| match &cs.shape {
+            egui::Shape::Text(t) if t.galley.text() == want => {
+                let at = egui::emath::GuiRounding::round_to_pixels(t.pos, out.pixels_per_point);
+                Some(t.galley.rect.translate(at.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{want:?} is drawn"))
+}
+
+/// Where a line `h` tall centred on `y` is drawn: its top rounded to the pixel
+/// grid at `ppp`, as [`drawn_text`] reads it. The centre of that line.
+#[cfg(test)]
+pub(crate) fn drawn_centre(y: f32, h: f32, ppp: f32) -> f32 {
+    ((y - h / 2.0) * ppp).round() / ppp + h / 2.0
 }
 
 /// A [`section_head_badged`] badge: an 18-pt accent chip, accent 18% under 10-pt
@@ -3214,11 +3243,12 @@ pub fn code_editor(
         job.append(&s[at..], 0.0, fmt(color::text()));
         job.wrap.max_width = f32::INFINITY;
         let laid = ui.fonts_mut(|f| f.layout_job(job));
-        // egui sets a row's glyphs an ascent below its top and makes the row the
-        // whole line tall, so the ink sat at the top with the line's air under
-        // it: the caret ran into that air, and a press just over a line's text
-        // landed on the line above. Each row is cut to `CODE_ROW_H` and centred
-        // on the ink in its line; a press between rows takes the nearer one.
+        // epaint makes a row the whole line tall, so the caret ran the line's
+        // height, and a press just over a line's text could land on the line
+        // above. Each row is cut to `CODE_ROW_H` and centred on the ink in its
+        // line; a press between rows takes the nearer one. epaint also centres
+        // the ink in the line it is given (`line_height`), so each row's glyphs
+        // go back to an ascent below its top before `drop` moves them.
         let (drop, lift) = code_row_offsets(ui);
         // The shift copies the galley epaint's cache shares, so the shifted one
         // is kept while epaint hands back that same galley (the text, inks,
@@ -3236,11 +3266,15 @@ pub fn code_editor(
             placed.pos.y += lift;
             let row = std::sync::Arc::make_mut(&mut placed.row);
             row.size.y = CODE_ROW_H;
+            let dy = row
+                .glyphs
+                .first()
+                .map_or(drop, |g| g.font_ascent + drop - g.pos.y);
             for glyph in &mut row.glyphs {
-                glyph.pos.y += drop;
+                glyph.pos.y += dy;
             }
-            row.visuals.mesh.translate(egui::vec2(0.0, drop));
-            row.visuals.mesh_bounds = row.visuals.mesh_bounds.translate(egui::vec2(0.0, drop));
+            row.visuals.mesh.translate(egui::vec2(0.0, dy));
+            row.visuals.mesh_bounds = row.visuals.mesh_bounds.translate(egui::vec2(0.0, dy));
         }
         let kept: ShiftedGalley = (laid, shift, galley.clone());
         ui.data_mut(|d| d.insert_temp(galley_key, kept));
@@ -3266,17 +3300,17 @@ pub fn code_editor(
         })
         .inner;
     let p = ui.painter();
-    // A row puts its glyphs an ascent below the line's top rather than in its
-    // middle, and the numbers are a point smaller: each number is laid out in a
-    // line of the same height and moved so its baseline is the code's.
-    let baseline = |pt: f32| {
+    // A code row's baseline is an ascent and `drop` below the row's top (the
+    // layouter above), and the numbers are a point smaller: each number is laid
+    // out in a line of the same height and moved so its baseline is the code's.
+    let first_glyph = |pt: f32| {
         let g = ui.fonts_mut(|f| f.layout_job(code_line_job("0", pt, color::text())));
         g.rows
             .first()
             .and_then(|r| r.row.glyphs.first())
-            .map_or(0.0, |gl| gl.pos.y)
+            .map_or((0.0, 0.0), |gl| (gl.pos.y, gl.font_ascent))
     };
-    let lift = baseline(CODE_PT) - baseline(CODE_GUTTER_PT) + code_row_offsets(ui).0;
+    let lift = first_glyph(CODE_PT).1 + code_row_offsets(ui).0 - first_glyph(CODE_GUTTER_PT).0;
     // Only the rows in view get a number; the rest are counted past.
     let shown = ui.clip_rect().expand(CODE_LINE_H).y_range();
     let mut line = 0usize;
@@ -3820,7 +3854,7 @@ pub fn text_area(ui: &mut egui::Ui, text: &mut String, area: TextArea<'_>) -> eg
         .desired_rows(1)
         .font(font)
         .frame(frame)
-        .vertical_align(valign)
+        .align(egui::Align2([egui::Align::LEFT, valign]))
         .hint_text(egui::RichText::new(area.hint).size(CONTROL_PT));
     if let Some(id) = area.id {
         edit = edit.id(id);
@@ -4332,7 +4366,11 @@ pub fn scope_chip(
         egui::pos2(text_x + text_w + GAP + GLYPH / 2.0, rect.center().y),
         egui::Vec2::splat(GLYPH + 2.0),
     );
-    let resp = ui.interact(x, ui.id().with(("scope-chip-x", label)), egui::Sense::CLICK);
+    let resp = ui.interact(
+        x,
+        ui.scope_id().with(("scope-chip-x", label)),
+        egui::Sense::CLICK,
+    );
     ui.painter().text(
         x.center(),
         egui::Align2::CENTER_CENTER,
@@ -4406,7 +4444,7 @@ pub fn paint_inline_ground(ui: &egui::Ui, rect: egui::Rect) {
 
 #[cfg(test)]
 fn inline_grounds_id() -> egui::Id {
-    egui::Id::new("ui-inline-grounds")
+    egui::Id::unique("ui-inline-grounds")
 }
 
 /// The rects [`paint_inline_ground`] painted since [`forget_inline_grounds`].
@@ -4453,7 +4491,7 @@ pub fn label_edit_set(
             .on(egui::TextEdit::singleline(text))
             .id(id)
             .desired_width(rect.width() - INLINE_EDIT_PAD_X * 2.0)
-            .horizontal_align(align)
+            .align(egui::Align2([align, egui::Align::Center]))
             .font(font),
     )
 }
@@ -4823,7 +4861,7 @@ impl EditFrame {
 
     /// `edit` in this frame, its line centred in the box it is stretched over.
     pub fn on<'t>(self, edit: egui::TextEdit<'t>) -> egui::TextEdit<'t> {
-        edit.frame(self.frame).vertical_align(egui::Align::Center)
+        edit.frame(self.frame).align(egui::Align2::LEFT_CENTER)
     }
 
     /// `edit` in this frame, laid in `ui` over a box `w` wide (at most what is
@@ -4960,7 +4998,7 @@ const WRAP_GIVE_UP: u64 = 20;
 /// Where the state for [`wrap_scrub`] lives. One slot, because only one field can be
 /// dragged at a time.
 fn wrap_id() -> egui::Id {
-    egui::Id::new("scrub-wrap")
+    egui::Id::unique("scrub-wrap")
 }
 
 /// A teleport that has been asked for and not yet seen to land.
@@ -5230,7 +5268,7 @@ pub fn fit_scroll<R>(
     max_h: f32,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let h_id = egui::Id::new((id, "fit-scroll-h"));
+    let h_id = egui::Id::unique((id, "fit-scroll-h"));
     let last = ui.data(|d| d.get_temp::<f32>(h_id)).unwrap_or(0.0);
     let out = egui::ScrollArea::vertical()
         .id_salt(id)
@@ -5358,12 +5396,11 @@ pub const DROPDOWN_MAX_H: f32 = 12.0 * MENU_ROW_H + 11.0 * 6.0;
 
 /// [`menu_rows`]' row setup alone, for a popup that sets its own `.gap`.
 ///
-/// egui 0.35 sizes a `Button`'s margin as `button_padding − bg_stroke.width` and
-/// puts the stroke back on a hovered row, so rows would shift on hover. Zeroing
-/// `bg_stroke` on all four states makes both branches identical; the fill is the
-/// hover cue. [`MENU_ROW_H`] is the height floor, and the padding is set here
-/// because a `ComboBox` list is built from the global style, not from the scope
-/// its face was drawn in.
+/// The rows draw no stroke in any state (`bg_stroke` zeroed on all four), so a row's
+/// margin is `button_padding` exactly and the fill is the hover cue.
+/// [`MENU_ROW_H`] is the height floor, and the padding is set here because a
+/// `ComboBox` list is built from the global style, not from the scope its face was
+/// drawn in.
 pub fn popup_rows(ui: &mut egui::Ui) {
     ui.spacing_mut().interact_size.y = MENU_ROW_H;
     ui.spacing_mut().button_padding.y = 2.0;
@@ -5905,7 +5942,7 @@ pub fn refused(ui: &egui::Ui) -> Option<&'static str> {
 }
 
 fn refused_id() -> egui::Id {
-    egui::Id::new("ui-refused-key")
+    egui::Id::unique("ui-refused-key")
 }
 
 /// `resp` with *Not keyable: …* under its tooltip inside [`refusing`]: the
@@ -6380,7 +6417,7 @@ fn value_field_f64_marked(
             // Sensed before the number is laid out, so its drag is already in the
             // value and the digits do not trail by a frame. Its own id, not the
             // `DragValue`'s (an id clash); `auto_id_with`, not `id().with`, because
-            // `Ui::id` is shared by two fields in one `horizontal`
+            // `Ui::scope_id` is shared by two fields in one `horizontal`
             // (`a_row_of_value_fields_has_no_id_clash`).
             let strip = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(inset, inner_h));
             if let (Some((tick_slot, slot)), Some(meter)) = (meter_slots, meter) {
@@ -6482,19 +6519,6 @@ fn value_field_f64_marked(
                 true => egui::Align::Max,
                 false => egui::Align::Min,
             };
-            let before = *value;
-            let dv = build(
-                egui::DragValue::new(value)
-                    .speed(scrub.speed)
-                    .range(scrub.range.clone())
-                    // The range bounds what a gesture can reach, not what the document
-                    // holds: egui's default rewrites a stored out-of-range value every
-                    // frame and `mark_changed` below would report a user edit.
-                    .clamp_existing_to_range(false)
-                    // Set before `build`, so a caller's own parser wins.
-                    .custom_parser(crate::expr::eval),
-            );
-            let dv = scrub_speed_for(ui.ctx(), dv);
             ui.add_space(inset);
             // A number longer than its box never widens the field: egui grows a
             // `DragValue` to its text, which pushed the inspector's columns off
@@ -6507,6 +6531,20 @@ fn value_field_f64_marked(
                     egui::Layout::left_to_right(egui::Align::Center).with_main_align(main),
                 ));
             let number_id = boxed.next_auto_id();
+            let before = *value;
+            let held = hold_typed(ui.ctx(), number_id, value);
+            let dv = build(
+                egui::DragValue::new(value)
+                    .speed(scrub.speed)
+                    .range(scrub.range.clone())
+                    // The range bounds what a gesture can reach, not what the document
+                    // holds: egui's default rewrites a stored out-of-range value every
+                    // frame and `mark_changed` below would report a user edit.
+                    .clamp_existing_to_range(false)
+                    // Set before `build`, so a caller's own parser wins.
+                    .custom_parser(typed_parser(ui.ctx(), number_id)),
+            );
+            let dv = scrub_speed_for(ui.ctx(), dv);
             let typing = boxed.memory(|m| m.has_focus(number_id))
                 && egui::TextEdit::load_state(boxed.ctx(), number_id).is_some();
             if typing != was_typing {
@@ -6517,6 +6555,7 @@ fn value_field_f64_marked(
                 boxed.shrink_clip_rect(digits);
             }
             let mut resp = boxed.add(dv);
+            keep_typed(ui.ctx(), number_id, before, held, value);
             scrub_cursor(&resp);
             ui.advance_cursor_after_rect(digits);
             if resp.dragged() {
@@ -7031,17 +7070,17 @@ impl Drop for KeyboardFocus {
 }
 
 fn visible_id() -> egui::Id {
-    egui::Id::new("focus-visible")
+    egui::Id::unique("focus-visible")
 }
 
 /// The layers that called [`hold_tab`] this frame.
 fn holders_id() -> egui::Id {
-    egui::Id::new("focus-holders")
+    egui::Id::unique("focus-holders")
 }
 
 /// The topmost surface that held `Tab` at the end of last frame, if any.
 fn open_id() -> egui::Id {
-    egui::Id::new("focus-surface-open")
+    egui::Id::unique("focus-surface-open")
 }
 
 /// Keeps `Tab` inside the surface this `ui` draws: a popover, a dialog, a card
@@ -7069,7 +7108,7 @@ pub fn keep_tab(ctx: &egui::Context, id: egui::Id) {
 
 /// The control that called [`keep_tab`] last frame.
 fn kept_tab_id() -> egui::Id {
-    egui::Id::new("focus-kept-tab")
+    egui::Id::unique("focus-kept-tab")
 }
 
 /// Spends this frame's `Escape` on the popup open last frame: one press closes the
@@ -7179,32 +7218,32 @@ pub fn popover_escaped(ctx: &egui::Context) -> bool {
 
 /// Set by [`keep_escape`], spent by the next [`claim_popup_escape`].
 fn kept_escape_id() -> egui::Id {
-    egui::Id::new("popup-kept-escape")
+    egui::Id::unique("popup-kept-escape")
 }
 
 /// Set by [`keep_popover_escape`], spent by the next [`claim_popup_escape`].
 fn kept_popover_escape_id() -> egui::Id {
-    egui::Id::new("popover-kept-escape")
+    egui::Id::unique("popover-kept-escape")
 }
 
 /// Set by [`keep_modal_escape`], spent by the next [`claim_popup_escape`].
 fn kept_modal_escape_id() -> egui::Id {
-    egui::Id::new("modal-kept-escape")
+    egui::Id::unique("modal-kept-escape")
 }
 
 /// This frame's answer of [`claim_popup_escape`] for a modal.
 fn modal_escaped_id() -> egui::Id {
-    egui::Id::new("modal-escaped")
+    egui::Id::unique("modal-escaped")
 }
 
 /// This frame's answer of [`claim_popup_escape`] for a popup.
 fn escaped_id() -> egui::Id {
-    egui::Id::new("popup-escaped")
+    egui::Id::unique("popup-escaped")
 }
 
 /// This frame's answer of [`claim_popup_escape`] for a popover.
 fn popover_escaped_id() -> egui::Id {
-    egui::Id::new("popover-escaped")
+    egui::Id::unique("popover-escaped")
 }
 
 /// Moves the focus one stop along the surface `ui` draws, as `Tab` (or, `back`,
@@ -7336,7 +7375,7 @@ pub fn keep_focus_in_view(ui: &egui::Ui) {
         return;
     };
     // Once per focus: a person scrolling the focused control away is not undone.
-    let key = ui.id().with("focus-scrolled");
+    let key = ui.scope_id().with("focus-scrolled");
     if ctx.data(|d| d.get_temp::<egui::Id>(key)) == Some(id) {
         return;
     }
@@ -7497,7 +7536,7 @@ pub fn menu_key_as_right_click(ctx: &egui::Context, raw: &mut egui::RawInput) {
 /// Set for the frame [`menu_key_as_right_click`] made a press, which
 /// [`KeyboardFocus::begin`] does not count as the pointer's.
 fn keyed_press_id() -> egui::Id {
-    egui::Id::new("focus-keyed-press")
+    egui::Id::unique("focus-keyed-press")
 }
 
 /// This frame's `Tab` going down: `Some(true)` with `Shift`, `Some(false)` alone,
@@ -8306,7 +8345,7 @@ pub fn paint_lock_filled(
 /// within egui's `max_double_click_delay` and `max_click_dist` of the click
 /// before it, and not itself after a double.
 ///
-/// Not `Response::double_clicked`: egui 0.35 measures distance from the last click
+/// Not `Response::double_clicked`: egui measures distance from the last click
 /// only, so a click on one layer then a fast double-click on another counts 3.
 /// Here the chain restarts wherever the pointer moved too far, and a third click on
 /// one spot is single. The record is one per context; a click no reader asks of
@@ -8335,7 +8374,7 @@ pub fn double_clicked(ui: &egui::Ui, resp: &egui::Response) -> bool {
             o.input_options.max_click_dist,
         )
     });
-    let id = egui::Id::new("mastik-double-click");
+    let id = egui::Id::unique("mastik-double-click");
     let last: Option<Last> = ctx.data(|d| d.get_temp(id));
     if let Some(l) = last
         && l.pass == pass
@@ -8571,7 +8610,7 @@ fn segment_cells(
         // stop that would swallow Return and Space.
         let resp = ui.interact(
             rect,
-            ui.id()
+            ui.scope_id()
                 .with(("seg", i, n, track.min.x as i32, track.min.y as i32)),
             match live {
                 true => egui::Sense::click(),
@@ -8643,7 +8682,11 @@ pub fn toggle_grid(
                 ),
             egui::vec2(cell_w, SEGMENT_CELL_H),
         );
-        let resp = ui.interact(rect, ui.id().with(("toggle-grid", i)), egui::Sense::click());
+        let resp = ui.interact(
+            rect,
+            ui.scope_id().with(("toggle-grid", i)),
+            egui::Sense::click(),
+        );
         let lit = on(i);
         let p = ui.painter();
         let radius = egui::CornerRadius::same(LIST_ROW_RADIUS);
@@ -10656,7 +10699,7 @@ pub fn paint_checkerboard_rounded(
 /// The 2×2 board [`paint_checkerboard_rounded`] repeats, dark first as
 /// [`paint_checkerboard`] lays it, uploaded once per context.
 fn checker_texture(ctx: &egui::Context) -> egui::TextureId {
-    let key = egui::Id::new("checkerboard-texture");
+    let key = egui::Id::unique("checkerboard-texture");
     // Two separate accessors: nesting them deadlocks.
     if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
         return tex.id();
@@ -11120,6 +11163,80 @@ fn strip_drag_value_chrome(ui: &mut egui::Ui) {
     ui.visuals_mut().selection.stroke = egui::Stroke::new(0.0, selected_ink);
 }
 
+/// While the `DragValue` `id` is typed into, and on the frame it lets go, hand it
+/// the value it held last frame ([`keep_typed`]) rather than the one its caller
+/// read back, and answer that value. egui keeps a typed number's text, and
+/// commits it on defocus, only while it is handed the value it last held; a
+/// caller whose value lags the typing (a multi-selection's union, a binding
+/// written on commit) would lose the text to the old value and the next digit
+/// would land after it. Not on `Escape`, which abandons the number.
+fn hold_typed(ctx: &egui::Context, id: egui::Id, value: &mut f64) -> Held {
+    let key = id.with("typed-value");
+    let pass = ctx.cumulative_pass_nr();
+    // Kept on the pass before: typed into then, and so now or letting go now.
+    let held = ctx
+        .data(|d| d.get_temp::<(u64, f64)>(key))
+        .filter(|(at, _)| at + 1 == pass)
+        .map(|(_, v)| v);
+    let typing = ctx.memory(|m| m.has_focus(id));
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ctx.data_mut(|d| d.remove::<(u64, f64)>(key));
+        return Held {
+            value: None,
+            typing,
+        };
+    }
+    if let Some(v) = held {
+        *value = v;
+    }
+    Held {
+        value: held,
+        typing,
+    }
+}
+
+/// `expr::eval`, also leaving the text it reads under the `DragValue` `id`, where
+/// a field's doors find what is being typed (`--` opens the binding list): egui
+/// keeps that text to itself, and parses it on every keystroke. [`keep_typed`]
+/// forgets it once the field lets go.
+fn typed_parser(ctx: &egui::Context, id: egui::Id) -> impl Fn(&str) -> Option<f64> + use<> {
+    let ctx = ctx.clone();
+    move |text| {
+        ctx.data_mut(|d| d.insert_temp(id, text.to_owned()));
+        crate::expr::eval(text)
+    }
+}
+
+/// What [`hold_typed`] handed a `DragValue`, and whether it was typed into as
+/// the frame began.
+#[derive(Clone, Copy)]
+struct Held {
+    value: Option<f64>,
+    typing: bool,
+}
+
+/// After the `DragValue` `id` ran: remember what it holds while it is typed into,
+/// for [`hold_typed`] next frame, and forget it once it lets go. A frame begun
+/// typing on which it set nothing (no keystroke; `Enter` letting go) hands its
+/// caller back the value the caller read, `read`, as egui did while it kept the
+/// text itself. A keystroke's number, and the text egui commits on the frame
+/// after it lets go, pass through.
+fn keep_typed(ctx: &egui::Context, id: egui::Id, read: f64, held: Held, value: &mut f64) {
+    let key = id.with("typed-value");
+    if ctx.memory(|m| m.has_focus(id)) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(key, (pass, *value)));
+    } else {
+        ctx.data_mut(|d| {
+            d.remove::<(u64, f64)>(key);
+            d.remove::<String>(id);
+        });
+    }
+    if held.typing && held.value == Some(*value) {
+        *value = read;
+    }
+}
+
 /// A `DragValue` with every ground and border of its own stripped off, so it
 /// floats on whatever row it sits in.
 ///
@@ -11401,7 +11518,7 @@ static LOGO_PNG: &[u8] = include_bytes!("../../../icons/icon-64.png");
 /// The texture is uploaded on the first call and kept in egui's memory, shared by
 /// both screens.
 pub(crate) fn logo(ui: &egui::Ui, rect: egui::Rect, lit: bool) {
-    let id = egui::Id::new("mastik-logo");
+    let id = egui::Id::unique("mastik-logo");
     // Read into a local: two `Context` accessors nested deadlock (CLAUDE.md).
     let cached = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id));
     let texture = cached.unwrap_or_else(|| {
@@ -11804,7 +11921,7 @@ mod refusing_tests {
     /// back".
     #[test]
     fn refusing_holds_its_reason_only_while_it_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(Default::default(), |ui| {
             assert_eq!(refused(ui), None);
             refusing(ui, Some("outer"), |ui| {
@@ -11837,7 +11954,7 @@ mod keyboard_focus_tests {
 
     impl Fixture {
         fn new() -> Self {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             Self {
                 ctx,
@@ -11865,7 +11982,7 @@ mod keyboard_focus_tests {
                     panel.push(field_button(ui, icon::X, 28.0, FieldButton::Off).id);
                 }
                 if open {
-                    egui::Area::new(egui::Id::new("popover"))
+                    egui::Area::new(egui::Id::unique("popover"))
                         .order(egui::Order::Foreground)
                         .fixed_pos(egui::pos2(400.0, 100.0))
                         .show(ui.ctx(), |ui| {
@@ -12058,7 +12175,7 @@ mod keyboard_focus_tests {
         };
         // Whether the ↺ fired, and whether the digits hold the focus.
         let run = |marked: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let frame = |events: Vec<egui::Event>| {
                 let mut out = (false, false);
@@ -12111,7 +12228,7 @@ mod keyboard_focus_tests {
     /// flip: `layer_chip` laying the name out unwrapped → fails at "within".
     #[test]
     fn a_long_layer_chip_stays_within_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let width = |name: &str| {
             let mut w = 0.0;
@@ -12135,7 +12252,7 @@ mod keyboard_focus_tests {
     /// flip: `value_field_f64_marked` paints its own `typing_edge` again → fails at "one".
     #[test]
     fn a_typed_value_field_wears_one_typing_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let frame = |events: Vec<egui::Event>| {
             let raw = egui::RawInput {
@@ -12188,7 +12305,7 @@ mod keyboard_focus_tests {
     #[test]
     fn a_refused_glyph_field_keeps_its_ring_while_typed_in() {
         let run = |refused: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let frame = |events: Vec<egui::Event>| {
                 let raw = egui::RawInput {
@@ -12252,7 +12369,7 @@ mod keyboard_focus_tests {
     fn a_floating_cards_hairline_is_opaque() {
         use crate::theme::color::Theme;
         for theme in [Theme::Dark, Theme::Light] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             theme::apply(&ctx, theme);
             let window = ctx.global_style().visuals.window_stroke.color;
@@ -12272,7 +12389,7 @@ mod keyboard_focus_tests {
     /// flip: `Draft::live` without its missed-pass drop → fails at "dropped".
     #[test]
     fn a_draft_lives_only_while_its_field_is_drawn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let pass = |ctx: &egui::Context| {
             let _ = ctx.run_ui(Default::default(), |_| {});
         };
@@ -12300,20 +12417,22 @@ mod keyboard_focus_tests {
     /// A focused slider steps on `←`/`→` (a hundredth, a tenth with `Shift`) and keeps the focus.
     #[test]
     fn a_focused_slider_steps_on_the_arrows_and_keeps_the_focus() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut value = 500.0_f64;
         let frame = |value: &mut f64, events: Vec<egui::Event>, shift: bool| {
             let mut id = None;
             let _ = ctx.run_ui(
-                egui::RawInput {
-                    events,
-                    modifiers: match shift {
+                crate::input::with_modifiers(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    match shift {
                         true => egui::Modifiers::SHIFT,
                         false => egui::Modifiers::NONE,
                     },
-                    ..Default::default()
-                },
+                ),
                 |ui| {
                     let resp = ui.horizontal(|ui| {
                         let resp = slider(ui, 200.0, value, 100.0..=900.0);
@@ -12354,7 +12473,7 @@ mod keyboard_focus_tests {
     /// flip: `primary_press_pos` returns any button's position → fails at "unmoved".
     #[test]
     fn shift_f10_on_a_focused_slider_leaves_its_value() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut value = 100.0_f64;
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -12370,17 +12489,19 @@ mod keyboard_focus_tests {
         let (id, _) = frame(&mut value, Default::default());
         ctx.memory_mut(|m| m.request_focus(id));
         frame(&mut value, Default::default());
-        let mut raw = egui::RawInput {
-            modifiers: egui::Modifiers::SHIFT,
-            events: vec![egui::Event::Key {
-                key: egui::Key::F10,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::SHIFT,
-            }],
-            ..Default::default()
-        };
+        let mut raw = crate::input::with_modifiers(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::F10,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                }],
+                ..Default::default()
+            },
+            egui::Modifiers::SHIFT,
+        );
         menu_key_as_right_click(&ctx, &mut raw);
         let (_, right) = frame(&mut value, raw);
         assert!(right, "the key reached the slider as a right-click");
@@ -12392,18 +12513,20 @@ mod keyboard_focus_tests {
     /// flip: `split_button` dropping `|| alt_down` → fails at "Alt+↓ opens".
     #[test]
     fn alt_down_on_a_focused_split_button_opens_its_choices() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let frame = |events: Vec<egui::Event>, alt: bool| {
             let mut out = None;
-            let raw = egui::RawInput {
-                events,
-                modifiers: match alt {
+            let raw = crate::input::with_modifiers(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                match alt {
                     true => egui::Modifiers::ALT,
                     false => egui::Modifiers::NONE,
                 },
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(raw, |ui| {
                 let b = split_button(ui, "Merge", CONTROL_H, true);
                 out = Some((b.resp.id, b.caret));
@@ -12460,7 +12583,7 @@ mod keyboard_focus_tests {
                         keep_focus_in_view(ui);
                     })
                     .state
-                    .offset
+                    .clamped_offset()
                     .y;
             });
             at
@@ -12493,26 +12616,28 @@ mod keyboard_focus_tests {
             Some(f.popover[0]),
             "the fixture focuses a button"
         );
-        let mut raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800.0, 600.0),
-            )),
-            modifiers: egui::Modifiers::SHIFT,
-            events: vec![egui::Event::Key {
-                key: egui::Key::F10,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::SHIFT,
-            }],
-            ..Default::default()
-        };
+        let mut raw = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::F10,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                }],
+                ..Default::default()
+            },
+            egui::Modifiers::SHIFT,
+        );
         menu_key_as_right_click(&f.ctx, &mut raw);
         let mut right = false;
         let out = f.ctx.run_ui(raw, |ui| {
             let _focus = KeyboardFocus::begin(ui.ctx(), false);
-            egui::Area::new(egui::Id::new("popover"))
+            egui::Area::new(egui::Id::unique("popover"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(egui::pos2(400.0, 100.0))
                 .show(ui.ctx(), |ui| {
@@ -12540,7 +12665,7 @@ mod prefix_tests {
     /// read from the font atlas rather than the glyph's padded quad.
     fn ink_rows(ctx: &egui::Context, lead: &egui::Galley) -> (f32, f32) {
         let img = ctx.fonts(|f| f.image());
-        let w = img.size[0];
+        let w = img.width();
         let row = &lead.rows[0];
         let vs = &row.visuals.mesh.vertices;
         let fold = |f: fn(&egui::epaint::Vertex) -> f32| {
@@ -12552,14 +12677,14 @@ mod prefix_tests {
         let (u0, u1) = fold(|v| v.uv.x);
         let (v0, v1) = fold(|v| v.uv.y);
         let (sx, sy) = if v1 <= 1.0 {
-            (img.size[0] as f32, img.size[1] as f32)
+            (img.width() as f32, img.height() as f32)
         } else {
             (1.0, 1.0)
         };
         let (tx0, tx1) = ((u0 * sx) as usize, (u1 * sx) as usize);
         let (ty0, ty1) = ((v0 * sy) as usize, (v1 * sy) as usize);
         let inked: Vec<usize> = (ty0..ty1)
-            .filter(|y| (tx0..tx1).any(|x| img.pixels[y * w + x].a() > 40))
+            .filter(|y| (tx0..tx1).any(|x| img.pixels()[y * w + x].a() > 40))
             .collect();
         let k = (p1 - p0) / (ty1 - ty0) as f32;
         let top = row.pos.y + p0 + (inked[0] - ty0) as f32 * k;
@@ -12574,7 +12699,7 @@ mod prefix_tests {
     /// centre assertion.
     #[test]
     fn a_round_prefix_sits_level_with_the_others() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut centres = Vec::new();
@@ -12607,7 +12732,7 @@ mod dropdown_place_tests {
     /// flip: `dropdown_place` answering `menu_place` → fails "under it, left edges together".
     #[test]
     fn a_list_opens_under_its_field_or_flips_at_the_edges() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -12662,7 +12787,7 @@ mod logo_tests {
         assert_eq!(alpha_at(32, 32), 0, "the m's middle stem is cut out");
         assert_eq!(alpha_at(7, 37), 255, "solid ink on the drop");
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(26.0, 26.0));
         let mut ids = Vec::new();
         for _ in 0..3 {
@@ -12670,7 +12795,9 @@ mod logo_tests {
                 logo(ui, rect, false);
                 ids.push(
                     ui.ctx()
-                        .data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new("mastik-logo")))
+                        .data(|d| {
+                            d.get_temp::<egui::TextureHandle>(egui::Id::unique("mastik-logo"))
+                        })
                         .map(|t| t.id()),
                 );
             });
@@ -12689,7 +12816,7 @@ mod tests {
     /// flip: `segmented_square_w_at` ignoring `cell_h` → fails at the toolbar's.
     #[test]
     fn a_square_track_has_square_cells_at_any_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         for cell_h in [TOOLBAR_CELL_H, SEGMENT_CELL_H] {
             for n in [2, 3] {
@@ -12716,7 +12843,7 @@ mod tests {
     /// same band".
     #[test]
     fn a_well_bands_id_follows_its_key() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let band = |key, x: f32| {
             let r = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(6.0, 40.0));
@@ -12763,7 +12890,7 @@ mod tests {
     /// "inside the well".
     #[test]
     fn a_parent_wells_hatching_stays_in_the_well() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let size = egui::vec2(200.0, 60.0);
@@ -12805,7 +12932,7 @@ mod tests {
     /// same id".
     #[test]
     fn a_track_maps_id_does_not_follow_its_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let tracks = [MapTrack {
@@ -12847,7 +12974,7 @@ mod tests {
     /// flip: the layouter calling `inks` without its cache → fails at "kept".
     #[test]
     fn code_inks_are_worked_out_once_per_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let calls = std::cell::Cell::new(0);
@@ -12856,7 +12983,7 @@ mod tests {
             CodeInks::new()
         };
         let mut text = "local a = 1".to_string();
-        let id = egui::Id::new("ink-cache");
+        let id = egui::Id::unique("ink-cache");
         for _ in 0..3 {
             let _ = ctx.run_ui(Default::default(), |ui| {
                 code_editor(ui, id, &mut text, &inks, &[], false);
@@ -12877,11 +13004,11 @@ mod tests {
     /// "the same galley".
     #[test]
     fn code_rows_are_shifted_once_per_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut text = "local a = 1\nprint(a)".repeat(50);
-        let id = egui::Id::new("galley-kept");
+        let id = egui::Id::unique("galley-kept");
         let frame = |text: &mut String| {
             let mut laid = None;
             let _ = ctx.run_ui(Default::default(), |ui| {
@@ -12910,7 +13037,7 @@ mod tests {
     /// fails at "the caret's height".
     #[test]
     fn a_code_row_is_centred_on_its_ink() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut text = "local a = 1\nlocal b = 2\nprint(a)".to_string();
@@ -12918,7 +13045,7 @@ mod tests {
         let _ = ctx.run_ui(Default::default(), |ui| {
             let out = code_editor(
                 ui,
-                egui::Id::new("rows"),
+                egui::Id::unique("rows"),
                 &mut text,
                 &|_| CodeInks::new(),
                 &[],
@@ -12954,11 +13081,11 @@ mod tests {
     /// centre less half a number) → fails at "on the code's baseline".
     #[test]
     fn gutter_numbers_sit_on_their_lines_baseline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut text = "local a = 1\nlocal b = 2\nprint(a)".to_string();
-        let id = egui::Id::new("gutter-baseline");
+        let id = egui::Id::unique("gutter-baseline");
         let out = ctx.run_ui(Default::default(), |ui| {
             code_editor(ui, id, &mut text, &|_| CodeInks::new(), &[], true);
         });
@@ -12992,11 +13119,14 @@ mod tests {
     /// centre, both shown in a field row beside a label and `put` over a box.
     ///
     /// flip: `edit_frame` padding one point more below the line than above, or
-    /// `EditFrame::on` without `vertical_align` → fails at the row's line.
+    /// `EditFrame::on` without its centred `align` → fails at the row's line.
     #[test]
     fn an_edit_frames_line_sits_on_the_rows_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
+        // At 2× a half point is a whole pixel, so the edit's own rounding of its
+        // line to the pixel grid leaves a half-point error in place to be seen.
+        ctx.set_pixels_per_point(2.0);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let font = egui::FontId::proportional(CONTROL_PT);
         let boxed = egui::Rect::from_min_size(egui::pos2(10.0, 100.0), egui::vec2(200.0, 22.0));
@@ -13021,28 +13151,19 @@ mod tests {
                 ),
             );
         });
-        let mid = |want: &str| {
-            out.shapes
-                .iter()
-                .find_map(|cs| match &cs.shape {
-                    egui::Shape::Text(t) if t.galley.text() == want => {
-                        Some(t.galley.rect.translate(t.pos.to_vec2()).center().y)
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("{want:?} is drawn"))
-        };
+        let mid = |want: &str| drawn_text(&out, want).center().y;
         assert!(
             (mid("In a row") - mid("Label")).abs() < 0.01,
             "row: {} against the label's {}",
             mid("In a row"),
             mid("Label")
         );
+        let line = drawn_text(&out, "In a box").height();
+        let want = drawn_centre(boxed.center().y, line, out.pixels_per_point);
         assert!(
-            (mid("In a box") - boxed.center().y).abs() < 0.01,
-            "box: {} against {}",
+            (mid("In a box") - want).abs() < 0.01,
+            "box: {} against {want}",
             mid("In a box"),
-            boxed.center().y
         );
         assert_eq!(
             put.expect("the box drew").rect,
@@ -13061,7 +13182,7 @@ mod tests {
     /// flip: removing `.clamp_existing_to_range(false)` → fails at the first assertion (1000 where 1200 was).
     #[test]
     fn a_stored_value_outside_a_fields_range_is_shown_rather_than_rewritten() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -13112,7 +13233,7 @@ mod tests {
     /// → fails at "the count brightens".
     #[test]
     fn a_count_buttons_counts_brighten_on_hover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let warn = theme::color::warn();
         let rect = std::cell::Cell::new(egui::Rect::NOTHING);
@@ -13280,7 +13401,7 @@ mod tests {
         };
         // A context each: the edit's text buffer outlives a frame.
         let focused = |value: f64| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let (_, id) = paint_value_field_holding(&ctx, Prefix::Text("W"), None, value);
             paint_value_field_holding(&ctx, Prefix::Text("W"), Some(id), value);
@@ -13306,7 +13427,7 @@ mod tests {
     /// → fails at "it grew" for `1e50`.
     #[test]
     fn a_value_field_holds_its_width_whatever_it_holds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -13355,7 +13476,7 @@ mod tests {
     #[test]
     fn a_value_fields_prefix_survives_being_typed_into() {
         for prefix in [Prefix::Text("W"), Prefix::Icon(icon::ROTATE_RIGHT)] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             paint_value_field(&ctx, prefix, None); // warm the font atlas
 
@@ -13385,7 +13506,7 @@ mod tests {
     #[test]
     fn focusing_a_value_field_outlines_the_row_and_leaves_the_value_put() {
         for prefix in [Prefix::Text("W"), Prefix::Icon(icon::ROTATE_RIGHT)] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             paint_value_field(&ctx, prefix, None); // warm the font atlas
 
@@ -13511,7 +13632,7 @@ mod tests {
     /// A press on the prefix and a drag right moves the number; driven with real pointer events.
     #[test]
     fn dragging_a_value_field_by_its_prefix_moves_the_number() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut v = 100.0_f64;
         let rect = drive_value_field(&ctx, &mut v, vec![]); // warm fonts and geometry
@@ -13541,7 +13662,7 @@ mod tests {
     /// A scrub that reaches the window's edge asks (via `CursorPosition`) for the pointer on the far side, horizontally only.
     #[test]
     fn a_scrub_that_reaches_an_edge_wraps_the_pointer_to_the_far_side() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut v = 100.0_f64;
         let rect = drive_value_field(&ctx, &mut v, vec![]);
@@ -13577,7 +13698,7 @@ mod tests {
     /// The pass after a wrap does not move the value (`scrub_speed_for` zeroes the teleport's delta), and the next real move scrubs again.
     #[test]
     fn the_pass_after_a_wrap_swallows_the_teleports_own_delta() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut v = 100.0_f64;
         let rect = drive_value_field(&ctx, &mut v, vec![]);
@@ -13613,7 +13734,7 @@ mod tests {
     /// A teleport is swallowed whenever it arrives, not only on the next pass; real motion in between scrubs normally.
     #[test]
     fn a_teleport_that_lands_late_is_still_swallowed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut v = 100.0_f64;
         let rect = drive_value_field(&ctx, &mut v, vec![]);
@@ -13664,7 +13785,7 @@ mod tests {
     /// A wrap does not change the digits shown (`number` pins the precision the zeroed speed would blow up).
     #[test]
     fn a_wrap_does_not_change_how_many_digits_a_field_shows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut v = 411.672_736_201_535_26_f64;
         let rect = drive_value_field(&ctx, &mut v, vec![]);
@@ -13691,7 +13812,7 @@ mod tests {
     /// A wrap request the platform never answers is given up after `WRAP_GIVE_UP` passes, and a fresh one is allowed.
     #[test]
     fn an_unanswered_wrap_request_is_eventually_given_up_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut v = 100.0_f64;
         let rect = drive_value_field(&ctx, &mut v, vec![]);
@@ -13719,7 +13840,7 @@ mod tests {
     /// The digits start one prefix width and one gap in from the field's edge.
     #[test]
     fn the_number_still_sits_a_prefix_and_a_gap_from_the_fields_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         for prefix in [
             Prefix::Text("W"),
@@ -13775,7 +13896,7 @@ mod tests {
     /// flip: `prefix_inset` reserving the gap for an empty run → fails at "where `W` stands".
     #[test]
     fn a_bare_field_reserves_no_prefix_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let x_of = |prefix: Prefix, starts: &str| {
             paint_value_field(&ctx, prefix, None);
@@ -13803,7 +13924,7 @@ mod tests {
     /// → fails at the edit spanning the row (one 15-point line in 26).
     #[test]
     fn a_text_field_takes_a_press_on_its_whole_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut text = String::new();
         let mut pass = |events: Vec<egui::Event>| {
@@ -13850,7 +13971,7 @@ mod tests {
     /// flip: `fitted_combo` without `.truncate()` → fails at "kept its width".
     #[test]
     fn a_fitted_combo_keeps_its_width_whatever_its_choice_is_called() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let long = "When the checkout total changes after a coupon";
         let mut rect = None;
@@ -13873,7 +13994,7 @@ mod tests {
     /// fails at "the row's width", the glyph's slot pushed past it.
     #[test]
     fn a_refused_field_says_why_inside_its_own_width() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut text = "Fadion".to_string();
         let mut seen = None;
@@ -13912,7 +14033,7 @@ mod tests {
     /// where the scrolled text starts → fails at "inside the field".
     #[test]
     fn a_scrolled_fields_fault_is_underlined_where_it_is_drawn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut text = format!("{} + oops", "{checkout_total} * {discount} ".repeat(3));
         let fault = text.len() - 4..text.len();
@@ -13985,9 +14106,9 @@ mod tests {
     /// whole row before the ✕ → fails at the arrow pointer.
     #[test]
     fn a_search_box_clears_from_its_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
-        let id = egui::Id::new("search-clear-test");
+        let id = egui::Id::unique("search-clear-test");
         let mut text = "card".to_owned();
         let mut pass = |events: Vec<egui::Event>| {
             let mut seen = None;
@@ -14038,7 +14159,7 @@ mod tests {
     /// row does not bite: the row spans the magnifier to the ✕ either way.
     #[test]
     fn a_search_box_keeps_its_width_when_the_clear_button_shows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // The painted ground: the row's allocation is `size` whatever its frame does.
         let width = |text: &str| {
@@ -14046,7 +14167,7 @@ mod tests {
             let mut out = None;
             for _ in 0..2 {
                 out = Some(ctx.run_ui(Default::default(), |ui| {
-                    let id = egui::Id::new("search-width-test");
+                    let id = egui::Id::unique("search-width-test");
                     search_box(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Find", id);
                 }));
             }
@@ -14074,7 +14195,7 @@ mod tests {
     /// flip: `search_box` not setting `SEARCH_GLYPH_GAP` → fails at "the same gap".
     #[test]
     fn a_search_boxs_text_keeps_its_gap_whatever_the_callers_spacing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let gap = |spacing: Option<f32>| {
             let mut text = String::new();
@@ -14084,7 +14205,7 @@ mod tests {
                     if let Some(x) = spacing {
                         ui.spacing_mut().item_spacing.x = x;
                     }
-                    let id = egui::Id::new("search-gap-test");
+                    let id = egui::Id::unique("search-gap-test");
                     search_box(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Find", id);
                 }));
             }
@@ -14117,7 +14238,7 @@ mod tests {
     /// A colour typed into a hex field replaces the one there; driven with real events.
     #[test]
     fn a_hex_field_is_retyped_rather_than_inserted_into() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut text = "6D8CD9".to_owned();
         let run = |events: Vec<egui::Event>, text: &mut String| {
@@ -14239,7 +14360,7 @@ mod tests {
     /// surface's `KeyboardFocus` moves the focus before the field reads the key.
     #[test]
     fn tab_fills_the_ghost_and_keeps_the_focus() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut text = String::new();
         let field = suggest_typed(&ctx, &mut text, "SO");
         assert!(field.is_some(), "the fixture: the click focused the field");
@@ -14273,7 +14394,7 @@ mod tests {
     /// "Escape closes the list".
     #[test]
     fn the_list_is_driven_by_the_keys() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut text = String::new();
         let field = suggest_typed(&ctx, &mut text, "");
         let list = |ctx: &egui::Context| {
@@ -14335,7 +14456,7 @@ mod tests {
     /// list → fails at "↓ moves the light".
     #[test]
     fn the_chevron_opened_from_the_keyboard_hands_the_keys_to_the_list() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut text = String::new();
         let field = suggest_typed(&ctx, &mut text, "");
         let list = |ctx: &egui::Context| {
@@ -14389,7 +14510,7 @@ mod tests {
     /// is drawn": that rect hugs the text.
     #[test]
     fn typing_draws_the_ghost() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut text = String::new();
         suggest_typed(&ctx, &mut text, "hai");
         assert_eq!(text, "hai", "the fixture: typed into the field");
@@ -14426,7 +14547,7 @@ mod tests {
     /// flip: paint `switch_row_inner`'s note uncut → fails at "clear of the switch".
     #[test]
     fn a_long_switch_note_stops_short_of_the_switch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let note = "CC BY 4.0 · each icon keeps its credit";
         let mut row = egui::Rect::NOTHING;
@@ -14463,7 +14584,7 @@ mod tests {
     /// at the centring assertion.
     #[test]
     fn the_filled_marks_centre_on_their_point() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let centre = egui::pos2(40.0, 30.0);
@@ -14500,7 +14621,7 @@ mod tests {
     /// A label too long for its button is elided inside it: the galley is elided and its ink stays within the button's rect.
     #[test]
     fn a_long_action_button_label_is_elided_inside_the_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         // The Export panel's button width.
@@ -14561,14 +14682,14 @@ mod tests {
     /// at "shrinks".
     #[test]
     fn a_fitted_popover_shrinks_and_grows_with_its_list() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let card = |rows: usize| {
             let mut h = 0.0;
             for _ in 0..4 {
                 let _ = ctx.run_ui(Default::default(), |ui| {
-                    h = egui::Area::new(egui::Id::new("fit-card"))
+                    h = egui::Area::new(egui::Id::unique("fit-card"))
                         .fixed_pos(egui::pos2(10.0, 10.0))
                         .show(ui.ctx(), |ui| {
                             menu_frame(POPOVER_PAD).show(ui, |ui| {
@@ -14609,7 +14730,7 @@ mod tests {
     /// flip: `tick_row`'s name laid out with no `max_width` → fails at "elided".
     #[test]
     fn a_long_tick_row_name_is_elided_short_of_its_tail() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let long = "Forms/Inputs/Text field/With leading icon/Error state/Large";
@@ -14658,7 +14779,7 @@ mod head_tests {
     /// flip: putting back the `⋯`'s `add_space(-item_spacing)` → fails "the boxes are the gap apart".
     #[test]
     fn a_heads_plus_and_more_keep_their_own_presses() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 200.0));
         let run = |events: Vec<egui::Event>| {
@@ -14719,7 +14840,7 @@ mod head_tests {
     /// A press on the centre of a menu head, where the glyphs are painted, clicks it.
     #[test]
     fn a_menu_head_is_clicked_on_its_own_glyph() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut rect = egui::Rect::NOTHING;
         let _ = ctx.run_ui(Default::default(), |ui| {
@@ -14763,7 +14884,7 @@ mod head_tests {
     /// flip: ignoring `open` → fails "an open head stays lit with the pointer away".
     #[test]
     fn a_menu_head_lights_under_the_pointer_like_an_icon_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let head = |ui: &mut egui::Ui, open: bool| {
             menu_head(
@@ -14827,7 +14948,7 @@ mod head_tests {
     #[test]
     fn a_card_eyebrow_takes_the_arrow_rather_than_the_i_beam() {
         let over_the_eyebrow = |selectable: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             if selectable {
                 ctx.all_styles_mut(|s| s.interaction.selectable_labels = true);
@@ -14873,7 +14994,7 @@ mod head_tests {
     /// A menu head's width grows by exactly the `gap` it is asked for.
     #[test]
     fn a_menu_heads_width_is_its_two_glyphs_and_the_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -14897,7 +15018,7 @@ mod head_tests {
     /// A head's trailing pad (`HEAD_PAD`) is the inset an icon button gives its glyph.
     #[test]
     fn a_head_and_an_icon_button_inset_their_glyphs_alike() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -14937,7 +15058,7 @@ mod head_tests {
     #[test]
     fn a_rules_hairline_lands_on_a_pixel_inside_its_own_column() {
         for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             ctx.set_pixels_per_point(ppp);
             let _ = ctx.run_ui(Default::default(), |_| {});
@@ -14989,7 +15110,7 @@ mod head_tests {
     /// Fields and the button beside them paint grounds of the requested height on one baseline (`FIELD_BORDER_H`).
     #[test]
     fn a_field_row_is_one_height_on_one_baseline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -15048,7 +15169,7 @@ mod dim_tests {
     /// Reads the galley's mesh vertices: `job.sections[..].format.color` is the layout input, never adjusted.
     #[test]
     fn disabling_a_scope_fades_everything_including_explicitly_coloured_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let draw = |off: bool| {
@@ -15121,7 +15242,7 @@ mod dim_tests {
     /// A gate inside a gate does not fade twice (`disable_unless`); the unguarded nesting does.
     #[test]
     fn nesting_a_disabled_gate_does_not_double_fade() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let alpha = |nest: bool, guarded: bool| -> u8 {
@@ -15178,7 +15299,7 @@ mod dim_tests {
         const OFF_LAYER_ROW: u8 = 102; // layers.rs, absolute
         const MARGIN: i32 = 15;
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let faded = ctx.run_ui(Default::default(), |ui| {
@@ -15223,7 +15344,7 @@ mod dim_tests {
     /// A control disabled by its flag, by a scope, or by both paints the same ink.
     #[test]
     fn a_control_disabled_twice_over_is_no_darker_than_one_disabled_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let ink = |build: &dyn Fn(&mut egui::Ui)| -> u8 {
@@ -15283,7 +15404,7 @@ mod dim_tests {
     /// A dimmed row fades but its swatch's corner mask stays opaque (`set_opacity(1.0)` escapes the enclosing `multiply_opacity`).
     #[test]
     fn a_dimmed_row_fades_everything_but_the_swatch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -15329,7 +15450,7 @@ mod swatch_hairline_tests {
         chip: egui::Color32,
         theme: crate::theme::color::Theme,
     ) -> (egui::FullOutput, egui::Rect) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         crate::theme::apply(&ctx, theme);
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -15443,7 +15564,7 @@ mod segment_border_tests {
     #[test]
     fn a_segmented_track_wears_the_fields_hairline_and_its_cells_sit_inside_it() {
         const CELL_H: f32 = 24.0;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -15513,7 +15634,7 @@ mod transform_row_tests {
 
     /// Every field ground laid out by `body`, left to right.
     fn grounds(mut body: impl FnMut(&mut egui::Ui)) -> Vec<egui::Rect> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -15595,7 +15716,7 @@ mod transform_row_tests {
     }
 
     fn keyed_ctx() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx
@@ -15658,7 +15779,7 @@ mod transform_row_tests {
     /// Six Tab presses over a plain field and a suffixed one: what was focused
     /// after each, and every focused rect that was neither field's digits.
     fn tab_sweep() -> (Vec<Option<String>>, Vec<String>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let fw = (CARD - GAP) / 2.0;
@@ -15861,7 +15982,7 @@ mod selection_tests {
     #[test]
     fn selected_digits_are_never_painted_transparent() {
         for what in ["value_field", "bare_drag_value", "badge_field"] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -15965,7 +16086,7 @@ mod selection_tests {
     fn a_scrub_field_at_its_limit_shows_the_two_way_cursor() {
         for what in ["value_field", "bare_drag_value", "badge_field"] {
             for at in [0.0_f64, 100.0, 50.0] {
-                let ctx = egui::Context::default();
+                let ctx = crate::theme::test_context();
                 crate::theme::install(&ctx);
                 let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -16039,7 +16160,7 @@ mod scrub_tests {
 
     /// `drag`, with the travel split over `steps` passes, as a slow hand delivers it.
     fn drag_in_steps(scrub: Scrub, start_in_prefix: bool, dx: f32, steps: u32) -> f64 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut v = 100.0_f64;
@@ -16157,7 +16278,7 @@ mod scrub_tests {
     /// Two fields in one row share no widget id, asserted through egui's clash overlay.
     #[test]
     fn a_row_of_value_fields_has_no_id_clash() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         // Set, not read: egui defaults this to `cfg!(debug_assertions)`.
         ctx.options_mut(|o| o.warn_on_id_clash = true);
@@ -16198,7 +16319,7 @@ mod scrub_tests {
     /// Each field's prefix strip scrubs only its own number.
     #[test]
     fn each_fields_prefix_scrubs_only_its_own_number() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -16263,7 +16384,7 @@ mod scrub_tests {
     fn a_fine_field_keeps_the_tenths_a_whole_one_destroys() {
         /// Drags 8px right from `start` and collects the distinct values passed through.
         fn sweep(scrub: Scrub, start: f64) -> Vec<f64> {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
             let mut v = start;
@@ -16419,7 +16540,7 @@ mod combo_chevron_tests {
 
     /// Draws a closed `ComboBox`, with the app's icon or without, and returns its shapes.
     fn shapes(with_icon: bool) -> Vec<egui::epaint::Shape> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -16468,7 +16589,7 @@ mod combo_chevron_tests {
     fn a_dropdown_list_opens_a_gap_off_its_field() {
         /// The field's rect and the list's on screen, with the field at `y`.
         fn open_at(y: f32) -> (egui::Rect, egui::Rect) {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let input = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -16524,7 +16645,7 @@ mod combo_chevron_tests {
     /// "whole".
     #[test]
     fn a_list_that_grew_while_shut_opens_whole() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         // One frame with `rows` in the list, opening or closing it first; answers
         // the list's height while it is up.
@@ -16588,7 +16709,7 @@ mod level_bar_tests {
     /// One level bar drawn in a 600-tall column: the column's cursor before and
     /// after, the response's rect, and the painted rects in paint order.
     fn drawn(share: f32) -> (f32, f32, egui::Rect, Vec<(egui::Rect, egui::Color32)>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut before, mut after, mut band) = (0.0, 0.0, egui::Rect::NOTHING);
@@ -16603,7 +16724,7 @@ mod level_bar_tests {
             |ui| {
                 ui.set_min_height(600.0);
                 before = ui.cursor().top();
-                band = level_bar(ui, egui::Id::new("probe-level-bar"), 376.0, share).rect;
+                band = level_bar(ui, egui::Id::unique("probe-level-bar"), 376.0, share).rect;
                 after = ui.cursor().top();
             },
         );
@@ -16670,7 +16791,7 @@ mod combo_height_tests {
 
     /// The height a `ComboBox` paints with `interact_size.y` set to `y`, or the theme's own.
     fn painted(y: Option<f32>) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut out = 0.0;
@@ -16716,7 +16837,7 @@ mod combo_height_tests {
     fn a_dropdown_list_shows_twelve_rows_before_it_scrolls() {
         // The lowest row's bottom against the list's clip, after a few frames.
         let open = |rows: usize| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let input = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -16771,7 +16892,7 @@ mod meter_tests {
 
     /// One painted `value_field_metered` as its ground and its wash rects, in paint order.
     fn painted(meter: Meter) -> (egui::Rect, Vec<egui::Rect>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut value = 40.0_f64;
@@ -16874,7 +16995,7 @@ mod meter_tests {
     #[test]
     fn a_metered_fields_value_sits_at_the_far_end_where_a_plain_ones_sits_by_its_label() {
         fn digits_x(metered: bool) -> (f32, egui::Rect) {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
             let mut value = 40.0_f64;
@@ -16988,7 +17109,7 @@ mod meter_tests {
     #[test]
     fn a_bars_corners_are_square_except_where_it_meets_an_edge() {
         let corners = |frac: f32| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
             let mut value = 40.0_f64;
@@ -17097,7 +17218,7 @@ mod expr_field_tests {
 
     /// Types `text` into the field's keyboard face a character at a time, returning the value after each and after Enter.
     fn typed(text: &str) -> Vec<f64> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = 100.0;
         pass(&ctx, &mut v, Vec::new());
@@ -17176,7 +17297,7 @@ mod operator_glyph_tests {
     /// An operator's glyph changes between digits because Inter's `calt` swaps in a figure-aligned alternate; fails if Inter stops.
     #[test]
     fn an_operator_between_digits_is_the_fonts_alternate_glyph_not_ours() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let alone = glyph(&ctx, "10 *", 3);
@@ -17210,7 +17331,7 @@ mod context_menu_chrome_tests {
 
     /// A viewport, in points, with nothing covered.
     fn ctx_at(ppp: f32) -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         ctx.set_pixels_per_point(ppp);
         let _ = ctx.run_ui(
@@ -17311,7 +17432,7 @@ mod context_menu_chrome_tests {
     /// flip: `Sense::click()` inside a `ui.disable()`d scope → `hovered()` is false.
     #[test]
     fn a_dimmed_menu_row_is_still_hoverable_and_still_refuses_the_click() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let at = egui::pos2(60.0, 12.0);
         let mut hovered = false;
@@ -17381,7 +17502,7 @@ mod context_menu_chrome_tests {
     /// flip: `bare` in `menu_row` ignoring `row.checked` → fails at "one column".
     #[test]
     fn a_checkable_row_without_a_glyph_keeps_the_label_column() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -17410,7 +17531,7 @@ mod context_menu_chrome_tests {
     /// flip: `menu_row` lighting only an enabled row → fails at "lit".
     #[test]
     fn a_chosen_row_is_lit_when_dimmed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut ground = None;
@@ -17442,7 +17563,7 @@ mod context_menu_chrome_tests {
     /// `submenu_row` ignoring `row.highlight` → the count is 2.
     #[test]
     fn a_keyboard_highlight_paints_one_ground_and_the_pointer_cannot_add_another() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let on_first = egui::pos2(60.0, MENU_ROW_H * 0.5);
         let labels = ["One", "Two", "Three"];
@@ -17573,7 +17694,7 @@ mod family_row_chrome_tests {
     /// A `warn()`-tinted glyph survives into the galley a `ComboBox` paints, while the label stays full-strength `text()`.
     #[test]
     fn a_warn_tinted_combo_glyph_reaches_the_painted_galley() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let out = ctx.run_ui(
             egui::RawInput {
@@ -17679,7 +17800,7 @@ mod hairline_tests {
     /// `ui::rule` paints its `LineSegment` on the snapped coordinate at 200%; the arithmetic tests above would pass beside a call site with its own copy.
     #[test]
     fn the_align_rows_divider_paints_on_the_snapped_coordinate() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         ctx.set_pixels_per_point(2.0);
         let out = ctx.run_ui(
@@ -17755,7 +17876,7 @@ mod ramp_tests {
     /// flip: dropping the `monotonic_offset` call → fails the non-decreasing assertion (`0` after `100`).
     #[test]
     fn a_descending_ramp_is_clamped_the_way_the_canvas_clamps_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (red, blue) = (
@@ -17795,7 +17916,7 @@ mod slider_ink_tests {
     /// flip: shadow offset `center().y + 1.0` to `+ 2.0` → the bottom assertion fails (`2` against `1`); to `center().y` → it fails the other way.
     #[test]
     fn a_sliders_shadow_leaves_the_row_by_exactly_one_point() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut value = 0.5_f64;
         let mut row = egui::Rect::NOTHING;
@@ -17851,7 +17972,7 @@ mod zero_sense_hover_tests {
     #[test]
     fn a_row_that_senses_nothing_is_hovered_only_while_it_is_on_top() {
         let hovered_with_a_widget_over_it = |covered: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let at = egui::pos2(50.0, 10.0);
             let mut out = false;
@@ -17869,7 +17990,7 @@ mod zero_sense_hover_tests {
                         let (rect, resp) =
                             ui.allocate_exact_size(egui::vec2(200.0, 20.0), egui::Sense::empty());
                         if covered {
-                            ui.interact(rect, ui.id().with("over"), egui::Sense::click());
+                            ui.interact(rect, ui.scope_id().with("over"), egui::Sense::click());
                         }
                         out = resp.hovered();
                     },
@@ -17899,7 +18020,7 @@ mod segmented_disabled_tests {
 
     /// Tabs through a three-cell segmented control with cell `disabled` unavailable and returns how many distinct widgets the keyboard reaches.
     fn tab_stops(disabled: usize) -> usize {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut seen: Vec<egui::Id> = Vec::new();
         let frame = |events: Vec<egui::Event>| {
@@ -17966,7 +18087,7 @@ mod hairline_weight_tests {
 
     /// The height `menu_sep` paints, in points, at `ppp`.
     fn painted_rule(ppp: f32) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         ctx.set_pixels_per_point(ppp);
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -18071,7 +18192,7 @@ mod face_swatch_tests {
     /// call `face_swatch`.
     #[test]
     fn the_swatch_stands_on_the_glyph() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = glyph_of(&ctx);
         let (x, advance, face, pad) = glyph_of(&ctx);
@@ -18120,7 +18241,7 @@ mod picture_swatch_tests {
     /// A 30% picture fill draws a fainter chip than an opaque one, whose tint is the identity `WHITE`.
     #[test]
     fn a_faded_picture_chip_is_drawn_faded() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -18152,7 +18273,7 @@ mod picture_swatch_tests {
     /// The chip tint is a grey multiplier (r = g = b), so the picture keeps its hues.
     #[test]
     fn the_chip_tint_stays_grey_so_the_picture_keeps_its_hues() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let t = chip_tint(&ctx, 0.4)[0];
@@ -18185,7 +18306,7 @@ mod double_click_tests {
                 ..Default::default()
             },
             |ui| {
-                let resp = ui.interact(AREA, egui::Id::new("probe"), egui::Sense::click());
+                let resp = ui.interact(AREA, egui::Id::unique("probe"), egui::Sense::click());
                 out = (double_clicked(ui, &resp), resp.double_clicked());
             },
         );
@@ -18210,7 +18331,7 @@ mod double_click_tests {
     /// flip: dropping the `!l.double` term from the chain → fails "a third click on one spot is a single one".
     #[test]
     fn a_double_click_is_the_click_before_near_and_soon() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(Default::default(), |_| {});
         pass(&ctx, Vec::new());
         let (a, b) = (egui::pos2(50.0, 50.0), egui::pos2(300.0, 200.0));
@@ -18258,7 +18379,7 @@ mod stroke_glyph_tests {
 
     /// The ink `g` lays down drawn in its own box at the origin, as rects.
     fn ink(g: StrokeGlyph<'_>) -> (egui::Rect, Vec<egui::Rect>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, g.size());
         let out = ctx.run_ui(Default::default(), |ui| {
             stroke_glyph(ui.painter(), rect, g, egui::Color32::WHITE);
@@ -18337,7 +18458,7 @@ mod split_button_tests {
     /// flip: `split_button` laying its word out in `color::text()` → fails at "ink".
     #[test]
     fn a_split_button_word_wears_the_primary_ink() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let word = |shapes: &[egui::epaint::ClippedShape], text: &str| {
@@ -18375,7 +18496,7 @@ mod split_button_tests {
     /// flip: `bold` returning its text unchanged → fails at the comparison.
     #[test]
     fn bold_text_is_heavier() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut widths = (0.0, 0.0);
         for _ in 0..2 {
@@ -18397,7 +18518,7 @@ mod split_button_tests {
     /// flip: `text_area` without its scroll area's `max_height` → fails at the cap.
     #[test]
     fn a_text_area_stops_growing_at_its_last_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let height = |lines: usize| {
             let mut text = vec!["line"; lines].join("\n");
@@ -18406,7 +18527,7 @@ mod split_button_tests {
                 let _ = ctx.run_ui(Default::default(), |ui| {
                     let mut area = TextArea::new("", 2);
                     area.bare = true;
-                    area.id = Some(egui::Id::new(("area", lines)));
+                    area.id = Some(egui::Id::unique(("area", lines)));
                     let top = ui.cursor().top();
                     text_area(ui, &mut text, area);
                     h = ui.cursor().top() - top;
@@ -18430,7 +18551,7 @@ mod split_button_tests {
     /// flip: `text_area` without `min_scrolled_height` → fails at "held".
     #[test]
     fn a_short_capped_text_area_holds_its_height_past_the_cap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let height = |lines: usize| {
             let mut text = vec!["line"; lines].join("\n");
@@ -18439,7 +18560,7 @@ mod split_button_tests {
                 let _ = ctx.run_ui(Default::default(), |ui| {
                     let mut area = TextArea::new("hint", 3);
                     area.max_rows = 3;
-                    area.id = Some(egui::Id::new(("capped", lines)));
+                    area.id = Some(egui::Id::unique(("capped", lines)));
                     let top = ui.cursor().top();
                     text_area(ui, &mut text, area);
                     h = ui.cursor().top() - top;
@@ -18471,7 +18592,7 @@ mod split_button_tests {
     /// "three lines fit"; its edit centred vertically → fails at "at the top".
     #[test]
     fn a_framed_text_area_holds_its_rows_with_its_text_on_top() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let probe = |lines: usize| {
             let mut text = vec!["line"; lines].join("\n");
@@ -18479,7 +18600,7 @@ mod split_button_tests {
             for _ in 0..3 {
                 let out = ctx.run_ui(Default::default(), |ui| {
                     let mut area = TextArea::new("hint", 3);
-                    area.id = Some(egui::Id::new(("framed", lines)));
+                    area.id = Some(egui::Id::unique(("framed", lines)));
                     let top = ui.cursor().top();
                     field_top = text_area(ui, &mut text, area).rect.top();
                     h = ui.cursor().top() - top;
@@ -18521,7 +18642,7 @@ mod preview_tile_tests {
     /// flip: the picture drawn with `CornerRadius::ZERO` → fails at "rounded".
     #[test]
     fn a_filling_picture_takes_the_tile_s_corners() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let size = egui::vec2(120.0, 80.0);
         let texture = ctx.load_texture(
@@ -18558,7 +18679,7 @@ mod block_eyebrow_tests {
     /// flip: `labelled_in` taking `false` for `None` → fails at "lit over its controls".
     #[test]
     fn a_labelled_eyebrow_lights_under_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let control = std::cell::Cell::new(egui::Rect::NOTHING);
         let frame = |at: egui::Pos2, told: Option<bool>| {

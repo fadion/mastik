@@ -1672,7 +1672,7 @@ mod tests {
 
     /// An egui context with the theme's fonts loaded, for tests that measure type.
     fn shaped() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx
@@ -1770,7 +1770,7 @@ mod tests {
     #[test]
     fn the_left_bars_band_says_where_the_selection_ends() {
         let ctx = shaped();
-        let app_ctx = egui::Context::default();
+        let app_ctx = crate::theme::test_context();
         crate::theme::install(&app_ctx);
         let _ = app_ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&app_ctx);
@@ -2240,7 +2240,7 @@ mod guide_grab_tests {
     /// flip: `draw_guide_inner` reading a fixed 1pt base for the thickness → fails at "3pt".
     #[test]
     fn a_guide_draws_in_the_settings_colour_and_thickness() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 300.0);
         let pink = mastik_core::peniko::Color::from_rgb8(217, 70, 143);
@@ -2284,7 +2284,7 @@ mod guide_grab_tests {
     /// (`round`, then half a pixel for an odd width) → fails at 100%, a whole pixel out.
     #[test]
     fn a_guide_is_drawn_within_half_a_device_pixel_of_its_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         for step in 0..20 {
             let position = 300.0 + f64::from(step) / 20.0;
@@ -2332,7 +2332,7 @@ mod guide_grab_tests {
     /// passes even without the grab offset.
     #[test]
     fn pressing_a_guide_inside_its_pick_band_does_not_move_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         for (axis, position) in [
             (GuideAxis::Vertical, 200.0_f64),
             (GuideAxis::Horizontal, 150.0_f64),
@@ -2366,7 +2366,7 @@ mod guide_grab_tests {
     /// the pointer.
     #[test]
     fn a_guide_pulled_from_the_ruler_lands_under_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
         let p = egui::pos2(345.0, 120.0);
         app.begin_guide_drag(None, GuideAxis::Vertical, p, rect, ppp);
@@ -2397,7 +2397,7 @@ mod guide_grab_tests {
     /// `EditorSession::commit_inner` also drops a no-op transaction.
     #[test]
     fn the_guide_commit_table_answers_each_of_its_arms() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let bar = |axis: GuideAxis, rect: egui::Rect| match axis {
             // Inside the guide's own bar, which `discarding` reads.
             GuideAxis::Vertical => egui::pos2(rect.left() + THICKNESS / 2.0, 300.0),
@@ -2575,7 +2575,7 @@ mod guide_grab_tests {
     /// fails at the Delete assertion.
     #[test]
     fn a_hidden_guide_is_neither_nudged_nor_deleted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let down = mastik_core::kurbo::Vec2::new(0.0, 1.0);
 
         // The way a guide goes off screen without the selection being cleared.
@@ -2652,7 +2652,7 @@ mod guide_grab_tests {
     /// have their own guard in `draw_layout_grids` and do not read `guides_on`.
     #[test]
     fn focus_mode_leaves_the_guides_and_rulers_on_screen_and_live() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let down = mastik_core::kurbo::Vec2::new(0.0, 1.0);
         let (mut app, id, rect, _) = app_with_guide(&ctx, GuideAxis::Horizontal, 100.0);
         app.session.selection.set_guide(id);
@@ -2704,7 +2704,7 @@ mod guide_grab_tests {
     /// `dead_code` lint, which counts readers and proves nothing about the rule.
     #[test]
     fn toggling_the_rulers_mid_drag_does_not_change_what_the_release_means() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let bar = |rect: egui::Rect| egui::pos2(rect.left() + THICKNESS / 2.0, 300.0);
 
         // Control: rulers on throughout; out and back onto the bar is a discard.
@@ -2732,7 +2732,7 @@ mod guide_grab_tests {
         // 1: a new guide pulled out of the bar, where cancelling must create
         // nothing (an existing guide dropped on the bar is a legitimate edit).
         let pull = |flip: fn(&mut MastikApp)| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let mut app = MastikApp::headless(&ctx);
             app.canvas_px = (800, 600);
             app.show_rulers = true;
@@ -2867,7 +2867,7 @@ mod origin_tests {
     /// then reads 0 to the width (the control for the rotated case below).
     #[test]
     fn an_upright_frame_puts_the_origin_on_its_corner() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = app_with_a_frame(
             &ctx,
             Size::new(480.0, 320.0),
@@ -2904,7 +2904,7 @@ mod origin_tests {
     /// stop being axis-aligned bounds.
     #[test]
     fn a_rotated_frames_band_does_not_start_at_zero() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let turn = Affine::rotate(std::f64::consts::FRAC_PI_6);
         let (app, _) = app_with_a_frame(&ctx, Size::new(480.0, 320.0), Some(turn));
 
@@ -2948,7 +2948,7 @@ mod origin_tests {
     /// "nor a frame selected with something else".
     #[test]
     fn only_a_lone_selected_frame_moves_the_origin() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let at = Affine::translate((100.0, 60.0));
         let (mut app, frame) = app_with_a_frame(&ctx, Size::new(480.0, 320.0), Some(at));
         let rect = app.session.ids.mint();
@@ -2997,7 +2997,7 @@ mod origin_tests {
     #[test]
     fn the_band_spans_where_a_flex_item_is_drawn() {
         use mastik_core::container::{AlignItems, Display, Flex};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = app_with_a_frame(
             &ctx,
             Size::new(400.0, 200.0),

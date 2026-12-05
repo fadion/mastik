@@ -490,7 +490,7 @@ impl MastikApp {
         all.retain(|s| !s.rows.is_empty());
 
         let mut closed = false;
-        let moved = crate::ui::card_drag(ctx, egui::Id::new("cheatsheet"));
+        let moved = crate::ui::card_drag(ctx, egui::Id::unique("cheatsheet"));
         let mut card = crate::settings::card_modal_moved(ctx, "cheatsheet", moved);
         // No margin under the footer: it sits on the card's bottom edge, as the palette's does.
         card.frame = card.frame.map(|f| {
@@ -533,7 +533,7 @@ impl MastikApp {
                         egui::vec2(FILTER_W.min(inner - 170.0), crate::ui::CONTROL_H),
                         &mut sheet.filter,
                         "Filter by name or key",
-                        egui::Id::new("cheatsheet-filter"),
+                        egui::Id::unique("cheatsheet-filter"),
                     );
                     // Focused once, on open; a click elsewhere on the sheet may take it.
                     if opening {
@@ -1016,7 +1016,7 @@ mod tests {
             egui::Key::V => egui::Event::Paste("text".into()),
             _ => event(true),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mode = if text_mode {
             crate::input::Mode::TextInsert
         } else {
@@ -1024,11 +1024,13 @@ mod tests {
         };
         let mut out = Vec::new();
         for events in [vec![press], vec![event(false)]] {
-            let input = egui::RawInput {
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                events,
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(input, |ui| {
                 out.extend(crate::input::resolve(
                     ui.ctx(),
@@ -1047,22 +1049,24 @@ mod tests {
     /// open" (the opening press also closes it).
     #[test]
     fn the_chord_opens_the_sheet_and_closes_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         // The host's chord: ⌃⇧/ on macOS, whose ⇧⌘/ the system keeps.
         let chord = crate::input::cheatsheet_modifiers();
         let press = |app: &mut MastikApp, events: Vec<egui::Event>, modifiers| {
             let mut frame = eframe::Frame::_new_kittest();
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1320.0, 820.0),
-                )),
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1320.0, 820.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                events,
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         };
         let slash = || {
@@ -1166,7 +1170,7 @@ mod tests {
     }
 
     fn card_rect(ctx: &egui::Context) -> egui::Rect {
-        ctx.memory(|m| m.area_rect(egui::Id::new("cheatsheet")))
+        ctx.memory(|m| m.area_rect(egui::Id::unique("cheatsheet")))
             .expect("the card was drawn")
     }
 
@@ -1177,7 +1181,7 @@ mod tests {
     #[test]
     fn the_card_fits_the_window() {
         for (w, h, columns) in [(1320.0, 820.0, 3), (780.0, 560.0, 2), (520.0, 420.0, 1)] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = MastikApp::headless(&ctx);
             let size = egui::vec2(w, h);
@@ -1211,7 +1215,7 @@ mod tests {
     /// flip: drop `cheatsheet_ui`'s `set_max_height` → fails at the height, 241 of 544.
     #[test]
     fn clearing_the_filter_restores_the_height_at_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let size = egui::vec2(1320.0, 820.0);
@@ -1243,7 +1247,7 @@ mod tests {
     /// flip: `cheatsheet_ui` building its modal without `card_drag` → fails at "by its title".
     #[test]
     fn the_sheet_moves_by_its_title_not_its_filter() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let size = egui::vec2(1320.0, 820.0);
@@ -1292,7 +1296,7 @@ mod tests {
     /// flip: `text_mode_input` reading events under a modal → fails at the text.
     #[test]
     fn the_sheet_sends_no_keys_to_the_text_behind_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = app.session.ids.mint();
@@ -1405,19 +1409,21 @@ mod tests {
                     }
                 }
                 let key = key.unwrap_or_else(|| panic!("`{spelling}` names no key"));
-                let ctx = egui::Context::default();
+                let ctx = crate::theme::test_context();
                 let mut got = Vec::new();
-                let input = egui::RawInput {
+                let input = crate::input::with_modifiers(
+                    egui::RawInput {
+                        events: vec![egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        }],
+                        ..Default::default()
+                    },
                     modifiers,
-                    events: vec![egui::Event::Key {
-                        key,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers,
-                    }],
-                    ..Default::default()
-                };
+                );
                 let _ = ctx.run_ui(input, |ui| {
                     got = crate::input::resolve(
                         ui.ctx(),

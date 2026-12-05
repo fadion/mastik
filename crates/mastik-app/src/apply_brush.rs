@@ -811,7 +811,7 @@ impl MastikApp {
             self.keep_brush_pick_status();
             return;
         }
-        let area = self.transform_popover_area(ctx, egui::Id::new("apply-brush"));
+        let area = self.transform_popover_area(ctx, egui::Id::unique("apply-brush"));
         let brushes_differ = self.brush.mixed.brush && !self.brush.relinked;
         let (brush_name, brush_glyph) = match self.brush.brush.and_then(|b| self.session.doc.get(b))
         {
@@ -1189,7 +1189,7 @@ mod tests {
     /// name.
     #[test]
     fn applying_lands_one_named_step_and_selects_the_group() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.open_brush();
         app.brush.bake = true;
@@ -1220,7 +1220,7 @@ mod tests {
     /// named *Path*; a scatter makes one path per copy and says how many.
     #[test]
     fn a_kept_path_sits_hidden_under_the_copies() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, _) = path_and_leaf(&ctx);
         app.open_brush();
         app.brush.bake = true;
@@ -1242,7 +1242,7 @@ mod tests {
     /// flip: `close_brush` keeping the gesture preview → fails at "nothing shown".
     #[test]
     fn cancel_leaves_everything_as_it_was() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         let revision = app.session.revision();
         app.open_brush();
@@ -1261,7 +1261,7 @@ mod tests {
     /// fails at "the card opens".
     #[test]
     fn a_path_alone_opens_the_card_for_a_brush_to_be_picked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.session.selection.set_one(path);
         assert_eq!(app.brush_refusal(), None, "one path can take a brush");
@@ -1291,7 +1291,7 @@ mod tests {
     /// More than two layers are refused with the row's sentence, and no card opens.
     #[test]
     fn a_selection_without_a_path_is_refused_by_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         let third = app.session.ids.mint();
         let page = app.session.doc.first_page();
@@ -1320,7 +1320,7 @@ mod tests {
     /// refused".
     #[test]
     fn picking_takes_a_shape_but_not_the_path() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         let other = app.session.ids.mint();
         let page = app.session.doc.first_page();
@@ -1365,7 +1365,7 @@ mod tests {
     /// refusal stays".
     #[test]
     fn the_pick_wait_keeps_its_status() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = path_and_leaf(&ctx);
         app.open_brush();
         app.brush.picking = true;
@@ -1384,7 +1384,7 @@ mod tests {
     /// *Swap brush and path* trades the two when the swapped pair fits.
     #[test]
     fn swapping_trades_brush_and_path() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.open_brush();
         app.swap_brush();
@@ -1396,9 +1396,9 @@ mod tests {
     /// flip: `brush_ui` holding the body to Scatter's height → fails at "taller".
     #[test]
     fn the_card_takes_each_modes_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = path_and_leaf(&ctx);
-        let id = egui::Id::new("apply-brush");
+        let id = egui::Id::unique("apply-brush");
         crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
         app.open_brush();
         let height = |app: &mut MastikApp| {
@@ -1420,8 +1420,8 @@ mod tests {
     #[test]
     fn a_right_click_winds_a_width_scrub_back() {
         use crate::repeat::tests::scrub_then_right_click;
-        let id = egui::Id::new("apply-brush");
-        let ctx = egui::Context::default();
+        let id = egui::Id::unique("apply-brush");
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = path_and_leaf(&ctx);
         crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
         app.open_brush();
@@ -1449,7 +1449,7 @@ mod tests {
     /// spent".
     #[test]
     fn the_preview_spends_no_ids() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = path_and_leaf(&ctx);
         app.open_brush();
         app.brush.bake = true;
@@ -1466,7 +1466,7 @@ mod tests {
     /// "the preview draws the brush".
     #[test]
     fn applying_links_a_live_brush_by_default() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.open_brush();
         app.refresh_brush_preview();
@@ -1497,7 +1497,7 @@ mod tests {
     /// *Edit brush* step, and *Remove brush* drops the link as its own step.
     #[test]
     fn edit_brush_writes_the_options_and_remove_drops_them() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.open_brush();
         app.brush.scatter = true;
@@ -1582,7 +1582,7 @@ mod tests {
     /// fails at "each keeps its own brush".
     #[test]
     fn edit_brush_over_two_layers_keeps_each_ones_brush() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let art = Mode::Art(Art::DEFAULT);
         let (mut app, [path, other, leaf, dot]) = two_brushed(&ctx, art, art);
         assert!(app.brush.mixed.brush, "the brushes differ");
@@ -1606,7 +1606,7 @@ mod tests {
     /// own seed".
     #[test]
     fn edit_brush_keeps_each_layers_mixed_options() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let seeded = |seed| {
             Mode::Scatter(Scatter {
                 seed,
@@ -1637,7 +1637,7 @@ mod tests {
     /// kind".
     #[test]
     fn edit_brush_over_two_kinds_keeps_each_ones_until_one_is_picked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let art = Mode::Art(Art {
             width: 2.0,
             ..Art::DEFAULT
@@ -1671,7 +1671,7 @@ mod tests {
     /// "the brushed path is baked".
     #[test]
     fn deleting_the_brush_bakes_its_user_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.open_brush();
         app.commit_brush();
@@ -1709,7 +1709,7 @@ mod tests {
     /// fails at "the new brush".
     #[test]
     fn applying_a_new_brush_to_a_brushed_path_relinks_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, _) = path_and_leaf(&ctx);
         app.open_brush();
         app.commit_brush();

@@ -1287,14 +1287,14 @@ impl MastikApp {
         let note = self.palette_target_note(target);
         let area = crate::ui::canvas_popup_area(
             ctx,
-            egui::Id::new("command-palette"),
+            egui::Id::unique("command-palette"),
             canvas,
             egui::Vec2::ZERO,
         );
         let moved = ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
         let mut clicked: Option<usize> = None;
         let mut hovered: Option<usize> = None;
-        let modal = egui::Modal::new(egui::Id::new("command-palette"))
+        let modal = egui::Modal::new(egui::Id::unique("command-palette"))
             .area(area)
             .backdrop_color(egui::Color32::TRANSPARENT)
             // Batch rename's card, as every popup over the canvas wears.
@@ -1432,7 +1432,7 @@ fn palette_field(ui: &mut egui::Ui, pal: &mut Palette) {
             )]
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut pal.query)
-                    .id(egui::Id::new("command-palette-field"))
+                    .id(egui::Id::unique("command-palette-field"))
                     .frame(egui::Frame::NONE)
                     .desired_width(f32::INFINITY)
                     .font(egui::FontId::proportional(crate::ui::HEAD_PT))
@@ -1997,7 +1997,7 @@ pub(crate) mod tests {
     #[test]
     fn recent_keeps_a_run_by_its_script() {
         use mastik_core::{Operation, Script, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let add = |app: &mut MastikApp, name: &str, index: usize| {
@@ -2042,7 +2042,7 @@ pub(crate) mod tests {
     /// "inside the card".
     #[test]
     fn a_long_right_text_stays_inside_the_footer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let card = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(560.0, 200.0));
         let copied = format!("Enter copies {}\nand more", "x".repeat(400));
@@ -2156,7 +2156,7 @@ pub(crate) mod tests {
     /// flip: `Run::Cmd` not setting `rail.chart` → fails at "radar arms Radar".
     #[test]
     fn a_chart_alias_arms_its_kind() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let none = egui::Modifiers::NONE;
@@ -2180,15 +2180,17 @@ pub(crate) mod tests {
         modifiers: egui::Modifiers,
     ) {
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1320.0, 820.0),
-            )),
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            events,
-            ..Default::default()
-        };
+        );
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
     }
 
@@ -2216,7 +2218,7 @@ pub(crate) mod tests {
     /// flip: dropping `Ctrl+K`'s row from `input::BINDINGS` → fails at "Ctrl+K opens".
     #[test]
     fn ctrl_k_typing_and_enter_run_the_top_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let none = egui::Modifiers::NONE;
@@ -2251,7 +2253,7 @@ pub(crate) mod tests {
     /// "a field has the keyboard".
     #[test]
     fn show_card_focuses_the_cards_first_field() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = add_rect(&mut app);
@@ -2285,13 +2287,13 @@ pub(crate) mod tests {
         );
         let focused = ctx.memory(|m| m.focused());
         assert!(focused.is_some(), "a field has the keyboard");
-        assert_ne!(focused, Some(egui::Id::new("command-palette-field")));
+        assert_ne!(focused, Some(egui::Id::unique("command-palette-field")));
     }
 
     /// `Escape` closes the palette and nothing else: the selection stays.
     #[test]
     fn escape_closes_only_the_palette() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = add_rect(&mut app);
@@ -2319,7 +2321,7 @@ pub(crate) mod tests {
     /// *Ungroup* assertion.
     #[test]
     fn a_rectangles_rows_keep_the_left_out_verbs_apart() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = add_rect(&mut app);
@@ -2354,7 +2356,7 @@ pub(crate) mod tests {
     fn an_instances_rows_leave_out_the_make_list_head() {
         use mastik_core::verbs::{self, Ctx};
         use serde_json::json;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let verb = |app: &mut MastikApp, name: &str, args: serde_json::Value| {
@@ -2405,7 +2407,7 @@ pub(crate) mod tests {
     #[test]
     fn exporting_as_another_tools_file_needs_no_selection() {
         use crate::panels::EditableFormat;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.toggle_palette(&ctx);
@@ -2433,7 +2435,7 @@ pub(crate) mod tests {
     /// `runnable` → fails at the *Align* labels.
     #[test]
     fn a_submenus_verbs_are_commands_and_its_head_is_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let a = add_rect(&mut app);
@@ -2503,7 +2505,7 @@ pub(crate) mod tests {
     /// palette stays open".
     #[test]
     fn go_to_document_lists_the_library_and_opens_the_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let root = std::env::temp_dir().join(format!("mastik-pal-docs-{}", std::process::id()));
@@ -2572,7 +2574,7 @@ pub(crate) mod tests {
     /// card was not cut".
     #[test]
     fn a_wordless_query_finds_its_layer_and_runs_no_command() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let card = add_rect(&mut app);
@@ -2595,7 +2597,7 @@ pub(crate) mod tests {
             ("Slash", egui::Key::Slash),
             ("Questionmark", egui::Key::Questionmark),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = MastikApp::headless(&ctx);
             type_into_palette(&ctx, &mut app, "x");
@@ -2611,7 +2613,7 @@ pub(crate) mod tests {
     /// flip: `topmost_selected` answering `sel.first()` → fails here.
     #[test]
     fn the_target_is_the_topmost_selected_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (a, b, c) = (
             add_named(&mut app, "A"),
@@ -2635,7 +2637,7 @@ pub(crate) mod tests {
     #[test]
     fn name_hits_lists_in_panel_order_case_folded() {
         use mastik_core::{NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let low = add_named(&mut app, "card low");
         let s = &mut app.session;
@@ -2673,7 +2675,7 @@ pub(crate) mod tests {
     /// flip: the `reset_for` block highlighting index 0 → fails here.
     #[test]
     fn the_highlight_skips_a_dim_top_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         type_into_palette(&ctx, &mut app, "re");
@@ -2692,7 +2694,7 @@ pub(crate) mod tests {
     /// flip: `palette_commands` passing no reason for it → fails here.
     #[test]
     fn publish_kit_is_dim_outside_a_kit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_palette(&ctx);
         let pal = app.palette.take().expect("open");
@@ -2717,7 +2719,7 @@ pub(crate) mod tests {
         use mastik_core::kurbo::Size;
         use mastik_core::prototype::{Flow, PagePlay};
         use mastik_core::{NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let root = app.session.ids.mint();
         app.session
@@ -2784,7 +2786,7 @@ pub(crate) mod tests {
     #[test]
     fn the_document_menu_and_the_quarter_turns_are_in_the_palette() {
         use mastik_core::{IdSource, NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_palette(&ctx);
         let pal = app.palette.take().expect("open");

@@ -300,7 +300,7 @@ mod tests {
         use mastik_core::kurbo::Size;
         use mastik_core::peniko::Color;
         use mastik_core::{Fill, NodeKind, Operation, Transaction, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
         let mesh = MeshGradient::grid(2, 2, |_, _| Color::BLACK);

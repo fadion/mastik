@@ -494,7 +494,7 @@ mod tests {
     #[test]
     fn the_update_chip_is_a_toolbar_pill() {
         use crate::ui::FieldButton;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let texts = |draw: &mut dyn FnMut(&mut egui::Ui)| {
             let mut shapes = Vec::new();
@@ -711,7 +711,7 @@ mod tests {
     /// predicted site.
     #[test]
     fn only_a_staged_update_makes_the_chip_a_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let run = |state: &UpdateState, events: Vec<egui::Event>| {
             let mut clicked = false;
@@ -807,7 +807,7 @@ mod tests {
     /// *"nothing found arms the next round"*.
     #[test]
     fn a_settled_round_stages_the_update_and_rearms_only_while_it_can_change() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut u, tx) = live(&ctx);
         let next = |u: &Updater| u.live.as_ref().unwrap().next;
         // What `poll` does as a round starts, which is what a settle answers.
@@ -854,7 +854,7 @@ mod tests {
     /// repaints whatever is asked, so it is the second pass that has teeth.
     #[test]
     fn the_recheck_wake_is_asked_for_on_every_pass() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut u, _tx) = live(&ctx);
         u.live.as_mut().unwrap().next = Some(Instant::now() + RECHECK_INTERVAL);
         for pass in 0..3 {
@@ -878,7 +878,7 @@ mod tests {
     /// `restart_on_exit` check removed fails the same assertion.
     #[test]
     fn a_restart_applies_at_the_exit_and_a_cancelled_close_applies_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut u, _tx) = live(&ctx);
         u.state = UpdateState::Ready {
             version: "0.5.0".into(),
@@ -925,7 +925,7 @@ mod tests {
     /// since the click holds it back too"*.
     #[test]
     fn another_mastik_running_holds_the_update_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut u, _tx) = live(&ctx);
         u.staged = Some(asset("0.5.0"));
         let mut said = Restart::Nothing;

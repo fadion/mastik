@@ -482,7 +482,7 @@ impl MastikApp {
         // the arrows would nudge the selection and move the highlight at once.
         // Asked before the field is drawn, which is before a single-line field
         // lets go of the keyboard on `Enter`.
-        let typing = ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_ID)));
+        let typing = ctx.memory(|m| m.has_focus(egui::Id::unique(SEARCH_ID)));
         if typing && !results.is_empty() {
             let (down, up, enter) = ctx.input(|i| {
                 (
@@ -1329,7 +1329,7 @@ fn draw_ghost(
     let Some(at) = ctx.pointer_latest_pos() else {
         return;
     };
-    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("kit-tile-drag"));
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("kit-tile-drag"));
     let painter = ctx.layer_painter(layer);
     match &ghost.picture {
         Some((texture, world)) if !panel.contains(at) => {
@@ -1349,7 +1349,7 @@ fn draw_ghost(
             let well = egui::Rect::from_center_size(at, egui::vec2(96.0, TILE_H));
             match &item.tile {
                 Some(t) => {
-                    let size = t.size_vec2();
+                    let size = t.resolution_vec2();
                     let k = (well.width() / size.x).min(well.height() / size.y);
                     let shown = egui::Rect::from_center_size(well.center(), size * k);
                     painter.image(t.id(), shown, crate::thumbs::FULL_UV, egui::Color32::WHITE);
@@ -1435,7 +1435,7 @@ fn search_field(ui: &mut egui::Ui, query: &mut String, focus: &mut bool) -> bool
         egui::vec2(ui.available_width(), SEARCH_H),
         query,
         "Search components",
-        egui::Id::new(SEARCH_ID),
+        egui::Id::unique(SEARCH_ID),
     );
     // Focused once, when the picker opens — not whenever nothing else holds the
     // keyboard, which would keep the keymap dead for as long as the picker is
@@ -1582,7 +1582,7 @@ fn tiles(ui: &mut egui::Ui, items: &[Item], out: &mut Out<'_>) {
                 // Keyed by what the tile places, not where it sits: a list
                 // scrolled under a drag would otherwise re-key the tile and
                 // drop the drag.
-                ui.id().with(match &item.source {
+                ui.scope_id().with(match &item.source {
                     Source::Local(id) => ("kit-tile", String::new(), *id),
                     Source::Kit { id, top, .. } => ("kit-tile", id.clone(), *top),
                 }),
@@ -1622,7 +1622,7 @@ fn draw_tile_on(p: &egui::Painter, cell: egui::Rect, item: &Item, lit: bool) {
     }
     if let Some(t) = &item.tile {
         let room = well.shrink(6.0);
-        let size = t.size_vec2();
+        let size = t.resolution_vec2();
         let k = (room.width() / size.x).min(room.height() / size.y);
         let shown = egui::Rect::from_center_size(room.center(), size * k);
         p.image(t.id(), shown, crate::thumbs::FULL_UV, egui::Color32::WHITE);
@@ -1665,7 +1665,7 @@ fn results_list(ui: &mut egui::Ui, items: &[Item], highlight: usize, out: &mut O
         let (kit, top) = key_of(&item.source);
         let resp = ui.interact(
             rect,
-            ui.id().with(("kit-result", kit, top)),
+            ui.scope_id().with(("kit-result", kit, top)),
             egui::Sense::click_and_drag(),
         );
         let alpha = out.take(ui, &resp, item);
@@ -1681,7 +1681,7 @@ fn results_list(ui: &mut egui::Ui, items: &[Item], highlight: usize, out: &mut O
         );
         p.rect_filled(thumb, egui::CornerRadius::same(3), color::text_a(26));
         if let Some(t) = &item.tile {
-            let size = t.size_vec2();
+            let size = t.resolution_vec2();
             let k = (thumb.width() / size.x).min(thumb.height() / size.y);
             let shown = egui::Rect::from_center_size(thumb.center(), size * k);
             p.image(t.id(), shown, crate::thumbs::FULL_UV, egui::Color32::WHITE);
@@ -1759,7 +1759,7 @@ fn results_list(ui: &mut egui::Ui, items: &[Item], highlight: usize, out: &mut O
 /// under the pointer moves. In private mode only the (masked) name.
 fn hover_card(ctx: &egui::Context, item: &Item, panel: egui::Rect, row: egui::Rect) {
     let private = crate::private::on();
-    ui::rail_hover_card(ctx, egui::Id::new("kit-picker-card"), panel, row, |ui| {
+    ui::rail_hover_card(ctx, egui::Id::unique("kit-picker-card"), panel, row, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 7.0;
@@ -2110,7 +2110,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tile_dropped_on_a_frame_lands_inside_it() {
         use mastik_core::kurbo::{Point, Size};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("drop-into");
         let (id, _set, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -2213,7 +2213,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tile_dropped_on_a_frame_that_cannot_be_seen_lands_on_the_canvas() {
         use mastik_core::kurbo::{Point, Size};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("drop-unseen");
         let (id, _set, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -2280,7 +2280,7 @@ pub(crate) mod tests {
     /// the instance left at its main's own place, `(40, 15)`.
     #[test]
     fn a_click_places_a_kit_component_at_the_viewport_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("place");
         let (id, set, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -2332,7 +2332,7 @@ pub(crate) mod tests {
     /// once the kit is gone"*, the heading falling back to *Kit*.
     #[test]
     fn a_vendored_main_names_its_kit_even_when_the_kit_is_gone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("heading");
         let (id, _, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -2383,14 +2383,14 @@ pub(crate) mod tests {
     /// focused"*.
     #[test]
     fn the_picker_gives_the_keyboard_back_and_escape_closes_one_thing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("focus");
         let mut app = app_on(&ctx, root.clone());
         app.toggle_kit_picker();
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
-        let field = egui::Id::new("kit-picker-search");
+        let field = egui::Id::unique("kit-picker-search");
         assert!(ctx.memory(|m| m.has_focus(field)), "focused on opening");
 
         // The field let go — a click elsewhere, a placement — and stays let go.
@@ -2435,7 +2435,7 @@ pub(crate) mod tests {
     /// with its version and count, its components under the frame they sat in.
     #[test]
     fn browsing_moves_a_kit_above_the_fold_once_it_is_used() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("browse");
         let (id, _, badge) = file_kit(&root);
@@ -2486,7 +2486,7 @@ pub(crate) mod tests {
     /// *"let go over the panel, nothing placed"*.
     #[test]
     fn a_dragged_tile_places_where_it_lands_and_open_library_goes_to_kits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("drag");
         let mut app = app_on(&ctx, root.clone());
@@ -2634,7 +2634,7 @@ pub(crate) mod tests {
     /// driven — a font's arrival cannot be faked headlessly.
     #[test]
     fn local_pictures_redraw_only_a_changed_main_once_settled() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut ids = IdSource::new(0xBD);
         let r = ids.mint();
         let mut doc = Document::new(r);
@@ -2741,7 +2741,7 @@ pub(crate) mod tests {
     /// through Beacon"*.
     #[test]
     fn a_kit_nested_in_another_kits_main_counts_as_used() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("nested-used");
         let (atlas, _, badge) = file_kit(&root);
         let atlas_doc =
@@ -2812,7 +2812,7 @@ pub(crate) mod tests {
     /// earlier, at *"the cancelling right-click opens no menu"*.
     #[test]
     fn a_right_click_takes_a_picker_drag_away() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("drag-cancel");
         let mut app = app_on(&ctx, root.clone());
@@ -2922,7 +2922,7 @@ pub(crate) mod tests {
     /// → fails at "the click still places".
     #[test]
     fn a_placement_survives_the_picker_closing_in_its_wait() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("close-wait");
         let (id, _, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -2951,7 +2951,7 @@ pub(crate) mod tests {
     /// *"deleted, not used"*.
     #[test]
     fn a_kit_is_used_only_while_an_instance_is_on_the_page() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("used");
         let (id, _, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -2991,7 +2991,7 @@ pub(crate) mod tests {
     /// dims"*, 255 against 251.
     #[test]
     fn local_mains_lead_and_a_result_drags_at_the_components_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("result-drag");
         let (id, _, badge) = file_kit(&root);
@@ -3181,7 +3181,7 @@ pub(crate) mod tests {
     /// area height on the first frame, kept ever after.
     #[test]
     fn the_picker_keeps_one_height_whatever_it_holds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("height");
         let (id, _, _) = file_kit(&root);
@@ -3199,7 +3199,7 @@ pub(crate) mod tests {
                 let _ = ctx.run_ui(input(), |_| app.kit_picker_ui(&ctx));
                 app.kit_shelf.settle();
             }
-            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("kit-picker"));
+            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("kit-picker"));
             ctx.memory(|m| m.area_rect(layer.id)).expect("drawn")
         };
         app.toggle_kit_picker();
@@ -3231,7 +3231,7 @@ pub(crate) mod tests {
     /// picker's Enter"* (§15 D1023).
     #[test]
     fn search_finds_a_set_by_its_variant_and_enter_places_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("search");
         let (id, _, _) = file_kit(&root);
@@ -3267,7 +3267,7 @@ pub(crate) mod tests {
         };
         // **With the field let go, `Enter` is someone else's** (§15 D1023): a
         // group stepped into, a field committed — and nothing is placed.
-        let field = egui::Id::new(SEARCH_ID);
+        let field = egui::Id::unique(SEARCH_ID);
         ctx.memory_mut(|m| m.surrender_focus(field));
         let before = app.session.doc.clone();
         let _ = ctx.run_ui(enter(), |_| app.kit_picker_ui(&ctx));
@@ -3302,7 +3302,7 @@ pub(crate) mod tests {
     /// not flipped on its own.
     #[test]
     fn a_mains_pictures_are_drawn_as_it_lands() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut ids = IdSource::new(0xDF);
         let root = ids.mint();
         let mut doc = Document::new(root);
@@ -3384,7 +3384,7 @@ pub(crate) mod tests {
         let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let panel = egui::Rect::from_min_size(egui::pos2(0.0, 300.0), egui::vec2(200.0, 300.0));
         let at = egui::pos2(700.0, 100.0);
-        let inspector = egui::LayerId::new(egui::Order::Middle, egui::Id::new("inspector"));
+        let inspector = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("inspector"));
         assert!(super::dropped_on_canvas(at, canvas, panel, None));
         assert!(super::dropped_on_canvas(
             at,
@@ -3480,7 +3480,7 @@ pub(crate) mod tests {
     /// a copy of the set itself, a plain frame linked to nothing.
     #[test]
     fn a_kit_the_library_lost_is_listed_by_its_copies() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("lost");
         let (id, set, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -3552,7 +3552,7 @@ pub(crate) mod tests {
     /// *Unreadable*.
     #[test]
     fn a_kit_not_published_and_one_unreadable_say_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("states");
         let (atlas, _, _) = file_kit(&root);
         let mut ids = IdSource::new(0xBC);
@@ -3689,7 +3689,7 @@ pub(crate) mod tests {
     /// flip: `ui::RAIL_CARD_DELAY` at 0 → fails at "not before it has rested".
     #[test]
     fn a_resting_pointer_shows_the_card_and_alt_click_opens_the_link() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("docs-card");
         let mut app = app_on(&ctx, root.clone());
@@ -3733,7 +3733,7 @@ pub(crate) mod tests {
             out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
             v
         };
-        ctx.memory_mut(|mem| mem.surrender_focus(egui::Id::new(SEARCH_ID)));
+        ctx.memory_mut(|mem| mem.surrender_focus(egui::Id::unique(SEARCH_ID)));
         let mut out = run(&mut app, 0.0, Vec::new());
         for i in 1..4 {
             out = run(&mut app, 0.01 * f64::from(i), Vec::new());
@@ -3761,11 +3761,13 @@ pub(crate) mod tests {
             modifiers: egui::Modifiers::ALT,
         };
         let alt = |t| {
-            let mut input = egui::RawInput {
-                time: Some(t),
-                modifiers: egui::Modifiers::ALT,
-                ..Default::default()
-            };
+            let mut input = crate::input::with_modifiers(
+                egui::RawInput {
+                    time: Some(t),
+                    ..Default::default()
+                },
+                egui::Modifiers::ALT,
+            );
             input.events.push(press(t < 1.95));
             input
         };
@@ -3797,7 +3799,7 @@ pub(crate) mod tests {
     /// *"the lit result placed"* with *Badge*.
     #[test]
     fn arrow_down_lights_the_next_result_and_enter_places_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("arrows");
         let (_, _, _) = file_kit(&root);
@@ -3831,7 +3833,7 @@ pub(crate) mod tests {
             })
             .collect();
         assert_eq!(rows, ["Badge", "Button"], "the fixture: two results");
-        ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique(SEARCH_ID)));
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         let _ = ctx.run_ui(key(egui::Key::ArrowDown), |_| app.kit_picker_ui(&ctx));
         let _ = ctx.run_ui(key(egui::Key::Enter), |_| app.kit_picker_ui(&ctx));
@@ -3854,7 +3856,7 @@ pub(crate) mod tests {
     /// flip: `land_kit_place` without its revision check → fails at "placed after the undo".
     #[test]
     fn a_placement_built_before_an_undo_is_built_again() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("rebuild");
         let (id, _, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -3891,7 +3893,7 @@ pub(crate) mod tests {
     /// dropped) fails *"the first ask places"* with *Small*.
     #[test]
     fn a_second_ask_while_one_waits_is_dropped() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("second-ask");
         let (id, set, badge) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
@@ -3926,7 +3928,7 @@ pub(crate) mod tests {
     /// with 2000 × 30.
     #[test]
     fn a_drags_picture_is_capped_at_half_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut ids = IdSource::new(0xCA);
         let root = ids.mint();
         let mut doc = Document::new(root);
@@ -3997,7 +3999,7 @@ pub(crate) mod tests {
     #[test]
     fn open_library_leaves_an_old_search_for_kits() {
         use crate::panels::dashboard::Nav;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("open-library");
         let mut app = app_on(&ctx, root.clone());

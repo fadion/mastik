@@ -355,7 +355,7 @@ impl MastikApp {
             (flyout.held && pointer.is_some_and(|p| at.contains(p))).then_some(m)
         });
         let mut picked = None;
-        let area = egui::Area::new(egui::Id::new("rail-flyout"))
+        let area = egui::Area::new(egui::Id::unique("rail-flyout"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -439,7 +439,7 @@ mod tests {
 
     impl Rig {
         fn new(group: Group) -> Self {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let app = MastikApp::headless(&ctx);
             let mut rig = Self {
@@ -455,16 +455,18 @@ mod tests {
         }
 
         fn frame(&mut self, time: f64, events: Vec<egui::Event>) {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(800.0, 600.0),
-                )),
-                time: Some(time),
-                events,
-                modifiers: self.modifiers,
-                ..Default::default()
-            };
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                self.modifiers,
+            );
             let (app, group) = (&mut self.app, self.group);
             let mut slot = egui::Rect::NOTHING;
             let _ = self.ctx.run_ui(input, |ui| {
@@ -480,7 +482,7 @@ mod tests {
         fn member(&self, i: usize) -> egui::Pos2 {
             let card = self
                 .ctx
-                .memory(|m| m.area_rect(egui::Id::new("rail-flyout")))
+                .memory(|m| m.area_rect(egui::Id::unique("rail-flyout")))
                 .expect("the row is open");
             card.min
                 + egui::Vec2::splat(PAD + ui::MENU_BORDER + BUTTON / 2.0)
@@ -783,7 +785,7 @@ mod tests {
     /// `rail.flyout.is_none()` (the row stays, and the press deselects).
     #[test]
     fn escape_on_the_row_leaves_the_selection_and_the_tool() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = crate::palette::tests::add_rect(&mut app);
@@ -821,7 +823,7 @@ mod tests {
     /// last assertion.
     #[test]
     fn hiding_the_rail_closes_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app_frame(&ctx, &mut app, Vec::new());

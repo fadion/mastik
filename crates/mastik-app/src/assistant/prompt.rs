@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn the_scope_is_named_and_leads_the_outline() {
         use crate::assistant::canvas::tests::add_frame;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.page;
         let login = add_frame(&mut app, page, "Login");
@@ -777,7 +777,7 @@ mod tests {
     #[test]
     fn pictures_are_named_or_described() {
         use crate::assistant::canvas::tests::add_frame;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.page;
         let home = add_frame(&mut app, page, "Home");
@@ -843,7 +843,7 @@ mod tests {
     /// flip: `preamble` leaving out `level` → fails at "told".
     #[test]
     fn a_new_level_is_told_in_the_preamble() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let app = crate::app::MastikApp::headless(&ctx);
         let snap = mastik_export::snapshot(&app.session.doc, &app.session.resolved);
         let s = preamble(&Turn {

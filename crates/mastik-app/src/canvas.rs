@@ -802,17 +802,21 @@ impl CanvasRenderer {
                 0 => return true,
                 1 => {
                     let rb = gpu.readback.take().expect("checked above");
-                    let data = rb.buf.slice(..).get_mapped_range();
-                    let pixels = loupe_pixels(rb.key.at, rb.origin, rb.extent, ground, |x, y| {
-                        let i = (y * rb.bytes_per_row + x * 4) as usize;
-                        [data[i], data[i + 1], data[i + 2], data[i + 3]]
-                    });
-                    drop(data);
+                    // A view that will not map is dropped like a failed map: the next
+                    // frame asks again.
+                    if let Ok(data) = rb.buf.slice(..).get_mapped_range() {
+                        let pixels =
+                            loupe_pixels(rb.key.at, rb.origin, rb.extent, ground, |x, y| {
+                                let i = (y * rb.bytes_per_row + x * 4) as usize;
+                                [data[i], data[i + 1], data[i + 2], data[i + 3]]
+                            });
+                        drop(data);
+                        self.sample = Some(Sample {
+                            key: rb.key,
+                            pixels,
+                        });
+                    }
                     rb.buf.unmap();
-                    self.sample = Some(Sample {
-                        key: rb.key,
-                        pixels,
-                    });
                 }
                 _ => gpu.readback = None,
             }
@@ -1385,7 +1389,7 @@ mod peek_tests {
     /// flip: `draw_canvas` without its `peeking` return → fails at "held, the grid is hidden"
     #[test]
     fn holding_backslash_hides_the_chrome_until_released() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
         app.show_rulers = false;
@@ -1438,17 +1442,19 @@ mod peek_tests {
     /// "ended by the `|` release".
     #[test]
     fn a_shifted_release_ends_the_peek_and_a_press_in_it_sits_out() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>, m: egui::Modifiers| {
             let _ = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(rect),
-                    events,
-                    modifiers: m,
-                    ..Default::default()
-                },
+                crate::input::with_modifiers(
+                    egui::RawInput {
+                        screen_rect: Some(rect),
+                        events,
+                        ..Default::default()
+                    },
+                    m,
+                ),
                 |ui| app.canvas_ui(ui),
             );
         };
@@ -1482,17 +1488,19 @@ mod peek_tests {
     /// the 7's release"; starting on the physical `\` key → fails at "no peek".
     #[test]
     fn an_option_typed_backslash_ends_on_its_own_key() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>, m: egui::Modifiers| {
             let _ = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(rect),
-                    events,
-                    modifiers: m,
-                    ..Default::default()
-                },
+                crate::input::with_modifiers(
+                    egui::RawInput {
+                        screen_rect: Some(rect),
+                        events,
+                        ..Default::default()
+                    },
+                    m,
+                ),
                 |ui| app.canvas_ui(ui),
             );
         };
@@ -1540,7 +1548,7 @@ mod space_down_tests {
     /// press it is then.
     #[test]
     fn a_focused_control_keeps_space_from_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let space = egui::Event::Key {
             key: egui::Key::Space,
             physical_key: None,
@@ -12767,7 +12775,7 @@ impl MastikApp {
                         if shown.is_none() {
                             ui.interact(
                                 scoped.inner.rect,
-                                ui.id().with(("degenerate-origin", on_y)),
+                                ui.scope_id().with(("degenerate-origin", on_y)),
                                 egui::Sense::empty(),
                             )
                             .on_hover_text(if on_y {
@@ -13768,6 +13776,7 @@ mod wheel_tests {
             unit,
             delta: egui::vec2(0.0, y),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers,
         }
     }
@@ -13783,7 +13792,7 @@ mod wheel_tests {
     }
 
     fn travel_with(ev: egui::Event, wheel: super::Wheel) -> (egui::Vec2, f32) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut out = (egui::Vec2::ZERO, 0.0);
         let input = egui::RawInput {
             events: vec![ev],
@@ -13889,14 +13898,14 @@ pub(crate) fn pinch_zoom(ctx: &egui::Context) -> f64 {
 fn origin_fields_layer(ids: &[NodeId]) -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new(("origin-fields", ids)),
+        egui::Id::unique(("origin-fields", ids)),
     )
 }
 
 /// The layer image editing's *Done* pill lives in; the pill and the wheel handler
 /// must agree on the id, as for [`origin_fields_layer`].
 fn crop_exit_layer(id: NodeId) -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Foreground, egui::Id::new(("crop-exit", id)))
+    egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(("crop-exit", id)))
 }
 
 /// Width of one origin pill, and the gap between the pair.
@@ -14541,7 +14550,7 @@ mod tests {
     /// flip: `marquee_range`'s chart arm removed → fails at "the chart, not its parts".
     #[test]
     fn the_chart_tool_clicks_a_chart_that_picks_whole() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.rail.chart = mastik_core::chart::ChartKind::Pie;
         app.choose_tool(Tool::Chart);
@@ -14578,7 +14587,7 @@ mod tests {
     /// flip: `create_tx` passing `Color::WHITE` for a frame → fails at "frame".
     #[test]
     fn a_drawn_layer_starts_in_the_settings_defaults() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let frame_fill = Color::from_rgb8(250, 240, 230);
         let shape_fill = Color::from_rgba8(30, 60, 90, 200);
@@ -14627,7 +14636,7 @@ mod tests {
     /// arm → fails at "the chart picks".
     #[test]
     fn a_chart_on_the_page_is_one_layer_to_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.rail.chart = mastik_core::chart::ChartKind::Column;
         app.choose_tool(Tool::Chart);
@@ -14655,7 +14664,7 @@ mod tests {
     /// flip: `begin_create` without its `chart_barred_here` check → fails at "the tool's words".
     #[test]
     fn the_chart_tool_inside_a_main_says_why() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.choose_tool(Tool::Frame);
         app.click_create(Point::new(-5000.0, -5000.0), false);
@@ -15016,7 +15025,7 @@ mod tests {
     #[test]
     fn the_size_pill_hangs_clear_of_the_bottom_handles_grab_radius() {
         let box_ = egui::Rect::from_min_max(egui::pos2(100.0, 80.0), egui::pos2(300.0, 200.0));
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -15604,7 +15613,7 @@ mod layout_grid_tests {
     /// Four columns reach the painter and divide the frame's width.
     #[test]
     fn a_frames_columns_reach_the_painter_and_divide_its_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let grid = LayoutGrid {
             count: 4,
@@ -15638,7 +15647,7 @@ mod layout_grid_tests {
     /// flip: read `resolved.world_transform` → fails at "the run spans the frame"
     #[test]
     fn the_bands_follow_a_frame_that_is_still_being_dragged() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let grid = LayoutGrid {
             count: 4,
@@ -15699,7 +15708,7 @@ mod layout_grid_tests {
     /// flip: reinstate `if self.focus { return; }` → fails at "focus mode is a chrome switch"
     #[test]
     fn a_hidden_grid_and_a_hidden_frame_draw_nothing_and_focus_mode_draws_anyway() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let visible = LayoutGrid::new(GridAxis::Columns);
         let hidden = LayoutGrid {
@@ -15736,7 +15745,7 @@ mod layout_grid_tests {
     /// flip: write over `LayoutGrid::visible` → fails at "the switch left the document alone"
     #[test]
     fn the_workspace_switch_hides_every_band_and_spends_no_per_grid_state() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let visible = LayoutGrid::new(GridAxis::Columns);
         let hidden = LayoutGrid {
@@ -15812,7 +15821,7 @@ mod layout_grid_tests {
     /// flip: drop the buffer read → fails at "the in-flight count is what is drawn"
     #[test]
     fn the_bands_follow_a_scrub_that_has_not_been_committed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let grid = LayoutGrid {
             count: 4,
@@ -15938,7 +15947,7 @@ mod grid_track_tests {
     /// flip: apply the offset to every subject → fails at "an item's container stays"
     #[test]
     fn a_selected_grid_draws_its_column_edges_and_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame) = app_with_grid(&ctx);
         assert_eq!(drawn(&app, &ctx), (Vec::new(), 0), "nothing selected");
@@ -15982,7 +15991,7 @@ mod grid_track_tests {
     /// flip: read `build::laid_grid` → fails at "the fr column's end follows the drag"
     #[test]
     fn the_lines_follow_a_resize_preview() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame) = app_with_grid(&ctx);
         app.session.selection.set(vec![frame]);
@@ -16082,7 +16091,7 @@ mod grid_track_tests {
     /// flip: read `resolved.world_transform` → fails at "moved 50 right"
     #[test]
     fn the_lines_follow_their_container_moved_and_turned() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame) = app_with_grid(&ctx);
         app.session.selection.set(vec![frame]);
@@ -16134,7 +16143,7 @@ mod grid_track_tests {
     /// flip: swap dash and dot → fails at "the columns dashed"
     #[test]
     fn explicit_edges_are_dashed_and_implicit_ones_dotted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame) = app_with_grid(&ctx);
         app.session.selection.set(vec![frame]);
@@ -16163,7 +16172,7 @@ mod grid_track_tests {
     #[test]
     fn a_layout_scrub_keeps_the_lines_and_any_other_hides_them() {
         use crate::app::ChromeHold;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame) = app_with_grid(&ctx);
         app.session.selection.set(vec![frame]);
@@ -16204,7 +16213,7 @@ mod grid_track_tests {
     #[test]
     fn a_moved_items_lines_are_the_grid_its_drop_reads() {
         use mastik_core::container::parse_tracks;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -16289,7 +16298,7 @@ mod grid_track_tests {
     /// flip: `dashed_in_view` returns `[a, b]` → fails at "a few hundred at 256×"; cut starts at `t0` → "whole periods from the top"; container cull off → "and no layout pass for it either"
     #[test]
     fn the_lines_are_cut_to_the_view_and_hold_their_dashes_still() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame) = app_with_grid(&ctx);
         app.session.selection.set(vec![frame]);
@@ -16348,7 +16357,7 @@ mod pivot_marker_tests {
 
     /// The galley the marker paints, at the origin.
     fn marker(weight: Marker) -> std::sync::Arc<egui::Galley> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx.run_ui(Default::default(), |ui| {
@@ -16392,7 +16401,7 @@ mod pivot_marker_tests {
     /// Nothing is painted behind the glyph.
     #[test]
     fn the_marker_paints_no_ground_behind_itself() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         for weight in [Marker::Editable, Marker::ReadOnly] {
@@ -16646,7 +16655,7 @@ mod drop_label_tests {
 
     /// The pill `paint_drop_label` paints, as a screen rect.
     fn pill(canvas: egui::Rect, at: egui::Pos2) -> egui::Rect {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx.run_ui(Default::default(), |ui| {
@@ -17004,8 +17013,8 @@ mod text_gesture {
     /// Press at `from`, move through `path`, release — reporting what the sensed
     /// region said over the whole gesture as `(clicked, drag_started, drag_stopped)`.
     fn gesture(from: egui::Pos2, path: &[egui::Pos2]) -> (bool, bool, bool) {
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("canvas-under-test");
+        let ctx = crate::theme::test_context();
+        let id = egui::Id::unique("canvas-under-test");
         let mut seen = (false, false, false);
         let mut t = 0.0_f64;
         let mut frame = |events: Vec<egui::Event>, seen: &mut (bool, bool, bool)| {
@@ -17364,7 +17373,7 @@ mod origin_pill_tests {
     use eframe::egui;
 
     fn ctx() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // One pass so the fonts exist to lay text out with.
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -17418,7 +17427,7 @@ mod origin_pill_tests {
                     ..Default::default()
                 },
                 |ui| {
-                    egui::Area::new(egui::Id::new("pill-row"))
+                    egui::Area::new(egui::Id::unique("pill-row"))
                         .order(egui::Order::Foreground)
                         .fixed_pos(at)
                         .show(ui.ctx(), |ui| {
@@ -17464,8 +17473,8 @@ mod overlay_claim {
     /// Press at `pos` with a `Foreground` area covering `over`, and report what the
     /// full-window canvas region beneath said: `(clicked, drag_started)`.
     fn canvas_saw(pos: egui::Pos2, over: egui::Rect) -> (bool, bool) {
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("canvas-under-test");
+        let ctx = crate::theme::test_context();
+        let id = egui::Id::unique("canvas-under-test");
         let mut seen = (false, false);
         let mut t = 0.0_f64;
         let mut frame = |events: Vec<egui::Event>, seen: &mut (bool, bool)| {
@@ -17483,7 +17492,7 @@ mod overlay_claim {
                 |ui| {
                     // The overlay first, the hostile order, so this tests the area
                     // rather than registration order.
-                    egui::Area::new(egui::Id::new("overlay"))
+                    egui::Area::new(egui::Id::unique("overlay"))
                         .order(egui::Order::Foreground)
                         .fixed_pos(over.min)
                         .show(ui.ctx(), |ui| {
@@ -17534,9 +17543,9 @@ mod overlay_claim {
     /// flip: ask for a layer id no area was created with → the exemption never matches
     #[test]
     fn the_layer_under_the_pointer_is_nameable() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let over = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(69.0, 20.0));
-        let ours = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("ours"));
+        let ours = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("ours"));
         let mut at_pill = None;
         let mut at_canvas = None;
         for _ in 0..3 {
@@ -17552,7 +17561,7 @@ mod overlay_claim {
                 |ui| {
                     ui.interact(
                         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0)),
-                        egui::Id::new("canvas"),
+                        egui::Id::unique("canvas"),
                         egui::Sense::click_and_drag(),
                     );
                     egui::Area::new(ours.id)
@@ -17610,18 +17619,20 @@ mod arrow_claim_tests {
 
     /// Drive `input::resolve` for one arrow key under one set of modifiers.
     fn keymap_claims(key: egui::Key, modifiers: egui::Modifiers) -> bool {
-        let ctx = egui::Context::default();
-        let raw = egui::RawInput {
+        let ctx = crate::theme::test_context();
+        let raw = crate::input::with_modifiers(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            },
             modifiers,
-            events: vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers,
-            }],
-            ..Default::default()
-        };
+        );
         let mut got = Vec::new();
         let _ = ctx.run_ui(raw, |ui| {
             // Insert mode resolves no nudge, so the step is immaterial.
@@ -17720,7 +17731,7 @@ mod headless_app_tests {
     /// An `MastikApp` can be built without a GPU.
     #[test]
     fn the_app_builds_headless_and_holds_a_document() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, a, _) = app_with_two_rects(&ctx);
         assert_eq!(
             app.session.doc.get(a).map(|n| n.kind()),
@@ -17736,7 +17747,7 @@ mod headless_app_tests {
     /// `Shift` inverts the proportion lock rather than setting it (an exclusive-or).
     #[test]
     fn shift_inverts_the_proportion_lock_rather_than_setting_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         let target = crate::preview::Target::Layer(a);
 
@@ -17764,7 +17775,7 @@ mod headless_app_tests {
     /// far rect must move (200 to 400) as well as grow.
     #[test]
     fn dragging_a_corner_of_a_multi_selection_scales_the_whole_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.session.selection.set(vec![a, b]);
         let opts = app.resize_opts(crate::preview::Target::Selection, false, false);
@@ -17795,7 +17806,7 @@ mod headless_app_tests {
     /// flip: drop the `Drag::Skew` arm from `selection_handles` → fails at the held side (`BottomLeft` moves)
     #[test]
     fn a_skewing_selections_frame_leans_rather_than_inflating() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -17880,7 +17891,7 @@ mod headless_app_tests {
     /// flip: `Drag::selection_frame` answers `None` for a rotation → the sides come back 236.6 and 309.8
     #[test]
     fn a_turning_selections_frame_turns_and_keeps_its_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -17951,7 +17962,7 @@ mod headless_app_tests {
     /// flip: drop `set_frame` from the skew release arm → the frame squares up; `Selection::frame` ignores its stored ids → the last assertion; compose with `IDENTITY` → the first of two gestures is lost
     #[test]
     fn a_sets_frame_outlives_the_gesture_and_dies_with_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18015,7 +18026,7 @@ mod headless_app_tests {
     /// flip: drop `forget_frame()` from `set` → fails here and in the sibling test; from `clear` alone changes nothing (defence in depth)
     #[test]
     fn deselecting_does_not_leave_an_orientation_to_come_back_to() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18067,7 +18078,7 @@ mod headless_app_tests {
     /// re-derivation.
     #[test]
     fn the_size_pill_measures_the_frame_the_handles_are_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18109,7 +18120,7 @@ mod headless_app_tests {
     #[test]
     fn an_alt_drag_copy_lands_above_its_own_original_in_either_pick_order() {
         for (pick, label) in [(false, "document order"), (true, "reverse pick order")] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, a, b) = app_with_two_rects(&ctx);
             app.session.selection.set(match pick {
                 false => vec![a, b],
@@ -18142,7 +18153,7 @@ mod headless_app_tests {
     /// selection keeps its transform box, handles and size badge.
     #[test]
     fn an_empty_group_in_the_selection_is_skipped_rather_than_fatal() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18206,7 +18217,7 @@ mod headless_app_tests {
     /// because `line_ends` is matched first.
     #[test]
     fn a_lone_line_gets_no_selection_chrome_but_a_line_in_a_set_does() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let rect_area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18250,7 +18261,7 @@ mod headless_app_tests {
     /// from `selection_handles`.
     #[test]
     fn a_lone_line_gets_no_size_badge_and_a_rect_does() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
@@ -18347,7 +18358,7 @@ mod headless_app_tests {
     /// nudge of nothing writes nothing".
     #[test]
     fn the_node_tool_edits_a_stretched_path_as_drawn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(900);
         let (frame, id) = (ids.mint(), ids.mint());
@@ -18449,7 +18460,7 @@ mod headless_app_tests {
     /// handle"; mid-drag dropping the held keys → fails at "Ctrl mid-bend".
     #[test]
     fn the_node_badge_follows_the_press_and_the_keys_a_drag_reads() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         let mut p = mastik_core::kurbo::BezPath::new();
         p.move_to((0.0, 0.0));
@@ -18583,7 +18594,7 @@ mod headless_app_tests {
     /// because a press there still switches subject.
     #[test]
     fn the_pen_bias_routes_a_press_by_what_is_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = app_editing_an_open_path(&ctx);
         let at = |x: f64, y: f64| Point::new(1000.0 + x, 1000.0 + y);
 
@@ -18613,7 +18624,7 @@ mod headless_app_tests {
     /// drawing the held run too → fails at "no squares".
     #[test]
     fn a_new_run_in_a_path_edit_keeps_the_other_runs_markers() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_editing_an_open_path(&ctx);
         let at = |x: f64, y: f64| Point::new(1000.0 + x, 1000.0 + y);
         app.pen_verb_press(id, at(-400.0, 400.0), false, PenVerb::NewSubpath);
@@ -18660,7 +18671,7 @@ mod headless_app_tests {
     #[test]
     fn a_brushed_path_is_outlined_while_its_points_are_edited() {
         use mastik_core::apply_brush::{Art, Mode};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_editing_an_open_path(&ctx);
         let outlines = |app: &MastikApp| {
             ctx.run_ui(Default::default(), |ui| {
@@ -18693,7 +18704,7 @@ mod headless_app_tests {
     /// `None` otherwise.
     #[test]
     fn reaching_the_canvas_edge_scrolls_the_view_toward_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.drag = Drag::TextSelect;
@@ -18714,7 +18725,7 @@ mod headless_app_tests {
             let _ = ctx.run_ui(input, |ui| {
                 let resp = ui.interact(
                     area,
-                    egui::Id::new("autopan-probe"),
+                    egui::Id::unique("autopan-probe"),
                     egui::Sense::click_and_drag(),
                 );
                 app.autopan(ui, &resp, area, 1.0);
@@ -18766,7 +18777,7 @@ mod headless_app_tests {
     /// Read from the `FullOutput` of real frames.
     #[test]
     fn the_cursor_ladder_puts_panning_over_arming_and_arming_under_a_live_draw() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18795,7 +18806,7 @@ mod headless_app_tests {
                 let out = ctx.run_ui(input, |ui| {
                     let resp = ui.interact(
                         area,
-                        egui::Id::new("cursor-probe"),
+                        egui::Id::unique("cursor-probe"),
                         egui::Sense::click_and_drag(),
                     );
                     app.canvas_cursor(ui, &resp, area, 1.0);
@@ -18849,7 +18860,7 @@ mod headless_app_tests {
     /// flip: `draw_create_badge` returning after the count pill → fails at "keeps the size pill".
     #[test]
     fn a_drawn_polygon_shows_its_sides_and_its_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18886,7 +18897,7 @@ mod headless_app_tests {
                 let out = ctx.run_ui(input, |ui| {
                     let resp = ui.interact(
                         area,
-                        egui::Id::new("badge-probe"),
+                        egui::Id::unique("badge-probe"),
                         egui::Sense::click_and_drag(),
                     );
                     let _ = app.draw_create_badge(ui, ui.painter(), area, 1.0, &resp);
@@ -18916,7 +18927,7 @@ mod headless_app_tests {
     /// flip: drop the `Drag::Move` arm in `canvas_cursor` → fails at the move assert.
     #[test]
     fn a_move_shows_no_resize_cursor_over_a_handle() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.session.selection.set(vec![a]);
@@ -18934,7 +18945,7 @@ mod headless_app_tests {
                 let out = ctx.run_ui(input, |ui| {
                     let resp = ui.interact(
                         area,
-                        egui::Id::new("cursor-probe"),
+                        egui::Id::unique("cursor-probe"),
                         egui::Sense::click_and_drag(),
                     );
                     app.canvas_cursor(ui, &resp, area, 1.0);
@@ -18963,7 +18974,7 @@ mod headless_app_tests {
     /// fails at "Alt over empty canvas".
     #[test]
     fn the_select_badge_follows_the_held_keys_and_what_is_under_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -18972,11 +18983,13 @@ mod headless_app_tests {
 
         let badge = |app: &MastikApp, at: egui::Pos2, modifiers: egui::Modifiers| {
             let mut got = None;
-            let input = egui::RawInput {
-                screen_rect: Some(area),
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(area),
+                    ..Default::default()
+                },
                 modifiers,
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(input, |ui| {
                 got = app.select_rest_cursor(ui, at, area, 1.0).1;
             });
@@ -19032,7 +19045,7 @@ mod headless_app_tests {
     /// close on the run's first anchor, and convert while Alt pulls a handle.
     #[test]
     fn the_pen_badge_says_what_its_press_does() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.tool = Tool::Pen;
         assert_eq!(
@@ -19067,7 +19080,7 @@ mod headless_app_tests {
     /// `dragged_id` (which blinks on a short right-click) and is a no-op when idle.
     #[test]
     fn cancelling_needs_a_witness_and_our_two_do_not_blink() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         assert!(
             !app.cancel_gesture(&ctx),
@@ -19117,7 +19130,7 @@ mod headless_app_tests {
     /// text session's alone, on both the commit and the `Escape` disengage arms.
     #[test]
     fn a_valved_edit_does_not_take_a_live_text_sessions_preview_with_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, a, _) = app_with_two_rects(&ctx);
 
@@ -19207,7 +19220,7 @@ mod headless_app_tests {
     /// stands in for `SetText`, which needs a font).
     #[test]
     fn a_valved_edit_engaged_over_a_live_text_session_previews_over_it_not_instead_of_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, a, _) = app_with_two_rects(&ctx);
 
@@ -19317,7 +19330,7 @@ mod headless_app_tests {
     /// flip: drop the hull reject in `node_grab` → fails at the far-pointer count (1 against 0).
     #[test]
     fn a_pointer_away_from_a_path_does_not_walk_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xA11);
@@ -19392,7 +19405,7 @@ mod headless_app_tests {
     /// flip: drop the `index.at != Some(revision)` guard → fails at the first count (20 against 0).
     #[test]
     fn a_move_drag_walks_the_document_once_however_many_layers_are_selected() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(7);
@@ -19445,7 +19458,7 @@ mod headless_app_tests {
     /// auto-scroll is undone (a zoom or wheel-pan stays).
     #[test]
     fn cancelling_a_drag_that_auto_scrolled_puts_the_view_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.drag = Drag::TextSelect;
@@ -19461,7 +19474,7 @@ mod headless_app_tests {
             let _ = ctx.run_ui(input, |ui| {
                 let resp = ui.interact(
                     area,
-                    egui::Id::new("cancel-autopan-probe"),
+                    egui::Id::unique("cancel-autopan-probe"),
                     egui::Sense::click_and_drag(),
                 );
                 app.autopan(ui, &resp, area, 1.0);
@@ -19509,7 +19522,7 @@ mod headless_app_tests {
     /// moves the caret on a plain arrow and leaves an Alt-arrow for the nudge.
     #[test]
     fn an_arrow_key_reaches_the_caret_or_the_keymap_but_never_both() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -19556,22 +19569,24 @@ mod headless_app_tests {
                 alt,
                 ..Default::default()
             };
-            let input = egui::RawInput {
-                screen_rect: Some(area),
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(area),
+                    events: vec![egui::Event::Key {
+                        key: egui::Key::ArrowLeft,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    ..Default::default()
+                },
                 modifiers,
-                events: vec![egui::Event::Key {
-                    key: egui::Key::ArrowLeft,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                }],
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(input, |ui| {
                 let resp = ui.interact(
                     area,
-                    egui::Id::new("arrow-probe"),
+                    egui::Id::unique("arrow-probe"),
                     egui::Sense::click_and_drag(),
                 );
                 app.text_mode_input(ui, &resp, area, 1.0);
@@ -19604,7 +19619,7 @@ mod headless_app_tests {
     /// flip: drop `&& !shift` from the two arms → fails at the first assertion.
     #[test]
     fn ctrl_shift_c_centres_the_paragraph_without_copying() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -19654,16 +19669,18 @@ mod headless_app_tests {
                 shift,
                 ..Default::default()
             };
-            let input = egui::RawInput {
-                screen_rect: Some(area),
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(area),
+                    events: vec![egui::Event::Copy],
+                    ..Default::default()
+                },
                 modifiers,
-                events: vec![egui::Event::Copy],
-                ..Default::default()
-            };
+            );
             let out = ctx.run_ui(input, |ui| {
                 let resp = ui.interact(
                     area,
-                    egui::Id::new("copy-probe"),
+                    egui::Id::unique("copy-probe"),
                     egui::Sense::click_and_drag(),
                 );
                 app.text_mode_input(ui, &resp, area, 1.0);
@@ -19687,7 +19704,7 @@ mod headless_app_tests {
     /// Drawing the inspector commits and previews nothing, over a layer with paint.
     #[test]
     fn laying_out_the_inspector_commits_nothing_and_previews_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.session
             .try_commit(Transaction(vec![
@@ -19744,7 +19761,7 @@ mod headless_app_tests {
     #[test]
     fn previewing_a_slot_shows_exactly_what_committing_it_will_do() {
         use crate::panels::paint::PaintSlot;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.session
             .try_commit(Transaction(vec![Operation::SetFills {
@@ -19794,7 +19811,7 @@ mod headless_app_tests {
     #[test]
     fn a_character_scoped_slot_is_diverted_onto_the_types_own_colour() {
         use crate::panels::paint::PaintSlot;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         let parts = crate::fonts::FontService::default_text_parts();
         let text = mastik_core::IdSource::new(810).mint();
@@ -19938,7 +19955,7 @@ mod headless_app_tests {
                 |ui| {
                     let resp = ui.interact(
                         area,
-                        egui::Id::new("valve-probe"),
+                        egui::Id::unique("valve-probe"),
                         egui::Sense::click_and_drag(),
                     );
                     dragged |= resp.dragged();
@@ -19997,7 +20014,7 @@ mod headless_app_tests {
     /// flip: `resize_tx`'s Selection arm measures the upright world-bounds union → fails at the first assertion (turned pass).
     #[test]
     fn a_turned_set_resizes_about_the_box_its_handles_are_drawn_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         for turned in [false, true] {
             let mut app = match turned {
                 true => app_with_a_turned_pair(&ctx),
@@ -20045,7 +20062,7 @@ mod headless_app_tests {
     /// flip: `chrome_claims` reduced to the `handles.armed` term → fails at the endpoint assertion.
     #[test]
     fn a_guide_does_not_steal_a_press_the_chrome_claims() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
         let root = ids.mint();
@@ -20112,7 +20129,7 @@ mod headless_app_tests {
     /// flip: `chrome_claims` without its `spacing_at` term → the sweep fails at the first band point.
     #[test]
     fn a_guide_does_not_steal_a_press_a_spacing_band_claims() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -20194,7 +20211,7 @@ mod headless_app_tests {
     /// flip: `resize_axes`' Selection arm returns `Affine::IDENTITY` → the turned assertion fails.
     #[test]
     fn a_turned_sets_snap_axes_are_its_own() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut upright, a, b) = app_with_two_rects(&ctx);
         upright.session.selection.set(vec![a, b]);
         assert_eq!(
@@ -20290,7 +20307,7 @@ mod size_badge_lock_tests {
     /// flip: the badge reads `n.locked()` → fails at the third (grouped) assertion; the first two only set the scale.
     #[test]
     fn the_padlock_follows_the_effective_lock_not_the_nodes_own_flag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -20391,7 +20408,7 @@ mod baseline_overlay_tests {
     /// flip: draw `box_.min_y()` instead of the baseline → the distinct-count assertion fails.
     #[test]
     fn a_selected_text_node_draws_one_hairline_per_baseline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, text) = app_with_text(&ctx, "a\nb\nc");
@@ -20430,7 +20447,7 @@ mod baseline_overlay_tests {
     /// `baseline_lines` skips a rotated node and a hidden one, and keeps a half-turn (still horizontal).
     #[test]
     fn a_rotated_or_hidden_text_node_offers_no_baselines_but_a_half_turn_does() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, text) = app_with_text(&ctx, "a\nb");
@@ -20485,7 +20502,7 @@ mod baseline_overlay_tests {
     /// flip: delete the `is_inside_any` clause → fails at the first assertion.
     #[test]
     fn a_moving_group_does_not_snap_to_the_baseline_of_the_text_inside_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, text) = app_with_text(&ctx, "a\nb");
@@ -20534,7 +20551,7 @@ mod baseline_overlay_tests {
     /// The switch empties the snap source, not only the overlay (`snapping`'s guard).
     #[test]
     fn the_switch_empties_the_snap_source_and_not_only_the_overlay() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, _) = app_with_text(&ctx, "a\nb");
@@ -20559,7 +20576,7 @@ mod baseline_overlay_tests {
     /// itself (`snap::targets` excludes `moving` for the same reason).
     #[test]
     fn the_moving_node_is_excluded_from_its_own_baselines() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (app, text) = app_with_text(&ctx, "a\nb");
@@ -20580,7 +20597,7 @@ mod baseline_overlay_tests {
     /// returns `None`).
     #[test]
     fn a_shape_selection_draws_no_baselines() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, _) = app_with_text(&ctx, "a\nb");
@@ -20656,7 +20673,7 @@ mod rail_drag_tests {
     }
 
     fn context() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx
@@ -20895,7 +20912,7 @@ mod paste_placement_tests {
     /// inside a frame hands back that frame.
     #[test]
     fn a_paste_takes_the_pointer_then_the_selected_frames_centre_then_the_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, inside) = app_with_a_frame(&ctx);
         let frame_centre = Point::new(200.0, 175.0);
 
@@ -20983,7 +21000,7 @@ mod frame_menu_door_tests {
     /// flip: drop `frame_label`'s off-canvas return → fails at "scrolled far left".
     #[test]
     fn a_frame_off_the_canvas_has_no_tag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, frame) = app_with_an_occupied_frame(&ctx);
@@ -21014,7 +21031,7 @@ mod frame_menu_door_tests {
     /// `label_on_top` false for a selection → fails at "selected, on top".
     #[test]
     fn a_frames_tag_is_covered_by_a_frame_above_it() {
-        let mut app = MastikApp::headless(&egui::Context::default());
+        let mut app = MastikApp::headless(&crate::theme::test_context());
         let page = app.session.page;
         let frame = |app: &mut MastikApp, a: Point, b: Point| {
             let id = app.session.ids.mint();
@@ -21072,7 +21089,7 @@ mod frame_menu_door_tests {
     /// while the oval is reshaped".
     #[test]
     fn a_frames_tag_is_covered_by_what_any_layer_above_paints() {
-        let mut app = MastikApp::headless(&egui::Context::default());
+        let mut app = MastikApp::headless(&crate::theme::test_context());
         let page = app.session.page;
         let id = app.session.ids.mint();
         let tx = mastik_core::edit::create_artboard(
@@ -21130,7 +21147,7 @@ mod frame_menu_door_tests {
     /// while a member moves".
     #[test]
     fn a_frames_tag_reads_a_grouped_layers_move() {
-        let mut app = MastikApp::headless(&egui::Context::default());
+        let mut app = MastikApp::headless(&crate::theme::test_context());
         let page = app.session.page;
         let id = app.session.ids.mint();
         let tx = mastik_core::edit::create_artboard(
@@ -21201,7 +21218,7 @@ mod frame_menu_door_tests {
     #[test]
     fn a_sets_tag_is_a_tab_with_its_count_and_its_clash() {
         use mastik_core::variant::{VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, set) = app_with_an_occupied_frame(&ctx);
@@ -21296,7 +21313,7 @@ mod frame_menu_door_tests {
     /// flip: drop the `+` from `chrome_claims` → fails at "a guide does not take it".
     #[test]
     fn a_selected_sets_plus_is_its_own_target() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, set) = app_with_a_set(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         app.session.selection.set_one(set);
@@ -21381,7 +21398,7 @@ mod frame_menu_door_tests {
             min: egui::Pos2::ZERO,
             max: egui::Pos2::new(800.0, 600.0),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, set) = app_with_a_set(&ctx);
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let input = egui::RawInput {
@@ -21392,7 +21409,7 @@ mod frame_menu_door_tests {
             let _ = ctx.run_ui(input, |ui| {
                 let resp = ui.interact(
                     AREA,
-                    egui::Id::new("set-plus-probe"),
+                    egui::Id::unique("set-plus-probe"),
                     egui::Sense::click_and_drag(),
                 );
                 app.normal_mode_input(ui, &resp, AREA, 1.0);
@@ -21435,7 +21452,7 @@ mod frame_menu_door_tests {
             min: egui::Pos2::ZERO,
             max: egui::Pos2::new(800.0, 600.0),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, set) = app_with_a_set(&ctx);
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let input = egui::RawInput {
@@ -21447,7 +21464,7 @@ mod frame_menu_door_tests {
             let _ = ctx.run_ui(input, |ui| {
                 let resp = ui.interact(
                     AREA,
-                    egui::Id::new("set-plus-drag-probe"),
+                    egui::Id::unique("set-plus-drag-probe"),
                     egui::Sense::click_and_drag(),
                 );
                 app.normal_mode_input(ui, &resp, AREA, 1.0);
@@ -21502,7 +21519,7 @@ mod frame_menu_door_tests {
     /// hides it).
     #[test]
     fn the_components_chrome_paints_its_chip_hexagon_hairlines_dashes_and_disc() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -21629,7 +21646,7 @@ mod frame_menu_door_tests {
     /// one it inherits.
     #[test]
     fn a_frames_tag_names_the_mode_it_sets_and_not_one_it_inherits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, frame) = app_with_an_occupied_frame(&ctx);
@@ -21696,7 +21713,7 @@ mod frame_menu_door_tests {
     /// flip: `draw_frame_labels` without the two component arms → fails at the hue assertion.
     #[test]
     fn a_mains_tag_is_a_chip_and_an_instances_tag_names_its_main() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -21774,7 +21791,7 @@ mod frame_menu_door_tests {
     /// flip: `draw_frame_labels` back on `theme::text::muted()` → fails at "dark on light grey".
     #[test]
     fn a_frames_name_takes_ink_against_the_page_ground() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, _) = app_with_an_occupied_frame(&ctx);
@@ -21831,7 +21848,7 @@ mod frame_menu_door_tests {
     #[test]
     fn a_sets_outline_shows_on_the_page_in_both_themes() {
         use crate::theme::color::Theme;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = app_with_a_set(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         for theme in [Theme::Dark, Theme::Light] {
@@ -21866,7 +21883,7 @@ mod frame_menu_door_tests {
     /// flip: `wears_tag` tagging a main wherever it sits → fails at "a main inside a frame".
     #[test]
     fn a_main_inside_a_frame_wears_no_tag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, board) = app_with_an_occupied_frame(&ctx);
         let root = app.session.doc.first_page();
         let [inner, a, b] = [(); 3].map(|_| app.session.ids.mint());
@@ -21913,7 +21930,7 @@ mod frame_menu_door_tests {
     /// `canvas_tags` without the entered instance → fails at "its tag is on the canvas".
     #[test]
     fn nested_frames_and_instances_wear_no_tag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -22015,7 +22032,7 @@ mod frame_menu_door_tests {
     /// flip: `wears_tag` tagging a group only as a main → fails at "a group instance on its page".
     #[test]
     fn a_group_instance_on_its_page_wears_a_tag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, board) = app_with_an_occupied_frame(&ctx);
@@ -22106,7 +22123,7 @@ mod frame_menu_door_tests {
     /// flip: `frame_label` without its selected-or-entered return → fails at "unselected, no tag".
     #[test]
     fn an_instances_tag_shows_only_while_it_is_selected_or_entered() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -22161,7 +22178,7 @@ mod frame_menu_door_tests {
     #[test]
     fn a_components_selection_chrome_takes_the_component_hue() {
         use egui::epaint::ColorMode;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -22227,7 +22244,7 @@ mod frame_menu_door_tests {
 
     /// A headless app holding one 40×40 rect on its page, and the rect.
     fn app_with_a_rect() -> (MastikApp, NodeId) {
-        let mut app = MastikApp::headless(&egui::Context::default());
+        let mut app = MastikApp::headless(&crate::theme::test_context());
         let page = app.session.page;
         let id = app.session.ids.mint();
         assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
@@ -22343,7 +22360,7 @@ mod frame_menu_door_tests {
     /// flip: `double_click_pick` without its instance arm → `entered_group` stays empty.
     #[test]
     fn a_double_click_on_an_instances_background_enters_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -22368,7 +22385,7 @@ mod frame_menu_door_tests {
     /// flip: `pick_leaf` without its instance clause → `None` on the instance's background.
     #[test]
     fn an_instance_picks_like_a_group() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, main) = app_with_an_occupied_frame(&ctx);
@@ -22400,7 +22417,7 @@ mod frame_menu_door_tests {
     /// flip: `pick_at_pointer` body replaced by `self.pick_leaf(world)` → fails at the first assertion (`None`).
     #[test]
     fn an_occupied_frames_name_tag_resolves_to_the_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, frame) = app_with_an_occupied_frame(&ctx);
@@ -22457,7 +22474,7 @@ mod frame_menu_door_tests {
     /// flip: remove `.rev()` from `frame_label_at` → fails at the pick assertion (`Page` for `Header`).
     #[test]
     fn the_name_tag_you_can_read_is_the_one_a_click_picks() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -22631,7 +22648,7 @@ mod locked_picture_tests {
     /// flip: remove either guard → fails at its own assertion (crop or drop), the other stays green.
     #[test]
     fn a_locked_picture_is_neither_croppable_nor_replaceable() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -22701,7 +22718,7 @@ mod duotone_slot_tests {
     /// → fails at "the light end took the colour".
     #[test]
     fn a_duotone_end_is_the_image_fills_own_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (mut app, rect) = app_with_a_picture(&ctx);
@@ -22787,7 +22804,7 @@ mod locked_path_verb_tests {
     /// flip: remove the lock check from the `or_else` arm → fails at "a locked path is not reversed".
     #[test]
     fn a_locked_path_is_not_reversed_by_the_selection_door() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, id) = app_with_a_path(&ctx);
         app.tool = Tool::Select;
@@ -22826,7 +22843,7 @@ mod locked_path_verb_tests {
     #[test]
     fn reversing_a_path_swaps_its_strokes_ends() {
         use mastik_core::Marker;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_path(&ctx);
         app.tool = Tool::Select;
         app.session
@@ -22856,7 +22873,7 @@ mod locked_path_verb_tests {
     #[test]
     fn reversing_a_path_mirrors_its_width_profile() {
         use mastik_core::profile::Preset;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_path(&ctx);
         app.tool = Tool::Select;
         app.session
@@ -22959,7 +22976,7 @@ mod crop_click_tests {
                 let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
                 let resp = ui.interact(
                     rect,
-                    egui::Id::new("crop-click-canvas"),
+                    egui::Id::unique("crop-click-canvas"),
                     egui::Sense::click_and_drag(),
                 );
                 app.image_edit_input(ui, &resp, rect, 1.0);
@@ -22981,7 +22998,7 @@ mod crop_click_tests {
     /// flip: commit unconditionally → fails at the mode assertion (`Crop` for `Fill`).
     #[test]
     fn a_click_in_image_edit_mode_commits_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_cropping(&ctx);
         let depth0 = app.session.history.undo_depth();
@@ -23009,7 +23026,7 @@ mod crop_click_tests {
     /// Control for the test above: a drag that travels still commits and flips the mode.
     #[test]
     fn a_travelled_crop_pan_still_commits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_cropping(&ctx);
         let depth0 = app.session.history.undo_depth();
@@ -23043,7 +23060,7 @@ mod crop_click_tests {
     /// fails at "Shift keeps the picked shape".
     #[test]
     fn shift_does_not_let_go_of_a_picked_crop_shape() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_cropping(&ctx);
         let frame = KRect::new(0.0, 0.0, 100.0, 50.0);
@@ -23076,7 +23093,7 @@ mod crop_click_tests {
     /// the picture".
     #[test]
     fn a_held_crop_handle_keeps_its_resize_cursor() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_cropping(&ctx);
         let size = egui::vec2(400.0, 300.0);
@@ -23093,7 +23110,7 @@ mod crop_click_tests {
                     |ui| {
                         let resp = ui.interact(
                             area,
-                            egui::Id::new("crop-cursor-probe"),
+                            egui::Id::unique("crop-cursor-probe"),
                             egui::Sense::click_and_drag(),
                         );
                         app.canvas_cursor(ui, &resp, area, 1.0);
@@ -23182,7 +23199,7 @@ mod empty_text_session_tests {
     /// flip: `session.created` back to `session.original.0.is_empty()` → fails at "the layer survives a second session that typed nothing".
     #[test]
     fn a_layer_emptied_in_an_earlier_session_is_not_deleted_by_opening_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_text(&ctx);
 
         app.begin_edit_text(Some(id), None);
@@ -23238,7 +23255,7 @@ mod empty_text_session_tests {
     /// the default font".
     #[test]
     fn a_new_text_layer_starts_in_the_default_font() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x7E);
         let root = ids.mint();
@@ -23371,7 +23388,7 @@ mod boolean_outline_tests {
     /// tracing the selection quad.
     #[test]
     fn a_booleans_outline_is_its_own_silhouette_and_not_its_operands() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (app, b, a1) = app_with_boolean(&ctx, mastik_core::BoolOp::Subtract, (50.0, 50.0));
@@ -23426,7 +23443,7 @@ mod boolean_outline_tests {
     /// A boolean with no derived outline is traced by its box, as text is, not by its operands.
     #[test]
     fn a_boolean_with_no_result_is_traced_by_its_box_and_not_by_its_operands() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let (app, b, _) = app_with_boolean(&ctx, mastik_core::BoolOp::Intersect, (500.0, 0.0));
@@ -23540,7 +23557,7 @@ mod outline_reject_tests {
     /// flip: `stroke_outlines` without its `NodeKind::Group` box arm → fails at "one ring".
     #[test]
     fn a_group_off_screen_is_not_traced_and_one_on_screen_still_is() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -23567,7 +23584,7 @@ mod outline_reject_tests {
     /// in the selection's box; a hidden group, via `display_node`, is no ring.
     #[test]
     fn a_hidden_child_is_not_traced() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -23648,7 +23665,7 @@ mod rotated_click_away_tests {
     /// agree upright (the control against a predicate that is never true).
     #[test]
     fn the_world_box_and_the_local_box_disagree_only_when_the_node_is_rotated() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -23705,7 +23722,7 @@ mod rotated_click_away_tests {
     /// `canvas_ui`; a click in the middle of the letters is the control.
     #[test]
     fn a_click_between_the_two_boxes_ends_the_session() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -23812,7 +23829,7 @@ mod tool_switch_drops_the_drag_tests {
     /// The Escape ladder's ordering (`cancel_gesture` before `choose_tool`) is asserted nowhere.
     #[test]
     fn changing_tool_mid_drag_drops_the_drag_and_its_preview() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         let (mut app, _a) = mid_crop_drag(&ctx);
@@ -23878,7 +23895,7 @@ mod autopan_ownership_tests {
         let _ = ctx.run_ui(input, |ui| {
             let resp = ui.interact(
                 AREA,
-                egui::Id::new("autopan-ownership-probe"),
+                egui::Id::unique("autopan-ownership-probe"),
                 egui::Sense::click_and_drag(),
             );
             app.normal_mode_input(ui, &resp, AREA, 1.0);
@@ -23889,7 +23906,7 @@ mod autopan_ownership_tests {
     /// `Select` and `Rect` are the controls. Both edges are asserted so a press-only fix fails.
     #[test]
     fn every_tool_clears_the_autopan_total_at_both_ends_of_a_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         for tool in [
             Tool::Select,
             Tool::Rect,
@@ -23959,16 +23976,18 @@ mod select_drag_tests {
         modifiers: egui::Modifiers,
         events: Vec<egui::Event>,
     ) {
-        let input = egui::RawInput {
-            screen_rect: Some(AREA),
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(AREA),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            events,
-            ..Default::default()
-        };
+        );
         let _ = ctx.run_ui(input, |ui| {
             let resp = ui.interact(
                 AREA,
-                egui::Id::new("alt-shift-probe"),
+                egui::Id::unique("alt-shift-probe"),
                 egui::Sense::click_and_drag(),
             );
             app.normal_mode_input(ui, &resp, AREA, 1.0);
@@ -23979,7 +23998,7 @@ mod select_drag_tests {
     /// flip: restore the Alt+Shift early return in `begin_select_drag` → fails at the count.
     #[test]
     fn an_alt_shift_drag_duplicates_along_one_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.session.selection.set(vec![a]);
@@ -24023,7 +24042,7 @@ mod select_drag_tests {
     /// → fails at "the row's gap".
     #[test]
     fn an_alt_drag_copy_takes_the_gap_of_the_row_it_extends() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // `a` at 0..100 and `b` at 200..300: a gap of 100.
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
@@ -24069,7 +24088,7 @@ mod select_drag_tests {
     /// flip: `snapped_move` leaving `beyond` empty → fails at "off-screen".
     #[test]
     fn a_gap_copied_from_off_screen_still_snaps() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // `a` at 0..100 and `b` at 200..300: a gap of 100.
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
@@ -24108,7 +24127,7 @@ mod select_drag_tests {
     /// flip: `snapped_move` leaving `Snapping::visual` empty → fails at "by its centroid".
     #[test]
     fn a_move_snaps_by_the_visual_centre_while_the_toggle_is_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // `a` at 0..100 and `b` at 200..300, centre 250.
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
@@ -24176,7 +24195,7 @@ mod select_drag_tests {
     /// through a flip" (a turn keeps the fraction by itself).
     #[test]
     fn a_sets_placed_origin_is_what_it_turns_and_mirrors_about() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // `a` at 0..100 and `b` at 200..300, both 0..100 down: the set's box is 0..300.
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
@@ -24245,7 +24264,7 @@ mod select_drag_tests {
     /// undoing the flip".
     #[test]
     fn undoing_a_turn_about_a_sets_origin_keeps_the_origin() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.session.selection.set(vec![a, b]);
         app.session.selection.set_pivot(Some(Vec2::ZERO));
@@ -24297,7 +24316,7 @@ mod select_drag_tests {
     /// "a jump past a fill keeps the frame".
     #[test]
     fn a_canvas_turn_of_a_set_is_undone_with_its_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.session.selection.set(vec![a, b]);
         let union = app
@@ -24377,7 +24396,7 @@ mod select_drag_tests {
     /// flip: make `update_drag`'s `Drag::Marquee` arm a no-op → fails at "mid-drag".
     #[test]
     fn a_marquee_selects_live_and_a_cancel_puts_the_selection_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         let at = |app: &MastikApp, x, y| app.to_screen(Point::new(x, y), AREA, 1.0);
@@ -24497,7 +24516,7 @@ mod select_drag_tests {
     /// flip: `apply_marquee` ignoring `lasso` → fails at "the loop took a".
     #[test]
     fn a_lasso_selects_what_its_loop_goes_round() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.session.camera.center -= Vec2::new(200.0, 200.0);
@@ -24528,7 +24547,7 @@ mod select_drag_tests {
     /// "mid-drag".
     #[test]
     fn a_point_marquee_selects_live_and_a_lasso_takes_what_it_rounds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.session.camera.center -= Vec2::new(200.0, 200.0);
@@ -24667,7 +24686,7 @@ mod session_rebase_tests {
     /// flip: remove `s.original = stored;` → fails at "the session told the user it had updated something it had not".
     #[test]
     fn a_styling_click_under_a_live_session_is_one_undo_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_text(&ctx);
         app.begin_edit_text(Some(id), None);
         let opened = app
@@ -24720,7 +24739,7 @@ mod session_rebase_tests {
     /// flip: re-base `original` onto the editor's fields → fails at "the typed text was thrown away".
     #[test]
     fn typed_text_survives_an_outside_restyle() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_text(&ctx);
         app.begin_edit_text(Some(id), None);
         app.text
@@ -24800,7 +24819,7 @@ mod session_preview_shape_tests {
     /// flip: `preview_session` passes `None` for the layout → fails at "the preview re-shaped what the editor had just shaped".
     #[test]
     fn a_keystroke_shapes_the_node_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_editing_text(&ctx);
 
         let at = mastik_core::text::shapes();
@@ -24841,7 +24860,7 @@ mod session_preview_shape_tests {
     /// Control: a caller with no layout in hand still gets a shaped preview.
     #[test]
     fn a_preview_with_nothing_prepared_still_shapes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_editing_text(&ctx);
         let tx = Transaction(vec![Operation::SetText {
             id,
@@ -24871,7 +24890,7 @@ mod point_box_snap_tests {
     /// flip: `snapped_point_box` passes `(true, true)` → fails at the `Right` case (two guides).
     #[test]
     fn a_side_handle_snaps_one_axis_and_a_corner_snaps_both() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
 
@@ -24995,7 +25014,7 @@ mod pivot_snap_scale_tests {
     /// flip: `tol = PIVOT_SNAP_PX / zoom` → fails at the second assertion.
     #[test]
     fn a_scaled_basis_does_not_widen_the_pivot_snap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (app, id) = app_with_basis(&ctx, Affine::scale(4.0));
 
@@ -25016,7 +25035,7 @@ mod pivot_snap_scale_tests {
     /// scalar such as the geometric mean passes the y half and fails the x half.
     #[test]
     fn a_non_uniform_basis_gives_each_axis_its_own_snap_radius() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (app, id) = app_with_basis(&ctx, Affine::new([4.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
 
@@ -25203,7 +25222,7 @@ mod zero_travel_release_tests {
     /// `["Resize", "LineEnd", "RailOffset"]`.
     #[test]
     fn no_committing_drag_arm_spends_an_undo_step_on_a_zero_travel_release() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -25405,18 +25424,20 @@ mod pick_policy_tests {
 
     /// One frame, delivering `modifiers`, returning what the click picked.
     fn pick(app: &mut MastikApp, ctx: &egui::Context, leaf: NodeId, ctrl: bool) -> NodeId {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(800.0, 600.0),
-            )),
-            modifiers: egui::Modifiers {
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            egui::Modifiers {
                 ctrl,
                 command: ctrl,
                 ..Default::default()
             },
-            ..Default::default()
-        };
+        );
         let mut picked = leaf;
         let _ = ctx.run_ui(input, |ui| picked = app.pick_for_click(leaf, ui));
         picked
@@ -25427,7 +25448,7 @@ mod pick_policy_tests {
     /// flip: delete the `entered_group = None` guard → fails at the scope assertion.
     #[test]
     fn a_click_outside_the_entered_group_leaves_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, groups, leaves) = two_groups(&ctx);
         app.entered_group = Some(groups[0]);
 
@@ -25453,7 +25474,7 @@ mod pick_policy_tests {
     /// flip: `pick_for_click`'s enter condition replaced with `false` → fails at "and Ctrl enters the group it reached into".
     #[test]
     fn a_ctrl_click_into_a_group_enters_it_and_a_plain_one_does_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, groups, leaves) = two_groups(&ctx);
 
         let picked = pick(&mut app, &ctx, leaves[0], false);
@@ -25543,7 +25564,7 @@ mod marquee_selectability_tests {
     /// flip: `may_select_in_bulk` returns `true` → fails at the set equality.
     #[test]
     fn a_marquee_takes_neither_a_locked_layer_nor_a_hidden_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, plain, locked, hidden) = fixture(&ctx);
 
         assert!(
@@ -25583,7 +25604,7 @@ mod marquee_selectability_tests {
     /// flip: `Toggle` resolved as an add → fails at `{a, c}`.
     #[test]
     fn a_marquee_toggles_with_shift_and_subtracts_with_alt() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x5A12);
         let root = ids.mint();
@@ -25688,7 +25709,7 @@ mod marquee_selectability_tests {
     /// flip: `frames_held_whole` answering nothing → fails at "the frame itself".
     #[test]
     fn a_marquee_holding_a_frame_whole_takes_the_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, board, a, _) = board_and_two(&ctx, true);
         let band = |app: &mut MastikApp, end: f64| {
             app.apply_marquee(
@@ -25713,7 +25734,7 @@ mod marquee_selectability_tests {
     /// "Alt takes the selected frame off".
     #[test]
     fn a_shift_or_alt_band_round_a_frame_acts_on_its_layers() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, board, a, _) = board_and_two(&ctx, true);
         let ring = [
             Point::new(-10.0, -10.0),
@@ -25781,7 +25802,7 @@ mod marquee_selectability_tests {
     /// "nor marqueed".
     #[test]
     fn a_layer_a_frame_clips_away_is_neither_hit_nor_marqueed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         for clip in [true, false] {
             let (mut app, _, _, b) = board_and_two(&ctx, clip);
             let hits = mastik_core::hit_test(
@@ -25815,7 +25836,7 @@ mod marquee_selectability_tests {
     /// keeps the key".
     #[test]
     fn a_shift_or_alt_marquee_keeps_the_key_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x5A13);
         let root = ids.mint();
@@ -25922,7 +25943,7 @@ mod frame_edge_tests {
     /// Dropping the `is_occupied_frame` term does not bite: this fixture's frame is occupied.
     #[test]
     fn a_frames_edge_is_pickable_and_its_middle_is_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (app, board, inside) = fixture(&ctx);
         assert!(
@@ -25989,7 +26010,7 @@ mod frame_edge_tests {
     /// flip: delete the `.or_else(|| self.frame_edge_at(world))` link → fails at "the border is reached through the chain".
     #[test]
     fn a_frames_edge_is_reached_through_the_shipped_chain() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (app, board, inside) = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -26029,7 +26050,7 @@ mod frame_edge_tests {
             ("hidden", |id| Operation::SetVisible { id, visible: false }),
         ] as [(&str, fn(NodeId) -> Operation); 2]
         {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let (mut app, board, _inside) = fixture(&ctx);
             let slop = app.pick_slop();
@@ -26057,7 +26078,7 @@ mod frame_edge_tests {
     /// flip: delete the fourth link of `begin_select_drag` → fails at the drag-arm assertion.
     #[test]
     fn a_press_on_a_frames_edge_grabs_it_rather_than_starting_a_marquee() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, board, _inside) = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -26095,7 +26116,7 @@ mod frame_edge_tests {
     /// flip: `begin_select_drag` not reading Ctrl → fails at "a marquee".
     #[test]
     fn a_ctrl_drag_on_a_layer_draws_a_marquee() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _, inside) = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -26103,10 +26124,7 @@ mod frame_edge_tests {
         let press = |app: &mut MastikApp, modifiers: egui::Modifiers| {
             app.drag = Drag::None;
             app.session.selection.clear();
-            let input = egui::RawInput {
-                modifiers,
-                ..Default::default()
-            };
+            let input = crate::input::with_modifiers(egui::RawInput::default(), modifiers);
             let _ = ctx.run_ui(input, |ui| {
                 app.begin_select_drag(ui, screen, rect, 1.0, &None, false);
             });
@@ -26127,7 +26145,7 @@ mod frame_edge_tests {
     /// → fails at "the frame stays the selection".
     #[test]
     fn a_drag_over_a_selected_frames_layer_moves_the_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, board, inside) = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -26154,7 +26172,7 @@ mod frame_edge_tests {
     /// "the layer above is grabbed".
     #[test]
     fn a_drag_over_a_layer_above_a_selected_frame_grabs_the_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, board, _) = fixture(&ctx);
         let page = app.session.page;
@@ -26196,7 +26214,7 @@ mod frame_edge_tests {
     /// selected frame keeps the press".
     #[test]
     fn a_drag_over_a_layer_beneath_a_selected_frame_keeps_the_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, board, _) = fixture(&ctx);
         let page = app.session.page;
@@ -26250,7 +26268,7 @@ mod frame_edge_tests {
     /// flip: `begin_select_drag` without its selected-slice arm → fails at "keeps the slice".
     #[test]
     fn a_press_inside_the_selected_slice_moves_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, board, inside) = fixture(&ctx);
         let slice = app.session.ids.mint();
@@ -26302,7 +26320,7 @@ mod pointer_allowance_tests {
     /// flip: `points_per_world` answers `camera.zoom` alone → fails at 125%.
     #[test]
     fn the_pick_band_is_four_points_at_every_display_scale() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.session.camera.zoom = 1.0;
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
@@ -26338,7 +26356,7 @@ mod group_fence_tests {
     /// flip: delete the `group_fence` arm of `move_destination` → fails at "onto open page it stays on its card".
     #[test]
     fn a_layer_on_a_card_hops_between_cards_and_never_out_of_the_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xFE4CE);
         let root = ids.mint();
@@ -26402,7 +26420,7 @@ mod group_fence_tests {
     /// flip: filter after `frame_covering` → fails at "a nudge keeps it in its set".
     #[test]
     fn a_frame_nudged_inside_its_parent_frame_stays_in_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xFA5E);
         let root = ids.mint();
@@ -26449,7 +26467,7 @@ mod group_fence_tests {
     /// flip: narrow the moving set to `[id]` in `moving_with` → fails at "stacked: A stays on the canvas".
     #[test]
     fn overlapping_frames_dragged_together_stay_on_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xFA5F);
         let root = ids.mint();
@@ -26507,7 +26525,7 @@ mod group_fence_tests {
     /// flip: disable `can_hold`'s set-kind clause → fails at "a group main over a set of frames stays on the canvas".
     #[test]
     fn a_drop_never_lands_where_the_component_rules_refuse_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xFA60);
         let root = ids.mint();
@@ -26639,7 +26657,7 @@ mod group_fence_tests {
     /// flip: `set_takes_moving` answers `true` always → fails at "the frame main stays out of an empty set beside a group main".
     #[test]
     fn mains_of_two_kinds_dragged_together_stay_out_of_an_empty_set() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xFA61);
         let root = ids.mint();
@@ -26722,7 +26740,7 @@ mod group_fence_tests {
     /// flip: drop the `group_fence` clause from `pick_leaf`'s filter → fails at "the card's background".
     #[test]
     fn a_card_in_a_row_is_clickable_on_its_background_and_a_page_is_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xBACC);
         let root = ids.mint();
@@ -26804,7 +26822,7 @@ mod flex_drag_tests {
     /// flip: delete `move_tx`'s reorder arm → fails at "one reorder" with an empty transaction.
     #[test]
     fn moving_a_flex_item_commits_a_reorder_and_nothing_else() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xF1D);
         let root = ids.mint();
@@ -27040,13 +27058,15 @@ mod flex_canvas_tests {
         let held = |ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>| {
             let time = ctx.input(|i| i.time) + 0.1;
             let _ = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(RECT),
-                    time: Some(time),
-                    modifiers: mods,
-                    events,
-                    ..Default::default()
-                },
+                crate::input::with_modifiers(
+                    egui::RawInput {
+                        screen_rect: Some(RECT),
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    },
+                    mods,
+                ),
                 |ui| app.canvas_ui(ui),
             );
         };
@@ -27067,7 +27087,11 @@ mod flex_canvas_tests {
         }
         let end = at(app, to);
         held(ctx, app, vec![press(end, false)]);
-        frame(ctx, app, Vec::new());
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        );
     }
 
     const CTRL: egui::Modifiers = egui::Modifiers {
@@ -27102,7 +27126,7 @@ mod flex_canvas_tests {
     /// still in flight": the press on the first anchor closes the run instead.
     #[test]
     fn ctrl_in_the_pen_moves_an_anchor_of_the_run() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = pen_with_a_run(&ctx);
         held_drag(
@@ -27128,7 +27152,7 @@ mod flex_canvas_tests {
     /// fails at "follows".
     #[test]
     fn a_ctrl_moved_anchor_follows_a_small_step_and_cancels() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = pen_with_a_run(&ctx);
         let start = app.pen.as_ref().unwrap().anchors.clone();
@@ -27150,7 +27174,7 @@ mod flex_canvas_tests {
     /// With Ctrl held the pen pulls a handle of its run, its pair mirrored.
     #[test]
     fn ctrl_in_the_pen_pulls_a_handle_of_the_run() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = pen_with_a_run(&ctx);
         held_drag(
@@ -27176,7 +27200,7 @@ mod flex_canvas_tests {
     /// flip: `node_press` letting the pen claim the press under Ctrl → fails at "no run".
     #[test]
     fn ctrl_in_the_edits_pen_moves_the_paths_point() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = pen_with_a_run(&ctx);
         if let Some(pen) = app.pen.as_mut() {
@@ -27208,7 +27232,7 @@ mod flex_canvas_tests {
     /// flip: `sync_alt_clone` without `settle_copy` → fails at "not a second main".
     #[test]
     fn an_alt_drag_of_a_main_drops_an_instance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ..) = app_with_a_row(&ctx);
         let root = app.session.doc.first_page();
@@ -27256,7 +27280,7 @@ mod flex_canvas_tests {
     /// flip: `holds` asking `can_hold` about the source main → fails at "inside Card".
     #[test]
     fn an_alt_dragged_mains_copy_may_land_in_another_main() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, ..) = app_with_a_row(&ctx);
         let root = app.session.doc.first_page();
@@ -27300,7 +27324,7 @@ mod flex_canvas_tests {
     /// A click selects a flex item where it is drawn, and nothing at its stored place.
     #[test]
     fn a_click_selects_a_flex_item_where_it_is_drawn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame_id, a, _b) = app_with_a_row(&ctx);
         let click = |app: &mut MastikApp, w: Point| {
@@ -27325,7 +27349,7 @@ mod flex_canvas_tests {
     /// drawn at x 340–400, and nothing of it is left in the row's slot.
     #[test]
     fn a_click_selects_a_pinned_layer_where_its_insets_draw_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _frame, _a, b) = app_with_a_row(&ctx);
         app.session.commit(Transaction(vec![Operation::SetInsets {
@@ -27359,7 +27383,7 @@ mod flex_canvas_tests {
     /// `snap::targets` offers a flex item's drawn box, (20, 20)–(60, 50), and nothing at its stored place.
     #[test]
     fn snapping_measures_a_flex_items_drawn_edges() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, frame_id, a, b) = app_with_a_row(&ctx);
         let doc = &app.session.doc;
         let res = &app.session.resolved;
@@ -27387,7 +27411,7 @@ mod flex_canvas_tests {
     /// flip: delete `move_tx`'s reorder arm → fails at "b comes first".
     #[test]
     fn a_real_drag_reorders_the_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame_id, a, b) = app_with_a_row(&ctx);
         let depth = app.session.history.undo_depth();
@@ -27426,7 +27450,7 @@ mod flex_canvas_tests {
     /// flip: `RenderOverrides::landing_of` falls back to the document's transform → fails at "the outline is on the slot".
     #[test]
     fn a_drag_ending_on_the_new_slot_outlines_the_slot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _frame_id, a, _b) = app_with_a_row(&ctx);
         // Shape snapping would claim both axes first.
@@ -27471,7 +27495,7 @@ mod flex_canvas_tests {
     /// flip: delete `move_tx`'s block arm → fails at "the pair lands after the third, in order".
     #[test]
     fn two_items_dragged_together_reorder_as_a_block() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame_id, a, b) = app_with_a_row(&ctx);
         let third = app.session.doc.get(frame_id).unwrap().children()[2];
@@ -27504,7 +27528,7 @@ mod flex_canvas_tests {
     #[test]
     fn a_real_drag_in_a_grid_writes_the_cell_it_lands_in() {
         use mastik_core::container::{GridLines, GridPlacement};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, a, b) = app_with_a_grid(&ctx);
         let bounds = |app: &MastikApp, id| app.session.resolved.world_bounds(id).unwrap();
@@ -27547,7 +27571,7 @@ mod flex_canvas_tests {
     #[test]
     fn two_grid_items_dragged_together_move_as_a_block() {
         use mastik_core::container::GridPlacement;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_a_grid(&ctx);
         app.session.selection.set(vec![a, b]);
         let tx = app.move_tx(Vec2::new(200.0, 100.0));
@@ -27624,7 +27648,7 @@ mod flex_canvas_tests {
 
     /// A themed context; one per `held` drag, since a second press with the button down starts nothing.
     fn fresh() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         ctx
     }
@@ -28467,7 +28491,7 @@ mod string_binding_session_tests {
     /// flip: `begin_edit_text` reads the stored kind (`doc.get(id)`) → fails at "the editor holds the bound string".
     #[test]
     fn a_session_on_a_bound_text_edits_what_it_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, text) = app_with_bound_text(&ctx);
         app.begin_edit_text(Some(text), None);
         assert_eq!(
@@ -28541,7 +28565,7 @@ mod bound_resize_tests {
     /// flip: `variables_detached` reads from propagate's mark to the end → fails at "and said so".
     #[test]
     fn dragging_a_bound_width_detaches_it_and_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x2E8A);
@@ -28644,7 +28668,7 @@ mod join_and_grid_snap_tests {
     /// nearest → fails at the anchor order.
     #[test]
     fn join_paths_splices_the_nearest_ends_into_the_key_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x701);
         let root = app.session.doc.first_page();
@@ -28697,7 +28721,7 @@ mod join_and_grid_snap_tests {
     /// flip: `snapping` leaving `layout_grid_lines` out of `guides` → fails at "snaps".
     #[test]
     fn a_shown_layout_grid_is_snapped_to() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x702);
         let root = app.session.doc.first_page();
@@ -28779,7 +28803,7 @@ mod join_and_grid_snap_tests {
     #[test]
     fn a_layout_grid_snaps_on_the_box_it_is_drawn_on() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x703);
         let root = app.session.doc.first_page();
@@ -28967,7 +28991,7 @@ mod bound_default_span_tests {
     /// at *"an italic toggle"*.
     #[test]
     fn a_run_equal_to_a_bound_default_survives_an_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_pinned_run(&ctx);
         assert_eq!(
             stored_size(&app, id, 1),
@@ -29070,7 +29094,7 @@ mod redraw_tests {
     /// not walk the page, so no adjusted picture is ever asked for.
     #[test]
     fn frames_that_change_nothing_draw_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = settled_app(&ctx);
         assert_eq!(idle_draws(&ctx, &mut app, 5), 0, "idle");
         let before = app.canvas.draws();
@@ -29091,7 +29115,7 @@ mod redraw_tests {
     /// flip: `render_play` preparing the store itself → fails at "still owed".
     #[test]
     fn a_play_draw_leaves_the_frame_clock_to_its_caller() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let n = mastik_render::images::PREVIEW_EDGE * 2;
         let id = mastik_core::ImageId("big".into());
@@ -29139,7 +29163,7 @@ mod redraw_tests {
     /// cleared preview".
     #[test]
     fn each_change_to_what_is_drawn_draws_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = settled_app(&ctx);
         let moved = move |x: f64| {
             Transaction(vec![Operation::SetTransform {
@@ -29180,7 +29204,7 @@ mod redraw_tests {
     /// flip: `ImageStore::ensure` not moving `generation` → fails here.
     #[test]
     fn a_decoded_picture_draws_the_page_again() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = settled_app(&ctx);
         let mut png = Vec::new();
         image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
@@ -30127,7 +30151,7 @@ mod hover_under_area_tests {
     /// area's edge".
     #[test]
     fn no_layer_is_hovered_through_an_areas_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x40);
@@ -30163,10 +30187,10 @@ mod hover_under_area_tests {
                     |ui| {
                         let resp = ui.interact(
                             screen,
-                            egui::Id::new("canvas"),
+                            egui::Id::unique("canvas"),
                             egui::Sense::click_and_drag(),
                         );
-                        egui::Area::new(egui::Id::new("card"))
+                        egui::Area::new(egui::Id::unique("card"))
                             .order(egui::Order::Foreground)
                             .fixed_pos(card.min)
                             .show(ui.ctx(), |ui| {
@@ -30272,7 +30296,8 @@ mod pinch_tests {
                 ..Default::default()
             },
             |ui| {
-                let resp = ui.interact(rect, egui::Id::new("pinch-canvas"), egui::Sense::hover());
+                let resp =
+                    ui.interact(rect, egui::Id::unique("pinch-canvas"), egui::Sense::hover());
                 app.wheel_input(ui, &resp, rect, 1.0);
             },
         );
@@ -30285,7 +30310,7 @@ mod pinch_tests {
     /// zooms in by its factor".
     #[test]
     fn a_pinch_zooms_the_canvas_around_the_cursor() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.canvas_px = (SIZE.x as u32, SIZE.y as u32);
@@ -30404,7 +30429,7 @@ mod pinch_tests {
     fn a_two_finger_touch_pinches_instead_of_dragging() {
         use egui::TouchPhase::{End, Move, Start};
         for on_layer in [true, false] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let (mut app, id, centre) = app_with_rect(&ctx);
             let before = app.session.doc.get(id).unwrap().clone();
@@ -30478,7 +30503,7 @@ mod pinch_tests {
     #[test]
     fn a_pinch_in_a_text_session_leaves_it_open() {
         use egui::TouchPhase::{End, Move, Start};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _id, centre) = app_with_rect(&ctx);
         app.begin_text(Point::new(0.0, 0.0));
@@ -30520,7 +30545,7 @@ mod pinch_tests {
     fn a_pinch_takes_back_its_first_fingers_pen_press() {
         use egui::TouchPhase::{End, Move, Start};
         for on_first in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let (mut app, first, centre) = app_with_a_pen_run(&ctx);
             let nodes = app.session.doc.len();
@@ -30597,7 +30622,7 @@ mod pinch_tests {
     #[test]
     fn a_finger_tap_on_the_first_anchor_closes_the_run() {
         use egui::TouchPhase::{End, Start};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, first, _) = app_with_a_pen_run(&ctx);
         let nodes = app.session.doc.len();
@@ -30671,7 +30696,11 @@ mod builder_chrome_tests {
                 ..Default::default()
             },
             |ui| {
-                let resp = ui.interact(rect, egui::Id::new("chrome-canvas"), egui::Sense::hover());
+                let resp = ui.interact(
+                    rect,
+                    egui::Id::unique("chrome-canvas"),
+                    egui::Sense::hover(),
+                );
                 let painter = ui.painter_at(rect);
                 app.draw_canvas(ui, &painter, rect, 1.0, &resp);
             },
@@ -30706,7 +30735,7 @@ mod builder_chrome_tests {
     /// → fails at "no member outlines".
     #[test]
     fn the_shape_builder_keeps_only_the_selections_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = app_with_pair(&ctx);
         assert_eq!(
@@ -30786,7 +30815,7 @@ mod point_snap_tests {
     /// with *Snap to shapes* off it only rounds to the grid.
     #[test]
     fn the_pen_lands_on_another_shape_s_corner() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_rect_and_path(&ctx);
         app.tool = Tool::Pen;
         let (at, marks) = app.pen_point(Point::new(101.5, 58.7), false);
@@ -30805,7 +30834,7 @@ mod point_snap_tests {
     /// "not on its own moving segment".
     #[test]
     fn a_dragged_point_lands_on_its_own_path_but_not_what_it_moves() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_rect_and_path(&ctx);
         app.points.set_one(id, (0, 0));
         let base = Some(Point::new(200.0, 0.0));
@@ -30826,7 +30855,7 @@ mod point_snap_tests {
     /// flip: `pen_point_except` leaving `from` empty → fails at "from the last anchor".
     #[test]
     fn the_pen_lands_on_the_foot_of_a_perpendicular() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_rect_and_path(&ctx);
         app.tool = Tool::Pen;
         app.pen = Some(PenState {
@@ -30869,7 +30898,7 @@ mod point_snap_tests {
     /// at "no pill on the point just placed".
     #[test]
     fn the_pens_last_anchor_is_no_target_under_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_rect_and_path(&ctx);
         app.tool = Tool::Pen;
         let first = Point::new(400.0, 400.0);
@@ -30922,7 +30951,7 @@ mod point_snap_tests {
     #[test]
     fn the_align_chords_act_on_points_in_the_node_tool() {
         use crate::input::Action;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_rect_and_path(&ctx);
         app.points.set_one(id, (0, 0));
         app.points.toggle(id, (0, 2));
@@ -30948,7 +30977,7 @@ mod point_snap_tests {
     /// flip: `handle_tx` ignoring `shift` → fails at the handle's offset, (50, -40).
     #[test]
     fn shift_steps_a_handle_by_an_eighth_of_a_turn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_rect_and_path(&ctx);
         let at = (0, 1);
         assert_eq!(
@@ -30973,7 +31002,7 @@ mod point_snap_tests {
     /// flip: `pen_point` passing no `own` → fails at the first assertion, (301, 99).
     #[test]
     fn a_new_subpath_lands_on_the_path_it_joins() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_rect_and_path(&ctx);
         app.pen_verb_press(id, Point::new(500.0, 500.0), false, PenVerb::NewSubpath);
         assert!(

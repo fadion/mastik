@@ -23,7 +23,7 @@ mod tests {
     /// `ui::BADGE_PT` with `PILL_PAD`; re-check them if either moves.
     #[test]
     fn the_label_pill_is_narrow_enough_to_centre_on_its_own_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // One pass so the fonts exist to lay out with.
         let _ = ctx.run_ui(Default::default(), |_| {});

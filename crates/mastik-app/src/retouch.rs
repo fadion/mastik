@@ -1051,7 +1051,7 @@ pub(crate) mod tests {
     /// flip: `cancel_gesture` without `cancel_dab` → fails at "a gesture to cancel".
     #[test]
     fn a_cancel_mid_dab_puts_its_pixels_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = retouching(&ctx);
         let before = pixels(&app);
         dab_held(&mut app);
@@ -1068,7 +1068,7 @@ pub(crate) mod tests {
     /// left the mode open".
     #[test]
     fn undo_and_enter_wait_for_the_dab_being_painted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = retouching(&ctx);
         let original = pixels(&app);
         app.set_clone_source(pixel_at(0, 0));
@@ -1093,7 +1093,7 @@ pub(crate) mod tests {
     /// flip: `begin_retouch` opening afresh over the mode → fails at "kept".
     #[test]
     fn retouch_again_on_the_same_picture_keeps_the_dabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = retouching(&ctx);
         dab_held(&mut app);
         app.end_dab();
@@ -1109,7 +1109,7 @@ pub(crate) mod tests {
     /// filed at once).
     #[test]
     fn a_release_and_a_press_in_one_frame_are_two_strokes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = retouching(&ctx);
         app.set_clone_source(pixel_at(0, 0));
         let frame = |pressed, released, down, at| PointerFrame {
@@ -1141,7 +1141,7 @@ pub(crate) mod tests {
     /// flip: `retouch_refusal` without its `picture_job` term → fails at "refused".
     #[test]
     fn retouch_waits_for_the_last_apply() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = retouching(&ctx);
         dab_held(&mut app);
         app.end_dab();
@@ -1164,7 +1164,7 @@ pub(crate) mod tests {
     /// `handle_close_request` without its retouch arm → fails at "held, not asked".
     #[test]
     fn retouching_holds_a_window_close() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = retouching(&ctx);
         app.session.mark_clean();
         assert!(!app.any_unsaved(), "fixture: nothing painted");

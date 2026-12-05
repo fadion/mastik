@@ -1089,7 +1089,7 @@ impl MastikApp {
         // the box's own text fields; anywhere else it is the canvas's.
         let popup = egui::Popup::is_any_open(ctx);
         let in_fields = ctx.memory(|m| {
-            m.has_focus(egui::Id::new(FIND_ID)) || m.has_focus(egui::Id::new(TEMPLATE_ID))
+            m.has_focus(egui::Id::unique(FIND_ID)) || m.has_focus(egui::Id::unique(TEMPLATE_ID))
         });
         let enter = !popup && in_fields && ui::card_enter(ctx);
         self.refresh_batch_rename(&mut b);
@@ -1359,7 +1359,7 @@ fn find_row(ui: &mut egui::Ui, s: &mut Settings, error: Option<&str>) {
             ui.spacing_mut().item_spacing.y = 4.0;
             let w = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, FIELD_H), egui::Sense::hover());
-            let id = egui::Id::new(FIND_ID);
+            let id = egui::Id::unique(FIND_ID);
             field_ground(ui, rect, ui.memory(|m| m.has_focus(id)));
             let (at, edit) = field_edit(ui, rect, TWO_TOGGLES_W, &mut s.find);
             ui.put(
@@ -1393,7 +1393,7 @@ fn template_row(ui: &mut egui::Ui, b: &mut BatchRename) {
             ui.spacing_mut().item_spacing.y = 7.0;
             let w = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, FIELD_H), egui::Sense::hover());
-            let id = egui::Id::new(TEMPLATE_ID);
+            let id = egui::Id::unique(TEMPLATE_ID);
             let focused = ui.memory(|m| m.has_focus(id));
             field_ground(ui, rect, focused);
 
@@ -1834,7 +1834,7 @@ mod tests {
     }
 
     fn app() -> (egui::Context, MastikApp) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let app = MastikApp::headless(&ctx);
         (ctx, app)
     }
@@ -2406,7 +2406,7 @@ mod tests {
 
     /// Main frame *Card* holding two rectangles, and an instance of it on the page.
     fn with_an_instance() -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xBA7C);
         let root = ids.mint();
@@ -2660,15 +2660,17 @@ mod tests {
         modifiers: egui::Modifiers,
     ) -> egui::FullOutput {
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1320.0, 820.0),
-            )),
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            events,
-            ..Default::default()
-        };
+        );
         ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame))
     }
 
@@ -2921,7 +2923,7 @@ mod tests {
             app.batch_rename.as_ref().unwrap().s.template,
             "[Name][Number]"
         );
-        let id = egui::Id::new(TEMPLATE_ID);
+        let id = egui::Id::unique(TEMPLATE_ID);
         let mut press = |key: egui::Key| {
             pass(&ctx, &mut app, vec![super::tests::key(key, none)], none);
             // The step out of a pill is placed on the frame after the press.
@@ -2949,7 +2951,7 @@ mod tests {
     /// joining them into one rectangle over the gap.
     #[test]
     fn pills_side_by_side_keep_a_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut grounds = Vec::new();
         let _ = ctx.run_ui(Default::default(), |ui| {

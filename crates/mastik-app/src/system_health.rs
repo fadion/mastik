@@ -661,7 +661,7 @@ mod tests {
     /// flip: `reread` keyed without the revision → fails at "read again".
     #[test]
     fn the_card_reads_the_document_and_follows_an_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, gone) = fixture(&ctx);
         app.session.selection.set(Vec::new());
         app.open_system_health();
@@ -704,7 +704,7 @@ mod tests {
     /// flip: `select_counted` without its pin → fails at "the scope held".
     #[test]
     fn a_select_keeps_the_selection_scope() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, gone) = fixture(&ctx);
         let page = app.session.page;
         let all: Vec<NodeId> = app.session.doc.get(page).unwrap().children().to_vec();
@@ -731,7 +731,7 @@ mod tests {
     /// `Row::Kits` setting the menu itself → fails at "ticked afresh".
     #[test]
     fn the_rows_open_their_doors_on_the_cards_scope() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, gone) = fixture(&ctx);
         app.session.selection.set(Vec::new());
         app.open_system_health();
@@ -772,7 +772,7 @@ mod tests {
     /// "the counted roots".
     #[test]
     fn review_on_a_pinned_selection_reviews_what_the_card_counted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, gone) = fixture(&ctx);
         let page = app.session.page;
         let roots: Vec<NodeId> = app.session.doc.get(page).unwrap().children().to_vec();

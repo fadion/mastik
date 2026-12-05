@@ -152,7 +152,7 @@ impl MastikApp {
         let open = v.menu;
         let selected = !self.session.selection.ids().is_empty();
         let mut act = None;
-        egui::Area::new(egui::Id::new("vision-bar"))
+        egui::Area::new(egui::Id::unique("vision-bar"))
             .order(egui::Order::Middle)
             .fade_in(false)
             .pivot(egui::Align2::CENTER_TOP)
@@ -279,7 +279,7 @@ impl MastikApp {
         let at = head + egui::vec2(0.0, crate::ui::MENU_GAP);
         let current = self.prefs.vision.condition();
         let mut chosen = None;
-        let menu = egui::Area::new(egui::Id::new("vision-menu"))
+        let menu = egui::Area::new(egui::Id::unique("vision-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -423,7 +423,7 @@ mod tests {
     /// check".
     #[test]
     fn the_simulation_takes_one_frame_and_ends_the_contrast_check() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, near, far, dot) = fixture(&ctx);
         app.session.selection.set_one(dot);
         app.toggle_contrast();
@@ -451,7 +451,7 @@ mod tests {
     /// severity; and the scale is the zoom's.
     #[test]
     fn the_region_is_the_frame_or_the_whole_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, near, _, _) = fixture(&ctx);
         app.prefs.vision.condition = Condition::Blur.key().into();
         app.prefs
@@ -482,7 +482,7 @@ mod tests {
     /// "retargeted".
     #[test]
     fn a_deleted_frame_hands_over_to_the_frame_in_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, near, far, _) = fixture(&ctx);
         app.zoom_to(Some(Rect::new(-50.0, -50.0, 350.0, 250.0)));
         app.toggle_vision();
@@ -521,7 +521,7 @@ mod tests {
     /// flip: `vision_menu` placing it 6 lower again → fails at the menu's top.
     #[test]
     fn the_menu_hangs_a_menu_gap_under_its_head() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _n, _f, _d) = fixture(&ctx);
         app.canvas_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -569,7 +569,7 @@ mod tests {
             run(&mut app, Vec::new());
         }
         let menu = ctx
-            .memory(|m| m.area_rect(egui::Id::new("vision-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("vision-menu")))
             .expect("the menu is drawn");
         // An area lands on whole points.
         let want = head + egui::vec2(0.0, crate::ui::MENU_GAP);
@@ -586,7 +586,7 @@ mod tests {
     /// flip: `cancel_gesture` without its `vision_scrub` arm → fails at "put back".
     #[test]
     fn the_slider_sets_the_shown_condition_s_severity() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _n, _f, _d) = fixture(&ctx);
         app.canvas_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -609,7 +609,7 @@ mod tests {
             app.prefs.vision.condition = c.key().into();
             run(app, Vec::new());
             run(app, Vec::new());
-            ctx.memory(|m| m.area_rect(egui::Id::new("vision-bar")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("vision-bar")))
                 .expect("the bar")
                 .width()
         };

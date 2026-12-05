@@ -39,8 +39,8 @@ repository = "https://github.com/fadion/mastik"
 # time and holds — see D703 for the list, so a later pass need not re-derive it.
 #
 # INTEROP PINS (do not bump independently):
-#   * wgpu is pinned to exactly what vello 0.9 AND egui-wgpu 0.35 both require
-#     (29.0.4). vello renders the canvas; egui-wgpu composites it. They must
+#   * wgpu is pinned to exactly what vello 0.12 AND egui-wgpu 0.38 both require
+#     (30.0.2). vello renders the canvas; egui-wgpu composites it. They must
 #     share one wgpu, so this version is dictated by them, never chosen freely.
 #   * kurbo/peniko unify to a single version shared by mastik-core and vello, so
 #     the model's geometry/paint types ARE the types the renderer consumes
@@ -73,9 +73,9 @@ skrifa = "0.43.2"
 read-fonts = "0.40.2"
 
 # --- mastik-render (GPU + CPU backends) — pinned exactly ---
-vello = "=0.9.0"
+vello = "=0.12.0"
 vello_cpu = "=0.2.0"
-wgpu = "=29.0.4"
+wgpu = "=30.0.2"
 # Image decoding for the decode cache (§5.5a). `default-features = false` and the
 # four formats v1 accepts: the crate's defaults pull in a dozen more decoders we
 # would never reach. Already in the workspace lock at this version through
@@ -132,9 +132,11 @@ hayro-svg = "0.8.0"
 # --- mastik-app (UI chrome + windowing) — egui trio pinned exactly, moves together ---
 # eframe (default features) owns the window + wgpu device + event loop; it pulls
 # egui/egui-wgpu/egui-winit/winit at matching versions (§9.1 harness decision).
-egui = "=0.35.0"
-egui-wgpu = "=0.35.0"
-eframe = "=0.35.0"
+# `experimental` only makes `egui::theme` public, for `theme::EditStyle`; it
+# changes no behaviour of its own.
+egui = { version = "=0.38.0", features = ["experimental"] }
+egui-wgpu = "=0.38.0"
+eframe = "=0.38.0"
 rfd = "0.17.2"
 # The OS clipboard, for pasting an image (§5.5a). **Already in the lock at this
 # version through `egui-winit`**, whose `clipboard` feature enables it with

@@ -816,7 +816,7 @@ const REGION_CULL_MARGIN: f64 = 2.0;
 /// Give `scene` an invisible gradient before a vello renderer draws it, so the
 /// renderer's image atlas outlives a frame that holds no image, gradient or glyph.
 ///
-/// vello 0.9 resolves such a frame as an atlas of zero size and swaps its
+/// vello resolves such a frame as an atlas of zero size and swaps its
 /// atlas texture for a 1×1 one, while its image cache still marks every picture
 /// uploaded: the next frame recreates the atlas empty and draws them blank. A
 /// pan or patch region over plain shapes is such a frame. The gradient's two

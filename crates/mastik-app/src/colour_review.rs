@@ -1051,7 +1051,7 @@ fn foot(
         return;
     }
     // Under the caret, right edges together; above it when the canvas is short.
-    let id = egui::Id::new("colour-review-menu");
+    let id = egui::Id::unique("colour-review-menu");
     let size = ui
         .ctx()
         .memory(|m| m.area_rect(id))
@@ -1286,7 +1286,7 @@ mod tests {
     /// flip: `merge_group` dropping the locked note → fails at the status line.
     #[test]
     fn a_merge_is_one_step_and_says_what_it_did() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_colour_review();
         run(&mut f.app, &ctx);
@@ -1315,7 +1315,7 @@ mod tests {
     #[test]
     fn a_fill_the_scope_refuses_is_counted_without_a_reason() {
         use mastik_core::variable::{Cell, Field, Scope, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let s = &mut f.app.session;
         let var = s.ids.mint_var();
@@ -1386,7 +1386,7 @@ mod tests {
     /// anchor's too.
     #[test]
     fn a_new_variable_is_named_then_binds_every_member() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_colour_review();
         run(&mut f.app, &ctx);
@@ -1424,7 +1424,7 @@ mod tests {
     /// turns at the canvas's corner.
     #[test]
     fn it_opens_on_the_selection_and_takes_turns_with_find() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_find(false);
         f.app.open_colour_review();
@@ -1449,7 +1449,7 @@ mod tests {
     fn a_kit_member_names_its_kit_masked_in_private_mode() {
         use mastik_core::variable::{Cell, KitMode, KitModes, VarKind, VarOrigin, Variable};
         const KIT: &str = "0123456789abcdef0123456789abcdef";
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let (mode, var) = (f.app.session.ids.mint_mode(), f.app.session.ids.mint_var());
         let from = f.app.session.ids.mint_mode();
@@ -1509,7 +1509,7 @@ mod tests {
     /// `Escape` closes the menu, then gives up the name, then closes the card.
     #[test]
     fn escape_steps_back_one_thing_at_a_time() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_colour_review();
         let r = &mut f.app.colour_review;
@@ -1524,7 +1524,7 @@ mod tests {
     /// naming, and at Tight — and the threshold reflows the groups.
     #[test]
     fn every_state_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_colour_review();
         f.app.colour_review.menu = true;
@@ -1545,14 +1545,14 @@ mod tests {
     /// → fails at "capped".
     #[test]
     fn the_card_sits_at_the_dialogs_place_and_keeps_its_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_colour_review();
         let card = |app: &mut MastikApp| {
             for _ in 0..3 {
                 run(app, &ctx);
             }
-            ctx.memory(|m| m.area_rect(egui::Id::new("colour-review")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("colour-review")))
                 .expect("shown")
         };
         let rect = card(&mut f.app);
@@ -1646,7 +1646,7 @@ mod tests {
     /// fails at "skipped".
     #[test]
     fn a_skipped_colour_is_left_and_the_rest_merge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let c = add_rects(&mut f.app, &[C])[0];
         f.app.prefs.colour_review = Threshold::Close;
@@ -1686,7 +1686,7 @@ mod tests {
     /// and another document coming to the front forgets every skip.
     #[test]
     fn a_skip_yields_to_the_target_and_settles_its_group_last() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         // Two greys a level apart: a second, smaller group.
         let grey = |v| Color::from_rgb8(v, v, v);
@@ -1747,7 +1747,7 @@ mod tests {
     /// fails at "over the box".
     #[test]
     fn the_foot_previews_a_target_under_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_colour_review();
         run(&mut f.app, &ctx);
@@ -1793,7 +1793,7 @@ mod tests {
     /// at "the group stays".
     #[test]
     fn a_reticle_on_the_selection_scope_keeps_the_group() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set(vec![f.a, f.b]);
         f.app.open_colour_review();

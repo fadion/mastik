@@ -46,9 +46,9 @@ impl AskButton {
     /// The button's area, whose layer the canvas hands the wheel back from.
     pub(crate) fn area_id(&self) -> egui::Id {
         match &self.kind {
-            AskKind::Ask => egui::Id::new("assistant-ask"),
-            AskKind::Attached(wire, _) => egui::Id::new(("assistant-ask", wire.as_str())),
-            AskKind::Scope { wire, .. } => egui::Id::new(("assistant-scope", wire.as_str())),
+            AskKind::Ask => egui::Id::unique("assistant-ask"),
+            AskKind::Attached(wire, _) => egui::Id::unique(("assistant-ask", wire.as_str())),
+            AskKind::Scope { wire, .. } => egui::Id::unique(("assistant-scope", wire.as_str())),
         }
     }
 
@@ -380,7 +380,7 @@ pub(crate) mod tests {
     /// fails at the single lit button.
     #[test]
     fn an_attached_layer_has_one_lit_button_that_detaches_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = crate::palette::tests::add_rect(&mut app);
         app.session.selection.set_one(id);
@@ -421,7 +421,7 @@ pub(crate) mod tests {
     #[test]
     fn image_editing_hides_the_ask_button() {
         use mastik_core::{Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = crate::palette::tests::add_rect(&mut app);
         app.session
@@ -485,7 +485,7 @@ pub(crate) mod tests {
     /// flip: `scope_button` placed by `ask_button_place` alone → fails at "left of".
     #[test]
     fn a_top_level_frame_has_a_scope_button_beside_its_ask_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = scoping_app(&ctx);
         let page = app.session.page;
         let home = add_frame(&mut app, page, "Home");
@@ -536,7 +536,7 @@ pub(crate) mod tests {
     /// flip: `scope_candidate` without its page-parent test → fails at "nested".
     #[test]
     fn only_one_top_level_frame_offers_a_scope() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = scoping_app(&ctx);
         let page = app.session.page;
         let home = add_frame(&mut app, page, "Home");
@@ -562,7 +562,7 @@ pub(crate) mod tests {
     /// flip: `ask_buttons` not reading `show_scope` → fails at "the switch hides it".
     #[test]
     fn the_scope_switch_hides_the_scope_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = scoping_app(&ctx);
         let page = app.session.page;
         let home = add_frame(&mut app, page, "Home");
@@ -585,7 +585,7 @@ pub(crate) mod tests {
     /// fails at "nothing for another page".
     #[test]
     fn a_hovered_layer_on_another_page_is_not_outlined_here() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = crate::palette::tests::add_rect(&mut app);
         app.assistant.open = true;

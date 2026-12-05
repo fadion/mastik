@@ -706,7 +706,7 @@ mod tests {
     /// at "the chip counts the pages presented".
     #[test]
     fn presenting_skips_draft_pages_but_the_current_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [_, second, third, f1, f1b, f2, f3]) = three_pages(&ctx);
         app.start_presenting(&ctx);
@@ -851,7 +851,7 @@ mod tests {
     #[test]
     fn a_pinch_zooms_the_presentation_without_stepping() {
         use egui::TouchPhase::{End, Move, Start};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = three_pages(&ctx);
         app.start_presenting(&ctx);

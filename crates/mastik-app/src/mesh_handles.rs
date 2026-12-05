@@ -743,13 +743,15 @@ mod canvas_tests {
     ) -> egui::FullOutput {
         let time = ctx.input(|i| i.time) + 0.1;
         ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(RECT),
-                time: Some(time),
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(RECT),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                events,
-                ..Default::default()
-            },
+            ),
             |ui| app.canvas_ui(ui),
         )
     }
@@ -854,7 +856,7 @@ mod canvas_tests {
     /// "picked".
     #[test]
     fn a_click_picks_a_point_and_shift_adds_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_mesh(&ctx, 2, 2);
         assert!(app.edited_mesh().is_some(), "the handles are up");
         let primary = egui::PointerButton::Primary;
@@ -877,7 +879,7 @@ mod canvas_tests {
     /// flip: `begin_mesh_drag` declining a press on nothing → fails at the pick.
     #[test]
     fn a_shift_drag_inside_the_layer_picks_a_box_of_points() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 3);
         drag(
             &ctx,
@@ -898,7 +900,7 @@ mod canvas_tests {
     /// the point's place (the press moves the rect instead).
     #[test]
     fn dragging_a_point_moves_it_as_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         let depth = app.session.history.undo_depth();
         drag(
@@ -926,7 +928,7 @@ mod canvas_tests {
     /// flip: `mesh_drag` skipping `box_snapped` → fails at "snapped".
     #[test]
     fn a_dragged_point_snaps_to_the_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         drag(
             &ctx,
@@ -944,7 +946,7 @@ mod canvas_tests {
     /// flip: `mesh_drag` passing `mirror` false → fails at "turned with it".
     #[test]
     fn a_handle_bends_its_edge_and_alt_breaks_the_pair() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 3, 3);
         let primary = egui::PointerButton::Primary;
         // The centre point, at (100, 50); its right handle a third of the way on.
@@ -996,7 +998,7 @@ mod canvas_tests {
     /// flip: `mesh_click` answering false on a line → fails at the count.
     #[test]
     fn a_click_on_a_line_adds_the_crossing_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         let depth = app.session.history.undo_depth();
         let primary = egui::PointerButton::Primary;
@@ -1029,7 +1031,7 @@ mod canvas_tests {
     /// "the picker stays".
     #[test]
     fn a_points_menu_removes_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 3, 2);
         let secondary = egui::PointerButton::Secondary;
         click(
@@ -1072,7 +1074,7 @@ mod canvas_tests {
     /// open".
     #[test]
     fn escape_drops_the_points_before_the_picker() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         let primary = egui::PointerButton::Primary;
         click(
@@ -1100,7 +1102,7 @@ mod canvas_tests {
     /// flip: dropping the mesh's `Nudge` rung → fails at the point (the layer moves).
     #[test]
     fn the_arrows_nudge_the_picked_points() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         let primary = egui::PointerButton::Primary;
         click(
@@ -1125,7 +1127,7 @@ mod canvas_tests {
     /// flip: `slot_transaction` without `spread_mesh_colour` → fails at point 3.
     #[test]
     fn a_colour_reaches_every_picked_point() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         if let Some(p) = &mut app.picker {
             p.mesh_points = vec![0, 3];
@@ -1150,7 +1152,7 @@ mod canvas_tests {
     /// flip: `document_rewound` without `clear_mesh_points` → fails at "unpicked".
     #[test]
     fn an_undo_unpicks_the_mesh_points() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
         let brush = Brush::Mesh(mesh_of(&app, id));
         let mut stops = crate::panels::paint::stops_of(&brush);

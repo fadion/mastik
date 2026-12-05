@@ -788,7 +788,7 @@ impl MastikApp {
         };
         ui.add_space(DESC_GAP);
         // One line sits in a text field's height; more lines grow the field.
-        let edit_id = ui.id().with(("description", id));
+        let edit_id = ui.scope_id().with(("description", id));
         let mut area = ui::TextArea::new(hint, 1);
         area.id = Some(edit_id);
         let resp = ui
@@ -820,7 +820,7 @@ impl MastikApp {
         let edit = ui::Draft::live(&mut self.link_edit, ui.ctx(), id).cloned();
         let refused = edit.as_ref().and_then(|e| e.refused);
         let private = crate::private::on();
-        let field_id = ui.id().with(("doc-link", id));
+        let field_id = ui.scope_id().with(("doc-link", id));
         let focused = ui.ctx().memory(|m| m.has_focus(field_id));
         let mut text = match &edit {
             Some(e) => e.text.clone(),
@@ -2398,7 +2398,7 @@ mod tests {
     /// delete".
     #[test]
     fn the_instance_count_follows_a_commit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             matches!(
@@ -2423,7 +2423,7 @@ mod tests {
     /// of one main, instances among other layers, and nothing for a plain layer.
     #[test]
     fn each_selection_gets_its_face() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(matches!(
             face_of(&mut f.app, &[f.m]),
@@ -2471,7 +2471,7 @@ mod tests {
     /// count with it. Flip: never clearing the cache leaves the stale zero.
     #[test]
     fn the_drift_cache_follows_an_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert_eq!(f.app.drift_of(f.i), Drift::default());
         assert!(f.app.session.commit(Transaction(vec![Operation::SetName {
@@ -2538,7 +2538,7 @@ mod tests {
     /// name back and the summary goes.
     #[test]
     fn reset_all_on_the_card_puts_the_instance_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(f.app.session.commit(Transaction(vec![Operation::SetName {
             id: f.ir,
@@ -2594,7 +2594,7 @@ mod tests {
     /// flip: `description_note` returning at once → fails at "the instance reads it".
     #[test]
     fn a_mains_description_is_typed_on_its_card_and_read_on_its_instances() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.m);
         let out = settle(&mut f.app, &ctx);
@@ -2624,7 +2624,7 @@ mod tests {
     /// (core's `apply` still refuses the op, so "never stored" holds either way).
     #[test]
     fn a_mains_link_is_typed_on_its_card_and_shown_on_its_instances() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.m);
@@ -2708,7 +2708,7 @@ mod tests {
     /// room → fails at the link field's right edge.
     #[test]
     fn a_link_does_not_widen_its_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.m);
@@ -2778,7 +2778,7 @@ mod tests {
     /// `pad.add` → fails at "a text field's height".
     #[test]
     fn the_description_line_sits_on_its_fields_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.m);
@@ -2863,7 +2863,7 @@ mod tests {
     /// reading bites only because `fixture` places the instance off its main.**
     #[test]
     fn an_overridden_field_is_bright_and_its_label_resets_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let main_rect = f.app.session.doc.get(f.m).unwrap().children()[0];
         let moved = mastik_core::kurbo::Affine::translate((7.0, 0.0));
@@ -2905,7 +2905,7 @@ mod tests {
     /// `on_hover_text` fails *"a tooltip is open"*.
     #[test]
     fn a_marked_fields_reset_shows_an_arrow_and_a_tooltip() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -2967,7 +2967,7 @@ mod tests {
     /// dropped fail here at *"the top right follows"*.
     #[test]
     fn appearance_marks_each_field_and_each_corner() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mut radii = mastik_core::kurbo::RoundedRectRadii::from_single_radius(0.0);
         radii.top_left = 4.0;
@@ -3016,7 +3016,7 @@ mod tests {
     #[test]
     fn a_track_row_carries_its_fields_override() {
         use mastik_core::motion::Property;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let t = f.app.session.doc.get(f.ir).unwrap().transform();
         let size = f
@@ -3078,7 +3078,7 @@ mod tests {
     fn an_item_track_row_carries_its_items_override() {
         use mastik_core::motion::Property;
         use mastik_core::{Stroke, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let stroke = |w: f64| Stroke {
             brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(1, 2, 3)).into(),
@@ -3132,7 +3132,7 @@ mod tests {
     /// `self as usize` fails *"the bottom right is the corner rebound"*.
     #[test]
     fn a_copys_corner_binding_marks_the_radius_and_its_reset_rebinds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let doc = &f.app.session.doc;
         let r = doc.get(f.m).unwrap().children()[0];
@@ -3208,7 +3208,7 @@ mod tests {
     /// flip: `appearance_marks` without its `smoothing` mark → fails at "marked".
     #[test]
     fn a_copys_smoothing_is_marked_and_resets() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -3236,7 +3236,7 @@ mod tests {
     /// "the credit goes with it".
     #[test]
     fn resetting_a_copys_photo_fill_takes_its_credit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let main_credit = f.app.session.doc.get(f.ir).unwrap().credit().cloned();
         let credit = mastik_core::Credit {
@@ -3281,7 +3281,7 @@ mod tests {
     /// "the main's credit comes back with its photo".
     #[test]
     fn resetting_a_replaced_copy_fill_brings_the_mains_credit_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = f.app.session.doc.get(f.m).unwrap().children()[0];
         let credit = mastik_core::Credit {
@@ -3347,7 +3347,7 @@ mod tests {
     /// reset puts the main's binding back"*.
     #[test]
     fn a_copys_detached_width_marks_w_and_its_reset_rebinds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let doc = &f.app.session.doc;
         let r = doc.get(f.m).unwrap().children()[0];
@@ -3433,7 +3433,7 @@ mod tests {
     /// back to inheriting"*.
     #[test]
     fn a_copys_own_mode_is_marked_on_its_mode_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let (light, dark) = (f.app.session.ids.mint_mode(), f.app.session.ids.mint_mode());
         let add = |id, name: &str, index| Operation::AddMode {
@@ -3512,7 +3512,7 @@ mod tests {
     fn a_centre_button_marks_a_centring_the_main_does_not_share() {
         use mastik_core::container::AutoMargins;
         use mastik_core::{Insets, LengthPct};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let main_rect = f.app.session.doc.get(f.m).unwrap().children()[0];
         let centred = Insets {
@@ -3588,7 +3588,7 @@ mod tests {
     /// instance's frame and fail *"the radius is overridden"*.
     #[test]
     fn the_shared_radius_marks_an_override_in_the_selections_subtree() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let six = mastik_core::kurbo::RoundedRectRadii::from_single_radius(6.0);
         let radius = |id| Operation::SetGeometry {
@@ -3629,7 +3629,7 @@ mod tests {
     #[test]
     fn an_emptied_list_still_draws_its_ghost_rows() {
         use mastik_core::{ExportSpec, Fill, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = f.app.session.doc.get(f.m).unwrap().children()[0];
         let fills = keyed_by_position([Fill {
@@ -3694,7 +3694,7 @@ mod tests {
     #[test]
     fn a_fill_list_marks_restores_and_resets_item_by_item() {
         use mastik_core::{Fill, Keyed, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = f.app.session.doc.get(f.m).unwrap().children()[0];
         let solid = |g: u8| Fill {
@@ -3791,7 +3791,7 @@ mod tests {
     #[test]
     fn an_effect_stack_restores_and_resets_item_by_item() {
         use mastik_core::{Effect, EffectKind, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = f.app.session.doc.get(f.m).unwrap().children()[0];
         let [a, b, c, ..] = EffectKind::all_defaults();
@@ -3895,7 +3895,7 @@ mod tests {
     #[test]
     fn a_stroke_list_restores_and_resets_item_by_item() {
         use mastik_core::{Keyed, Stroke, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = f.app.session.doc.get(f.m).unwrap().children()[0];
         let rgb = |g: u8| mastik_core::peniko::Color::from_rgb8(10, g, 30);
@@ -3955,7 +3955,7 @@ mod tests {
     #[test]
     fn a_layout_grid_list_restores_and_resets_item_by_item() {
         use mastik_core::{GridAxis, Keyed, LayoutGrid, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let grid = |count| LayoutGrid {
             count,
@@ -4005,7 +4005,7 @@ mod tests {
     #[test]
     fn an_export_list_restores_and_resets_item_by_item() {
         use mastik_core::{ExportFormat, ExportScale, ExportSpec, Keyed, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = f.app.session.doc.get(f.m).unwrap().children()[0];
         let spec = |format, s| ExportSpec::new(format, ExportScale::Times(s));
@@ -4112,7 +4112,7 @@ mod tests {
     /// widens it) or the flip stays green.
     #[test]
     fn an_x_reset_on_a_pinned_layer_leaves_no_drift() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let pin = pinned_and_moved(&mut f);
         f.app.session.selection.set_one(f.ir);
@@ -4140,7 +4140,7 @@ mod tests {
     /// `top 8`.
     #[test]
     fn an_x_reset_keeps_the_copys_own_vertical_pin() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let pin = pinned_and_moved(&mut f);
         let mut own = *f.app.session.doc.get(f.ir).unwrap().insets();
@@ -4175,7 +4175,7 @@ mod tests {
     /// Flip: dropping that append fails *"the insets came back"* with `right 172`.
     #[test]
     fn a_transform_header_reset_on_a_pinned_layer_leaves_no_drift() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let pin = pinned_and_moved(&mut f);
         f.app.session.selection.set_one(f.ir);
@@ -4208,7 +4208,7 @@ mod tests {
     /// must leave the instance's pin alone.
     #[test]
     fn a_transform_reset_keeps_an_instance_roots_own_pin() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let host = f.app.session.ids.mint();
         let root = f.app.session.doc.first_page();
@@ -4311,7 +4311,7 @@ mod tests {
     #[test]
     fn a_reset_all_on_a_pinned_copy_keeps_its_pin() {
         use mastik_core::reset::Kind;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let main_rect = f.app.session.doc.get(f.m).unwrap().children()[0];
         let pin = mastik_core::Insets {
@@ -4400,7 +4400,7 @@ mod tests {
     fn a_reset_all_on_an_in_flow_item_commits() {
         use mastik_core::container::{Display, Flex};
         use mastik_core::reset::Kind;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -4523,7 +4523,7 @@ mod tests {
     /// fails *"the slot's pin stays"*.
     #[test]
     fn a_swapped_slots_transform_compares_with_the_slot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut n = nested_fixture(&ctx);
         swapped_to_a_tag(&mut n);
         n.app.session.selection.set_one(n.r);
@@ -4627,7 +4627,7 @@ mod tests {
     /// `AutoHeight` case removed fails *"W is overridden"*.
     #[test]
     fn a_text_boxs_width_is_marked_on_w() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mut text = text_kind("Go");
         if let NodeKind::Text { sizing, .. } = &mut text {
@@ -4663,7 +4663,7 @@ mod tests {
     /// removed fails *"R is overridden"*.
     #[test]
     fn a_lines_length_and_direction_are_marked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let (_, copy) = added_to_main(
             &mut f,
@@ -4724,7 +4724,7 @@ mod tests {
     /// run: R's reset built with `cur[4], cur[5]` fails *"back in place"*.
     #[test]
     fn rotations_reset_turns_back_about_the_pivot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let main_rect = f.app.session.doc.get(f.m).unwrap().children()[0];
         let turned = mastik_core::kurbo::Affine::rotate_about(
@@ -4763,7 +4763,7 @@ mod tests {
     /// chip. Flip: dropping `sense &&` in `section_head_full` draws the chip again.
     #[test]
     fn a_collapsed_card_counts_but_offers_no_reset() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -4815,7 +4815,7 @@ mod tests {
     /// egui gives the press to the topmost target only.
     #[test]
     fn a_card_header_counts_and_resets_its_overrides() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -4988,7 +4988,7 @@ mod tests {
     /// instance of a variant.
     #[test]
     fn each_variant_selection_gets_its_face() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         assert!(matches!(face_of(&mut v.app, &[v.set]), Some(Face::Set { set }) if set == v.set));
         assert!(matches!(
@@ -5012,7 +5012,7 @@ mod tests {
     /// *1 property · 1 override* in the first case.
     #[test]
     fn the_summary_counts_a_property_apart_from_the_overrides() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         let p = mastik_core::variant::instance_properties(&v.app.session.doc, v.i)[0]
             .value
@@ -5077,7 +5077,7 @@ mod tests {
     #[test]
     fn reset_fields_spares_a_property_and_reset_properties_takes_it() {
         use mastik_core::reset::Kind;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         signed_up(&mut v);
         assert!(
@@ -5108,7 +5108,7 @@ mod tests {
     #[test]
     fn reset_fields_with_only_a_property_says_so() {
         use mastik_core::reset::Kind;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         signed_up(&mut v);
         v.app.session.selection.set_one(v.i);
@@ -5128,7 +5128,7 @@ mod tests {
     /// the heading's name without it fails *"Detach stays put"*.
     #[test]
     fn a_long_main_name_is_cut_and_the_card_keeps_its_width() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(f.app.session.commit(Transaction(vec![Operation::SetName {
             id: f.ir,
@@ -5180,7 +5180,7 @@ mod tests {
     /// fails the second assertion.
     #[test]
     fn the_layers_panel_counts_a_folded_set_and_marks_a_bound_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         let tree = |app: &mut MastikApp| {
             let mut out = None;
@@ -5212,7 +5212,7 @@ mod tests {
     /// `text_session_restyled_after` fails at the last assertion.
     #[test]
     fn a_type_reset_restyles_a_live_text_session() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         let label = v.ilabel;
         let size_of = |app: &MastikApp| match app.session.display_node(label).unwrap().kind() {
@@ -5263,7 +5263,7 @@ mod tests {
     /// leaves the collapsed instance without its dot.
     #[test]
     fn the_layers_panel_marks_overrides_and_local_layers() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         // Each mark's shapes: a dot is the override dot, a `+` two 1.2pt strokes.
         let marks = |app: &mut MastikApp| {
@@ -5326,7 +5326,7 @@ mod tests {
     /// text* puts the property back.
     #[test]
     fn the_set_card_and_the_menu_verbs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         v.app.session.selection.set_one(v.set);
         let out = settle(&mut v.app, &ctx);
@@ -5373,7 +5373,7 @@ mod tests {
     /// nest mains in a main and be refused.
     #[test]
     fn combining_two_mains_selects_the_new_set() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.m);
         f.app.duplicate_as_component();
@@ -5506,7 +5506,7 @@ mod tests {
     /// line's condition made never true fails *"the binding line"*.
     #[test]
     fn a_nested_instance_in_a_main_opts_in_from_its_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut n = nested_fixture(&ctx);
         n.app.session.selection.set_one(n.slot);
         let out = settle(&mut n.app, &ctx);
@@ -5544,7 +5544,7 @@ mod tests {
     #[test]
     fn a_shown_nested_instance_draws_its_rows_on_the_outer_card() {
         use mastik_core::variant::{self, PropValue};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut n = nested_fixture(&ctx);
         let tx = variant::set_shown(&n.app.session.doc, &mut n.app.session.ids, n.slot, true)
             .expect("a showing");
@@ -5579,7 +5579,7 @@ mod tests {
     #[test]
     fn a_shown_variant_is_named_by_its_set() {
         use mastik_core::variant::{self, VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut n = nested_fixture(&ctx);
         let badge = n
             .app
@@ -5687,7 +5687,7 @@ mod tests {
     #[test]
     fn a_typed_property_survives_a_click_on_the_toggle_below_it() {
         use mastik_core::variant::{PropValue, property_state};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         with_a_toggle(&mut v);
@@ -5770,7 +5770,7 @@ mod tests {
     #[test]
     fn a_boolean_property_over_a_bound_layer_shows_the_chip() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         with_a_toggle(&mut v);
@@ -5853,7 +5853,7 @@ mod tests {
     #[test]
     fn a_text_property_over_a_bound_content_shows_the_chip() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let named = |out: &egui::FullOutput| {
@@ -5952,7 +5952,7 @@ mod tests {
     #[test]
     fn a_boolean_property_over_layers_bound_apart_follows_a4() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         with_a_toggle(&mut v);
@@ -6084,7 +6084,7 @@ mod tests {
     /// document the first left.
     #[test]
     fn a_variant_property_rename_survives_a_click_on_another_delete() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let tx = mastik_core::variant::add_property(&v.app.session.doc, v.set, "Style", "Primary")
@@ -6115,7 +6115,7 @@ mod tests {
     /// by its own ×"*; `Renames::value` fails *"Small2 moved later by its own menu"*.
     #[test]
     fn a_rename_then_its_own_rows_control_acts_on_the_renamed_thing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let tx = mastik_core::variant::add_property(&v.app.session.doc, v.set, "Style", "Primary")
@@ -6191,7 +6191,7 @@ mod tests {
     /// confirmation stored as drawn fails *"the modal names Small2"* with *Small*.
     #[test]
     fn a_used_value_renamed_then_deleted_is_asked_about_by_its_new_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let painted = texts(&settled(&mut v.app, &ctx, v.set));
@@ -6251,7 +6251,7 @@ mod tests {
     #[test]
     fn a_text_rows_reset_wins_over_its_own_typed_field() {
         use mastik_core::variant::{PropValue, property_state, set_property};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let prop = |v: &V| {
@@ -6321,7 +6321,7 @@ mod tests {
     #[test]
     fn a_component_property_rename_survives_a_click_on_another_delete() {
         use mastik_core::variant::{PropKind, define};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut n = nested_fixture(&ctx);
         for (name, kind) in [("Shown", PropKind::Boolean), ("Words", PropKind::Text)] {
@@ -6367,7 +6367,7 @@ mod tests {
     /// `interact_size.y = 0.0` removed fails the name's height.
     #[test]
     fn the_component_cards_rows_line_up_with_the_other_cards() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         with_a_toggle(&mut v);
@@ -6450,7 +6450,7 @@ mod tests {
     /// taken for every value fails *"nothing deleted yet"*.
     #[test]
     fn deleting_a_used_value_asks_in_a_modal() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let values = |app: &MastikApp| {
@@ -6553,7 +6553,7 @@ mod tests {
     /// property's text"* with `Go`.
     #[test]
     fn a_typed_edit_commits_when_a_canvas_click_takes_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let mut wf = eframe::Frame::_new_kittest();
@@ -6697,7 +6697,7 @@ mod tests {
     /// add's `open_paint_panel` removed fails *"opened by the add"*.
     #[test]
     fn the_properties_card_adds_from_its_header_menu() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut n = nested_fixture(&ctx);
         let painted = open_props_menu(&mut n.app, &ctx, n.button);
@@ -6747,7 +6747,7 @@ mod tests {
     /// count selects its instances"*.
     #[test]
     fn the_count_after_a_faces_name_selects_its_instances() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let on_one_line = |painted: &[(String, egui::Rect)], name: &str, eyebrow: &str| {
             let top = painted
@@ -6809,7 +6809,7 @@ mod tests {
     /// Size and Style". The gap itself is not pinned.
     #[test]
     fn the_variants_card_draws_no_rule_between_its_properties() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let tx = mastik_core::variant::add_property(&v.app.session.doc, v.set, "Style", "Primary")
@@ -6860,7 +6860,7 @@ mod tests {
     /// name is cut"*.
     #[test]
     fn a_label_cut_to_its_slot_names_itself_and_one_that_fits_does_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let _ = ctx.run_ui(Default::default(), |ui| {
@@ -6882,7 +6882,7 @@ mod tests {
     /// the early returns fails *"open over the property bound from inside"*.
     #[test]
     fn a_property_bound_from_inside_the_main_opens_its_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut n = nested_fixture(&ctx);
         settled(&mut n.app, &ctx, n.button);
@@ -6917,7 +6917,7 @@ mod tests {
     /// fixed 200 width fails *"the label and what it binds apart"*.
     #[test]
     fn the_properties_menu_hangs_from_its_plus_and_fits_its_rows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut n = nested_fixture(&ctx);
         // No nested instance to offer, so *Instance swap* reads *nested instance*.
@@ -7004,7 +7004,7 @@ mod tests {
     /// swap"*.
     #[test]
     fn a_nested_instance_is_offered_as_a_swap_property_and_its_filter_is_a_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut n = nested_fixture(&ctx);
         let words =
@@ -7065,7 +7065,7 @@ mod tests {
     /// run; *"no caption"* asserts its absence directly.
     #[test]
     fn the_set_card_is_one_line_the_clash_is_short_and_components_get_no_templates() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let under = |out: &egui::FullOutput, eyebrow: &str, name: &str| {
@@ -7170,7 +7170,7 @@ mod tests {
     /// literal "Mixed" fails both instances' text, `MixedOK`.
     #[test]
     fn typing_over_a_mixed_text_property_writes_what_was_typed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let j = second_instance(&mut v, "Stop");
@@ -7196,7 +7196,7 @@ mod tests {
     /// "spaces kept", `Go!`.
     #[test]
     fn a_text_propertys_content_keeps_its_spaces_and_may_be_emptied() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let field = |app: &mut MastikApp| {
@@ -7230,7 +7230,7 @@ mod tests {
     /// the arm's `if mixed { true } else { !on }` made `!on` fails "both on".
     #[test]
     fn a_mixed_boolean_property_turns_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         with_a_toggle(&mut v);
@@ -7290,7 +7290,7 @@ mod tests {
     /// closed".
     #[test]
     fn a_value_chips_menu_closes_on_a_move_and_refuses_a_taken_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let at = chip(&mut v.app, &ctx, v.set, "Small");
@@ -7339,7 +7339,7 @@ mod tests {
     /// `pending` is the second defence, for a menu closed before its field is drawn.
     #[test]
     fn a_chip_rename_commits_when_a_canvas_click_closes_the_menu() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut v = variants_fixture(&ctx);
         let mut wf = eframe::Frame::_new_kittest();
@@ -7429,7 +7429,7 @@ mod tests {
     /// nothing"* with `state: 4`.
     #[test]
     fn an_idle_frame_computes_no_property_reading() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         let j = second_instance(&mut v, "Sign up");
         v.app.session.selection.set(vec![v.i, j]);
@@ -7456,7 +7456,7 @@ mod tests {
     /// and uncached fails *"nothing to reset"* with `reset: 4`.
     #[test]
     fn a_property_rows_reset_is_built_only_when_it_is_overridden() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         v.app.session.selection.set_one(v.i);
         reads_taken();
@@ -7480,7 +7480,7 @@ mod tests {
     /// count follows"* with the stale `props: 0`.
     #[test]
     fn the_property_cache_follows_an_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         v.app.session.selection.set_one(v.i);
         settle(&mut v.app, &ctx);
@@ -7507,7 +7507,7 @@ mod tests {
     /// the rows given `selection.ids()` fails *"label first"*.
     #[test]
     fn the_one_instance_card_reads_its_root_and_not_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         for (order, ids) in [
             ("label first", vec![v.ilabel, v.i]),
@@ -7538,7 +7538,7 @@ mod tests {
     /// selected layer's nearest instance fails *"the count's reset is made"*.
     #[test]
     fn reset_fields_resets_what_it_counted_with_a_nested_copy_selected() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut n = nested_fixture(&ctx);
         let count = n.app.session.doc.get(n.r).unwrap().children()[0];
         assert!(n.app.session.commit(Transaction(vec![Operation::SetText {
@@ -7563,7 +7563,7 @@ mod tests {
     /// *"both counted"* with 1.
     #[test]
     fn a_reset_over_two_instances_resets_both() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let second = {
             let doc = &f.app.session.doc;
@@ -7623,7 +7623,7 @@ mod tests {
     /// `typing_over_a_mixed_text_property_writes_what_was_typed` beside it.
     #[test]
     fn several_instances_are_named_for_their_set_or_counted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = variants_fixture(&ctx);
         let k = {
             let doc = &v.app.session.doc;
@@ -7726,7 +7726,7 @@ mod tests {
     /// `name_step` fails at the step's label.
     #[test]
     fn a_push_from_the_card_is_one_named_step_with_its_toast() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let second = another_instance(&mut f);
         let mr = f.app.session.doc.get(f.m).unwrap().children()[0];
@@ -7763,7 +7763,7 @@ mod tests {
     /// ignoring `take_push` resets the copy back to 1.
     #[test]
     fn a_marks_push_is_committed_as_a_push() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mr = f.app.session.doc.get(f.m).unwrap().children()[0];
         assert!(
@@ -7795,7 +7795,7 @@ mod tests {
     /// fails at "two instances".
     #[test]
     fn a_selection_of_two_instances_dims_the_menus_push() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let second = another_instance(&mut f);
         let (i, ir) = (f.i, f.ir);
@@ -7817,7 +7817,7 @@ mod tests {
     /// The flag's caller in `own_rows` is not driven here.
     #[test]
     fn a_property_push_from_its_label_toasts_a_property() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -7848,7 +7848,7 @@ mod tests {
     /// instance gets it: the toast names the layer and counts that one.
     #[test]
     fn a_local_layers_push_lands_in_the_main_and_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let second = another_instance(&mut f);
         let badge = f.app.session.ids.mint();
@@ -7886,7 +7886,7 @@ mod tests {
     /// "into Icons / Heart".
     #[test]
     fn a_swap_pushed_from_a_nested_copy_names_the_outer_main() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xC5);
         let root = ids.mint();

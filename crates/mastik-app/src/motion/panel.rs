@@ -1250,7 +1250,7 @@ impl MastikApp {
                 let len_face = face(&seconds(f64::from(t.length_ms))).monospace();
                 header_menu(ui, "motion-length", len_face, tip, editable, why, |ui| {
                     ui.set_width(LENGTH_MENU_W);
-                    let held = egui::Id::new("motion-length-held");
+                    let held = egui::Id::unique("motion-length-held");
                     let mut len = scrub_held(ui, held, f64::from(t.length_ms) / 1000.0);
                     let resp = ui::value_field_suffixed(
                         ui,
@@ -1303,7 +1303,7 @@ impl MastikApp {
                 let tip = "The stretch of scroll the timeline spans; the keys stretch over it";
                 header_menu(ui, "motion-range", range, tip, editable, why, |ui| {
                     ui.set_width(LENGTH_MENU_W);
-                    let held = ["From", "To"].map(|l| egui::Id::new(("motion-range-held", l)));
+                    let held = ["From", "To"].map(|l| egui::Id::unique(("motion-range-held", l)));
                     let mut ends = [scrub_held(ui, held[0], from), scrub_held(ui, held[1], to)];
                     // Either end held: a scrub of one keeps the other's row from committing it.
                     let mut engaged = false;
@@ -1520,7 +1520,11 @@ impl MastikApp {
                 band.min,
                 egui::pos2(area.left() + NAMES_W, band.bottom()),
             );
-            let row_r = ui.interact(names, ui.id().with(("motion-row", i)), egui::Sense::click());
+            let row_r = ui.interact(
+                names,
+                ui.scope_id().with(("motion-row", i)),
+                egui::Sense::click(),
+            );
             if row_r.clicked() {
                 let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 act = Some(LaneAct::Select(id, add));
@@ -1558,7 +1562,7 @@ impl MastikApp {
                         if ui
                             .interact(
                                 caret,
-                                ui.id().with(("motion-open", id)),
+                                ui.scope_id().with(("motion-open", id)),
                                 egui::Sense::click(),
                             )
                             .clicked()
@@ -1699,7 +1703,7 @@ impl MastikApp {
                     let hit = ui
                         .interact(
                             button,
-                            ui.id().with(("motion-row-key", id, property)),
+                            ui.scope_id().with(("motion-row-key", id, property)),
                             egui::Sense::click(),
                         )
                         .on_hover_text(match at_key {
@@ -1836,7 +1840,7 @@ impl MastikApp {
         // a box of keys.
         let resp = ui.interact(
             lanes,
-            ui.id().with("motion-lanes"),
+            ui.scope_id().with("motion-lanes"),
             egui::Sense::click_and_drag(),
         );
         let (shift, command, alt) =
@@ -1847,8 +1851,8 @@ impl MastikApp {
         let origin = ui.input(|i| i.pointer.press_origin());
         let on_key = |p: egui::Pos2| key_hit(&key_rects, p);
         let all_on = |h: &KeyHit| h.keys.iter().all(|k| selected_keys.contains(k));
-        let drag_id = ui.id().with("motion-key-drag");
-        let box_id = ui.id().with("motion-key-box");
+        let drag_id = ui.scope_id().with("motion-key-drag");
+        let box_id = ui.scope_id().with("motion-key-box");
         // A double-click on an instance's bar goes to its main, whose keys these are.
         if ui::double_clicked(ui, &resp)
             && let Some(p) = pointer
@@ -2208,7 +2212,7 @@ fn header_menu<R>(
     why: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
-    let id = egui::Id::new(salt);
+    let id = egui::Id::unique(salt);
     let open = egui::Popup::is_id_open(ui.ctx(), id);
     let head = ui::disable_unless(ui, enabled, |ui| ui::menu_head(ui, face, 4.0, open))
         .inner

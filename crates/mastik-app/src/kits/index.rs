@@ -863,7 +863,7 @@ mod tests {
     /// *"uploaded, let go"*.
     #[test]
     fn a_tiles_pixels_go_once_uploaded() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = temp("pixels");
         let path = dir.join("atlas.mastik");
         let (id, badge) = kit_file(&path);

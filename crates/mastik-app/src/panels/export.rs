@@ -680,14 +680,14 @@ impl MastikApp {
             });
             ui.interact(
                 head.response.rect,
-                ui.id().with("export-preview-off"),
+                ui.scope_id().with("export-preview-off"),
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
                 let head = format!("{} has no pixels to preview", spec.format.label());
                 // Worked out once per revision, not on every hover frame: it
                 // writes the file to read it.
-                let id = egui::Id::new("export-vector-note");
+                let id = egui::Id::unique("export-vector-note");
                 let key = format!("{subject:?} {spec:?} {}", self.session.revision());
                 let kept = ui.data(|d| d.get_temp::<(String, Option<String>)>(id));
                 let note = match kept {
@@ -1447,7 +1447,7 @@ impl MastikApp {
         let ctx = ui.ctx().clone();
         let anchor = Self::popover_anchor(&ctx, head.rect, POP_W);
         let screen = ctx.input(|i| i.content_rect());
-        let menu = egui::Area::new(egui::Id::new(("export-settings", index)))
+        let menu = egui::Area::new(egui::Id::unique(("export-settings", index)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             // Keeps the card on screen when its row is near the bottom.
@@ -2377,7 +2377,7 @@ impl MastikApp {
                     ui,
                     f32::INFINITY,
                     egui::TextEdit::singleline(&mut text)
-                        .id(egui::Id::new((part.id_salt(), index)))
+                        .id(egui::Id::unique((part.id_salt(), index)))
                         .hint_text(egui::RichText::new(hint).size(ui::CONTROL_PT))
                         .font(font),
                 )
@@ -2547,7 +2547,7 @@ impl MastikApp {
         let mut act: Option<MenuAct> = None;
 
         let anchor = Self::popover_anchor(&ctx, head.rect, MENU_W);
-        let menu = egui::Area::new(egui::Id::new("export-menu"))
+        let menu = egui::Area::new(egui::Id::unique("export-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
@@ -4675,7 +4675,7 @@ mod tests {
     #[test]
     fn the_export_row_fits_the_card() {
         const CARD: f32 = 284.0 - ui::CARD_MARGIN_X * 2.0;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // One pass so the fonts exist to lay anything out with.
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -4822,7 +4822,7 @@ mod tests {
     /// assertion.
     #[test]
     fn a_frame_background_wears_the_frame_glyph_and_a_solid_its_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let root = app.session.doc.first_page();
@@ -4975,7 +4975,7 @@ mod tests {
     /// next test measures.
     #[test]
     fn an_export_row_and_its_size_line_sit_where_they_are_told() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -5046,7 +5046,7 @@ mod tests {
     /// captioned assertion (9 against 6); the replica test above stays green.
     #[test]
     fn export_rows_trailing_gap_is_the_one_the_unit_asks_for() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5221,7 +5221,7 @@ mod tests {
     /// `load_texture`. Neither flip reaches the other's assertion.
     #[test]
     fn a_padded_export_is_declined_by_the_preview_on_the_size_it_would_be() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5328,7 +5328,7 @@ mod export_all_scope_tests {
     /// flip: `all_pages_frames_plan` without `sanitize_segment` → fails at "`..`".
     #[test]
     fn page_folders_are_legal_and_distinct() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0xF01D);
         let first = ids.mint();
@@ -5388,7 +5388,7 @@ mod export_all_scope_tests {
     /// layers are collected" (one id against two).
     #[test]
     fn a_nested_layers_export_settings_are_not_dropped_by_export_all() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5455,7 +5455,7 @@ mod export_all_scope_tests {
     /// fails at "the row is dimmed".
     #[test]
     fn a_hidden_slices_settings_do_not_light_export_all() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5498,7 +5498,7 @@ mod export_all_scope_tests {
     /// fails at the one assertion (`[c, b, a]` against `[a, b, c]`).
     #[test]
     fn export_all_collects_siblings_in_document_order() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5541,7 +5541,7 @@ mod export_all_scope_tests {
     /// flip: `frames_plan` dropping the `visible` filter → fails at the paths.
     #[test]
     fn export_frames_plans_the_visible_top_level_frames() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let root = app.session.doc.first_page();
@@ -5586,7 +5586,7 @@ mod export_all_scope_tests {
     /// page each named for its bookmark, and the PDF has that many pages.
     #[test]
     fn the_frames_pdf_is_a_page_per_visible_top_level_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let root = app.session.doc.first_page();
@@ -5697,7 +5697,7 @@ mod export_all_scope_tests {
     /// it writes a zero-byte PNG. The `if written > 0` guard is not reached.
     #[test]
     fn writing_an_export_lands_the_files_and_says_what_had_no_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5790,7 +5790,7 @@ mod export_all_scope_tests {
     /// on the first run at the `!contains("replaced")` assertion.
     #[test]
     fn a_folder_export_says_what_it_replaced_and_where() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -5875,7 +5875,7 @@ mod export_all_scope_tests {
     /// between the two without a sleep.
     #[test]
     fn a_cancelled_export_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -6023,7 +6023,7 @@ mod export_all_scope_tests {
     /// a landed job → fails at "the frame loop reports it".
     #[test]
     fn an_export_lands_through_the_frame_loop() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -6090,7 +6090,7 @@ mod code_export_tests {
     /// flip: `write_code` leaving `head` unset → fails at "Exported React code".
     #[test]
     fn code_export_writes_the_selection_and_refuses_none() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
@@ -6168,7 +6168,7 @@ mod code_export_tests {
     /// flip: `drain_exports` waiting on every job → fails at "not waited for".
     #[test]
     fn quitting_skips_a_cancelled_render() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (_keep, never) = std::sync::mpsc::channel::<()>();
         app.spawn_export("slow.pdf".into(), move |_| {
@@ -6256,13 +6256,13 @@ mod code_export_tests {
     #[test]
     fn a_right_click_winds_a_precision_scrub_back() {
         for outside in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, frame) = svg_settings_app(&ctx);
             let steps = app.session.history.undo_depth();
             crate::repeat::tests::scrub_then_right_click(
                 &ctx,
                 &mut app,
-                egui::Id::new(("export-settings", 0usize)),
+                egui::Id::unique(("export-settings", 0usize)),
                 "Precision",
                 |at| match outside {
                     true => egui::pos2(500.0, 400.0),
@@ -6298,13 +6298,13 @@ mod code_export_tests {
     /// Escape closed nothing".
     #[test]
     fn escape_mid_scrub_winds_a_precision_back_and_keeps_the_popover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = svg_settings_app(&ctx);
         let steps = app.session.history.undo_depth();
         crate::repeat::tests::scrub_then_cancel(
             &ctx,
             &mut app,
-            egui::Id::new(("export-settings", 0usize)),
+            egui::Id::unique(("export-settings", 0usize)),
             "Precision",
             |at| at,
             |app| {
@@ -6326,7 +6326,7 @@ mod code_export_tests {
     #[test]
     fn a_set_row_says_how_many_files_go_into_its_folder() {
         use mastik_core::variant::{VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
@@ -6394,7 +6394,7 @@ mod code_export_tests {
     #[test]
     fn the_worker_reads_every_rows_picture_beside_a_linked_table() {
         use mastik_core::list::DataSet;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let app = crate::app::MastikApp::headless(&ctx);
         let mut doc = app.session.doc.clone();
@@ -6479,7 +6479,7 @@ mod code_export_tests {
     #[test]
     fn a_per_row_preview_draws_the_row_it_steps_to() {
         use mastik_core::list::DataSet;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
@@ -6546,7 +6546,7 @@ mod code_export_tests {
     #[test]
     fn a_per_row_preview_draws_its_rows_picture() {
         use mastik_core::list::DataSet;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
@@ -6700,12 +6700,12 @@ mod code_export_tests {
 
     /// The settings card's rect on screen, if it was drawn.
     fn settings_card(ctx: &egui::Context) -> Option<egui::Rect> {
-        ctx.memory(|m| m.area_rect(egui::Id::new(("export-settings", 0usize))))
+        ctx.memory(|m| m.area_rect(egui::Id::unique(("export-settings", 0usize))))
             .filter(|_| {
                 ctx.memory(|m| {
                     m.areas().visible_last_frame(&egui::LayerId::new(
                         egui::Order::Foreground,
-                        egui::Id::new(("export-settings", 0usize)),
+                        egui::Id::unique(("export-settings", 0usize)),
                     ))
                 })
             })
@@ -6718,7 +6718,7 @@ mod code_export_tests {
     #[test]
     fn the_settings_card_scrolls_on_a_short_window() {
         const H: f32 = 420.0;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = per_row_settings_app(&ctx, 14);
         for _ in 0..8 {
             pass_at(&ctx, &mut app, H, Vec::new());
@@ -6739,7 +6739,7 @@ mod code_export_tests {
     /// flip: `per_row_fill` returning after a pick → fails at "held".
     #[test]
     fn a_column_pick_keeps_the_settings_card_as_it_was() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = per_row_settings_app(&ctx, 4);
         let h = 820.0;
         let mut out = pass_at(&ctx, &mut app, h, Vec::new());
@@ -6817,7 +6817,7 @@ mod code_export_tests {
     #[test]
     fn a_row_per_table_row_counts_its_files_and_warns() {
         use mastik_core::list::DataSet;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
@@ -6980,7 +6980,7 @@ mod code_export_tests {
     #[test]
     fn every_export_row_keeps_the_inspector_its_width() {
         let width = |rows: Vec<ExportSpec>, custom: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, frame) = svg_settings_app(&ctx);
             app.export_row_open = None;
             app.collapsed_panels.remove(PREVIEW);
@@ -6994,7 +6994,7 @@ mod code_export_tests {
             for _ in 0..10 {
                 crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
             }
-            ctx.memory(|m| m.area_rect(egui::Id::new("inspector")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("inspector")))
                 .expect("the inspector")
                 .width()
         };
@@ -7017,7 +7017,7 @@ mod code_export_tests {
     /// is ticked".
     #[test]
     fn an_ico_rows_card_ticks_a_size_and_previews_each() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = svg_settings_app(&ctx);
         let ico = ExportSpec::new(ExportFormat::Ico, ExportScale::Times(1.0));
         assert!(app.session.commit(Transaction(vec![Operation::SetExports {
@@ -7042,7 +7042,7 @@ mod code_export_tests {
             out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
         }
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new(("export-settings", 0usize))))
+            .memory(|m| m.area_rect(egui::Id::unique(("export-settings", 0usize))))
             .expect("the card is up");
         let text_at = |out: &egui::FullOutput, words: &str| {
             out.shapes.iter().find_map(|c| match &c.shape {
@@ -7104,7 +7104,7 @@ mod code_export_tests {
     /// the same spec → fails at "the last tiles stay up".
     #[test]
     fn an_icon_preview_runs_one_worker_and_keeps_its_tiles_up() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = svg_settings_app(&ctx);
         let ico = ExportSpec::new(ExportFormat::Ico, ExportScale::Times(1.0));
         let set = |app: &mut crate::app::MastikApp, sizes: Vec<u32>| {
@@ -7221,7 +7221,7 @@ mod code_export_tests {
     #[test]
     fn the_icon_preview_leaves_a_size_frames_fill_out() {
         for hidden in [true, false] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = crate::app::MastikApp::headless(&ctx);
             let icon = grounded_frame(&mut app, ("icon", 64.0, 0.0), white(), hidden);
@@ -7276,7 +7276,7 @@ mod code_export_tests {
             Some(mastik_core::Brush::Gradient(g.into()))
         };
         let read = |ground: Option<mastik_core::Brush>, hidden: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = crate::app::MastikApp::headless(&ctx);
             let frame = grounded_frame(&mut app, ("card", 16.0, 0.0), ground, hidden);
@@ -7346,7 +7346,7 @@ mod code_export_tests {
     /// writing through `<path>.part` again → fails at "the unchosen file".
     #[test]
     fn a_take_is_written_through_a_part_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();

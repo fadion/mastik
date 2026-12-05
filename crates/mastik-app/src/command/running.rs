@@ -441,7 +441,7 @@ mod tests {
 
     /// A headless app holding one rectangle, selected.
     fn with_card() -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let card = add_rect(&mut app);

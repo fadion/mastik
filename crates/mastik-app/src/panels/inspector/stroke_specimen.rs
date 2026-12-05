@@ -346,9 +346,12 @@ impl MastikApp {
         let ppp = ctx.pixels_per_point();
         let size = egui::vec2(inner, STRIP_H);
         let key = key_of(&shown, size, ppp);
-        let image = ui::tile_image(&ctx, egui::Id::new(("stroke-specimen", index)), key, || {
-            draw(&shown, zoom, size, ppp, color::text(), theme::text::faint())
-        });
+        let image = ui::tile_image(
+            &ctx,
+            egui::Id::unique(("stroke-specimen", index)),
+            key,
+            || draw(&shown, zoom, size, ppp, color::text(), theme::text::faint()),
+        );
         let patterned = !s.dashes.is_empty();
         let sense = match patterned {
             true => egui::Sense::drag(),
@@ -680,7 +683,7 @@ mod popover_tests {
     /// flip: `stroke_specimen` calling the valve only on `drag_stopped` → fails at "live".
     #[test]
     fn a_drag_in_the_strip_slides_the_offset_as_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let stroke = Stroke {
             width: 2.0,
             dashes: vec![4.0, 2.0],
@@ -738,7 +741,7 @@ mod popover_tests {
     #[test]
     fn the_profile_row_picks_a_preset_and_lights_none_for_custom() {
         use mastik_core::profile::{WidthPoint, WidthProfile};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(
             &ctx,
             line(),
@@ -824,7 +827,7 @@ mod popover_tests {
     /// flip: `cap_cells` for the end wired to the start's write → fails at the caps.
     #[test]
     fn an_ends_cap_cells_set_that_ends_cap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(
             &ctx,
             line(),
@@ -854,7 +857,7 @@ mod popover_tests {
     /// flip: the readout sized to its sentence → fails at "one height".
     #[test]
     fn the_strip_keeps_the_popover_one_height_across_patterned_tabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(
             &ctx,
             line(),
@@ -863,7 +866,7 @@ mod popover_tests {
                 ..Stroke::default()
             },
         );
-        let area = egui::Id::new(("stroke-menu", 0usize));
+        let area = egui::Id::unique(("stroke-menu", 0usize));
         let mut heights = Vec::new();
         for dashes in [vec![0.0, 4.0], vec![4.0, 2.0], vec![4.0, 2.0, 1.0, 2.0]] {
             let mut strokes = app.session.doc.get(id).unwrap().paint().strokes.to_vec();
@@ -890,7 +893,7 @@ mod popover_tests {
     /// The options button is the sliders glyph, open or not.
     #[test]
     fn the_options_button_is_the_sliders() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         for open in [false, true] {

@@ -693,7 +693,7 @@ mod tests {
     /// the picture stays.
     #[test]
     fn a_disc_traces_to_one_path_above_the_picture() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, picture) = app_with_a_disc(&ctx);
         app.open_trace();
         let card = app.trace.take().expect("opened");
@@ -743,14 +743,14 @@ mod tests {
     /// is, clear around it.
     #[test]
     fn the_preview_draws_the_trace_itself() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
         let mut card = app.trace.take().expect("opened");
         card.settle();
         let shot = card.shot.clone().expect("rendered");
         let ink = made(&shot, &card.asked()).ink;
-        let alpha = |x: usize, y: usize| ink.pixels[y * shot.width + x].a();
+        let alpha = |x: usize, y: usize| ink.pixels()[y * shot.width + x].a();
         let (cx, cy) = (shot.width / 2, shot.height / 2);
         assert_eq!(alpha(cx, cy), 255, "the disc is inked");
         assert_eq!(alpha(2, 2), 0, "the ground is not");
@@ -762,7 +762,7 @@ mod tests {
     /// "only the line drags".
     #[test]
     fn only_the_divider_line_drags() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
         let mut card = app.trace.take().expect("opened");
@@ -813,7 +813,7 @@ mod tests {
     #[test]
     fn a_right_click_winds_a_scrub_back() {
         use crate::repeat::tests::scrub_then_right_click;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
         app.trace.as_mut().expect("opened").settle();
@@ -821,7 +821,7 @@ mod tests {
         scrub_then_right_click(
             &ctx,
             &mut app,
-            egui::Id::new("trace-image"),
+            egui::Id::unique("trace-image"),
             "Detail",
             |at| at,
             |app| {
@@ -841,7 +841,7 @@ mod tests {
     /// "the card stays".
     #[test]
     fn enter_waits_for_the_render() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
         let card = app.trace.as_mut().expect("opened");
@@ -862,7 +862,7 @@ mod tests {
     /// Without *Keep the picture*, the trace takes the picture's place.
     #[test]
     fn without_keep_the_picture_goes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, picture) = app_with_a_disc(&ctx);
         app.open_trace();
         let mut card = app.trace.take().expect("opened");
@@ -876,7 +876,7 @@ mod tests {
     /// document changes under it.
     #[test]
     fn only_a_picture_opens_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, picture) = app_with_a_disc(&ctx);
         app.session.selection.clear();
         app.open_trace();

@@ -574,7 +574,7 @@ mod tests {
     /// flip: `finish_builder` selecting only `built.merged` → fails at "and the rest".
     #[test]
     fn a_drag_merges_the_faces_it_crosses_and_the_tool_stays_armed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, circles) = app_with_circles(&ctx, 3);
         let before = app.session.history.done().len();
         let trail = [
@@ -597,7 +597,7 @@ mod tests {
     /// an Alt-click removes it, adding no layer.
     #[test]
     fn a_click_lifts_one_face_and_an_alt_click_removes_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, _) = app_with_circles(&ctx, 2);
         drag(&mut app, &[Point::new(261.0, 140.0)], false);
         assert_eq!(app.session.doc.get(frame).unwrap().children().len(), 3);
@@ -615,7 +615,7 @@ mod tests {
     /// flip: `cancel_gesture` leaving `builder` alone → fails at "nothing recorded".
     #[test]
     fn escape_drops_the_drag_then_leaves_the_tool() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_circles(&ctx, 3);
         let before = app.session.history.done().len();
         app.builder_press(Point::new(160.0, 128.0), false);
@@ -642,7 +642,7 @@ mod tests {
     /// the tool needs.
     #[test]
     fn a_press_with_too_few_shapes_says_what_is_needed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_circles(&ctx, 1);
         app.builder_press(Point::new(211.0, 140.0), false);
         assert!(app.builder.is_none());
@@ -655,7 +655,7 @@ mod tests {
     /// flip: `builder_slot_usable` dropping its armed arm → fails at "armed".
     #[test]
     fn the_rail_button_needs_two_shapes_unless_armed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_circles(&ctx, 1);
         assert!(
             app.builder_slot_usable(),
@@ -678,7 +678,7 @@ mod tests {
     /// fails at "one shape arms nothing".
     #[test]
     fn the_shortcut_refuses_as_the_rail_button_does() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_circles(&ctx, 1);
         app.choose_tool(Tool::Select);
         app.dispatch(&ctx, crate::input::Action::ChooseTool(Tool::ShapeBuilder));
@@ -695,7 +695,7 @@ mod tests {
     /// many.
     #[test]
     fn divide_selects_its_group_and_counts_the_paths() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, _) = app_with_circles(&ctx, 3);
         app.divide_selection();
         let group = app

@@ -1517,7 +1517,7 @@ mod tests {
         };
         doc.apply(&Transaction(vec![make(frame, "Home")]))
             .expect("a frame");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let opening = Opening::Frame(frame);
         let mut s = Sharing::start_with(
             &ctx,
@@ -1606,7 +1606,7 @@ mod tests {
             name: Some("Home".into()),
         }]))
         .expect("a frame");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut s = Sharing::start_with(
             &ctx,
             &doc,
@@ -1753,7 +1753,7 @@ mod tests {
             live: true,
             seen: Instant::now(),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let drawn = || {
             let out = ctx.run_ui(Default::default(), |ui| {

@@ -227,7 +227,7 @@ impl MastikApp {
         let (mut offset, mut mirror) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
         let (mut shape, mut cleanup) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
         let (mut distort, mut combs) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
-        let shown = egui::Area::new(egui::Id::new("path-bar"))
+        let shown = egui::Area::new(egui::Id::unique("path-bar"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::LEFT_CENTER)
             .fixed_pos(at)
@@ -364,7 +364,7 @@ impl MastikApp {
         let mut pct = bend * 100.0;
         let mut way = None;
         let mut scrubbing = false;
-        egui::Area::new(egui::Id::new("warp-card"))
+        egui::Area::new(egui::Id::unique("warp-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -790,7 +790,7 @@ impl MastikApp {
         // the call that reports the drag.
         let before = card.distance;
         let mut field: Option<egui::Response> = None;
-        let shown = egui::Area::new(egui::Id::new("offset-card"))
+        let shown = egui::Area::new(egui::Id::unique("offset-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -950,7 +950,7 @@ pub(crate) mod tests {
     /// too → fails at "zero gives the radii back".
     #[test]
     fn offset_card_measures_from_where_it_opened() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         let before = stored(&app, id);
         app.toggle_offset_card(id);
@@ -993,7 +993,7 @@ pub(crate) mod tests {
     /// waiting on whatever the worker holds → fails at "the distance released on".
     #[test]
     fn offset_card_works_off_the_ui_thread_and_lands_the_last_distance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         app.toggle_offset_card(id);
         let card = app.offset_card.as_mut().expect("the card opened");
@@ -1025,7 +1025,7 @@ pub(crate) mod tests {
     /// "the end toward the pointer".
     #[test]
     fn split_at_point_opens_the_ring_and_keeps_an_end_selected() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         assert_eq!(
             app.split_subject().err(),
@@ -1069,7 +1069,7 @@ pub(crate) mod tests {
     fn a_right_click_winds_an_offset_scrub_back() {
         use crate::repeat::tests::{pass, scrub_then_right_click};
         for outside in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, id) = app_with_a_ring(&ctx);
             pass(&ctx, &mut app, Vec::new());
             app.toggle_offset_card(id);
@@ -1077,7 +1077,7 @@ pub(crate) mod tests {
             scrub_then_right_click(
                 &ctx,
                 &mut app,
-                egui::Id::new("offset-card"),
+                egui::Id::unique("offset-card"),
                 "Offset",
                 |at| match outside {
                     true => egui::pos2(700.0, 500.0),
@@ -1104,7 +1104,7 @@ pub(crate) mod tests {
     /// flip: `path_bar` without its `owns` check → fails at "closed".
     #[test]
     fn the_offset_card_closes_when_the_path_changes_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_with_a_ring(&ctx);
         app.canvas_rect =
@@ -1144,10 +1144,10 @@ pub(crate) mod tests {
     /// flip: `close_offset_card` committing nothing → fails at "committed".
     #[test]
     fn closing_the_offset_card_commits_a_held_distance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         app.toggle_offset_card(id);
-        let field = egui::Id::new("offset-field");
+        let field = egui::Id::unique("offset-field");
         let card = app.offset_card.as_mut().expect("opened");
         card.distance = 12.0;
         card.field = Some(field);
@@ -1167,7 +1167,7 @@ pub(crate) mod tests {
     /// fails at "centred on Pen".
     #[test]
     fn the_bar_sits_beside_the_rail_on_the_pen_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = app_with_a_ring(&ctx);
         app.canvas_rect =
@@ -1190,7 +1190,7 @@ pub(crate) mod tests {
             run(&mut app);
         }
         let bar = ctx
-            .memory(|m| m.area_rect(egui::Id::new("path-bar")))
+            .memory(|m| m.area_rect(egui::Id::unique("path-bar")))
             .expect("the bar is drawn");
         assert_eq!(bar.left(), 46.0 + GAP, "a gap off the rail");
         assert_eq!(bar.width(), BAR_W, "the rail's width");
@@ -1204,7 +1204,7 @@ pub(crate) mod tests {
             ctx.memory(|m| {
                 m.areas().visible_last_frame(&egui::LayerId::new(
                     egui::Order::Foreground,
-                    egui::Id::new("path-bar"),
+                    egui::Id::unique("path-bar"),
                 ))
             })
         };

@@ -1108,7 +1108,7 @@ fn video_body(
     ui.painter().rect_filled(rect, ui::BUTTON_R, color::field());
     match card.preview.as_ref().and_then(|(_, t)| t.as_ref()) {
         Some(tex) => {
-            let size = tex.size_vec2();
+            let size = tex.resolution_vec2();
             let room = rect.shrink(PREVIEW_INSET).size();
             let k = (room.y / size.y).min(room.x / size.x);
             let at = egui::Rect::from_center_size(rect.center(), size * k);
@@ -1271,7 +1271,7 @@ mod tests {
     /// flip: `open_export` refusing every output without a flow → fails at "a video opens".
     #[test]
     fn the_card_opens_on_the_output_asked_for() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.open_export(Output::FlowMap);
         assert!(app.proto_export.is_none(), "no flow, no map");

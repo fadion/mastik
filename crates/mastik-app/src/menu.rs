@@ -3565,11 +3565,11 @@ impl MastikApp {
             (None, _) => {}
         }
 
-        let sub_id = egui::Id::new("context-menu-sub");
+        let sub_id = egui::Id::unique("context-menu-sub");
         let parent = flyout.map(|f| f.parent);
         let mut hovered = None;
         let mut row_rect = None;
-        let area = egui::Area::new(egui::Id::new("context-menu"))
+        let area = egui::Area::new(egui::Id::unique("context-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -4589,7 +4589,7 @@ mod tests {
     /// `MastikApp::a_popover_is_open` differ.
     #[test]
     fn opening_a_context_menu_clears_every_floating_thing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         app.open_menu = crate::app::TopMenu::Zoom;
@@ -4623,7 +4623,7 @@ mod tests {
     /// that cancelled a gesture still spends the click".
     #[test]
     fn focus_mode_opens_a_menu_and_a_cancelled_gesture_still_does_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         let mut app = crate::app::MastikApp::headless(&ctx);
@@ -4725,7 +4725,7 @@ mod tests {
     /// flip: restoring the label *Reverse subpath direction* → fails at the clearance assertion.
     #[test]
     fn no_menu_label_runs_into_its_accelerator() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // One pass so the fonts exist to measure with.
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -4775,7 +4775,7 @@ mod tests {
     /// with a separator fails; the one-group shape still passes.
     #[test]
     fn a_menus_computed_height_is_the_height_it_paints() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -7071,7 +7071,7 @@ mod label_fit_tests {
     /// The label galley one `ui::menu_row` paints at the menu's content width:
     /// whether it was cut (`Galley::elided`), its right edge, and the row's.
     fn painted(label: &str, accel: Option<&str>) -> (bool, f32, f32) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut row_right = 0.0;
@@ -7169,7 +7169,7 @@ mod restore_children_tests {
     /// fails at the last assertion.
     #[test]
     fn the_toggle_labels_read_the_whole_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xB1D);
         let root = ids.mint();
@@ -7280,7 +7280,7 @@ mod restore_children_tests {
     /// assertion.
     #[test]
     fn restore_children_is_offered_where_the_dot_is_and_restores_what_it_names() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xBCE);
         let root = ids.mint();
@@ -7422,7 +7422,7 @@ mod restore_children_tests {
     /// order is its source's".
     #[test]
     fn a_collapsed_rows_restore_children_covers_its_whole_subtree() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xBCF);
         let root = ids.mint();
@@ -7560,7 +7560,7 @@ mod restore_children_tests {
     /// set's arm → fails at "back on the centre".
     #[test]
     fn reset_origin_over_a_set_resets_the_sets_origin() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xB1E);
         let root = ids.mint();
@@ -7711,7 +7711,7 @@ mod kit_rows_tests {
     /// this green, since `main_of` already answers `None` for a member.
     #[test]
     fn the_kit_rows_are_an_instance_roots_and_go_where_they_say() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("menu-kit");
         let mut ids = IdSource::new(0xAE);
         let r = ids.mint();
@@ -7928,7 +7928,7 @@ mod submenu_tests {
     /// "`Enter` opens *Arrange*".
     #[test]
     fn the_keys_walk_into_a_submenu_and_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = open_on_a_rect(&ctx);
         frame(&ctx, &mut app, 0.0, None, Vec::new());
         app.context_menu.as_mut().expect("open").highlight = Some(Item::CopyPasteAs);
@@ -7980,7 +7980,7 @@ mod submenu_tests {
         label: &str,
     ) -> egui::Pos2 {
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("context-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("context-menu")))
             .expect("the card is drawn");
         egui::pos2(card.right() - 12.0, at(shapes, label).y)
     }
@@ -7992,7 +7992,7 @@ mod submenu_tests {
     /// at "a row crossed on the way leaves it open".
     #[test]
     fn a_crossed_row_waits_out_the_grace_before_it_takes_over() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = open_on_a_rect(&ctx);
         frame(&ctx, &mut app, 0.0, None, Vec::new());
         let shapes = frame(&ctx, &mut app, 0.0, None, Vec::new());
@@ -8013,7 +8013,7 @@ mod submenu_tests {
             "a row crossed on the way leaves it open"
         );
         let sub = ctx
-            .memory(|m| m.area_rect(egui::Id::new("context-menu-sub")))
+            .memory(|m| m.area_rect(egui::Id::unique("context-menu-sub")))
             .expect("the submenu is drawn");
         frame(&ctx, &mut app, 0.25, None, mv(sub.center()));
         frame(&ctx, &mut app, 0.9, None, Vec::new());
@@ -8044,7 +8044,7 @@ mod submenu_tests {
     /// stays shut under the pointer".
     #[test]
     fn escape_keeps_a_hovered_rows_submenu_shut_until_the_pointer_leaves() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = open_on_a_rect(&ctx);
         frame(&ctx, &mut app, 0.0, None, Vec::new());
         let shapes = frame(&ctx, &mut app, 0.0, None, Vec::new());
@@ -8080,7 +8080,7 @@ mod submenu_tests {
     /// "lit in the gap".
     #[test]
     fn a_submenus_row_stays_lit_across_the_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = open_on_a_rect(&ctx);
         frame(&ctx, &mut app, 0.0, None, Vec::new());
         let shapes = frame(&ctx, &mut app, 0.0, None, Vec::new());
@@ -8124,7 +8124,7 @@ mod submenu_tests {
     /// flip: `context_menu_ui` without its `moved_away` arm → fails at "at once".
     #[test]
     fn a_move_down_the_card_switches_submenus_at_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = open_on_a_rect(&ctx);
         // A second page, so *Move to page ▸* is live and has a list.
         let id = app.session.ids.mint();

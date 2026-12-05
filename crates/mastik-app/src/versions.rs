@@ -202,7 +202,7 @@ struct RowOut {
 /// Answers `true` once the field lets go of focus, by Enter, Escape or a press
 /// elsewhere; the caller tells Escape apart.
 fn name_field(ui: &mut egui::Ui, rect: egui::Rect, n: &mut Naming) -> bool {
-    let id = egui::Id::new(("version-name", &n.path));
+    let id = egui::Id::unique(("version-name", &n.path));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let resp = crate::ui::inline_edit(&mut child, rect, &mut n.text, id);
     // The store's cap, which `inline_edit` has no `char_limit` for.
@@ -335,7 +335,7 @@ fn stop_row(ui: &mut egui::Ui, s: &Stop, look: Look) -> RowOut {
         egui::vec2(ui.available_width(), ROW_H),
         egui::Sense::hover(),
     );
-    let id = egui::Id::new(("version-row", &s.key));
+    let id = egui::Id::unique(("version-row", &s.key));
     // A tab stop when it opens or shows buttons, which its focus is the keyboard's
     // way to; *Now* does neither.
     let version = s.place.is_some();
@@ -1242,10 +1242,10 @@ impl MastikApp {
         let was_naming = naming.is_some();
         let mut name: Option<Naming> = None;
         let mut kept: Option<Naming> = None;
-        let held_id = egui::Id::new("version-row-held");
+        let held_id = egui::Id::unique("version-row-held");
         let held: Option<Later> = ctx.data(|d| d.get_temp(held_id));
         let mut held_now: Option<Later> = None;
-        let pointed_id = egui::Id::new("version-row-pointed");
+        let pointed_id = egui::Id::unique("version-row-pointed");
         let pointed: Option<Later> = ctx.data(|d| d.get_temp(pointed_id));
         let mut pointed_now: Option<Later> = None;
         let pins = self.prefs.version_history;
@@ -1516,7 +1516,7 @@ mod tests {
     /// version count; without putting the camera back → fails at "and is not homed".
     #[test]
     fn a_restore_keeps_the_state_it_replaces_as_the_newest_version() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = std::env::temp_dir().join(format!("mastik-versions-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut app = MastikApp::headless(&ctx);
@@ -1576,7 +1576,7 @@ mod tests {
     /// "not in the library".
     #[test]
     fn a_document_outside_the_library_has_no_versions() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let base = std::env::temp_dir().join(format!("mastik-versions-out-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (root, outside) = (base.join("library"), base.join("downloads"));
@@ -1712,7 +1712,7 @@ mod tests {
     /// first line → fails at "no row moves".
     #[test]
     fn opening_a_name_field_moves_no_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "steady");
         assert!(app.save_file(true), "fixture: one pin");
         assert!(app.pin_saved_version().is_some(), "fixture: two pins");
@@ -1742,7 +1742,7 @@ mod tests {
     /// flip: `card_head` drawing the note as a centred label → fails at "baseline".
     #[test]
     fn the_heads_note_sits_on_the_titles_baseline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "note-baseline");
         assert!(app.save_file(true), "fixture: one pin");
         app.versions_open = true;
@@ -1790,7 +1790,7 @@ mod tests {
     /// flip: `Brief::parts` leaving out the counts → fails at "the added layer".
     #[test]
     fn a_row_says_what_its_version_changed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "summary");
         assert!(app.save_file(true), "fixture: the first pin");
         // `Ctrl+S` skips a save of nothing new; a named version still pins one.
@@ -1834,7 +1834,7 @@ mod tests {
     /// "nothing new, no pin".
     #[test]
     fn a_save_of_nothing_new_pins_no_version() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "nothing-new");
         assert!(app.save_file(true), "fixture: the first pin");
         assert_eq!(app.document_versions().len(), 1, "fixture: one version");
@@ -1853,7 +1853,7 @@ mod tests {
     /// → fails at "the row below is pushed".
     #[test]
     fn opening_a_row_moves_only_the_rows_below() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "open");
         assert!(app.save_file(true), "fixture: the first pin");
         add_rect(&mut app, 0x52, "Badge");
@@ -1885,7 +1885,7 @@ mod tests {
     /// says → fails at "one row's buttons".
     #[test]
     fn an_opened_row_gives_its_buttons_up_to_the_hovered_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "buttons");
         assert!(app.save_file(true), "fixture: the first pin");
         add_rect(&mut app, 0x56, "Badge");
@@ -1920,7 +1920,7 @@ mod tests {
     /// against now → fails at "with the version before it".
     #[test]
     fn show_on_canvas_compares_a_version_with_the_one_before() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "show");
         assert!(app.save_file(true), "fixture: the first pin");
         add_rect(&mut app, 0x54, "Badge");
@@ -1963,7 +1963,7 @@ mod tests {
     /// on canvas* opens → fails at "of the hovered version".
     #[test]
     fn a_rows_one_compare_is_with_now() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "with-now");
         assert!(app.save_file(true), "fixture: the first pin");
         add_rect(&mut app, 0x58, "Badge");
@@ -2028,14 +2028,14 @@ mod tests {
     /// fails at "the name is kept".
     #[test]
     fn a_named_version_is_pinned_and_named_through_its_field() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "named");
         app.prefs.version_history = false;
         app.save_named_version();
         let versions = app.document_versions();
         assert_eq!(versions.len(), 1, "pinned whatever the preference says");
         assert!(app.versions_open, "the card opens");
-        let field = egui::Id::new(("version-name", &versions[0].path));
+        let field = egui::Id::unique(("version-name", &versions[0].path));
         card_frame(&ctx, &mut app, Vec::new());
         card_frame(&ctx, &mut app, Vec::new());
         assert_eq!(
@@ -2072,7 +2072,7 @@ mod tests {
     /// → fails at "the card stays".
     #[test]
     fn escape_in_the_name_field_closes_only_the_field() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "escape");
         app.save_named_version();
         let path = app.document_versions()[0].path.clone();
@@ -2097,7 +2097,7 @@ mod tests {
     /// fails at "the name is masked".
     #[test]
     fn private_mode_masks_a_versions_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "private");
         assert!(app.save_file(true), "fixture: one pin");
         let path = app.document_versions()[0].path.clone();
@@ -2135,7 +2135,7 @@ mod tests {
     /// fails at "read once".
     #[test]
     fn the_card_reads_the_versions_once_while_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "read-once");
         assert!(app.save_file(true), "fixture: one pin");
         let path = app.document_versions()[0].path.clone();

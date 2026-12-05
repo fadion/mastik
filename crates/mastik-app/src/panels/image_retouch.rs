@@ -12,7 +12,7 @@ use mastik_core::NodeId;
 /// The retouch card's `Area`, its own rather than the image card's: it is
 /// shorter, and an `Area` that shrank never grows back for the tabs.
 pub(crate) fn retouch_area(id: NodeId) -> egui::Id {
-    egui::Id::new(("image-retouch", id))
+    egui::Id::unique(("image-retouch", id))
 }
 
 impl MastikApp {

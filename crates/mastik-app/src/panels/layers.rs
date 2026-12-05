@@ -570,7 +570,7 @@ fn pattern_users(
     revision: u64,
 ) -> std::sync::Arc<rustc_hash::FxHashMap<NodeId, usize>> {
     type Counts = (u64, std::sync::Arc<rustc_hash::FxHashMap<NodeId, usize>>);
-    let id = egui::Id::new("layers-pattern-users");
+    let id = egui::Id::unique("layers-pattern-users");
     if let Some((at, counts)) = ctx.data(|d| d.get_temp::<Counts>(id))
         && at == revision
     {
@@ -673,13 +673,13 @@ pub(crate) fn name_hits(doc: &mastik_core::Document, page: NodeId, needle: &str)
 /// asked for before the widget exists. `pub(crate)` because `Ctrl+R`, `F2` and the
 /// context menu open a rename from outside this file (§15 D216).
 pub(crate) fn rename_field_id(id: NodeId) -> egui::Id {
-    egui::Id::new(("layer-rename", id))
+    egui::Id::unique(("layer-rename", id))
 }
 
 /// The egui id of a row's widget: its layer's, so it holds still however the tree
 /// scrolls ([`MastikApp::tree_rows`]).
 fn row_id(id: NodeId) -> egui::Id {
-    egui::Id::new(("layer-row", id))
+    egui::Id::unique(("layer-row", id))
 }
 
 /// Where the [`crate::ui::label_edit`] rename field goes on a row whose name is
@@ -3207,7 +3207,7 @@ mod rename_layout_tests {
     /// committed or left.
     #[test]
     fn the_rename_field_asks_for_the_caret_on_the_frame_it_first_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_layer(&ctx);
         app.renaming_layer = Some((id, "Ellipse".to_owned()));
 
@@ -3235,7 +3235,7 @@ mod rename_layout_tests {
     /// at "on the lock's centre".
     #[test]
     fn a_glyph_badge_rests_where_the_lock_shows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_layer(&ctx);
         assert!(
             app.session
@@ -3277,7 +3277,7 @@ mod rename_layout_tests {
     /// flip: `layer_rename_field` through `ui::inline_edit` → fails at "no field ground".
     #[test]
     fn a_rename_shows_no_field_over_the_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, id) = app_with_a_layer(&ctx);
         app.renaming_layer = Some((id, "Ellipse".to_owned()));
@@ -3302,7 +3302,7 @@ mod rename_layout_tests {
     /// flip: `rename_field_rect` running to the row's edge → fails at "short of the lock".
     #[test]
     fn a_rename_stops_short_of_the_rows_end_glyphs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_layer(&ctx);
         let lock_at = |out: &egui::FullOutput| {
             out.shapes.iter().find_map(|c| match &c.shape {
@@ -3355,7 +3355,7 @@ mod rename_layout_tests {
     /// `in_the_tree`.
     #[test]
     fn a_rename_opened_after_the_panel_has_drawn_leaves_no_dangling_focus() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         ctx.enable_accesskit();
         let (mut app, id) = app_with_a_layer(&ctx);
         app.session.selection.set_one(id);
@@ -3407,7 +3407,7 @@ mod rename_layout_tests {
     /// `Align2::LEFT_CENTER` galley).
     #[test]
     fn the_rename_field_sits_where_the_painted_name_sits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(Default::default(), |ui| {
             let row = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(240.0, ROW_H));
             let left = 60.0;
@@ -3707,7 +3707,7 @@ mod badge_ink_tests {
     #[test]
     fn the_base_badge_inks_as_tall_as_the_worded_one() {
         for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             theme::install(&ctx);
             let mut input = egui::RawInput::default();
             let vp = input.viewport_id;
@@ -3788,7 +3788,7 @@ mod name_limit_tests {
     /// fails at "clipped short of the size".
     #[test]
     fn a_long_name_is_clipped_where_its_cover_turns_solid() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.view = crate::app::View::Editor;
@@ -3847,7 +3847,7 @@ mod name_limit_tests {
     /// egui's widening of it, so this frame shows no gap between the two.
     #[test]
     fn a_long_frame_name_is_whole_and_scrolls_under_its_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.view = crate::app::View::Editor;
@@ -3935,6 +3935,7 @@ mod name_limit_tests {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, dx),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers: egui::Modifiers::SHIFT,
         };
         pass(&mut app, vec![wheel(-60.0)]);
@@ -4470,7 +4471,7 @@ mod tree_guide_tests {
     /// the trunk resuming 2.5pt below the elbow.
     #[test]
     fn the_trunk_is_inked_through_the_junction() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_a_nested_tree(&ctx);
         let all = dashes(&mut app, &ctx, None);
         let vertical = |c: f32| -> Vec<(egui::Pos2, egui::Pos2)> {
@@ -4538,7 +4539,7 @@ mod tree_guide_tests {
     /// flip: push `hovered: false` into every `TreeRow` → the lit count is 0, not 18.
     #[test]
     fn the_pointer_on_a_row_lights_its_guides() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_a_nested_tree(&ctx);
         let lit = |v: &[(egui::Pos2, egui::Pos2, egui::Color32)]| {
             v.iter().filter(|(.., c)| *c == guide_hover()).count()
@@ -4571,7 +4572,7 @@ mod tree_guide_tests {
     /// same count as the first.
     #[test]
     fn the_panel_draws_the_guides_and_the_preference_switches_them_off() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_a_nested_tree(&ctx);
         let on = dashes(&mut app, &ctx, None);
         assert!(
@@ -4702,7 +4703,7 @@ mod drop_indent_tests {
     /// "a card's group into a mask".
     #[test]
     fn a_frame_cannot_be_dropped_under_a_mask_at_any_depth() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xD4A);
         let root = ids.mint();
@@ -4768,7 +4769,7 @@ mod drop_indent_tests {
     /// flip: delete the `component::can_hold` clause → fails at "a main into a main".
     #[test]
     fn a_main_cannot_be_dropped_into_a_main() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xD4B);
         let root = ids.mint();
@@ -4827,7 +4828,7 @@ mod drop_indent_tests {
         use mastik_core::list::{self, DataSet, Source};
         use mastik_core::verbs::{self, Ctx};
         use serde_json::json;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let verb = |app: &mut MastikApp, name: &str, args: serde_json::Value| {
@@ -4941,7 +4942,7 @@ mod drop_indent_tests {
     /// `drag.refused` read from `finish_layer_drag` → fails at "the release says why".
     #[test]
     fn a_set_keeps_to_one_kind_and_a_refused_drop_says_why() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xD4C);
         let root = ids.mint();
@@ -5049,7 +5050,7 @@ mod drop_indent_tests {
     /// flip: `finish_layer_drag` naming its step *Move* → fails at "kept".
     #[test]
     fn a_drop_into_a_layout_teaches_transform_again_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xD7);
         let root = ids.mint();
@@ -5218,7 +5219,7 @@ mod drop_indent_tests {
     /// flip: delete the `primary_down` early return → fails at the first assertion.
     #[test]
     fn a_drag_with_no_button_behind_it_paints_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         let over_root_row = rows[0].center();
@@ -5328,7 +5329,7 @@ mod drop_indent_tests {
     /// assertion fails.
     #[test]
     fn one_gap_offers_a_level_per_indent_and_the_pointer_picks_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         // The gap between `c1` (row 3, depth 3) and `d` (row 4, depth 2).
@@ -5400,7 +5401,7 @@ mod drop_indent_tests {
     /// leftmost x.
     #[test]
     fn the_middle_of_a_container_row_still_means_inside_it_whatever_the_x_says() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         let d = f.d;
@@ -5453,7 +5454,7 @@ mod drop_indent_tests {
     /// line is drawn.
     #[test]
     fn the_gap_between_two_rows_is_the_boundary_rather_than_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         let gap = rows[4].top() - rows[3].bottom();
@@ -5477,7 +5478,7 @@ mod drop_indent_tests {
     /// the right, where the canvas is.
     #[test]
     fn the_outdent_still_works_when_the_pointer_has_left_the_panel() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         let under_d = rows[4].bottom() - 4.0;
@@ -5602,7 +5603,7 @@ mod drop_indent_tests {
     /// unconditionally) → the group never opens and the first assertion fails.
     #[test]
     fn resting_a_drag_on_a_collapsed_group_opens_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.collapsed.insert(f.group);
         // Only rows outside the group, or `sync_tree_to_selection` reopens it
@@ -5670,7 +5671,7 @@ mod drop_indent_tests {
     /// (`lit` is derived in one place).
     #[test]
     fn the_line_names_its_container_by_colouring_that_rows_ink() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         let c2 = f.c2;
@@ -5711,6 +5712,20 @@ mod drop_indent_tests {
             });
             let full = pump(&mut f.app, &ctx, Some(at));
             f.app.layer_drag = None;
+            // Let the held button go off the tree, so the next probe's press is a
+            // fresh one rather than a second press egui reads as a click.
+            let off = egui::pos2(-10.0, -10.0);
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300.0, 600.0),
+                    )),
+                    events: vec![egui::Event::PointerMoved(off), press(off, false)],
+                    ..Default::default()
+                },
+                |ui| f.app.layers_tree(ui),
+            );
             lit_text(&full)
         };
 
@@ -5763,7 +5778,7 @@ mod drop_indent_tests {
     /// flip: `layers_row` without its `!selected` test → fails at "selected".
     #[test]
     fn hovering_a_row_outlines_its_layer_on_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rows = open_rows(&mut f, &ctx);
         let hover = |f: &mut Fixture, p: egui::Pos2| {
@@ -5811,7 +5826,7 @@ mod panel_width_tests {
     /// a minimum above 300 fails the second (and the `const` assertion at build).
     #[test]
     fn the_minimum_keeps_a_real_layer_name_on_a_top_level_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // One pass so the fonts exist to lay names out with.
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -5952,7 +5967,7 @@ mod autoscroll_ownership_tests {
                 let out = egui::ScrollArea::vertical()
                     .id_salt("autoscroll-probe")
                     .show(ui, |ui| app.layers_tree(ui));
-                offset = out.state.offset.y;
+                offset = out.state.clamped_offset().y;
             },
         );
         offset
@@ -5965,7 +5980,7 @@ mod autoscroll_ownership_tests {
     /// scrolls itself on pass 1".
     #[test]
     fn the_tree_does_not_scroll_itself_when_a_drag_reaches_its_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_rows(&ctx, 40);
 
         let mut content = 0.0;
@@ -6012,7 +6027,7 @@ mod virtual_tree_tests {
     /// below the view".
     #[test]
     fn only_the_rows_in_view_take_a_widget() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let n = 400;
         let mut app = app_with_rows(&ctx, n);
         // Read first: with no button held, the frame ends the drag (`drop_hint`).
@@ -6110,7 +6125,7 @@ mod drag_start_sync_tests {
                 let out = egui::ScrollArea::vertical()
                     .id_salt("drag-sync-probe")
                     .show(ui, |ui| app.layers_tree(ui));
-                offset = out.state.offset.y;
+                offset = out.state.clamped_offset().y;
             },
         );
         (offset, full.shapes)
@@ -6176,7 +6191,7 @@ mod drag_start_sync_tests {
     /// `tree_rows` without its scroll → fails at "scrolled to the last row".
     #[test]
     fn only_the_rows_in_view_are_painted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 40);
         app.session.selection.set(ids.clone());
         app.layers_synced_selection = ids.clone();
@@ -6210,7 +6225,7 @@ mod drag_start_sync_tests {
     /// gutter assertion.
     #[test]
     fn a_row_scrolled_sideways_keeps_out_of_the_gutter() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 3);
         let long = "A layer whose name runs well past the panel's right edge".to_string();
         assert!(app.session.commit(Transaction(vec![Operation::SetName {
@@ -6252,7 +6267,7 @@ mod drag_start_sync_tests {
     /// flip: `Folds::remove` restamping unconditionally → fails at "unmoved".
     #[test]
     fn a_selection_change_with_nothing_folded_keeps_the_tree() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 40);
         frame(&ctx, &mut app, Vec::new());
         let stamp = app.collapsed.stamp;
@@ -6268,7 +6283,7 @@ mod drag_start_sync_tests {
     /// fails at "the field is laid out".
     #[test]
     fn a_row_being_renamed_keeps_its_field_out_of_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 40);
         // `ids[0]` is the bottom row, far below the viewport.
         app.renaming_layer = Some((ids[0], "Renamed".into()));
@@ -6297,7 +6312,7 @@ mod drag_start_sync_tests {
     /// fails on the fourth offset while the click control stays 0.0.
     #[test]
     fn picking_up_a_partly_clipped_row_does_not_scroll_the_tree() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 6);
         let rects = lit_rows(&ctx, &mut app, &ids);
         assert_eq!(rects.len(), ids.len(), "the fixture: one ground per row");
@@ -6355,7 +6370,7 @@ mod drag_start_sync_tests {
     /// flip: put back `ui.scroll_to_rect` → fails at "no glide".
     #[test]
     fn a_canvas_selection_jumps_the_tree_to_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 30);
         let (start, _) = frame(&ctx, &mut app, Vec::new());
         assert_eq!(start, 0.0, "the fixture: the tree starts at its top");
@@ -6381,7 +6396,7 @@ mod drag_start_sync_tests {
     /// with it; `a_drag_with_no_button_behind_it_paints_nothing` stays green.
     #[test]
     fn releasing_the_primary_over_the_tree_lands_the_drop() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 6);
         let rects = lit_rows(&ctx, &mut app, &ids);
         let before = children_of(&app);
@@ -6418,7 +6433,7 @@ mod drag_start_sync_tests {
     /// button landed the drag".
     #[test]
     fn a_middle_button_release_does_not_land_a_layer_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 6);
         let rects = lit_rows(&ctx, &mut app, &ids);
         // The third row up to the first: a real move, not a drop where it started.
@@ -6561,7 +6576,7 @@ mod collapse_all_tests {
     /// assertion, the root being a container nothing can collapse.
     #[test]
     fn the_glyph_and_the_press_read_one_definition_of_container() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, containers) = app_with_containers(&ctx);
 
         assert!(
@@ -6760,7 +6775,7 @@ mod row_mark_tests {
     /// at "expanded: the parent of a removed child" with 0.
     #[test]
     fn a_parent_whose_children_differ_carries_the_dot_expanded_or_collapsed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, i, [ca, _]) = instance(&ctx);
         assert_eq!(marks(&mut app, &ctx), (0, 0), "an untouched instance");
@@ -6809,7 +6824,7 @@ mod row_mark_tests {
     /// flip: the mark drawn whatever `hovered` says → fails at "hovered: no dot".
     #[test]
     fn a_rows_mark_steps_aside_while_the_row_is_hovered() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, [ca, _]) = instance(&ctx);
         assert!(
             app.session
@@ -6901,7 +6916,7 @@ mod row_mark_tests {
     /// half of the test above.
     #[test]
     fn a_collapsed_instance_marks_a_local_layer_and_a_removed_child() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut app, i, _) = instance(&ctx);
         let extra = app.session.ids.mint();
@@ -7050,7 +7065,7 @@ mod bound_eye_tests {
     /// flip: `show_eye` without `|| bound_eye` → fails at "bound: the capsule".
     #[test]
     fn a_bound_layers_eye_rests_in_the_capsule() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, f, on) = app_with_a_frame(&ctx, false);
         let _ = frame(&mut app, &ctx);
         assert_eq!(capsules(&frame(&mut app, &ctx)), 0, "unbound: no capsule");
@@ -7067,7 +7082,7 @@ mod bound_eye_tests {
     /// ends before the eye".
     #[test]
     fn a_worded_badge_ends_before_a_resting_eye() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_a_frame(&ctx, true);
         let _ = frame(&mut app, &ctx);
         let (_, texts) = painted(&frame(&mut app, &ctx));
@@ -7118,17 +7133,19 @@ mod keyboard_row_tests {
             })
             .unwrap_or_default();
         let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(VIEW),
-                events,
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(VIEW),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                ..Default::default()
-            },
+            ),
             |ui| {
                 let out = egui::ScrollArea::vertical()
                     .id_salt("keyboard-probe")
                     .show(ui, |ui| app.layers_tree(ui));
-                offset = out.state.offset.y;
+                offset = out.state.clamped_offset().y;
             },
         );
         offset
@@ -7153,7 +7170,7 @@ mod keyboard_row_tests {
     /// forgives one undrawn frame, and the AccessKit tree it keeps whole is off here.
     #[test]
     fn down_walks_the_focus_past_the_rows_in_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rows) = focused_tree(&ctx, 40);
         assert_eq!(
             ctx.memory(|m| m.focused()),
@@ -7191,7 +7208,7 @@ mod keyboard_row_tests {
     /// The hide and lock chords act on the focused row, and `F2` renames it.
     #[test]
     fn the_focused_row_hides_locks_and_renames_from_the_keys() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rows) = focused_tree(&ctx, 3);
         let chord = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
         frame(&ctx, &mut app, vec![key(egui::Key::H, chord)]);
@@ -7215,7 +7232,7 @@ mod keyboard_row_tests {
     /// flip: `tree_rows` stops falling back the other way → fails at "the one above".
     #[test]
     fn delete_on_the_focused_row_deletes_and_keeps_the_focus_in_the_tree() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rows) = focused_tree(&ctx, 4);
         app.session.selection.set_one(rows[3]);
         let delete = || vec![key(egui::Key::Delete, egui::Modifiers::NONE)];

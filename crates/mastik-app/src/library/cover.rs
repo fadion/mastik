@@ -1033,7 +1033,7 @@ mod tests {
         let root = temp("async");
         let first = doc_with_a_rect(&root, "Landing v4");
         let second = doc_with_a_rect(&root, "Pricing table");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // With a disk cache, so this also runs the write half of `render`.
         let mut covers = Covers::with_dir(root.join("covers"));
         // A pass has to be in flight for `load_texture` to mean anything.
@@ -1070,7 +1070,7 @@ mod tests {
         let mut doc = Document::new(IdSource::new(1).mint());
         store::file_document(&root, None, "Untitled", &mut doc).unwrap();
         let entry = scan::scan(&root).into_iter().next().unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -1140,7 +1140,7 @@ mod tests {
     fn a_dead_worker_is_forgotten_and_the_next_pass_spawns_another() {
         let root = temp("dead");
         let entry = doc_with_a_rect(&root, "Landing v4");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
         let _ = a_dead_worker(&mut covers, true);
@@ -1167,7 +1167,7 @@ mod tests {
     fn a_send_that_fails_leaves_no_key_behind() {
         let root = temp("sendfail");
         let entry = doc_with_a_rect(&root, "Landing v4");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
         let report = a_dead_worker(&mut covers, false);
@@ -1199,7 +1199,7 @@ mod tests {
         let root = temp("panic");
         let poisoned = doc_with_a_rect(&root, "Landing v4");
         let healthy = doc_with_a_rect(&root, "Pricing table");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
         *POISONED.lock().unwrap() = key(&poisoned);
@@ -1233,7 +1233,7 @@ mod tests {
     fn a_document_asked_for_every_frame_is_sent_once() {
         let root = temp("dedupe");
         let entry = doc_with_a_rect(&root, "Landing v4");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -1262,7 +1262,7 @@ mod tests {
         let mut doc = Document::new(IdSource::new(1).mint());
         store::file_document(&empty_root, None, "Untitled", &mut doc).unwrap();
         let empty = scan::scan(&empty_root).into_iter().next().unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -1294,7 +1294,7 @@ mod tests {
         let old_a = doc_with_a_rect(&root, "Landing v4");
         let old_b = doc_with_a_rect(&root, "Pricing table");
         let new = doc_with_a_rect(&root, "Onboarding");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut covers = Covers::default();
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -1363,7 +1363,7 @@ mod tests {
     /// this pass outlives every older one".
     #[test]
     fn past_the_cap_the_least_recently_asked_cover_goes_and_a_recent_one_never_does() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut covers = Covers::default();
         let pixel = || {
@@ -1452,7 +1452,7 @@ mod tests {
     fn a_pass_takes_the_answers_a_card_never_came_back_for() {
         let root = temp("pass-drain");
         let refused = written_by_a_newer_build(&root);
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut covers = Covers::default();
 

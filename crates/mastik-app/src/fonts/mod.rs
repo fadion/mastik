@@ -2381,7 +2381,7 @@ mod tests {
     /// the "refuses to fetch" assertion. No thread starts (the catalog is not empty).
     #[test]
     fn web_fonts_off_hides_the_catalog_and_refuses_to_fetch_from_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut service = FontService::inert();
         service.catalog.insert(
             "Roboto".into(),
@@ -2445,7 +2445,7 @@ mod tests {
     fn turning_web_fonts_off_cancels_a_catalog_fetch_that_is_already_out() {
         use std::sync::atomic::Ordering::Relaxed;
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut service = FontService::inert();
         // Stands in for a live thread's handle; `inert()` starts none.
         let in_flight = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -2795,7 +2795,7 @@ mod tests {
     fn the_service_registers_a_web_family_end_to_end() {
         // A headless context; this test drives `poll` itself. `true`: this is the
         // web path.
-        let mut service = FontService::new(&egui::Context::default(), true);
+        let mut service = FontService::new(&crate::theme::test_context(), true);
         // No popular-family prefetch: its faces set `fonts_registered` too, so the
         // poll carrying the catalog could carry a registration that is not its own.
         service.prefetched = true;
@@ -3250,7 +3250,7 @@ mod tests {
     /// flip: dropping `recent` from `rescan_system`'s guard → fails at "too soon".
     #[test]
     fn rescans_are_throttled() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut service = FontService::inert();
         service.system_rx = None;
         service.rescan_system(&ctx);
@@ -3457,7 +3457,7 @@ mod tests {
     #[test]
     #[ignore = "requires network (Fontsource/jsDelivr); downloads about 5 MB"]
     fn japanese_text_fetches_the_japanese_subset_end_to_end() {
-        let mut service = FontService::new(&egui::Context::default(), true);
+        let mut service = FontService::new(&crate::theme::test_context(), true);
         service.prefetched = true;
         for _ in 0..600 {
             service.poll();

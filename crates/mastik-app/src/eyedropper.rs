@@ -67,7 +67,7 @@ pub(crate) enum Frozen {
     #[default]
     None,
     /// Captured in this pass (`Context::cumulative_pass_nr`), which tags the
-    /// request; lands as an `egui::Event::Screenshot` once the GPU has copied it.
+    /// request; lands in [`ShotSlot`] once the GPU has copied it.
     Asked(u64, Screen),
     Ready(Arc<egui::ColorImage>, Screen),
 }
@@ -75,9 +75,9 @@ pub(crate) enum Frozen {
 /// The window's size in points and its scale, which a frozen frame must match.
 pub(crate) type Screen = (egui::Rect, f32);
 
-/// The tag on the eyedropper's `ViewportCommand::Screenshot`, carrying the pass
-/// that asked, so a capture from an earlier arming is not taken for this one.
-struct FrozenShot(u64);
+/// Where the screenshot callback leaves its capture, tagged with the pass that
+/// asked, so a capture from an earlier arming is not taken for this one.
+pub(crate) type ShotSlot = Arc<std::sync::Mutex<Option<(u64, Arc<egui::ColorImage>)>>>;
 
 /// The loupe's cells, in points.
 const CELL: f32 = 8.0;
@@ -163,20 +163,13 @@ impl MastikApp {
             }
             return;
         }
+        let shot = self
+            .dropper_shot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         if let Frozen::Asked(n, screen) = self.dropper_frozen
-            && let Some(image) = raw.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot {
-                    user_data, image, ..
-                } if user_data
-                    .data
-                    .as_ref()
-                    .and_then(|d| d.downcast_ref::<FrozenShot>())
-                    .is_some_and(|s| s.0 == n) =>
-                {
-                    Some(image.clone())
-                }
-                _ => None,
-            })
+            && let Some((_, image)) = shot.filter(|(pass, _)| *pass == n)
         {
             self.dropper_frozen = Frozen::Ready(image, screen);
         }
@@ -187,7 +180,7 @@ impl MastikApp {
             Some(l) if l.order != egui::Order::Background => false,
             _ => canvas.contains(p),
         };
-        let modifiers = raw.modifiers;
+        let modifiers = crate::input::modifiers_after(ctx.input(|i| i.modifiers), raw);
         let (mut press, mut released) = (self.dropper_press, None);
         let (mut down, latest) = ctx.input(|i| (i.pointer.any_down(), i.pointer.latest_pos()));
         let mut hidden = self.dropper_pointer;
@@ -426,9 +419,13 @@ impl MastikApp {
         let pass = ctx.cumulative_pass_nr();
         let freezing = matches!(self.dropper_frozen, Frozen::None);
         if freezing {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
-                FrozenShot(pass),
-            )));
+            let (slot, repaint) = (self.dropper_shot.clone(), ctx.clone());
+            ctx.request_screenshot(move |image| {
+                *slot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((pass, image));
+                repaint.request_repaint();
+            });
             self.dropper_frozen = Frozen::Asked(pass, screen);
         }
         let frozen = match &self.dropper_frozen {
@@ -589,13 +586,13 @@ impl MastikApp {
 /// `ppp` pixels per point; `None` past its edge.
 fn window_region(image: &egui::ColorImage, at: egui::Pos2, ppp: f32) -> Vec<Option<[u8; 3]>> {
     let half = (LOUPE_SIDE / 2) as i64;
-    let [w, h] = image.size.map(|v| v as i64);
+    let [w, h] = image.resolution().map(|v| v as i64);
     let (cx, cy) = ((at.x * ppp).floor() as i64, (at.y * ppp).floor() as i64);
     (-half..=half)
         .flat_map(|dy| (-half..=half).map(move |dx| (cx + dx, cy + dy)))
         .map(|(x, y)| {
             ((0..w).contains(&x) && (0..h).contains(&y)).then(|| {
-                let c = image.pixels[(y * w + x) as usize];
+                let c = image.pixels()[(y * w + x) as usize];
                 [c.r(), c.g(), c.b()]
             })
         })
@@ -611,7 +608,7 @@ fn center(pixels: &[Option<[u8; 3]>]) -> Option<[u8; 3]> {
 fn loupe_painter(ctx: &egui::Context) -> egui::Painter {
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
-        egui::Id::new("eyedropper-loupe"),
+        egui::Id::unique("eyedropper-loupe"),
     ))
 }
 
@@ -831,12 +828,14 @@ mod tests {
         modifiers: egui::Modifiers,
     ) {
         let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(RECT),
-                events,
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(RECT),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                ..Default::default()
-            },
+            ),
             |ui| app.canvas_ui(ui),
         );
     }
@@ -869,7 +868,7 @@ mod tests {
     /// flip: `land_pick` writing `Brush::Solid(color)` → fails at the alpha.
     #[test]
     fn a_rail_pick_paints_the_top_fill_and_keeps_its_opacity() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.choose_tool(Tool::Scale);
         app.choose_tool(Tool::Eyedropper);
@@ -900,7 +899,7 @@ mod tests {
     /// flip: `land_pick` ignoring `stay` → fails at the tool.
     #[test]
     fn shift_keeps_it_armed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.choose_tool(Tool::Eyedropper);
         click(&ctx, &mut app, ON_BLUE, egui::Modifiers::SHIFT);
@@ -916,7 +915,7 @@ mod tests {
     /// flip: `dropper_input` ignoring Alt → fails at the stroke.
     #[test]
     fn alt_paints_the_top_stroke() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.choose_tool(Tool::Eyedropper);
         click(&ctx, &mut app, ON_BLUE, egui::Modifiers::ALT);
@@ -937,7 +936,7 @@ mod tests {
     /// flip: `land_pick`'s empty-selection arm removed → fails at the status.
     #[test]
     fn nothing_selected_copies_the_hex_and_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app(&ctx);
         app.session.selection.clear();
         app.choose_tool(Tool::Eyedropper);
@@ -955,7 +954,7 @@ mod tests {
     /// flip: `choose_tool`'s toggle arm removed → fails at the second `I`.
     #[test]
     fn i_and_escape_hand_back_to_the_previous_tool() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app(&ctx);
         app.choose_tool(Tool::Hand);
         app.choose_tool(Tool::Eyedropper);
@@ -976,7 +975,7 @@ mod tests {
     /// flip: `land_pick`'s `Picker` arm not disarming → fails at `picking`.
     #[test]
     fn a_picker_pick_writes_its_slot_and_stays_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
@@ -995,7 +994,7 @@ mod tests {
     /// flip: `dropper_frame` not setting `preview` → fails at the preview.
     #[test]
     fn hovering_previews_in_the_picker_and_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
@@ -1013,7 +1012,7 @@ mod tests {
     /// picker being closed by the first press.
     #[test]
     fn escape_disarms_the_pick_button_before_closing_the_picker() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
@@ -1033,7 +1032,7 @@ mod tests {
     /// flip: `dropper_input` minting no `pick` number → fails at the colour.
     #[test]
     fn a_pick_reads_afresh_when_pixels_moved_under_a_still_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.choose_tool(Tool::Eyedropper);
         frame(&ctx, &mut app, vec![egui::Event::PointerMoved(ON_BLUE)]);
@@ -1074,7 +1073,7 @@ mod tests {
     /// flip: `selecting` reading only `Tool::selects` → fails at the picker.
     #[test]
     fn a_picking_picker_stops_the_canvas_selecting() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         assert!(app.selecting(), "fixture: Select, nothing armed");
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
@@ -1137,18 +1136,18 @@ mod tests {
         let layer = |p| ctx.layer_id_at(p).map(|l| l.id);
         assert_eq!(
             layer(ON_CANVAS),
-            Some(egui::Id::new("background")),
+            Some(egui::Id::unique("background")),
             "fixture"
         );
         assert_eq!(
             layer(ON_LAYERS),
-            Some(egui::Id::new("background")),
+            Some(egui::Id::unique("background")),
             "fixture"
         );
         assert!(!app.canvas_rect.contains(ON_LAYERS), "fixture");
         assert_eq!(
             layer(ON_INSPECTOR),
-            Some(egui::Id::new("inspector")),
+            Some(egui::Id::unique("inspector")),
             "fixture"
         );
         assert_eq!(
@@ -1166,12 +1165,13 @@ mod tests {
     /// flip: `gate_dropper_input`'s `live` answering true → fails at the gone.
     #[test]
     fn off_the_canvas_the_panels_get_no_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         let wheel = egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Line,
             delta: egui::vec2(0.0, 1.0),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers: egui::Modifiers::NONE,
         };
         let out = gate(
@@ -1208,7 +1208,7 @@ mod tests {
     /// answering true over the picker → fails at the picker.
     #[test]
     fn the_canvas_gets_the_pointer_and_the_picker_does_not() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         let events = vec![
             egui::Event::PointerMoved(ON_CANVAS),
@@ -1245,8 +1245,10 @@ mod tests {
     ) -> egui::FullOutput {
         let mut raw = egui::RawInput {
             screen_rect: Some(SCREEN),
-            events,
-            modifiers,
+            events: [egui::Event::ModifiersChanged(modifiers)]
+                .into_iter()
+                .chain(events)
+                .collect(),
             ..Default::default()
         };
         app.gate_dropper_input(ctx, &mut raw);
@@ -1274,23 +1276,19 @@ mod tests {
         app_frame(ctx, app, Vec::new(), modifiers);
     }
 
-    /// The capture eframe answers a pending ask with, tagged `pass`: `SCREEN`
-    /// in grey, with `GREEN` round `ON_LAYERS`.
-    fn capture(pass: u64) -> egui::Event {
+    /// Land the capture eframe answers a pending ask with, tagged `pass`:
+    /// `SCREEN` in grey, with `GREEN` round `ON_LAYERS`.
+    fn capture(app: &MastikApp, pass: u64) {
         let w = SCREEN.width() as usize;
         let mut image =
             egui::ColorImage::filled([w, SCREEN.height() as usize], egui::Color32::from_gray(40));
         let [r, g, b] = GREEN;
         for y in 290..310 {
             for x in 140..160 {
-                image.pixels[y * w + x] = egui::Color32::from_rgb(r, g, b);
+                image.pixels_mut()[y * w + x] = egui::Color32::from_rgb(r, g, b);
             }
         }
-        egui::Event::Screenshot {
-            viewport_id: egui::ViewportId::ROOT,
-            user_data: egui::UserData::new(FrozenShot(pass)),
-            image: Arc::new(image),
-        }
+        *app.dropper_shot.lock().unwrap() = Some((pass, Arc::new(image)));
     }
 
     fn asked(app: &MastikApp) -> u64 {
@@ -1306,21 +1304,18 @@ mod tests {
     /// flip: `gate_dropper_input` ignoring the tag → fails at the stale capture.
     #[test]
     fn off_the_canvas_a_pick_reads_the_frozen_window() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         let a = app.picker.as_ref().expect("fixture").node;
         let pass = asked(&app);
-        app_frame(
-            &ctx,
-            &mut app,
-            vec![capture(pass + 1)],
-            egui::Modifiers::NONE,
-        );
+        capture(&app, pass + 1);
+        app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         assert!(
             matches!(app.dropper_frozen, Frozen::Asked(..)),
             "a stale capture is not this one"
         );
-        app_frame(&ctx, &mut app, vec![capture(pass)], egui::Modifiers::NONE);
+        capture(&app, pass);
+        app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         assert!(matches!(app.dropper_frozen, Frozen::Ready(..)));
         app_click(
             &ctx,
@@ -1345,10 +1340,11 @@ mod tests {
     /// flip: `dropper_frame`'s `hovered` reading only the canvas → fails here.
     #[test]
     fn hovering_off_the_canvas_previews_the_frozen_pixel() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         let pass = asked(&app);
-        app_frame(&ctx, &mut app, vec![capture(pass)], egui::Modifiers::NONE);
+        capture(&app, pass);
+        app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         app_frame(
             &ctx,
             &mut app,
@@ -1364,10 +1360,11 @@ mod tests {
     /// fails at `picking`.
     #[test]
     fn a_right_click_off_the_canvas_disarms() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         let pass = asked(&app);
-        app_frame(&ctx, &mut app, vec![capture(pass)], egui::Modifiers::NONE);
+        capture(&app, pass);
+        app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         let revision = app.session.revision();
         app_click(
             &ctx,
@@ -1385,7 +1382,7 @@ mod tests {
     /// flip: `go_to_dashboard` not calling `disarm_dropper` → fails at the events.
     #[test]
     fn leaving_the_editor_disarms_the_eyedropper() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         app.picker = None;
         app.choose_tool(Tool::Hand);
@@ -1412,7 +1409,7 @@ mod tests {
     /// events.
     #[test]
     fn arming_over_a_panel_hides_the_resting_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         app.picker = None;
         let none = egui::Modifiers::NONE;
@@ -1437,10 +1434,11 @@ mod tests {
     /// flip: `land_pick` not resetting `dropper_frozen` → fails at `Asked`.
     #[test]
     fn a_shift_pick_refreezes_the_window() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
         let pass = asked(&app);
-        app_frame(&ctx, &mut app, vec![capture(pass)], egui::Modifiers::NONE);
+        capture(&app, pass);
+        app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         app_click(
             &ctx,
             &mut app,
@@ -1479,7 +1477,7 @@ mod tests {
     /// at the first frame.
     #[test]
     fn the_captured_frame_has_no_loupe() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _, _) = app(&ctx);
         let none = egui::Modifiers::NONE;
@@ -1523,7 +1521,7 @@ mod tests {
     /// whatever the key — flip: skipping the `fresh` check does not bite here.
     #[test]
     fn the_hover_sample_is_keyed_to_the_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app(&ctx);
         app.choose_tool(Tool::Eyedropper);
         frame(&ctx, &mut app, vec![egui::Event::PointerMoved(ON_BLUE)]);
@@ -1543,7 +1541,7 @@ mod tests {
     /// flip: `loupe_pixels`' `over` ignoring alpha → fails at the colour.
     #[test]
     fn a_translucent_layer_picks_its_blend_over_the_ground() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, b) = app(&ctx);
         app.session.selection.set_one(b);
         app.choose_tool(Tool::Eyedropper);
@@ -1572,7 +1570,7 @@ mod tests {
     /// flip: `reaim_pick` not called → fails at the colour.
     #[test]
     fn a_late_pick_follows_its_world_point_across_a_pan() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.choose_tool(Tool::Eyedropper);
         frame(&ctx, &mut app, vec![egui::Event::PointerMoved(ON_BLUE)]);
@@ -1620,7 +1618,7 @@ mod tests {
     /// flip: `land_pick` ignoring `dropper_snap` → fails at "snapped to b's blue".
     #[test]
     fn a_pick_snaps_to_a_near_document_colour_unless_ctrl_is_held() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.choose_tool(Tool::Eyedropper);
         let near = near_blue();
@@ -1643,7 +1641,7 @@ mod tests {
     #[test]
     fn a_pick_that_snaps_to_a_bound_colour_binds() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         let (mode, var) = (app.session.ids.mint_mode(), app.session.ids.mint_var());
         let [r, g, bl] = BLUE;
@@ -1696,7 +1694,7 @@ mod tests {
     #[test]
     fn a_pick_snapped_to_a_variable_another_mode_recolours_copies() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         let (light, dark) = (app.session.ids.mint_mode(), app.session.ids.mint_mode());
         let var = app.session.ids.mint_var();

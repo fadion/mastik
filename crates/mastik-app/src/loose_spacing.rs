@@ -511,7 +511,7 @@ mod tests {
     /// flip: `loose_drag_tx` ignoring the key layer → fails at "the key holds".
     #[test]
     fn dragging_a_gap_sets_every_gap_around_the_held_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, cards) = app_with_cards(&ctx, [16.0; 3]);
         drag(
             &ctx,
@@ -541,7 +541,7 @@ mod tests {
     /// flip: `begin_loose_drag` without its `Dot` arm → fails at the positions.
     #[test]
     fn a_centre_dot_drags_a_card_through_the_run() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, cards) = app_with_cards(&ctx, [16.0; 3]);
         let board = app.session.doc.get(cards[0]).unwrap().parent().unwrap();
         let before = app.session.doc.get(board).unwrap().children().to_vec();
@@ -561,7 +561,7 @@ mod tests {
     /// marquee's.
     #[test]
     fn uneven_gaps_or_one_layer_offer_no_handles() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, cards) = app_with_cards(&ctx, [10.0, 26.0, 14.0]);
         assert!(app.loose_run().is_none(), "uneven");
         let (mut even, _) = app_with_cards(&ctx, [16.0; 3]);
@@ -584,7 +584,7 @@ mod tests {
     /// press moved".
     #[test]
     fn a_layer_in_a_loose_gap_takes_the_press() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, cards) = app_with_cards(&ctx, [16.0; 3]);
         app.session.selection.set(vec![cards[0], cards[3]]);
         frame(&ctx, &mut app, Vec::new());
@@ -617,7 +617,7 @@ mod tests {
     /// flip: `loose_at` yielding to any hit outside the run → fails at the positions.
     #[test]
     fn a_background_behind_the_run_leaves_the_gap_its_press() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, cards) = app_with_cards(&ctx, [16.0; 3]);
         let board = app.session.doc.get(cards[0]).unwrap().parent().unwrap();
         let back = IdSource::new(0xBAC6).mint();
@@ -655,7 +655,7 @@ mod tests {
     /// flip: `loose_at` without its `big` test → fails at the positions.
     #[test]
     fn a_small_member_has_no_centre_dot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, cards) = app_with_cards(&ctx, [16.0; 3]);
         app.session.camera.zoom = 0.25;
         frame(&ctx, &mut app, Vec::new());
@@ -681,7 +681,7 @@ mod tests {
     /// flip: `run_with` without its `resolved_display` refusal → fails at "flex".
     #[test]
     fn a_run_is_refused_where_its_handles_would_mislead() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let refused = |edit: &dyn Fn(&MastikApp, &[NodeId]) -> Vec<Operation>, what: &str| {
             let (mut app, cards) = app_with_cards(&ctx, [16.0; 3]);
             assert!(app.loose_run().is_some(), "fixture for {what}");

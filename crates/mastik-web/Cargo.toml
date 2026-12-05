@@ -31,14 +31,13 @@ mastik-core = { path = "../mastik-core" }
 # `scripts` only through this crate's own feature (`build.sh` builds both).
 mastik-play = { path = "../mastik-play", default-features = false }
 mastik-render = { path = "../mastik-render" }
-wgpu = "=29.0.4"
-# Pinned below 0.2.126, whose closures must be `UnwindSafe` under `panic=unwind`,
-# which wgpu 29's WebGPU backend does not satisfy. 0.2.108 is the oldest wgpu
-# 29 takes; the four move together, and `wasm-bindgen-cli` must match exactly.
-wasm-bindgen = "=0.2.108"
-wasm-bindgen-futures = "=0.4.58"
-js-sys = "=0.3.85"
-web-sys = { version = "=0.3.85", features = [
+wgpu = "=30.0.2"
+# 0.2.127 is the oldest wgpu 30 takes; the four move together, and
+# `wasm-bindgen-cli` must match exactly.
+wasm-bindgen = "=0.2.127"
+wasm-bindgen-futures = "=0.4.77"
+js-sys = "=0.3.104"
+web-sys = { version = "=0.3.104", features = [
   "CanvasRenderingContext2d",
   "HtmlCanvasElement",
   "ImageData",
@@ -52,3 +51,6 @@ web-sys = { version = "=0.3.85", features = [
 # This workspace's only: the app builds the published crate.
 [patch.crates-io]
 mlua = { path = "vendor/mlua" }
+# wgpu 30.0.2 with its WebGPU backend's four closures built unwind-safe by
+# assertion, which wasm-bindgen asks for under `panic=unwind` (`vendor/README.md`).
+wgpu = { path = "vendor/wgpu" }

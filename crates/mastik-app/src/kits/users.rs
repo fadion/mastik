@@ -151,7 +151,6 @@ mod tests {
     use super::*;
     use crate::kits::index::kits_in;
     use crate::kits::picker::tests::{app_on, file_kit, temp_root};
-    use eframe::egui;
     use mastik_core::Document;
 
     /// **1D counts the documents that use the kit** (§15 D1021): a library of
@@ -166,7 +165,7 @@ mod tests {
     /// passed, an empty vault having no top to answer for.
     #[test]
     fn stop_sharing_counts_the_documents_that_use_the_kit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = temp_root("users");
         let (kit, _, badge) = file_kit(&dir);
         let (second, _, second_badge) = file_kit(&dir);

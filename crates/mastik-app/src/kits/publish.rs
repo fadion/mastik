@@ -155,7 +155,7 @@ impl MastikApp {
         // Where the popover hangs, this frame (`publish_popover`).
         let pass = ui.ctx().cumulative_pass_nr();
         ui.ctx()
-            .data_mut(|d| d.insert_temp(egui::Id::new(HEAD_ID), (pass, rect)));
+            .data_mut(|d| d.insert_temp(egui::Id::unique(HEAD_ID), (pass, rect)));
         if resp.clicked() && enabled {
             match open {
                 true => self.close_publish(),
@@ -225,7 +225,7 @@ impl MastikApp {
         let first = mark.version == 0;
         let before = self.session.doc.published().map(|p| p.document().clone());
         let pass = ctx.cumulative_pass_nr();
-        let head: Option<(u64, egui::Rect)> = ctx.data(|d| d.get_temp(egui::Id::new(HEAD_ID)));
+        let head: Option<(u64, egui::Rect)> = ctx.data(|d| d.get_temp(egui::Id::unique(HEAD_ID)));
         let anchor = match head {
             Some((p, r)) if p == pass => egui::pos2(r.left(), r.bottom() + ui::MENU_GAP),
             _ => {
@@ -636,7 +636,7 @@ mod tests {
     /// opening the popover. An edit after it is counted again.
     #[test]
     fn a_kit_publishes_and_the_file_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = std::env::temp_dir().join(format!("mastik-publish-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -725,7 +725,7 @@ mod tests {
     /// flip: `set_icon_pack` without its `save_file` → fails at "in the file".
     #[test]
     fn the_icons_tab_toggle_saves_the_flag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = std::env::temp_dir().join(format!("mastik-icon-pack-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -757,7 +757,7 @@ mod tests {
     /// flip: `make_kit` without its compare guard → fails at "Make a kit is refused".
     #[test]
     fn a_compare_refuses_the_kit_mark_and_publish() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let version = std::env::temp_dir().join(format!(
@@ -832,7 +832,7 @@ mod tests {
     #[test]
     fn a_sets_row_counts_its_variants() {
         use mastik_core::variant::{VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut meta = app.session.doc.meta().clone();
@@ -899,7 +899,7 @@ mod tests {
     /// flip: `dropdown_padded` without its `shown` gate → fails at "the opening click".
     #[test]
     fn the_opening_click_keeps_the_popover_and_a_later_one_closes_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let main = app.session.ids.mint();

@@ -766,7 +766,7 @@ mod tests {
     /// stays red".
     #[test]
     fn a_field_recoloured_since_the_list_opened_is_left_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -805,7 +805,7 @@ mod tests {
     /// → fails at "B, M, L and S's stroke", the instance counted as a fifth.
     #[test]
     fn other_uses_are_found_and_bound_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -946,7 +946,7 @@ mod tests {
     /// → fails at "A draws as before".
     #[test]
     fn a_translucent_variable_binds_the_fills_it_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -1019,7 +1019,7 @@ mod tests {
     /// alone) → fails at "the copy is its own row".
     #[test]
     fn a_copy_needing_another_share_is_its_own_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (var, m, inst) = overlay_main_with_a_dark_copy(&ctx, &mut app);
         let uses = app.other_uses(var);
@@ -1051,7 +1051,7 @@ mod tests {
     /// nothing".
     #[test]
     fn a_main_and_the_copy_it_needs_tick_together() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (var, m, inst) = overlay_main_with_a_dark_copy(&ctx, &mut app);
         let uses = app.other_uses(var);
@@ -1164,7 +1164,7 @@ mod tests {
     #[test]
     fn a_main_whose_copy_would_change_is_not_bound() {
         use mastik_core::variable::{Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -1260,7 +1260,7 @@ mod tests {
     #[test]
     fn a_main_whose_swapped_copy_would_change_is_not_bound() {
         use mastik_core::variable::{Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -1376,7 +1376,7 @@ mod tests {
     #[test]
     fn a_copy_swapped_to_a_vault_main_is_not_offered() {
         use mastik_core::variable::{Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -1485,7 +1485,7 @@ mod tests {
     /// flip: `slot_field` without `Limit` → fails at "slot_field agrees".
     #[test]
     fn slot_field_agrees_with_what_each_bind_writes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = app.session.doc.first_page();
@@ -1600,7 +1600,7 @@ mod tests {
     /// flip: `keys_of` without its chart test → its Spacing and Flow keys.
     #[test]
     fn a_chart_frames_layout_is_not_offered() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         use mastik_core::chart::{Chart, ChartKind};

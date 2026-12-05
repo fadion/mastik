@@ -457,7 +457,7 @@ mod tests {
     /// was called off".
     #[test]
     fn a_right_click_puts_a_dragged_corner_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two(&ctx);
         app.open_warp();
         let s = app.warp.as_mut().expect("opened");
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn a_right_click_winds_a_bend_scrub_back() {
         use crate::repeat::tests::{scrub_then_right_click, tick_app};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_warp();
         app.set_warp_shape(Some(Preset::Arc));
@@ -495,7 +495,7 @@ mod tests {
         scrub_then_right_click(
             &ctx,
             &mut app,
-            egui::Id::new("warp-card"),
+            egui::Id::unique("warp-card"),
             "Bend",
             |at| at,
             |app| {
@@ -512,7 +512,7 @@ mod tests {
     /// both layers into paths in one *Warp* step that keeps the selection.
     #[test]
     fn a_corner_drag_commits_one_warp_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, ellipse) = app_with_two(&ctx);
         app.open_warp();
         let s = app.warp.as_ref().expect("opened");
@@ -563,7 +563,7 @@ mod tests {
     /// envelope that moves nothing commits nothing.
     #[test]
     fn cancelling_or_an_untouched_envelope_leaves_no_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, _) = app_with_two(&ctx);
         let depth = app.session.history.undo_depth();
         app.open_warp();
@@ -587,7 +587,7 @@ mod tests {
     /// flip: `set_warp_bend` without its `held_bend` → fails at "held".
     #[test]
     fn the_bend_stops_at_the_fold() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ..) = app_with_two(&ctx);
         app.session
             .selection
@@ -615,7 +615,7 @@ mod tests {
     /// A selection change or an edit under the envelope closes it.
     #[test]
     fn the_envelope_closes_when_the_selection_changes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, _) = app_with_two(&ctx);
         app.open_warp();
         app.tend_warp();
@@ -628,7 +628,7 @@ mod tests {
     /// Nothing selected refuses with the row's own sentence.
     #[test]
     fn nothing_selected_refuses() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ..) = app_with_two(&ctx);
         app.session.selection.clear();
         assert_eq!(app.warp_refusal(), Some("Select layers to warp"));

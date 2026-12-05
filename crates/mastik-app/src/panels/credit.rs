@@ -103,7 +103,7 @@ impl MastikApp {
         });
         if let Some(anchor) = clicks.action_rect {
             egui::Popup::new(
-                ui.id().with("credit-more"),
+                ui.scope_id().with("credit-more"),
                 ui.ctx().clone(),
                 anchor,
                 ui.layer_id(),
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn a_long_layer_name_leaves_the_credit_its_half() {
         use mastik_core::{NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let id = app.session.ids.mint();

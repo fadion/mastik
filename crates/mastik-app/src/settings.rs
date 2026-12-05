@@ -790,7 +790,11 @@ impl MastikApp {
             let size = egui::vec2(PREF_CONTROL_W - reset_w - COL_GAP, FIELD_H);
             self.single_paint_row(ui, size, slot, colour, false, edit)
         });
-        if opened && let Some(card) = ui.ctx().memory(|m| m.area_rect(egui::Id::new("settings"))) {
+        if opened
+            && let Some(card) = ui
+                .ctx()
+                .memory(|m| m.area_rect(egui::Id::unique("settings")))
+        {
             self.open_picker_beside(ui.ctx(), slot, card, row_y);
         }
     }
@@ -908,7 +912,7 @@ impl MastikApp {
                 continue;
             };
             ui.add_space(ROW_GAP);
-            let shown_id = ui.id().with(("asset-key-shown", svc.key));
+            let shown_id = ui.scope_id().with(("asset-key-shown", svc.key));
             let mut shown = ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
             let mut key = draft.keys.get(svc.key).cloned().unwrap_or_default();
             ui.add_enabled_ui(keys_read, |ui| {
@@ -1246,7 +1250,7 @@ fn paste_row(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) -> bool {
 
 /// Where the open Settings card keeps each tab's measured height.
 fn tab_heights_id() -> egui::Id {
-    egui::Id::new("settings-tab-heights")
+    egui::Id::unique("settings-tab-heights")
 }
 
 /// [`card_modal`] shown, holding `Tab` among its own controls ([`ui::hold_tab`]).
@@ -1265,7 +1269,7 @@ pub(crate) fn movable_card<R>(
     ctx: &egui::Context,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
-    let moved = ui::card_drag(ctx, egui::Id::new(id));
+    let moved = ui::card_drag(ctx, egui::Id::unique(id));
     show_card(card_modal_moved(ctx, id, moved), ctx, body)
 }
 
@@ -1305,7 +1309,7 @@ pub(crate) fn card_modal(ctx: &egui::Context, id: &str) -> egui::Modal {
 /// [`card_modal`] dragged `moved` from where it opens: [`ui::card_drag`]'s
 /// answer, for a modal that draws its own title row (the shortcuts sheet).
 pub(crate) fn card_modal_moved(ctx: &egui::Context, id: &str, moved: egui::Vec2) -> egui::Modal {
-    let id = egui::Id::new(id);
+    let id = egui::Id::unique(id);
     let screen = ctx.content_rect();
     let size = ctx
         .memory(|m| m.area_rect(id))
@@ -1417,7 +1421,7 @@ pub(crate) fn title_note(
     let cut = galley.elided;
     ui.painter().galley(at, galley, ink);
     if cut {
-        ui.interact(rect, ui.id().with("title-note"), egui::Sense::hover())
+        ui.interact(rect, ui.scope_id().with("title-note"), egui::Sense::hover())
             .on_hover_text(note);
     }
     rect
@@ -1468,7 +1472,7 @@ pub(crate) fn card_head_renamable(
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let closed = ui::close_button(ui).clicked();
-                let id = ui.id().with("rename-note");
+                let id = ui.scope_id().with("rename-note");
                 match edit {
                     Some(text) => {
                         let left = shown.rect.right() + TITLE_NOTE_GAP - ui::INLINE_EDIT_PAD_X;
@@ -1562,7 +1566,7 @@ pub(crate) fn movable_canvas_card(
     hold: CardHold,
     body: impl FnOnce(&mut egui::Ui),
 ) -> bool {
-    let moved = ui::card_drag(ctx, egui::Id::new(id));
+    let moved = ui::card_drag(ctx, egui::Id::unique(id));
     canvas_card_moved(ctx, id, canvas, w, hold, moved, body)
 }
 
@@ -1575,7 +1579,7 @@ fn canvas_card_moved(
     moved: egui::Vec2,
     body: impl FnOnce(&mut egui::Ui),
 ) -> bool {
-    let area = ui::canvas_dialog_area(ctx, egui::Id::new(id), canvas, moved);
+    let area = ui::canvas_dialog_area(ctx, egui::Id::unique(id), canvas, moved);
     let rows = |ui: &mut egui::Ui| {
         ui.set_width(w);
         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
@@ -2001,7 +2005,8 @@ impl MastikApp {
             }
             // The caption above comes and goes with the lookup; under an id of
             // their own the fields below keep theirs, and the focus with them.
-            let below = egui::UiBuilder::new().id(egui::Id::new("settings-assistant-below-path"));
+            let below =
+                egui::UiBuilder::new().scope_id(egui::Id::unique("settings-assistant-below-path"));
             ui.scope_builder(below, |ui| {
                 ui.add_space(ROW_GAP);
                 labelled_row(ui, "Model", |ui| {
@@ -2395,7 +2400,7 @@ mod tests {
     /// flip: `card_modal` with `Margin::same(PAD)` → fails the title at 35.
     #[test]
     fn the_title_and_footer_rows_are_a_canvas_cards() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let runs = galleys(&mut app, &ctx);
@@ -2444,7 +2449,7 @@ mod tests {
     /// at "the title shows" on the short window.
     #[test]
     fn the_sections_scroll_and_the_footer_stays_on_screen() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Assets));
         let short = egui::vec2(1200.0, 480.0);
@@ -2484,7 +2489,7 @@ mod tests {
     /// the caption → fails the caption height.
     #[test]
     fn every_row_fits_the_cards_own_column() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let column = ui::menu_inner_w(SETTINGS_W, PAD);
@@ -2547,7 +2552,7 @@ mod tests {
     /// centre lands at 581 against the button's 583.
     #[test]
     fn a_row_and_the_button_beside_it_share_one_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         // Canvas first: the first "px" is then the nudge field's, which sits above
         // the snap and paste rows' and the Text tab's size field.
@@ -2584,7 +2589,7 @@ mod tests {
     /// fails with the two grounds unequal.
     #[test]
     fn save_changes_is_dim_until_the_form_is_edited() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let clean = button_grounds(&mut app, &ctx, &["Save changes", "Cancel"]);
@@ -2644,7 +2649,7 @@ mod tests {
     /// left to take `interact_size.y` → the headers fail.
     #[test]
     fn a_section_header_has_equal_air_above_and_below_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         for (tab, headers) in [
@@ -2712,7 +2717,7 @@ mod tests {
     /// the clamp alone passes the first half and fails the second.
     #[test]
     fn the_nudge_fields_hold_whole_pixels() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Canvas));
         app.settings = Some(Settings {
@@ -2744,7 +2749,7 @@ mod tests {
     /// standing with `true` returned.
     #[test]
     fn a_right_click_winds_a_scrubbed_nudge_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let before = app.settings.as_ref().expect("open").nudge;
@@ -2793,7 +2798,7 @@ mod tests {
     /// numbers assertion.
     #[test]
     fn a_right_click_winds_a_library_tab_scrub_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Library));
         let before = before_form(&app);
@@ -2962,7 +2967,7 @@ mod tests {
     fn a_card_centres_on_the_window_height_and_across_the_lane() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let rect_of = |lane: Option<egui::Rect>, h: f32| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let mut rect = egui::Rect::NOTHING;
             for _ in 0..3 {
                 let input = egui::RawInput {
@@ -2999,7 +3004,7 @@ mod tests {
     #[test]
     fn a_card_keeps_its_top_as_its_rows_fold() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let frame = |h: Option<f32>| {
             let input = egui::RawInput {
                 screen_rect: Some(screen),
@@ -3062,9 +3067,9 @@ mod tests {
     #[test]
     fn a_movable_card_drags_by_its_title_and_forgets_it_on_close() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
-        let id = egui::Id::new("probe-move");
+        let id = egui::Id::unique("probe-move");
         let frame = |events: Vec<egui::Event>, shown: bool| -> egui::Rect {
             let input = egui::RawInput {
                 screen_rect: Some(screen),
@@ -3149,7 +3154,7 @@ mod tests {
     /// flip: `footer_row_noted` laid right to left again → fails at "left to right".
     #[test]
     fn tab_walks_a_footer_left_to_right() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let buttons = [
             ("Cancel", FieldButton::Off),
@@ -3215,14 +3220,14 @@ mod tests {
             frame(ctx, &mut app, Vec::new());
         }
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("settings")))
+            .memory(|m| m.area_rect(egui::Id::unique("settings")))
             .expect("the card is up");
         app.open_picker_beside(ctx, PaintSlot::Pref(which), card, card.center().y);
         for _ in 0..5 {
             frame(ctx, &mut app, Vec::new());
         }
         let picker = ctx
-            .memory(|m| m.area_rect(egui::Id::new("colour-picker")))
+            .memory(|m| m.area_rect(egui::Id::unique("colour-picker")))
             .expect("the picker is up");
         (app, card, picker)
     }
@@ -3259,7 +3264,7 @@ mod tests {
     /// "back to the press".
     #[test]
     fn a_right_click_winds_a_picked_settings_colour_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, picker) = settings_with_picker(&ctx, PrefColour::Grid);
         let before = app.pref_colour(PrefColour::Grid);
         let at = picker.center();
@@ -3306,7 +3311,7 @@ mod tests {
     /// modal's backdrop and discards the form.
     #[test]
     fn a_colour_picked_over_the_card_is_staged_in_the_form() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, card, picker) = settings_with_picker(&ctx, PrefColour::Guide);
         assert!(
             !card.intersects(picker),
@@ -3342,7 +3347,7 @@ mod tests {
     /// control is engaged → fails at "the press reached the picker".
     #[test]
     fn a_pick_in_the_grid_colour_s_picker_holds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, card, picker) = settings_with_picker(&ctx, PrefColour::Grid);
         assert!(
             PaintSlot::Pref(PrefColour::Grid).takes_alpha(),
@@ -3377,7 +3382,7 @@ mod tests {
     /// flip: `settings_ui` without its Escape guard → fails at "the form stays".
     #[test]
     fn escape_closes_the_picker_before_the_form() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = settings_with_picker(&ctx, PrefColour::Guide);
         let escape = || egui::Event::Key {
             key: egui::Key::Escape,
@@ -3400,7 +3405,7 @@ mod tests {
     #[test]
     fn key_fields_keep_the_cards_width() {
         let width = |services: &[&str]| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let mut app = MastikApp::headless(&ctx);
             let key = ("pexels".to_string(), "k".repeat(80));
             app.asset_keys = Some([key].into_iter().collect());
@@ -3411,7 +3416,7 @@ mod tests {
                 .iter()
                 .filter(|(_, _, t)| t.starts_with("Made at"))
                 .count();
-            let card = ctx.memory(|m| m.area_rect(egui::Id::new("settings")));
+            let card = ctx.memory(|m| m.area_rect(egui::Id::unique("settings")));
             (card.expect("the card is drawn").width(), fields)
         };
         let (off, none) = width(&[]);
@@ -3429,14 +3434,14 @@ mod tests {
     /// fails at the General tab.
     #[test]
     fn every_tab_shows_in_one_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let mut heights = Vec::new();
         for tab in SettingsTab::ALL {
             app.settings_tab = tab;
             let _ = galleys(&mut app, &ctx);
-            let card = ctx.memory(|m| m.area_rect(egui::Id::new("settings")));
+            let card = ctx.memory(|m| m.area_rect(egui::Id::unique("settings")));
             heights.push((tab, card.expect("the card is drawn").height()));
         }
         let first = heights[0].1;
@@ -3452,7 +3457,7 @@ mod tests {
     /// fails at the autosave assertion.
     #[test]
     fn saving_writes_the_library_tab_too() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Library));
         let mut draft = before_form(&app);
@@ -3482,7 +3487,7 @@ mod tests {
     /// flip: `MastikApp::snapping` passing `snap::TOLERANCE_PX` → fails at 12.
     #[test]
     fn the_snap_distance_reaches_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.prefs.canvas.snap_px = 12;
         assert_eq!(app.snapping(&[]).tolerance_px, 12.0);
@@ -3499,7 +3504,7 @@ mod tests {
     /// flip: `SETTINGS_W` at 300 → fails for "Assistant".
     #[test]
     fn every_tab_label_fits_its_cell() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let runs = galleys(&mut app, &ctx);
@@ -3524,7 +3529,7 @@ mod tests {
     /// first assertion.
     #[test]
     fn a_tab_holding_an_edit_wears_the_dot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Canvas));
         let saved = before_form(&app);
@@ -3570,7 +3575,7 @@ mod tests {
     /// backward press steps forward and fails at "wraps back".
     #[test]
     fn ctrl_tab_steps_the_tabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let key = |modifiers| egui::Event::Key {
@@ -3606,7 +3611,7 @@ mod tests {
     /// flip: `toggle_settings` ignoring `tab` → fails at the door's tab.
     #[test]
     fn a_door_opens_its_tab() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Assets));
         assert!(app.settings.is_some());

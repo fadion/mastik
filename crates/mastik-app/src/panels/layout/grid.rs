@@ -501,7 +501,7 @@ fn refuse(ctx: &egui::Context, key: egui::Id, shown: Option<&str>, why: String) 
 /// The key of a track list's CSS line, under which a refusal of the list is
 /// shown whichever control made it.
 fn css_key(rows: bool, subjects: &[NodeId]) -> egui::Id {
-    egui::Id::new(("grid-track-css", rows, subjects.first().copied()))
+    egui::Id::unique(("grid-track-css", rows, subjects.first().copied()))
 }
 
 /// The refusal to show under the field at `key`, **only while the field still
@@ -518,7 +518,7 @@ fn refusal(ui: &egui::Ui, key: egui::Id, shown: Option<&str>) -> Option<String> 
 /// The key of the areas' CSS line, under which a refusal of the areas is shown
 /// whether it was typed or painted.
 fn areas_key(subjects: &[NodeId]) -> egui::Id {
-    egui::Id::new(("grid-areas-css", subjects.first().copied()))
+    egui::Id::unique(("grid-areas-css", subjects.first().copied()))
 }
 
 /// A grid track list with `list` in place of the one `rows` names.
@@ -1462,7 +1462,7 @@ impl MastikApp {
                         for is_start in [true, false] {
                             let end = |l: GridLines| if is_start { l.start } else { l.end };
                             let shown = shared(items, |i| end(lines(i))).map(placement_css);
-                            let key = egui::Id::new((
+                            let key = egui::Id::unique((
                                 "grid-item-line",
                                 rows,
                                 is_start,
@@ -1653,9 +1653,9 @@ mod tests {
     /// at "the stored line".
     #[test]
     fn a_css_line_left_undrawn_drops_its_typed_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
-        let key = egui::Id::new("css-line-test");
+        let key = egui::Id::unique("css-line-test");
         let draw = |show: bool| {
             ctx.run_ui(Default::default(), |ui| {
                 if show {

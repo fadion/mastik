@@ -972,7 +972,7 @@ mod tests {
     /// first busy assertion.
     #[test]
     fn one_later_page_is_asked_at_a_time() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut a = Assets::default();
         let svc = ServiceSpec::by_key("openverse").unwrap();
         let photo = |id: &str| Photo {
@@ -1076,7 +1076,7 @@ mod tests {
     /// flip: drop `sweep_thumbs` from `Assets::pass` → fails at "released".
     #[test]
     fn a_new_search_sweeps_old_and_failed_thumbnails() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut a = Assets::default();
         let svc = ServiceSpec::by_key("openverse").unwrap();
         let pixels = || Pixels {
@@ -1158,7 +1158,7 @@ mod tests {
     /// fails at "q0 answered".
     #[test]
     fn pending_agent_searches_are_never_evicted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut a = Assets::default();
         let key = |i: usize| ("openverse", format!("q{i}"), photos::Orientation::Any);
         let n = AGENT_SEARCHES + 1;
@@ -1193,7 +1193,7 @@ mod tests {
     /// → fails at "asked again".
     #[test]
     fn a_refused_agent_search_is_not_remembered() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut a = Assets::default();
         let key = ("unsplash", "coffee".to_owned(), photos::Orientation::Any);
         assert!(matches!(a.agent_search(key.clone(), None), Poll::Waiting));
@@ -1219,7 +1219,7 @@ mod tests {
     /// "tea asked again".
     #[test]
     fn answering_a_refusal_forgets_every_other() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut a = Assets::default();
         let key = |q: &str| ("unsplash", q.to_owned(), photos::Orientation::Any);
         for q in ["coffee", "tea"] {

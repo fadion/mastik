@@ -714,13 +714,15 @@ mod tests {
     ) {
         let time = ctx.input(|i| i.time) + 0.1;
         let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(RECT),
-                time: Some(time),
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(RECT),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                events,
-                ..Default::default()
-            },
+            ),
             |ui| app.canvas_ui(ui),
         );
     }
@@ -816,7 +818,7 @@ mod tests {
     /// line did not move".
     #[test]
     fn a_diamond_widens_both_sides_and_the_width_stays_the_widest() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         assert!(app.edited_profile().is_some(), "the handles are up");
         let depth = app.session.history.undo_depth();
@@ -845,7 +847,7 @@ mod tests {
     /// flip: `width_drag_stroke` ignoring `alt` → fails at the right side.
     #[test]
     fn alt_widens_only_its_own_side() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         drag(
             &ctx,
@@ -869,7 +871,7 @@ mod tests {
     /// flip: removing `width_click`'s rung from the click → fails at "added".
     #[test]
     fn a_click_adds_a_point_and_a_right_click_removes_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         let before = stroke(&app, id).profile.unwrap();
         click(
@@ -961,7 +963,7 @@ mod tests {
             mastik_core::StrokeAlign::Inside,
             mastik_core::StrokeAlign::Outside,
         ] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, id) = app_with_an_aligned_rect(&ctx, align);
             let m = app.width_marks(RECT, 1.0).expect("the handles are up");
             let k = &m.points[1];
@@ -1004,7 +1006,7 @@ mod tests {
     /// sit on its dot → fails at "slid".
     #[test]
     fn a_tip_slides_along_and_widens_across() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         drag(
             &ctx,
@@ -1034,7 +1036,7 @@ mod tests {
     /// "still a slide".
     #[test]
     fn a_tip_settled_as_a_slide_stays_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         let primary = egui::PointerButton::Primary;
         let start = at(&app, Point::new(0.0, 0.0));
@@ -1071,7 +1073,7 @@ mod tests {
     /// flip: `normalised` taking the widest of both sides → fails at "the band".
     #[test]
     fn an_aligned_width_is_the_widest_drawn_side() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_an_aligned_rect(&ctx, mastik_core::StrokeAlign::Inside);
         let m = app.width_marks(RECT, 1.0).expect("the handles are up");
         let k = &m.points[1];
@@ -1095,7 +1097,7 @@ mod tests {
     /// flip: dropping the dot's clamp between its neighbours → fails at "held".
     #[test]
     fn a_dot_slides_between_its_neighbours() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         drag(
             &ctx,
@@ -1113,7 +1115,7 @@ mod tests {
     /// flip: `width_drag_stroke` ignoring `shift` → fails at "whole".
     #[test]
     fn shift_rounds_the_point_to_whole_units() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         // Shift is held once the drag is under way, as a press with it adds
         // to the selection.
@@ -1148,7 +1150,7 @@ mod tests {
     /// flip: `normalised` ignoring `held` → fails at "the width held".
     #[test]
     fn a_bound_width_holds_and_clamps_the_fractions() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_taper(&ctx);
         use mastik_core::variable::{Cell, CollectionId, Mode, VarKind, Variable};
         let mode = app.session.ids.mint_mode();
@@ -1199,7 +1201,7 @@ mod tests {
     /// is the line's.
     #[test]
     fn the_handles_need_the_popover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_taper(&ctx);
         app.stroke_menu = None;
         assert!(app.edited_profile().is_none());

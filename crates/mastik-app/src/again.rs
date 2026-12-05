@@ -238,7 +238,7 @@ mod tests {
     /// each application is its own step.
     #[test]
     fn a_rotation_is_learnt_at_the_commit_and_applied_again_about_each_origin() {
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, tick) = crate::repeat::tests::tick_app(&ctx);
         let (doc, res) = (&app.session.doc, &app.session.resolved);
         let p = mastik_core::pivot_world(doc, res, tick).unwrap();
@@ -272,7 +272,7 @@ mod tests {
     /// about the layer's origin so a centred one keeps its middle.
     #[test]
     fn a_move_and_a_scale_are_applied_again() {
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, tick) = crate::repeat::tests::tick_app(&ctx);
         let was = app.session.resolved.world_bounds(tick).unwrap();
         let (doc, res) = (&app.session.doc, &app.session.resolved);
@@ -312,7 +312,7 @@ mod tests {
     fn a_turned_layer_stretched_keeps_the_old_step() {
         use mastik_core::kurbo::Size;
         use mastik_core::{GeometryPatch, NodeKind, Operation};
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ..) = crate::repeat::tests::tick_app(&ctx);
         let id = app.session.ids.mint();
         let page = app.session.page;
@@ -356,7 +356,7 @@ mod tests {
     fn a_skew_is_learnt_and_applied_again() {
         use mastik_core::kurbo::Size;
         use mastik_core::{NodeKind, Operation};
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, ..) = crate::repeat::tests::tick_app(&ctx);
         let id = app.session.ids.mint();
         let page = app.session.page;
@@ -402,7 +402,7 @@ mod tests {
     /// With nothing learnt the verb only says what it needs.
     #[test]
     fn nothing_to_repeat_says_so() {
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = crate::repeat::tests::tick_app(&ctx);
         let depth = app.session.history.undo_depth();
         app.transform_again();

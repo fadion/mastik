@@ -33,11 +33,6 @@ true.
   `effect::grow_to_escape` grows the buffer by column norms, which there can cut the shadow's far
   tail. Reachable through a timeline's pose in play.
 
-## Later · Platform and dependencies
-
-- **egui 0.36** is blocked by vello requiring wgpu 29 (check — last asked 2026-09-03). Re-derive
-  `ui::menu_rows`' button-style arithmetic when it moves.
-
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.

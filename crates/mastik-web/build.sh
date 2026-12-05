@@ -5,7 +5,7 @@
 # both players compile, writing no player and needing no wasm-bindgen: CI's gate.
 #
 # Needs rustup (this folder's `rust-toolchain.toml` installs its nightly) and
-# `cargo install wasm-bindgen-cli --version 0.2.108 --locked`, the version
+# `cargo install wasm-bindgen-cli --version 0.2.127 --locked`, the version
 # `Cargo.toml` pins.
 set -euo pipefail
 check=false
@@ -28,10 +28,10 @@ else
   run=(build --release --locked)
   mkdir -p "$out"
   out="$(cd "$out" && pwd)"
-  want="wasm-bindgen 0.2.108"
+  want="wasm-bindgen 0.2.127"
   have="$(wasm-bindgen --version 2>/dev/null || true)"
   if [ "$have" != "$want" ]; then
-    echo "build.sh: needs $want (found: ${have:-none}); cargo install wasm-bindgen-cli --version 0.2.108 --locked" >&2
+    echo "build.sh: needs $want (found: ${have:-none}); cargo install wasm-bindgen-cli --version 0.2.127 --locked" >&2
     exit 1
   fi
 fi

@@ -207,7 +207,7 @@ fn read_centre_pixel(
             timeout: None,
         })
         .expect("poll");
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("mapped range");
     let at = (SIDE / 2 * bpr + SIDE / 2 * 4) as usize;
     let out = [data[at], data[at + 1], data[at + 2], data[at + 3]];
     drop(data);

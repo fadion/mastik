@@ -10,7 +10,7 @@ use mastik_core::{BalanceAxis, BalanceTone, Brush, ImageRef, NodeId};
 
 /// Where the fold remembers which tone its rows edit, per layer.
 fn tone_id(id: NodeId) -> egui::Id {
-    egui::Id::new(("image-balance-tone", id))
+    egui::Id::unique(("image-balance-tone", id))
 }
 
 impl MastikApp {

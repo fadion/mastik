@@ -975,7 +975,7 @@ impl MastikApp {
         // The estimate places only a menu's first frame; from then on it is placed
         // by the size it painted at, since its rows come and go with what it acts on.
         let estimate = egui::vec2(menu_w, rows * MENU_ROW_H + 24.0);
-        let area = egui::Id::new("var-browser-menu");
+        let area = egui::Id::unique("var-browser-menu");
         let size = match b.menu_drawn.as_ref() == Some(&menu) {
             true => ui::painted_size(ctx, area).unwrap_or(estimate),
             false => estimate,
@@ -1653,7 +1653,7 @@ impl MastikApp {
         let mut fly = None;
         if let (Menu::Var(v), Some(row_rect), false) = (&menu, b.move_to, close) {
             let v = *v;
-            let id = egui::Id::new("var-browser-menu").with("move-to");
+            let id = egui::Id::unique("var-browser-menu").with("move-to");
             let rows = (table.collections().len() + 1, 1);
             let card = ui::flyout(id, row_rect, menu_w)
                 .pad(4.0)
@@ -1694,7 +1694,7 @@ impl MastikApp {
         // *Source lands on*'s list under its value: the steps the scale keeps,
         // each with its lightness, the one in use lit as a dropdown's is.
         if let (Menu::Scale(_), Some(drop), false) = (&menu, b.scale_steps, close) {
-            let id = egui::Id::new("var-browser-menu").with("scale-steps");
+            let id = egui::Id::unique("var-browser-menu").with("scale-steps");
             let keep = b
                 .scale
                 .as_ref()
@@ -2959,8 +2959,12 @@ fn popover_footer(
     let at = egui::pos2(left, row.center().y - g.size().y / 2.0);
     let hit = egui::Rect::from_min_size(at, g.size());
     ui.painter().galley(at, g, ink);
-    ui.interact(hit, ui.id().with("popover-foot-note"), egui::Sense::hover())
-        .on_hover_text(tip);
+    ui.interact(
+        hit,
+        ui.scope_id().with("popover-foot-note"),
+        egui::Sense::hover(),
+    )
+    .on_hover_text(tip);
     pressed
 }
 
@@ -3029,8 +3033,12 @@ fn scale_ramp(ui: &mut egui::Ui, ramp: &[(u16, Color)], lit: Option<usize>) {
             level.format(white),
             level.format(black),
         );
-        ui.interact(chip, ui.id().with(("scale-step", i)), egui::Sense::hover())
-            .on_hover_text(tip);
+        ui.interact(
+            chip,
+            ui.scope_id().with(("scale-step", i)),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(tip);
     }
 }
 
@@ -3626,7 +3634,7 @@ fn collection_picker(
             ui,
             r,
             text,
-            egui::Id::new("var-collection-name"),
+            egui::Id::unique("var-collection-name"),
             ui::CONTROL_PT,
             Some("Collection name"),
             refused.as_deref(),
@@ -3716,7 +3724,7 @@ fn search_row(
             egui::vec2(w, SEARCH_H),
             &mut b.query,
             hint,
-            egui::Id::new(SEARCH_ID),
+            egui::Id::unique(SEARCH_ID),
         );
         if b.focus {
             b.focus = false;
@@ -4066,7 +4074,7 @@ fn style_group_row(
     ui.add_space(2.0);
     let key = style_group_key(g.kit, g.slot, g.path);
     let open = !b.collapsed.contains(&key) || !b.query.trim().is_empty();
-    let id = ui.id().with(("style-group", &key));
+    let id = ui.scope_id().with(("style-group", &key));
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(b.inner_w, GROUP_H), egui::Sense::click());
     let left = rect.left() + GROUP_STEP;
     let refused = b.refused.clone();
@@ -4173,7 +4181,7 @@ fn describe_row(
     if *o != of {
         return false;
     }
-    let id = ui.id().with(("describe", of));
+    let id = ui.scope_id().with(("describe", of));
     let field = edit_field(ui, r, text, id, ui::SMALL_PT, Some("Description"), None);
     if b.edit_focus {
         b.edit_focus = false;
@@ -4196,7 +4204,7 @@ fn style_row(
     b: &mut Browser,
     acts: &mut Vec<Act>,
 ) {
-    let id = ui.id().with(("style-row", s.id));
+    let id = ui.scope_id().with(("style-row", s.id));
     let (rect, mut resp) =
         ui.allocate_exact_size(egui::vec2(b.inner_w, ROW_H), egui::Sense::click());
     if !s.description.is_empty() {
@@ -4304,7 +4312,7 @@ fn header(
         if !cell.intersects(clip) {
             continue;
         }
-        let id = ui.id().with(("var-mode-head", m.id));
+        let id = ui.scope_id().with(("var-mode-head", m.id));
         let refused = b.refused.clone();
         if let Some(Edit::Mode { mode, text }) = b.edit.as_mut()
             && *mode == m.id
@@ -4385,7 +4393,7 @@ fn group_row(
     ui.add_space(2.0);
     let w = b.inner_w;
     let key = group_key(of, path);
-    let id = ui.id().with(("var-group", &key));
+    let id = ui.scope_id().with(("var-group", &key));
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, GROUP_H), egui::Sense::click());
     let refused = b.refused.clone();
     if let Some(Edit::Group {
@@ -4497,7 +4505,7 @@ fn var_row(
 ) {
     let table = doc.variables();
     let w = b.inner_w;
-    let id = ui.id().with(("var-row", v.id));
+    let id = ui.scope_id().with(("var-row", v.id));
     let indent = name_indent(v);
     // The bare flag: the name and the cells are the row's tab stops.
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, ROW_H), egui::Sense::CLICK);
@@ -4835,7 +4843,11 @@ fn kit_row(
             rect.y_range(),
         ));
         let resp = ui
-            .interact(hit, ui.id().with(("kit-update", kit)), egui::Sense::click())
+            .interact(
+                hit,
+                ui.scope_id().with(("kit-update", kit)),
+                egui::Sense::click(),
+            )
             .on_hover_text(format!("v{next} is waiting — click for what it changes"));
         let p = ui.painter().with_clip_rect(hit);
         p.galley(
@@ -4866,7 +4878,7 @@ fn kit_row(
         let hand = col.is_some_and(|c| km.map.contains_key(&c));
         let resp = ui.interact(
             cell.intersect(clip),
-            ui.id().with(("kit-map", kit, i)),
+            ui.scope_id().with(("kit-map", kit, i)),
             egui::Sense::click(),
         );
         let p = ui.painter().with_clip_rect(clip);
@@ -4913,7 +4925,7 @@ fn kit_var_row(
     acts: &mut Vec<Act>,
 ) {
     let table = doc.variables();
-    let id = ui.id().with(("kit-var-row", v.id));
+    let id = ui.scope_id().with(("kit-var-row", v.id));
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(b.inner_w, ROW_H), egui::Sense::hover());
     // The pointer, not the row's response, which the count's and the cells' hit
     // areas lying over it take.
@@ -5122,7 +5134,7 @@ fn scroll_bar(ctx: &egui::Context, panel: egui::Rect, modes: usize, b: &mut Brow
     }
     let p = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("var-browser"),
+        egui::Id::unique("var-browser"),
     ));
     p.rect_filled(track, 2, color::text_a(15));
     let thumb = egui::Rect::from_min_size(
@@ -5681,7 +5693,7 @@ impl MastikApp {
             Mode(ModeId),
         }
         let mut pick: Option<Pick> = None;
-        let rect = egui::Area::new(egui::Id::new("frame-mode-menu"))
+        let rect = egui::Area::new(egui::Id::unique("frame-mode-menu"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -5800,7 +5812,7 @@ mod tests {
     use mastik_core::{BrushSource, Fill, NodeKind, keyed_by_position};
 
     fn app() -> (egui::Context, MastikApp) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_rect =
             egui::Rect::from_min_max(egui::pos2(300.0, 40.0), egui::pos2(900.0, 780.0));
@@ -8031,7 +8043,7 @@ mod tests {
         assert!(menu.iter().any(|t| t == "≥900"), "{menu:?}");
         // Pins `ui::menu_height` to what the menu paints, not that `mode_menu_ui`
         // places by it: an estimate put back there leaves this green.
-        let painted = ui::painted_size(&ctx, egui::Id::new("frame-mode-menu"))
+        let painted = ui::painted_size(&ctx, egui::Id::unique("frame-mode-menu"))
             .expect("the menu painted")
             .y;
         let computed = ui::menu_height(modes.len() + 1, 1);
@@ -8045,7 +8057,7 @@ mod tests {
         app.mode_menu = Some((home, c, low));
         let _ = texts(&ctx, |_| app.mode_menu_ui(&ctx));
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("frame-mode-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("frame-mode-menu")))
             .expect("drawn");
         assert!(card.bottom() <= low.top(), "above the row: {card:?}");
         app.mode_menu = None;
@@ -8103,7 +8115,7 @@ mod tests {
         let menu = texts(&ctx, |_| app.mode_menu_ui(&ctx));
         assert!(menu.iter().any(|t| t == "Inherit"), "{menu:?}");
         assert!(menu.iter().any(|t| t == "By width"), "{menu:?}");
-        let painted = ui::painted_size(&ctx, egui::Id::new("frame-mode-menu"))
+        let painted = ui::painted_size(&ctx, egui::Id::unique("frame-mode-menu"))
             .expect("the menu painted")
             .y;
         let computed = ui::menu_height(modes.len() + 2, 1);
@@ -8579,7 +8591,7 @@ mod tests {
         click_text(&ctx, &mut app, "100 · by its lightness", draw);
         let shapes = pass(&ctx, &mut app, vec![], draw);
         let list = ctx
-            .memory(|m| m.area_rect(egui::Id::new("var-browser-menu").with("scale-steps")))
+            .memory(|m| m.area_rect(egui::Id::unique("var-browser-menu").with("scale-steps")))
             .expect("the list is open");
         let value = last_text(&shapes, "100 · by its lightness").unwrap();
         assert!(list.top() > value.y, "under the value: {list:?}");
@@ -8595,7 +8607,7 @@ mod tests {
     #[test]
     fn a_right_click_winds_a_steps_scrub_back() {
         use crate::repeat::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         pass(&ctx, &mut app, Vec::new());

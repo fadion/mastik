@@ -410,8 +410,8 @@ impl MastikApp {
         // of them has the keyboard, and the fields keep it (`return_key(None)`).
         let (in_find, in_with) = ctx.memory(|m| {
             (
-                m.has_focus(egui::Id::new(FIND_ID)),
-                m.has_focus(egui::Id::new(WITH_ID)),
+                m.has_focus(egui::Id::unique(FIND_ID)),
+                m.has_focus(egui::Id::unique(WITH_ID)),
             )
         });
         let (enter, shift) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
@@ -445,7 +445,7 @@ impl MastikApp {
         let f = &mut self.find;
         let current = f.current_hit().map(|h| (h.node, h.range.clone()));
         let scroll = f.reveal.is_none() && current.is_some() && current != f.scrolled;
-        egui::Area::new(egui::Id::new("find-box"))
+        egui::Area::new(egui::Id::unique("find-box"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::RIGHT_TOP)
             .fixed_pos(anchor)
@@ -1090,7 +1090,7 @@ pub(crate) fn field(
     toggles_w: f32,
 ) -> (egui::Response, egui::Rect) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w.max(60.0), FIELD_H), egui::Sense::hover());
-    let id = egui::Id::new(id);
+    let id = egui::Id::unique(id);
     field_ground(ui, rect, ui.memory(|m| m.has_focus(id)));
     let p = ui.painter();
     p.text(
@@ -1245,22 +1245,25 @@ mod tests {
     }
 
     fn run(app: &mut MastikApp, ctx: &egui::Context, events: Vec<egui::Event>) {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(1400.0, 900.0),
-            )),
-            // egui reads the held modifiers from the input, not from the key event.
-            modifiers: events
-                .iter()
-                .find_map(|e| match e {
-                    egui::Event::Key { modifiers, .. } => Some(*modifiers),
-                    _ => None,
-                })
-                .unwrap_or_default(),
-            events,
-            ..Default::default()
-        };
+        // egui reads the held modifiers from the input, not from the key event.
+        let modifiers = events
+            .iter()
+            .find_map(|e| match e {
+                egui::Event::Key { modifiers, .. } => Some(*modifiers),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1400.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            modifiers,
+        );
         let _ = ctx.run_ui(input, |_| app.find_ui(ctx));
     }
 
@@ -1285,7 +1288,7 @@ mod tests {
     /// flip: `Hit::writable` ignoring `locked` → fails at "locked, never written".
     #[test]
     fn replace_all_writes_the_page_in_one_step_and_skips_the_locked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.open_find(true);
@@ -1336,7 +1339,7 @@ mod tests {
     /// flip: `replace_current` not setting `resume` → fails at "moved past it".
     #[test]
     fn replace_writes_the_current_match_and_moves_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.open_find(true);
@@ -1359,7 +1362,7 @@ mod tests {
     /// ends; across pages a step switches the page and nothing is selected.**
     #[test]
     fn enter_steps_through_the_matches_and_across_pages() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.open_find(false);
@@ -1367,7 +1370,7 @@ mod tests {
         f.app.find.scope = In::All;
         run(&mut f.app, &ctx, Vec::new());
         run(&mut f.app, &ctx, Vec::new());
-        let field = egui::Id::new(FIND_ID);
+        let field = egui::Id::unique(FIND_ID);
         assert!(
             ctx.memory(|m| m.has_focus(field)),
             "the field has the keyboard"
@@ -1390,7 +1393,7 @@ mod tests {
     /// `Escape` then finishes the edit before it closes the box.
     #[test]
     fn editing_a_match_selects_it_and_escape_closes_one_thing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.open_find(false);
@@ -1412,7 +1415,7 @@ mod tests {
     /// selection's".
     #[test]
     fn editing_a_match_on_selection_keeps_the_scope() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set(vec![f.headline, f.note]);
@@ -1444,7 +1447,7 @@ mod tests {
     /// note.
     #[test]
     fn an_empty_selection_scope_says_this_page() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set(vec![f.headline]);
@@ -1474,7 +1477,7 @@ mod tests {
     /// scrolled".
     #[test]
     fn the_wheel_scrolls_the_list_away_from_the_current_match() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let page = f.app.session.page;
@@ -1505,7 +1508,7 @@ mod tests {
         };
         let before = row(&drawn(&mut f.app, &ctx));
         let area = ctx
-            .memory(|m| m.area_rect(egui::Id::new("find-box")))
+            .memory(|m| m.area_rect(egui::Id::unique("find-box")))
             .expect("drawn");
         assert!(
             area.y_range().contains(before),
@@ -1517,6 +1520,7 @@ mod tests {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -80.0),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers: egui::Modifiers::NONE,
         };
         for _ in 0..8 {
@@ -1534,7 +1538,7 @@ mod tests {
     /// the headline sits right of the first, on the same line.
     #[test]
     fn a_matchs_highlight_is_laid_out_where_its_glyphs_are() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let f = fixture(&ctx);
         let quads = f.app.match_quads(f.headline, &[2..6, 17..21]);
@@ -1549,7 +1553,7 @@ mod tests {
     /// and stands left of the inspector**, its top under the canvas's.
     #[test]
     fn the_box_keeps_its_width_beside_the_inspector() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.canvas_rect =
@@ -1565,7 +1569,7 @@ mod tests {
             run(&mut f.app, &ctx, Vec::new());
         }
         let r = ctx
-            .memory(|m| m.area_rect(egui::Id::new("find-box")))
+            .memory(|m| m.area_rect(egui::Id::unique("find-box")))
             .expect("drawn");
         let column = MastikApp::inspector_column(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -1584,11 +1588,11 @@ mod tests {
     /// distance from the count.
     #[test]
     fn the_box_is_laid_out_clear_and_bounded() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let area = || {
-            ctx.memory(|m| m.area_rect(egui::Id::new("find-box")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("find-box")))
                 .expect("drawn")
         };
         f.app.open_find(false);

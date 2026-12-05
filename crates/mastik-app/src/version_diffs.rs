@@ -607,7 +607,7 @@ mod tests {
     /// flip: `Diffs::stop` dropping `running` → fails at "not run again".
     #[test]
     fn a_stop_keeps_the_pair_in_hand_and_a_pin_drops_a_pruned_pair() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = std::env::temp_dir().join("mastik-diffs-missing");
         let pair = |newer: &str, older: Option<&str>| Pair {
             older: older.map(|o| dir.join(o)),

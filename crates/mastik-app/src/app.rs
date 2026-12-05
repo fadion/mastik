@@ -526,7 +526,7 @@ mod in_flight_tests {
             (
                 "held_scrub",
                 InFlight {
-                    held_scrub: Some(egui::Id::new("held")),
+                    held_scrub: Some(egui::Id::unique("held")),
                     ..Default::default()
                 },
             ),
@@ -901,6 +901,8 @@ pub struct MastikApp {
     /// The window as it stood when the eyedropper armed: what every pick off the
     /// canvas reads (`crate::eyedropper::Frozen`).
     pub(crate) dropper_frozen: crate::eyedropper::Frozen,
+    /// Where the asked capture lands (`crate::eyedropper::ShotSlot`).
+    pub(crate) dropper_shot: crate::eyedropper::ShotSlot,
     /// A press off the canvas while armed, which egui never saw; its release is the
     /// pick (primary) or the way out (secondary).
     pub(crate) dropper_press: Option<(egui::Pos2, egui::PointerButton)>,
@@ -1854,6 +1856,13 @@ impl EdgeDwell {
     }
 }
 
+/// The id egui gives `egui::Panel::left(name)` (or any side) shown in `ui`: the
+/// parent's scope salted with the name, under which its `PanelState` and its
+/// edge's widget live.
+pub(crate) fn panel_id(ui: &egui::Ui, name: &str) -> egui::Id {
+    ui.scope_id().with(name)
+}
+
 /// One frame of a resizable `egui::Panel`'s `dwell`, its inputs gathered from the
 /// `Context`. The band is wherever egui's own edge widget was hovered last frame:
 /// its hit test reaches past the grab radius by the interact radius, so a band
@@ -1872,7 +1881,7 @@ pub(crate) fn fold_panel_edge(ui: &egui::Ui, panel: &str, dwell: EdgeDwell) -> E
     });
     // egui names the edge's widget `<panel id>.with("__resize")`.
     let in_band = ctx
-        .read_response(egui::Id::new(panel).with("__resize"))
+        .read_response(panel_id(ui, panel).with("__resize"))
         .is_some_and(|r| r.hovered() || r.dragged());
     let next = dwell.advance(now, in_band, pressed, down);
     if let Some(due) = next.due() {
@@ -2186,6 +2195,7 @@ impl MastikApp {
             dropper_colours: None,
             dropper_pointer: None,
             dropper_frozen: Default::default(),
+            dropper_shot: Default::default(),
             dropper_press: None,
             text: None,
             points: PointSet::default(),
@@ -8095,23 +8105,24 @@ impl MastikApp {
     // A picture is exported as a layer, through the Export panel.
 
     /// Take whatever was dropped on the window this frame and import it off the frame
-    /// (`crate::import`). Each `DroppedFile` carries bytes (a browser drag) or a path
-    /// (a file manager), read on the worker. The
-    /// point comes from [`Self::drop_point`] (no Windows drop event carries one), shared
-    /// with [`Self::draw_drop_indicator`].
+    /// (`crate::import`), each file as [`crate::import::Incoming::dropped`] reads it.
+    /// The point comes from [`Self::drop_point`] (no Windows drop event carries one),
+    /// shared with [`Self::draw_drop_indicator`].
     pub(crate) fn take_dropped_images(&mut self, ctx: &egui::Context) {
-        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        let dropped: Vec<crate::import::Incoming> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(crate::import::Incoming::dropped)
+                .collect()
+        });
         if dropped.is_empty() {
             return;
         }
         // A lone `.json` is design tokens, opened in their review; no picture
         // door reads one.
         if let [file] = dropped.as_slice() {
-            let name = file
-                .path
-                .as_deref()
-                .and_then(|p| p.file_name())
-                .map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
+            let name = file.name.clone();
             // A table onto a chart is its data, and a `.csv` or `.tsv` elsewhere a new
             // chart; a `.json` anywhere but on a chart stays the tokens import's.
             let at = self.drop_point(ctx);
@@ -8134,19 +8145,7 @@ impl MastikApp {
         }
         let at = self.drop_point(ctx);
         let alone = dropped.len() == 1;
-        let files = dropped
-            .into_iter()
-            .map(|file| crate::import::Incoming {
-                name: file
-                    .path
-                    .as_deref()
-                    .map(image_name)
-                    .unwrap_or_else(|| file.name.clone()),
-                bytes: file.bytes,
-                path: file.path,
-            })
-            .collect();
-        self.start_import(ctx, files, crate::import::Door::Drop { at, alone });
+        self.start_import(ctx, dropped, crate::import::Door::Drop { at, alone });
     }
 
     /// Place dropped images, or hand one to the shape under the pointer: onto a shape it
@@ -9272,10 +9271,10 @@ impl MastikApp {
         let shown = ctx.memory(|m| {
             m.areas().visible_last_frame(&egui::LayerId::new(
                 egui::Order::Foreground,
-                egui::Id::new(id),
+                egui::Id::unique(id),
             ))
         });
-        let menu = egui::Area::new(egui::Id::new(id))
+        let menu = egui::Area::new(egui::Id::unique(id))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .show(ctx, |ui| {
@@ -9310,7 +9309,7 @@ impl MastikApp {
 
     /// The area id of the submenu a [`Self::dropdown`] named `id` opens beside a row.
     pub(crate) fn flyout_id(id: &str) -> egui::Id {
-        egui::Id::new(id).with("flyout")
+        egui::Id::unique(id).with("flyout")
     }
 
     /// The **View**, **Snap** and **Tools** dropdowns, each an icon and a caret over a
@@ -9954,7 +9953,7 @@ impl MastikApp {
         } else {
             self.minimap_clearance()
         };
-        egui::Area::new(egui::Id::new("status-bar"))
+        egui::Area::new(egui::Id::unique("status-bar"))
             .order(egui::Order::Middle)
             .interactable(exporting.is_some() || running.is_some())
             // Its own fade only: egui's appear fade would dim the mode.
@@ -10212,7 +10211,7 @@ impl MastikApp {
                             bottom: 9,
                         })
                         .show(ui, |ui| {
-                            let field = egui::Id::new("layer-search");
+                            let field = egui::Id::unique("layer-search");
                             let searching = self.layer_filter.is_some();
                             let mut opened = false;
                             ui.horizontal(|ui| {
@@ -10387,7 +10386,7 @@ impl MastikApp {
                     crate::ui::scroll_fade_top(
                         ui,
                         tree.inner_rect,
-                        tree.state.offset.y,
+                        tree.state.clamped_offset().y,
                         color::panel(),
                     );
                     #[cfg(test)]
@@ -10546,7 +10545,7 @@ impl MastikApp {
         });
         let shown = held.map(|old| std::mem::replace(&mut self.session.selection, old));
 
-        let area = egui::Id::new("inspector");
+        let area = egui::Id::unique("inspector");
         egui::Area::new(area)
             .order(egui::Order::Middle)
             .fixed_pos(column.min)
@@ -10602,7 +10601,7 @@ impl MastikApp {
         };
         let (pointer, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.any_down()));
         // Last frame's, already short of the panel while it is in front.
-        let cards = ctx.memory(|m| m.area_rect(egui::Id::new("inspector")));
+        let cards = ctx.memory(|m| m.area_rect(egui::Id::unique("inspector")));
         if !down && let Some(p) = pointer {
             if !panel.contains(p) {
                 self.timeline_front = false;
@@ -10875,7 +10874,7 @@ mod tests {
     /// fails at "the same width".
     #[test]
     fn the_zoom_readout_takes_one_width_up_to_four_digits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = super::MastikApp::headless(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -10903,7 +10902,7 @@ mod tests {
     /// `dark_mode`.
     #[test]
     fn the_pass_a_theme_changes_on_paints_in_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = super::MastikApp::headless(&ctx);
         assert_eq!(
             crate::theme::color::theme(),
@@ -11152,7 +11151,7 @@ mod reveal_tests {
     fn a_nudge_leaves_the_camera_alone() {
         use mastik_core::{Document, IdSource, NodeId};
         use serde_json::{Value, json};
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = super::MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x6e7);
@@ -11346,7 +11345,7 @@ mod edit_note_tests {
     /// frame, so the hold would renew for ever).
     #[test]
     fn a_resting_field_notes_nothing_however_many_frames_pass() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut v = 100.0;
@@ -11360,7 +11359,7 @@ mod edit_note_tests {
     /// Hovering is not editing either.
     #[test]
     fn hovering_a_field_notes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut v = 100.0;
@@ -11376,7 +11375,7 @@ mod edit_note_tests {
     /// A drag reports itself as a drag, so its hold has no deadline until release.
     #[test]
     fn a_drag_notes_itself_as_a_drag_and_its_release_notes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut v = 100.0;
@@ -11402,7 +11401,7 @@ mod edit_note_tests {
     /// Typing a digit notes a typed edit, so the count starts at once.
     #[test]
     fn typing_a_digit_notes_a_typed_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut v = 100.0;
@@ -11564,7 +11563,7 @@ mod guide_copy_tests {
     /// flip: count `selection.guides()` → fails at the locked "Pasted 3 guides" assertion
     #[test]
     fn a_paste_counts_the_guides_it_made_even_when_they_cannot_be_selected() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         for locked in [true, false] {
@@ -11788,7 +11787,7 @@ mod cancelled_opacity_digit_tests {
     /// post-deadline opacity assertion
     #[test]
     fn a_cancelled_digit_does_not_land_when_the_window_runs_out() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx);
         let depth0 = app.session.history.undo_depth();
 
@@ -11835,7 +11834,7 @@ mod cancelled_opacity_digit_tests {
     /// Control: an uncancelled digit still lands on the deadline.
     #[test]
     fn an_uncancelled_digit_still_lands_on_the_deadline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx);
         let depth0 = app.session.history.undo_depth();
 
@@ -11966,7 +11965,7 @@ mod image_edit_lock_tests {
     /// flip: delete the guard in `begin_image_edit` → fails at the locked-picture assertions
     #[test]
     fn a_locked_picture_refuses_every_door() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut open, id) = app_with_a_picture(&ctx, false);
         assert!(
@@ -12054,7 +12053,7 @@ mod image_edit_lock_tests {
     /// fails at the matching shut_* assertion
     #[test]
     fn a_locked_layer_refuses_text_and_point_editing_too() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let text = || NodeKind::Text {
             content: "hello".into(),
             style: Box::new(mastik_core::TextStyle {
@@ -12111,7 +12110,7 @@ mod image_edit_lock_tests {
     /// flip: remove the guard from `edited_path` → fails at the locked `None` assertion
     #[test]
     fn arming_the_node_tool_finds_no_subject_on_a_locked_path() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let (mut live, id) = app_with_a_child_in_a_group(&ctx, path_kind(), false);
         live.choose_tool(Tool::Node);
@@ -12152,7 +12151,7 @@ mod image_edit_lock_tests {
     /// A picture inside a locked group refuses image editing too.
     #[test]
     fn a_locked_group_refuses_the_picture_inside_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xD2);
         let root = ids.mint();
@@ -12261,7 +12260,7 @@ mod copy_as_png_tests {
     /// → fails at "no render".
     #[test]
     fn copy_as_png_without_a_clipboard_renders_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (doc, _, rect) = one_rect();
         app.session.doc = doc;
@@ -12280,7 +12279,7 @@ mod copy_as_png_tests {
     /// flip: `poll_png_copy` without its `CopyText` check → fails at "dropped".
     #[test]
     fn a_newer_copy_drops_a_png_still_rendering() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let (doc, _, rect) = one_rect();
@@ -12487,7 +12486,7 @@ mod size_step_tests {
     /// place of `want(local.width(), delta.x)` → fails at the first width assertion
     #[test]
     fn ctrl_arrows_size_the_box_from_its_top_left_corner() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx, None);
         let before = world(&app, rect);
         assert_eq!(
@@ -12530,7 +12529,7 @@ mod size_step_tests {
     /// coincidence after reflecting across the edge)
     #[test]
     fn narrowing_stops_at_a_point_rather_than_passing_through_zero() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx, None);
         for _ in 0..10 {
             app.size_step(wide(-10.0));
@@ -12553,7 +12552,7 @@ mod size_step_tests {
     /// local box, so a world-union resize would diverge on the world box.
     #[test]
     fn a_rotated_layer_grows_along_its_own_axes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let quarter = Affine::translate((10.0, 20.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2);
         let (mut app, rect) = app_with_a_rect(&ctx, Some(quarter));
         let before = world(&app, rect);
@@ -12590,7 +12589,7 @@ mod size_step_tests {
     /// must stay finite and be left exactly alone.
     #[test]
     fn an_axis_with_no_extent_survives_being_asked_to_grow() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x11E);
         let root = ids.mint();
@@ -12628,7 +12627,7 @@ mod size_step_tests {
     /// aspect and the top-left corner. flip: drop the `locked` test → fails at the `w_driven.height()` assertion
     #[test]
     fn a_locked_layer_keeps_its_proportions_under_either_arrow() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx, None);
         app.session
             .commit(Transaction(vec![Operation::SetProportionsLocked {
@@ -12673,7 +12672,7 @@ mod size_step_tests {
     /// Unlocked, one arrow moves one axis — the control for the test above.
     #[test]
     fn an_unlocked_layer_moves_only_the_axis_the_arrow_names() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx, None);
         assert!(
             !app.session
@@ -12710,7 +12709,7 @@ mod size_step_tests {
     /// `tools::proportions_locked` → fails at the mixed-set height assertion
     #[test]
     fn a_set_pairs_only_when_every_member_is_locked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         let span = |app: &MastikApp| world(app, a).union(world(app, b));
         assert_eq!((span(&app).width(), span(&app).height()), (100.0, 60.0));
@@ -12740,7 +12739,7 @@ mod size_step_tests {
     /// fails at the `near.min_x()` assertion
     #[test]
     fn several_selected_resize_as_one_box_from_the_unions_corner() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         let union = world(&app, a).union(world(&app, b));
         assert_eq!(
@@ -12773,7 +12772,7 @@ mod size_step_tests {
     /// Nothing selected: no change, no panic, no undo entry.
     #[test]
     fn an_empty_selection_is_inert() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = app_with_a_rect(&ctx, None);
         app.session.selection.clear();
         let depth = app.session.history.undo_depth();
@@ -12829,7 +12828,7 @@ mod layers_width_tests {
     /// `size_range`'s minimum, which is why `layers_panel` calls `ui.set_min_width`.
     #[test]
     fn a_resizable_panel_collapses_to_its_minimum_unless_the_content_fills_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -12884,7 +12883,7 @@ mod layers_width_tests {
     /// → fails at the `clamp-hi` assertion
     #[test]
     fn a_stored_width_from_outside_the_bounds_is_clamped() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -12931,7 +12930,7 @@ mod layers_width_tests {
     /// within a frame the last writer wins (a canvas reset erases the panel's claim).
     #[test]
     fn a_cursor_does_not_survive_a_frame_and_the_last_writer_wins() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         let icon_of = |out: egui::FullOutput| out.platform_output.cursor_icon;
@@ -12968,7 +12967,7 @@ mod layers_width_tests {
     /// `hovered.fg_stroke` assertion
     #[test]
     fn the_panel_puts_the_style_back_after_retuning_the_drag_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
@@ -13011,7 +13010,7 @@ mod layers_width_tests {
     /// "focused".
     #[test]
     fn the_layer_search_opens_focused() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
@@ -13054,7 +13053,7 @@ mod layers_width_tests {
         }
         assert!(app.layer_filter.is_some(), "the fixture: the search opened");
         assert!(
-            ctx.memory(|m| m.has_focus(egui::Id::new("layer-search"))),
+            ctx.memory(|m| m.has_focus(egui::Id::unique("layer-search"))),
             "focused"
         );
     }
@@ -13155,12 +13154,13 @@ mod edge_dwell_tests {
     /// band past the dwell must still light the edge, through the real `layers_panel`.
     #[test]
     fn the_fold_blocks_the_dwell_on_the_primary_button_only() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let mut app = MastikApp::headless(&ctx);
 
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        let panel = std::cell::Cell::new(egui::Id::NULL);
         let mut frame = |time: f64, events: Vec<egui::Event>| {
             let _ = ctx.run_ui(
                 egui::RawInput {
@@ -13169,12 +13169,15 @@ mod edge_dwell_tests {
                     events,
                     ..Default::default()
                 },
-                |ui| app.layers_panel(ui),
+                |ui| {
+                    panel.set(panel_id(ui, "layers"));
+                    app.layers_panel(ui);
+                },
             );
         };
 
         frame(0.0, vec![]);
-        let edge = egui::PanelState::load(&ctx, egui::Id::new("layers"))
+        let edge = egui::PanelState::load(&ctx, panel.get())
             .expect("the panel stored a rect")
             .outer_rect
             .right();
@@ -13402,7 +13405,7 @@ mod edit_valve_report_tests {
     /// keystroke frame, so a caller can act after a commit without predicting one.
     #[test]
     fn the_valve_reports_true_on_one_frame_and_it_is_not_a_keystroke() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_with_a_rect(&ctx);
         let mut at = egui::Pos2::ZERO;
@@ -13452,7 +13455,7 @@ mod edit_valve_report_tests {
     /// just as true when `Escape` was the way out.
     #[test]
     fn an_escaped_edit_reports_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = app_with_a_rect(&ctx);
         let mut at = egui::Pos2::ZERO;
@@ -13543,7 +13546,7 @@ mod image_drop_tests {
     /// the commit. flip: loop over `create_image_at` → fails at the undo-step count
     #[test]
     fn one_drop_of_three_files_is_one_undo_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_an_empty_document(&ctx);
         let depth0 = app.session.history.undo_depth();
 
@@ -13578,7 +13581,7 @@ mod image_drop_tests {
     /// count
     #[test]
     fn a_batch_numbers_its_layers_against_the_siblings_it_is_adding() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_an_empty_document(&ctx);
 
         app.drop_images_at(
@@ -13603,7 +13606,7 @@ mod image_drop_tests {
     /// refused)
     #[test]
     fn one_blob_dropped_twice_is_embedded_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_an_empty_document(&ctx);
 
         app.drop_images_at(
@@ -13631,7 +13634,7 @@ mod image_drop_tests {
             BrushSource, Cell, Fill, Mode, NodeKind, Operation, Transaction, VarKind, Variable,
             keyed_by_position, peniko::Color,
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_with_an_empty_document(&ctx);
         let root = app.session.doc.first_page();
         let (a, b) = (app.session.ids.mint(), app.session.ids.mint());
@@ -13910,7 +13913,7 @@ mod paste_properties_report_tests {
             .expect("the copying document");
         let props = mastik_core::build::properties_of(&there, src).expect("a rect's properties");
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xB2B);
         app.session.adopt_document(Document::new(ids.mint()), None);
@@ -13996,7 +13999,7 @@ mod popover_lane_tests {
     /// fails on those two rows
     #[test]
     fn every_popover_in_the_lane_reserves_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(
             egui::RawInput {
@@ -14049,7 +14052,7 @@ mod popover_lane_tests {
     /// flip: `card_lane` returning the canvas → fails at "short of the inspector".
     #[test]
     fn cards_centre_short_of_the_inspector() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let screen = ctx.content_rect();
         app.canvas_rect = screen.with_min_x(screen.left() + 240.0);
@@ -14143,7 +14146,7 @@ mod ungroup_tests {
     /// dissolves (`build::ungroup_all` accumulates). flip: commit inside a per-container loop → fails at the first assertion
     #[test]
     fn one_ungroup_of_two_groups_is_one_undo_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _g1, _g2, made) = app_with_two_groups(&ctx);
         let depth0 = app.session.history.undo_depth();
         assert_eq!(groups_left(&app), 2, "the fixture has two groups");
@@ -14183,7 +14186,7 @@ mod ungroup_tests {
     /// so an empty selection afterwards would read as an ordinary deselect. flip: drop `session.info("Ungrouped")` → fails at the status assertion
     #[test]
     fn ungrouping_selects_the_freed_layer_and_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x6E1);
         let root = ids.mint();
@@ -14271,7 +14274,7 @@ mod library_wiring_tests {
     /// fails at the emptiness assertion
     #[test]
     fn opening_a_document_drops_the_previous_ones_corner_disclosures() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("corner-disclosure");
         let mut app = app_at(&ctx, root.clone());
 
@@ -14335,7 +14338,7 @@ mod library_wiring_tests {
     /// flip: `adopt_opened_with` without its `resume_history` → fails at the labels.
     #[test]
     fn a_reopened_document_keeps_its_undo_history() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("kept-history");
         let (path, rect) = saved_with_a_step(&ctx, &root);
 
@@ -14367,7 +14370,7 @@ mod library_wiring_tests {
     /// flip: `kept_history` without its root test → fails at the assertion.
     #[test]
     fn a_copy_outside_the_library_keeps_no_history() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("kept-history-outside");
         let (path, _) = saved_with_a_step(&ctx, &root);
         let mut app = app_at(&ctx, root.clone());
@@ -14388,7 +14391,7 @@ mod library_wiring_tests {
     #[test]
     fn a_kept_history_is_dropped_for_a_file_that_changed() {
         use mastik_core::{Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("kept-history-changed");
         let (path, _) = saved_with_a_step(&ctx, &root);
 
@@ -14436,7 +14439,7 @@ mod library_wiring_tests {
 
     #[test]
     fn the_app_opens_on_the_dashboard() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let app = MastikApp::headless(&ctx);
         assert_eq!(app.view, View::Editor);
     }
@@ -14446,7 +14449,7 @@ mod library_wiring_tests {
     /// first assertion
     #[test]
     fn a_headless_app_can_never_write_the_preferences_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let app = MastikApp::headless(&ctx);
         assert!(
             app.prefs.ephemeral,
@@ -14467,7 +14470,7 @@ mod library_wiring_tests {
     /// under a slug of its name, with an id and a creation stamp.
     #[test]
     fn a_first_save_files_the_document_with_no_dialog() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("first-save");
         let mut app = app_at(&ctx, root.clone());
         assert!(
@@ -14492,7 +14495,7 @@ mod library_wiring_tests {
     /// assertion
     #[test]
     fn only_a_manual_save_pins_a_version() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("pins");
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
@@ -14527,7 +14530,7 @@ mod library_wiring_tests {
     /// rewrites its own bytes every interval and sync clients upload it.
     #[test]
     fn autosave_does_not_touch_a_clean_document() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("idle");
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
@@ -14592,7 +14595,7 @@ mod library_wiring_tests {
     #[test]
     fn a_save_over_an_outside_change_is_held_and_asks() {
         use crate::session::Clash;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, root) = app_with_a_changed_file(&ctx, "clash-save");
         assert!(!app.save_file(false), "the save is refused");
         assert_eq!(app.session.clash, Clash::Ask);
@@ -14639,7 +14642,7 @@ mod library_wiring_tests {
     #[test]
     fn a_clash_reloads_or_overwrites() {
         use crate::session::Clash;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, root) = app_with_a_changed_file(&ctx, "clash-reload");
         assert!(!app.save_file(false));
         app.reload_from_disk();
@@ -14669,7 +14672,7 @@ mod library_wiring_tests {
     /// coming back looks".
     #[test]
     fn the_watch_reads_a_clean_documents_changed_file_again() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, root) = app_with_a_changed_file(&ctx, "watch-clean");
         app.session.mark_clean();
         // The first look is due at once: spent unstamped, so the next is the
@@ -14708,7 +14711,7 @@ mod library_wiring_tests {
     /// flip: `watch_disk_at` reading again whatever the dirt → fails at "asks".
     #[test]
     fn the_watch_asks_about_a_dirty_documents_changed_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, root) = app_with_a_changed_file(&ctx, "watch-dirty");
         assert!(app.session.is_dirty(), "fixture: dirty");
         app.watch_disk_at(0.0, true);
@@ -14730,7 +14733,7 @@ mod library_wiring_tests {
     /// → fails at "the owed look is taken".
     #[test]
     fn a_held_off_watch_keeps_the_look_it_owes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, root) = app_with_a_changed_file(&ctx, "watch-owed");
         app.session.mark_clean();
         // The first look, due at once, spent unstamped.
@@ -14765,7 +14768,7 @@ mod library_wiring_tests {
     #[test]
     fn the_watchs_reload_waits_for_a_pen_path_and_keeps_the_view() {
         use mastik_core::{NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("watch-keeps");
         let mut app = app_at(&ctx, root.clone());
         let page = app.session.page;
@@ -14843,7 +14846,7 @@ mod library_wiring_tests {
     /// at "a buffer without the keyboard".
     #[test]
     fn the_watchs_reload_waits_for_the_picker_and_a_typed_hex() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, root) = app_with_a_changed_file(&ctx, "watch-paint");
         app.session.mark_clean();
         let page = app.session.page;
@@ -14857,7 +14860,7 @@ mod library_wiring_tests {
         assert!(!theirs(&app), "an open picker holds it off");
         app.picker = None;
         app.paint_hex = Some((page, crate::panels::PaintSlot::Fill(0), "6D8".into()));
-        let field = egui::Id::new("hex-field");
+        let field = egui::Id::unique("hex-field");
         ctx.memory_mut(|m| m.request_focus(field));
         app.watch_disk_at(1.0, true);
         assert!(!theirs(&app), "a hex being typed holds it off");
@@ -14884,7 +14887,7 @@ mod library_wiring_tests {
     /// question over its own save".
     #[test]
     fn the_watch_waits_out_its_own_autosave() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("watch-own");
         let mut app = app_at(&ctx, root.clone());
         assert!(app.save_file(false));
@@ -14920,7 +14923,7 @@ mod library_wiring_tests {
     /// "autosave is held".
     #[test]
     fn a_reload_that_fails_holds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, root) = app_with_a_changed_file(&ctx, "reload-fails");
         assert!(!app.save_file(false));
         std::fs::write(&path, b"not a document").unwrap();
@@ -14966,7 +14969,7 @@ mod library_wiring_tests {
     /// at "a later change is asked about".
     #[test]
     fn a_failed_overwrite_still_asks_about_a_later_change() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, path, root) = app_with_a_changed_file(&ctx, "overwrite-fails");
         assert!(!app.save_file(false));
         refuse_writes(&path, true);
@@ -15001,7 +15004,7 @@ mod library_wiring_tests {
     /// clash after its own autosave".
     #[test]
     fn the_apps_own_autosave_is_not_an_outside_change() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("clash-own");
         let mut app = app_at(&ctx, root.clone());
         assert!(app.save_file(false));
@@ -15037,7 +15040,7 @@ mod library_wiring_tests {
     /// after the gates → fails at `is_saving`
     #[test]
     fn an_autosave_of_a_photo_document_does_not_serialise_on_the_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("autosave-photo");
         let mut app = app_with_a_photo(&ctx, root.clone());
         // Filed first: autosave declines a pathless document.
@@ -15083,7 +15086,7 @@ mod library_wiring_tests {
         use mastik_core::kurbo::Size;
         use mastik_core::{NodeKind, Operation, Transaction};
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("autosave-overtaken");
         let mut app = app_with_a_photo(&ctx, root.clone());
         app.save_file(false);
@@ -15145,7 +15148,7 @@ mod library_wiring_tests {
         use mastik_core::kurbo::Size;
         use mastik_core::{NodeKind, Operation, Transaction};
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("autosave-undone");
         let mut app = app_with_a_photo(&ctx, root.clone());
         app.save_file(false);
@@ -15217,7 +15220,7 @@ mod library_wiring_tests {
     /// `SaveFailed` arm → fails at the post-settle `is_saving` assertion
     #[test]
     fn a_failed_save_stops_saying_saving_and_leaves_autosave_armed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("autosave-fails");
         let mut app = app_at(&ctx, root.clone());
 
@@ -15267,7 +15270,7 @@ mod library_wiring_tests {
     /// flip: `private::io_error` answering `e.to_string()` → fails at "by hand".
     #[test]
     fn a_failed_save_names_no_file_in_private_mode() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("private-save-fails");
         let mut app = app_at(&ctx, root.clone());
         let blocked = root.join("Zqxsecret doc.mastik");
@@ -15300,7 +15303,7 @@ mod library_wiring_tests {
     /// flip: `set_private` setting the flag alone → fails at "masked".
     #[test]
     fn private_mode_masks_and_closes_a_rename() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = mastik_core::IdSource::new(0x9417).mint();
         app.renaming_layer = Some((id, "Secret".into()));
@@ -15317,7 +15320,7 @@ mod library_wiring_tests {
     /// `is_saving`
     #[test]
     fn a_writer_death_mid_save_is_noticed_by_the_frame_and_not_only_by_the_exit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("writer-dies");
         let mut app = app_at(&ctx, root.clone());
 
@@ -15373,7 +15376,7 @@ mod library_wiring_tests {
     /// A document that has never been filed is not autosaved into existence.
     #[test]
     fn autosave_never_creates_a_file_on_its_own() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("no-create");
         let mut app = app_at(&ctx, root.clone());
         let mut meta = app.session.doc.meta().clone();
@@ -15398,7 +15401,7 @@ mod library_wiring_tests {
     #[test]
     fn a_snapshot_covers_the_unfiled_document_and_stops_at_the_save() {
         use crate::library::recovery;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("snapshot-unfiled");
         let mut app = app_at(&ctx, root.clone());
         let mut meta = app.session.doc.meta().clone();
@@ -15452,7 +15455,7 @@ mod library_wiring_tests {
     #[test]
     fn work_lost_to_a_crash_comes_back_and_the_file_waits_for_the_user() {
         use crate::library::recovery;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("recover");
         let mut app = app_at(&ctx, root.clone());
 
@@ -15540,7 +15543,7 @@ mod library_wiring_tests {
     #[test]
     fn reopening_the_last_document_does_not_swallow_its_own_recovery() {
         use crate::library::recovery;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("recover-reopen");
         let mut app = app_at(&ctx, root.clone());
         let mut meta = app.session.doc.meta().clone();
@@ -15585,7 +15588,7 @@ mod library_wiring_tests {
     #[test]
     fn a_document_named_at_launch_opens() {
         use crate::library::recovery;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("launch-open");
         let mut app = app_at(&ctx, root.clone());
         let mut meta = app.session.doc.meta().clone();
@@ -15627,7 +15630,7 @@ mod library_wiring_tests {
     #[test]
     fn escape_defers_a_recovery_and_never_deletes_it() {
         use crate::library::recovery;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("recover-escape");
         let mut app = app_at(&ctx, root.clone());
@@ -15696,7 +15699,7 @@ mod library_wiring_tests {
     /// `confirming_close` row
     #[test]
     fn every_modal_owns_the_keyboard_not_only_settings() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         /// Build a one-layer document, raise `modal`, press `Delete`, and report
@@ -15804,7 +15807,7 @@ mod library_wiring_tests {
     /// advances on a write. flip: drop the `recovery.at` comparison → fails at the last assertion
     #[test]
     fn an_idle_dirty_document_is_snapshotted_once_rather_than_every_interval() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("snapshot-idle");
         let mut app = app_at(&ctx, root.clone());
         app.session.mark_unsaved();
@@ -15833,7 +15836,7 @@ mod library_wiring_tests {
     fn a_snapshot_of_a_photo_document_does_not_serialise_on_the_frame() {
         use crate::library::recovery;
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("snapshot-photo");
         let mut app = app_with_a_photo(&ctx, root.clone());
 
@@ -15893,7 +15896,7 @@ mod library_wiring_tests {
     fn discarding_a_snapshot_beats_the_write_that_is_still_in_flight() {
         use crate::library::recovery;
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("snapshot-discard-race");
         let mut app = app_with_a_photo(&ctx, root.clone());
 
@@ -15920,7 +15923,7 @@ mod library_wiring_tests {
     /// at the `session.path` assertion (the on-disk rename happens either way)
     #[test]
     fn renaming_the_open_document_moves_the_session_with_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("rename-open");
         let mut app = app_at(&ctx, root.clone());
         let mut meta = app.session.doc.meta().clone();
@@ -15947,7 +15950,7 @@ mod library_wiring_tests {
     /// writes it straight back.
     #[test]
     fn deleting_the_open_document_stops_the_editor_writing_it_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("delete-open");
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
@@ -15980,7 +15983,7 @@ mod library_wiring_tests {
     /// fails at `fresh`
     #[test]
     fn the_trash_retention_is_swept_at_launch_and_not_only_from_the_settings_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("trash-retention");
         let mut app = app_at(&ctx, root.clone());
         app.prefs.trash_keep_days = 30;
@@ -16061,7 +16064,7 @@ mod library_wiring_tests {
     /// → fails at the card assertion; the import row is a separate call site
     #[test]
     fn an_archived_project_is_not_a_destination_for_a_new_document() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("archived-dest");
         let mut app = app_with_a_project(&ctx, root.clone());
         app.dash.nav = crate::panels::dashboard::Nav::Project("p-1".into());
@@ -16138,7 +16141,7 @@ mod library_wiring_tests {
     /// from the `retain` → fails at the first assertion
     #[test]
     fn a_project_whose_files_could_not_move_is_kept() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("del-proj-partial");
         let mut app = app_with_a_project(&ctx, root.clone());
         assert_eq!(app.library.file_count("p-1"), 2);
@@ -16193,7 +16196,7 @@ mod library_wiring_tests {
     /// leaves the folder alone.
     #[test]
     fn deleting_a_project_can_transfer_its_files() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("del-proj-transfer");
         let mut app = app_with_a_project(&ctx, root.clone());
         assert_eq!(app.library.file_count("p-1"), 2);
@@ -16215,7 +16218,7 @@ mod library_wiring_tests {
     /// document is where the transfer put it"
     #[test]
     fn transferring_a_project_takes_the_open_document_with_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("del-proj-open");
         let mut app = app_with_a_project(&ctx, root.clone());
         let open = app.library.entries[0].path.clone();
@@ -16253,7 +16256,7 @@ mod library_wiring_tests {
     /// The other arm: the files go to Trash, not outright deletion.
     #[test]
     fn deleting_a_project_with_its_files_sends_them_to_the_trash() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("del-proj-files");
         let mut app = app_with_a_project(&ctx, root.clone());
 
@@ -16272,7 +16275,7 @@ mod library_wiring_tests {
     /// library, rather than a `None` target meaning "do nothing".
     #[test]
     fn transferring_to_no_project_leaves_the_files_unfiled() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("del-proj-none");
         let mut app = app_with_a_project(&ctx, root.clone());
 
@@ -16291,7 +16294,7 @@ mod library_wiring_tests {
     /// trashed and entries assertions
     #[test]
     fn a_broken_projects_file_stops_a_project_delete_before_it_moves_anything() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("del-proj-latch");
         let mut app = app_with_a_project(&ctx, root.clone());
         assert_eq!(app.library.file_count("p-1"), 2);
@@ -16332,7 +16335,7 @@ mod library_wiring_tests {
     /// library with it, and switching folders without it leaves the files behind.
     #[test]
     fn changing_the_base_folder_moves_the_library_only_when_asked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let old = temp_root("settings-old");
         let new = temp_root("settings-new");
         let mut app = app_with_a_project(&ctx, old.clone());
@@ -16369,7 +16372,7 @@ mod library_wiring_tests {
     /// moved", so neither assertion is redundant
     #[test]
     fn moving_the_library_takes_the_open_document_with_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let old = temp_root("settings-open-old");
         let new = temp_root("settings-open-new");
         let mut app = app_with_a_project(&ctx, old.clone());
@@ -16433,7 +16436,7 @@ mod library_wiring_tests {
     /// flip: dropping the `create_dir_all` in `apply_library_settings` → fails at `may_write`
     #[test]
     fn a_base_folder_that_does_not_exist_yet_is_created_rather_than_refused() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let old = temp_root("settings-make-old");
         let new = temp_root("settings-make-new");
         std::fs::remove_dir_all(&new).unwrap();
@@ -16461,7 +16464,7 @@ mod library_wiring_tests {
     /// Cancelling the settings modal throws the draft away.
     #[test]
     fn abandoning_the_settings_draft_changes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("settings-cancel");
         let mut app = app_at(&ctx, root.clone());
         let before = app.prefs.autosave_secs;
@@ -16478,7 +16481,7 @@ mod library_wiring_tests {
     /// The draft's base folder is seeded from the resolved root, not the raw preference.
     #[test]
     fn the_settings_draft_shows_where_the_library_actually_is() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("settings-seed");
         let mut app = app_at(&ctx, root.clone());
         app.prefs.base_folder = None;
@@ -16496,7 +16499,7 @@ mod library_wiring_tests {
     /// The top bar names a document by its typed name and falls back to its filename.
     #[test]
     fn the_title_is_the_typed_name_and_falls_back_to_the_filename() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("title");
         let mut app = app_at(&ctx, root.clone());
 
@@ -16559,7 +16562,7 @@ mod library_wiring_tests {
             (settings - crate::settings::SETTINGS_BOX / 2.0) - pill.right()
         }
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = app_at(&ctx, temp_root("pill-gap"));
         app.updater = crate::update::Updater::ready("9.9.9");
@@ -16601,7 +16604,7 @@ mod library_wiring_tests {
     #[test]
     fn the_resource_meter_sits_left_of_undo_when_on() {
         use crate::theme::icon;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let glyph_x = |app: &mut MastikApp, glyph: &str| {
@@ -16630,7 +16633,7 @@ mod library_wiring_tests {
     #[test]
     fn prototype_mode_sits_left_of_play() {
         use crate::theme::icon;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let out = ctx.run_ui(Default::default(), |ui| app.top_bar(ui));
@@ -16655,7 +16658,7 @@ mod library_wiring_tests {
     /// flip: lifting the separator out of the `if let` → fails at the leading-separator assertion
     #[test]
     fn the_breadcrumb_names_the_project_only_when_there_is_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("crumb");
         let mut app = app_with_a_project(&ctx, root.clone());
@@ -16697,7 +16700,7 @@ mod library_wiring_tests {
     #[test]
     fn the_breadcrumb_project_leaves_an_old_search() {
         use crate::panels::dashboard::Nav;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("crumb-door");
         let mut app = app_with_a_project(&ctx, root.clone());
@@ -16753,7 +16756,7 @@ mod library_wiring_tests {
     /// list opens".
     #[test]
     fn the_document_menu_exports_through_a_submenu() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.open_menu = TopMenu::Document;
@@ -16822,7 +16825,7 @@ mod library_wiring_tests {
     /// flip: `make_kit` without minting an id → fails at "a pre-library kit is found by its id"
     #[test]
     fn the_document_menu_makes_a_kit_the_library_can_find() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("make-kit");
         let mut app = app_at(&ctx, root.clone());
@@ -16894,7 +16897,7 @@ mod library_wiring_tests {
     /// share one height and the status text is not in the bar.
     #[test]
     fn a_kits_bar_reads_dot_then_tag_then_an_accent_publish() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("kit-bar");
         let mut app = app_at(&ctx, root.clone());
@@ -16985,7 +16988,7 @@ mod library_wiring_tests {
     /// card passes until a row outgrows it.
     #[test]
     fn the_view_menu_fits_its_widest_label() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.open_menu = TopMenu::View;
@@ -17001,7 +17004,7 @@ mod library_wiring_tests {
             shapes = ctx.run_ui(input(), |ui| app.top_bar(ui)).shapes;
         }
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("view-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("view-menu")))
             .expect("the View menu's area");
         let inset = crate::ui::MENU_PAD + crate::ui::MENU_BORDER + 8.0;
         let rows = crate::input::ViewSwitch::VIEW_CANVAS
@@ -17053,7 +17056,7 @@ mod library_wiring_tests {
     #[test]
     fn the_tools_menu_holds_the_checks_and_bulk_edits() {
         use super::ToolsRow;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
@@ -17090,7 +17093,7 @@ mod library_wiring_tests {
         frame(&mut app, Vec::new());
         let shapes = frame(&mut app, Vec::new());
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("tools-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("tools-menu")))
             .expect("the Tools menu's area");
         assert!(
             card.right() <= 1200.0 - crate::ui::SCREEN_MARGIN + 0.5,
@@ -17158,7 +17161,7 @@ mod library_wiring_tests {
     /// stays open".
     #[test]
     fn the_view_menu_s_panels_row_opens_the_panes_beside_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.open_menu = TopMenu::View;
@@ -17199,7 +17202,7 @@ mod library_wiring_tests {
         }
         let minimap = text_at(&shapes, "Minimap").expect("the list opens on hover");
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("view-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("view-menu")))
             .expect("the View menu's area");
         assert!(
             !card.x_range().contains(minimap.x),
@@ -17238,7 +17241,7 @@ mod library_wiring_tests {
     /// "lit in the gap".
     #[test]
     fn the_view_menu_s_panels_row_stays_lit_across_the_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.open_menu = TopMenu::View;
@@ -17279,7 +17282,7 @@ mod library_wiring_tests {
         assert!(lit(&shapes, panels), "lit on hover");
         let minimap = text_at(&shapes, "Minimap").expect("the list opens on hover");
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("view-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("view-menu")))
             .expect("the View menu's area");
         let list = ctx
             .memory(|m| m.area_rect(MastikApp::flyout_id("view-menu")))
@@ -17319,7 +17322,7 @@ mod library_wiring_tests {
     /// flip: one opacity for the whole card → fails at "the mode does not dip"
     #[test]
     fn the_status_bar_holds_a_message_then_lets_it_go() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let canvas = egui::Rect::from_min_size(egui::pos2(46.0, 46.0), egui::vec2(900.0, 600.0));
@@ -17408,7 +17411,7 @@ mod library_wiring_tests {
     /// flip: `make_kit` ignoring `save_file`'s answer → fails at the "Save failed" status
     #[test]
     fn a_kit_whose_save_failed_says_the_save_failed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("kit-save-fails");
         let mut app = app_at(&ctx, root.clone());
         let blocked = root.join("blocked.mastik");
@@ -17427,7 +17430,7 @@ mod library_wiring_tests {
     /// flip: a bare `"file-menu"` id instead of `("file-menu", path)` → fails on the `All` pass
     #[test]
     fn the_dashboard_draws_without_egui_complaining() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         // Set explicitly: egui defaults the clash warning to `debug_assertions`, so
         // in a release build the count below would be zero by construction.
@@ -17501,7 +17504,7 @@ mod library_wiring_tests {
     /// Going to the dashboard writes the work first and rescans the library.
     #[test]
     fn leaving_the_editor_saves_and_rescans() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("leave");
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
@@ -17523,7 +17526,7 @@ mod library_wiring_tests {
     /// flip: removing the `finish_text_edit` guard in `go_to_dashboard` → fails at the file-text assertion
     #[test]
     fn walking_to_the_library_commits_what_was_typed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-walk");
         let mut app = app_at(&ctx, root.clone());
 
@@ -17594,7 +17597,7 @@ mod library_wiring_tests {
     /// "committed for the question".
     #[test]
     fn a_live_text_edit_is_unsaved_work() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-quit");
         let mut app = app_at(&ctx, root.clone());
         let id = app.session.ids.mint();
@@ -17661,8 +17664,13 @@ mod library_wiring_tests {
     /// flip: `fold_opacity_entry` committing against `self.session.selection` → fails on the moved row
     #[test]
     fn a_typed_opacity_digit_lands_on_the_layer_it_was_typed_against() {
-        let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        // A context per run: each run's clock starts at 0, and one context taken
+        // back in time gives egui's fades a negative frame time.
+        let fresh = || {
+            let ctx = crate::theme::test_context();
+            crate::theme::install(&ctx);
+            ctx
+        };
         let root = temp_root("opacity-subject");
 
         /// Two rects at opacity 1.0, A selected. Returns their alphas after pressing
@@ -17735,19 +17743,22 @@ mod library_wiring_tests {
         }
 
         assert_eq!(
-            run(&ctx, &root, |_, _, _| {}),
+            run(&fresh(), &root, |_, _, _| {}),
             (0.4, 1.0, 1),
             "control: with the selection still on A, the digit commits to A"
         );
 
         assert_eq!(
-            run(&ctx, &root, |app, _, b| app.session.selection.set_one(b)),
+            run(&fresh(), &root, |app, _, b| app
+                .session
+                .selection
+                .set_one(b)),
             (0.4, 1.0, 1),
             "a digit typed against A must land on A however the selection moves"
         );
 
         assert_eq!(
-            run(&ctx, &root, |app, _, _| app.session.selection.clear()),
+            run(&fresh(), &root, |app, _, _| app.session.selection.clear()),
             (0.4, 1.0, 1),
             "clearing the selection must not take the typed value with it either"
         );
@@ -17759,7 +17770,7 @@ mod library_wiring_tests {
     /// flip: removing `finish_text_first()` from the undo arm → fails at "the fixture's node is a text node"
     #[test]
     fn the_top_bars_undo_and_save_commit_what_was_typed_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-topbar");
 
         /// A filed document with one text node reading "hello", a live session on
@@ -17846,7 +17857,7 @@ mod library_wiring_tests {
     /// flip: removing `finish_text_first()` from `dispatch`'s `Undo` arm → fails at "the chord ended the session"
     #[test]
     fn a_document_chord_in_a_session_finishes_it_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-chord");
         let mut app = app_at(&ctx, root.clone());
         let id = app.session.ids.mint();
@@ -17908,7 +17919,7 @@ mod library_wiring_tests {
     /// flip: deleting the `else if self.chrome_focus` rung → fails at "the selection survives"
     #[test]
     fn escape_out_of_a_chrome_field_does_not_also_clear_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("escape-chrome");
         let mut app = app_at(&ctx, root.clone());
         let id = app.session.ids.mint();
@@ -17954,7 +17965,7 @@ mod library_wiring_tests {
     /// flip: putting the `&& !self.confirming_close` term back → fails at the second request's assertion
     #[test]
     fn a_second_close_request_cancels_too() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("close-twice");
         let mut app = app_at(&ctx, root.clone());
 
@@ -18016,7 +18027,7 @@ mod library_wiring_tests {
     /// flip: restoring the bare `self.take_dropped_images(&ctx)` → fails at the `settings` card
     #[test]
     fn a_file_dropped_on_a_modal_does_not_reach_the_document_behind_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root_dir = temp_root("drop-behind-modal");
         let mut app = app_at(&ctx, root_dir.clone());
@@ -18039,11 +18050,7 @@ mod library_wiring_tests {
                     egui::pos2(0.0, 0.0),
                     egui::vec2(1320.0, 820.0),
                 )),
-                dropped_files: vec![egui::DroppedFile {
-                    name: "drop.png".to_string(),
-                    bytes: Some(png.clone().into()),
-                    ..Default::default()
-                }],
+                dropped_files: vec![crate::import::drop_bytes("drop.png", png.clone())],
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
@@ -18101,7 +18108,7 @@ mod library_wiring_tests {
     /// flip: `land_import` skipping `place_vectors` → fails at the group.
     #[test]
     fn a_dropped_svg_becomes_layers_beside_a_dropped_picture() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root_dir = temp_root("drop-svg");
         let mut app = app_at(&ctx, root_dir.clone());
@@ -18116,11 +18123,7 @@ mod library_wiring_tests {
         )
         .expect("a 1×1 red PNG");
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>"#;
-        let file = |name: &str, bytes: &[u8]| egui::DroppedFile {
-            name: name.to_string(),
-            bytes: Some(bytes.to_vec().into()),
-            ..Default::default()
-        };
+        let file = |name: &str, bytes: &[u8]| crate::import::drop_bytes(name, bytes);
         let input = egui::RawInput {
             dropped_files: vec![
                 file("logo.svg", svg),
@@ -18237,17 +18240,13 @@ mod library_wiring_tests {
     #[test]
     fn a_dropped_pdf_becomes_a_frame_per_page() {
         use mastik_core::{NodeId, NodeKind};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root_dir = temp_root("drop-pdf");
         let mut app = app_at(&ctx, root_dir.clone());
         let drop = |app: &mut MastikApp, name: &str, bytes: Vec<u8>| {
             let input = egui::RawInput {
-                dropped_files: vec![egui::DroppedFile {
-                    name: name.to_string(),
-                    bytes: Some(bytes.into()),
-                    ..Default::default()
-                }],
+                dropped_files: vec![crate::import::drop_bytes(name, bytes)],
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
@@ -18355,7 +18354,7 @@ mod library_wiring_tests {
         use mastik_core::kurbo::{Affine, Point, Size};
         use mastik_core::peniko::Color;
         use mastik_core::{Brush, Fill, NodeKind, Operation, Transaction, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root_dir = temp_root("drop-mixed-replace");
         let mut app = app_at(&ctx, root_dir.clone());
@@ -18394,15 +18393,11 @@ mod library_wiring_tests {
         )
         .expect("a 1×1 red PNG");
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>"#;
-        let file = |name: &str, bytes: &[u8]| egui::DroppedFile {
-            name: name.to_string(),
-            bytes: Some(bytes.to_vec().into()),
-            ..Default::default()
-        };
+        let file = |name: &str, bytes: &[u8]| crate::import::drop_bytes(name, bytes);
         app.session.camera.center = Point::new(50.0, 50.0);
         app.session.camera.zoom = 1.0;
         let at = app.to_screen(Point::new(50.0, 50.0), app.canvas_rect, 1.0);
-        let drop = |app: &mut MastikApp, files: Vec<egui::DroppedFile>| {
+        let drop = |app: &mut MastikApp, files: Vec<egui::DroppedFileHandle>| {
             app.session.selection.set_one(shape);
             let input = egui::RawInput {
                 events: vec![egui::Event::PointerMoved(at)],
@@ -18455,7 +18450,7 @@ mod library_wiring_tests {
     /// flip: dropping the `should_close()` arm → fails at `confirming_close`; the tool assertion is a regression guard and stays green
     #[test]
     fn escape_over_the_close_card_cancels_it_and_leaves_the_tool_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("close-escape");
         let mut app = app_at(&ctx, root.clone());
@@ -18486,7 +18481,7 @@ mod library_wiring_tests {
     /// flip: both `handle_close_request` calls back below `ui`'s dashboard return → fails at `confirming_close`
     #[test]
     fn the_close_card_is_reachable_from_the_library() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("close-dashboard");
         let mut app = app_at(&ctx, root.clone());
@@ -18531,7 +18526,7 @@ mod library_wiring_tests {
     /// flip: `dropdown_padded` not calling `ui::keep_popover_escape` → fails at the tool assertion (the dead-flag clearing closes the menu either way)
     #[test]
     fn escape_over_a_top_bar_dropdown_closes_only_the_dropdown() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("menu-escape");
         let mut app = app_at(&ctx, root.clone());
@@ -18556,7 +18551,7 @@ mod library_wiring_tests {
     /// flip: moving the `context_menu` arm below the `input::resolve` call → fails at "the first Escape closed the menu"
     #[test]
     fn escape_in_focus_mode_closes_the_menu_first_and_the_mode_second() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("focus-menu-escape");
         let mut app = app_at(&ctx, root.clone());
@@ -18606,7 +18601,7 @@ mod library_wiring_tests {
     /// dropped) → fails at "Delete edits nothing while presenting".
     #[test]
     fn present_mode_steps_frames_and_edits_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("present");
         let mut app = app_at(&ctx, root.clone());
@@ -18640,22 +18635,27 @@ mod library_wiring_tests {
         };
         // `i.modifiers` is read off the raw input, not the event, so both carry it.
         let mut eframe_frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(1320.0, 820.0),
-            )),
-            modifiers: ctrl_alt,
-            events: vec![key(egui::Key::Enter, ctrl_alt)],
-            ..Default::default()
-        };
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events: vec![key(egui::Key::Enter, ctrl_alt)],
+                ..Default::default()
+            },
+            ctrl_alt,
+        );
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut eframe_frame));
         assert_eq!(shown(&app), Some(c), "opens on the selected frame");
 
         whole_frame(
             &ctx,
             &mut app,
-            vec![key(egui::Key::ArrowLeft, Default::default())],
+            vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+                key(egui::Key::ArrowLeft, Default::default()),
+            ],
         );
         assert_eq!(shown(&app), Some(b), "the frame to its left");
 
@@ -18673,12 +18673,14 @@ mod library_wiring_tests {
             unit: egui::MouseWheelUnit::Line,
             delta: egui::vec2(0.0, 3.0),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers: egui::Modifiers::COMMAND,
         };
         let scroll_down = egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Line,
             delta: egui::vec2(0.0, -20.0),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers: egui::Modifiers::NONE,
         };
         let view = |app: &MastikApp| app.presenting.as_ref().and_then(|p| p.view);
@@ -18722,7 +18724,7 @@ mod library_wiring_tests {
     /// flip: the kit dialogs and the publish popover back inside the `!focus` guard → fails at "the first Escape closed the card"
     #[test]
     fn a_kit_dialog_in_focus_mode_is_drawn_and_escape_leaves() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("focus-publish");
         let mut app = app_at(&ctx, root.clone());
@@ -18761,28 +18763,34 @@ mod library_wiring_tests {
             ..egui::Modifiers::COMMAND
         };
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(1320.0, 820.0),
-            )),
-            modifiers: chord,
-            events: vec![egui::Event::Key {
-                key: egui::Key::P,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: chord,
-            }],
-            ..Default::default()
-        };
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::P,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord,
+                }],
+                ..Default::default()
+            },
+            chord,
+        );
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
         assert!(
             app.publishing.is_some(),
             "fixture: the chord opened the card"
         );
 
-        whole_frame(&ctx, &mut app, Vec::new());
+        whole_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        );
         whole_frame(&ctx, &mut app, vec![escape()]);
         whole_frame(&ctx, &mut app, Vec::new());
         assert!(app.publishing.is_none(), "the first Escape closed the card");
@@ -18795,7 +18803,7 @@ mod library_wiring_tests {
     /// return over a clean document. The only assertion that reads the flag outside the card.
     #[test]
     fn walking_to_the_library_clears_the_close_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("close-walk");
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
@@ -18855,7 +18863,7 @@ mod context_menu_rule_tests {
     /// flip: `canvas_context_menu` reading `button_pressed(Secondary)` instead of `secondary_clicked()` → fails at the press assertion
     #[test]
     fn a_right_click_opens_its_menu_on_the_release_and_not_on_the_press() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _, _) = app_with_two_groups(&ctx);
         let at = egui::pos2(660.0, 410.0);
 
@@ -18890,7 +18898,7 @@ mod context_menu_rule_tests {
     #[test]
     fn a_right_drag_pans_only_under_the_setting() {
         let drag = |on: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, _, _, _) = app_with_two_groups(&ctx);
             app.prefs.canvas.right_pan = on;
             let at = egui::pos2(660.0, 410.0);
@@ -18936,7 +18944,7 @@ mod context_menu_rule_tests {
             pressed,
             modifiers: Default::default(),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, g1, g2, made) = app_with_two_groups(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
         app.session.selection.set(vec![g2]);
@@ -19005,7 +19013,7 @@ mod context_menu_rule_tests {
             pressed,
             modifiers: Default::default(),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, g2, made) = app_with_two_groups(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
         app.choose_tool(Tool::Pencil);
@@ -19049,7 +19057,7 @@ mod context_menu_rule_tests {
     /// flip: an early `if self.context_menu.is_some() { return; }` in `open_context_menu` → fails at the `expect` with `None`
     #[test]
     fn a_second_right_click_replaces_the_open_menu_rather_than_closing_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _, _) = app_with_two_groups(&ctx);
         let first = egui::pos2(400.0, 300.0);
         let second = egui::pos2(900.0, 200.0);
@@ -19078,7 +19086,7 @@ mod context_menu_rule_tests {
     /// flip: running `input::resolve` in the menu arm after `self.context_menu = None` → fails at the selection assertion (the menu closes either way)
     #[test]
     fn escape_over_a_menu_closes_the_menu_and_keeps_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, g1, g2, _) = app_with_two_groups(&ctx);
         let before = app.session.selection.ids().to_vec();
         assert_eq!(
@@ -19107,7 +19115,7 @@ mod context_menu_rule_tests {
     /// flip: the dispatch loop over `input::resolve` in the menu arm after `self.context_menu = None` → fails at the `entered_group` assertion
     #[test]
     fn escape_over_a_menu_keeps_the_entered_group_and_the_tool_as_well() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, g1, _, _) = app_with_two_groups(&ctx);
         app.enter_container(g1, None);
         app.choose_tool(Tool::Node);
@@ -19153,7 +19161,7 @@ mod context_menu_rule_tests {
     /// flip: running `input::resolve` in the menu arm's `else` → fails at the node-count assertion
     #[test]
     fn a_keystroke_does_not_reach_the_document_while_a_menu_is_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, g1, _, made) = app_with_two_groups(&ctx);
         app.session.selection.set(vec![g1]);
         let before = node_count(&app);
@@ -19325,7 +19333,7 @@ mod context_menu_rule_tests {
             );
         };
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         case(
             "stroke_menu",
             probe_app(&ctx).0,
@@ -19387,7 +19395,7 @@ mod context_menu_rule_tests {
     fn a_popover_flag_nothing_draws_does_not_own_escape() {
         use crate::input::ViewSwitch;
         use crate::tools::Tool;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let mut app = probe_text_app(&ctx);
         app.tool = Tool::Rect;
@@ -19428,10 +19436,10 @@ mod context_menu_rule_tests {
     /// flip: `type_menu_popup` without its `ui::settle_size` → fails at "the first frame already has it"
     #[test]
     fn the_type_popover_takes_its_new_height_on_the_frame_its_rows_change() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = probe_text_app(&ctx);
-        let area = egui::Id::new("type-menu");
+        let area = egui::Id::unique("type-menu");
         let rect = |ctx: &egui::Context| {
             ctx.memory(|m| m.area_rect(area))
                 .unwrap_or(egui::Rect::NOTHING)
@@ -19465,11 +19473,11 @@ mod context_menu_rule_tests {
     /// flip: `frame_body` not calling `ui::claim_popup_escape` → fails at "the selection stays"
     #[test]
     fn escape_over_an_inspector_dropdown_closes_only_the_dropdown() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = probe_app(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
         whole_frame(&ctx, &mut app, Vec::new());
-        let menu = egui::Id::new("blend-menu");
+        let menu = egui::Id::unique("blend-menu");
         egui::Popup::open_id(&ctx, menu);
         whole_frame(&ctx, &mut app, Vec::new());
         whole_frame(&ctx, &mut app, Vec::new());
@@ -19611,7 +19619,7 @@ mod context_menu_rule_tests {
                 "{name}: with nothing open the next press deselects"
             );
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         case(
             "stroke",
@@ -19687,7 +19695,7 @@ mod context_menu_rule_tests {
                 "{name}: the third press deselects"
             );
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         case(
             "stroke",
@@ -19721,7 +19729,7 @@ mod context_menu_rule_tests {
         let case = |name: &str,
                     open: &dyn Fn(&mut MastikApp, &egui::Context),
                     up: &dyn Fn(&MastikApp) -> bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let (mut app, id) = probe_app(&ctx);
             whole_frame(&ctx, &mut app, Vec::new());
@@ -19800,7 +19808,7 @@ mod clipboard_gate_tests {
     /// flip: dropping the `CLIPBOARD_OFF.store` from `MastikApp::headless` → fails at the first assertion (the reader assertions pass on an empty clipboard)
     #[test]
     fn a_headless_app_cannot_reach_the_clipboard() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let _app = super::MastikApp::headless(&ctx);
 
         assert!(
@@ -19849,7 +19857,7 @@ mod clipboard_crossing_tests {
     /// flip: `stamp_clipboard(ctx, heading)` in place of the payload write → fails at the `Clipboard::Layers` assertion
     #[test]
     fn a_copy_from_another_window_pastes_as_layers_with_fresh_ids() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut source, g1, g2, _) = super::ungroup_tests::app_with_two_groups(&ctx);
         assert_eq!(
             source.session.selection.ids(),
@@ -19894,7 +19902,7 @@ mod clipboard_crossing_tests {
     /// flip: `images: Vec::new()` in `adopt_clip_text`'s `Clip` → fails at the `image(&id)` assertion
     #[test]
     fn a_copy_from_another_window_brings_its_pictures() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut source = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xB17E);
         let root = ids.mint();
@@ -19970,7 +19978,7 @@ mod clipboard_crossing_tests {
     /// flip: `io::clip::read` answering `Some(parse(text))` for unfenced text → fails at the `Foreign` assertion, at `Unreadable`
     #[test]
     fn ordinary_text_is_not_mistaken_for_a_copy() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         assert!(
             matches!(
@@ -19990,7 +19998,7 @@ mod clipboard_crossing_tests {
     /// flip: folding `Unreadable` into `Foreign` at `adopt_clip_text`'s error arm → fails at the `Unreadable` assertion
     #[test]
     fn an_unreadable_copy_is_reported_rather_than_pasted_as_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut source, _, _, _) = super::ungroup_tests::app_with_two_groups(&ctx);
         let text = source.copy_selection(&ctx).unwrap();
         let bumped = text.replace(
@@ -20023,7 +20031,7 @@ mod clipboard_crossing_tests {
     fn a_paste_that_bakes_a_brush_says_so() {
         use mastik_core::apply_brush::{Art, Mode};
         use mastik_core::kurbo::{BezPath, Size};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut source = MastikApp::headless(&ctx);
         let page = source.session.doc.first_page();
         let (path, leaf) = (source.session.ids.mint(), source.session.ids.mint());
@@ -20088,7 +20096,7 @@ mod clipboard_crossing_tests {
     /// flip: `ClipStamp::of` hashing nothing → fails at "a text of the same length that is not ours"
     #[test]
     fn the_receipt_answers_exactly_the_text_written_and_holds_none_of_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut source, _, _, _) = super::ungroup_tests::app_with_two_groups(&ctx);
         let text = source.copy_selection(&ctx).expect("a layer copy");
         assert!(
@@ -20189,7 +20197,7 @@ mod undo_rewind_tests {
     /// flip: removing `document_rewound`'s `points.clear()` → fails at "the selection may not survive an undo naming a different anchor"
     #[test]
     fn a_point_selection_does_not_survive_an_undo_that_renumbers_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_three_anchors(&ctx);
 
         app.points.set_one(id, (0, 1));
@@ -20236,7 +20244,7 @@ mod undo_rewind_tests {
     /// flip: `MastikApp::undo` calling `document_rewound` unconditionally → fails at `[]` against `[(100.0, 100.0)]`
     #[test]
     fn an_undo_with_nothing_to_take_back_leaves_the_point_selection_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_three_anchors(&ctx);
 
         app.points.set_one(id, (0, 2));
@@ -20264,7 +20272,7 @@ mod undo_rewind_tests {
     /// flip: removing `document_rewound`'s `self.pen = None` → fails at "an undo drops a pen run whose snapshot it has just invalidated"
     #[test]
     fn an_undo_drops_a_live_pen_run() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_three_anchors(&ctx);
 
         app.points.set_one(id, (0, 1));
@@ -20345,7 +20353,7 @@ mod paint_drag_cancel_tests {
     /// flip: removing the `|| self.in_flight.paint_drag.is_some()` term → fails at "a paint-row reorder is not a gesture the cancel can find"
     #[test]
     fn a_right_click_cancels_a_paint_row_reorder() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_carrying_a_paint_row(&ctx);
         assert!(
             ctx.dragged_id().is_none(),
@@ -20446,7 +20454,7 @@ mod font_arrival_tests {
     #[test]
     fn a_ui_fallback_draws_what_the_ui_font_lacks() {
         static ICONS: &[u8] = include_bytes!("../assets/fonts/MastikIcons.ttf");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let uv = |s: &str| {
@@ -20484,7 +20492,7 @@ mod font_arrival_tests {
     /// while one it names (in any case) must still invalidate.
     #[test]
     fn only_a_family_the_document_names_touches_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = app_with_text_in(&ctx, "Inter", 2);
         let wanted = app.document_families();
         assert_eq!(
@@ -20514,7 +20522,7 @@ mod font_arrival_tests {
     /// flip: removing the `spans.as_slice()` loop → fails at "a family applied to a selection is not in the set"
     #[test]
     fn a_family_applied_to_a_selection_is_one_the_document_names() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, text) = app_with_text_in(&ctx, "Inter", 1);
         let id = text[0];
 
@@ -20547,7 +20555,7 @@ mod font_arrival_tests {
     /// as a shape count rather than a duration. It passes with or without the fix.
     #[test]
     fn invalidating_the_document_reshapes_every_text_node_in_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, text) = app_with_text_in(&ctx, "Inter", 5);
         assert_eq!(text.len(), 5);
 
@@ -20568,7 +20576,7 @@ mod font_arrival_tests {
     /// "Inter is not missing".
     #[test]
     fn a_missing_family_is_listed_and_replaced_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, text) = app_with_text_in(&ctx, "Gone Sans", 3);
         // The third layer in Inter, so the list has a family to leave out.
         let mut style = match app.session.doc.get(text[2]).map(|n| n.kind()) {
@@ -20673,7 +20681,7 @@ mod close_confirmation_tests {
     /// flip: `KeyboardFocus`'s drop skips `focus_ring` → fails at the ring assertion with 0
     #[test]
     fn tabbing_the_unsaved_changes_card_shows_which_button_enter_will_press() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.confirming_close = true;
@@ -20705,7 +20713,7 @@ mod close_confirmation_tests {
     /// flip: routing back through `egui::Modal::new` → fails at the backdrop with alpha 100
     #[test]
     fn the_unsaved_changes_card_is_drawn_on_the_apps_own_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.confirming_close = true;
@@ -20829,7 +20837,7 @@ mod close_confirmation_tests {
     #[test]
     fn closing_the_window_takes_a_trial_outline_back_before_saving() {
         use mastik_core::{NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [a, b, c], root) = three_tabs(&ctx, "window-trial");
         app.discard_tab(a);
@@ -20873,7 +20881,7 @@ mod close_confirmation_tests {
     /// flip: the tab arm saving only the first asked tab → fails at "both closed".
     #[test]
     fn save_and_close_files_and_closes_every_tab_asked_about() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [a, b, c], root) = three_tabs(&ctx, "save");
         let before = documents_under(&root);
@@ -20895,7 +20903,7 @@ mod close_confirmation_tests {
     /// at "the failed tab stays".
     #[test]
     fn a_tab_whose_save_fails_stays_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [a, b, c], root) = three_tabs(&ctx, "save-fails");
         // `b` saves under a file standing where its folder should be.
@@ -20920,7 +20928,7 @@ mod close_confirmation_tests {
     /// "the held tab comes forward".
     #[test]
     fn save_and_close_held_by_an_outside_change_shows_its_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [a, _, _], root) = three_tabs(&ctx, "save-held");
         app.activate_tab(a);
@@ -20950,7 +20958,7 @@ mod close_confirmation_tests {
     /// closed".
     #[test]
     fn discard_closes_every_tab_asked_about_unwritten() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [a, b, c], root) = three_tabs(&ctx, "discard");
         let before = documents_under(&root);
@@ -21072,7 +21080,7 @@ mod recover_snapshot_tests {
     /// document → fails at "kept with its tab".
     #[test]
     fn recovering_parks_the_document_in_front_with_its_snapshot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
 
@@ -21129,7 +21137,7 @@ mod recover_snapshot_tests {
     /// both recovered documents stay, dirty, each with its snapshot.
     #[test]
     fn a_second_recover_keeps_the_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let root = std::env::temp_dir().join(format!(
@@ -21200,7 +21208,7 @@ mod zoom_range_tests {
     /// flip: `MAX_ZOOM` at `100.0` and `zoom.clamp(0.02, 256.0)` restored at the call site → fails at the first assertion with 256.0 against 100.0
     #[test]
     fn a_fit_cannot_leave_the_camera_outside_the_zoom_range() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
 
         let mut app = MastikApp::headless(&ctx);
@@ -21287,7 +21295,7 @@ mod select_all_tests {
     /// flip: dropping the `!matches!(… Artboard …)` filter from `marquee_candidates` → fails at the set equality (the `!contains` assertion never runs)
     #[test]
     fn ctrl_a_takes_the_contents_of_frames_and_the_loose_layers_but_not_the_frames() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, mut ids, mut doc, root) = app(&ctx);
 
         let board_a = artboard(&mut doc, &mut ids, root, 0);
@@ -21317,7 +21325,7 @@ mod select_all_tests {
     /// flip: replacing `self.root_artboards()` with `Vec::new()` → fails here; the test above never reaches the fallback
     #[test]
     fn ctrl_a_on_a_document_of_empty_frames_takes_the_frames() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, mut ids, mut doc, root) = app(&ctx);
 
         let board_a = artboard(&mut doc, &mut ids, root, 0);
@@ -21336,7 +21344,7 @@ mod select_all_tests {
     /// layer is fully editable (`context-menus.md` §5.9), so `visible()` must not filter.
     #[test]
     fn ctrl_a_skips_locked_layers_and_still_takes_hidden_ones() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, mut ids, mut doc, root) = app(&ctx);
 
         let board = artboard(&mut doc, &mut ids, root, 0);
@@ -21388,7 +21396,7 @@ mod select_all_tests {
     /// flip: `select_all` asking `marquee_candidates()` for its emptiness test instead of `marquee_range()` → fails only here
     #[test]
     fn ctrl_a_then_delete_leaves_a_locked_layer_where_it_was() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, mut ids, mut doc, root) = app(&ctx);
 
         let board = artboard(&mut doc, &mut ids, root, 0);
@@ -21442,7 +21450,7 @@ mod chrome_focus_write_tests {
     /// flip: the write deleted → fails at the control
     #[test]
     fn the_flag_is_the_focus_after_the_tab_surrender() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
 
         let mut app = super::MastikApp::headless(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
@@ -21453,7 +21461,7 @@ mod chrome_focus_write_tests {
              records it"
         );
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_three_anchors(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
         assert!(app.edited_path().is_some(), "the fixture is point editing");
@@ -21471,7 +21479,7 @@ mod chrome_focus_write_tests {
     /// flip: the dashboard's write deleted → fails at "not stale"
     #[test]
     fn the_library_screen_does_not_keep_the_editors_answer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = super::MastikApp::headless(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
         whole_frame(&ctx, &mut app, vec![tab()]);
@@ -21560,7 +21568,7 @@ mod component_verb_tests {
     /// flip: dropping `relink_for_delete` from `delete_selection` → leaves the main in place
     #[test]
     fn deleting_a_main_detaches_its_instance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let kids = app.session.doc.get(i).unwrap().children().to_vec();
         assert_eq!(kids.len(), 1, "the fixture: the instance's rect");
@@ -21586,7 +21594,7 @@ mod component_verb_tests {
     /// flip: `paste_is_held` answering `true` always → fails at "the paste went through"
     #[test]
     fn pasting_a_main_beside_a_row_inside_it_falls_back_to_the_ordinary_rule() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let r = app.session.doc.get(m).unwrap().children()[0];
         let root = app.session.doc.first_page();
@@ -21662,7 +21670,7 @@ mod component_verb_tests {
     #[test]
     fn the_menu_a_user_opens_reads_each_role_off_the_document() {
         use mastik_core::variant::{PropKind, PropValue};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let r = app.session.doc.get(m).unwrap().children()[0];
         let c = app.session.doc.get(i).unwrap().children()[0];
@@ -21768,7 +21776,7 @@ mod component_verb_tests {
     /// flip: `delete_selection`'s detached filter turned to `!=` → fails at "the delete counts the two instances"
     #[test]
     fn go_to_main_select_all_instances_and_the_detach_count() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let r = app.session.doc.get(m).unwrap().children()[0];
         let c = app.session.doc.get(i).unwrap().children()[0];
@@ -21863,7 +21871,7 @@ mod component_verb_tests {
     /// flip: removing `select_main`'s vault guard → fails at "an instance stays selected"
     #[test]
     fn a_kit_instances_main_is_never_selected() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut lids = IdSource::new(0xAC);
         let lroot = lids.mint();
@@ -21959,7 +21967,7 @@ mod component_verb_tests {
     /// flip: `detached` counted as zero → fails at "the paste says so"
     #[test]
     fn a_paste_that_detaches_an_instance_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, i) = main_and_instance(&ctx);
         app.session.selection.set_one(i);
         app.copy_selection(&ctx);
@@ -21993,7 +22001,7 @@ mod component_verb_tests {
     /// flip: `paste_cut_move` answering `false` → fails at "the main, under its own id"
     #[test]
     fn a_cut_main_pastes_back_as_a_move() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         app.session.selection.set_one(m);
         app.cut_selection(&ctx);
@@ -22033,7 +22041,7 @@ mod component_verb_tests {
     /// "the source, under its own id".
     #[test]
     fn a_cut_pattern_source_pastes_back_as_a_move() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x7C1);
         let root = ids.mint();
@@ -22084,7 +22092,7 @@ mod component_verb_tests {
     /// flip: giving back the link alone, the `SetSwap` dropped → fails at "still showing Heart"
     #[test]
     fn a_cut_main_gives_back_its_nested_copies() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x7C1);
         let root = ids.mint();
@@ -22209,7 +22217,7 @@ mod component_verb_tests {
     /// flip: `paste_cut_move` not refusing a parked move → fails at "the detach stands"
     #[test]
     fn an_undone_cut_does_not_move_on_paste() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         app.session.selection.set_one(m);
         app.cut_selection(&ctx);
@@ -22244,7 +22252,7 @@ mod component_verb_tests {
     /// flip: `document_rewound` dropping the move on the undo → fails at "the main, under its own id"
     #[test]
     fn a_redone_cut_still_moves_on_paste() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         app.session.selection.set_one(m);
         app.cut_selection(&ctx);
@@ -22270,7 +22278,7 @@ mod component_verb_tests {
     /// flip: `leave_a_scope_the_selection_left` answering nothing → fails at "the scope is left"
     #[test]
     fn going_to_the_main_leaves_the_entered_instance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         app.session.selection.set_one(i);
         app.enter_action();
@@ -22295,7 +22303,7 @@ mod component_verb_tests {
     /// flip: `enter_action` without its instance arm → leaves `entered_group` empty
     #[test]
     fn enter_steps_into_an_instance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         app.session.selection.set_one(m);
         app.enter_action();
@@ -22331,7 +22339,7 @@ mod component_verb_tests {
             repeat: false,
             modifiers: Default::default(),
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         assert!(
             app.session
@@ -22431,7 +22439,7 @@ mod component_verb_tests {
     /// flip: dropping `swap::settle` from `owed` → fails at `relinked`
     #[test]
     fn a_committed_swap_is_rewritten_and_undone_whole() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let SwapFixture {
             mut app,
             heart,
@@ -22460,7 +22468,7 @@ mod component_verb_tests {
     /// flip: `overridden_property_and_root` asking only the selected layer's own instance → answers `None`
     #[test]
     fn the_menu_resets_a_swap_property_from_the_swapped_copy() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let SwapFixture {
             mut app,
             heart,
@@ -22621,7 +22629,7 @@ mod component_verb_tests {
     /// *Detach instance* cuts the instance and every node it links.
     #[test]
     fn detaching_cuts_every_link() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, i) = main_and_instance(&ctx);
         app.session.selection.set_one(i);
         app.detach_instances();
@@ -22642,7 +22650,7 @@ mod component_verb_tests {
     /// flip: the pass removed from `commit_inner` → leaves the instance's rect at 10
     #[test]
     fn a_main_edit_reaches_its_instance_through_the_commit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let r = app.session.doc.get(m).unwrap().children()[0];
         let ir = app.session.doc.get(i).unwrap().children()[0];
@@ -22661,7 +22669,7 @@ mod component_verb_tests {
     /// insets exactly, since a ulp of drift would read as an override.
     #[test]
     fn a_pinned_child_still_follows_after_the_instance_is_resized() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let r = app.session.doc.get(m).unwrap().children()[0];
         let ir = app.session.doc.get(i).unwrap().children()[0];
@@ -22717,7 +22725,7 @@ mod component_verb_tests {
     /// wrap the layer in would be a main inside a main (`LinkRule::NestedMain`).
     #[test]
     fn a_layer_inside_a_main_is_not_made_a_component() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, _) = main_and_instance(&ctx);
         let rect = app.session.doc.get(m).unwrap().children()[0];
         app.session.selection.set_one(rect);
@@ -22738,7 +22746,7 @@ mod component_verb_tests {
     #[test]
     fn create_component_refuses_with_the_reason_the_commit_would_give() {
         use mastik_core::component::NotMain;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let rect = |w| NodeKind::Rect {
             size: Size::new(w, w),
@@ -22843,7 +22851,7 @@ mod component_verb_tests {
     /// flip: the `one_kind` check deleted from `combine_as_variants` → fails at "said why" (`variant::combine`'s own refusal still holds the tree)
     #[test]
     fn combine_refuses_mains_of_two_kinds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, _) = main_and_instance(&ctx);
         let root = app.session.doc.first_page();
         let (g, r, f) = (
@@ -22919,7 +22927,7 @@ mod component_verb_tests {
     #[test]
     fn reset_all_through_the_commit_leaves_no_drift_and_undoes_in_one_step() {
         use mastik_core::reset;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, m, i) = main_and_instance(&ctx);
         let r = app.session.doc.get(m).unwrap().children()[0];
         let ir = app.session.doc.get(i).unwrap().children()[0];
@@ -22990,7 +22998,7 @@ mod view_prefs_tests {
     /// flip: `remember_view_switches` not called from `ui` → fails at the prefs.
     #[test]
     fn view_and_snap_switches_survive_a_relaunch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.set_view_switch(ViewSwitch::SnapGrid, false);
         app.set_view_switch(ViewSwitch::Rulers, false);
@@ -23029,7 +23037,7 @@ mod clone_chain_tests {
     /// flip: `clone_step` answering zero for more than one id → fails at the third pair.
     #[test]
     fn a_run_of_duplicates_repeats_its_step_for_several_layers() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xD0D);
         let root = ids.mint();
@@ -23107,7 +23115,7 @@ mod select_same_tests {
     }
 
     fn fixture() -> F {
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x5A3E);
         let root = app.session.doc.first_page();
@@ -23295,7 +23303,7 @@ mod paste_target_tests {
     }
 
     fn fixture() -> F {
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x9A57);
         let root = app.session.doc.first_page();
@@ -23490,7 +23498,7 @@ mod zoom_entry_tests {
     /// Applying a typed zoom lands the camera on it, clamped at the ceiling.
     #[test]
     fn a_typed_zoom_lands_the_camera_there() {
-        let ctx = eframe::egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.apply_typed_zoom("250%");
         assert!((app.session.camera.zoom - 2.5).abs() < 1e-9);

@@ -1349,7 +1349,7 @@ impl MastikApp {
         // card takes the pointer. Not constrained: egui keeps an area on screen by
         // last frame's size, so a list that just shrank would shove the card up a
         // frame.
-        let area = egui::Area::new(egui::Id::new("command-bar"))
+        let area = egui::Area::new(egui::Id::unique("command-bar"))
             .sense(egui::Sense::hover())
             .order(egui::Order::Foreground)
             .interactable(true)
@@ -1609,7 +1609,7 @@ fn log_menu_ui(
         None => {}
     }
     let size = egui::vec2(crate::menu::MENU_W, crate::ui::menu_height(rows.len(), 0));
-    let resp = egui::Area::new(egui::Id::new("command-log-menu"))
+    let resp = egui::Area::new(egui::Id::unique("command-log-menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(crate::ui::menu_place(ctx, at, size))
         .show(ctx, |ui| {
@@ -1702,7 +1702,7 @@ fn verb_named(line: &str) -> Option<&'static str> {
 
 /// The field's id, so the caret can be read and placed.
 fn field_id() -> egui::Id {
-    egui::Id::new("command-bar-field")
+    egui::Id::unique("command-bar-field")
 }
 
 /// The byte offset of char `i` in `s`.
@@ -2258,15 +2258,17 @@ pub(crate) mod tests {
         modifiers: egui::Modifiers,
     ) -> egui::FullOutput {
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1320.0, 820.0),
-            )),
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            events,
-            ..Default::default()
-        };
+        );
         ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame))
     }
 
@@ -2284,7 +2286,7 @@ pub(crate) mod tests {
 
     /// An app with one selected rectangle, the bar opened by `:` and `line` typed.
     fn typed(line: &str) -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let card = add_rect(&mut app);
@@ -2319,7 +2321,7 @@ pub(crate) mod tests {
     /// "as wide as the pill".
     #[test]
     fn a_labels_letters_span_its_pill() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let id = mastik_core::IdSource::new(1).mint();
         let pills = Pills {
@@ -2664,7 +2666,7 @@ pub(crate) mod tests {
     #[test]
     fn a_backtick_picks_past_a_comment_but_not_in_a_string() {
         let picks = |text: &str| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let mut pick = None;
             let input = egui::RawInput {
                 events: vec![key(egui::Key::Backtick, NONE)],
@@ -2752,7 +2754,7 @@ pub(crate) mod tests {
     /// one line, again".
     #[test]
     fn an_edit_elsewhere_is_logged_as_its_command() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let card = add_rect(&mut app);
@@ -2797,7 +2799,7 @@ pub(crate) mod tests {
     /// fill's line.
     #[test]
     fn a_paint_edit_elsewhere_is_logged_as_its_property() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let card = add_rect(&mut app);
@@ -2857,7 +2859,7 @@ pub(crate) mod tests {
     fn the_card_grows_with_its_list() {
         let (ctx, mut app, _) = typed("1 + 1");
         let rect = |ctx: &egui::Context| {
-            ctx.memory(|m| m.area_rect(egui::Id::new("command-bar")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("command-bar")))
                 .expect("the card is drawn")
         };
         let short = rect(&ctx);
@@ -2888,7 +2890,7 @@ pub(crate) mod tests {
         let (ctx, mut app, _) = typed("s");
         let foot = |app: &MastikApp| app.canvas_rect.bottom() - DOCK;
         let rect = |ctx: &egui::Context| {
-            ctx.memory(|m| m.area_rect(egui::Id::new("command-bar")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("command-bar")))
                 .expect("the card is drawn")
         };
         let sections: std::collections::BTreeSet<_> = app
@@ -2931,7 +2933,7 @@ pub(crate) mod tests {
     /// flip: `row_texts` laying the note out uncut → fails at "the note is cut".
     #[test]
     fn a_long_note_is_cut_before_the_label() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let row = mastik_vm::Row {
             section: mastik_vm::Section::Verbs,

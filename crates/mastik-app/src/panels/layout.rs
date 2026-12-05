@@ -2419,7 +2419,7 @@ impl MastikApp {
             [i.min_width, i.max_width, i.min_height, i.max_height].map(|d| d != Dimension::Auto)
         };
         let set = shared(items, pattern).map(|p| p.iter().filter(|s| **s).count());
-        let key = egui::Id::new("flex-item-limits");
+        let key = egui::Id::unique("flex-item-limits");
         let open = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
         let summary = match set {
             None => "Mixed".to_owned(),
@@ -2870,7 +2870,7 @@ type Limit = (
 /// Where the padding rows keep whether the four sides were opened by hand, for
 /// the rows and for the well's bands, which write a side alone while they are.
 fn padding_sides_key(subjects: &[NodeId]) -> egui::Id {
-    egui::Id::new(("flex-padding-sides", subjects.first().copied()))
+    egui::Id::unique(("flex-padding-sides", subjects.first().copied()))
 }
 
 /// The first subject's padding on `side` — `paddings[0][side]` — or zero where
@@ -2923,7 +2923,7 @@ mod tests {
     }
 
     fn scene() -> Scene {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xCA);
         let root = ids.mint();
@@ -3568,7 +3568,7 @@ mod tests {
             text: "90".into(),
             focus: true,
         });
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let run = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let _ = ctx.run_ui(
                 egui::RawInput {
@@ -4003,7 +4003,7 @@ mod tests {
 
     impl Panel {
         fn new(app: MastikApp, card: fn(&mut MastikApp, &mut egui::Ui)) -> Self {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             Panel {
                 ctx,
@@ -4173,7 +4173,7 @@ mod tests {
     /// A 300 × 300 flex column — `align-items` as given — holding an auto-width
     /// label and, under it, a 50 × 30 rect. The label selected.
     fn text_column(align: AlignItems) -> (Panel, NodeId, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xCB);
         let (root, frame, text, rect) = (ids.mint(), ids.mint(), ids.mint(), ids.mint());
@@ -4511,7 +4511,7 @@ mod tests {
         let mut s = scene();
         set_item(&mut s.app, s.a, |i| i.grow = 1.0);
         s.app.session.selection.set(vec![s.a, s.b]);
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -4565,7 +4565,7 @@ mod tests {
             },
         ]));
         s.app.session.selection.set(vec![s.frame, column]);
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -4628,7 +4628,7 @@ mod tests {
             Some(Display::Flex(f)) if f.direction == FlexDirection::Column
         ));
         s.app.session.selection.set(vec![s.frame]);
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -4701,7 +4701,7 @@ mod tests {
         );
         assert_eq!(s.app.item_subjects(), vec![s.a, s.b]);
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let draw = |app: &mut MastikApp, selection: Vec<NodeId>| {
@@ -4728,7 +4728,7 @@ mod tests {
         draw(&mut s.app, vec![s.a]);
         draw(&mut s.app, vec![s.frame, s.a]);
         // The limits' disclosure open, and uneven padding (opens the side fields).
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
         let tx = s
             .app
             .flex_tx(&[s.frame], |f| f.padding = [4.0, 8.0, 12.0, 16.0]);
@@ -7090,7 +7090,7 @@ mod tests {
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let nows: Vec<(String, bool)> = shapes
@@ -7135,7 +7135,7 @@ mod tests {
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let held = shapes.iter().any(|cs| match &cs.shape {
@@ -7685,7 +7685,7 @@ mod tests {
 
         let mut p = Panel::new(p.app, MastikApp::inspector_item);
         p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
         p.app.session.selection.set(vec![a]);
         let reach = card_reach(&mut p);
         assert!(reach <= 284.5, "the Item card fits: {reach}");
@@ -7748,7 +7748,7 @@ mod tests {
         let s = grid_scene();
         let (frame_id, b_id) = (s.frame, s.b);
         let mut app = s.app;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         app.session.selection.set(vec![frame_id]);
         let mut t = 0.0;

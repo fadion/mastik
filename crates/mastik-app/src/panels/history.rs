@@ -128,7 +128,7 @@ impl MastikApp {
         }
         let band = rect.expand2(egui::vec2(0.0, DIVIDER_GRAB / 2.0));
         // The bare flag: `Sense::drag()` adds `FOCUSABLE`, a tab stop no key can use.
-        let resp = ui.interact(band, egui::Id::new("history-divider"), egui::Sense::DRAG);
+        let resp = ui.interact(band, egui::Id::unique("history-divider"), egui::Sense::DRAG);
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
@@ -327,7 +327,12 @@ impl MastikApp {
                     ui.scroll_to_rect(row_rect(i), None);
                 }
             });
-        crate::ui::scroll_fade_top(ui, list.inner_rect, list.state.offset.y, color::panel());
+        crate::ui::scroll_fade_top(
+            ui,
+            list.inner_rect,
+            list.state.clamped_offset().y,
+            color::panel(),
+        );
     }
 
     /// One row; answers its rect.
@@ -585,7 +590,7 @@ mod tests {
     /// *Saved* sits on the step whose state is on disk.
     #[test]
     fn the_rows_read_the_history_oldest_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, card) = app_with_card(&ctx);
         opacity(&mut app, card, 0.5);
         app.session.mark_saved(PathBuf::from("x.mastik"));
@@ -612,7 +617,7 @@ mod tests {
     /// fails at "head centred".
     #[test]
     fn the_folded_section_sits_centred_at_the_foot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = shown(&ctx);
         app.prefs.history_folded = true;
         for _ in 0..4 {
@@ -650,7 +655,7 @@ mod tests {
     /// → fails at "a dropped row jumps nowhere".
     #[test]
     fn a_jump_aims_at_its_step_not_its_position() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, card) = app_with_card(&ctx);
         opacity(&mut app, card, 0.5);
         let half = app.session.history.current();
@@ -675,7 +680,7 @@ mod tests {
     /// dimmed row redoes up to it.
     #[test]
     fn a_click_on_a_row_jumps_to_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, card) = shown(&ctx);
         for o in [0.8, 0.6, 0.4] {
             opacity(&mut app, card, o);
@@ -712,7 +717,7 @@ mod tests {
     /// itself draws nothing".
     #[test]
     fn hovering_a_row_names_its_layers_on_this_page() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, card) = shown(&ctx);
         opacity(&mut app, card, 0.5);
         let other = app.session.ids.mint();
@@ -765,13 +770,13 @@ mod tests {
     /// layers tree's `min_scrolled_height(0.0)` removed → fails at the tree's viewport.
     #[test]
     fn the_divider_stops_at_the_layers_header() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = shown(&ctx);
         for _ in 0..3 {
             whole_frame(&ctx, &mut app, vec![]);
         }
         let divider = |ctx: &egui::Context| {
-            crate::ui::widget_rect(ctx, egui::Id::new("history-divider"))
+            crate::ui::widget_rect(ctx, egui::Id::unique("history-divider"))
                 .expect("the divider was drawn")
                 .rect
         };
@@ -835,7 +840,7 @@ mod tests {
         app.prefs.history_folded = true;
         whole_frame(&ctx, &mut app, vec![]);
         whole_frame(&ctx, &mut app, vec![]);
-        let hairline = egui::Id::new("history-divider");
+        let hairline = egui::Id::unique("history-divider");
         assert!(
             crate::ui::widget_rect(&ctx, hairline).is_none(),
             "folded, the divider does not drag"

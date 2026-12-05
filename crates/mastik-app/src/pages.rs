@@ -641,7 +641,12 @@ impl MastikApp {
                         .show(ui, |ui| self.page_rows(ui));
                     ui::keep_focus_in_view(ui);
                 });
-            crate::ui::scroll_fade_top(ui, list.inner_rect, list.state.offset.y, color::panel());
+            crate::ui::scroll_fade_top(
+                ui,
+                list.inner_rect,
+                list.state.clamped_offset().y,
+                color::panel(),
+            );
             // The divider sits on the list's edge: item spacing there would be a band
             // the rows stop short of.
             ui.add_space(-ui.spacing().item_spacing.y);
@@ -658,7 +663,7 @@ impl MastikApp {
         }
         let band = rect.expand2(egui::vec2(0.0, DIVIDER_GRAB / 2.0));
         // The bare flag: `Sense::drag()` adds `FOCUSABLE`, a tab stop no key can use.
-        let resp = ui.interact(band, egui::Id::new("pages-divider"), egui::Sense::DRAG);
+        let resp = ui.interact(band, egui::Id::unique("pages-divider"), egui::Sense::DRAG);
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
@@ -909,7 +914,7 @@ impl MastikApp {
         let Some(r) = self.pages.renaming.as_mut() else {
             return;
         };
-        let id = egui::Id::new(("page-rename", page));
+        let id = egui::Id::unique(("page-rename", page));
         // The text lands where the row's name was drawn.
         let field = egui::Rect::from_min_max(
             egui::pos2(row.left() + NAME_X - ui::INLINE_EDIT_PAD_X, row.top() + 3.0),
@@ -917,7 +922,11 @@ impl MastikApp {
         );
         // In a child: `label_edit` places with `Ui::put`, which here would pull the
         // rows below up to the field's bottom.
-        let mut child = ui.new_child(egui::UiBuilder::new().id(id.with("ui")).max_rect(field));
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(id.with("ui"))
+                .max_rect(field),
+        );
         let resp = ui::label_edit(&mut child, field, &mut r.text, id);
         // Focus once, on the field's first frame (the layer rename's rule), and
         // bring the row into a list scrolled or dragged short.
@@ -1006,7 +1015,7 @@ mod tests {
     /// page's selection comes back".
     #[test]
     fn a_page_comes_back_as_it_was_left() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [first, second, a, b]) = two_pages(&ctx);
         app.canvas_px = (800, 600);
         app.session.selection.set(vec![a]);
@@ -1039,7 +1048,7 @@ mod tests {
     /// back to where the layer is again and selects it.
     #[test]
     fn a_moved_layer_keeps_its_place_and_undo_follows_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [first, second, a, _]) = two_pages(&ctx);
         let world = app.session.resolved.world_transform(a);
         app.session.selection.set(vec![a]);
@@ -1064,7 +1073,7 @@ mod tests {
     /// both away".
     #[test]
     fn adding_and_naming_a_page_is_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = two_pages(&ctx);
         app.add_page();
         let added = app.session.page;
@@ -1083,7 +1092,7 @@ mod tests {
     /// lands on the page above, and undoes whole.
     #[test]
     fn deleting_a_page_detaches_its_mains_instances_elsewhere() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [first, second, a, b]) = two_pages(&ctx);
         app.session
             .commit(Transaction(vec![Operation::SetComponent {
@@ -1125,7 +1134,7 @@ mod tests {
     /// below it.
     #[test]
     fn a_duplicated_page_carries_its_layers_and_guides() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, second, _, b]) = two_pages(&ctx);
         let (on_page, on_frame) = (
             mastik_core::GuideId(app.session.ids.mint()),
@@ -1168,7 +1177,7 @@ mod tests {
     /// `Ctrl+PageDown` steps along the order and stops at the last page.
     #[test]
     fn stepping_pages_stops_at_the_ends() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [first, second, ..]) = two_pages(&ctx);
         app.step_page(1);
         assert_eq!(app.session.page, second);
@@ -1215,7 +1224,7 @@ mod tests {
     /// fails at "arrives focused".
     #[test]
     fn a_page_added_by_its_button_arrives_focused() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, _) = two_pages(&ctx);
         app.view = crate::app::View::Editor;
@@ -1232,7 +1241,7 @@ mod tests {
         whole_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
         whole_frame(&ctx, &mut app, vec![button(true)]);
         whole_frame(&ctx, &mut app, vec![button(false)]);
-        let field = egui::Id::new(("page-rename", app.session.page));
+        let field = egui::Id::unique(("page-rename", app.session.page));
         assert_eq!(
             app.session.doc.pages().len(),
             3,
@@ -1253,7 +1262,7 @@ mod tests {
     /// than a child → fails at "nothing below moves".
     #[test]
     fn renaming_a_page_moves_nothing_below_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [first, ..]) = two_pages(&ctx);
         let divider = |app: &mut MastikApp| {
@@ -1267,7 +1276,7 @@ mod tests {
                 },
                 |ui| app.pages_section(ui),
             );
-            crate::ui::widget_rect(&ctx, egui::Id::new("pages-divider"))
+            crate::ui::widget_rect(&ctx, egui::Id::unique("pages-divider"))
                 .expect("the divider was drawn")
                 .rect
         };
@@ -1285,7 +1294,7 @@ mod tests {
     /// flip: `page_rows` dropping its `rename_key` → fails at "F2 renames".
     #[test]
     fn f2_on_a_focused_page_row_renames_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
@@ -1335,7 +1344,7 @@ mod tests {
     /// flip: `start_new_page_rename` without its growth → fails at "grows by a row".
     #[test]
     fn a_list_showing_every_page_grows_by_the_new_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = two_pages(&ctx);
         app.prefs.pages_height = Some(2.0 * ROW_H);
         app.add_page();
@@ -1355,7 +1364,7 @@ mod tests {
     /// one at once.
     #[test]
     fn deleting_a_page_with_layers_asks_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.delete_page(second);
         assert!(app.session.doc.is_page(second), "not yet");
@@ -1378,7 +1387,7 @@ mod tests {
     /// naming it are one undo step.
     #[test]
     fn a_duplicated_page_is_named_in_the_same_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.duplicate_page(second);
         let copy = app.session.page;
@@ -1395,7 +1404,7 @@ mod tests {
     /// flip: `select_font_users` without its page filter → fails at the selection.
     #[test]
     fn a_missing_fonts_layers_are_selected_on_this_page_only() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, _, a, b]) = two_pages(&ctx);
         app.select_font_users(vec![a, b]);
         assert_eq!(app.session.selection.ids(), &[a]);
@@ -1407,7 +1416,7 @@ mod tests {
     /// flip: `cancel_gesture` without `pages.cancel_drag` → fails at "dropped".
     #[test]
     fn escape_drops_a_page_rows_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.pages.drag = Some((second, Some(0)));
         assert!(app.cancel_gesture(&ctx), "a gesture was in flight");
@@ -1420,7 +1429,7 @@ mod tests {
     /// flip: `open_on_page` keeping the left page parked → fails at "framed".
     #[test]
     fn a_document_opened_on_another_page_frames_the_first_when_shown() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [first, second, ..]) = two_pages(&ctx);
         app.canvas_px = (800, 600);
         app.session.open_on_page(second);
@@ -1437,7 +1446,7 @@ mod tests {
     /// flip: `delete_page_now` leaving the note's subject → fails at the subject.
     #[test]
     fn deleting_a_page_names_the_page_in_history() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, second, _, b]) = two_pages(&ctx);
         app.session.commit(Transaction(vec![Operation::SetName {
             id: b,
@@ -1486,7 +1495,7 @@ mod tests {
     /// row) → fails at "dropped one gap down".
     #[test]
     fn a_dragged_page_row_lands_in_the_gap_it_is_dropped_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [first, second, ..]) = two_pages(&ctx);
         let third = app.session.ids.mint();
@@ -1593,7 +1602,7 @@ mod tests {
     /// fails at "Delete right of Cancel".
     #[test]
     fn the_delete_page_card_puts_delete_rightmost() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.pages.deleting = Some(second);
@@ -1620,7 +1629,7 @@ mod tests {
     /// "the page asked about goes".
     #[test]
     fn the_delete_page_card_deletes_the_page_it_asked_about() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [first, second, ..]) = two_pages(&ctx);
         app.pages.deleting = Some(second);
@@ -1633,7 +1642,7 @@ mod tests {
         assert_eq!(app.session.page, first);
         assert!(app.pages.deleting.is_none());
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.pages.deleting = Some(second);
@@ -1641,7 +1650,7 @@ mod tests {
         assert!(app.session.doc.is_page(second), "Cancel keeps the page");
         assert!(app.pages.deleting.is_none(), "and closes the card");
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.pages.deleting = Some(second);
@@ -1661,7 +1670,7 @@ mod tests {
     /// `remember_view` without its `home_pending` return → fails at "nothing recorded".
     #[test]
     fn a_document_opens_on_its_first_frame_then_where_it_was_left() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0xCA3E);
         let page = ids.mint();

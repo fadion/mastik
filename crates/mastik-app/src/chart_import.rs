@@ -1136,7 +1136,7 @@ impl MastikApp {
     /// Answers whether it took the drop.
     pub(crate) fn drop_chart_data(
         &mut self,
-        file: &egui::DroppedFile,
+        file: &crate::import::Incoming,
         name: &str,
         at: Option<mastik_core::kurbo::Point>,
     ) -> bool {
@@ -1470,7 +1470,7 @@ mod tests {
     /// change on disk is seen by the watch, and *Update* reads it in.
     #[test]
     fn an_imported_file_is_linked_and_updates_when_it_changes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
@@ -1541,7 +1541,7 @@ mod tests {
     /// A file a document's link names is read only when it is local.
     #[test]
     fn a_link_is_refused_off_a_local_drive() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(
@@ -1559,7 +1559,7 @@ mod tests {
     /// flip: `modal_is_up` leaving out `chart_import` → fails at "the chart stays".
     #[test]
     fn delete_under_the_import_box_keeps_the_chart() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(
@@ -1591,7 +1591,7 @@ mod tests {
     /// flip: `update_linked_charts` reading with the header guessed → fails at "the first row is data".
     #[test]
     fn update_keeps_the_header_choice_of_the_import() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(
@@ -1697,7 +1697,7 @@ mod tests {
     /// alone → fails at "B keeps its first row".
     #[test]
     fn update_reads_each_charts_header_choice() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let path = temp_csv("two", "Category,Revenue\nQ1,10\n");
@@ -1742,7 +1742,7 @@ mod tests {
     /// flip: `update_linked_charts` without its `reading` check → fails at "not replaced".
     #[test]
     fn a_repeated_update_reads_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         // Built by `join`, so every platform reads `sales.csv` as its name.
@@ -1759,7 +1759,7 @@ mod tests {
     /// flip: `poll_chart_read` without its gesture hold → fails at "held".
     #[test]
     fn a_read_waits_out_a_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let read = table_io::read("x,y\n1,2\n", table_io::Format::Csv, None).unwrap();
@@ -1793,7 +1793,7 @@ mod tests {
     /// flip: `open_chart_import` parsing the bytes in the frame → fails at "on the worker".
     #[test]
     fn a_browser_drop_is_read_off_the_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(
@@ -1808,10 +1808,10 @@ mod tests {
         let t = app.chart_import.as_ref().expect("the box opened");
         assert!(!t.linkable, "a browser drop has no path to link");
         app.chart_import = None;
-        let big = egui::DroppedFile {
+        let big = crate::import::Incoming {
             name: "big.csv".into(),
             bytes: Some(vec![b'a'; crate::tokens_import::MAX_READ as usize + 1].into()),
-            ..Default::default()
+            path: None,
         };
         assert!(app.drop_chart_data(&big, "big.csv", None));
         assert!(app.chart_read.is_none(), "refused before reading");
@@ -1823,7 +1823,7 @@ mod tests {
     /// flip: the box's *Replace* taking the stat from the file at the click → fails at "the change is seen".
     #[test]
     fn a_file_changed_under_the_import_box_reads_as_changed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(

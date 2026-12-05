@@ -873,7 +873,7 @@ impl MastikApp {
         let Some(c) = self.session.compare.as_mut() else {
             return;
         };
-        egui::Area::new(egui::Id::new("compare-bar"))
+        egui::Area::new(egui::Id::unique("compare-bar"))
             .order(egui::Order::Foreground)
             .fade_in(false)
             .pivot(egui::Align2::CENTER_TOP)
@@ -919,7 +919,7 @@ impl MastikApp {
             return;
         };
         let doc = c.now_doc(&self.session.doc);
-        egui::Area::new(egui::Id::new("compare-card"))
+        egui::Area::new(egui::Id::unique("compare-card"))
             .order(egui::Order::Middle)
             .fixed_pos(column.min)
             .show(ctx, |ui| {
@@ -1423,8 +1423,8 @@ fn card_list(
     for &(item, y, h) in &items[first..last] {
         let rect = egui::Rect::from_min_size(egui::pos2(left, top + y), egui::vec2(width, h));
         // By the entry, so a row keeps its focus as the list scrolls past others.
-        let id = egui::Id::new("compare-card-item").with(item);
-        let mut ui = ui.new_child(egui::UiBuilder::new().id(id).max_rect(rect));
+        let id = egui::Id::unique("compare-card-item").with(item);
+        let mut ui = ui.new_child(egui::UiBuilder::new().scope_id(id).max_rect(rect));
         let ui = &mut ui;
         match item {
             Item::Heading(g, count) => {
@@ -1950,7 +1950,7 @@ mod tests {
     /// `SMALL_PT` sign, 12pt with a `CAPTION_PT` one.
     #[test]
     fn a_status_tag_is_sized_by_its_side() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut got = Vec::new();
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -2076,21 +2076,24 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(1320.0, 820.0),
-            )),
-            modifiers: events
-                .iter()
-                .find_map(|e| match e {
-                    egui::Event::Key { modifiers, .. } => Some(*modifiers),
-                    _ => None,
-                })
-                .unwrap_or_default(),
-            events,
-            ..Default::default()
-        };
+        let modifiers = events
+            .iter()
+            .find_map(|e| match e {
+                egui::Event::Key { modifiers, .. } => Some(*modifiers),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            modifiers,
+        );
         ctx.run_ui(input, |ui| {
             eframe::App::ui(app, ui, &mut frame);
         })
@@ -2140,7 +2143,7 @@ mod tests {
     /// the card".
     #[test]
     fn the_topmost_changed_layer_is_marked_and_folds_the_rest() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "rows");
         let (first, second, card, old, pay) = (f.first, f.second, f.card, f.old, f.pay);
         let c = open(&mut f);
@@ -2181,7 +2184,7 @@ mod tests {
     #[test]
     fn a_chart_is_marked_whole_with_what_its_description_changed() {
         use mastik_core::chart::{Chart, ChartKind, Stacking};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let first = app.session.page;
@@ -2248,7 +2251,7 @@ mod tests {
     #[test]
     fn a_charts_reread_and_a_flattened_part_deleted_are_said() {
         use mastik_core::chart::{Chart, ChartKind, DataLink};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let first = app.session.page;
@@ -2359,7 +2362,7 @@ mod tests {
     /// flip: `topmost` folding into an added row → fails at "the price's own row".
     #[test]
     fn a_layer_moved_into_a_new_frame_keeps_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "moved-in");
         let tray = f.app.session.ids.mint();
         let price = f.app.session.doc.get(f.card).unwrap().children()[0];
@@ -2403,7 +2406,7 @@ mod tests {
     /// mode or not.
     #[test]
     fn a_rows_line_count_is_the_lines_it_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "line-count");
         let c = open(&mut f);
         for row in &c.rows {
@@ -2429,7 +2432,7 @@ mod tests {
     /// fails at "only the rows in view".
     #[test]
     fn the_card_draws_the_rows_in_view_and_follows_the_focus() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "long");
         let dots: Vec<Operation> = (0..60)
             .map(|k| {
@@ -2467,7 +2470,7 @@ mod tests {
         let shown = drawn(&out);
         assert!(shown > 5 && shown < 40, "only the rows in view: {shown}");
 
-        let card = egui::LayerId::new(egui::Order::Middle, egui::Id::new("compare-card"));
+        let card = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("compare-card"));
         let focused_row = |ctx: &egui::Context| {
             let id = ctx.memory(|m| m.focused())?;
             ctx.viewport(|v| v.prev_pass.widgets.get(id).copied())
@@ -2501,7 +2504,7 @@ mod tests {
     /// flip: `row_lines` ignoring `expanded` → fails at "the price listed apart".
     #[test]
     fn an_expanded_row_lists_its_folded_layers_apart() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "expand");
         let card = f.card;
         let c = open(&mut f);
@@ -2538,7 +2541,7 @@ mod tests {
     /// → fails at "the deleted page is shown".
     #[test]
     fn a_page_only_the_version_has_is_shown_from_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "away");
         let [archive, note] = [(); 2].map(|_| f.app.session.ids.mint());
         assert!(f.app.session.commit(Transaction(vec![
@@ -2600,7 +2603,7 @@ mod tests {
     /// newer's title.
     #[test]
     fn two_versions_compare_the_older_with_the_newer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "two");
         let drafts = f.app.session.ids.mint();
         assert!(f.app.session.commit(Transaction(vec![Operation::AddPage {
@@ -2665,7 +2668,7 @@ mod tests {
     /// Nothing changed since the version: no compare opens.
     #[test]
     fn an_unchanged_document_opens_no_compare() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "same");
         std::fs::write(
             &f.version,
@@ -2685,7 +2688,7 @@ mod tests {
     /// History row's jump".
     #[test]
     fn a_compare_refuses_every_edit_and_escape_leaves_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "readonly");
         open(&mut f);
         let rename = |app: &mut MastikApp| {
@@ -2732,7 +2735,7 @@ mod tests {
     #[test]
     fn a_compare_closes_the_editing_cards_and_refuses_the_tokens_link() {
         const TOKENS: &str = r#"{ "space": { "$type": "number", "s": { "$value": 4 } } }"#;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "cards");
         let path = PathBuf::from("tokens.json");
         f.app.open_colour_review();
@@ -2767,7 +2770,7 @@ mod tests {
     /// flip: `reveal_change` returning before its `reveal` → fails at "in view".
     #[test]
     fn stepping_switches_page_and_reveals_the_change() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "step");
         for _ in 0..2 {
             whole_frame(&ctx, &mut f.app, Vec::new());
@@ -2812,7 +2815,7 @@ mod tests {
     /// "no read-only toast".
     #[test]
     fn o_hides_the_overlay_and_a_card_row_brings_it_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "overlay");
         for _ in 0..2 {
             whole_frame(&ctx, &mut f.app, Vec::new());
@@ -2854,7 +2857,7 @@ mod tests {
     /// flip: `cancel_gesture` ignoring `split_from` → fails at "back where it began".
     #[test]
     fn a_right_click_puts_the_swipe_handle_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "swipe-cancel");
         for _ in 0..2 {
             whole_frame(&ctx, &mut f.app, Vec::new());

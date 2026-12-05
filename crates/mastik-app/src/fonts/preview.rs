@@ -185,7 +185,7 @@ mod tests {
     /// is per pass; the budget is zeroed rather than waited out to stay timing-free.
     #[test]
     fn a_strip_past_the_frames_budget_is_deferred_and_the_budget_resets_next_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut previews = FontPreviews {
             budget: std::time::Duration::ZERO,

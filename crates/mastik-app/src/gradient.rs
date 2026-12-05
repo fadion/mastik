@@ -1143,13 +1143,15 @@ mod canvas_tests {
     ) -> egui::FullOutput {
         let time = ctx.input(|i| i.time) + 0.1;
         ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(RECT),
-                time: Some(time),
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(RECT),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                events,
-                ..Default::default()
-            },
+            ),
             |ui| app.canvas_ui(ui),
         )
     }
@@ -1250,7 +1252,7 @@ mod canvas_tests {
     /// fails at the ends assertion (the press moves the rect instead).
     #[test]
     fn dragging_a_linear_end_moves_only_that_end() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         assert!(app.edited_gradient().is_some(), "the handles are up");
         let depth = app.session.history.undo_depth();
@@ -1277,7 +1279,7 @@ mod canvas_tests {
     /// flip: `snapped` returning `p` unchanged → fails at the snap assertion.
     #[test]
     fn an_end_snaps_to_the_box_and_shift_holds_eighths() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         drag(
             &ctx,
@@ -1311,7 +1313,7 @@ mod canvas_tests {
     /// flip: `gradient_secondary` returning false → fails at the menu assertion.
     #[test]
     fn a_click_on_the_line_adds_a_stop_and_a_right_click_removes_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         click(
             &ctx,
@@ -1349,7 +1351,7 @@ mod canvas_tests {
     /// at the size assertion.
     #[test]
     fn the_box_handles_step_aside() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         drag(
             &ctx,
@@ -1365,7 +1367,7 @@ mod canvas_tests {
     /// A radial's second handle sets only the second radius.
     #[test]
     fn a_radial_s_second_handle_sets_only_its_radius() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         let radial = paint::convert(&fill(&app, id), PaintKind::Radial, Size::new(200.0, 100.0));
         app.write_slot(id, PaintSlot::Fill(0), radial);
@@ -1391,7 +1393,7 @@ mod canvas_tests {
     /// centre assertion.
     #[test]
     fn a_hidden_pivot_does_not_take_a_centre_s_press() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         app.show_pivot = true;
         let radial = paint::convert(&fill(&app, id), PaintKind::Radial, Size::new(200.0, 100.0));
@@ -1416,7 +1418,7 @@ mod canvas_tests {
     /// Dragging a sweep's start round its ring turns where offset 0 begins.
     #[test]
     fn dragging_a_sweep_s_start_turns_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         let sweep = paint::convert(&fill(&app, id), PaintKind::Sweep, Size::new(200.0, 100.0));
         app.write_slot(id, PaintSlot::Fill(0), sweep);
@@ -1441,7 +1443,7 @@ mod canvas_tests {
     /// flip: `stored_on_box` returning `drawn` → fails at the stored end (300).
     #[test]
     fn a_handle_on_a_stretched_layer_stores_the_end_on_its_paint_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         let root = app.session.doc.first_page();
         let mut ids = IdSource::new(0x5A7);
@@ -1543,7 +1545,7 @@ mod canvas_tests {
     /// flip: dropping `keep_gradients` from `commit_inner` → fails at the ends.
     #[test]
     fn a_resize_carries_the_gradient() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         app.session.commit(Transaction(vec![Operation::SetGeometry {
             id,
@@ -1564,7 +1566,7 @@ mod canvas_tests {
     /// assertion (the press moves the rect instead).
     #[test]
     fn dragging_a_ramp_end_snaps_it_to_the_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         app.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
@@ -1605,7 +1607,7 @@ mod canvas_tests {
     /// eighth about the end".
     #[test]
     fn dragging_a_ramps_start_moves_only_the_start() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
         app.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
@@ -1719,7 +1721,7 @@ mod canvas_tests {
     /// flip: `edited_gradient` refusing a pattern → fails at "the handles are up".
     #[test]
     fn a_patterns_handles_scale_and_slide_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id, _) = app_with_a_pattern(&ctx);
         assert!(app.edited_gradient().is_some(), "the handles are up");
         let depth = app.session.history.undo_depth();
@@ -1756,7 +1758,7 @@ mod canvas_tests {
     /// picker stays".
     #[test]
     fn picking_a_source_on_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id, source) = app_with_a_pattern(&ctx);
         app.write_slot(id, PaintSlot::Fill(0), Brush::Solid(Color::BLACK));
         app.picker.as_mut().unwrap().pattern_pick = true;
@@ -1786,7 +1788,7 @@ mod canvas_tests {
     /// fails at "the circle, not its frame".
     #[test]
     fn a_pick_takes_the_shape_or_the_frame_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x6AF);
@@ -1872,7 +1874,7 @@ mod canvas_tests {
     /// Deleting a source says how many fills it leaves without one.
     #[test]
     fn deleting_a_source_says_what_lost_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, source) = app_with_a_pattern(&ctx);
         app.session.selection.set_one(source);
         app.delete_selection();

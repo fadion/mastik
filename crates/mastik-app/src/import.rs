@@ -24,6 +24,27 @@ pub(crate) struct Incoming {
 }
 
 impl Incoming {
+    /// A file dropped on the window. A file manager's drop names an absolute path,
+    /// read on the worker; egui gives any other drop (a browser's) only the file's
+    /// name, so its bytes are read here.
+    pub(crate) fn dropped(file: &egui::DroppedFileHandle) -> Self {
+        let path = file.path();
+        let name = crate::app::image_name(path);
+        if path.is_absolute() {
+            Self {
+                name,
+                bytes: None,
+                path: Some(path.to_path_buf()),
+            }
+        } else {
+            Self {
+                name,
+                bytes: file.bytes().ok().map(Arc::from),
+                path: None,
+            }
+        }
+    }
+
     /// Whether this file is a video, by its bytes when they are given and by
     /// its name otherwise: how many videos an import holds is known before
     /// the worker reads them.
@@ -34,6 +55,46 @@ impl Incoming {
             (None, None) => false,
         }
     }
+}
+
+/// A dropped file for tests: a bare name with its bytes, as a browser drops one,
+/// or an absolute path on disk, as a file manager does.
+#[cfg(test)]
+#[derive(Debug)]
+struct TestDrop {
+    path: PathBuf,
+    bytes: Option<Vec<u8>>,
+}
+
+#[cfg(test)]
+impl egui::DroppedFile for TestDrop {
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        match &self.bytes {
+            Some(bytes) => Ok(bytes.clone()),
+            None => std::fs::read(&self.path).map_err(|e| e.to_string()),
+        }
+    }
+}
+
+/// A test's browser-style drop: `name` carrying `bytes`.
+#[cfg(test)]
+pub(crate) fn drop_bytes(name: &str, bytes: impl Into<Vec<u8>>) -> egui::DroppedFileHandle {
+    Arc::new(TestDrop {
+        path: PathBuf::from(name),
+        bytes: Some(bytes.into()),
+    })
+}
+
+/// A test's file-manager drop of the file at `path`, which must be absolute.
+#[cfg(test)]
+pub(crate) fn drop_path(path: impl Into<PathBuf>) -> egui::DroppedFileHandle {
+    let path = path.into();
+    assert!(path.is_absolute(), "a file manager drops absolute paths");
+    Arc::new(TestDrop { path, bytes: None })
 }
 
 /// Whether `path` is named as a video.
@@ -199,7 +260,7 @@ impl Import {
             queued: n > begun,
             first: (self.firsts.iter())
                 .find(|(_, of)| *of == n)
-                .map(|(t, _)| (t.id(), t.size_vec2())),
+                .map(|(t, _)| (t.id(), t.resolution_vec2())),
         })
     }
 
@@ -1245,7 +1306,7 @@ mod tests {
     fn a_pasted_svg_centres_in_a_turned_frame() {
         use mastik_core::kurbo::{Affine, Size};
         use mastik_core::{Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
         let frame = app.session.ids.mint();
@@ -1284,7 +1345,7 @@ mod tests {
     /// second waits".
     #[test]
     fn imports_land_in_the_order_asked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let slow = Job::spawn("test-import", &ctx, move || {
@@ -1325,7 +1386,7 @@ mod tests {
     #[test]
     fn a_pasted_svgs_text_keeps_the_documents_family() {
         use mastik_core::{Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         assert!(mastik_core::text::register_fonts_as(
             mastik_core::text::bundled_inter()[0].to_vec(),
@@ -1386,7 +1447,7 @@ mod tests {
     /// fails at "lands as text".
     #[test]
     fn pasted_svg_lands_as_layers_or_else_as_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>"#;
         let before = app.session.revision();
@@ -1427,7 +1488,7 @@ mod tests {
     /// flip: `land_import` skipping `adopt` for a picture → fails at "decoded".
     #[test]
     fn a_pasted_picture_lands_as_a_layer_with_its_pixels() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let before = app.session.revision();
         app.start_paste_image(&ctx, vec![255; 2 * 2 * 4], (2, 2), None);
@@ -1463,7 +1524,7 @@ mod tests {
         use mastik_core::kurbo::{Affine, Size};
         use mastik_core::peniko::Color;
         use mastik_core::{Fill, Operation, Transaction, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let shape = app.session.ids.mint();
         let page = app.session.doc.first_page();
@@ -1548,7 +1609,7 @@ mod tests {
     /// video".
     #[test]
     fn a_dropped_video_is_prepared_and_lands_as_a_video_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let colours: Vec<[u8; 3]> = (0..30u8).map(|i| [i * 8, 100, 200]).collect();
         let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
@@ -1642,7 +1703,7 @@ mod tests {
         assert!(looks_like_video(&ftyp(b"isom", &[b"isom", b"avc1"])));
         assert!(looks_like_video(&ftyp(b"qt  ", &[])));
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.video_busy
             .store(true, std::sync::atomic::Ordering::Release);
@@ -1668,7 +1729,7 @@ mod tests {
     #[test]
     fn a_dropped_gif_lands_with_its_frames() {
         let gif = moving_gif();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let drop = Incoming {
             name: "loop.gif".into(),
@@ -1719,7 +1780,7 @@ mod tests {
         let (id, _) = sink
             .place(moving_gif(), mastik_core::ImageFormat::Gif)
             .expect("placed");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.adopt_decoded(sink);
         let frames = app.canvas.images().motion(&id).map(|m| m.frame_count());
@@ -1761,7 +1822,7 @@ mod tests {
     #[test]
     fn a_preparing_drop_shows_where_it_will_land() {
         use std::sync::atomic::Ordering;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_px = (800, 600);
         let at = Point::new(40.0, 30.0);
@@ -1807,7 +1868,7 @@ mod tests {
     #[test]
     fn an_import_dropped_with_its_tab_stops_its_video() {
         use std::sync::atomic::Ordering;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let preparing = Arc::new(Preparing::default());
         *preparing.name.lock().unwrap() = Some("hero.mp4".into());
@@ -1841,7 +1902,7 @@ mod tests {
     fn videos_drawn_while_they_prepare_land_where_they_were_drawn() {
         use crate::tools::Tool;
         use std::sync::atomic::Ordering;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_px = (800, 600);
         let clip = |c: u8| {
@@ -1964,7 +2025,7 @@ mod tests {
     #[test]
     fn the_image_tool_holds_the_import_that_armed_it() {
         use crate::tools::Tool;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_px = (800, 600);
         let _first = armed_place(&mut app, &ctx);
@@ -2006,7 +2067,7 @@ mod tests {
     #[test]
     fn each_video_of_an_import_shows_its_own_frame() {
         use std::sync::atomic::Ordering;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let preparing = Arc::new(Preparing::default());
         let _ = preparing.ctx.set(ctx.clone());
@@ -2026,7 +2087,7 @@ mod tests {
         let shown = |app: &MastikApp, n: u32| {
             (app.imports[0].firsts.iter())
                 .find(|(_, of)| *of == n)
-                .map(|(t, _)| t.size())
+                .map(|(t, _)| t.resolution())
         };
         let video = |n: u32, image: Option<egui::ColorImage>| {
             preparing.videos.store(n, Ordering::Release);
@@ -2050,7 +2111,7 @@ mod tests {
     /// flip: `read_video` without its `busy` check → fails at "refused".
     #[test]
     fn a_second_video_waits_for_the_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let colours = [[200u8, 40, 40]; 30];
         let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");

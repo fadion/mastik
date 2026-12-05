@@ -1285,7 +1285,7 @@ fn sweep(theme: Theme) {
 }
 
 fn sweep_on(theme: Theme) {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     crate::theme::install(&ctx);
     crate::theme::apply(&ctx, theme);
     let mut faults = Vec::new();
@@ -1637,7 +1637,7 @@ fn sweep_on(theme: Theme) {
         });
         // The card's own grounds: the mode's canvas pill opens with it.
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new(("image-edit", id))))
+            .memory(|m| m.area_rect(egui::Id::unique(("image-edit", id))))
             .expect("the image card is open");
         let found = found
             .into_iter()
@@ -1773,7 +1773,7 @@ fn sweep_on(theme: Theme) {
         a.open_script_completion(ctx, "sel.x += 1\nse");
     });
     assert!(
-        ctx.memory(|m| m.area_rect(egui::Id::new("script-editor").with("suggest")))
+        ctx.memory(|m| m.area_rect(egui::Id::unique("script-editor").with("suggest")))
             .is_some(),
         "fixture: the completion list is drawn"
     );
@@ -2288,7 +2288,7 @@ fn sweep_on(theme: Theme) {
         let frame = app.session.selection.ids()[0];
         let child = app.session.doc.get(frame).unwrap().children()[0];
         app.session.selection.set_one(child);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("flex-item-limits"), true));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
         let found = inspector(&ctx, &mut app);
         // The floor counts the whole column, so the card's own reach is shown
         // apart: a limit field swept on the *Min width* row of the open fold.
@@ -2301,7 +2301,7 @@ fn sweep_on(theme: Theme) {
         );
         // Open through the hover pass too, which draws the card again.
         check(name, app, found);
-        ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("flex-item-limits")));
+        ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("flex-item-limits")));
     }
     // The colour picker's Pattern and Mesh faces on a rect's fill.
     for (name, mesh) in [("picker, pattern", false), ("picker, mesh", true)] {
@@ -2504,7 +2504,7 @@ fn sweep_on(theme: Theme) {
     });
     // The bar's own: the selection restyled the inspector too.
     let bar = ctx
-        .memory(|m| m.area_rect(egui::Id::new("vision-bar")))
+        .memory(|m| m.area_rect(egui::Id::unique("vision-bar")))
         .expect("the bar was drawn");
     let on_bar = |gs: Vec<Ground>| -> Vec<Ground> {
         gs.into_iter()

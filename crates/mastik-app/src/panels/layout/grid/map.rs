@@ -564,12 +564,12 @@ struct Picked {
 }
 
 fn picked_key(subjects: &[NodeId]) -> egui::Id {
-    egui::Id::new(("grid-track-picked", subjects.first().copied()))
+    egui::Id::unique(("grid-track-picked", subjects.first().copied()))
 }
 
 /// Whether the map is painting areas, kept per first subject.
 pub(super) fn painting_key(subjects: &[NodeId]) -> egui::Id {
-    egui::Id::new(("grid-painting", subjects.first().copied()))
+    egui::Id::unique(("grid-painting", subjects.first().copied()))
 }
 
 impl MastikApp {

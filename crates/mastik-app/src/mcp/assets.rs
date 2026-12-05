@@ -1117,7 +1117,7 @@ mod tests {
         }]))
         .unwrap();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut engine = Engine::default();
         let document = json!({ "document": file.display().to_string() });

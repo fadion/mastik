@@ -2241,7 +2241,7 @@ impl MastikApp {
             let resp = ui
                 .interact(
                     rect,
-                    ui.id().with(("chart-part", id, i)),
+                    ui.scope_id().with(("chart-part", id, i)),
                     egui::Sense::click(),
                 )
                 .on_hover_text(part_tip(chart.kind, *part));
@@ -2341,7 +2341,7 @@ impl MastikApp {
         let key = h.finish();
         let mut measured = None;
         let drawn = &cache.drawn;
-        let image = ui::tile_image(&ctx, egui::Id::new(("chart-picture", id)), key, || {
+        let image = ui::tile_image(&ctx, egui::Id::unique(("chart-picture", id)), key, || {
             let d = anatomy::draw(drawn, ground, plate.size(), ppp, lit);
             measured = Some(d.regions);
             (d.rgba, d.px[0], d.px[1])
@@ -3655,7 +3655,7 @@ impl MastikApp {
             .and_then(|p| ctx.layer_id_at(p))
             .is_some_and(|l| l.order >= egui::Order::Foreground);
         let anchor = Self::popover_anchor(&ctx, row.rect, MENU_W);
-        let menu = egui::Area::new(egui::Id::new(("chart-reference", id, rid)))
+        let menu = egui::Area::new(egui::Id::unique(("chart-reference", id, rid)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
@@ -5387,7 +5387,7 @@ impl MastikApp {
         let Some(stored) = slot(&mut probe).cloned() else {
             return;
         };
-        let key = egui::Id::new(("chart-text", id, salt));
+        let key = egui::Id::unique(("chart-text", id, salt));
         let mut text = ui
             .data(|d| d.get_temp::<String>(key))
             .unwrap_or_else(|| stored.clone());
@@ -6149,7 +6149,7 @@ mod tests {
     /// flip: `inspector_single` drawing the Container card for a chart → fails at "no Container card".
     #[test]
     fn a_chart_shows_the_chart_card_and_not_the_frames() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         for _ in 0..3 {
             pass(&ctx, &mut app);
@@ -6195,7 +6195,7 @@ mod tests {
     /// slot, and the commit leaves the other series on the palette.
     #[test]
     fn a_series_colour_goes_through_the_pickers_slot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Line);
         let chart = app
             .session
@@ -6222,7 +6222,7 @@ mod tests {
     /// layers and loses its description, in one undo step.
     #[test]
     fn ctrl_e_flattens_a_chart() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Pie);
         let parts = app.session.doc.get(id).map_or(0, |n| n.children().len());
         app.flatten_selection();
@@ -6238,7 +6238,7 @@ mod tests {
     /// flip: `chart_tx` skipping `chart_others` → fails at "the second chart took the radius".
     #[test]
     fn a_multi_selection_of_charts_edits_each() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = charted(&ctx, ChartKind::Column);
         let b = app.session.ids.mint();
         let page = app.session.doc.first_page();
@@ -6329,7 +6329,7 @@ mod tests {
     /// flip: `drawn_extent` answering `auto_extent` → fails at "as drawn".
     #[test]
     fn auto_range_off_reads_the_drawn_extent() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = charted(&ctx, ChartKind::Column);
         assert!(app.session.commit(Transaction(vec![Operation::SetGeometry {
             id: a,
@@ -6470,7 +6470,7 @@ mod tests {
     /// flip: `with_fill` writing `Axis(false)` to the value axis → fails at "the category axis".
     #[test]
     fn axis_and_gridline_slots_write_their_own_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
         let lit =
@@ -6528,7 +6528,7 @@ mod tests {
     /// flip: `chart_tab_rows` drawing both axes → fails at "one axis at a time".
     #[test]
     fn the_card_offers_axis_gridline_neutral_and_track_colours() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = charted(&ctx, ChartKind::Column);
         app.chart_tab = ChartTab::Axes;
         let mut out = Vec::new();
@@ -6604,7 +6604,7 @@ mod tests {
     /// flip: `chart_colour_row` skipping the capsule → fails at "the variable's name".
     #[test]
     fn a_bound_series_row_names_its_variable() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let (var, _) = colour_var(&mut app, "brand/500", mastik_core::peniko::Color::WHITE);
         let col = app
@@ -6633,7 +6633,7 @@ mod tests {
     /// resolved → fails at "redrawn".
     #[test]
     fn style_pictures_follow_a_bound_variables_value() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let (var, mode) = colour_var(&mut app, "brand/500", mastik_core::peniko::Color::WHITE);
         let col = app
@@ -6672,7 +6672,7 @@ mod tests {
     /// picture draws the reference".
     #[test]
     fn the_head_picture_follows_references_and_highlight() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         for _ in 0..3 {
             pass(&ctx, &mut app);
@@ -6706,10 +6706,10 @@ mod tests {
     /// flip: `chart_picture` keyed without `shaped` → fails at "a font landed".
     #[test]
     fn the_head_picture_redraws_when_fonts_land() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let key = |ctx: &egui::Context| {
-            ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::new(("chart-picture", id))))
+            ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::unique(("chart-picture", id))))
                 .expect("the picture drew")
                 .key
         };
@@ -6827,7 +6827,7 @@ mod tests {
     /// flip: `chart_slot_targets` answering only `id` → fails at "the second chart took the gridlines".
     #[test]
     fn a_chart_colour_over_two_charts_writes_both() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_charts(&ctx);
         let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
         let slot = PaintSlot::Chart(ChartColour::Grid(true));
@@ -6865,7 +6865,7 @@ mod tests {
     /// "the second chart stacks".
     #[test]
     fn picking_the_lit_segment_brings_the_others_to_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_charts(&ctx);
         let mut stacked = chart_at(&app, a);
         stacked.options.bars.stacking = Stacking::Stacked;
@@ -6897,7 +6897,7 @@ mod tests {
     /// (`Options::carried`) → fails at "B's own extent".
     #[test]
     fn several_charts_each_take_an_edit_on_their_own() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_charts(&ctx);
         let mut big = chart_at(&app, b);
         for row in &mut big.table.rows {
@@ -6952,7 +6952,7 @@ mod tests {
     /// chart's variable → fails at "B keeps its own colour".
     #[test]
     fn a_bound_colours_percent_keeps_each_charts_own() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_charts(&ctx);
         let (var, _) = colour_var(&mut app, "grid", mastik_core::peniko::Color::WHITE);
         let slot = ChartColour::Grid(true);
@@ -6977,7 +6977,7 @@ mod tests {
     /// flip: `chart_labels_tab` leaving out the scatter's note → fails at its text.
     #[test]
     fn options_a_chart_does_not_draw_say_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = charted(&ctx, ChartKind::Scatter);
         app.chart_tab = ChartTab::Labels;
         let mut out = Vec::new();
@@ -7048,7 +7048,7 @@ mod tests {
     /// spoke colour".
     #[test]
     fn a_radars_axes_offer_what_it_draws() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // Each chart's value axis titled alike, so only the row's state differs.
         let look = |kind: ChartKind| {
             let (mut app, id) = charted(&ctx, kind);
@@ -7104,7 +7104,7 @@ mod tests {
     /// order → fails at "the bar under the pointer".
     #[test]
     fn a_mark_under_the_pointer_is_highlighted_by_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let mut chart = chart_at(&app, id);
         chart.options.bars.order = chart::Order::Descending;
@@ -7151,7 +7151,7 @@ mod tests {
     /// popover is open".
     #[test]
     fn a_double_clicked_reference_opens_its_popover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let mut chart = chart_at(&app, id);
         chart.references.push(chart::Reference {
@@ -7206,7 +7206,7 @@ mod tests {
             shapes.iter().for_each(|c| find(&c.shape, s, &mut out));
             out
         }
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let mut chart = chart_at(&app, id);
         chart.references.push(chart::Reference {
@@ -7235,7 +7235,7 @@ mod tests {
     /// flip: `mark_names` without its waterfall arm → fails at "a waterfall step".
     #[test]
     fn every_kind_names_its_marks_for_a_highlight() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let world_of = |app: &MastikApp, id: NodeId, role: chart::PartRole| {
             let chart = chart_at(app, id);
             let n = chart
@@ -7286,7 +7286,7 @@ mod tests {
     /// the *Label line ends* row given `Ok(())` → fails at "line ends disabled".
     #[test]
     fn the_card_offers_the_rows_the_model_has() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = charted(&ctx, ChartKind::Column);
         app.chart_tab = ChartTab::Marks;
         let mut out = Vec::new();
@@ -7356,7 +7356,7 @@ mod tests {
     /// `chart_set_theme` without its fills pass → fails at "the background turns".
     #[test]
     fn the_theme_turns_the_chart_dark() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         assert_eq!(background(&app, id), Some(chart::chrome(false).ground));
         pick_theme(&ctx, &mut app, chart::Theme::Dark);
@@ -7384,7 +7384,7 @@ mod tests {
     /// → fails at "the person's colour stays".
     #[test]
     fn a_chosen_background_stays_through_a_theme_pick() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let own = mastik_core::peniko::Color::from_rgb8(0x33, 0x66, 0x99);
         let tx = Transaction(vec![fills_with(&app.session.doc, id, 0, own)]);
@@ -7404,7 +7404,7 @@ mod tests {
     /// flip: `chart_series_rows` listing a pie's columns → fails at "the slice's row".
     #[test]
     fn a_pie_lists_and_colours_its_slices() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Pie);
         let marks = chart::named_marks(&chart_at(&app, id)).expect("named");
         let first = marks[0].0.clone();
@@ -7441,7 +7441,7 @@ mod tests {
     /// "its order is its own".
     #[test]
     fn a_styled_chart_folds_its_look_into_the_capsule() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let s = app.session.ids.mint_style();
         let ops = mastik_core::style::create_ops(
@@ -7517,7 +7517,7 @@ mod tests {
             tab_lacks(ChartKind::Pie, ChartTab::Axes),
             Some("A pie has no axes")
         );
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = charted(&ctx, ChartKind::Pie);
         app.chart_tab = ChartTab::Axes;
         let mut out = Vec::new();
@@ -7558,7 +7558,7 @@ mod tests {
     /// flip: `open_chart_tab` keeping `open_reference` → fails at "the popover closes".
     #[test]
     fn a_tab_switch_closes_the_old_tabs_popovers() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         app.chart_tab = ChartTab::References;
         app.open_reference = Some((id, 1));
@@ -7585,7 +7585,7 @@ mod tests {
     /// off".
     #[test]
     fn a_mixed_selection_offers_only_what_every_chart_takes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = charted(&ctx, ChartKind::Column);
         let (b, page) = (app.session.ids.mint(), app.session.doc.first_page());
         let mut lollipops = Chart::sample(ChartKind::Column);
@@ -7633,7 +7633,7 @@ mod tests {
             reads.contains(&format!("1 of {n} series")),
             "1 of {n}: {reads}"
         );
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Waterfall);
         let mut chart = chart_at(&app, id);
         chart.options.values.position = ValuePosition::Inside;
@@ -7716,7 +7716,7 @@ mod tests {
     /// flip: `series_values` ignoring `category_order` → fails at "sorted, the largest first".
     #[test]
     fn a_series_row_carries_what_it_reads() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         let mut out = Vec::new();
         for _ in 0..3 {

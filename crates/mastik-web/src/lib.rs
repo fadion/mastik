@@ -158,6 +158,11 @@ pub struct Player {
     on_phone: bool,
 }
 
+// Under `panic=unwind` wasm-bindgen asks an exported type to be `RefUnwindSafe`.
+// A method that panics is reported (`init`) and leaves the player as it stood,
+// asserted safe as `start` asserts its GPU setup.
+impl std::panic::RefUnwindSafe for Player {}
+
 enum Backend {
     Gpu(Box<Gpu>),
     Cpu(CanvasRenderingContext2d, VelloCpuRenderer),
@@ -709,6 +714,7 @@ impl Gpu {
             present_mode: wgpu::PresentMode::Fifo,
             desired_maximum_frame_latency: 2,
             alpha_mode: caps.alpha_modes.first().copied()?,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             view_formats: Vec::new(),
         };
         let blitter = wgpu::util::TextureBlitter::new(&device, format);
@@ -784,7 +790,7 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         self.blitter.copy(&self.device, &mut encoder, view, &out);
         self.queue.submit([encoder.finish()]);
-        frame.present();
+        self.queue.present(frame);
         Ok(())
     }
 }

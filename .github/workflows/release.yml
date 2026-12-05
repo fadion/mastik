@@ -71,7 +71,7 @@ jobs:
       # Pinned to the `wasm-bindgen` crate `crates/mastik-web/Cargo.toml` holds;
       # `build.sh` refuses any other version.
       - name: Install wasm-bindgen-cli
-        run: cargo install --locked wasm-bindgen-cli --version 0.2.108
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.127
       # The clang and wasip1 sysroot that build Luau's C++ into the scripts
       # player, pinned by version and digest. `ci.yml`'s `player` job reads the URL
       # and digest from this step, so keep each on one line.

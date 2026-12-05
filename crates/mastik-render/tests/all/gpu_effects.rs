@@ -248,7 +248,7 @@ fn render_gpu_over(
             timeout: None,
         })
         .expect("poll");
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((SIDE * SIDE * 4) as usize);
     for y in 0..SIDE {
         let row = (y * bpr) as usize;

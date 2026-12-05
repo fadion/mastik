@@ -558,11 +558,11 @@ fn family_actually_changed(chosen: Option<String>, current: &str, mixed: bool) -
 }
 
 /// Whether `ui` was not drawn on the previous pass: the first frame of a popup
-/// that has just opened. Keyed by `ui.id()`, so each dropdown keeps its own count.
+/// that has just opened. Keyed by `ui.scope_id()`, so each dropdown keeps its own count.
 fn just_opened(ui: &egui::Ui) -> bool {
     // Read first: nesting it inside `data_mut` deadlocks.
     let pass = ui.ctx().cumulative_pass_nr();
-    let id = ui.id().with("drawn-on-pass");
+    let id = ui.scope_id().with("drawn-on-pass");
     let last = ui.ctx().data_mut(|d| {
         let last = d.get_temp::<u64>(id);
         d.insert_temp(id, pass);
@@ -1126,7 +1126,7 @@ impl MastikApp {
         );
         let read_only =
             live || filled.is_some() || self.field_var(key).is_some() || shown.contains('\n');
-        let edit_id = egui::Id::new(("type-content", id));
+        let edit_id = egui::Id::unique(("type-content", id));
         let focused = ui.memory(|m| m.has_focus(edit_id));
         let mut text = match focused {
             true => ui
@@ -2109,7 +2109,7 @@ impl MastikApp {
             if !enabled {
                 ui.interact(
                     resp.response.rect,
-                    ui.id().with("dimmed-valign-row"),
+                    ui.scope_id().with("dimmed-valign-row"),
                     egui::Sense::empty(),
                 )
                 .on_hover_text("Only a fixed-height box has room to align in");
@@ -2189,7 +2189,7 @@ impl MastikApp {
             .display_node(subject.id)
             .and_then(|n| TextRef::of(n.kind()).map(|t| t.content.to_owned()))
             .unwrap_or_default();
-        let menu = egui::Area::new(egui::Id::new("type-menu"))
+        let menu = egui::Area::new(egui::Id::unique("type-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(screen.shrink(ui::SCREEN_MARGIN))
@@ -2295,7 +2295,7 @@ impl MastikApp {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
         let plan = specimen::plan(spec, subject, words);
-        let id = egui::Id::new("type-specimen-tile");
+        let id = egui::Id::unique("type-specimen-tile");
         let mut marks = None;
         let image = plan.as_ref().map(|plan| {
             let key = specimen::plan_key(plan, ppp, fonts);
@@ -3051,7 +3051,7 @@ impl MastikApp {
                 egui::vec2(MENU_INNER, CELL),
                 &mut self.feature_filter,
                 "Search features",
-                egui::Id::new("type-feature-search"),
+                egui::Id::unique("type-feature-search"),
             );
             let needle = self.feature_filter.to_lowercase();
             // Written once: the row loop and the reveal's count must agree.
@@ -3913,7 +3913,7 @@ impl MastikApp {
             if !wraps {
                 ui.interact(
                     gated.response.rect,
-                    ui.id().with("dimmed-wrap-section"),
+                    ui.scope_id().with("dimmed-wrap-section"),
                     egui::Sense::empty(),
                 )
                 .on_hover_text("Nothing to break: the lines do not wrap");
@@ -5889,7 +5889,7 @@ fn feature_row_sample(
     let side = |value: u16| {
         let features = specimen::with_feature(&style.features, tag, value);
         let key = specimen::row_sample_key(style, sample, &features, ink, ppp, fonts);
-        let id = egui::Id::new(("type-feature-sample", tag, value));
+        let id = egui::Id::unique(("type-feature-sample", tag, value));
         ui::tile_image(ctx, id, key, || {
             specimen::draw_row_sample(style, sample, features, FEATURE_SAMPLE_PX, ink, ppp)
         })
@@ -6335,7 +6335,7 @@ mod tests {
     #[test]
     fn the_features_reveal_asks_for_an_arrow_and_a_bare_label_asks_for_an_i_beam() {
         let hovered = |selectable: bool, hover_cursor: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
             let mut icon = egui::CursorIcon::Default;
@@ -6419,7 +6419,7 @@ mod tests {
     #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn a_combo_survives_a_click_in_its_search_field_but_not_a_pick() {
         let still_open = |close_outside: bool, hit_row: bool| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let _ = ctx.run_ui(Default::default(), |_| {});
             let click = |pos: egui::Pos2| {
@@ -6572,7 +6572,7 @@ mod tests {
     /// A choice row is tighter inside than outside, measured off the ink and the control.
     #[test]
     fn a_choice_row_groups_its_label_with_its_control() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let width = MENU_INNER - LIST_GUTTER;
@@ -6623,7 +6623,7 @@ mod tests {
     /// flip: `rect.width() + 1` in `feature_choice_row`'s combo width → fails at the fit assertion
     #[test]
     fn a_choice_row_lines_up_with_the_switch_rows_and_fits_the_list() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let width = MENU_INNER - LIST_GUTTER;
@@ -6932,7 +6932,7 @@ mod tests {
     /// The alignment row returns a non-empty button rect, and the popup anchors to it.
     #[test]
     fn the_alignment_row_hands_back_the_rect_the_popup_anchors_to() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut got: Option<egui::Rect> = None;
         let _ = ctx.run_ui(Default::default(), |ui| {
@@ -6963,7 +6963,7 @@ mod tests {
     #[test]
     fn the_alignment_row_lines_up_with_the_field_columns_above_it() {
         const CARD_INNER: f32 = 284.0 - ui::CARD_MARGIN_X * 2.0;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -7047,7 +7047,7 @@ mod tests {
         fn frame(ctx: &egui::Context, rows: usize, pinned: bool) -> f32 {
             let mut got = 0.0;
             let _ = ctx.run_ui(Default::default(), |ui| {
-                egui::Area::new(egui::Id::new("ratchet"))
+                egui::Area::new(egui::Id::unique("ratchet"))
                     .fixed_pos(egui::pos2(0.0, 0.0))
                     .show(ui.ctx(), |ui| {
                         ui.set_width(MENU_INNER);
@@ -7084,7 +7084,7 @@ mod tests {
         }
 
         for pinned in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut tall_first = 0.0;
             for _ in 0..2 {
@@ -7124,7 +7124,7 @@ mod tests {
     /// colour is only a fallback for `Color32::PLACEHOLDER` sections, so both are asserted.
     #[test]
     fn hovering_the_unit_changes_the_colour_it_is_actually_drawn_in() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         const W: f32 = 130.0;
@@ -7188,7 +7188,7 @@ mod tests {
     /// The hand-painted slider reaches both ends of its range despite the knob inset, and the middle.
     #[test]
     fn the_slider_reaches_both_ends_of_its_range() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         const W: f32 = 200.0;
@@ -7235,7 +7235,7 @@ mod tests {
     /// commits on), and a bare click reports nothing.
     #[test]
     fn a_scrub_reports_its_value_on_the_release_frame_and_a_click_reports_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         const W: f32 = 200.0;
@@ -7328,7 +7328,7 @@ mod tests {
     /// flip: restoring `current.is_some().then(…)` in `optional_length_field` → fails at the idle-frame assertion
     #[test]
     fn a_decoration_field_reports_on_a_change_and_on_the_release_and_not_when_idle() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         const W: f32 = 200.0;
@@ -7416,7 +7416,7 @@ mod tests {
     /// A field with a unit paints the width it was given, with the unit inside its border.
     #[test]
     fn a_field_with_a_unit_fills_its_width_and_keeps_the_unit_inside() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         const W: f32 = 268.0;
@@ -7490,7 +7490,7 @@ mod tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn nothing_in_the_popup_paints_past_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
@@ -7502,7 +7502,7 @@ mod tests {
                 egui::vec2(MENU_INNER, CELL),
                 &mut needle,
                 "Search features",
-                egui::Id::new("type-feature-search"),
+                egui::Id::unique("type-feature-search"),
             );
 
             let mut hex = "9184D9".to_string();
@@ -8001,7 +8001,7 @@ mod tests {
     /// The widest tab label fits its cell, since `ui::segment_label` clips nothing.
     #[test]
     fn the_spelled_out_tab_labels_fit_their_cells() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -8027,7 +8027,7 @@ mod tests {
     /// The segmented tracks inside a tab (full inner width, no close button) fit their labels.
     #[test]
     fn the_segmented_labels_inside_a_tab_fit_their_cells() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let font = egui::FontId::proportional(ui::SEGMENT_LABEL_PT);
@@ -8208,7 +8208,7 @@ mod cancel_gate {
     /// whether egui still calls it dragged.
     #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn dragged_after(events: Vec<egui::Event>) -> bool {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut v = 50.0_f64;
         let mut t = 0.0_f64;
         let at = egui::pos2(40.0, 20.0);
@@ -8358,7 +8358,7 @@ mod content_row_tests {
     #[test]
     fn a_click_on_the_content_field_focuses_it() {
         let (ctx, mut app, id) = app_with_text();
-        let edit_id = egui::Id::new(("type-content", id));
+        let edit_id = egui::Id::unique(("type-content", id));
         let frame = |app: &mut crate::app::MastikApp, events: Vec<egui::Event>| {
             let subject = TypeSubject::of(app, id).expect("a subject");
             let mut row = egui::Rect::NOTHING;
@@ -8446,6 +8446,8 @@ mod content_row_tests {
     fn the_content_text_sits_on_the_rows_centre() {
         let (ctx, mut app, id) = app_with_text();
         let subject = TypeSubject::of(&app, id).expect("a subject");
+        // At 2× a half point is a whole pixel (`ui::drawn_text`).
+        ctx.set_pixels_per_point(2.0);
         let mut row = egui::Rect::NOTHING;
         let mut out = None;
         for _ in 0..3 {
@@ -8457,22 +8459,13 @@ mod content_row_tests {
             }));
         }
         assert_eq!(row.height(), ROW_H, "fixture: the row is laid out");
-        let text = out
-            .expect("a frame ran")
-            .shapes
-            .iter()
-            .find_map(|cs| match &cs.shape {
-                egui::Shape::Text(t) if t.galley.text() == "hello" => {
-                    Some(t.galley.rect.translate(t.pos.to_vec2()))
-                }
-                _ => None,
-            })
-            .expect("the field draws the content");
+        let out = out.expect("a frame ran");
+        let text = crate::ui::drawn_text(&out, "hello");
+        let want = crate::ui::drawn_centre(row.center().y, text.height(), out.pixels_per_point);
         assert!(
-            (text.center().y - row.center().y).abs() < 0.01,
-            "text centred at {}, the row at {}",
+            (text.center().y - want).abs() < 0.01,
+            "text centred at {}, the row's line at {want}",
             text.center().y,
-            row.center().y
         );
     }
 }
@@ -8482,7 +8475,7 @@ mod content_row_tests {
 #[cfg(test)]
 fn app_with_text_of(content: &str) -> (egui::Context, crate::app::MastikApp, mastik_core::NodeId) {
     use mastik_core::{Document, Operation, Transaction};
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     crate::theme::install(&ctx);
     let mut app = crate::app::MastikApp::headless(&ctx);
     let mut ids = mastik_core::IdSource::new(1);
@@ -8534,7 +8527,7 @@ mod several_layer_tests {
 
     /// Three selected text layers: sizes 20, 20, 32; weights 400, 700, 400.
     fn three() -> (egui::Context, MastikApp, Vec<NodeId>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(1);
@@ -9437,7 +9430,7 @@ mod skip_ink_tests {
 
     /// A headless app holding one text node whose defaults carry `attr`, and its id.
     fn app_with(attr: CharAttr) -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -10002,7 +9995,7 @@ mod family_list_scroll_tests {
     /// on the current family".
     #[test]
     fn the_family_list_opens_on_the_current_family() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let names: Vec<String> = (0..200).map(|i| format!("Family {i:03}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -10017,7 +10010,7 @@ mod family_list_scroll_tests {
                     app.family_list(ui, current);
                 }
                 let id = ui.make_persistent_id(egui::IdSalt::new("scroll_area"));
-                y = egui::scroll_area::State::load(ui.ctx(), id).map(|s| s.offset.y);
+                y = egui::scroll_area::State::load(ui.ctx(), id).map(|s| s.clamped_offset().y);
             });
             y.unwrap_or(0.0)
         };
@@ -10056,7 +10049,7 @@ mod family_list_scroll_tests {
     /// only in a popup with less room than the list.
     #[test]
     fn the_family_list_keeps_one_height_whatever_it_matches() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let names: Vec<String> = (0..200).map(|i| format!("Family {i:03}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -10085,7 +10078,7 @@ mod family_list_scroll_tests {
     /// into the search".
     #[test]
     fn a_family_dropdown_opens_with_its_search_focused() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let names: Vec<String> = (0..20).map(|i| format!("Family {i:03}")).collect();
@@ -10151,7 +10144,7 @@ mod axis_valve_tests {
 
     /// A selected text node whose `wght` coordinate is already off the default (`403`).
     fn app_with_wght(value: f64) -> (egui::Context, MastikApp, NodeId, Vec<AxisSetting>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(3);
@@ -10520,7 +10513,7 @@ mod axis_valve_tests {
     /// flip: dropping `mixed_text` from the formatter → fails at the dash.
     #[test]
     fn an_axis_field_over_two_disagreeing_runs_shows_a_dash() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x4A5);
@@ -10663,7 +10656,7 @@ mod bare_caret_readout_tests {
 
     /// `"hello world"` with `Size(40)` over its first five bytes and a node default of 16.
     fn app_with_ragged_text() -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x51E);
@@ -10982,7 +10975,7 @@ mod feature_mixed_tests {
     /// `"alpha bravo"` with `liga 1` over the whole node and `tnum 1` over bytes 6..11:
     /// the runs agree about `liga` and disagree about `tnum`.
     fn app_with_two_feature_runs() -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x0F7);
@@ -11557,7 +11550,7 @@ mod wrap_gate_tests {
     use mastik_core::{Document, IdSource, NodeId, Operation, Transaction};
 
     fn app_wrapping(wrap: WrapMode) -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(1);

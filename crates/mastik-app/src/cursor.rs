@@ -1508,9 +1508,9 @@ fn digits(ctx: &egui::Context, scale: f32, text: &str) -> Option<(i32, i32, Vec<
         for y in 0..gh {
             for x in 0..gw {
                 let a = atlas
-                    .pixels
+                    .pixels()
                     .get(
-                        (usize::from(min[1]) + y as usize) * atlas.size[0]
+                        (usize::from(min[1]) + y as usize) * atlas.width()
                             + usize::from(min[0])
                             + x as usize,
                     )
@@ -1530,7 +1530,7 @@ mod tests {
     /// A context with the theme's fonts installed. `fonts_mut` panics until a
     /// pass has run, so one is run here.
     fn context() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         ctx

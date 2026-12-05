@@ -838,7 +838,7 @@ mod tests {
     /// size".
     #[test]
     fn a_layers_card_gives_its_own_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let card = crate::palette::tests::add_rect(&mut app);
@@ -861,7 +861,7 @@ mod tests {
     /// "in the icon font".
     #[test]
     fn the_counts_glyph_is_drawn_in_the_icon_font() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let page = mastik_core::IdSource::new(1).mint();

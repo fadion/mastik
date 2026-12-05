@@ -465,7 +465,7 @@ mod leak {
     /// "swap picker open"; `paint_mark` tagging a mark with `row.name` → "compare".
     #[test]
     fn no_surface_draws_a_name_in_private_mode() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [_, rect, copy, main, set]) = fixture(&ctx);
         // Control: the fixture's names are drawn when private mode is off.
@@ -725,7 +725,7 @@ mod leak {
     /// "declined".
     #[test]
     fn combine_as_variants_declines_in_private_mode() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, [_, _, _, main, _]) = fixture(&ctx);
         let page = app.session.page;
@@ -756,7 +756,7 @@ mod leak {
     /// preference is left as it was".
     #[test]
     fn the_chord_turns_it_on_and_the_pill_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = fixture(&ctx);
         app.prefs.private = false;
@@ -778,20 +778,22 @@ mod leak {
         let pill = |texts: &[String]| texts.iter().any(|t| t == "Private mode");
         let frame_with = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let mut frame = eframe::Frame::_new_kittest();
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::pos2(0.0, 0.0),
-                    egui::vec2(1320.0, 820.0),
-                )),
-                modifiers: egui::Modifiers {
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::pos2(0.0, 0.0),
+                        egui::vec2(1320.0, 820.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                egui::Modifiers {
                     ctrl: true,
                     shift: true,
                     command: true,
                     ..Default::default()
                 },
-                events,
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         };
         assert!(
@@ -801,7 +803,11 @@ mod leak {
         frame_with(&mut app, chord());
         assert!(app.prefs.private, "the chord turns it on");
         assert!(
-            pill(&drawn(&ctx, &mut app, Vec::new())),
+            pill(&drawn(
+                &ctx,
+                &mut app,
+                vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]
+            )),
             "and the pill shows it"
         );
         assert!(
@@ -811,7 +817,11 @@ mod leak {
         frame_with(&mut app, chord());
         assert!(!app.prefs.private, "the chord again turns it off");
         assert!(
-            !pill(&drawn(&ctx, &mut app, Vec::new())),
+            !pill(&drawn(
+                &ctx,
+                &mut app,
+                vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]
+            )),
             "and the pill goes"
         );
     }
@@ -829,7 +839,7 @@ mod leak {
         use crate::kits::index::{Load, kits_in};
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
         const MARKS: [&str; 4] = ["Atlas", "Badge", "Forms", "Landing"];
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("private");
         let (kit, _, badge) = file_kit(&root);
@@ -943,7 +953,7 @@ mod leak {
     #[test]
     fn the_library_draws_no_name_in_private_mode() {
         use crate::library::{project, state::Library, store};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = std::env::temp_dir().join(format!("mastik-private-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

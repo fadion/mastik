@@ -1041,7 +1041,7 @@ mod tests {
     /// position check behind it fails too.
     #[test]
     fn apply_crop_keeps_the_cut_and_undo_brings_the_rest_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let right = mastik_core::kurbo::Rect::new(0.5, 0.0, 1.0, 1.0);
         let (mut app, rect, old) = app_with(&ctx, mastik_core::ImageFit::Crop, right);
         let frame = {
@@ -1098,7 +1098,7 @@ mod tests {
     /// `picture_busy` → fails at "the first job stays".
     #[test]
     fn a_second_apply_crop_waits_for_the_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let right = mastik_core::kurbo::Rect::new(0.5, 0.0, 1.0, 1.0);
         let (mut app, rect, _) = app_with(&ctx, mastik_core::ImageFit::Crop, right);
         app.apply_crop(rect, 0);
@@ -1116,7 +1116,7 @@ mod tests {
     /// revision check → fails at "the original stays".
     #[test]
     fn a_rewrite_is_dropped_when_the_document_moved_meanwhile() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let right = mastik_core::kurbo::Rect::new(0.5, 0.0, 1.0, 1.0);
         let (mut app, rect, old) = app_with(&ctx, mastik_core::ImageFit::Crop, right);
         app.apply_crop(rect, 0);
@@ -1160,7 +1160,7 @@ mod tests {
     /// revision it was asked of → fails at "the retouch lands".
     #[test]
     fn a_retouch_lands_after_an_edit_meanwhile() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
@@ -1191,7 +1191,7 @@ mod tests {
     /// flip: `poll_pictures` without its tab check → fails at "b untouched".
     #[test]
     fn a_retouch_lands_only_in_its_own_tab() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let doc = app.session.doc.clone();
@@ -1239,7 +1239,7 @@ mod tests {
     /// `d.max` → `d.min` → fails at "the largest".
     #[test]
     fn a_pictures_weight_is_its_largest_drawn_size_over_every_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let mut ids = IdSource::new(0x91E);
@@ -1293,7 +1293,7 @@ mod tests {
     /// flip: `asked` ignoring `alpha` → fails at "PNG keeps the transparency".
     #[test]
     fn the_reduce_card_keeps_alpha_and_answers_only_what_is_asked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         app.open_reduce(rect, old);
@@ -1347,7 +1347,7 @@ mod tests {
     /// (fails at `!has_image(&old)`); without the tile scale → at "each tile".
     #[test]
     fn reduce_lands_on_every_layer_showing_the_picture() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let mut ids = IdSource::new(0x91D);
@@ -1512,7 +1512,7 @@ mod tests {
     /// *Remove unused pictures* takes out only what nothing shows, as one step.
     #[test]
     fn remove_unused_takes_only_the_orphans() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, used) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let orphan = ImageId("sha256:orphan".into());
@@ -1548,7 +1548,7 @@ mod tests {
     /// fails at "the picture comes back".
     #[test]
     fn a_revert_under_a_purge_brings_the_picture_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, picture) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         assert!(
@@ -1579,7 +1579,7 @@ mod tests {
     /// fails at "the copy keeps its picture".
     #[test]
     fn a_revert_of_a_placed_picture_keeps_it_for_a_later_copy() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let page = app.session.doc.first_page();
@@ -1663,7 +1663,7 @@ mod tests {
     /// shows the retouched picture".
     #[test]
     fn done_writes_the_dabs_as_one_retouch_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         cloned_dab(&mut app, rect);
@@ -1710,7 +1710,7 @@ mod tests {
     /// flip: `dispatch` without the retouch arm for Undo → fails at "the dab goes".
     #[test]
     fn the_modes_undo_and_escape_touch_only_the_dabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         let depth = app.session.history.undo_depth();
@@ -1743,7 +1743,7 @@ mod tests {
     /// fails at "the dabs stay".
     #[test]
     fn done_while_a_rewrite_runs_keeps_the_dabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, _) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         cloned_dab(&mut app, rect);
@@ -1771,7 +1771,7 @@ mod tests {
     /// gives.
     #[test]
     fn retouch_refuses_a_locked_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, _) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         assert_eq!(app.retouch_refusal(rect, 0), None);
@@ -1791,7 +1791,7 @@ mod tests {
     #[test]
     fn escape_mid_scrub_of_the_brush_size_keeps_the_mode() {
         use crate::repeat::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, _) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         cloned_dab(&mut app, rect);
@@ -1859,7 +1859,7 @@ mod tests {
     #[test]
     fn the_brush_ring_stays_off_the_card() {
         use crate::repeat::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect, _) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         cloned_dab(&mut app, rect);

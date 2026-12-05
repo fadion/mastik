@@ -79,7 +79,7 @@ mod tests {
         let doc = mastik_core::Document::new(ids.mint());
         crate::library::store::write_document(&path, &doc).unwrap();
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         // The one headless app that takes the queue, so no other test's frame
         // drains it.

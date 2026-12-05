@@ -511,13 +511,15 @@ mod tests {
     ) {
         let time = ctx.input(|i| i.time) + 0.1;
         let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(RECT),
-                time: Some(time),
-                modifiers: mods,
-                events,
-                ..Default::default()
-            },
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(RECT),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                mods,
+            ),
             |ui| app.canvas_ui(ui),
         );
     }
@@ -617,7 +619,7 @@ mod tests {
     /// at "all four".
     #[test]
     fn a_corner_dot_sets_every_corner_and_alt_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(&ctx, square(120.0));
         drag(
             &ctx,
@@ -645,7 +647,7 @@ mod tests {
     /// The radius stops at half the shorter side.
     #[test]
     fn a_corner_dot_stops_at_half_the_shorter_side() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(&ctx, square(120.0));
         drag(
             &ctx,
@@ -660,7 +662,7 @@ mod tests {
     /// A shape under 48 pt on screen shows no dots.
     #[test]
     fn a_small_shape_has_no_dots() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = app_with(&ctx, square(40.0));
         let at = app.to_screen(Point::new(112.0, 72.0), RECT, 1.0);
         assert_eq!(app.shape_handle_at(at, RECT, 1.0), None);
@@ -676,7 +678,7 @@ mod tests {
     /// on the 15° step.
     #[test]
     fn the_end_dot_sets_the_sweep() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(
             &ctx,
             NodeKind::Ellipse {
@@ -707,7 +709,7 @@ mod tests {
     /// flip: `stopped` returning the raw angle → fails at "stays whole".
     #[test]
     fn the_sweep_stops_at_360() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with(
             &ctx,
             NodeKind::Ellipse {
@@ -776,7 +778,7 @@ mod tests {
     /// crossing → fails at "still whole at 180°".
     #[test]
     fn the_sweep_stop_holds_until_the_pointer_comes_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let whole = NodeKind::Ellipse {
             size: Size::new(120.0, 120.0),
             arc: EllipseArc::default(),
@@ -791,7 +793,7 @@ mod tests {
     /// fails at "the end held".
     #[test]
     fn a_start_dragged_past_its_end_holds_the_end() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let quarter = NodeKind::Ellipse {
             size: Size::new(120.0, 120.0),
             arc: EllipseArc {
@@ -814,7 +816,7 @@ mod tests {
     /// flip: basing the drag on the stored radius → fails at "the drag lowers it".
     #[test]
     fn an_over_half_radius_drags_from_its_dot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let pill = NodeKind::Rect {
             size: Size::new(160.0, 60.0),
             corner_radii: RoundedRectRadii::from_single_radius(999.0),
@@ -854,7 +856,7 @@ mod tests {
     /// that path never reaches `shape_drag_tx` either way.
     #[test]
     fn a_drag_back_on_a_half_unit_radius_commits_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let pill = NodeKind::Rect {
             size: Size::new(160.0, 61.0),
             corner_radii: RoundedRectRadii::from_single_radius(999.0),

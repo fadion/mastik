@@ -724,7 +724,7 @@ fn filters(ui: &mut egui::Ui, r: &Review, filter: &mut Option<Change>) {
         let chip = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, ui::CONTROL_H));
         let mut slot = ui.new_child(
             egui::UiBuilder::new()
-                .id(ui.id().with(("tokens-chip", label.as_str())))
+                .scope_id(ui.scope_id().with(("tokens-chip", label.as_str())))
                 .max_rect(chip),
         );
         let (_, resp, ink) = ui::button_face(&mut slot, chip.size(), FieldButton::on_if(on));
@@ -1199,7 +1199,7 @@ mod tests {
 }"##;
 
     fn app() -> (egui::Context, MastikApp) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let app = MastikApp::headless(&ctx);
         (ctx, app)
@@ -1510,15 +1510,17 @@ mod tests {
         app.open_tokens_import(path, false);
         let canvas = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1200.0, 760.0));
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>, modifiers| {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1320.0, 820.0),
-                )),
-                events,
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1320.0, 820.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                ..Default::default()
-            };
+            );
             let _ = ctx.run_ui(input, |ui| app.tokens_import_ui(ui.ctx(), canvas));
         };
         let none = egui::Modifiers::NONE;
@@ -1526,7 +1528,7 @@ mod tests {
             frame(&mut app, vec![], none);
         }
         let boxed = ctx
-            .memory(|m| m.area_rect(egui::Id::new("tokens-import")))
+            .memory(|m| m.area_rect(egui::Id::unique("tokens-import")))
             .expect("the box is laid out");
         // Under the title, the chips, a divider and the column header.
         let at = egui::pos2(
@@ -1586,11 +1588,7 @@ mod tests {
     fn a_dropped_json_opens_the_review() {
         let (ctx, mut app) = app();
         let input = egui::RawInput {
-            dropped_files: vec![egui::DroppedFile {
-                name: "tokens.json".to_string(),
-                bytes: Some(FILE.as_bytes().to_vec().into()),
-                ..Default::default()
-            }],
+            dropped_files: vec![crate::import::drop_bytes("tokens.json", FILE.as_bytes())],
             ..Default::default()
         };
         let _ = ctx.run_ui(input, |ui| app.take_dropped_images(ui.ctx()));

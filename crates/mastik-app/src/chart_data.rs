@@ -771,7 +771,7 @@ impl MastikApp {
         // The import box is modal over it: the grid lets go of the keyboard while
         // it is up, and takes it back after.
         if self.chart_import.is_some() {
-            let grid = egui::Id::new(GRID_ID);
+            let grid = egui::Id::unique(GRID_ID);
             ctx.memory_mut(|m| m.surrender_focus(grid));
             open.focus = true;
             return;
@@ -1548,7 +1548,7 @@ fn grid(
         Heads::Fills(_, w) => w,
         _ => &[],
     };
-    let grid_id = egui::Id::new(GRID_ID);
+    let grid_id = egui::Id::unique(GRID_ID);
     let content = egui::vec2(GUTTER + COL_W * nc as f32, ROW_H * (nr as f32 + 1.0));
     let editing = s.edit.is_some() || s.rename.is_some();
     keys(ui, chart, s, linked, act, grid_id, editing);
@@ -1726,12 +1726,20 @@ fn grid(
                     } else {
                         color::text()
                     };
-                    let galley = p.layout_no_wrap(text.clone(), font.clone(), ink);
-                    let x = if numeric.get(c) == Some(&true) && chart::parse_number(text).is_some()
-                    {
-                        rc.right() - CELL_PAD - galley.size().x
-                    } else {
-                        rc.left() + CELL_PAD
+                    // A number sits right, laid out right-aligned as the cell's edit
+                    // lays it: epaint aligns such a row by its ink, not its advance,
+                    // so typing into it does not move it.
+                    let right =
+                        numeric.get(c) == Some(&true) && chart::parse_number(text).is_some();
+                    let mut job =
+                        egui::text::LayoutJob::simple_singleline(text.clone(), font.clone(), ink);
+                    if right {
+                        job.halign = egui::Align::RIGHT;
+                    }
+                    let galley = p.layout_job(job);
+                    let x = match right {
+                        true => rc.right() - CELL_PAD,
+                        false => rc.left() + CELL_PAD,
                     };
                     let clip = p.with_clip_rect(rc.shrink(1.0).intersect(p.clip_rect()));
                     clip.galley(
@@ -1943,7 +1951,7 @@ fn grid(
                 Some(true) => egui::Align::Max,
                 _ => egui::Align::Min,
             };
-            let id = egui::Id::new((GRID_ID, "cell"));
+            let id = egui::Id::unique((GRID_ID, "cell"));
             let resp = ui::label_edit_set(ui, rc, &mut e.text, id, ui::CONTROL_PT, align);
             if s.focus {
                 resp.request_focus();
@@ -1966,7 +1974,7 @@ fn grid(
             let edge = egui::Stroke::new(1.5, color::accent());
             p.rect_filled(hr, 0.0, theme::color::field());
             p.rect_stroke(hr, 0.0, edge, egui::StrokeKind::Inside);
-            let id = egui::Id::new((GRID_ID, "rename"));
+            let id = egui::Id::unique((GRID_ID, "rename"));
             let resp = ui::label_edit_set(ui, hr, text, id, ui::SMALL_PT, egui::Align::Min);
             if s.focus {
                 resp.request_focus();
@@ -2246,7 +2254,7 @@ fn menus(
         Menu::Header(_, p) | Menu::Row(_, _, p) => p,
     };
     // Kept on screen by the size it drew at last frame, its rows varying by menu.
-    let area_id = egui::Id::new("chart-data-menu");
+    let area_id = egui::Id::unique("chart-data-menu");
     let size = ui
         .ctx()
         .memory(|m| m.area_rect(area_id))
@@ -2629,7 +2637,7 @@ mod tests {
     /// flip: the header's name galley laid out with `layout_no_wrap` → fails at "clear of the mark".
     #[test]
     fn a_long_header_name_stops_short_of_its_role_mark() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut sample = Chart::sample(ChartKind::Column);
@@ -2659,7 +2667,11 @@ mod tests {
                 _ => None,
             }
         }
-        let at = |s: &str| out.iter().find_map(|c| find(&c.shape, s));
+        // The text as seen: a copy laid out wholly outside its clip draws nothing.
+        let at = |s: &str| {
+            out.iter()
+                .find_map(|c| find(&c.shape, s).filter(|r| r.intersects(c.clip_rect)))
+        };
         let name = at("A category name").expect("the header's name is drawn");
         let mark = at(icon::KEY).expect("the key is drawn");
         assert!(
@@ -2677,7 +2689,7 @@ mod tests {
     /// match → fails at "a right-click opens it".
     #[test]
     fn a_right_click_opens_the_header_menu() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(
@@ -2688,7 +2700,7 @@ mod tests {
             pass(&ctx, &mut app, Vec::new());
         }
         let grid = ctx
-            .read_response(egui::Id::new(GRID_ID))
+            .read_response(egui::Id::unique(GRID_ID))
             .expect("the grid is drawn")
             .rect;
         let y = grid.top() + ROW_H / 2.0;
@@ -2722,10 +2734,10 @@ mod tests {
     /// at "the sorted header wears the arrow".
     #[test]
     fn the_sorted_column_wears_its_arrow_while_the_order_holds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let grid = ctx
-            .read_response(egui::Id::new(GRID_ID))
+            .read_response(egui::Id::unique(GRID_ID))
             .expect("the grid is drawn")
             .rect;
         let header = egui::pos2(grid.left() + GUTTER + COL_W * 1.5, grid.top() + ROW_H / 2.0);
@@ -2786,7 +2798,7 @@ mod tests {
     /// flip: `chart_data_ui` closing on any other selection → fails at "stays open".
     #[test]
     fn the_window_stays_open_when_the_selection_moves_off() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         app.session.selection.clear();
         for _ in 0..2 {
@@ -2816,7 +2828,7 @@ mod tests {
     /// `Escape` twice closes the window.
     #[test]
     fn typing_in_the_grid_commits_a_cell_and_moves_down() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.insert_chart_at(
@@ -2872,7 +2884,7 @@ mod tests {
     /// at "the set takes the cell".
     #[test]
     fn a_chart_reading_a_data_set_edits_the_set() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let set = mastik_core::list::DataSet {
             id: app.session.ids.mint_data_set(),
@@ -2908,7 +2920,7 @@ mod tests {
     /// fails at "the set loses the column".
     #[test]
     fn a_chart_on_a_set_remaps_itself_and_edits_the_sets_table() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let set = mastik_core::list::DataSet {
             id: app.session.ids.mint_data_set(),
@@ -2966,7 +2978,7 @@ mod tests {
     /// flip: `new_table` not calling `type_into_cell` → fails at "typed into".
     #[test]
     fn data_tables_makes_a_table_and_types_into_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, chart) = opened(&ctx);
         app.close_chart_data();
         app.open_data_tables();
@@ -3007,7 +3019,7 @@ mod tests {
     /// refusal (`OpError::DataSetRead`) keeps the table too.
     #[test]
     fn delete_table_only_takes_an_unread_table() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, chart) = opened(&ctx);
         app.new_table();
         app.new_table();
@@ -3033,7 +3045,7 @@ mod tests {
     /// "Save as table is drawn".
     #[test]
     fn save_as_table_makes_the_charts_table_a_data_set() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let before = app.session.doc.get(id).unwrap().chart().unwrap().clone();
         let name = app.session.doc.get(id).unwrap().name().to_string();
@@ -3058,7 +3070,7 @@ mod tests {
     /// kept name → fails at "renamed".
     #[test]
     fn a_charts_head_renames_its_table() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
         app.chart_data.as_mut().unwrap().naming = Some("Revenue".into());
@@ -3104,7 +3116,7 @@ mod tests {
     /// → fails at "on the note's line".
     #[test]
     fn the_heads_name_field_keeps_the_notes_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
         app.chart_data.as_mut().unwrap().naming = None;
@@ -3137,7 +3149,7 @@ mod tests {
     /// ladder leaves it open".
     #[test]
     fn escape_in_an_edit_drops_it_and_keeps_the_window() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
         let name = app.session.doc.data_set(sid).unwrap().name.clone();
@@ -3183,7 +3195,7 @@ mod tests {
     /// flip: `rename_button` answering every click → fails at "kept, closed".
     #[test]
     fn the_rename_button_opens_and_keeps_the_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
         app.chart_data.as_mut().unwrap().naming = None;
@@ -3224,7 +3236,7 @@ mod tests {
     /// "the set holds the link".
     #[test]
     fn a_linked_chart_saved_as_a_table_hands_its_link_to_the_set() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let link = chart::DataLink {
@@ -3274,8 +3286,11 @@ mod tests {
         let out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         fn find(shape: &egui::Shape, s: &str) -> Option<egui::Pos2> {
             match shape {
+                // Where it is drawn: its position rounded to the pixel grid, as a
+                // `TextEdit` rounds its own line (`ui::drawn_text`).
                 egui::Shape::Text(t) if t.galley.text() == s => {
-                    Some(t.pos + t.galley.rect.center().to_vec2())
+                    let at = egui::emath::GuiRounding::round_to_pixels(t.pos, 1.0);
+                    Some(at + t.galley.rect.center().to_vec2())
                 }
                 egui::Shape::Vec(v) => v.iter().find_map(|x| find(x, s)),
                 _ => None,
@@ -3292,7 +3307,7 @@ mod tests {
     /// at "one baseline".
     #[test]
     fn the_title_note_sits_on_the_titles_baseline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let name = app.session.doc.get(id).unwrap().name().to_string();
         let mut frame = eframe::Frame::_new_kittest();
@@ -3335,7 +3350,7 @@ mod tests {
     /// flip: `grid` laying the edit as a `ui::text_field` → fails at "in place".
     #[test]
     fn a_cell_typed_into_keeps_its_text_in_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
         for at in [(0, 0), (0, 1)] {
@@ -3384,7 +3399,7 @@ mod tests {
     /// flip: `grid` clamping the cursor to the table as it was before the add → fails at "on the new row".
     #[test]
     fn add_row_moves_onto_it_and_keeps_the_typing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
         let rows = t.rows.len();
@@ -3410,7 +3425,7 @@ mod tests {
     /// and `menus`' own `Menu::place` check), so no single flip bites.
     #[test]
     fn a_menu_on_a_column_undone_away_closes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let cols = table_of(&app, id).columns.len();
         let at = text_pos(&ctx, &mut app, "Add column");
@@ -3439,7 +3454,7 @@ mod tests {
     /// `with_typed` → fails at "the typing kept its row".
     #[test]
     fn a_row_inserted_above_keeps_the_typing_in_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
         let data = app.chart_data.as_mut().unwrap();
@@ -3462,7 +3477,7 @@ mod tests {
     /// on → fails at "written nowhere".
     #[test]
     fn a_table_changed_under_the_typing_drops_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
         let data = app.chart_data.as_mut().unwrap();
@@ -3515,7 +3530,7 @@ mod tests {
     /// menu's row without its cells → fails at "the row menu closed".
     #[test]
     fn a_menu_follows_its_column_through_an_outside_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
         let picked = t.columns[1].id;
@@ -3555,7 +3570,7 @@ mod tests {
     /// `menus` checking a row menu by `Menu::place` → fails at "the menu stays".
     #[test]
     fn a_row_menu_opened_on_the_typed_row_stays_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
         let data = app.chart_data.as_mut().unwrap();
@@ -3565,7 +3580,7 @@ mod tests {
             pass(&ctx, &mut app, Vec::new());
         }
         let grid = ctx
-            .read_response(egui::Id::new(GRID_ID))
+            .read_response(egui::Id::unique(GRID_ID))
             .expect("the grid is drawn")
             .rect;
         let at = egui::pos2(grid.left() + GUTTER / 2.0, grid.top() + ROW_H * 2.5);
@@ -3593,7 +3608,7 @@ mod tests {
     /// "its own column".
     #[test]
     fn a_rename_follows_its_column_through_an_outside_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let picked = table_of(&app, id).columns[1].id;
         let data = app.chart_data.as_mut().unwrap();
@@ -3621,7 +3636,7 @@ mod tests {
     /// flip: `commit_rename` writing the name as typed → fails at "numbered".
     #[test]
     fn a_rename_onto_a_taken_name_is_numbered() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let first = table_of(&app, id).columns[0].name.clone();
         let picked = table_of(&app, id).columns[1].id;
@@ -3639,13 +3654,13 @@ mod tests {
     /// flip: `menus` not calling `ui::keep_escape` → fails at "the menu closed".
     #[test]
     fn escape_on_a_menu_closes_only_the_menu() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = opened(&ctx);
         app.chart_data.as_mut().unwrap().menu =
             Some(Menu::Header(ColumnId(0), egui::pos2(500.0, 400.0)));
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            ctx.memory(|m| m.has_focus(egui::Id::new(GRID_ID))),
+            ctx.memory(|m| m.has_focus(egui::Id::unique(GRID_ID))),
             "fixture: the grid has the keyboard"
         );
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
@@ -3661,7 +3676,7 @@ mod tests {
     /// fails at "both characters".
     #[test]
     fn keys_typed_in_one_frame_all_land() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         pass(
             &ctx,
@@ -3679,7 +3694,7 @@ mod tests {
     /// `grid` not calling `ui::keep_tab` → fails at the cursor's cell.
     #[test]
     fn tab_scrolls_the_cursor_into_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut wide = Chart::sample(ChartKind::Column);
@@ -3692,7 +3707,7 @@ mod tests {
             pass(&ctx, &mut app, Vec::new());
         }
         let left = |ctx: &egui::Context| {
-            ctx.read_response(egui::Id::new(GRID_ID))
+            ctx.read_response(egui::Id::unique(GRID_ID))
                 .expect("the grid is drawn")
                 .rect
                 .left()
@@ -3715,11 +3730,11 @@ mod tests {
     /// flip: `grid` asking the cell's focus back every pass → fails at "let go".
     #[test]
     fn a_cell_typed_into_lets_go_of_the_keyboard() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         pass(&ctx, &mut app, vec![egui::Event::Text("7".into())]);
         pass(&ctx, &mut app, Vec::new());
-        let cell = egui::Id::new((GRID_ID, "cell"));
+        let cell = egui::Id::unique((GRID_ID, "cell"));
         assert!(
             ctx.memory(|m| m.has_focus(cell)),
             "fixture: the cell has the keyboard"
@@ -3737,7 +3752,7 @@ mod tests {
     /// "only the view".
     #[test]
     fn the_dim_grid_draws_only_the_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut long = Chart::sample(ChartKind::Column);
@@ -3779,7 +3794,7 @@ mod tests {
     /// between".
     #[test]
     fn neighbouring_cells_share_one_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = opened(&ctx);
         let mut frame = eframe::Frame::_new_kittest();
         let input = egui::RawInput {
@@ -3791,7 +3806,7 @@ mod tests {
         };
         let out = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
         let grid = ctx
-            .read_response(egui::Id::new(GRID_ID))
+            .read_response(egui::Id::unique(GRID_ID))
             .expect("the grid")
             .rect;
         // Row 0's middle, and the boundaries left of column 0 and between 0 and 1.

@@ -154,7 +154,7 @@ fn maximized(ctx: &egui::Context) -> bool {
 /// click that dismisses a menu is spent doing so, and a double-click that closed
 /// a menu with its first half must not maximize with its second.
 pub(crate) fn drag_strip(ui: &mut egui::Ui, rect: Rect, act: bool) {
-    strip(ui, rect, act, Id::new("window-drag-strip"));
+    strip(ui, rect, act, Id::unique("window-drag-strip"));
 }
 
 /// [`drag_strip`] under `id`; [`above_modal`] lays a second strip in the same
@@ -205,12 +205,12 @@ fn strip(ui: &mut egui::Ui, rect: Rect, act: bool, id: Id) {
 
 /// The key `drag_strip` notes its rectangle and pass under.
 fn bar_key() -> Id {
-    Id::new("window-drag-strip").with("rect")
+    Id::unique("window-drag-strip").with("rect")
 }
 
 /// The key `settings::card` notes a card's rectangle under ([`note_card`]).
 fn card_key() -> Id {
-    Id::new("chrome-modal-card")
+    Id::unique("chrome-modal-card")
 }
 
 /// Note that a modal card was drawn this pass, at `rect`, for [`above_modal`].
@@ -240,7 +240,7 @@ pub(crate) fn above_modal(ctx: &egui::Context, chrome: Chrome) {
     let bar = ctx.data(|d| d.get_temp::<(Rect, u64)>(bar_key()));
     let bar = bar.filter(|&(r, at)| at == pass && !r.intersects(card));
     if let (true, Some((bar, _))) = (chrome.draws_own_controls(), bar) {
-        let id = Id::new("chrome-above-modal");
+        let id = Id::unique("chrome-above-modal");
         egui::Area::new(id)
             .order(Order::Foreground)
             .fixed_pos(bar.min)
@@ -394,7 +394,7 @@ pub(crate) fn focus_strip(ctx: &egui::Context, chrome: Chrome) {
     if !chrome.draws_own_controls() {
         return;
     }
-    let id = Id::new("focus-strip");
+    let id = Id::unique("focus-strip");
     let screen = ctx.content_rect();
     let strip = Rect::from_min_size(screen.min, Vec2::new(screen.width(), STRIP_H));
     let (pointer, down) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
@@ -483,7 +483,7 @@ fn zones(screen: Rect) -> [(ResizeDirection, Rect); 12] {
 
 /// The area id of the `i`th of [`zones`]; each corner direction names two areas.
 fn zone_id(i: usize, direction: ResizeDirection) -> Id {
-    Id::new(("window-resize", i, format!("{direction:?}")))
+    Id::unique(("window-resize", i, format!("{direction:?}")))
 }
 
 fn cursor(direction: ResizeDirection) -> CursorIcon {
@@ -708,7 +708,7 @@ mod tests {
     }
 
     fn fresh() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = frame(&ctx, Vec::new(), false);
         ctx
@@ -790,7 +790,7 @@ mod tests {
         }
         assert!(sent.contains(&C::Maximized(true)), "double-click: {sent:?}");
 
-        // A click elsewhere, then a fast double-click: egui 0.35 counts a triple
+        // A click elsewhere, then a fast double-click: egui counts a triple
         // and answers `double_clicked()` false; the app's own count does not.
         let ctx = fresh();
         let elsewhere = Pos2::new(100.0, 23.0);
@@ -880,7 +880,7 @@ mod tests {
         let mut canvas = false;
         let out = ctx.run_ui(input, |ui| {
             canvas = ui
-                .interact(SCREEN, Id::new("canvas"), Sense::click_and_drag())
+                .interact(SCREEN, Id::unique("canvas"), Sense::click_and_drag())
                 .clicked();
             resize_zones(ui.ctx(), chrome);
             focus_strip(ui.ctx(), chrome);
@@ -914,7 +914,7 @@ mod tests {
     }
 
     fn fresh_focus() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = focus_frame(&ctx, Vec::new(), false);
         ctx
@@ -962,7 +962,7 @@ mod tests {
                 false,
             );
         }
-        let out = ctx.data(|d| d.get_temp::<bool>(Id::new("focus-strip")));
+        let out = ctx.data(|d| d.get_temp::<bool>(Id::unique("focus-strip")));
         assert_eq!(out, Some(false), "a held button reveals nothing");
     }
 

@@ -226,7 +226,7 @@ mod tests {
     /// "the same pixels".
     #[test]
     fn the_lattice_picks_the_pixels_the_snapped_lines_did() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
         let (mut compared, mut ties) = (0usize, 0usize);
@@ -320,7 +320,7 @@ mod tests {
     /// on → fails at "falls back".
     #[test]
     fn headless_the_adaptive_grid_falls_back_to_egui_lines() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
@@ -356,7 +356,7 @@ mod tests {
     /// "in the Settings ink".
     #[test]
     fn the_egui_lines_draw_in_the_settings_ink() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
         app.show_rulers = false;
@@ -377,7 +377,7 @@ mod tests {
     /// fails at 7.99 with the switch on.
     #[test]
     fn the_grid_is_on_at_the_threshold_and_off_below_it_and_off_when_switched_off() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         for (zoom, want) in [(7.99, false), (VISIBLE_AT_ZOOM, true), (8.01, true)] {
             app.session.camera.zoom = zoom;
@@ -403,7 +403,7 @@ mod tests {
     /// first vertical clears the ruler bar".
     #[test]
     fn the_lattice_does_not_run_under_the_ruler_bars() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
         app.session.camera.zoom = 16.0;
@@ -454,7 +454,7 @@ mod tests {
     /// "a cell is one world unit" on that axis.
     #[test]
     fn a_cell_is_one_world_unit_and_wide_enough_to_read_at_the_threshold() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
         app.show_rulers = false;
@@ -492,7 +492,7 @@ mod tests {
     /// → fails at "centred on a device pixel".
     #[test]
     fn an_egui_grid_line_covers_one_whole_device_pixel() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.show_grid = true;
         app.show_rulers = false;

@@ -276,7 +276,7 @@ mod tests {
     /// A session holding one kit instance, its main vendored into the vault:
     /// the app, the instance and the main.
     fn with_kit_instance() -> (MastikApp, NodeId, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut lids = IdSource::new(0xAD);
         let lroot = lids.mint();
@@ -381,7 +381,7 @@ mod tests {
 
     /// A headless app holding `n` rects on its first page.
     fn with_rects(n: usize) -> (MastikApp, Vec<NodeId>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
         let ids: Vec<NodeId> = (0..n).map(|_| app.session.ids.mint()).collect();

@@ -47,7 +47,7 @@ impl MastikApp {
             .and_then(|p| ctx.layer_id_at(p))
             .is_some_and(|l| l.order >= egui::Order::Foreground);
         let mut close = false;
-        let shown = egui::Area::new(egui::Id::new("motion-key-popover"))
+        let shown = egui::Area::new(egui::Id::unique("motion-key-popover"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::CENTER_BOTTOM)
             .fixed_pos(at.center_top() - egui::vec2(0.0, ui::MENU_GAP))
@@ -220,8 +220,8 @@ impl MastikApp {
         let was = (a + f64::from(first.ms) * b).round();
         // Both land on release, so a scrub holds its number until then.
         let (time_held, value_held) = (
-            egui::Id::new("motion-key-time"),
-            egui::Id::new("motion-key-value"),
+            egui::Id::unique("motion-key-time"),
+            egui::Id::unique("motion-key-value"),
         );
         let mut ms = motion::panel::scrub_held(ui, time_held, was);
         let mut out: Option<Transaction> = None;
@@ -563,7 +563,7 @@ impl MastikApp {
                     .on_hover_text("Where each step falls in its share of the segment");
                 });
                 // Read only: the steps are set in the fields above.
-                let id = ui.id().with("key-steps-graph");
+                let id = ui.scope_id().with("key-steps-graph");
                 ui::ease_graph(ui, id, Ease::Steps { count, jump }, None, w);
             }
         }

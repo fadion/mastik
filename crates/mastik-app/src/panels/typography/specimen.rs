@@ -308,7 +308,7 @@ pub(super) struct Memory {
 }
 
 fn memory_id() -> egui::Id {
-    egui::Id::new("type-specimen")
+    egui::Id::unique("type-specimen")
 }
 
 impl Memory {
@@ -1524,7 +1524,7 @@ mod tests {
     fn app_of(
         parts: &[(&str, BlockStyle, ParagraphStyle)],
     ) -> (egui::Context, MastikApp, Vec<NodeId>) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(1);
@@ -1606,7 +1606,7 @@ mod tests {
     }
 
     fn popover(ctx: &egui::Context) -> egui::Rect {
-        ctx.memory(|m| m.area_rect(egui::Id::new("type-menu")))
+        ctx.memory(|m| m.area_rect(egui::Id::unique("type-menu")))
             .expect("the type popover is up")
     }
 
@@ -1944,7 +1944,7 @@ mod tests {
         app.type_menu = Some(TypeTab::Character);
         settle(&ctx, &mut app, Vec::new());
         let key = |ctx: &egui::Context| {
-            ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::new("type-specimen-tile")))
+            ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::unique("type-specimen-tile")))
                 .expect("the specimen drew")
                 .key
         };
@@ -1983,7 +1983,7 @@ mod tests {
             panic!("fixture: Inter lists a feature with a sample");
         };
         for value in [0, 1] {
-            let id = egui::Id::new(("type-feature-sample", t, value));
+            let id = egui::Id::unique(("type-feature-sample", t, value));
             assert!(
                 ctx.data(|d| d.get_temp::<ui::TileImage>(id)).is_some(),
                 "the row's before and after, {t} = {value}"
@@ -2082,7 +2082,7 @@ mod tests {
             Some(Spec::Case),
             "follows the pointer"
         );
-        let id = egui::Id::new("type-specimen-tile");
+        let id = egui::Id::unique("type-specimen-tile");
         assert!(
             ctx.data(|d| d.get_temp::<ui::TileImage>(id)).is_some(),
             "and draws a texture"

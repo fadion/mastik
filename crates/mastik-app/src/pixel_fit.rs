@@ -75,7 +75,6 @@ impl MastikApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui;
     use mastik_core::kurbo::{Affine, Point, Rect};
     use mastik_core::{NodeKind, Operation};
 
@@ -89,7 +88,7 @@ mod tests {
     fn pixel_fit_fits_the_selection_in_one_step() {
         use mastik_core::kurbo::{BezPath, Size};
         use mastik_core::{Brush, Stroke, keyed_by_position};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();

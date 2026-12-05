@@ -115,14 +115,14 @@ impl MastikApp {
             ui::card_rule(ui);
             // Last frame's composer with the gap above it, so the thread leaves
             // it exactly its room and the card's foot keeps the card's inset.
-            let composer_id = ui.id().with("composer-h");
+            let composer_id = ui.scope_id().with("composer-h");
             let composer_h: f32 = ui.data(|d| d.get_temp(composer_id)).unwrap_or(106.0);
             let thread_h = (ui.available_height() - composer_h).max(40.0);
             // The thread's last room, content height and whether it was held
             // at its end. egui keeps a scroll at its end only after painting,
             // so when the room changes under a thread held there, its offset
             // is set here or the messages lag the composer by a frame.
-            let fit_id = ui.id().with("thread-fit");
+            let fit_id = ui.scope_id().with("thread-fit");
             let fit: Option<(f32, f32, bool)> = ui.data(|d| d.get_temp(fit_id));
             let mut scroll = egui::ScrollArea::vertical()
                 .id_salt("assistant-thread")
@@ -144,7 +144,7 @@ impl MastikApp {
                 })
                 .inner;
             let room = out.inner_rect.height();
-            let at_end = out.state.offset.y >= out.content_size.y - room - 0.5;
+            let at_end = out.state.clamped_offset().y >= out.content_size.y - room - 0.5;
             ui.data_mut(|d| d.insert_temp(fit_id, (room, out.content_size.y, at_end)));
             let top = ui.cursor().top();
             self.assistant_composer(ui, blocked.as_ref(), &mut acts);
@@ -171,13 +171,13 @@ impl MastikApp {
                 rect.bottom() - 12.0,
             ),
         );
-        let edge_resp = egui::Area::new(egui::Id::new("assistant-edge"))
+        let edge_resp = egui::Area::new(egui::Id::unique("assistant-edge"))
             .order(egui::Order::Foreground)
             .fixed_pos(edge.min)
             .show(ctx, |ui| {
                 ui::drag_edge(
                     ui,
-                    egui::Id::new("assistant-edge-band"),
+                    egui::Id::unique("assistant-edge-band"),
                     edge,
                     true,
                     &mut self.assistant.edge,
@@ -561,7 +561,7 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         let total = parts.iter().filter(|p| matches!(p, Part::Tool(_))).count();
-        let fold_id = egui::Id::new(("assistant-unfold", self.assistant.thread_epoch, msg));
+        let fold_id = egui::Id::unique(("assistant-unfold", self.assistant.thread_epoch, msg));
         let unfolded = ui.data(|d| d.get_temp::<bool>(fold_id).unwrap_or(false));
         let mut seen = 0;
         let layer = |id: &str| self.layer_name(id);
@@ -619,7 +619,7 @@ impl MastikApp {
         details: &str,
         acts: &mut Vec<Act>,
     ) {
-        let details_id = egui::Id::new(("assistant-details", self.assistant.thread_epoch, msg));
+        let details_id = egui::Id::unique(("assistant-details", self.assistant.thread_epoch, msg));
         egui::Frame::NONE
             .fill(color::danger_900())
             .stroke(egui::Stroke::new(1.0, color::danger_800()))
@@ -722,7 +722,7 @@ impl MastikApp {
         context_bar(ui, self.assistant.context());
         let running = self.assistant.running();
         let stopping = self.assistant_stopping();
-        let edit_id = egui::Id::new("assistant-composer");
+        let edit_id = egui::Id::unique("assistant-composer");
         let chips = self.assistant.chips.clone();
         let scope = self.assistant.scope.clone();
         // A scope whose frame is gone names nothing in the hint.
@@ -1377,7 +1377,7 @@ fn context_bar(ui: &mut egui::Ui, reading: Option<ai::Reading>) {
     let panel_gap = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = CONTEXT_GAP;
     let w = ui.available_width();
-    ui::level_bar(ui, egui::Id::new("assistant-context"), w, share).on_hover_ui(|ui| {
+    ui::level_bar(ui, egui::Id::unique("assistant-context"), w, share).on_hover_ui(|ui| {
         ui.label(egui::RichText::new(head).color(theme::text::strong()));
         ui.label(counts);
         ui.label(egui::RichText::new(note).color(theme::text::dim()));
@@ -1460,7 +1460,7 @@ mod tests {
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut engine = crate::mcp::Engine::default();
@@ -1562,7 +1562,7 @@ mod tests {
     /// flip: `context_bar` setting `CONTEXT_GAP` after the bar → fails at "over the composer".
     #[test]
     fn the_context_bar_sits_nearer_the_composer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let layout = |reading: Option<ai::Reading>| {
@@ -1614,7 +1614,7 @@ mod tests {
     /// at "the scope stays".
     #[test]
     fn a_scope_stays_after_a_question_and_goes_with_its_frame() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.prefs.assistant.agent = "claude".into();
         let h = app.prefs.assistant.harness().expect("an agent");
@@ -1674,7 +1674,7 @@ mod tests {
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut engine = crate::mcp::Engine::default();
         let mut call = |app: &mut MastikApp, tool: &str, args: Value| {

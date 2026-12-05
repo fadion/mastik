@@ -1050,7 +1050,7 @@ impl MastikApp {
         }
         for (vertical, r) in pills {
             painter.rect_filled(r, egui::CornerRadius::same(3), ink);
-            let id = ui.id().with(("mirror-axis", vertical));
+            let id = ui.scope_id().with(("mirror-axis", vertical));
             let hit = r.expand(3.0);
             self.mirror_grips.pills.push((Grip::Axis(vertical), hit));
             let resp = ui
@@ -1207,7 +1207,7 @@ impl MastikApp {
         let resp = ui
             .interact(
                 hit,
-                ui.id().with("mirror-centre"),
+                ui.scope_id().with("mirror-centre"),
                 egui::Sense::click_and_drag(),
             )
             .on_hover_cursor(egui::CursorIcon::Move)
@@ -1386,7 +1386,7 @@ impl MastikApp {
     /// bar's, over the switch it shows ([`Self::mirror`]): the axes, the current
     /// one lit as a dropdown's choice, and *Reset axis*.
     pub(crate) fn mirror_flyout(&mut self, ctx: &egui::Context, button: egui::Rect) {
-        let id = egui::Id::new("mirror-flyout");
+        let id = egui::Id::unique("mirror-flyout");
         let m = self.mirror();
         let current = m.axes;
         let centre = current == Axes::Centre;
@@ -1655,7 +1655,7 @@ mod tests {
     /// with the mirror off, lands nowhere the chip names.
     #[test]
     fn the_chip_names_a_point_that_lands_on_the_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         assert_eq!(
             app.lands_on_axis(Point::new(104.0, 50.0), false),
@@ -1671,7 +1671,7 @@ mod tests {
     /// flip: `mirror_chrome` skipping the chip → fails at the first assertion.
     #[test]
     fn the_on_axis_chip_is_painted_by_the_axis_only() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -1704,7 +1704,7 @@ mod tests {
     /// flip: `pin_mirror_axes` doing nothing → fails at the second assertion.
     #[test]
     fn a_run_on_open_canvas_pins_the_axes_where_the_view_was() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
         app.session
@@ -1726,7 +1726,7 @@ mod tests {
     /// around"; `symmetric_edit` without its radial arm → fails at "still five".
     #[test]
     fn the_pen_lands_a_radial_run_that_point_editing_keeps() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         app.session.mirror = Mirror {
             axes: Axes::Centre,
@@ -1771,14 +1771,14 @@ mod tests {
     #[test]
     fn the_flyout_keeps_one_height_and_the_button_its_glyph() {
         use crate::repeat::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         app.mirror_open = true;
         let height = |app: &mut MastikApp| {
             for _ in 0..4 {
                 let _ = pass(&ctx, app, Vec::new());
             }
-            ctx.memory(|m| m.area_rect(egui::Id::new("mirror-flyout")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("mirror-flyout")))
                 .expect("the flyout is up")
                 .height()
         };
@@ -1802,14 +1802,14 @@ mod tests {
     fn a_right_click_winds_a_copies_scrub_back() {
         use crate::repeat::tests::scrub_then_right_click;
         for outside in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let mut app = mirroring_pen(&ctx);
             app.session.mirror.axes = Axes::Centre;
             app.mirror_open = true;
             scrub_then_right_click(
                 &ctx,
                 &mut app,
-                egui::Id::new("mirror-flyout"),
+                egui::Id::unique("mirror-flyout"),
                 "Copies",
                 |at| match outside {
                     true => egui::pos2(700.0, 500.0),
@@ -1838,7 +1838,7 @@ mod tests {
     /// flip: `finish_pen` creating from the pen's anchors alone → fails at the closed assertion.
     #[test]
     fn the_pen_lands_the_mirrored_run_as_one_path() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
         app.session
@@ -1953,7 +1953,7 @@ mod tests {
     /// flip: `finish_pen` without `mark_mirrored` → fails at the first assertion.
     #[test]
     fn a_path_drawn_mirrored_is_saved_mirrored_and_badged() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, id) = mirrored_diamond(&ctx);
         assert!(mirror_of(&app, id).vertical);
         let marks = crate::canvas::size_badge_marks(&app.session.doc, &[id]);
@@ -1969,7 +1969,7 @@ mod tests {
     /// flip: `points_tx` writing through `tools::rewrite_path` → fails at "the image followed".
     #[test]
     fn a_point_drag_on_a_mirrored_path_mirrors_onto_the_image() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let left = index_of(&app, id, Point::new(60.0, 50.0));
         app.points.set_one(id, left);
@@ -1985,7 +1985,7 @@ mod tests {
     /// The top anchor sits on the axis: dragged sideways, it only slides along it.
     #[test]
     fn an_axis_point_is_locked_to_the_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let top = index_of(&app, id, Point::new(100.0, 10.0));
         app.points.set_one(id, top);
@@ -1999,7 +1999,7 @@ mod tests {
     /// flip: `delete_points` without `with_mirrored_points` → fails at "the image went".
     #[test]
     fn deleting_a_point_deletes_its_image() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let left = index_of(&app, id, Point::new(60.0, 50.0));
         app.points.set_one(id, left);
@@ -2013,7 +2013,7 @@ mod tests {
     /// flip: `insert_point` inserting only `(at, t)` → fails at the anchor count.
     #[test]
     fn adding_a_point_adds_its_image() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         // On the top-left edge, a quarter of the way from the top.
         app.add_point_at(Point::new(90.0, 20.0));
@@ -2029,7 +2029,7 @@ mod tests {
     /// flip: the inverse `GeometryPatch::Path` carrying `mirror: None` → fails at "back".
     #[test]
     fn a_lopsided_edit_drops_the_axis_and_undo_restores_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let world = app.session.resolved.world_transform(id).unwrap();
         let (_, mut subs) = {
@@ -2056,7 +2056,7 @@ mod tests {
     /// flip: `mirror_frame` skipping the edited path's own axes → fails at "drawn".
     #[test]
     fn the_node_tool_draws_a_mirrored_paths_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, id) = mirrored_diamond(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -2091,7 +2091,7 @@ mod tests {
     /// Flatten takes a lone mirrored path, and leaves it plain and where it was.
     #[test]
     fn flatten_makes_a_mirrored_path_plain() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         app.choose_tool(crate::tools::Tool::Select);
         app.session.selection.set_one(id);
@@ -2105,7 +2105,7 @@ mod tests {
     /// axis, whatever the drawing switch says.
     #[test]
     fn a_new_run_inside_a_mirrored_path_mirrors_across_its_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let world = app.session.resolved.world_transform(id).unwrap();
         let Some(NodeKind::Path {
@@ -2150,7 +2150,7 @@ mod tests {
     /// at "on the axis".
     #[test]
     fn a_run_inside_a_mirrored_path_lands_on_its_axis() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let world = app.session.resolved.world_transform(id).unwrap();
         app.pen = Some(crate::preview::PenState {
@@ -2258,7 +2258,7 @@ mod tests {
     /// middle".
     #[test]
     fn the_axes_stay_with_the_frame_the_run_began_in() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.page;
         let frame = |id, x: f64| mastik_core::Operation::CreateNode {
@@ -2350,7 +2350,7 @@ mod tests {
     /// flip: `axis_frame` taking the frame under the axes' crossing → fails at "off the frame".
     #[test]
     fn the_axis_runs_through_the_frame_under_the_pointer_or_down_the_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
@@ -2404,7 +2404,7 @@ mod tests {
     /// flip: `normal_mode_input` without the pill's claim → fails at "the pen plants nothing".
     #[test]
     fn a_drag_on_the_pill_moves_the_axis_and_draws_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         canvas_frame(&ctx, &mut app, Vec::new());
@@ -2434,7 +2434,7 @@ mod tests {
     /// flip: `cancel_gesture` without the pill's arm → fails at "put back".
     #[test]
     fn a_right_click_mid_drag_puts_the_axis_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         canvas_frame(&ctx, &mut app, Vec::new());
@@ -2475,7 +2475,7 @@ mod tests {
     /// fails at "the right button moves nothing".
     #[test]
     fn only_the_left_button_drags_the_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
@@ -2517,7 +2517,7 @@ mod tests {
     /// flip: `centre_chrome` without its click arm → fails at "a point on the centre".
     #[test]
     fn a_pen_click_on_the_centre_grip_places_a_point_there() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
@@ -2585,7 +2585,7 @@ mod tests {
     /// "ends on the centre".
     #[test]
     fn a_double_click_on_the_centre_grip_ends_the_run_there() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
@@ -2622,7 +2622,7 @@ mod tests {
     /// fails at "about A's middle", and in its minted arm at "a minted run".
     #[test]
     fn a_run_lands_about_the_frame_it_began_in() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.page;
         let frame = |id, x: f64| mastik_core::Operation::CreateNode {
@@ -2701,7 +2701,7 @@ mod tests {
     /// flip: the chip reading the frame under no point → fails at "on the grip".
     #[test]
     fn the_centre_grips_ring_sits_on_the_grip() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
@@ -2752,7 +2752,7 @@ mod tests {
     /// begun".
     #[test]
     fn the_node_tools_pen_starts_a_subpath_on_the_centre() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.pen = Some(crate::preview::PenState {
@@ -2799,7 +2799,7 @@ mod tests {
     /// flip: `grip_pans` never called → fails at "the view pans".
     #[test]
     fn a_middle_drag_on_a_grip_pans() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
@@ -2829,7 +2829,7 @@ mod tests {
     /// flip: `grip_pans` without its Space arm → fails at "the view pans".
     #[test]
     fn a_space_drag_on_a_grip_pans() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
@@ -2872,7 +2872,7 @@ mod tests {
     /// fails at "the next edit starts off too".
     #[test]
     fn a_path_edits_pen_mirrors_through_its_own_switch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         let page = app.session.page;
         app.pen = Some(crate::preview::PenState {
@@ -2919,7 +2919,7 @@ mod tests {
     /// flip: `choose_tool` without the reset → fails at "leaving the pen".
     #[test]
     fn leaving_the_pen_puts_the_axis_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         app.choose_tool(crate::tools::Tool::Pencil);
         assert!(app.session.mirror.at.is_some(), "the pencil keeps it");

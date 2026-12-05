@@ -1264,7 +1264,7 @@ pub(crate) mod tests {
     #[test]
     fn a_kit_held_only_through_its_variables_waits() {
         use mastik_core::variable::{Cell, KitMode, KitModes, Mode, VarKind, VarOrigin, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("tokens-only");
         let (path, kit, _, dot) = file_kit(&root);
         let mut app = MastikApp::headless(&ctx);
@@ -1351,7 +1351,7 @@ pub(crate) mod tests {
     /// back.
     #[test]
     fn a_newer_publish_waits_and_accept_all_takes_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("accept");
         let (path, kit, badge, dot) = file_kit(&root);
         let (mut app, inst) = consumer(&ctx, &root, &kit, badge);
@@ -1405,7 +1405,7 @@ pub(crate) mod tests {
     /// `update_holding` → fails at "Pill keeps its version".
     #[test]
     fn a_review_takes_the_ticked_components_and_leaves_the_rest() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("review");
         let (path, kit, badge, dot) = file_kit(&root);
         let mut kids = IdSource::new(0xAD);
@@ -1539,7 +1539,7 @@ pub(crate) mod tests {
     #[test]
     fn a_publish_while_open_is_noticed_by_the_next_look() {
         use super::WATCH_EVERY;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("watch");
         let (path, kit, badge, dot) = file_kit(&root);
         let (mut app, _) = consumer(&ctx, &root, &kit, badge);
@@ -1589,7 +1589,7 @@ pub(crate) mod tests {
     /// Flip, run: `current` without its version comparison fails *"not v4's"*.
     #[test]
     fn a_publish_read_after_the_scan_is_not_the_scans_version() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("race");
         let (path, kit, badge, dot) = file_kit(&root);
         let (mut app, _) = consumer(&ctx, &root, &kit, badge);
@@ -1619,7 +1619,7 @@ pub(crate) mod tests {
     /// instance still linked, and the toast says where it went.
     #[test]
     fn a_removed_component_lands_local_at_the_top_right() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("local");
         let (path, kit, badge, _) = file_kit(&root);
         let (mut app, inst) = consumer(&ctx, &root, &kit, badge);
@@ -1658,7 +1658,7 @@ pub(crate) mod tests {
     /// not.
     #[test]
     fn a_kit_instance_names_its_kit_and_accepts_its_own_update() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("card");
         let (path, kit, badge, dot) = file_kit(&root);
@@ -1717,7 +1717,7 @@ pub(crate) mod tests {
     /// selected there and leaves the way back, which leaving the kit ends.
     #[test]
     fn make_local_and_go_to_main_in_the_kit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("local-go");
         let (path, kit, badge, _) = file_kit(&root);
         let (mut app, inst) = consumer(&ctx, &root, &kit, badge);
@@ -1765,7 +1765,7 @@ pub(crate) mod tests {
     /// kit's components local takes it off the list.
     #[test]
     fn kits_used_lists_the_status_and_make_all_local_empties_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("used");
         let (path, kit, badge, dot) = file_kit(&root);
@@ -1835,7 +1835,7 @@ pub(crate) mod tests {
     /// time fails *"v5's change arrived"*, the dot still at full opacity.
     #[test]
     fn an_accept_never_takes_a_stale_copy() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("stale");
         let (path, kit, badge, dot) = file_kit(&root);
         let (mut app, inst) = consumer(&ctx, &root, &kit, badge);
@@ -1992,7 +1992,7 @@ pub(crate) mod tests {
     /// 2.
     #[test]
     fn make_local_counts_what_follows_and_what_the_kit_keeps() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut ids = IdSource::new(0xA1);
         let r = ids.mint();
         let mut kit = Document::new(r);
@@ -2076,7 +2076,7 @@ pub(crate) mod tests {
     /// Flip, run: the old wording fails *"nothing was updated"*.
     #[test]
     fn an_accept_that_cannot_read_a_kit_says_nothing_was_updated() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("unreadable");
         let (path, kit, badge, dot) = file_kit(&root);
         let (mut app, _) = consumer(&ctx, &root, &kit, badge);
@@ -2125,7 +2125,7 @@ pub(crate) mod tests {
     /// the undo's *"Undo"*.
     #[test]
     fn one_kits_accept_needing_another_kits_update_takes_both_or_says_why() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("retry");
         let frame = |id, parent, index, name: &str| Operation::CreateNode {
             id,
@@ -2297,7 +2297,7 @@ pub(crate) mod tests {
     /// out fails *"stacked, not overlapping"*, both at the origin.
     #[test]
     fn make_all_local_reveals_a_set_and_a_main_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("all-local");
         let (kit, set, badge) = crate::kits::picker::tests::file_kit(&root);
@@ -2446,7 +2446,7 @@ pub(crate) mod tests {
     /// on disk keeps the typing"* with `Some("hello")`.
     #[test]
     fn leaving_the_kit_keeps_what_was_typed_in_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-leave");
         let (path, kit, badge, _) = file_kit(&root);
         let (mut app, inst) = consumer(&ctx, &root, &kit, badge);
@@ -2476,7 +2476,7 @@ pub(crate) mod tests {
     /// after the accept.
     #[test]
     fn an_accept_commits_what_was_typed_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-accept");
         let (path, kit, badge, dot) = file_kit(&root);
         let (mut app, _) = consumer(&ctx, &root, &kit, badge);
@@ -2508,7 +2508,7 @@ pub(crate) mod tests {
     /// `publish_now` fail *"the publish holds the typing"* with `Some("hello")`.
     #[test]
     fn a_publish_holds_what_was_typed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("text-publish");
         let (path, _, badge, _) = file_kit(&root);
         let mut app = MastikApp::headless(&ctx);

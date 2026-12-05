@@ -267,7 +267,7 @@ mod tests {
     /// release cuts it into two paths named as it was, in one *Knife* step.
     #[test]
     fn a_drag_across_a_shape_previews_and_cuts_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_rect(&ctx);
         assert_eq!(app.session.status().text, HINT, "said on arming");
         press(&mut app, Point::new(40.0, -20.0));
@@ -293,7 +293,7 @@ mod tests {
     /// drag wandered through; and a cut that crosses nothing says so.
     #[test]
     fn shift_cuts_straight_and_a_miss_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_rect(&ctx);
         press(&mut app, Point::new(-20.0, 30.0));
         app.knife_drag_to(&[Point::new(30.0, 200.0), Point::new(130.0, 30.0)], true);
@@ -313,7 +313,7 @@ mod tests {
     /// flip: `cancel_gesture` not taking `knife` → fails at "there was a cut to drop".
     #[test]
     fn a_right_click_drops_the_cut() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_rect(&ctx);
         press(&mut app, Point::new(40.0, -20.0));
         app.knife_drag_to(&[Point::new(50.0, 90.0)], false);

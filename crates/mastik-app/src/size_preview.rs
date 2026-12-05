@@ -458,7 +458,7 @@ impl MastikApp {
         let mut hovered_tile: Option<(usize, usize, egui::Rect)> = None;
         let mut menu_button = None;
 
-        let area = egui::Area::new(egui::Id::new("size-preview"))
+        let area = egui::Area::new(egui::Id::unique("size-preview"))
             .order(egui::Order::Middle)
             .fade_in(false)
             .pivot(egui::Align2::LEFT_BOTTOM)
@@ -711,7 +711,7 @@ impl MastikApp {
         button: egui::Rect,
         next: &mut SizePreviewPrefs,
     ) {
-        let id = egui::Id::new("size-preview-menu");
+        let id = egui::Id::unique("size-preview-menu");
         let labels: Vec<String> = SIZE_CHOICES.iter().map(u32::to_string).collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         let w = ui::menu_check_width(ctx, &refs, ui::MENU_PAD, MENU_W);
@@ -761,10 +761,10 @@ impl MastikApp {
         else {
             return;
         };
-        let [w, _] = tex.size();
+        let [w, _] = tex.resolution();
         let zoom = LOUPE_ZOOM;
         let side = w as f32 * zoom;
-        egui::Area::new(egui::Id::new("size-preview-loupe"))
+        egui::Area::new(egui::Id::unique("size-preview-loupe"))
             .order(egui::Order::Foreground)
             .interactable(false)
             .pivot(egui::Align2::LEFT_BOTTOM)
@@ -853,7 +853,7 @@ mod tests {
         shown
             .textures
             .iter()
-            .map(|row| row.iter().map(|t| t.size()[0]).collect())
+            .map(|row| row.iter().map(|t| t.resolution()[0]).collect())
             .collect()
     }
 
@@ -864,7 +864,7 @@ mod tests {
     /// minimap is hidden".
     #[test]
     fn a_layer_renders_at_each_size_in_the_minimaps_corner() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_preview(&ctx);
         assert_eq!(sides(&app), [vec![16, 20, 24, 32, 48]]);
         pass(&ctx, &mut app, Vec::new());
@@ -873,11 +873,11 @@ mod tests {
             "nothing changed, nothing rendering"
         );
         assert!(
-            ctx.memory(|m| m.area_rect(egui::Id::new("minimap")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("minimap")))
                 .is_none()
                 || !ctx.memory(|m| m.areas().visible_last_frame(&egui::LayerId::new(
                     egui::Order::Middle,
-                    egui::Id::new("minimap")
+                    egui::Id::unique("minimap")
                 ))),
             "the minimap is hidden"
         );
@@ -891,7 +891,7 @@ mod tests {
     /// flip: `render` ignoring `want.pixels` → fails at the pixels-on sides.
     #[test]
     fn pixels_on_renders_each_size_at_its_own_pixels() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         ctx.set_pixels_per_point(2.0);
         let (mut app, _) = app_with_preview(&ctx);
         settle(&ctx, &mut app);
@@ -907,7 +907,7 @@ mod tests {
     /// flip: `size_preview_ui`'s hidden branch keeping the copy → fails at "hidden".
     #[test]
     fn the_copy_is_let_go_when_no_render_follows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_preview(&ctx);
         assert!(app.size_preview.taken.is_some(), "the fixture rendered");
         app.show_size_preview = false;
@@ -927,7 +927,7 @@ mod tests {
     /// flip: `Want` keyed without `shaped` → fails at "a font landed".
     #[test]
     fn the_tiles_redraw_when_fonts_land() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_preview(&ctx);
         pass(&ctx, &mut app, Vec::new());
         assert!(app.size_preview.job.is_none(), "settled");
@@ -943,7 +943,7 @@ mod tests {
     /// layer is deleted the pin lets go and the card follows the selection.
     #[test]
     fn the_pin_holds_its_layers_until_they_are_gone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = app_with_preview(&ctx);
         app.size_preview.pinned = Some(vec![frame]);
         app.session.selection.clear();
@@ -1113,7 +1113,7 @@ mod tests {
     /// closed".
     #[test]
     fn escape_closes_the_sizes_menu_and_keeps_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = app_with_preview(&ctx);
         app.size_preview.menu = true;
         pass(&ctx, &mut app, Vec::new());
@@ -1138,7 +1138,7 @@ mod tests {
     fn the_pin_follows_a_layer_swapped_in_its_place() {
         use mastik_core::NodeKind;
         use mastik_core::kurbo::{Affine, Size};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = app_with_preview(&ctx);
         let rect = app.session.ids.mint();
         assert!(app.session.commit(Transaction(vec![Operation::CreateNode {

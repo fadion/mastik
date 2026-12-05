@@ -649,7 +649,7 @@ impl MastikApp {
             panel.hits = Some((hits_key, hits));
         }
         // A photo search goes out once typing rests, or at once on Enter.
-        let enter = ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_ID)))
+        let enter = ctx.memory(|m| m.has_focus(egui::Id::unique(SEARCH_ID)))
             && ctx.input(|i| i.key_pressed(egui::Key::Enter));
         if photos_tab && let Some(svc) = service {
             let want = (panel.query.trim().to_string(), svc.key, panel.orientation);
@@ -850,7 +850,7 @@ impl MastikApp {
     fn draw_asset_ghost(&mut self, ctx: &egui::Context, item: &Item, at: egui::Pos2) {
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
-            egui::Id::new("assets-ghost"),
+            egui::Id::unique("assets-ghost"),
         ));
         let (tex, tint) = match item {
             Item::Icon(Hit::Set { set, index, .. }) => {
@@ -870,7 +870,7 @@ impl MastikApp {
             Item::Photo(p) => (self.assets.thumb(&p.thumb).cloned(), egui::Color32::WHITE),
         };
         if let Some(t) = tex {
-            let size = t.size_vec2() / ctx.pixels_per_point();
+            let size = t.resolution_vec2() / ctx.pixels_per_point();
             let size = match item {
                 Item::Photo(_) => size * (120.0 / size.x.max(1.0)),
                 Item::Icon(Hit::Kit { .. }) => fit(size, ICON_PT),
@@ -1074,7 +1074,7 @@ fn search_field(ui: &mut egui::Ui, panel: &mut Panel, hint: &str, now: f64) {
         egui::vec2(ui.available_width(), ui::CONTROL_H),
         &mut panel.query,
         hint,
-        egui::Id::new(SEARCH_ID),
+        egui::Id::unique(SEARCH_ID),
     );
     if panel.focus {
         panel.focus = false;
@@ -1580,7 +1580,7 @@ fn icon_grid(ui: &mut egui::Ui, panel: &mut Panel, hits: &[Hit], height: f32, ou
                     );
                     let resp = ui.interact(
                         cell,
-                        egui::Id::new(("asset-icon", hit.key())),
+                        egui::Id::unique(("asset-icon", hit.key())),
                         egui::Sense::click_and_drag(),
                     );
                     take(ui, &resp, Item::Icon(hit.clone()), false, out);
@@ -1599,7 +1599,7 @@ fn icon_grid(ui: &mut egui::Ui, panel: &mut Panel, hits: &[Hit], height: f32, ou
                             let icon = &set.icons[*index];
                             let svg = || icon.svg(f64::from(px), "#ffffff");
                             let t = out.assets.icon_tile(key, svg).cloned();
-                            let size = t.as_ref().map(|t| t.size_vec2() / ppp);
+                            let size = t.as_ref().map(|t| t.resolution_vec2() / ppp);
                             (t, size, theme::text::strong())
                         }
                         // A kit's icon in the theme's ink as the remote ones
@@ -1607,7 +1607,7 @@ fn icon_grid(ui: &mut egui::Ui, panel: &mut Panel, hits: &[Hit], height: f32, ou
                         // fitted to the icon's size.
                         Hit::Kit { pack, top } => {
                             let t = out.shelf.icon_tile(ui.ctx(), &pack.entry.id, *top);
-                            let size = t.as_ref().map(|(t, _)| fit(t.size_vec2(), ICON_PT));
+                            let size = t.as_ref().map(|(t, _)| fit(t.resolution_vec2(), ICON_PT));
                             let (t, tint) = kit_ink(t);
                             (t, size, tint)
                         }
@@ -1665,10 +1665,9 @@ fn photo_grid(ui: &mut egui::Ui, page: &Page, height: f32, fills: bool, out: &mu
                 let col = usize::from(y[1] < y[0]);
                 let aspect = match photo.size {
                     Some((pw, ph)) => ph as f32 / pw as f32,
-                    None => out
-                        .assets
-                        .thumb(&photo.thumb)
-                        .map_or(0.75, |t| t.size_vec2().y / t.size_vec2().x.max(1.0)),
+                    None => out.assets.thumb(&photo.thumb).map_or(0.75, |t| {
+                        t.resolution_vec2().y / t.resolution_vec2().x.max(1.0)
+                    }),
                 };
                 let h = (col_w * aspect).clamp(48.0, 360.0);
                 let cell = egui::Rect::from_min_size(
@@ -1681,7 +1680,7 @@ fn photo_grid(ui: &mut egui::Ui, page: &Page, height: f32, fills: bool, out: &mu
                 y[col] += h + PHOTO_GAP;
                 let resp = ui.interact(
                     cell,
-                    egui::Id::new(("asset-photo", photo.service, &photo.id)),
+                    egui::Id::unique(("asset-photo", photo.service, &photo.id)),
                     egui::Sense::click_and_drag(),
                 );
                 take(ui, &resp, Item::Photo(Box::new(photo.clone())), fills, out);
@@ -1771,7 +1770,7 @@ fn hover_card(
     photo_size: PhotoSize,
     fills: bool,
 ) {
-    ui::rail_hover_card(ctx, egui::Id::new("assets-card"), panel, row, |ui| {
+    ui::rail_hover_card(ctx, egui::Id::unique("assets-card"), panel, row, |ui| {
         ui.spacing_mut().item_spacing.y = 5.0;
         let line = |ui: &mut egui::Ui, text: &str| {
             ui.add(
@@ -1982,7 +1981,7 @@ mod tests {
     /// one *Insert icon* step, and is selected.
     #[test]
     fn an_icon_inserts_as_a_credited_group() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let spec = SetSpec::by_key("font-awesome").unwrap();
         let set = Arc::new(IconSet {
@@ -2016,7 +2015,7 @@ mod tests {
     /// *Fill with photo* step; undone, the credit goes with the fill.
     #[test]
     fn a_photo_fills_the_selected_shape_with_its_credit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let target = rect(&mut app);
         app.session.selection.set_one(target);
@@ -2047,7 +2046,7 @@ mod tests {
     /// *Insert photo*.
     #[test]
     fn a_placed_photo_is_a_credited_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         land(&mut app, vec![photo()], PhotoIntent::Place { at: None });
         let [id] = *app.session.selection.ids() else {
@@ -2063,7 +2062,7 @@ mod tests {
     /// a click places instead.
     #[test]
     fn only_unlocked_shapes_and_frames_take_a_photo() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let target = rect(&mut app);
         app.session.selection.set_one(target);
@@ -2080,7 +2079,7 @@ mod tests {
     /// "the open one fills".
     #[test]
     fn a_locked_layer_in_the_selection_is_left_out_of_the_fill() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (open, shut) = (rect(&mut app), rect(&mut app));
         app.session.commit(Transaction(vec![Operation::SetLocked {
@@ -2095,7 +2094,7 @@ mod tests {
     /// flip: drop the credit test in `fillable` → fails here.
     #[test]
     fn an_icons_part_takes_no_photo() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let target = rect(&mut app);
         app.session.commit(Transaction(vec![Operation::SetCredit {
@@ -2112,7 +2111,7 @@ mod tests {
     /// A photo asked for in one document is not placed in the next.
     #[test]
     fn a_fetch_does_not_follow_a_document_switch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.assets.fetch = Some(super::super::Fetch {
             token: 1,
@@ -2128,7 +2127,7 @@ mod tests {
     /// flip: `fillable` testing the layer's own credit only → fails here.
     #[test]
     fn a_path_inside_an_icon_takes_no_photo() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let set = Arc::new(IconSet {
             icons: vec![sets::Icon {
@@ -2160,7 +2159,7 @@ mod tests {
     /// locked target keeps its fill".
     #[test]
     fn a_failed_or_locked_slot_leaves_the_rest_to_land() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let [a, b, c, d] = [0; 4].map(|_| rect(&mut app));
         app.session.commit(Transaction(vec![Operation::SetLocked {
@@ -2213,7 +2212,7 @@ mod tests {
     /// "never off the API".
     #[test]
     fn a_skipped_target_neither_names_nor_reports_its_photo() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let [a, b] = [0; 2].map(|_| rect(&mut app));
         app.session.commit(Transaction(vec![Operation::SetLocked {
@@ -2266,7 +2265,7 @@ mod tests {
     /// styles browser, opening either closes it, and Escape closes it.
     #[test]
     fn the_panel_shares_the_pickers_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_kit_picker();
         app.toggle_assets();
@@ -2283,7 +2282,7 @@ mod tests {
     /// nothing is asked of the network.
     #[test]
     fn with_nothing_on_the_panel_points_to_settings() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         // No canvas is drawn here: the panel hangs off its corner.
         app.canvas_rect =
@@ -2338,7 +2337,7 @@ mod tests {
     /// flip: `icon_packs` without its `icons` test → fails at "an unmarked kit".
     #[test]
     fn a_marked_kits_mains_are_its_icons() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, root, kit, set, badge) = icon_pack_library(&ctx, "pack-icons");
         let own = app.session.doc.meta().id.clone();
@@ -2382,7 +2381,7 @@ mod tests {
     /// field's".
     #[test]
     fn a_kit_icon_places_an_instance_at_the_fields_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, root, kit, _, badge) = icon_pack_library(&ctx, "pack-place");
         let own = app.session.doc.meta().id.clone();
@@ -2421,7 +2420,7 @@ mod tests {
     /// flip: `assets_ui` leaving kits out of `on` → fails at "Reading Atlas…".
     #[test]
     fn a_kit_switched_on_fills_the_icons_tab() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, root, kit, _, _) = icon_pack_library(&ctx, "pack-tab");
         app.prefs.assets.icon_sets = vec![sets::pack_key(&kit)];
@@ -2469,7 +2468,7 @@ mod tests {
     /// flip: `ORIENT_W` back at 118 → fails at "a service's controls fit".
     #[test]
     fn the_panel_keeps_one_size_whatever_it_holds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_rect =
             egui::Rect::from_min_size(egui::pos2(46.0, 40.0), egui::vec2(1000.0, 700.0));

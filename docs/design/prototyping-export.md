@@ -27,12 +27,13 @@ renderer, so the page draws what the editor draws.
   builds nor checks it. `build.sh` there builds it, and `build.sh --check` checks that both
   players compile; CI's `player` job runs that on every push, so a change to a crate the page
   calls fails before a tag rather than in the Release workflow.
-- **wasm-bindgen is held at 0.2.108** (with `js-sys`/`web-sys` 0.3.85 and
-  `wasm-bindgen-futures` 0.4.58, which move with it). From 0.2.126 a closure handed to
-  JavaScript must be `UnwindSafe` under `panic=unwind`, and wgpu 29's WebGPU backend passes ones
-  that are not; 0.2.108 is the oldest wgpu 29 takes. `wasm-bindgen-cli` must be that exact
-  version. The futures crate still wants an exported `async fn`'s future unwind safe, so
-  `mastik_web::start` awaits the GPU setup before it holds a `Resolved`.
+- **wasm-bindgen is pinned at 0.2.127**, the oldest wgpu 30 takes (with `js-sys`/`web-sys`
+  0.3.104 and `wasm-bindgen-futures` 0.4.77, which move with it); `wasm-bindgen-cli` must be
+  that exact version. Under `panic=unwind` it wants everything that crosses to JavaScript
+  unwind safe. wgpu's WebGPU backend hands it closures that are not, so the player builds a
+  vendored wgpu with those four closures asserted safe (`crates/mastik-web/vendor/README.md`).
+  `Player` is asserted `RefUnwindSafe` for its exported methods, and `mastik_web::start` awaits
+  the GPU setup, asserted safe, before it holds a `Resolved`.
 - **Two players: one without scripts, one with.** `build.sh` writes `player/`, and with
   `WASI_SDK` naming an unpacked wasi-sdk it also writes `player-scripts/`, built with the
   crate's `scripts` feature (`mastik-play`'s, so `mastik-vm` and Luau). An export packs the

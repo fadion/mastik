@@ -226,7 +226,7 @@ impl MastikApp {
         let gap = ui.spacing().item_spacing.y;
         // The preview takes what the other rows leave, as they measured when
         // last drawn: the source row and three labelled rows until then.
-        let rows_id = egui::Id::new("pattern-face-rows-h");
+        let rows_id = egui::Id::unique("pattern-face-rows-h");
         let rows = ui
             .data(|d| d.get_temp::<f32>(rows_id))
             .unwrap_or(ui::CONTROL_H + 3.0 * ui::labelled_h(ui) + 4.0 * gap);
@@ -433,7 +433,7 @@ impl MastikApp {
         let ppp = ctx.pixels_per_point();
         let px = (THUMB_PX * ppp).round() as u32;
         let key = (source, self.session.revision(), stamp, px);
-        let id = egui::Id::new(("pattern-thumb", source));
+        let id = egui::Id::unique(("pattern-thumb", source));
         if let Some(t) = ctx
             .data(|d| d.get_temp::<Thumb>(id))
             .filter(|t| t.key == key)
@@ -649,7 +649,7 @@ mod tests {
     /// at "the last tiled".
     #[test]
     fn the_pattern_cell_starts_on_the_last_source_tiled() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let root = app.session.doc.first_page();
         let [s2, s1, l2, l1, l3] = std::array::from_fn(|_| app.session.ids.mint());
@@ -692,7 +692,7 @@ mod tests {
     /// targets → fails at "a member".
     #[test]
     fn a_selected_groups_member_is_no_source_for_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();
         let [group, member, other] = std::array::from_fn(|_| app.session.ids.mint());
@@ -748,7 +748,7 @@ mod thumb_tests {
     /// decoded".
     #[test]
     fn a_pattern_thumbnail_redraws_when_a_picture_or_font_lands() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let source = app.session.ids.mint();
         let page = app.session.doc.first_page();

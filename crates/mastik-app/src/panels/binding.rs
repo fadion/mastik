@@ -1143,7 +1143,7 @@ impl MastikApp {
             .filter_map(|v| table.get(*v).map(|x| x.name.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
-        let id = egui::Id::new(("var-chip", format!("{key:?}")));
+        let id = egui::Id::unique(("var-chip", format!("{key:?}")));
         let out = chip(ui, rect, id, "Mixed", &tip, false);
         if out.detach {
             self.detach_field(key);
@@ -1246,7 +1246,7 @@ impl MastikApp {
         let mut chosen: Option<VarId> = None;
         let mut scope_of: Option<VarId> = None;
         let pos = ui::dropdown_place(ctx, c.under, egui::vec2(LIST_W, VAR_LIST_H + 40.0), 6.0);
-        let rect = egui::Area::new(egui::Id::new("var-complete"))
+        let rect = egui::Area::new(egui::Id::unique("var-complete"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -1259,7 +1259,7 @@ impl MastikApp {
                             egui::vec2(ui.available_width(), ui::CONTROL_H),
                             &mut c.query,
                             "Search variables",
-                            egui::Id::new("var-complete-search"),
+                            egui::Id::unique("var-complete-search"),
                         );
                         if c.focus {
                             c.focus = false;
@@ -1546,7 +1546,7 @@ impl MastikApp {
         let size = egui::vec2(220.0, rows * ui::MENU_ROW_H + 2.0 * ui::MENU_PAD);
         let pos = ui::menu_place(ctx, at, size);
         let mut act: Option<u8> = None;
-        let rect = egui::Area::new(egui::Id::new("field-menu"))
+        let rect = egui::Area::new(egui::Id::unique("field-menu"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -1634,7 +1634,7 @@ impl MastikApp {
         let at = key.at();
         let name = table.get(var).map(|v| v.name.clone()).unwrap_or_default();
         let tip = chip_tip(doc, at, var);
-        let id = egui::Id::new(("var-chip", format!("{key:?}")));
+        let id = egui::Id::unique(("var-chip", format!("{key:?}")));
         let out = chip(ui, rect, id, &name, &tip, true);
         if out.detach {
             self.detach_field(key);
@@ -1672,7 +1672,7 @@ impl MastikApp {
                 Some(m) => {
                     let resp = ui.interact(
                         strip,
-                        egui::Id::new(("chip-mark", format!("{key:?}"))),
+                        egui::Id::unique(("chip-mark", format!("{key:?}"))),
                         egui::Sense::click(),
                     );
                     if ui.rect_contains_pointer(ui.max_rect()) {
@@ -1780,7 +1780,7 @@ impl MastikApp {
         if !key.typed() || matches!(key, FieldKey::Paint { .. }) {
             return;
         }
-        let edit_id = egui::Id::new(("var-retype", format!("{key:?}")));
+        let edit_id = egui::Id::unique(("var-retype", format!("{key:?}")));
         let mut field = None;
         let table = self.session.doc.variables();
         let font = egui::FontId::proportional(ui::CONTROL_PT);
@@ -2229,7 +2229,7 @@ impl MastikApp {
             egui::vec2(w, ui::CONTROL_H),
             &mut search,
             "Search colours",
-            egui::Id::new("picker-vars-search"),
+            egui::Id::unique("picker-vars-search"),
         );
         let list_h = (h - ui::CONTROL_H - ui.spacing().item_spacing.y).max(4.0 * ui::MENU_ROW_H);
         let doc = &self.session.doc;
@@ -2556,7 +2556,7 @@ mod tests {
     /// A headless app on a canvas, holding a red rect and a white colour
     /// variable `brand/500` and a number variable `radius/md` at 6.
     fn fixture() -> (egui::Context, MastikApp, NodeId, VarId, VarId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.canvas_rect =
             egui::Rect::from_min_max(egui::pos2(300.0, 40.0), egui::pos2(900.0, 780.0));
@@ -2732,7 +2732,7 @@ mod tests {
         app.field_menu = Some((k, egui::pos2(500.0, 200.0), under));
         app_frame(&ctx, &mut app, Vec::new());
         app_frame(&ctx, &mut app, Vec::new());
-        let area = ctx.memory(|m| m.area_rect(egui::Id::new("field-menu")));
+        let area = ctx.memory(|m| m.area_rect(egui::Id::unique("field-menu")));
         let area = area.expect("fixture: the menu is open");
         // *Detach variable*, the third row.
         let row = ui::MENU_PAD + 2.0 * (ui::MENU_ROW_H + 1.0) + ui::MENU_ROW_H / 2.0;
@@ -2926,7 +2926,7 @@ mod tests {
             for _ in 0..2 {
                 let _ = ctx.run_ui(Default::default(), |_| app.var_complete_ui(&ctx));
             }
-            ctx.memory(|m| m.area_rect(egui::Id::new("var-complete")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("var-complete")))
                 .expect("drawn")
                 .height()
         };
@@ -2948,7 +2948,7 @@ mod tests {
             let _ = ctx.run_ui(Default::default(), |_| app.var_complete_ui(&ctx));
         }
         assert!(app.var_complete.as_ref().is_some_and(|c| c.own_search));
-        let card = ctx.memory(|m| m.area_rect(egui::Id::new("var-complete")));
+        let card = ctx.memory(|m| m.area_rect(egui::Id::unique("var-complete")));
         assert_eq!(card.expect("drawn").width(), LIST_W);
     }
 
@@ -3215,9 +3215,9 @@ mod tests {
     /// egui focus is the only other thing holding *Delete selection* off.
     #[test]
     fn a_focused_chip_takes_backspace_and_hands_on_a_key() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
-        let id = egui::Id::new("chip-under-test");
+        let id = egui::Id::unique("chip-under-test");
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(120.0, 28.0));
         let run = |events: Vec<egui::Event>| {
             let mut out = ChipOut::default();
@@ -3674,7 +3674,7 @@ mod tests {
             Some(vec![accent, brand]),
             "both, in name order"
         );
-        let id = egui::Id::new(("var-chip", format!("{row:?}")));
+        let id = egui::Id::unique(("var-chip", format!("{row:?}")));
         let at = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(140.0, 28.0));
         let draw = |app: &mut MastikApp, events| {
             let input = egui::RawInput {
@@ -4161,7 +4161,7 @@ mod tests {
     /// have drawn it.
     #[test]
     fn a_refused_tail_is_laid_out_dim() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let _ = ctx.run_ui(Default::default(), |ui| {
@@ -4181,7 +4181,7 @@ mod tests {
     /// Long names elide from the left by whole groups, then the leaf.
     #[test]
     fn a_long_name_elides_from_the_left_by_groups() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let font = egui::FontId::proportional(11.5);

@@ -1706,7 +1706,7 @@ mod tests {
     /// flip: `Why::sentence` joining with `▸` (U+25B8) → fails at "draws".
     #[test]
     fn the_off_sentence_draws_no_missing_glyph() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let uv = |s: &str| {
@@ -1735,7 +1735,7 @@ mod tests {
     #[test]
     fn a_lowered_level_regrants_the_live_session() {
         use crate::mcp::access::{Grants, Level, allowed};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let grants = Grants::default();
         let key = client_key(7);
@@ -1857,7 +1857,7 @@ mod tests {
     #[test]
     fn a_long_chip_is_drawn_within_the_ceiling() {
         use mastik_core::{NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let s = &mut app.session;
         let (id, parent) = (s.ids.mint(), s.doc.first_page());
@@ -1887,7 +1887,7 @@ mod tests {
     /// chip count.
     #[test]
     fn asking_attaches_the_selection_once_and_shares_the_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_card(&ctx);
         app.asset_panel = Some(Default::default());
         app.ask_assistant();
@@ -1909,7 +1909,7 @@ mod tests {
     /// flip: `assistant_pass` leaving the panel open → fails at the first assert.
     #[test]
     fn private_mode_turns_the_assistant_off() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_card(&ctx);
         app.assistant.open = true;
         app.prefs.private = true;
@@ -1928,7 +1928,7 @@ mod tests {
     /// the kept thread.
     #[test]
     fn a_newly_minted_id_keeps_the_thread() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_card(&ctx);
         // Per run, so a run that panicked leaves nothing this one loads.
         let path = std::env::temp_dir().join(format!(
@@ -1967,7 +1967,7 @@ mod tests {
     /// A chip whose layer was deleted reads as gone, and is not sent.
     #[test]
     fn a_deleted_layer_s_chip_is_gone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_card(&ctx);
         app.ask_assistant();
         let chip = app.assistant.chips[0].clone();
@@ -1982,7 +1982,7 @@ mod tests {
     /// flip: `assistant_blocked` answering `None` while off → fails at `Off`.
     #[test]
     fn off_blocks_the_composer_and_sends_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_card(&ctx);
         assert!(matches!(app.assistant_blocked(), Some(Why::Off)));
         app.assistant_send("Why does it wrap?".into(), Vec::new(), None);
@@ -2040,7 +2040,7 @@ mod tests {
     /// flip: push the note at the end → fails at the note's place.
     #[test]
     fn the_not_replayed_note_goes_above_the_question() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_asking(&ctx);
         app.assistant.running = None;
         app.assistant.msgs.insert(
@@ -2071,7 +2071,7 @@ mod tests {
     /// "the composer can send".
     #[test]
     fn a_signed_out_exit_says_how_and_blocks_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_asking(&ctx);
         assert!(app.assistant_blocked().is_none(), "the fixture can send");
         app.assistant_event(ai::Event::Exited {
@@ -2092,7 +2092,7 @@ mod tests {
     /// message count.
     #[test]
     fn regenerating_while_blocked_keeps_the_turn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_asking(&ctx);
         app.assistant.running = None;
         if let Some(Msg::Agent { stats, .. }) = app.assistant.msgs.get_mut(1) {
@@ -2115,7 +2115,7 @@ mod tests {
     /// again".
     #[test]
     fn an_unanswered_probe_is_looked_for_again() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_asking(&ctx);
         app.assistant.running = None;
         let h = app.prefs.assistant.harness().unwrap();
@@ -2137,7 +2137,7 @@ mod tests {
     /// the revision.
     #[test]
     fn a_refused_turn_keeps_what_the_agent_was_shown() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = app_asking(&ctx);
         let look = |rev| prompt::Look {
             rev,
@@ -2155,7 +2155,7 @@ mod tests {
     /// The panel draws a thread holding every kind of message, and its marks.
     #[test]
     fn the_panel_draws_every_kind_of_message() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_card(&ctx);
         app.canvas_rect =
             egui::Rect::from_min_size(egui::pos2(46.0, 40.0), egui::vec2(1200.0, 800.0));
@@ -2235,7 +2235,7 @@ mod tests {
     /// waits".
     #[test]
     fn a_typed_path_is_probed_once_it_settles() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let h = ai::Harness::ALL[0];
         let quiet = std::time::Duration::from_secs(60);
         let (_tx, rx) = std::sync::mpsc::channel();
@@ -2266,7 +2266,7 @@ mod tests {
     /// "the panel stays put".
     #[test]
     fn the_thread_and_composer_move_together_when_the_composer_grows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = app_with_card(&ctx);
         app.canvas_rect =

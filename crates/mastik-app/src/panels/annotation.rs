@@ -36,7 +36,7 @@ impl MastikApp {
             false => "Add an annotation",
         };
         let mut area = ui::TextArea::new(hint, 1);
-        area.id = Some(ui.id().with(("annotation", id)));
+        area.id = Some(ui.scope_id().with(("annotation", id)));
         let resp = ui
             .add_enabled_ui(!private, |ui| ui::text_area(ui, &mut text, area))
             .inner
@@ -137,7 +137,7 @@ impl MastikApp {
             );
             let hover = ui.interact(
                 at,
-                ui.id().with(("annotation-mark", id)),
+                ui.scope_id().with(("annotation-mark", id)),
                 egui::Sense::hover(),
             );
             if let Some(words) = self.annotation_mark_words(id) {
@@ -238,7 +238,7 @@ mod tests {
     /// mark with the switch on".
     #[test]
     fn marks_show_on_hover_and_selection_unless_switched_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame, rect) = fixture(&ctx);
         let ids = |m: Vec<(NodeId, egui::Rect)>| m.into_iter().map(|m| m.0).collect::<Vec<_>>();
@@ -266,7 +266,7 @@ mod tests {
     /// fails at "the mark hides it".
     #[test]
     fn private_mode_hides_an_annotation() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame, _) = fixture(&ctx);
         let field = |app: &mut MastikApp| {
@@ -313,7 +313,7 @@ mod tests {
     /// "after the frame's name".
     #[test]
     fn a_frames_mark_follows_its_name_tag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame, rect) = fixture(&ctx);
         app.show_annotations = true;
@@ -349,7 +349,7 @@ mod tests {
     fn a_frames_mark_clears_the_dot_on_its_tag() {
         use mastik_core::item::Keyed;
         use mastik_core::prototype::{Action, Reaction, Transition, Trigger};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame, _) = fixture(&ctx);
         let after = Reaction {

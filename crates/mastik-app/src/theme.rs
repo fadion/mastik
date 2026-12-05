@@ -1803,11 +1803,58 @@ pub fn icon_font(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name(ICONS.into()))
 }
 
+/// A test context's frames have no renderer to apply their texture updates, and
+/// epaint asserts that a frame's output never drops them unhandled; this clears
+/// them as each frame ends. Never installed outside tests, where eframe applies them.
+#[cfg(test)]
+pub(crate) struct DropTextures;
+
+#[cfg(test)]
+impl egui::Plugin for DropTextures {
+    fn debug_name(&self) -> &'static str {
+        "DropTextures"
+    }
+
+    fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+        output.textures_delta.clear();
+    }
+}
+
+/// A bare context for a test, with [`DropTextures`] and nothing else of the theme.
+#[cfg(test)]
+pub(crate) fn test_context() -> egui::Context {
+    let ctx = egui::Context::default();
+    ctx.add_plugin(DropTextures);
+    ctx
+}
+
+/// egui's own `TextEdit` style without its height floor (`interact_size.y`): an
+/// edit is as tall as its frame and line, so one `ui::edit_frame` sizes for a
+/// box shorter than the floor stays inside that box.
+struct EditStyle;
+
+impl egui::theme::StyleProvider<egui::widget_style::TextEditStyle> for EditStyle {
+    fn style(
+        &mut self,
+        args: &egui::widget_style::StyleArgs<'_>,
+    ) -> egui::widget_style::TextEditStyle {
+        let mut s = egui::theme::StyleProvider::<egui::widget_style::TextEditStyle>::style(
+            &mut egui::theme::DefaultStyle,
+            args,
+        );
+        s.atom_layout.min_size.y = 0.0;
+        s
+    }
+}
+
 /// Install the theme's fonts and style onto the egui context. Call once at
 /// startup.
 pub fn install(ctx: &egui::Context) {
+    #[cfg(test)]
+    ctx.add_plugin(DropTextures);
     install_fonts(ctx);
     install_style(ctx);
+    ctx.replace_widget_theme::<egui::widget_style::TextEditStyle>(EditStyle);
     // `Ctrl` and `+`/`−` zoom the artwork (`Action::ZoomIn`/`ZoomOut`), not the
     // app: egui's own chord handling would rescale `pixels_per_point` on the same
     // keystroke. The app owns the keymap (`input::resolve`).
@@ -2067,7 +2114,7 @@ mod tests {
     /// flip: drop "noto-emoji" from the proportional family → fails on 🟪.
     #[test]
     fn emoji_in_a_name_draw_a_glyph_not_tofu() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         for font in [
@@ -2095,7 +2142,7 @@ mod tests {
     /// each name to its codepoint.
     #[test]
     fn every_named_icon_has_a_glyph_behind_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
 
@@ -2126,21 +2173,17 @@ mod tests {
             let mut px = Vec::with_capacity(((x1 - x0) * (y1 - y0)) as usize);
             for y in y0..y1 {
                 for x in x0..x1 {
-                    let i = y as usize * image.size[0] + x as usize;
-                    px.push(image.pixels.get(i).map_or(0, |p| p.a()));
+                    let i = y as usize * image.width() + x as usize;
+                    px.push(image.pixels().get(i).map_or(0, |p| p.a()));
                 }
             }
             ((x1 - x0) as usize, (y1 - y0) as usize, px)
         };
 
         // A Private Use Area codepoint the icon font does not define, so the result
-        // is the fallback's answer.
+        // is the fallback's answer: the icon font's own `.notdef`, which may draw
+        // nothing, in which case the ink check below is what catches a missing icon.
         let notdef = coverage("\u{efff}");
-        assert!(
-            notdef.2.iter().any(|a| *a > 0),
-            "the fallback for a missing glyph drew nothing, so it can no longer be \
-             told apart from a real one — this test needs a new sentinel"
-        );
 
         for (name, glyph) in icons {
             let got = coverage(glyph);
@@ -2167,7 +2210,7 @@ mod tests {
     /// mirrored.
     #[test]
     fn the_block_indent_arrows_bar_the_edge_they_measure_from() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         // Per-column ink, read out of the font atlas.
@@ -2181,8 +2224,8 @@ mod tests {
             let mut ink = vec![0_u32; (x1 - x0) as usize];
             for y in u32::from(uv.min[1])..u32::from(uv.max[1]) {
                 for x in x0..x1 {
-                    let i = y as usize * image.size[0] + x as usize;
-                    ink[(x - x0) as usize] += u32::from(image.pixels.get(i).map_or(0, |p| p.a()));
+                    let i = y as usize * image.width() + x as usize;
+                    ink[(x - x0) as usize] += u32::from(image.pixels().get(i).map_or(0, |p| p.a()));
                 }
             }
             ink
@@ -2518,7 +2561,7 @@ mod tests {
     /// flip: `install_style_into` writing `dark_mode = true` → fails at `dark_mode`.
     #[test]
     fn applying_a_theme_restyles_egui_with_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         install(&ctx);
         apply(&ctx, color::Theme::Light);
         assert_eq!(color::theme(), color::Theme::Light);

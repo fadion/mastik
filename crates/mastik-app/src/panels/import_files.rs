@@ -2467,7 +2467,7 @@ impl MastikApp {
     /// frame would.
     pub(crate) fn settle_import(&mut self) {
         self.wait_import();
-        self.poll_import(&egui::Context::default());
+        self.poll_import(&crate::theme::test_context());
     }
 
     /// Wait for every worker the card has running, landing nothing.
@@ -2589,7 +2589,7 @@ mod tests {
     /// time (two documents claiming one identity would share history and cover).
     #[test]
     fn an_import_is_a_copy_with_an_identity_of_its_own() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "copy");
         let source = two_pages(&mut f, "My cool design");
         let original = crate::library::scan::read_meta(&source)
@@ -2617,7 +2617,7 @@ mod tests {
     /// `DashboardState::go_to` keeping `search_page` → fails at "not the results".
     #[test]
     fn done_shows_the_copy_marked_new_until_opened() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "done");
         let source = two_pages(&mut f, "Fresh");
         f.app.dash.nav = Nav::Recent;
@@ -2644,7 +2644,7 @@ mod tests {
     /// went and offers it.
     #[test]
     fn nothing_is_filed_until_import_and_the_overview_offers_the_copy() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "overview");
         let source = two_pages(&mut f, "Onboarding");
         f.app.fill_import(&ctx, vec![source]);
@@ -2667,7 +2667,7 @@ mod tests {
     /// every page in `start_copy` → fails at the page count.
     #[test]
     fn an_unticked_page_is_left_out_of_the_copy() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "pages");
         let source = two_pages(&mut f, "Big one");
         f.app.fill_import(&ctx, vec![source]);
@@ -2690,7 +2690,7 @@ mod tests {
     /// No page ticked turns *Import* off.
     #[test]
     fn import_needs_a_page_and_a_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "ready");
         let source = two_pages(&mut f, "Doc");
         f.app.fill_import(&ctx, vec![source]);
@@ -2709,7 +2709,7 @@ mod tests {
     /// stays on its form".
     #[test]
     fn enter_on_a_focused_option_does_not_import() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx, "enter");
         let source = two_pages(&mut f, "Doc");
@@ -2776,7 +2776,7 @@ mod tests {
     /// flip: `form` laying its buttons in a `right_to_left` row → fails at "left to right".
     #[test]
     fn tab_walks_the_import_footer_left_to_right() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx, "tab");
         let source = two_pages(&mut f, "Doc");
@@ -2836,7 +2836,7 @@ mod tests {
     /// the refusal.
     #[test]
     fn a_file_already_in_the_library_is_refused() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "already");
         let mut doc = Document::new(f.app.session.ids.mint());
         let inside = store::file_document(&f.root, None, "Landing v4", &mut doc).unwrap();
@@ -2852,7 +2852,7 @@ mod tests {
     /// A document with no name of its own takes its filename's, written down once.
     #[test]
     fn a_document_without_a_name_is_named_from_its_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "bare");
         let doc = Document::new(f.app.session.ids.mint());
         let source = f.outside.join("old-hero-sketch.mastik");
@@ -2866,7 +2866,7 @@ mod tests {
     /// and the rest land.
     #[test]
     fn several_documents_land_together_and_a_bad_one_is_reported() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "many");
         let a = two_pages(&mut f, "First");
         let b = two_pages(&mut f, "Second");
@@ -2902,7 +2902,7 @@ mod tests {
     /// out. flip: skip the removal in `poll_import` → fails at the listing.
     #[test]
     fn a_copy_cancelled_after_it_was_written_leaves_nothing_behind() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "cancel");
         let source = two_pages(&mut f, "Abandoned");
         f.app.fill_import(&ctx, vec![source]);
@@ -2924,7 +2924,7 @@ mod tests {
     /// quotes are trimmed.
     #[test]
     fn a_pasted_path_is_taken_once_it_names_a_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "typed");
         let source = two_pages(&mut f, "Typed");
         assert_eq!(
@@ -2965,7 +2965,7 @@ mod tests {
                 .collect();
         }
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("import-files")))
+            .memory(|m| m.area_rect(egui::Id::unique("import-files")))
             .expect("the card was drawn");
         (runs, card)
     }
@@ -2974,7 +2974,7 @@ mod tests {
     /// the card draws its words and none runs past its edge.
     #[test]
     fn every_state_of_the_card_stays_inside_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx, "drawn");
         let one = two_pages(&mut f, "A document with quite a long name indeed");
@@ -3066,7 +3066,7 @@ mod tests {
     /// in `in_library` → fails at the `..` out of the library.
     #[test]
     fn a_library_file_is_known_by_any_spelling_and_the_trash_by_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "spelling");
         let mut doc = Document::new(f.app.session.ids.mint());
         let inside = store::file_document(&f.root, None, "Inside", &mut doc).unwrap();
@@ -3137,7 +3137,7 @@ mod tests {
     /// map.
     #[test]
     fn a_sketch_file_comes_in_through_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "sketch");
         let source = a_sketch_file(&f, "Marketing site.sketch");
         f.app.fill_import(&ctx, vec![source.clone()]);
@@ -3175,7 +3175,7 @@ mod tests {
     /// keep every row in `start_copy` → fails at the second report.
     #[test]
     fn a_row_about_a_part_left_out_is_not_reported() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "sketch-rows");
         let page = serde_json::json!({ "_class": "page", "do_objectID": "P", "name": "Web",
             "layers": [{ "_class": "bitmap", "do_objectID": "B", "name": "Photo",
@@ -3215,7 +3215,7 @@ mod tests {
     /// whatever the choice in `start_copy` → fails at the trimmed report.
     #[test]
     fn style_and_font_rows_follow_what_the_copy_keeps() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "sketch-styles");
         // The font sources landed, so a family nothing lists is missing.
         f.app.fonts.settle_for_test();
@@ -3277,7 +3277,7 @@ mod tests {
     /// in `ask_keychain` → fails at the order.
     #[test]
     fn keychain_writes_land_in_the_order_asked() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "figma-keychain-order");
         f.app.open_import_card();
         f.app.settle_import();
@@ -3298,7 +3298,7 @@ mod tests {
     /// `toggle_remember` → fails at the untick.
     #[test]
     fn remember_acts_on_the_tick_as_it_is() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "figma-remember");
         f.app.open_import_card();
         f.app.settle_import();
@@ -3342,7 +3342,7 @@ mod tests {
     /// the step, the copy started at once.
     #[test]
     fn a_new_copy_waits_for_a_cancelled_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "settling");
         let source = two_pages(&mut f, "Twice");
         f.app.fill_import(&ctx, vec![source]);
@@ -3372,7 +3372,7 @@ mod tests {
     /// `fill_import` → fails at the note.
     #[test]
     fn a_library_document_in_a_drop_is_named_as_already_there() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "already-mixed");
         let outside = two_pages(&mut f, "Outside");
         let mut doc = Document::new(f.app.session.ids.mint());
@@ -3476,7 +3476,7 @@ mod tests {
     /// file gives itself.
     #[test]
     fn a_penpot_export_comes_in_through_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "penpot");
         let root = "00000000-0000-0000-0000-000000000000";
         let shape = |id: &str, kind: &str, x: f64, kids: &[&str]| {
@@ -3566,7 +3566,7 @@ mod tests {
     /// refused with what to do about it.
     #[test]
     fn an_old_penpot_export_is_refused_with_a_way_forward() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "penpot-old");
         let old = f.outside.join("Old.penpot");
         std::fs::write(&old, [0x01, 0x0b, 0x32, 0x06, 0, 0]).unwrap();
@@ -3599,7 +3599,7 @@ mod tests {
     /// *Import* off.
     #[test]
     fn a_pasted_figma_link_waits_for_fetch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "figma-link");
         f.app.open_import_card();
         let link = "https://www.figma.com/design/AbC123/Checkout-flow?node-id=0-1".to_owned();
@@ -3630,7 +3630,7 @@ mod tests {
     /// `Field::Refused` in `poll_import` → fails at the kind.
     #[test]
     fn a_fetched_figma_file_comes_in_through_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "figma-fetched");
         f.app.open_import_card();
         let source = read_figma(a_fetched_figma_file(), 100).expect("the file reads");
@@ -3663,7 +3663,7 @@ mod tests {
     /// stays off.
     #[test]
     fn a_fig_file_is_sent_to_its_link() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "fig");
         let fig = f.outside.join("Checkout flow.fig");
         std::fs::write(&fig, b"fig-kiwi").unwrap();
@@ -3676,7 +3676,7 @@ mod tests {
     /// A remembered token fetches as soon as a link is pasted.
     #[test]
     fn a_remembered_token_fetches_on_paste() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "figma-remembered");
         f.app.open_import_card();
         f.app.settle_import();
@@ -3706,7 +3706,7 @@ mod tests {
     /// A drop of several Sketch files takes the first, alone, and says so.
     #[test]
     fn another_tools_files_come_in_one_at_a_time() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "sketch-many");
         let a = a_sketch_file(&f, "A.sketch");
         let b = a_sketch_file(&f, "B.sketch");
@@ -3724,7 +3724,7 @@ mod tests {
     /// A zip that is not a Sketch file is refused in the field.
     #[test]
     fn a_broken_sketch_file_is_refused() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx, "sketch-bad");
         let bad = f.outside.join("Broken.sketch");
         std::fs::write(&bad, b"not a zip").unwrap();

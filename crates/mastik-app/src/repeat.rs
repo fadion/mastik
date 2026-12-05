@@ -513,7 +513,7 @@ impl MastikApp {
             return self.close_repeat();
         }
         self.refresh_repeat_preview();
-        let area = self.transform_popover_area(ctx, egui::Id::new("repeat-around"));
+        let area = self.transform_popover_area(ctx, egui::Id::unique("repeat-around"));
         let linked_refusal = self.linked_refusal();
         let linked = match &linked_refusal {
             Some(r) => r.on,
@@ -936,7 +936,7 @@ pub(crate) mod tests {
     /// the tick on top, the next copy turned 30° about (320, 200), all one step.
     #[test]
     fn a_full_turn_of_twelve_groups_the_original_over_eleven_turned_copies() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, tick) = tick_app(&ctx);
         let was = world(&app, tick);
         app.open_repeat();
@@ -983,7 +983,7 @@ pub(crate) mod tests {
     /// Off, the copies travel round without turning: each is the tick moved.
     #[test]
     fn copies_not_turned_keep_the_originals_orientation() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, tick) = tick_app(&ctx);
         let was = world(&app, tick);
         app.open_repeat();
@@ -1016,7 +1016,7 @@ pub(crate) mod tests {
     /// flip: `repeat::linked` wrapping with `build::frame` → fails at the group-kind assertion.
     #[test]
     fn linked_wraps_the_tick_in_a_main_and_lands_the_copies_as_its_instances() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, tick) = tick_app(&ctx);
         app.open_repeat();
         app.session.repeat_linked = true;
@@ -1063,7 +1063,7 @@ pub(crate) mod tests {
     /// Escape takes them away with the card.
     #[test]
     fn the_preview_spends_no_ids_and_leaves_with_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         let next = app.session.ids.next_seq();
         app.open_repeat();
@@ -1081,7 +1081,7 @@ pub(crate) mod tests {
     /// flip: `repeat_preview_standing` answering `false` → fails at the first assertion.
     #[test]
     fn a_right_click_does_not_take_the_ring_for_a_gesture() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_repeat();
         app.refresh_repeat_preview();
@@ -1093,7 +1093,7 @@ pub(crate) mod tests {
     /// A main has Linked on and dimmed, since its copies are instances anyway.
     #[test]
     fn linked_is_refused_with_the_reason_for_the_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, _) = tick_app(&ctx);
         assert!(
             app.linked_refusal().is_none(),
@@ -1111,7 +1111,7 @@ pub(crate) mod tests {
     /// flip: `leave_repeat` clearing `show_pivot` unconditionally → fails at "stays up".
     #[test]
     fn the_card_leaves_a_pivot_it_did_not_raise() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_repeat();
         assert!(app.show_pivot, "the card raised it");
@@ -1128,14 +1128,14 @@ pub(crate) mod tests {
     /// flip: the caption allocating only the rows its text takes → fails at "one height".
     #[test]
     fn the_card_keeps_its_height_as_the_caption_changes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_repeat();
         let height = |app: &mut MastikApp| {
             for _ in 0..4 {
                 let _ = pass(&ctx, app, Vec::new());
             }
-            ctx.memory(|m| m.area_rect(egui::Id::new("repeat-around")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("repeat-around")))
                 .expect("the card is up")
                 .height()
         };
@@ -1159,7 +1159,7 @@ pub(crate) mod tests {
     /// first, the next copy 30 to its right; one step; the status counts three.
     #[test]
     fn a_line_steps_the_copies_box_to_box_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, tick) = tick_app(&ctx);
         app.open_repeat_on(Way::Line);
         assert_eq!(
@@ -1195,7 +1195,7 @@ pub(crate) mod tests {
     /// plain open comes back on the grid.
     #[test]
     fn a_grid_tiles_twelve_and_the_card_reopens_on_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, tick) = tick_app(&ctx);
         app.dispatch(&ctx, crate::input::Action::Repeat(Way::Grid));
         assert!(app.repeat.open && app.repeat.way == Way::Grid);
@@ -1223,7 +1223,7 @@ pub(crate) mod tests {
     /// at "the grid's glyph".
     #[test]
     fn the_transform_cards_repeat_button_wears_the_way_it_opens_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         let mut kitten = eframe::Frame::_new_kittest();
         // The glyphs drawn in the inspector's lane.
@@ -1272,7 +1272,7 @@ pub(crate) mod tests {
     /// not writing `grid_size` back → fails at "20 × 18".
     #[test]
     fn the_grid_fields_read_the_clamped_size() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         crate::theme::install(&ctx);
         app.open_repeat_on(Way::Grid);
@@ -1295,7 +1295,7 @@ pub(crate) mod tests {
     #[test]
     fn in_a_flex_row_a_line_is_the_rows_items() {
         use mastik_core::container::{Display, Flex};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, tick) = tick_app(&ctx);
         let tx = Transaction(vec![Operation::SetDisplay {
             id: frame,
@@ -1330,7 +1330,7 @@ pub(crate) mod tests {
     /// flip: the body held to the tallest way's height → fails at "Around is taller".
     #[test]
     fn each_way_takes_its_own_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_repeat_on(Way::Grid);
         let mut heights = Vec::new();
@@ -1340,7 +1340,7 @@ pub(crate) mod tests {
                 let _ = pass(&ctx, &mut app, Vec::new());
             }
             let h = ctx
-                .memory(|m| m.area_rect(egui::Id::new("repeat-around")))
+                .memory(|m| m.area_rect(egui::Id::unique("repeat-around")))
                 .expect("the card is up")
                 .height();
             heights.push(h);
@@ -1364,7 +1364,7 @@ pub(crate) mod tests {
     /// flip: `repeat_ui` never setting `marking` → fails at "marked".
     #[test]
     fn scrubbing_a_gap_marks_it_and_a_right_click_puts_it_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         pass(&ctx, &mut app, Vec::new());
         app.open_repeat_on(Way::Line);
@@ -1372,7 +1372,7 @@ pub(crate) mod tests {
         scrub_then_right_click(
             &ctx,
             &mut app,
-            egui::Id::new("repeat-around"),
+            egui::Id::unique("repeat-around"),
             "Gap",
             |at| at,
             |app| {
@@ -1392,7 +1392,7 @@ pub(crate) mod tests {
     /// flip: `repeat_ui` without its Alt pass → fails at "both moved".
     #[test]
     fn alt_scrubbing_one_grid_gap_moves_both() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         pass(&ctx, &mut app, Vec::new());
         app.open_repeat_on(Way::Grid);
@@ -1402,7 +1402,7 @@ pub(crate) mod tests {
             out = pass(&ctx, &mut app, Vec::new());
         }
         let area = ctx
-            .memory(|m| m.area_rect(egui::Id::new("repeat-around")))
+            .memory(|m| m.area_rect(egui::Id::unique("repeat-around")))
             .expect("the card is up");
         let eyebrow = out
             .shapes
@@ -1421,15 +1421,17 @@ pub(crate) mod tests {
         let alt = egui::Modifiers::ALT;
         let held = |ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>| {
             let mut frame = eframe::Frame::_new_kittest();
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1320.0, 820.0),
-                )),
-                modifiers: alt,
-                events,
-                ..Default::default()
-            };
+            let input = crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1320.0, 820.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                alt,
+            );
             let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         };
         let button = |pressed, pos| egui::Event::PointerButton {
@@ -1580,9 +1582,9 @@ pub(crate) mod tests {
     /// flip: `cancel_gesture` not restoring `repeat_scrub` → fails at "the count is back".
     #[test]
     fn the_card_hangs_beside_the_transform_card_and_a_right_click_winds_a_scrub_back() {
-        let id = egui::Id::new("repeat-around");
+        let id = egui::Id::unique("repeat-around");
         for outside in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, _, _) = tick_app(&ctx);
             pass(&ctx, &mut app, Vec::new());
             app.open_repeat();
@@ -1621,8 +1623,8 @@ pub(crate) mod tests {
     /// the scrubbed count).
     #[test]
     fn escape_mid_scrub_winds_it_back_and_keeps_the_card() {
-        let id = egui::Id::new("repeat-around");
-        let ctx = egui::Context::default();
+        let id = egui::Id::unique("repeat-around");
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         pass(&ctx, &mut app, Vec::new());
         app.open_repeat();

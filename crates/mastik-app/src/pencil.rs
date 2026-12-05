@@ -433,7 +433,7 @@ mod tests {
     /// flip: `gesture_live` without its pencil term → fails at "the import waits".
     #[test]
     fn an_import_waits_for_a_stroke_in_flight() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         app.pencil_press(Point::new(50.0, 50.0));
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#;
@@ -451,7 +451,7 @@ mod tests {
     /// flip: `mirror_chrome` without its pencil branch → fails at "the image draws".
     #[test]
     fn a_mirrored_stroke_previews_its_image_as_it_goes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _) = app_with_a_frame(&ctx);
         app.session.camera.center = Point::new(200.0, 150.0);
@@ -519,7 +519,7 @@ mod tests {
     /// few anchors, selected, one *Draw path* step, and the tool stays the pencil.
     #[test]
     fn a_stroke_lands_as_a_fitted_path_and_the_pencil_stays_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame) = app_with_a_frame(&ctx);
         draw(&mut app, &wave(), |_| false);
 
@@ -552,7 +552,7 @@ mod tests {
     /// flip: `pencil_style` ignoring `pencil_last` → fails at "the width set on the last".
     #[test]
     fn the_next_stroke_draws_at_the_width_set_on_the_last() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         draw(&mut app, &wave(), |_| false);
         let first = app.session.selection.single().expect("drawn");
@@ -578,7 +578,7 @@ mod tests {
     /// flip: `finish_pencil` returning on a short drag → fails at "one step".
     #[test]
     fn a_click_draws_a_dot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         let before = app.session.history.done().len();
         draw(
@@ -612,7 +612,7 @@ mod tests {
     /// flip: the dot's run one screen pt long (`1.0 / ppw`) → fails at "round".
     #[test]
     fn a_click_zoomed_out_is_still_round() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         app.session.camera.zoom = 0.25;
         draw(&mut app, &[Point::new(50.0, 50.0)], |_| false);
@@ -666,7 +666,7 @@ mod tests {
     /// position → fails at "a sample per move".
     #[test]
     fn a_stroke_released_under_space_commits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         let at = |app: &MastikApp, x: f64| app.to_screen(Point::new(x, 100.0), RECT, 1.0);
         let start = at(&app, 50.0);
@@ -692,7 +692,7 @@ mod tests {
     /// A click on the selected open path's end draws no dot there.
     #[test]
     fn a_click_on_an_end_draws_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         draw(&mut app, &wave(), |_| false);
         let id = app.session.selection.single().expect("drawn");
@@ -706,7 +706,7 @@ mod tests {
     /// A loop let go near its start closes, with no fill.
     #[test]
     fn a_loop_ending_near_its_start_closes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         // The last sample is 7 units short of the first.
         let ring: Vec<Point> = (0..=61)
@@ -728,7 +728,7 @@ mod tests {
     /// are corners, so the fit leaves it a line.
     #[test]
     fn shift_draws_a_straight_run_between_two_corners() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         let mut trail: Vec<Point> = (0..20)
             .map(|i| {
@@ -767,7 +767,7 @@ mod tests {
     /// flip: `pencil_extend_target` → `None` → fails at "the same path".
     #[test]
     fn a_stroke_from_an_open_end_extends_the_path_and_can_close_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         let mut drawn = BezPath::new();
         drawn.move_to((50.0, 100.0));
@@ -819,7 +819,7 @@ mod tests {
     /// being drawn leaves the tool.
     #[test]
     fn escape_drops_the_stroke_then_leaves_the_tool() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         let before = app.session.history.done().len();
         let trail = wave();
@@ -843,7 +843,7 @@ mod tests {
     /// flip: `cancel_gesture` leaving `pencil` alone → fails at "a gesture was in flight".
     #[test]
     fn a_right_click_drops_the_stroke() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_frame(&ctx);
         let before = app.session.history.done().len();
         let trail = wave();

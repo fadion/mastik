@@ -196,7 +196,7 @@ fn fitted_teeth_zoom_with_the_path_up_to_a_cap() {
 /// at "the run is combed".
 #[test]
 fn the_pen_run_is_combed_while_drawing() {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     let mut app = MastikApp::headless(&ctx);
     app.tool = Tool::Pen;
     app.prefs.combs.on = true;
@@ -262,7 +262,7 @@ fn two_rough_joins() -> Vec<PenSubpath> {
 /// `next_rough_join` starting from the first join always → fails at "the second".
 #[test]
 fn next_steps_through_the_rough_joins() {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     let (mut app, id) = app_editing(&ctx, &two_rough_joins());
     app.prefs.combs.on = true;
     let joins: Vec<PointRef> = app
@@ -287,7 +287,7 @@ fn next_steps_through_the_rough_joins() {
 /// turning combs off → fails at "still on".
 #[test]
 fn the_switch_shows_the_card_and_escape_only_hides_it() {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     let (mut app, _) = app_editing(&ctx, &two_rough_joins());
     app.combs.card = false;
     app.toggle_combs();
@@ -305,7 +305,7 @@ fn the_switch_shows_the_card_and_escape_only_hides_it() {
 /// `draw_combs` without its `combs_on` gate → fails at "nothing while off".
 #[test]
 fn the_comb_draws_only_while_on() {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     let (mut app, _) = app_editing(&ctx, &two_rough_joins());
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     app.canvas_px = (800, 600);
@@ -366,7 +366,7 @@ fn a_path_of_lines_draws_no_comb() {
     assert_eq!(c.fitted(1.0), None);
     assert!(c.joins.is_empty());
 
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     let (mut app, _) = app_editing(&ctx, &path);
     app.prefs.combs.on = true;
     app.canvas_px = (800, 600);
@@ -385,7 +385,7 @@ fn a_path_of_lines_draws_no_comb() {
 /// flip: `comb_scale` returning Fitted's under Fixed → fails at "not refitted".
 #[test]
 fn fixed_teeth_keep_their_scale_across_zoom() {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     let (mut app, _) = app_editing(&ctx, &circle(50.0));
     app.prefs.combs.on = true;
     app.prefs.combs.fixed = true;

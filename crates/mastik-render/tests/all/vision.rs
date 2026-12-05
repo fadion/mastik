@@ -82,7 +82,7 @@ fn readback(device: &wgpu::Device, queue: &wgpu::Queue, tex: &wgpu::Texture) -> 
             timeout: None,
         })
         .expect("poll");
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((W * H * 4) as usize);
     for y in 0..H {
         let row = (y * bpr) as usize;

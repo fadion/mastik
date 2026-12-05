@@ -275,7 +275,7 @@ pub(crate) fn hold_inspector(ctx: &egui::Context) {
 
 /// Where [`hold_inspector`] leaves its field for the frame.
 pub(crate) fn hold_id() -> egui::Id {
-    egui::Id::new("inspector-popover-hold")
+    egui::Id::unique("inspector-popover-hold")
 }
 
 /// [`committed_field`] by name rules.
@@ -367,7 +367,7 @@ fn swap_picker(
 ) -> (Option<SwapTarget>, bool) {
     let mut pick = None;
     let mut open = false;
-    let search_id = egui::Id::new(("swap-search", salt));
+    let search_id = egui::Id::unique(("swap-search", salt));
     ui::disable_unless(ui, enabled.is_none(), |ui| {
         ui::combo_height(ui);
         let resp = egui::ComboBox::from_id_salt(salt)
@@ -1038,7 +1038,7 @@ impl MastikApp {
                 let row = note(ui, icon::WARNING, &format!("{shown} does not pair"));
                 ui.interact(
                     row.rect,
-                    ui.id().with(("unpaired", u.variant)),
+                    ui.scope_id().with(("unpaired", u.variant)),
                     egui::Sense::hover(),
                 )
                 .on_hover_text(format!(
@@ -1075,7 +1075,7 @@ impl MastikApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 let w = ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP;
-                let id = ui.id().with(("variant-prop", set, pi));
+                let id = ui.scope_id().with(("variant-prop", set, pi));
                 if let Some(n) = name_field(ui, id, &p.name, egui::vec2(w, ui::CONTROL_H)) {
                     let drawn = p.name.clone();
                     edits.push(defer(move |cx| {
@@ -1127,7 +1127,7 @@ impl MastikApp {
                     // closes on a move so a place never names another value
                     // under an open menu (a second *Move later* moved the
                     // neighbour back, and *Delete* deleted it).
-                    let field = egui::Id::new(("variant-value", set, pi, vi));
+                    let field = egui::Id::unique(("variant-value", set, pi, vi));
                     // The *State ▸* row's rect while its flyout is open.
                     let fly_at = field.with("state-flyout");
                     let shown = egui::Popup::menu(&chip)
@@ -1551,12 +1551,16 @@ impl MastikApp {
                 // ran under *Select it* and was cut. A scope's own response is
                 // never hovered, so the note's rect is sensed by hand.
                 let row = note(ui, icon::WARNING, "Variant clash");
-                ui.interact(row.rect, ui.id().with("clash-tip"), egui::Sense::hover())
-                    .on_hover_text(format!(
-                        "Another variant in this set is also {} — give each variant \
+                ui.interact(
+                    row.rect,
+                    ui.scope_id().with("clash-tip"),
+                    egui::Sense::hover(),
+                )
+                .on_hover_text(format!(
+                    "Another variant in this set is also {} — give each variant \
                          a combination of its own",
-                        variant::derived_name(&values)
-                    ));
+                    variant::derived_name(&values)
+                ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = "Select it";
                     let w = ui::action_button_w(ui.ctx(), label);
@@ -2039,12 +2043,16 @@ impl MastikApp {
                     // The interaction state's label says what a pick does in code.
                     if p.is_interaction() {
                         let rest = variant::rest_value(doc, set, pi).unwrap_or_default();
-                        ui.interact(label, ui.id().with(("state-tip", pi)), egui::Sense::hover())
-                            .on_hover_text(format!(
-                                "In code the browser sets {}. Pick one here to draw it, and \
+                        ui.interact(
+                            label,
+                            ui.scope_id().with(("state-tip", pi)),
+                            egui::Sense::hover(),
+                        )
+                        .on_hover_text(format!(
+                            "In code the browser sets {}. Pick one here to draw it, and \
                                  to force it in the export; {rest} leaves it to the browser.",
-                                p.name
-                            ));
+                            p.name
+                        ));
                     }
                     let w = ui.available_width();
                     let refuse = filled
@@ -2141,7 +2149,7 @@ impl MastikApp {
                         egui::vec2(ui.available_width(), ui::CONTROL_H),
                         egui::Sense::hover(),
                     );
-                    let id = ui.id().with(("prop-filled", first, p.id));
+                    let id = ui.scope_id().with(("prop-filled", first, p.id));
                     super::binding::chip(ui, rect, id, &col, &filled_tip(&col, &set), false);
                 });
                 continue;
@@ -2229,7 +2237,7 @@ impl MastikApp {
                             _ => String::new(),
                         };
                         let w = ui.available_width();
-                        let id = ui.id().with(("prop-text", first, p.name.as_str()));
+                        let id = ui.scope_id().with(("prop-text", first, p.name.as_str()));
                         // **Every layer it views bound, the row is the chip**
                         // (D1038 (d), §15 D1070's amendment) — the property a view
                         // over the field (D982), so it shows what the Type card's
@@ -2697,7 +2705,7 @@ impl MastikApp {
         let mut add = None;
         if let Some(anchor) = clicks.action_rect {
             egui::Popup::new(
-                ui.id().with("props-add"),
+                ui.scope_id().with("props-add"),
                 ui.ctx().clone(),
                 anchor,
                 ui.layer_id(),
@@ -2986,7 +2994,7 @@ fn property_row(
                 .color(theme::text::muted()),
         );
         let w = ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP;
-        let id = ui.id().with(("prop-name", owner, p.id));
+        let id = ui.scope_id().with(("prop-name", owner, p.id));
         if let Some(n) = name_field(ui, id, &p.name, egui::vec2(w, ui::CONTROL_H)) {
             edits.push(defer(move |cx| {
                 // Another property's name, or one of a set's variant properties
@@ -3084,7 +3092,7 @@ fn property_row(
                 .on_hover_text("Leave private mode to see or edit the filter");
                 return;
             }
-            let id = ui.id().with(("prop-filter", owner, p.id));
+            let id = ui.scope_id().with(("prop-filter", owner, p.id));
             if let Some(f) = filter_field(ui, id, &p.filter, egui::vec2(w, ui::CONTROL_H)) {
                 edits.push(defer(move |cx| {
                     Ok(variant::edit_property(cx.doc, owner, item, |q| {
@@ -3419,7 +3427,7 @@ mod tests {
     /// at "every main".
     #[test]
     fn the_swap_pickers_search_filters_nothing_in_private_mode() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let doc = mastik_core::Document::new(IdSource::new(0xC1).mint());
         let salt = "private-swap-search";
@@ -3453,7 +3461,7 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(at)]);
         frame(vec![press(true)]);
         frame(vec![press(false)]);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(("swap-search", salt)), "Zqx".to_string()));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(("swap-search", salt)), "Zqx".to_string()));
         frame(Vec::new());
         let masked = asked.borrow().clone();
         crate::private::set(false);
@@ -3599,7 +3607,7 @@ mod tests {
     #[test]
     fn a_swap_to_an_unused_kit_main_vendors_it_in_one_step() {
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = temp_root("swap-vendor");
         let (kit_id, _, badge) = file_kit(&dir);
         let mut app = app_on(&ctx, dir);
@@ -3689,7 +3697,7 @@ mod tests {
     #[test]
     fn a_kit_reached_only_through_a_swap_reads_as_used() {
         use crate::kits::picker::tests::{app_on, file_kit, kit_used, temp_root};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = temp_root("swap-used");
         let (kit_id, _, badge) = file_kit(&dir);
         let mut app = app_on(&ctx, dir.clone());
@@ -3833,7 +3841,7 @@ mod tests {
     #[test]
     fn the_cards_swap_rows_offer_and_swap_to_an_unasked_kit() {
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let dir = temp_root("swap-drawn");
         let (kit_id, _, badge) = file_kit(&dir);
@@ -3956,7 +3964,7 @@ mod tests {
     fn a_swap_to_a_variant_the_held_set_lacks_waits_for_the_update() {
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
         use mastik_core::variant::{VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = temp_root("swap-needs-update");
         let (kit_id, set, _) = file_kit(&dir);
         let path = dir.join("atlas.mastik");
@@ -4079,7 +4087,7 @@ mod tests {
     /// flip: the *Main* row's guard as `swap::can_swap` → fails at "the Main row".
     #[test]
     fn a_top_level_instance_changes_main_from_its_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let Slotted {
@@ -4203,7 +4211,7 @@ mod tests {
     #[test]
     fn the_swap_list_offers_unused_kit_mains_under_one_heading() {
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let dir = temp_root("swap-list");
         let (kit_id, _, badge) = file_kit(&dir);
         let mut app = app_on(&ctx, dir);
@@ -4363,7 +4371,7 @@ mod tests {
     /// its name".
     #[test]
     fn a_value_is_tied_from_its_chips_state_flyout() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let set = state_set(&mut app);
@@ -4421,7 +4429,7 @@ mod tests {
     /// flip: the chip menu ignoring `why_not_tie` → fails at "no list".
     #[test]
     fn rests_value_has_no_state_flyout() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let set = state_set(&mut app);

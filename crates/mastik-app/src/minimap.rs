@@ -174,7 +174,7 @@ impl MastikApp {
         self.minimap.map_h = Some(map_h);
         let map_size = egui::vec2(CARD_W - 2.0 * PAD, map_h);
 
-        egui::Area::new(egui::Id::new("minimap"))
+        egui::Area::new(egui::Id::unique("minimap"))
             .order(egui::Order::Middle)
             .fade_in(false)
             .pivot(egui::Align2::LEFT_BOTTOM)
@@ -585,7 +585,7 @@ mod tests {
     /// the map's widget alone.
     #[test]
     fn a_click_on_the_map_centres_the_canvas_there_and_edits_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, far) = app_with_map(&ctx);
         let revision = app.session.revision();
         let (map, fit) = app.minimap.seen.expect("drawn");
@@ -625,7 +625,7 @@ mod tests {
     /// fails at "the map holds still".
     #[test]
     fn dragging_the_box_pans_the_canvas_and_the_map_holds_still() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_map(&ctx);
         let (_, fit) = app.minimap.seen.expect("drawn");
         let start = app.session.camera.center;
@@ -657,7 +657,7 @@ mod tests {
     /// flip: `zoom_by` anchored at the canvas's corner → fails at the last assertion.
     #[test]
     fn the_wheel_over_the_map_zooms_around_the_point_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_map(&ctx);
         let (_, fit) = app.minimap.seen.expect("drawn");
         let target = Point::new(6200.0, 2150.0);
@@ -676,6 +676,7 @@ mod tests {
                 delta: egui::vec2(0.0, 60.0),
                 modifiers: egui::Modifiers::NONE,
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
             }],
         );
 
@@ -696,7 +697,7 @@ mod tests {
     /// over the map zooms by its factor".
     #[test]
     fn a_pinch_over_the_map_zooms_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_map(&ctx);
         let (_, fit) = app.minimap.seen.expect("drawn");
         let p = fit.to_map(Point::new(6200.0, 2150.0));
@@ -718,7 +719,7 @@ mod tests {
     /// "drawn in focus mode".
     #[test]
     fn focus_mode_keeps_the_map() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_map(&ctx);
         app.focus = true;
         app.minimap.seen = None;
@@ -813,7 +814,7 @@ mod tests {
     /// clipping frame not passed down → at "cut off".
     #[test]
     fn a_frame_opens_through_its_groups_and_keeps_its_own_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, group, inner) = app_with_sections(&ctx);
         let clip = |app: &mut MastikApp, clip| {
             assert!(app.session.commit(mastik_core::Transaction(vec![
@@ -873,7 +874,7 @@ mod tests {
     /// flip: `descend` ignoring `DESCEND` → fails at "not its contents".
     #[test]
     fn a_frame_too_small_to_open_draws_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _, _, inner) = app_with_sections(&ctx);
         let rect = app.session.preview_world_bounds(inner).expect("bounds");
         // 1000 × 2000 at 0.004 is 4 × 8 pt, under `DESCEND`.
@@ -892,7 +893,7 @@ mod tests {
     /// flip: `walk_minimap` without its `mask()` test → fails at "no box".
     #[test]
     fn a_mask_is_not_drawn_on_the_map() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, group, inner) = app_with_sections(&ctx);
         let rect = app.session.preview_world_bounds(inner).expect("bounds");
         assert!(

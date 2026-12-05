@@ -546,7 +546,7 @@ mod tests {
         use mastik_core::kurbo::{Affine, Point};
         use mastik_core::{NodeKind, Operation, TextParts, TextSizing, TextStyle, Transaction};
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.spell = fake().0;
         let page = app.session.doc.first_page();

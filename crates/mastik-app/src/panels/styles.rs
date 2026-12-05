@@ -367,10 +367,10 @@ fn capsule(
     let mut out = CapsuleOut::default();
     let (rect, resp) = capsule_ground(
         ui,
-        ui.id().with(("style-capsule", style.id)),
+        ui.scope_id().with(("style-capsule", style.id)),
         egui::Sense::click(),
     );
-    let chip_id = ui.id().with(("style-capsule-chip", style.id));
+    let chip_id = ui.scope_id().with(("style-capsule-chip", style.id));
     // The keyboard on the capsule or its chip opens it as the pointer does, so `Tab`
     // reaches the chip and keeps it drawn while it holds the focus.
     // Last frame's focus too: on the frame `Tab` leaves the capsule, the chip must
@@ -482,7 +482,7 @@ fn capsule(
 /// The capsule over several layers styled differently: no caret, a split
 /// swatch, *Mixed* and the count, its tooltip naming them.
 fn mixed_capsule(ui: &mut egui::Ui, doc: &Document, styles: &[StyleId]) {
-    let (rect, resp) = capsule_ground(ui, ui.id().with("style-mixed"), egui::Sense::hover());
+    let (rect, resp) = capsule_ground(ui, ui.scope_id().with("style-mixed"), egui::Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect, CAPSULE_H / 2.0, color::text_a(26));
     let mid = rect.center().y;
@@ -712,7 +712,8 @@ impl MastikApp {
         let Some(mut n) = self.style_naming.take() else {
             return;
         };
-        let (rect, _) = capsule_ground(ui, ui.id().with("style-naming"), egui::Sense::hover());
+        let (rect, _) =
+            capsule_ground(ui, ui.scope_id().with("style-naming"), egui::Sense::hover());
         let p = ui.painter();
         p.rect_filled(rect, CAPSULE_H / 2.0, color::text_a(26));
         // `ui::typing_edge`'s ink at the capsule's own round corner, which
@@ -738,7 +739,7 @@ impl MastikApp {
             egui::pos2(sw.right() + 8.0, rect.top()),
             egui::pos2(rect.right() - 12.0, rect.bottom()),
         );
-        let id = ui.id().with(("style-naming-field", style.id));
+        let id = ui.scope_id().with(("style-naming-field", style.id));
         let pad = ui::edit_frame(ui, &font, field.height(), 0.0);
         #[expect(
             clippy::disallowed_methods,
@@ -937,7 +938,7 @@ impl MastikApp {
         let head = egui::Rect::from_x_y_ranges(right - MENU_W..=right, menu.under.y_range());
         let pos = ui::dropdown_place(ctx, head, size, 6.0);
         let mut act: Option<u8> = None;
-        let rect = egui::Area::new(egui::Id::new("style-card-menu"))
+        let rect = egui::Area::new(egui::Id::unique("style-card-menu"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -1052,7 +1053,7 @@ impl MastikApp {
         let head = egui::Rect::from_x_y_ranges(left..=left + PICKER_W, pk.under.y_range());
         let pos = ui::dropdown_place(ctx, head, egui::vec2(PICKER_W, STYLE_LIST_H + 40.0), 6.0);
         let slot_word = pk.slot.title().to_lowercase();
-        let rect = egui::Area::new(egui::Id::new("style-picker"))
+        let rect = egui::Area::new(egui::Id::unique("style-picker"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -1065,7 +1066,7 @@ impl MastikApp {
                         egui::vec2(ui.available_width(), ui::CONTROL_H),
                         &mut pk.query,
                         &format!("Search {slot_word} styles"),
-                        egui::Id::new("style-picker-search"),
+                        egui::Id::unique("style-picker-search"),
                     );
                     if pk.focus {
                         search.request_focus();
@@ -1374,7 +1375,7 @@ mod tests {
     /// where the rows were, and detaching leaves the red.
     #[test]
     fn a_styled_card_draws_its_capsule_and_detaching_keeps_its_values() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         let s = fill_style(&app, a).expect("bound by the create");
@@ -1404,7 +1405,7 @@ mod tests {
     #[test]
     fn the_container_card_is_a_layout_style_card() {
         use mastik_core::container::{Display, Flex, FlexDirection};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x5F);
@@ -1472,7 +1473,7 @@ mod tests {
     /// **`Escape` while the new style's name is typed undoes the create**.
     #[test]
     fn escape_on_a_new_styles_name_undoes_the_create() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         assert!(app.style_naming.is_some());
@@ -1489,7 +1490,7 @@ mod tests {
     /// the edit"* — `a` detached and green, `b` still the style's red.
     #[test]
     fn an_edit_of_a_styles_user_edits_the_style() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a, b]);
         app.style_naming = None;
@@ -1537,7 +1538,7 @@ mod tests {
     /// its search holds the keyboard the app's ladder would otherwise answer.
     #[test]
     fn escape_closes_the_picker_and_its_preview() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         app.style_naming = None;
@@ -1570,7 +1571,7 @@ mod tests {
     /// → fails at "matching nothing".
     #[test]
     fn the_picker_keeps_one_height_whatever_it_matches() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         app.style_naming = None;
@@ -1587,7 +1588,7 @@ mod tests {
             for _ in 0..2 {
                 frame(&ctx, app, vec![]);
             }
-            ctx.memory(|m| m.area_rect(egui::Id::new("style-picker")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("style-picker")))
                 .expect("drawn")
                 .height()
         };
@@ -1602,7 +1603,7 @@ mod tests {
     /// flip: `style_picker_ui` placing with `menu_place` → fails at "above the head".
     #[test]
     fn the_picker_opens_above_a_head_near_the_bottom() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         app.style_naming = None;
@@ -1619,7 +1620,7 @@ mod tests {
             frame(&ctx, &mut app, vec![]);
         }
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("style-picker")))
+            .memory(|m| m.area_rect(egui::Id::unique("style-picker")))
             .expect("drawn");
         assert!(card.bottom() <= under.top(), "above the head: {card:?}");
         assert_eq!(card.width(), PICKER_W, "the width it was placed for");
@@ -1630,7 +1631,7 @@ mod tests {
     /// flip: `style_menu_ui` placing with `menu_place` → fails at "above the header".
     #[test]
     fn the_style_menu_opens_above_a_header_near_the_bottom() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let under = egui::Rect::from_min_size(egui::pos2(900.0, 760.0), egui::vec2(20.0, 20.0));
         app.style_menu = Some(StyleMenu {
@@ -1642,7 +1643,7 @@ mod tests {
             frame(&ctx, &mut app, vec![]);
         }
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new("style-card-menu")))
+            .memory(|m| m.area_rect(egui::Id::unique("style-card-menu")))
             .expect("drawn");
         assert!(card.bottom() <= under.top(), "above the header: {card:?}");
         assert_eq!(card.right(), under.right() + 8.0, "right edge kept");
@@ -1651,7 +1652,7 @@ mod tests {
     /// **The picker's highlight previews on the canvas and `Enter` applies it**.
     #[test]
     fn the_pickers_highlight_previews_and_enter_applies() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         app.style_naming = None;
@@ -1751,7 +1752,7 @@ mod tests {
     /// a selection"* — the selection's card is the read-only one.
     #[test]
     fn a_styled_type_card_is_read_only_and_live_over_a_selection() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
         app.style_naming = None;
@@ -1792,7 +1793,7 @@ mod tests {
     /// and `type_menu_popup` closes a popup with none.
     #[test]
     fn a_styled_type_card_leaves_its_paragraph_live_and_locks_the_character_tab() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
         app.style_naming = None;
@@ -1828,7 +1829,7 @@ mod tests {
     /// editor lays out at 40"* — the document is 40 and the editor still 12.
     #[test]
     fn applying_a_text_style_over_a_live_session_restyles_its_editor() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
         app.style_naming = None;
@@ -1871,7 +1872,7 @@ mod tests {
     #[test]
     fn a_stroke_styles_bound_width_reads_as_drawn() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app(&ctx);
         let mode = app.session.ids.mint_mode();
         let v = app.session.ids.mint_var();
@@ -1920,7 +1921,7 @@ mod tests {
     #[test]
     fn layers_bound_to_different_families_do_not_agree() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = text_app(&ctx);
         let mode = app.session.ids.mint_mode();
         let (inter, georgia) = (app.session.ids.mint_var(), app.session.ids.mint_var());
@@ -1992,7 +1993,7 @@ mod tests {
     /// *"every user selected"*.
     #[test]
     fn a_text_styles_edit_selects_every_user_and_writes_the_style() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a, b]);
         app.style_naming = None;
@@ -2040,7 +2041,7 @@ mod tests {
     /// *"the style stays"*, the click having written *Fit* and cut the style.
     #[test]
     fn the_image_card_is_read_only_under_a_styled_fill() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let bytes = vec![7u8; 8];
         let image = crate::app::content_hash(&bytes);
@@ -2123,7 +2124,7 @@ mod tests {
     /// green"*, the undo taking B's recolour.
     #[test]
     fn escape_after_an_abandoned_naming_undoes_nothing_else() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
         assert!(app.style_naming.is_some(), "the fixture: naming");
@@ -2156,7 +2157,7 @@ mod tests {
     /// *"the style stays"*, the typed X having cut it.
     #[test]
     fn the_effect_popover_is_read_only_under_a_styled_effects_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let item = app.session.ids.mint_item();
         assert!(app.session.commit(Transaction(vec![Operation::SetEffects {
@@ -2248,7 +2249,7 @@ mod tests {
         use crate::panels::PaintSlot;
         use crate::panels::paint::ChartColour;
         use mastik_core::chart::{Chart, ChartKind};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app(&ctx);
         let id = app.session.ids.mint();
         let page = app.session.doc.first_page();

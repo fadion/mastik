@@ -280,7 +280,7 @@ impl MastikApp {
             self.keep_pick_status();
             return;
         }
-        let area = self.transform_popover_area(ctx, egui::Id::new("blend-shapes"));
+        let area = self.transform_popover_area(ctx, egui::Id::unique("blend-shapes"));
         let spine_name = self
             .blend
             .spine
@@ -510,7 +510,7 @@ mod tests {
     /// selects it, says how many steps, and is one undo step.
     #[test]
     fn blending_lands_one_step_and_selects_the_group() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, circle, square) = two_shapes(&ctx);
         app.open_blend();
         assert!(app.blend.open);
@@ -540,9 +540,9 @@ mod tests {
     #[test]
     fn a_right_click_winds_a_steps_scrub_back() {
         use crate::repeat::tests::scrub_then_right_click;
-        let id = egui::Id::new("blend-shapes");
+        let id = egui::Id::unique("blend-shapes");
         for outside in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, _, _) = two_shapes(&ctx);
             crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
             app.open_blend();
@@ -572,7 +572,7 @@ mod tests {
     /// One shape is refused with the row's own sentence, and no card opens.
     #[test]
     fn one_shape_is_refused_by_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, circle, _) = two_shapes(&ctx);
         app.session.selection.set_one(circle);
         app.open_blend();
@@ -614,7 +614,7 @@ mod tests {
     /// flip: `open_blend` leaving the spine unset → fails at "the spine is chosen".
     #[test]
     fn a_path_selected_with_the_two_is_followed() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, circle, square, spine) = with_spine(&ctx);
         app.session.selection.set(vec![circle, square, spine]);
         app.open_blend();
@@ -638,7 +638,7 @@ mod tests {
     #[test]
     fn picking_a_path_takes_only_a_path() {
         use mastik_core::kurbo::Point;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _, spine) = with_spine(&ctx);
         app.open_blend();
         app.blend.picking = true;
@@ -667,7 +667,7 @@ mod tests {
     /// `keep_pick_status` → fails at "said again".
     #[test]
     fn the_pick_wait_keeps_its_status() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _, _) = with_spine(&ctx);
         app.open_blend();
         app.blend.picking = true;
@@ -681,7 +681,7 @@ mod tests {
     /// error stays".
     #[test]
     fn the_pick_wait_leaves_an_error_up() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _, _) = with_spine(&ctx);
         app.open_blend();
         app.blend.picking = true;
@@ -702,9 +702,9 @@ mod tests {
     /// flip: the turn switch drawn only along a path → fails at the height.
     #[test]
     fn the_card_keeps_its_height_whatever_it_follows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _, spine) = with_spine(&ctx);
-        let id = egui::Id::new("blend-shapes");
+        let id = egui::Id::unique("blend-shapes");
         crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
         app.open_blend();
         let height = |app: &mut MastikApp| {
@@ -724,7 +724,7 @@ mod tests {
     /// flip: `blend_refusal` asking `blend::pair` alone → fails at "no card".
     #[test]
     fn open_against_closed_is_refused_before_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, circle, _) = two_shapes(&ctx);
         let line = app.session.ids.mint();
         let page = app.session.doc.first_page();
@@ -749,7 +749,7 @@ mod tests {
     /// flip: `refresh_blend_preview` minting from `session.ids` → fails at "no ids spent".
     #[test]
     fn the_preview_spends_no_ids() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = two_shapes(&ctx);
         app.open_blend();
         let before = app.session.ids.next_seq();

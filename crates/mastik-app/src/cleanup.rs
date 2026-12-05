@@ -370,7 +370,7 @@ impl MastikApp {
         let mut close = false;
         let mut scrubbing = false;
         let at = egui::pos2(bar.right() + crate::path_bar::GAP, button.top());
-        egui::Area::new(egui::Id::new("cleanup-card"))
+        egui::Area::new(egui::Id::unique("cleanup-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -654,7 +654,7 @@ mod tests {
     /// flip: `toggle_cleanup` opening without `focus_apply` → fails at "simplified".
     #[test]
     fn the_wand_then_enter_simplifies() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         app.points.set_one(id, (0, 3));
         pass(&ctx, &mut app, Vec::new());
@@ -689,7 +689,7 @@ mod tests {
     #[test]
     fn a_right_click_winds_an_accuracy_scrub_back() {
         for outside in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, id) = app_with_a_ring(&ctx);
             pass(&ctx, &mut app, Vec::new());
             app.toggle_cleanup(id);
@@ -698,7 +698,7 @@ mod tests {
             scrub_then_right_click(
                 &ctx,
                 &mut app,
-                egui::Id::new("cleanup-card"),
+                egui::Id::unique("cleanup-card"),
                 "Simplify",
                 |at| match outside {
                     true => egui::pos2(700.0, 500.0),
@@ -724,7 +724,7 @@ mod tests {
     /// those back out in one *Remove points* step; the rounded corner stays throughout.
     #[test]
     fn adding_then_removing_points_comes_back_to_the_ring() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         let path = stored(&app, id);
         app.toggle_cleanup(id);
@@ -751,7 +751,7 @@ mod tests {
     /// take away marked, and taken off again after.
     #[test]
     fn a_row_is_shown_only_while_it_is_hot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         app.toggle_cleanup(id);
         let mut card = app.cleanup.take().expect("open");
@@ -776,7 +776,7 @@ mod tests {
     /// flip: `FIT_PATIENCE` at 0 → fails at "no flash".
     #[test]
     fn a_new_accuracy_does_not_flash_fitting() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         pass(&ctx, &mut app, Vec::new());
         app.toggle_cleanup(id);
@@ -851,7 +851,7 @@ mod tests {
     /// flip: the amount field drawn enabled always → fails at "dimmed".
     #[test]
     fn smooth_s_amount_is_dimmed_with_no_points() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         pass(&ctx, &mut app, Vec::new());
         app.toggle_cleanup(id);

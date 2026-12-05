@@ -395,7 +395,7 @@ mod tests {
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
         let before = std::fs::read(&file).unwrap();
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let front = app.tabs.active;
         let tabs = app.tabs.list.len();
@@ -441,7 +441,7 @@ mod tests {
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut engine = Engine::default();
         let document = json!({ "document": file.display().to_string() });
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn a_write_behind_keeps_the_undo_history() {
         let root = crate::kits::picker::tests::temp_root("mcp-history");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::kits::picker::tests::app_on(&ctx, root.clone());
         let mut engine = Engine::default();
         let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
@@ -545,7 +545,7 @@ mod tests {
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut engine = Engine::default();
         let document = json!({ "document": file.display().to_string() });
@@ -585,7 +585,7 @@ mod tests {
         use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
         use mastik_core::{NodeKind, Operation, Transaction};
         let root = crate::kits::picker::tests::temp_root("mcp-phase4");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::kits::picker::tests::app_on(&ctx, root.clone());
         let front = app.tabs.active;
         let mut engine = Engine::default();
@@ -708,7 +708,7 @@ mod tests {
     #[test]
     fn a_kit_mark_on_the_front_tab_saves_through_the_persons_save() {
         let root = crate::kits::picker::tests::temp_root("mcp-front-save");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::kits::picker::tests::app_on(&ctx, root.clone());
         let front = app.tabs.active;
         let file = app.session.path.clone().expect("the front tab is filed");

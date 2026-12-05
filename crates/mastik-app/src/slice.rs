@@ -205,7 +205,7 @@ mod tests {
     /// one *Add slice* step, and the tool stays the Slice tool.
     #[test]
     fn a_cut_lands_on_whole_pixels_with_a_png_export_and_the_tool_stays_on() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, frame, _) = app_with_a_frame(&ctx);
         let id = cut(&mut app, Point::new(10.4, 20.6), Point::new(110.2, 70.7));
         let node = app.session.doc.get(id).expect("cut");
@@ -236,7 +236,7 @@ mod tests {
     /// flip: `may_select_in_bulk` letting a slice through → fails at "select-all".
     #[test]
     fn the_tool_picks_inside_a_slice_and_select_all_skips_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, rect) = app_with_a_frame(&ctx);
         let id = cut(&mut app, Point::new(20.0, 20.0), Point::new(120.0, 120.0));
         assert_eq!(app.slice_at(Point::new(70.0, 70.0)), Some(id));
@@ -256,7 +256,7 @@ mod tests {
     /// selection of slices only it does nothing.
     #[test]
     fn slice_selection_selects_its_slice_and_does_not_slice_a_slice() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, rect) = app_with_a_frame(&ctx);
         app.session.selection.set_one(rect);
         app.slice_selection();
@@ -284,7 +284,7 @@ mod tests {
     /// slice is not picked".
     #[test]
     fn the_tool_passes_over_a_hidden_or_locked_slice() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_a_frame(&ctx);
         let id = cut(&mut app, Point::new(20.0, 20.0), Point::new(120.0, 120.0));
         let inside = Point::new(70.0, 70.0);
@@ -312,7 +312,7 @@ mod tests {
     /// fails at "at its previewed width".
     #[test]
     fn the_outlines_skip_hidden_slices_and_follow_a_preview() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_a_frame(&ctx);
         let shown = cut(&mut app, Point::new(20.0, 20.0), Point::new(120.0, 120.0));
         let hidden = cut(&mut app, Point::new(200.0, 150.0), Point::new(260.0, 200.0));
@@ -376,7 +376,7 @@ mod tests {
     /// not cut again".
     #[test]
     fn the_slice_tool_resizes_by_the_handles_it_shows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_a_frame(&ctx);
         let id = cut(&mut app, Point::new(20.0, 20.0), Point::new(120.0, 120.0));
         let frame = |app: &mut MastikApp, events| {

@@ -1410,15 +1410,17 @@ mod tests {
         events: Vec<egui::Event>,
         modifiers: egui::Modifiers,
     ) {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1320.0, 820.0),
-            )),
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            events,
-            ..Default::default()
-        };
+        );
         let mut f = eframe::Frame::_new_kittest();
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
     }
@@ -1505,7 +1507,7 @@ mod tests {
     /// before".
     #[test]
     fn the_backtick_opens_the_bar_on_pick_and_closing_gives_the_tool_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.choose_tool(Tool::Rect);
         f.app.session.selection.set_one(f.b);
@@ -1537,7 +1539,7 @@ mod tests {
     /// flip: `read_keys` ignoring `in_string` → fails at "typed, not picked".
     #[test]
     fn a_backtick_inside_a_string_types() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_command_bar();
         f.app.command_bar.as_mut().unwrap().text = ".name = \"a".into();
@@ -1553,7 +1555,7 @@ mod tests {
     /// rather than in `reading_sort`'s order → fails at "in reading order".
     #[test]
     fn pick_deals_two_letter_labels_in_reading_order() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         assert_eq!(
@@ -1573,7 +1575,7 @@ mod tests {
     /// letter narrows".
     #[test]
     fn the_first_letter_of_a_label_narrows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         crowd(&ctx, &mut f);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
@@ -1600,7 +1602,7 @@ mod tests {
     /// flip: `nav_land` ignoring `add` → fails at "added".
     #[test]
     fn a_label_selects_and_shift_adds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         let la = label_of(&f.app, f.a);
@@ -1622,7 +1624,7 @@ mod tests {
     /// its top-left child".
     #[test]
     fn enter_steps_in_and_backspace_steps_out_and_the_labels_follow() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         let lg = label_of(&f.app, f.g);
@@ -1646,7 +1648,7 @@ mod tests {
     /// flip: `step_in` dispatching the editor's `Enter` → fails at "to the field".
     #[test]
     fn enter_on_a_leaf_goes_back_to_the_field() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         let la = label_of(&f.app, f.a);
@@ -1666,7 +1668,7 @@ mod tests {
     /// "nothing to the right of b".
     #[test]
     fn the_arrows_walk_siblings_and_shift_adds() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         // The row reads a, g, b left to right, though the panel lists b, g, a.
@@ -1730,7 +1732,7 @@ mod tests {
     /// the canvas".
     #[test]
     fn the_arrows_read_the_canvas_not_the_layer_order() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let page = f.app.session.page;
         let ids: Vec<NodeId> = (0..3).map(|_| f.app.session.ids.mint()).collect();
@@ -1756,7 +1758,7 @@ mod tests {
     /// flip: `navigate_mode` reading the table as `Mode::Normal` → fails at "R rests".
     #[test]
     fn the_editors_keys_rest_and_undo_stays() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         let app = &mut f.app;
@@ -1810,7 +1812,7 @@ mod tests {
     /// a pan".
     #[test]
     fn a_layer_keeps_its_label_through_every_deal() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         let la = label_of(&f.app, f.a);
@@ -1847,7 +1849,7 @@ mod tests {
     /// line's".
     #[test]
     fn a_full_book_moves_only_a_label_out_of_view_and_out_of_the_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         bar_with(&ctx, &mut f, "");
         // The rest of the book on layers long gone from view: minted, never shown.
@@ -1912,7 +1914,7 @@ mod tests {
     /// the fallback not filtering hidden layers → fails at the set too.
     #[test]
     fn over_81_candidates_label_only_the_children_of_the_current_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let page = f.app.session.page;
         let hidden = f.app.session.ids.mint();
@@ -1984,7 +1986,7 @@ mod tests {
     /// at "the picked label is blue".
     #[test]
     fn the_picked_layer_wears_the_selection_blue() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         assert_eq!(selected(&f.app), [f.b], "fixture: b picked");
@@ -2027,7 +2029,7 @@ mod tests {
     /// after the first letter.
     #[test]
     fn the_first_letter_keeps_outlines_only_on_what_it_matches() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         crowd(&ctx, &mut f);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
@@ -2061,7 +2063,7 @@ mod tests {
     /// at "the pointed layer's".
     #[test]
     fn in_type_the_pointed_layer_shows_its_label_alone() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_command_bar();
         frame(&ctx, &mut f.app, Vec::new());
@@ -2080,7 +2082,7 @@ mod tests {
     /// "the click selected".
     #[test]
     fn a_click_under_the_open_bar_selects() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_command_bar();
         frame(&ctx, &mut f.app, Vec::new());
@@ -2097,7 +2099,7 @@ mod tests {
     /// selection untouched".
     #[test]
     fn an_alt_click_writes_the_label_into_the_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.open_command_bar();
         frame(&ctx, &mut f.app, Vec::new());
@@ -2140,7 +2142,7 @@ mod tests {
     /// flip: `pick_into_line` writing nothing → fails at "written as it goes".
     #[test]
     fn a_pick_writes_its_layer_into_the_line_as_it_goes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         bar_with(&ctx, &mut f, ".x = ");
         tap(&ctx, &mut f.app, egui::Key::Backtick);
@@ -2176,7 +2178,7 @@ mod tests {
     /// "selected".
     #[test]
     fn a_click_while_picking_selects_and_writes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         bar_with(&ctx, &mut f, ".x = ");
         tap(&ctx, &mut f.app, egui::Key::Backtick);
@@ -2194,7 +2196,7 @@ mod tests {
     /// flip: `line_subject` answering the selection always → fails at "a moved".
     #[test]
     fn the_label_that_opens_a_line_is_its_subject() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         bar_with(&ctx, &mut f, "");
         let la = label_of(&f.app, f.a);
@@ -2227,7 +2229,7 @@ mod tests {
     /// flip: dropping the bar's whole-pill `Backspace` → fails at the text.
     #[test]
     fn backspace_takes_a_label_whole() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         crowd(&ctx, &mut f);
         f.app.open_command_bar();
@@ -2325,7 +2327,7 @@ mod tests {
     /// flip: `nav_action` ignoring the count → fails at "3 → moves three".
     #[test]
     fn a_count_runs_the_arrow_that_many_times() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let ids = row(&ctx, &mut f);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
@@ -2358,7 +2360,7 @@ mod tests {
     /// mark → fails at "the mark took the letter".
     #[test]
     fn a_mark_remembers_the_selection_and_the_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.a);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
@@ -2399,7 +2401,7 @@ mod tests {
     /// "every event reaches the field".
     #[test]
     fn a_focused_field_keeps_its_keys_in_pick() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         assert!(f.app.picking(), "fixture: picking");
@@ -2415,7 +2417,7 @@ mod tests {
             events.push(egui::Event::Text(c.to_string()));
         }
         let sent = events.len();
-        let field = egui::Id::new("a panel field");
+        let field = egui::Id::unique("a panel field");
         let mut kept = 0;
         let _ = ctx.run_ui(
             egui::RawInput {
@@ -2441,7 +2443,7 @@ mod tests {
     /// flip: `pick_key` refusing a shifted `/` → fails at "a shifted slash".
     #[test]
     fn shifted_slash_and_digits_reach_pick() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         shift_tap(&ctx, &mut f.app, egui::Key::Num3);
@@ -2463,7 +2465,7 @@ mod tests {
     /// "nothing from another page".
     #[test]
     fn a_mark_never_selects_across_pages() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let first = f.app.session.page;
         f.app.session.selection.set_one(f.a);
@@ -2506,7 +2508,7 @@ mod tests {
     /// inside a group".
     #[test]
     fn the_name_filter_leaves_what_matches() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let page = f.app.session.page;
         let (ghost, solid) = (f.app.session.ids.mint(), f.app.session.ids.mint());

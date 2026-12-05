@@ -1093,13 +1093,15 @@ mod canvas_tests {
     ) -> egui::FullOutput {
         let time = ctx.input(|i| i.time) + 0.1;
         ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(RECT),
-                time: Some(time),
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(RECT),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                events,
-                ..Default::default()
-            },
+            ),
             |ui| app.canvas_ui(ui),
         )
     }
@@ -1159,7 +1161,7 @@ mod canvas_tests {
     /// flip: `draw_spacing_bands` ignoring `over` → fails at "covered".
     #[test]
     fn a_window_over_the_canvas_keeps_the_bands_dark() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _row) = app_with_a_row(&ctx);
         let at = app.to_screen(Point::new(65.0, 35.0), RECT, 1.0);
         let lit = |out: &egui::FullOutput| {
@@ -1186,7 +1188,7 @@ mod canvas_tests {
                 |ui| {
                     app.canvas_ui(ui);
                     if covered {
-                        egui::Area::new(egui::Id::new("over-the-canvas"))
+                        egui::Area::new(egui::Id::unique("over-the-canvas"))
                             .order(egui::Order::Foreground)
                             .fixed_pos(egui::Pos2::ZERO)
                             .show(ui.ctx(), |ui| {
@@ -1217,7 +1219,7 @@ mod canvas_tests {
     /// 1 fails there too, 26.
     #[test]
     fn dragging_a_gap_band_writes_the_gap() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let none = Default::default();
         drag(
@@ -1247,7 +1249,7 @@ mod canvas_tests {
     /// only, as D1078 had it) fails *"the hovered gap took the drag"*, still 10.
     #[test]
     fn an_unselected_containers_gap_drags_on_hover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         app.session.selection.clear();
         let none = Default::default();
@@ -1282,7 +1284,7 @@ mod canvas_tests {
     /// press in an unselected row's padding starts a marquee"*.
     #[test]
     fn an_unselected_containers_padding_is_a_marquee_start() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         app.session.selection.clear();
         let none = Default::default();
@@ -1333,7 +1335,7 @@ mod canvas_tests {
     /// green, the click path selecting the row on its own.
     #[test]
     fn a_click_in_an_empty_containers_padding_selects_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let items = app.session.doc.get(row).unwrap().children().to_vec();
         app.session.commit(Transaction(
@@ -1372,7 +1374,7 @@ mod canvas_tests {
     /// fails *"alt+shift: all four, no step"* — the chord started no drag.
     #[test]
     fn the_modifiers_choose_the_sides_and_the_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let shift = egui::Modifiers {
             shift: true,
@@ -1439,7 +1441,7 @@ mod canvas_tests {
     #[test]
     fn a_bound_gap_detaches_only_off_its_variable() {
         use mastik_core::variable::{Cell, Mode, VarKind, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let (mode, var) = (app.session.ids.mint_mode(), app.session.ids.mint_var());
         assert!(app.session.commit(Transaction(vec![
@@ -1523,7 +1525,7 @@ mod canvas_tests {
     /// of the pending ones fails *"the preview lays out 0"*, 10.
     #[test]
     fn a_bound_padding_dragged_to_zero_is_zero() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let var = bind_top_padding(&ctx, &mut app, row);
         let bound = |app: &MastikApp| app.session.doc.get(row).unwrap().spacing_vars()[2];
@@ -1577,7 +1579,7 @@ mod canvas_tests {
     #[test]
     fn a_styled_bound_padding_dragged_to_zero_is_zero() {
         use mastik_core::style::{self, StyleSlot};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let var = bind_top_padding(&ctx, &mut app, row);
         let s = app.session.ids.mint_style();
@@ -1664,7 +1666,7 @@ mod canvas_tests {
     /// drawn"*.
     #[test]
     fn a_band_dragged_thin_stays_while_dragged() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_row(&ctx);
         let none = Default::default();
         drag(
@@ -1700,7 +1702,7 @@ mod canvas_tests {
     /// is inside `cancel_gesture`'s early return with no term of its own.
     #[test]
     fn a_cancel_abandons_a_band_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let none = Default::default();
         drag(
@@ -1730,7 +1732,7 @@ mod canvas_tests {
     /// *"nothing at rest"*.
     #[test]
     fn bands_are_drawn_on_hover_not_at_rest() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_row(&ctx);
         let fills = |out: &egui::FullOutput, c: egui::Color32| {
             out.shapes
@@ -1808,7 +1810,7 @@ mod canvas_tests {
     #[test]
     fn derived_space_is_hatched_and_labelled() {
         use mastik_core::container::JustifyContent;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let hover = |app: &mut MastikApp, w: Point| {
             let p = app.to_screen(w, RECT, 1.0);
@@ -1862,7 +1864,7 @@ mod canvas_tests {
     #[test]
     fn a_grids_column_gap_drags() {
         use mastik_core::container::{Grid, Track, TrackBreadth as B, TrackSize as S};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let px = |v| Track::Size(S::Breadth(B::Px(v)));
         restyle(&mut app, row, |d| {
@@ -1898,7 +1900,7 @@ mod canvas_tests {
     /// refused band's press falling through to a move.
     #[test]
     fn a_selected_locked_layer_takes_no_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let none = Default::default();
         let drags = [
             ("the gap", Point::new(65.0, 35.0), Point::new(81.0, 35.0)),
@@ -1943,7 +1945,7 @@ mod canvas_tests {
     /// flip: `grab_line_end`'s lock refusal removed → fails *"the locked end"*.
     #[test]
     fn a_locked_lines_endpoints_take_no_drag() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let none = Default::default();
         for locked in [false, true] {
             let (mut app, _) = app_with_a_row(&ctx);
@@ -2004,7 +2006,7 @@ mod canvas_tests {
     /// that term is a second defence.
     #[test]
     fn a_hovered_container_in_a_group_an_instance_or_locked_offers_no_band() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let gap = Point::new(65.0, 35.0);
         let (mut app, _) = app_with_a_row(&ctx);
         assert!(
@@ -2083,7 +2085,7 @@ mod canvas_tests {
         use mastik_core::container::{
             Grid, GridLines, GridPlacement, Track, TrackBreadth as B, TrackSize as S,
         };
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let px = |v| Track::Size(S::Breadth(B::Px(v)));
         restyle(&mut app, row, |d| {
@@ -2134,7 +2136,7 @@ mod canvas_tests {
     #[test]
     fn a_layout_styled_containers_drag_detaches_the_style() {
         use mastik_core::style::{self, StyleSlot};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let s = app.session.ids.mint_style();
         let ops = style::create_ops(
@@ -2169,7 +2171,7 @@ mod canvas_tests {
     /// 18 — the copy at 18 and still linked, the main at 10.
     #[test]
     fn an_instances_drag_is_an_override() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         assert!(
             app.session
@@ -2225,7 +2227,7 @@ mod canvas_tests {
     /// flex item"*, so the gap assertion alone does not see the mask.
     #[test]
     fn a_mask_across_the_container_does_not_hide_its_bands() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let mask = app.session.ids.mint();
         assert!(app.session.commit(Transaction(vec![
@@ -2272,7 +2274,7 @@ mod canvas_tests {
     #[test]
     fn a_hugging_container_grows_with_the_drag() {
         use mastik_core::container::Dimension;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let mut item = *app.session.doc.get(row).unwrap().item();
         item.width = Dimension::FitContent;
@@ -2312,7 +2314,7 @@ mod canvas_tests {
     #[test]
     fn an_end_aligned_hugging_container_drags_at_half_rate() {
         use mastik_core::container::{Dimension, JustifyContent};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let outer = app.session.ids.mint();
         let root = app.session.doc.first_page();
@@ -2386,7 +2388,7 @@ mod canvas_tests {
     /// (`style::settle`, the override marks, the flex engine's fit-content).
     #[test]
     fn a_rotated_containers_bands_pick_where_drawn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         assert!(
             app.session
@@ -2420,7 +2422,7 @@ mod canvas_tests {
     /// plain arrow, and with two layers selected nothing over the same gap.
     #[test]
     fn the_cursor_changes_only_over_a_band() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, row) = app_with_a_row(&ctx);
         let over = |app: &mut MastikApp, w: Point| {
             let p = app.to_screen(w, RECT, 1.0);

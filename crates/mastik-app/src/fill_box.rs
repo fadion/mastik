@@ -1426,7 +1426,7 @@ fn fill_row(ui: &mut egui::Ui, doc: &Document, b: &FillBox, i: usize) -> RowOut 
             if !r.fits {
                 ui.interact(
                     drawn,
-                    ui.id().with(("fill-overflow", r.node)),
+                    ui.scope_id().with(("fill-overflow", r.node)),
                     egui::Sense::hover(),
                 )
                 .on_hover_text("Longer than its box: no draw fitted");
@@ -1496,7 +1496,7 @@ mod tests {
     use mastik_core::{Operation, TextSizing, TextStyle, Transaction};
 
     fn app() -> (egui::Context, MastikApp) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let app = MastikApp::headless(&ctx);
         (ctx, app)
     }
@@ -2367,7 +2367,7 @@ mod tests {
     /// flip: `list_width` answering `min` → fails at "widens".
     #[test]
     fn a_kind_list_is_as_wide_as_its_lines() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let short = [

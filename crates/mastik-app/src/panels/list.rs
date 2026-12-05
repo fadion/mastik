@@ -332,7 +332,7 @@ impl MastikApp {
                 // A list's description has no preview: a scrub commits each whole
                 // step, so the copies follow it live, and the steps stand as one
                 // undo step once released; a typed value waits for the valve.
-                let rid = ui.id().with(("list-first", id));
+                let rid = ui.scope_id().with(("list-first", id));
                 let mut v = self
                     .proto
                     .scrub
@@ -1043,7 +1043,7 @@ mod tests {
     /// list, through the `SetList` or the reparented template.
     #[test]
     fn a_list_made_in_the_app_fills_its_rows_and_shows_its_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let set = DataSet {
             id: app.session.ids.mint_data_set(),
@@ -1144,7 +1144,7 @@ mod tests {
     fn a_row_action_on_a_rows_main_acts_on_this_row() {
         use super::super::prototype::{ActionKind, in_list_over, new_action};
         use mastik_core::prototype::{Action, WhichRow};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let main = mastik_core::component::main_of(&app.session.doc, inst).unwrap();
         let label = app.session.doc.get(main).unwrap().children()[0];
@@ -1167,7 +1167,7 @@ mod tests {
     /// flip: `filled_column` asking only the first root → fails at "among roots".
     #[test]
     fn a_filled_property_is_read_only_among_roots_and_editable_over_no_rows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B"]);
         let doc = &app.session.doc;
@@ -1201,7 +1201,7 @@ mod tests {
     /// "the old id"; the fills' remap is a second defence the flip leaves standing.
     #[test]
     fn relink_reads_into_the_data_set_for_every_list() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B"]);
         let page = app.session.doc.first_page();
@@ -1294,7 +1294,7 @@ mod tests {
     /// `move_list_to_new_set` keeping the old set → fails at "the new set".
     #[test]
     fn a_relink_counts_a_lost_fill_and_a_first_link_is_link_table() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B"]);
         assert!(
@@ -1421,7 +1421,7 @@ mod tests {
     /// flip: the remove button keeping the draft → fails at "not moved".
     #[test]
     fn a_refused_test_draft_stays_with_its_test() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B"]);
@@ -1502,7 +1502,7 @@ mod tests {
     #[test]
     fn a_typed_first_count_lands() {
         use mastik_core::list::Rows;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B", "C", "D", "E", "F", "G"]);
@@ -1568,7 +1568,7 @@ mod tests {
     #[test]
     fn a_scrubbed_first_count_lands_while_dragging() {
         use mastik_core::list::Rows;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B", "C", "D", "E", "F", "G"]);
@@ -1643,7 +1643,7 @@ mod tests {
     #[test]
     fn a_cancelled_first_count_scrub_puts_the_count_back() {
         use mastik_core::list::Rows;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B", "C", "D", "E", "F", "G"]);
@@ -1731,7 +1731,7 @@ mod tests {
     #[test]
     fn a_first_count_scrub_takes_back_only_its_own_steps() {
         use mastik_core::list::Rows;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B", "C", "D", "E", "F", "G"]);
@@ -1862,7 +1862,7 @@ mod tests {
     /// its list".
     #[test]
     fn a_lists_template_cannot_be_dragged_out() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B"]);
         let page = app.session.doc.first_page();
@@ -1877,7 +1877,7 @@ mod tests {
     /// "stays unlinked".
     #[test]
     fn an_update_landing_after_unlink_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (_, set) = listed(&mut app, inst, &["A", "B"]);
         let dir = std::env::temp_dir().join(format!("mastik-unlinked-{}", std::process::id()));
@@ -1916,7 +1916,7 @@ mod tests {
     /// empty table.
     #[test]
     fn a_list_counts_its_rows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B", "C"]);
         let count = |app: &MastikApp| crate::list_data::list_count(&app.session.doc, l).0;
@@ -1939,7 +1939,7 @@ mod tests {
     #[test]
     fn a_fixed_row_moved_by_a_delete_is_noted_and_a_gutter_click_repicks() {
         use mastik_core::list::{List, Rows};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B", "C"]);
         let now = app.session.doc.get(l).unwrap().list().unwrap().clone();
@@ -1971,7 +1971,7 @@ mod tests {
     /// flip: `frame_label` answering for every list → fails at "no tab".
     #[test]
     fn a_nested_list_has_a_tab_only_while_selected_or_empty() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let page = app.session.doc.first_page().to_wire();
         let frame = serde_json::to_value(NodeKind::Artboard {
@@ -2027,7 +2027,7 @@ mod tests {
     #[test]
     fn a_moved_row_note_goes_with_undo_and_another_layer() {
         use mastik_core::list::{List, Rows};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B", "C"]);
         let now = app.session.doc.get(l).unwrap().list().unwrap().clone();
@@ -2066,7 +2066,7 @@ mod tests {
     /// fails at "picks as its list".
     #[test]
     fn a_double_click_on_a_copy_selects_the_template() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["A", "B", "C"]);
         assert!(
@@ -2088,7 +2088,7 @@ mod tests {
     /// "typing into row 2".
     #[test]
     fn new_table_seeds_a_row_from_the_instance() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         app.make_list_new_table(inst);
         let doc = &app.session.doc;
@@ -2122,7 +2122,7 @@ mod tests {
     /// column's capsule".
     #[test]
     fn a_filled_property_on_the_template_shows_its_column() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let _ = listed(&mut app, inst, &["Linen", "Wool"]);
         app.session.selection.set_one(inst);
@@ -2159,7 +2159,7 @@ mod tests {
     #[test]
     fn a_filled_layer_on_the_template_refuses_the_text_session() {
         use mastik_core::variant::PropKind;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let _ = listed(&mut app, inst, &["Linen", "Wool"]);
         let label = app.session.doc.get(inst).unwrap().children()[0];
@@ -2191,7 +2191,7 @@ mod tests {
     /// "read-only".
     #[test]
     fn the_text_cards_content_is_read_only_on_a_filled_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let _ = listed(&mut app, inst, &["Linen", "Wool"]);
         let label = app.session.doc.get(inst).unwrap().children()[0];
@@ -2202,7 +2202,7 @@ mod tests {
             for _ in 0..4 {
                 pass(&ctx, app);
             }
-            ctx.read_response(egui::Id::new(("type-content", id)))
+            ctx.read_response(egui::Id::unique(("type-content", id)))
                 .map(|r| r.enabled())
         };
         assert_eq!(enabled(&mut app, free), Some(true), "control: editable");
@@ -2262,7 +2262,7 @@ mod tests {
     /// step"; `layer_eye` not asking it → fails at "eye: no step".
     #[test]
     fn hide_and_the_eye_refuse_a_layer_a_column_shows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, label) = listed_with_a_shown_column(&ctx);
         assert!(
             crate::panels::variants::filled_layer(
@@ -2293,7 +2293,7 @@ mod tests {
     /// fails at "no step".
     #[test]
     fn fill_with_content_leaves_a_filled_text() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let _ = listed(&mut app, inst, &["ada@example.com", "alan@example.com"]);
         let label = app.session.doc.get(inst).unwrap().children()[0];
@@ -2321,7 +2321,7 @@ mod tests {
     /// flip: `commit_edit` not asking `filled_op` → fails at "refused".
     #[test]
     fn commit_edit_refuses_a_layer_a_column_shows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, label) = listed_with_a_shown_column(&ctx);
         let depth = app.session.history.undo_depth();
         app.session.name_step("Hide", crate::theme::icon::EYE_SLASH);
@@ -2350,7 +2350,7 @@ mod tests {
     #[test]
     fn fill_with_content_skips_a_filled_picture_whole() {
         use mastik_core::list::{List, Target};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);
@@ -2480,7 +2480,7 @@ mod tests {
     /// dirtied → fails at "refilled".
     #[test]
     fn reset_all_on_a_template_keeps_its_filled_values() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, _) = listed(&mut app, inst, &["Linen", "Wool"]);
         verb(
@@ -2515,7 +2515,7 @@ mod tests {
     /// flip: `commit_data_table` keeping every fill → fails at "dropped".
     #[test]
     fn the_data_window_edits_the_data_set() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B"]);
         let mut grown = app.session.doc.data_set(set).unwrap().table.clone();
@@ -2541,7 +2541,7 @@ mod tests {
     /// sets, then *From a file…* and *New table*.
     #[test]
     fn the_make_list_flyout_lists_the_data_sets() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let page = app.session.doc.first_page();
         let main = mastik_core::component::main_of(&app.session.doc, inst).unwrap();
@@ -2589,7 +2589,7 @@ mod tests {
     /// flip: `commit_make_list_filled` ignoring its `fill` → fails at "the box's fill".
     #[test]
     fn the_import_box_fills_the_list_as_chosen() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let dir = std::env::temp_dir().join(format!("mastik-list-box-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2639,7 +2639,7 @@ mod tests {
     /// instance is the drop's target; dropped on bare canvas it is not.
     #[test]
     fn a_data_file_dropped_on_an_instance_makes_a_list() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, inst) = with_row(&ctx);
         let on = app.session.resolved.world_bounds(inst).unwrap().center();
         assert_eq!(app.list_drop_target(on), Some(inst));
@@ -2654,7 +2654,7 @@ mod tests {
     /// flip: `read_pictures` dropping its plain-path check → fails at "not climbed out".
     #[test]
     fn picture_cells_are_read_beside_the_data_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = with_row(&ctx);
         let root = std::env::temp_dir().join(format!("mastik-pictures-{}", std::process::id()));
         let dir = root.join("data");
@@ -2687,7 +2687,7 @@ mod tests {
     /// fails at "there, not missing".
     #[test]
     fn a_refused_picture_is_not_read_rather_than_not_found() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = with_row(&ctx);
         let dir = std::env::temp_dir().join(format!("mastik-refused-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2747,7 +2747,7 @@ mod tests {
     #[test]
     fn a_list_made_over_a_linked_table_reads_its_pictures() {
         use mastik_core::chart::DataLink;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);
@@ -2798,7 +2798,7 @@ mod tests {
     #[test]
     fn moving_a_list_onto_a_linked_table_reads_its_pictures() {
         use mastik_core::chart::DataLink;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);
@@ -2883,7 +2883,7 @@ mod tests {
     fn a_list_fill_reads_only_the_picture_columns_it_newly_points_at() {
         use mastik_core::chart::DataLink;
         use mastik_core::list::{List, Rows, Target};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);
@@ -2967,7 +2967,7 @@ mod tests {
     fn a_relink_reads_its_pictures_again_and_unlink_drops_the_link() {
         use mastik_core::chart::DataLink;
         use mastik_core::list::{List, Target};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);
@@ -3067,7 +3067,7 @@ mod tests {
     /// fill"; without its one-root gate → fails at "two instances".
     #[test]
     fn an_image_propertys_replace_lands_on_its_layers_image_fill() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);
@@ -3178,7 +3178,7 @@ mod tests {
     /// flip: `beside_path` dropping its `local_path` check → fails at "not local".
     #[test]
     fn pictures_are_read_only_beside_a_local_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, _) = with_row(&ctx);
         let png = crate::app::rgba_to_png(&[200; 16], (2, 2)).unwrap();
         let table = Table {
@@ -3219,7 +3219,7 @@ mod tests {
     fn a_sorted_list_reads_the_pictures_of_the_rows_it_draws() {
         use mastik_core::chart::DataLink;
         use mastik_core::list::{List, SortKey, Target};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let inst = with_photo(&mut app);

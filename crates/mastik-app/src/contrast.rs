@@ -614,7 +614,7 @@ impl MastikApp {
             if kind == Kind::Fail {
                 let resp = ui.interact(
                     r,
-                    ui.id().with(("contrast-badge", id)),
+                    ui.scope_id().with(("contrast-badge", id)),
                     egui::Sense::click(),
                 );
                 hovered = resp.hovered();
@@ -663,7 +663,7 @@ impl MastikApp {
             let resp = ui
                 .interact(
                     r,
-                    ui.id().with(("contrast-summary", top)),
+                    ui.scope_id().with(("contrast-summary", top)),
                     egui::Sense::click(),
                 )
                 .on_hover_text("Zoom to frame");
@@ -806,7 +806,7 @@ impl MastikApp {
         // What the chip's click would check: `contrast_target`'s first question.
         let selected = !self.session.selection.ids().is_empty();
         let mut act = None;
-        egui::Area::new(egui::Id::new("contrast-bar"))
+        egui::Area::new(egui::Id::unique("contrast-bar"))
             .order(egui::Order::Middle)
             .fade_in(false)
             .pivot(egui::Align2::CENTER_TOP)
@@ -972,7 +972,7 @@ impl MastikApp {
         let at = head + egui::vec2(0.0, crate::ui::MENU_GAP);
         let level = self.prefs.contrast.options().level;
         let mut prefs = self.prefs.contrast.clone();
-        let menu = egui::Area::new(egui::Id::new("contrast-level-menu"))
+        let menu = egui::Area::new(egui::Id::unique("contrast-level-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -1051,7 +1051,7 @@ impl MastikApp {
         let first = nearest
             .map(Fix::Colour)
             .or(vars.first().map(|v| Fix::Var(v.0)));
-        let resp = egui::Area::new(egui::Id::new("contrast-fix"))
+        let resp = egui::Area::new(egui::Id::unique("contrast-fix"))
             .order(egui::Order::Foreground)
             .fade_in(false)
             .fixed_pos(anchor)
@@ -1956,7 +1956,7 @@ mod tests {
     /// fails at "an edit's remeasure is not a run".
     #[test]
     fn measuring_spans_a_whole_run_only() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         frame(&ctx, &mut f.app, Vec::new());
@@ -1984,7 +1984,7 @@ mod tests {
     /// failures in reading order, and edits nothing; the far frame is left out.
     #[test]
     fn the_check_lists_the_frame_in_view_s_failures_in_reading_order() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let revision = f.app.session.revision();
         f.app.dispatch(&ctx, crate::input::Action::CheckContrast);
@@ -2005,7 +2005,7 @@ mod tests {
     /// else afterwards leaves the scope alone.
     #[test]
     fn the_starting_selection_is_the_scope() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.card);
         f.app.toggle_contrast();
@@ -2025,7 +2025,7 @@ mod tests {
     /// one frame".
     #[test]
     fn the_target_is_one_frame_at_most() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set(vec![f.grey, f.other]);
         assert_eq!(f.app.contrast_target().0, [f.grey], "cut to one frame");
@@ -2050,7 +2050,7 @@ mod tests {
     /// (`everything` always true) → fails at "the title is not touched".
     #[test]
     fn an_edit_remeasures_what_it_touched() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2078,7 +2078,7 @@ mod tests {
     /// "no name while private".
     #[test]
     fn the_fix_card_masks_its_layer_in_private_mode() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2138,7 +2138,7 @@ mod tests {
     /// The card's nearest colour makes the layer pass, as one undo step.
     #[test]
     fn the_nearest_fix_passes_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2169,7 +2169,7 @@ mod tests {
     /// open".
     #[test]
     fn a_click_on_a_failing_badge_opens_the_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2215,7 +2215,7 @@ mod tests {
     /// `input_mut`) → fails at "no text editing".
     #[test]
     fn enter_applies_the_card_s_first_fix() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2264,7 +2264,7 @@ mod tests {
     /// fails at "no fix".
     #[test]
     fn the_palette_keeps_its_enter_over_the_fix_card() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2288,7 +2288,7 @@ mod tests {
     /// closes".
     #[test]
     fn an_undo_closes_the_fix_card_and_its_preview() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(f.app.session.commit(Transaction(vec![Operation::SetFills {
             id: f.black,
@@ -2316,7 +2316,7 @@ mod tests {
     /// flip: `side_effects` leaving out styles → fails at the note.
     #[test]
     fn the_card_notes_a_style_the_fix_detaches() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let style = f.app.session.ids.mint_style();
         assert!(f.app.session.commit(Transaction(vec![
@@ -2349,7 +2349,7 @@ mod tests {
     /// ink → fails at "queued".
     #[test]
     fn a_shadow_edit_remeasures_the_text_it_reaches() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let bar = f.app.session.ids.mint();
         let shadow = |color| {
@@ -2421,7 +2421,7 @@ mod tests {
     /// queued again".
     #[test]
     fn a_layer_with_nothing_drawn_is_not_remeasured_on_every_edit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let cover = f.app.session.ids.mint();
         assert!(f.app.session.commit(Transaction(vec![
@@ -2471,7 +2471,7 @@ mod tests {
     /// "reused".
     #[test]
     fn jobs_at_one_revision_share_the_prepared_page() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2498,7 +2498,7 @@ mod tests {
     /// Opening a document turns the mode off.
     #[test]
     fn opening_a_document_ends_the_check() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         let page = f.app.session.ids.mint();
@@ -2538,7 +2538,7 @@ mod tests {
     /// "the failure keeps its place".
     #[test]
     fn a_failure_s_badge_places_before_a_pass_s() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         assert!(
             f.app
@@ -2572,7 +2572,7 @@ mod tests {
     /// flip: `SUMMARY_W` at 0 → fails at "summarised".
     #[test]
     fn a_far_frame_shows_one_summary_that_zooms_in() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
@@ -2608,7 +2608,7 @@ mod tests {
     /// tally → fails at "the cut-off failure".
     #[test]
     fn a_far_frame_cut_by_the_canvas_counts_its_hidden_failure() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.prefs.contrast.show_passing = false;
         f.app.toggle_contrast();
@@ -2643,7 +2643,7 @@ mod tests {
     /// instead of clamping it → fails at "summarised on the canvas".
     #[test]
     fn a_far_frame_cut_by_the_canvas_top_keeps_its_summary() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.prefs.contrast.show_passing = false;
         f.app.toggle_contrast();

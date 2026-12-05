@@ -145,7 +145,7 @@ mod tests {
     /// flip: `drawn_stamp` leaving out `shaped` → fails at "a font landed".
     #[test]
     fn the_drawn_stamp_moves_with_a_decode_and_a_font() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let revision = app.session.revision();
         let before = app.drawn_stamp();
@@ -183,7 +183,7 @@ mod tests {
     /// keyed by the picture alone would stop following the adjustment).
     #[test]
     fn one_texture_serves_a_repeated_ask_and_a_changed_value_gets_its_own() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let store = store_with_one();
         let mut thumbs = ImageThumbs::default();
@@ -210,7 +210,7 @@ mod tests {
     /// being drawn. The settled value surviving separates a sweep from a clear.
     #[test]
     fn a_scrub_leaves_one_texture_behind_rather_than_one_per_value() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let store = store_with_one();
         let mut thumbs = ImageThumbs::default();
@@ -249,7 +249,7 @@ mod tests {
     /// because the budget is per pass.
     #[test]
     fn a_thumbnail_past_the_passes_budget_is_deferred_and_the_budget_resets() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let store = store_with_one();
         let mut thumbs = ImageThumbs {
@@ -284,7 +284,7 @@ mod tests {
     /// undo brings the bytes back.
     #[test]
     fn a_picture_the_store_does_not_hold_is_not_remembered_as_undrawable() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut thumbs = ImageThumbs::default();
         let r = ImageRef::new(ImageId("missing".into()));

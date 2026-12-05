@@ -456,9 +456,9 @@ impl MastikApp {
         body_h: f32,
     ) {
         let ctx = ui.ctx().clone();
-        let pick_id = egui::Id::new(("image-curve-pick", id));
-        let drag_id = egui::Id::new(("image-curve-drag", id));
-        let channel_id = egui::Id::new(("image-curve-channel", id));
+        let pick_id = egui::Id::unique(("image-curve-pick", id));
+        let drag_id = egui::Id::unique(("image-curve-drag", id));
+        let channel_id = egui::Id::unique(("image-curve-channel", id));
         let a = img.adjust;
         let mut drag = ctx.data(|d| d.get_temp::<Option<Drag>>(drag_id)).flatten();
         let picked = ctx
@@ -515,15 +515,15 @@ impl MastikApp {
         let strip_sense = egui::Sense::click_and_drag();
         let resp = ui.interact(
             rect,
-            egui::Id::new(("image-curve-graph", id)),
+            egui::Id::unique(("image-curve-graph", id)),
             egui::Sense::click_and_drag(),
         );
         let out_resp = ui.interact(
             out_strip,
-            egui::Id::new(("image-curve-out", id)),
+            egui::Id::unique(("image-curve-out", id)),
             strip_sense,
         );
-        let strip_resp = ui.interact(strip, egui::Id::new(("image-curve-in", id)), strip_sense);
+        let strip_resp = ui.interact(strip, egui::Id::unique(("image-curve-in", id)), strip_sense);
         let plot = rect.shrink(GRAPH_PAD);
 
         // A press that moves holds what it began on, or adds a point there.
@@ -780,7 +780,7 @@ impl MastikApp {
     /// Picture `id`'s histograms (luminance, red, green, blue), counted once per
     /// picture and kept in the context, or [`None`] while it has no pixels.
     fn image_histograms(&self, ctx: &egui::Context, id: &ImageId) -> Option<Arc<Histograms>> {
-        let key = egui::Id::new(("image-histogram", &id.0));
+        let key = egui::Id::unique(("image-histogram", &id.0));
         if let Some(h) = ctx.data(|d| d.get_temp::<Arc<Histograms>>(key)) {
             return Some(h);
         }
@@ -1085,7 +1085,7 @@ mod card_tests {
         for _ in 0..4 {
             frame(app, ctx, Vec::new());
         }
-        ctx.memory(|m| m.area_rect(egui::Id::new(("image-edit", rect))))
+        ctx.memory(|m| m.area_rect(egui::Id::unique(("image-edit", rect))))
             .expect("the card is open")
             .height()
     }
@@ -1097,16 +1097,16 @@ mod card_tests {
     /// shrinking in height (either alone holds it) → fails at "every fold shut".
     #[test]
     fn every_tab_keeps_the_settings_tabs_height() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         let settings = card_h(&mut app, &ctx, rect, ImageCard::Settings);
         assert!(
-            ctx.data(|d| d.get_temp::<f32>(egui::Id::new(("image-card-body-h", false))))
+            ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(("image-card-body-h", false))))
                 .is_some(),
             "the Settings tab's body is measured where it is drawn, not guessed"
         );
         let body = ctx
-            .data(|d| d.get_temp::<f32>(egui::Id::new(("image-card-body-h", false))))
+            .data(|d| d.get_temp::<f32>(egui::Id::unique(("image-card-body-h", false))))
             .unwrap_or_default();
         assert!(
             (body - super::super::inspector::IMAGE_BODY_FALLBACK_H).abs() < 0.5,
@@ -1148,7 +1148,7 @@ mod card_tests {
     /// flip: `added` answering `None` → fails at "one point added".
     #[test]
     fn a_click_on_the_graph_adds_a_point() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         let graph = graph_rect(&mut app, &ctx, rect);
         let at = graph.center();
@@ -1180,9 +1180,9 @@ mod card_tests {
     /// "red's own curve".
     #[test]
     fn a_click_on_a_channel_adds_to_its_own_curve() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(("image-curve-channel", rect)), 1usize));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(("image-curve-channel", rect)), 1usize));
         let graph = graph_rect(&mut app, &ctx, rect);
         let out = frame(&mut app, &ctx, Vec::new());
         let triangles = out
@@ -1210,7 +1210,7 @@ mod card_tests {
     /// The Balance fold, opened, draws the tone strip and its three rows.
     #[test]
     fn the_balance_fold_draws_its_tones_and_rows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         app.collapsed_panels.remove(super::super::image_fold_key(
             mastik_core::AdjustSection::Balance,
@@ -1295,7 +1295,7 @@ mod card_tests {
     /// no drag → fails at "one point".
     #[test]
     fn a_drag_on_empty_graph_adds_and_carries_a_point_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         let graph = graph_rect(&mut app, &ctx, rect);
         let depth = app.session.history.undo_depth();
@@ -1317,7 +1317,7 @@ mod card_tests {
     /// flip: `Held::on` finding no inner point → fails at "held mid-drag".
     #[test]
     fn an_added_and_dragged_point_stays_held() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         let graph = graph_rect(&mut app, &ctx, rect);
         let at = |f: f32| egui::pos2(graph.left() + graph.width() * f, graph.center().y);
@@ -1328,7 +1328,7 @@ mod card_tests {
         let mid = at(0.5);
         let held = |app: &MastikApp| {
             let a = adjust_of(app, rect);
-            ctx.data(|d| d.get_temp::<Option<Held>>(egui::Id::new(("image-curve-pick", rect))))
+            ctx.data(|d| d.get_temp::<Option<Held>>(egui::Id::unique(("image-curve-pick", rect))))
                 .flatten()
                 .map(|h| (h, a.curve.len()))
         };
@@ -1358,7 +1358,7 @@ mod card_tests {
         let a = adjust_of(&app, rect);
         assert_eq!(a.curve.len(), 3, "fixture: added");
         let held = ctx
-            .data(|d| d.get_temp::<Option<Held>>(egui::Id::new(("image-curve-pick", rect))))
+            .data(|d| d.get_temp::<Option<Held>>(egui::Id::unique(("image-curve-pick", rect))))
             .flatten();
         assert_eq!(
             held.and_then(|h| h.on(&a, Channel::Master)),
@@ -1371,7 +1371,7 @@ mod card_tests {
     /// against a reach four times `OFF_GRAPH` → fails at "removed".
     #[test]
     fn a_point_dragged_off_the_graph_goes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         let graph = graph_rect(&mut app, &ctx, rect);
         let at = graph.center();
@@ -1401,9 +1401,9 @@ mod card_tests {
     }
 
     fn black_triangle_drag(picked: usize) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(("image-curve-channel", rect)), picked));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(("image-curve-channel", rect)), picked));
         card_h(&mut app, &ctx, rect, ImageCard::Curves);
         let out = frame(&mut app, &ctx, Vec::new());
         let inner = ui::menu_inner_w(crate::app::POPOVER_W, ui::POPOVER_PAD);
@@ -1845,7 +1845,7 @@ mod moving_card_tests {
     /// at "the Poster rows".
     #[test]
     fn a_gif_card_is_settings_under_a_plain_head_with_a_poster() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
         let mut gif = Vec::new();
         {
@@ -1894,7 +1894,7 @@ mod moving_card_tests {
             "the readout counts frames and length: {t:?}"
         );
         assert!(
-            ctx.data(|d| d.get_temp::<f32>(egui::Id::new(("image-card-body-h", true))))
+            ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(("image-card-body-h", true))))
                 .is_some(),
             "a moving picture's body height is its own"
         );

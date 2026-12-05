@@ -505,7 +505,7 @@ impl Playing {
         scale: f32,
     ) -> bool {
         self.wheel_left = 0.0;
-        let id = ui.id().with("player-screen");
+        let id = ui.scope_id().with("player-screen");
         let resp = ui.interact(rect, id, egui::Sense::click_and_drag());
         let hovered = resp.hovered() || self.pressing;
         let (pos, pressed, released, wheel) = ui.input(|i| {
@@ -765,7 +765,7 @@ const FROM_SELECTED: &str = "From the selected frame";
 /// flows and *From the selected frame*. Answers the pick.
 fn flow_menu(ui: &mut egui::Ui, menu: &FlowMenu) -> Option<BarAct> {
     let lead = egui::RichText::new(elide(&menu.shown, FLOW_HEAD_CHARS)).size(ui::SMALL_PT);
-    let id = ui.id().with("player-flow-menu");
+    let id = ui.scope_id().with("player-flow-menu");
     let open = egui::Popup::is_id_open(ui.ctx(), id);
     let head = ui::menu_head(ui, lead, 4.0, open).on_hover_text("Play another flow");
     let mut act = None;
@@ -867,7 +867,7 @@ fn bar(
     let mut picked = None;
     let recording = p.player.is_recording();
     let t = ui.ctx().animate_bool_with_time(
-        egui::Id::new("player-recording-row"),
+        egui::Id::unique("player-recording-row"),
         recording,
         RECORD_FADE,
     );
@@ -1869,7 +1869,7 @@ impl crate::app::MastikApp {
         let card_w = if p.side_open() { SIDE_W } else { 0.0 };
         let w = (scene.size.width as f32 * scale + card_w).max(OVER_MIN_W);
         let body_h = scene.size.height as f32 * scale + ui::CONTROL_H + 8.0;
-        let id = egui::Id::new(CARD_ID);
+        let id = egui::Id::unique(CARD_ID);
         let at =
             egui::pos2(canvas.right() - w - 24.0, canvas.top() + 24.0) + ui::card_drag(ctx, id);
         let title = self.play_title(p);
@@ -2256,15 +2256,17 @@ mod tests {
                 _ => None,
             })
             .unwrap_or_default();
-        let input = egui::RawInput {
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(1320.0, 820.0),
-            )),
-            events,
-            ..Default::default()
-        };
+        );
         ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame))
     }
 
@@ -2298,7 +2300,7 @@ mod tests {
     /// "none over the canvas".
     #[test]
     fn the_bar_paints_its_own_ground_only_when_floating() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, false);
         let bar_grounds = |ctx: &egui::Context, app: &mut MastikApp| {
             let mut p = app.playing.take().expect("playing");
@@ -2334,7 +2336,7 @@ mod tests {
     #[test]
     fn a_screen_taller_than_the_room_scrolls_the_stage() {
         use mastik_core::prototype::{PagePlay, Scaling};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, false);
         let page = app.session.page;
         assert!(app.session.commit(Transaction(vec![Operation::SetPagePlay {
@@ -2368,6 +2370,7 @@ mod tests {
             delta: egui::vec2(0.0, -400.0),
             modifiers: egui::Modifiers::NONE,
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
         };
         run(&mut app, &mut p, vec![wheel]);
         for _ in 0..40 {
@@ -2459,7 +2462,7 @@ mod tests {
     /// fails at "the page's own frame".
     #[test]
     fn play_starts_on_the_selection_then_the_page_then_elsewhere() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (app, [a, ..]) = fixture(&ctx, true);
         let page = app.session.page;
         let doc = &app.session.doc;
@@ -2540,7 +2543,7 @@ mod tests {
     /// `back_steps` counting only overlays → fails at "one step back".
     #[test]
     fn the_flow_menu_restarts_on_a_frame_and_back_counts() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, b, _]) = fixture(&ctx, true);
         app.play(&ctx, Place::Over, false);
         app.session.selection.set_one(a);
@@ -2585,7 +2588,7 @@ mod tests {
     /// → fails at "the played document's journal is off".
     #[test]
     fn the_bar_acts_on_the_played_tab_from_behind_another() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, b, rect]) = fixture(&ctx, true);
         let played = app.tabs.active.expect("fixture: a tab in front");
         // On frame A, so the flow, which starts on B, is seen to replay.
@@ -2655,7 +2658,7 @@ mod tests {
     /// fails at "the played tab is in front".
     #[test]
     fn fullscreen_brings_the_played_tab_forward() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, true);
         let played = app.tabs.active.expect("fixture: a tab in front");
         app.play(&ctx, Place::Over, false);
@@ -2677,7 +2680,7 @@ mod tests {
     /// at "the hidden document keeps its step".
     #[test]
     fn fullscreen_passes_no_key_to_a_document_behind_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, true);
         let played = app.tabs.active.expect("fixture: a tab in front");
         app.play(&ctx, Place::Fullscreen, false);
@@ -2741,7 +2744,7 @@ mod tests {
     /// "masked afterwards".
     #[test]
     fn a_takes_name_is_masked_as_it_is_drawn() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, true);
         app.play(&ctx, Place::Over, false);
         let record = |app: &mut MastikApp| {
@@ -2770,7 +2773,7 @@ mod tests {
     /// flip: `follow_document` not applying the journal → fails at "the move reached the copy".
     #[test]
     fn the_player_follows_commits_and_undo() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, _, rect]) = fixture(&ctx, false);
         app.play(&ctx, Place::Over, false);
         assert!(app.playing.is_some(), "playing");
@@ -2803,7 +2806,7 @@ mod tests {
     /// out on its side".
     #[test]
     fn a_turned_device_lays_the_screen_out_on_its_side() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, false);
         let page = app.session.page;
         let play = mastik_core::prototype::PagePlay {
@@ -2840,7 +2843,7 @@ mod tests {
     /// fails at "nothing as play starts".
     #[test]
     fn the_size_readout_follows_a_change_and_fades() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, false);
         let page = app.session.page;
         let play = mastik_core::prototype::PagePlay {
@@ -2882,7 +2885,7 @@ mod tests {
     /// flip: `player_holds_keys` answering false → fails at "the key reaction fired".
     #[test]
     fn a_plain_key_goes_to_the_focused_player() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, b, _]) = fixture(&ctx, false);
         app.play(&ctx, Place::Over, false);
         whole_frame(&ctx, &mut app, Vec::new());
@@ -2906,7 +2909,7 @@ mod tests {
     #[test]
     fn the_state_cards_field_takes_typed_keys() {
         use mastik_core::variable::{Cell, CollectionId, Mode, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, ..]) = fixture(&ctx, false);
         let (mode, var) = (app.session.ids.mint_mode(), app.session.ids.mint_var());
         assert!(app.session.commit(Transaction(vec![
@@ -2951,7 +2954,7 @@ mod tests {
         };
         whole_frame(&ctx, &mut app, vec![n, egui::Event::Text("N".into())]);
         let card = ctx
-            .memory(|m| m.area_rect(egui::Id::new(CARD_ID)))
+            .memory(|m| m.area_rect(egui::Id::unique(CARD_ID)))
             .expect("fixture: the card's place");
         click(
             &ctx,
@@ -2977,7 +2980,7 @@ mod tests {
     /// card closed".
     #[test]
     fn escape_closes_the_sharing_card_and_keeps_sharing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, false);
         app.play(&ctx, Place::Over, false);
         whole_frame(&ctx, &mut app, Vec::new());
@@ -3019,7 +3022,7 @@ mod tests {
     /// popover keeps its press".
     #[test]
     fn escape_in_the_player_leaves_a_popover_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, false);
         app.play(&ctx, Place::Over, false);
         whole_frame(&ctx, &mut app, Vec::new());
@@ -3056,7 +3059,7 @@ mod tests {
     /// at "Ctrl+Z undid it".
     #[test]
     fn fullscreen_play_passes_undo_and_leaves_for_a_modal() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [_, _, rect]) = fixture(&ctx, true);
         app.play(&ctx, Place::Fullscreen, false);
         whole_frame(&ctx, &mut app, Vec::new());
@@ -3098,7 +3101,7 @@ mod tests {
     /// at "the screen under the bar stayed".
     #[test]
     fn a_click_on_the_floating_bar_taps_nothing_beneath() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, b, _]) = fixture(&ctx, false);
         let page = app.session.page;
         let play = mastik_core::prototype::PagePlay {
@@ -3162,7 +3165,7 @@ mod tests {
     /// when the timer is due".
     #[test]
     fn a_waiting_timer_repaints_when_due() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, b, _]) = fixture(&ctx, false);
         let mut ids = IdSource::new(0x7C);
         let after = Reaction {
@@ -3208,7 +3211,7 @@ mod tests {
     /// "no pass while held".
     #[test]
     fn a_held_bar_asks_for_no_pass() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, _, _]) = fixture(&ctx, false);
         app.session.selection.set_one(a);
         app.play(&ctx, Place::Over, false);
@@ -3249,7 +3252,7 @@ mod tests {
     /// whole".
     #[test]
     fn the_flow_menu_fits_its_notes() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let note = "Order confirmation";
@@ -3283,7 +3286,7 @@ mod tests {
     /// picture dropped".
     #[test]
     fn a_reloaded_document_is_drawn_again() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, _, _]) = fixture(&ctx, false);
         app.session.selection.set_one(a);
         app.play(&ctx, Place::Over, false);
@@ -3308,7 +3311,7 @@ mod tests {
     /// fails at "the size it opened at".
     #[test]
     fn the_detached_window_keeps_the_size_it_opened_at() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, [a, ..]) = fixture(&ctx, false);
         app.session.selection.set_one(a);
         // No whole frame: headless, the window's viewport is embedded, and two
@@ -3336,7 +3339,7 @@ mod tests {
     /// flip: `Action::Present` always presenting → fails at "a flow plays".
     #[test]
     fn present_mode_plays_a_document_with_flows() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = fixture(&ctx, true);
         app.dispatch(&ctx, crate::input::Action::Present);
         assert_eq!(

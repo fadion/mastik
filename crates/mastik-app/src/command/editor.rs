@@ -249,7 +249,7 @@ impl Scripts {
     /// The code pane's widget id: a fresh one for each script shown, so the
     /// text edit's own undo never brings one script's text into another.
     fn code_id(&self) -> egui::Id {
-        egui::Id::new(("script-code-edit", self.shown))
+        egui::Id::unique(("script-code-edit", self.shown))
     }
 }
 
@@ -1240,7 +1240,7 @@ impl MastikApp {
         let res = &self.session.resolved;
         let (mut row_clicked, mut row_hovered) = (None, None);
         let s = &mut self.scripts;
-        let id = egui::Id::new("script-editor");
+        let id = egui::Id::unique("script-editor");
         // Placed as every dialog over the canvas is (`ui::canvas_dialog_area`), by
         // its top-left: the window is resizable, so its width is last frame's.
         let w = ctx
@@ -1470,8 +1470,8 @@ impl MastikApp {
         if let Some(at) = pressed {
             let ours = [
                 id,
-                egui::Id::new(MENU_ID),
-                egui::Id::new(FIND_ID),
+                egui::Id::unique(MENU_ID),
+                egui::Id::unique(FIND_ID),
                 id.with("suggest"),
                 id.with("problem"),
             ];
@@ -1921,7 +1921,7 @@ impl MastikApp {
                                     .show(ui, |ui| {
                                         ui::code_editor(
                                             ui,
-                                            egui::Id::new("disclosed-code-text"),
+                                            egui::Id::unique("disclosed-code-text"),
                                             &mut shown,
                                             &inks,
                                             &[],
@@ -2243,7 +2243,7 @@ fn source_list(
                 egui::vec2(w, ui::CONTROL_H),
                 &mut s.search,
                 "Search scripts",
-                egui::Id::new("script-search"),
+                egui::Id::unique("script-search"),
             );
             ui.add_space(6.0);
             let needle = s.search.trim().to_lowercase();
@@ -2393,7 +2393,7 @@ fn row_rename(ui: &mut egui::Ui, s: &mut Scripts, row: egui::Rect, act: &mut Opt
     let Some(text) = s.renaming.as_mut() else {
         return;
     };
-    let id = egui::Id::new("script-rename");
+    let id = egui::Id::unique("script-rename");
     let field = egui::Rect::from_min_max(
         egui::pos2(
             row.left() + crate::palette::ROW_LABEL_X - ui::INLINE_EDIT_PAD_X,
@@ -2402,7 +2402,11 @@ fn row_rename(ui: &mut egui::Ui, s: &mut Scripts, row: egui::Rect, act: &mut Opt
         egui::pos2(row.right() - 6.0, row.bottom() - 3.0),
     );
     // In a child, so the field's placing leaves the rows below where they are.
-    let mut child = ui.new_child(egui::UiBuilder::new().id(id.with("ui")).max_rect(field));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .scope_id(id.with("ui"))
+            .max_rect(field),
+    );
     let first = ui::widget_rect(ui.ctx(), id).is_none();
     let resp = ui::label_edit(&mut child, field, text, id);
     if first {
@@ -2598,7 +2602,7 @@ fn script_head(
             }
         }
     });
-    let find_field = egui::Id::new(FIND_FIELD);
+    let find_field = egui::Id::unique(FIND_FIELD);
     // Only from inside the editor: on the canvas, Ctrl+F is the app's own Find.
     let in_editor = ui
         .ctx()
@@ -2625,7 +2629,7 @@ fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
     const BTN: f32 = 26.0;
     const GAP: f32 = 6.0;
     let ctx = ui.ctx().clone();
-    let field_id = egui::Id::new(FIND_FIELD);
+    let field_id = egui::Id::unique(FIND_FIELD);
     // Asked before the field is drawn: `Enter` steps while it has the keyboard,
     // and the field keeps it.
     let in_field = ctx.memory(|m| m.has_focus(field_id));
@@ -2650,7 +2654,7 @@ fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
         (false, 0) => "0".to_owned(),
         (false, n) => format!("{} of {n}", s.find_current.min(n - 1) + 1),
     };
-    egui::Area::new(egui::Id::new(FIND_ID))
+    egui::Area::new(egui::Id::unique(FIND_ID))
         .order(egui::Order::Foreground)
         .fixed_pos(ui::menu_place(&ctx, at, size))
         .show(&ctx, |ui| {
@@ -2996,7 +3000,7 @@ fn script_menu(ctx: &egui::Context, s: &mut Scripts, which: &Which) -> Option<Ac
         MenuAt::Press(at) => (ui::menu_place(ctx, at, size), None),
     };
     let highlight = menu.highlight;
-    let area = egui::Area::new(egui::Id::new(MENU_ID))
+    let area = egui::Area::new(egui::Id::unique(MENU_ID))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
@@ -3282,7 +3286,7 @@ mod tests {
     /// A headless app with one selected rectangle and a document script holding
     /// `source`; the document has `id` as its identity.
     fn with_script(source: &str, id: Option<&str>) -> (MastikApp, mastik_core::NodeId, ScriptId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let card = add_rect(&mut app);
@@ -3381,7 +3385,7 @@ mod tests {
         let (mut app, card, script) = with_script("sel.x += 5", Some("doc-a"));
         app.start_script_run(Which::Document(script));
         assert!(app.scripts.disclosure.is_some(), "fixture: the box is up");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let none = egui::Modifiers::NONE;
         pass(&ctx, &mut app, Vec::new(), none);
@@ -3489,12 +3493,12 @@ mod tests {
     #[test]
     fn the_editor_keeps_its_size_as_the_pointer_moves() {
         use crate::command::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _, script) = with_script("sel.x += 1\nsel.y += 1", None);
         let none = egui::Modifiers::NONE;
         let height = |ctx: &egui::Context| {
-            ctx.memory(|m| m.area_rect(egui::Id::new("script-editor")))
+            ctx.memory(|m| m.area_rect(egui::Id::unique("script-editor")))
                 .expect("the editor is drawn")
                 .height()
         };
@@ -3518,7 +3522,7 @@ mod tests {
     /// The editor open on a document script holding `source`, pumped until laid out.
     fn open_on(source: &str) -> (egui::Context, MastikApp) {
         use crate::command::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _, script) = with_script(source, None);
         // The frames run on this context, so the app's own handle names it too.
@@ -3586,7 +3590,7 @@ mod tests {
         let (ctx, mut app) = open_on("print(1)");
         let none = egui::Modifiers::NONE;
         let edge = || {
-            ctx.read_response(egui::Id::new("script-editor").with("output-edge"))
+            ctx.read_response(egui::Id::unique("script-editor").with("output-edge"))
                 .expect("fixture: the edge is drawn")
                 .rect
                 .center()
@@ -3675,7 +3679,7 @@ mod tests {
         type_code(&ctx, &mut app, "gap");
         assert!(app.scripts.suggest.on(), "a name opens the list");
         let list = ctx
-            .memory(|m| m.area_rect(egui::Id::new("script-editor").with("suggest")))
+            .memory(|m| m.area_rect(egui::Id::unique("script-editor").with("suggest")))
             .expect("the list is drawn");
         let code = ctx.read_response(app.scripts.code_id()).unwrap().rect;
         assert!(
@@ -3806,7 +3810,7 @@ mod tests {
     #[test]
     fn a_word_drag_over_a_changed_text_lets_go() {
         use crate::command::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.open_script_editor_with("aé cd".into());
@@ -3891,8 +3895,8 @@ mod tests {
     /// flip: `put_selection` slicing at the raw offset → panics at "inside →".
     #[test]
     fn a_selection_inside_a_character_is_put_at_its_start() {
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("put-selection-probe");
+        let ctx = crate::theme::test_context();
+        let id = egui::Id::unique("put-selection-probe");
         let chars = |sel| {
             put_selection(&ctx, id, "x→y", sel);
             egui::TextEdit::load_state(&ctx, id)
@@ -3954,7 +3958,7 @@ mod tests {
     /// Where the editor's head paints `glyph`, its right-most inside the window.
     fn head_glyph(ctx: &egui::Context, app: &mut MastikApp, glyph: &str) -> egui::Pos2 {
         let window = ctx
-            .memory(|m| m.area_rect(egui::Id::new("script-editor")))
+            .memory(|m| m.area_rect(egui::Id::unique("script-editor")))
             .expect("fixture: the editor is drawn");
         flat(&painted(ctx, app, Vec::new()))
             .iter()
@@ -4004,7 +4008,7 @@ mod tests {
         click_at(&ctx, &mut app, loupe);
         assert!(app.scripts.find.is_some(), "a click opens find");
         assert!(
-            ctx.memory(|m| m.has_focus(egui::Id::new(FIND_FIELD))),
+            ctx.memory(|m| m.has_focus(egui::Id::unique(FIND_FIELD))),
             "with the keyboard in its field"
         );
         assert!(lit_at(&ctx, &mut app, loupe), "the loupe wears the accent");
@@ -4076,7 +4080,7 @@ mod tests {
         press(&ctx, &mut app, egui::Key::Enter);
         assert_eq!(app.scripts.find_current, 1, "Enter steps on");
         assert!(
-            ctx.memory(|m| m.has_focus(egui::Id::new(FIND_FIELD))),
+            ctx.memory(|m| m.has_focus(egui::Id::unique(FIND_FIELD))),
             "the field keeps the keyboard"
         );
         let shift = egui::Modifiers::SHIFT;
@@ -4087,7 +4091,7 @@ mod tests {
         assert_eq!(app.scripts.find_current, 2, "and wraps");
         pass(&ctx, &mut app, Vec::new(), none);
         assert!(
-            ctx.memory(|m| m.has_focus(egui::Id::new(FIND_FIELD))),
+            ctx.memory(|m| m.has_focus(egui::Id::unique(FIND_FIELD))),
             "the field still has the keyboard"
         );
         press(&ctx, &mut app, egui::Key::Escape);
@@ -4246,7 +4250,7 @@ mod tests {
         let (ctx, mut app) = open_on("print(1)");
         let card = app.session.selection.ids()[0];
         let window = ctx
-            .memory(|m| m.area_rect(egui::Id::new("script-editor")))
+            .memory(|m| m.area_rect(egui::Id::unique("script-editor")))
             .unwrap();
         // The output pane's air: a press there takes no focus.
         click_at(
@@ -4272,7 +4276,7 @@ mod tests {
         let outside = egui::pos2(window.left() + 20.0, window.bottom() + 20.0);
         assert!(
             ctx.layer_id_at(outside)
-                .is_none_or(|l| l.id != egui::Id::new("script-editor")),
+                .is_none_or(|l| l.id != egui::Id::unique("script-editor")),
             "fixture: the press lands outside"
         );
         click_at(&ctx, &mut app, outside);
@@ -4295,7 +4299,7 @@ mod tests {
     #[test]
     fn a_library_script_is_copied_in_once() {
         let dir = scratch_library("copy-in");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         library::write("Shake", "print(1)").expect("fixture: written");
@@ -4344,7 +4348,7 @@ mod tests {
     #[test]
     fn a_library_script_beside_another_of_its_name_is_copied_in_once() {
         let dir = scratch_library("copy-in-taken");
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         library::write("Shake", "print(1)").expect("fixture: written");
@@ -4412,7 +4416,7 @@ mod tests {
         let dir = scratch_library(tag);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Grid.luau"), source).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         app.open_scripts();
@@ -4797,7 +4801,7 @@ mod tests {
         let dots = head_glyph(&ctx, &mut app, icon::DOTS_THREE);
         assert!(!lit_at(&ctx, &mut app, dots), "the ⋯ stays off");
         let menu = ctx
-            .memory(|m| m.area_rect(egui::Id::new(MENU_ID)))
+            .memory(|m| m.area_rect(egui::Id::unique(MENU_ID)))
             .expect("the menu is drawn");
         assert!(
             menu.left() - row.x < 2.0 && menu.top() - row.y < 2.0,
@@ -4861,7 +4865,7 @@ mod tests {
         app.scripts_act(Some(Act::StartRename));
         pass(&ctx, &mut app, Vec::new(), none);
         pass(&ctx, &mut app, Vec::new(), none);
-        let field = egui::Id::new("script-rename");
+        let field = egui::Id::unique("script-rename");
         assert!(
             ctx.memory(|m| m.has_focus(field)),
             "the field has the keyboard"
@@ -4870,7 +4874,7 @@ mod tests {
             .expect("the field is drawn")
             .rect;
         let window = ctx
-            .memory(|m| m.area_rect(egui::Id::new("script-editor")))
+            .memory(|m| m.area_rect(egui::Id::unique("script-editor")))
             .unwrap();
         assert!(
             rect.right() < window.left() + LIST_W,
@@ -5005,7 +5009,7 @@ mod tests {
         let (ctx, mut app) = typing_at_end("align(\"left\")\n");
         let hint = egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("script-editor").with("hint"),
+            egui::Id::unique("script-editor").with("hint"),
         );
         let up = |ctx: &egui::Context| ctx.memory(|m| m.areas().is_visible(&hint));
         press(&ctx, &mut app, egui::Key::ArrowUp);
@@ -5046,7 +5050,7 @@ mod tests {
         let (ctx, mut app) = typing_at_end("");
         let hint = egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("script-editor").with("hint"),
+            egui::Id::unique("script-editor").with("hint"),
         );
         type_code(&ctx, &mut app, "align");
         press(&ctx, &mut app, egui::Key::Escape);

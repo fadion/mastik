@@ -1052,7 +1052,7 @@ impl Held {
 }
 
 fn state_id() -> egui::Id {
-    egui::Id::new("effect-tile")
+    egui::Id::unique("effect-tile")
 }
 
 impl MastikApp {
@@ -1567,7 +1567,7 @@ mod tests {
     /// flip: `cleared` hiding every sibling → fails at "the mask kept".
     #[test]
     fn clearing_to_a_masked_layer_keeps_its_mask() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let (mask, subject, other) = (
             card(&mut app, vec![]),
@@ -1612,7 +1612,7 @@ mod tests {
 
     impl Pop {
         fn new(kinds: Vec<EffectKind>) -> Self {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             crate::theme::install(&ctx);
             let mut app = MastikApp::headless(&ctx);
             let id = card(&mut app, kinds);
@@ -1637,13 +1637,15 @@ mod tests {
                 ..Default::default()
             };
             self.ctx.run_ui(
-                egui::RawInput {
-                    time: Some(self.time),
-                    screen_rect: Some(SCREEN),
-                    events,
+                crate::input::with_modifiers(
+                    egui::RawInput {
+                        time: Some(self.time),
+                        screen_rect: Some(SCREEN),
+                        events,
+                        ..Default::default()
+                    },
                     modifiers,
-                    ..Default::default()
-                },
+                ),
                 |ui| {
                     ui.set_max_width(280.0);
                     app.inspector_effects(ui, &[id]);
@@ -1922,8 +1924,8 @@ mod tests {
             behind.chunks(4).any(|p| p != first),
             "the busy picture is under the chip"
         );
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("thumb-test");
+        let ctx = crate::theme::test_context();
+        let id = egui::Id::unique("thumb-test");
         let a = thumb(&ctx, id, &shadow(0.0, 8.0, 8.0)).key;
         let again = thumb(&ctx, id, &shadow(0.0, 8.0, 8.0)).key;
         let b = thumb(&ctx, id, &shadow(0.0, 9.0, 8.0)).key;
@@ -1936,7 +1938,7 @@ mod tests {
     /// flip: `draw` ignoring `edited` → fails at "before and after differ".
     #[test]
     fn the_tile_draws_this_one_and_the_others() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = card(
             &mut app,
@@ -1975,7 +1977,7 @@ mod tests {
     /// flip: `draw` hiding the edited effect → fails at "torn".
     #[test]
     fn the_tile_draws_a_texture_s_torn_edge() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let torn = EffectKind::Texture(mastik_core::Texture {
             amount: 8.0,
@@ -2011,7 +2013,7 @@ mod tests {
     /// card" (the card alone already makes the picture uneven).
     #[test]
     fn a_background_blur_blurs_the_test_picture() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let blur = EffectKind::BackgroundBlur {
             radius: 8.0,
@@ -2491,7 +2493,7 @@ mod tests {
     /// alone → fails at "the hidden card's shadow".
     #[test]
     fn a_hidden_layer_is_drawn_on_behind() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = card(&mut app, vec![shadow(0.0, 20.0, 0.0)]);
         assert!(app.session.commit(Transaction(vec![Operation::SetVisible {
@@ -2520,7 +2522,7 @@ mod tests {
     #[test]
     #[ignore = "a timing probe, run by hand in release"]
     fn probe_render_cost() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let rect = card(&mut app, vec![shadow(4.0, 8.0, 16.0)]);
         let effects = app.session.doc.get(rect).expect("card").effects().to_vec();

@@ -16,7 +16,7 @@ struct F {
 /// A headless app on a page holding a screen with a selected 100×50 card at
 /// (20, 30), whose x is keyed 0 → 40 over half a second.
 fn fixture() -> F {
-    let ctx = egui::Context::default();
+    let ctx = crate::theme::test_context();
     crate::theme::install(&ctx);
     let mut app = MastikApp::headless(&ctx);
     let mut ids = IdSource::new(0x4E);
@@ -1234,7 +1234,7 @@ fn an_empty_timeline_keeps_its_dragged_height() {
         "inset from the edge: {note:?}"
     );
     let height = |f: &F| {
-        egui::PanelState::load(&f.ctx, egui::Id::new("timeline"))
+        egui::PanelState::load(&f.ctx, egui::ViewportId::ROOT.root_ui_id().with("timeline"))
             .map(|s| s.outer_rect.height())
             .unwrap_or_default()
     };
@@ -1287,7 +1287,7 @@ fn the_timelines_edge_lights_after_a_rest() {
         let _ = f.ctx.run_ui(input, |ui| app.timeline_panel(ui));
     };
     at_time(&mut f, 0.0, vec![]);
-    let top = egui::PanelState::load(&f.ctx, egui::Id::new("timeline"))
+    let top = egui::PanelState::load(&f.ctx, egui::ViewportId::ROOT.root_ui_id().with("timeline"))
         .expect("the panel's rect")
         .outer_rect
         .top();
@@ -1346,6 +1346,7 @@ fn the_rows_scroll_under_the_ruler() {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, -60.0),
         phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
         modifiers: Default::default(),
     };
     panel_frame(&mut f, vec![egui::Event::PointerMoved(name.center())]);
@@ -1932,15 +1933,17 @@ fn scrubbing_a_keys_time_moves_it() {
 /// One whole app frame, as `repeat::tests::pass`, with `mods` held.
 fn held_pass(f: &mut F, events: Vec<egui::Event>, mods: egui::Modifiers) -> egui::FullOutput {
     let mut frame = eframe::Frame::_new_kittest();
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1320.0, 820.0),
-        )),
-        modifiers: mods,
-        events,
-        ..Default::default()
-    };
+    let input = crate::input::with_modifiers(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 820.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        mods,
+    );
     f.ctx
         .run_ui(input, |ui| eframe::App::ui(&mut f.app, ui, &mut frame))
 }
@@ -2209,7 +2212,7 @@ fn the_timeline_comes_in_front_of_the_cards_under_the_pointer() {
     let none = egui::Modifiers::NONE;
     let cards = |f: &F| {
         f.ctx
-            .memory(|m| m.area_rect(egui::Id::new("inspector")))
+            .memory(|m| m.area_rect(egui::Id::unique("inspector")))
             .expect("the inspector drawn")
     };
     let panel = f.app.timeline_rect.expect("the timeline drawn");

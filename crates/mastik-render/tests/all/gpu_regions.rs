@@ -110,7 +110,7 @@ fn read(g: &Gpu, tex: &wgpu::Texture, size: (u32, u32)) -> Vec<u8> {
             timeout: None,
         })
         .expect("poll");
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((size.0 * size.1 * 4) as usize);
     for y in 0..size.1 {
         let row = (y * bpr) as usize;

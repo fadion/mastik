@@ -1474,9 +1474,35 @@ const CLIP_KEYS: [egui::Key; 3] = [egui::Key::V, egui::Key::X, egui::Key::C];
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ClipWitness {
     keys: [ClipKey; 3],
+    /// The modifiers held at the end of the last frame ([`modifiers_after`]).
+    now: egui::Modifiers,
     /// The last frame's modifiers when Ctrl was down in it, else none: what a
     /// release in this frame was pressed with.
     held: egui::Modifiers,
+}
+
+/// The modifiers held at the end of a raw frame that began with `before`: its last
+/// `ModifiersChanged`, and none once the window loses focus, as egui's
+/// `InputState` reads them. The raw input carries no modifiers of its own.
+pub(crate) fn modifiers_after(before: egui::Modifiers, raw: &egui::RawInput) -> egui::Modifiers {
+    raw.events.iter().fold(before, |m, e| match e {
+        egui::Event::ModifiersChanged(new) => *new,
+        egui::Event::WindowFocused(false) => egui::Modifiers::NONE,
+        _ => m,
+    })
+}
+
+/// A test's raw frame that holds `modifiers` from its first event on, as egui-winit
+/// reports a change. egui keeps them until the next change, so a test sets them on
+/// every frame whose modifiers matter.
+#[cfg(test)]
+pub(crate) fn with_modifiers(
+    mut raw: egui::RawInput,
+    modifiers: egui::Modifiers,
+) -> egui::RawInput {
+    raw.events
+        .insert(0, egui::Event::ModifiersChanged(modifiers));
+    raw
 }
 
 /// Give a clipboard key's release the modifiers its press was held with when
@@ -1527,8 +1553,9 @@ pub(crate) fn witness_swallowed_presses(raw: &mut egui::RawInput, witness: &mut 
             _ => {}
         }
     }
-    witness.held = match raw.modifiers.command {
-        true => raw.modifiers,
+    witness.now = modifiers_after(witness.now, raw);
+    witness.held = match witness.now.command {
+        true => witness.now,
         false => egui::Modifiers::NONE,
     };
 }
@@ -1811,12 +1838,9 @@ mod tests {
         events: Vec<egui::Event>,
         modifiers: egui::Modifiers,
     ) -> Vec<Action> {
-        let ctx = egui::Context::default();
-        let mut raw = egui::RawInput {
-            modifiers,
-            ..Default::default()
-        };
-        raw.events = events;
+        let ctx = crate::theme::test_context();
+        let mut raw = with_modifiers(egui::RawInput::default(), modifiers);
+        raw.events.extend(events);
         let mut got = Vec::new();
         let _ = ctx.run_ui(raw, |ui| got = resolve(ui.ctx(), mode, nudge));
         got
@@ -2825,13 +2849,10 @@ mod tests {
     #[test]
     fn the_press_and_the_release_of_one_paste_are_two_different_actions() {
         let cmd = egui::Modifiers::COMMAND;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let frame = |events: Vec<egui::Event>| {
-            let mut raw = egui::RawInput {
-                modifiers: cmd,
-                ..Default::default()
-            };
-            raw.events = events;
+            let mut raw = with_modifiers(egui::RawInput::default(), cmd);
+            raw.events.extend(events);
             let mut got = Vec::new();
             let _ = ctx.run_ui(raw, |ui| {
                 got = resolve(ui.ctx(), Mode::Normal, NudgeStep::default());
@@ -3217,7 +3238,7 @@ mod boolean_key_tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn a_focused_widget_silences_the_keymap_and_tab_is_what_focuses_one() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let screen = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
@@ -3268,14 +3289,16 @@ mod boolean_key_tests {
     #[expect(clippy::disallowed_methods, reason = "a test's probe widgets")]
     fn a_focused_button_still_hears_undo_and_save() {
         use super::tests::key;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut text = String::new();
         let mut frame = |events: Vec<egui::Event>, modifiers, focus: Option<egui::Id>| {
-            let input = egui::RawInput {
-                events,
+            let input = with_modifiers(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                ..Default::default()
-            };
+            );
             let mut got = Vec::new();
             let mut ids = (None, None);
             let _ = ctx.run_ui(input, |ui| {
@@ -4177,14 +4200,16 @@ mod host_chord_tests {
     fn the_tab_chords_shown_are_the_ones_bound() {
         for (chord, step) in tab_step_chords().into_iter().zip([1, -1]) {
             let (k, m) = pressed(chord);
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let mut got = None;
             let _ = ctx.run_ui(
-                egui::RawInput {
-                    modifiers: m,
-                    events: vec![key(k, m)],
-                    ..Default::default()
-                },
+                with_modifiers(
+                    egui::RawInput {
+                        events: vec![key(k, m)],
+                        ..Default::default()
+                    },
+                    m,
+                ),
                 |ui| got = crate::tabs::read_keys(ui.ctx()),
             );
             let way = if step > 0 { "forward" } else { "back" };
@@ -4315,11 +4340,13 @@ mod release_chord_tests {
             ..Default::default()
         };
         let frame = |events: Vec<egui::Event>, held: egui::Modifiers, w: &mut ClipWitness| {
-            let mut raw = egui::RawInput {
-                events,
-                modifiers: held,
-                ..Default::default()
-            };
+            let mut raw = with_modifiers(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                held,
+            );
             witness_swallowed_presses(&mut raw, w);
             actions(Mode::Normal, raw.events, held)
         };

@@ -331,7 +331,7 @@ const CODE_BAR_H: f32 = 24.0;
 pub(crate) fn show(ui: &mut egui::Ui, blocks: &[Block], look: &Look<'_>, acts: &mut Vec<Act>) {
     ui.spacing_mut().item_spacing.y = BLOCK_GAP;
     for (n, b) in blocks.iter().enumerate() {
-        let salt = ui.id().with(("md", n));
+        let salt = ui.scope_id().with(("md", n));
         match b {
             Block::Para(spans) => spans_row(ui, spans, look, acts, false),
             Block::Heading(spans) => spans_row(ui, spans, look, acts, true),
@@ -556,7 +556,7 @@ mod tests {
     /// The acts a click at the language bar's second icon from the right
     /// gives, for a block of `lang`.
     fn click_open(lang: &str) -> Vec<Act> {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         const W: f32 = 400.0;
         let blocks = vec![Block::Code {
@@ -733,7 +733,7 @@ mod tests {
     /// without its scope → fails at "the block gap".
     #[test]
     fn a_reply_paragraph_wraps_at_one_line_pitch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let text = "Some words here and more words to wrap the line again and \
                     `place_asset` is outside my access, and it can't go into a proposal \

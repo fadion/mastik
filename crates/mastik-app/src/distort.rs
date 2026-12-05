@@ -219,7 +219,7 @@ impl MastikApp {
         let mut close = false;
         let mut scrubbing = false;
         let at = egui::pos2(bar.right() + crate::path_bar::GAP, button.top());
-        egui::Area::new(egui::Id::new("distort-card"))
+        egui::Area::new(egui::Id::unique("distort-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -429,7 +429,7 @@ mod tests {
     /// pattern".
     #[test]
     fn each_apply_is_its_own_named_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ring(&ctx);
         app.toggle_distort(id);
         let mut card = app.distort.take().expect("the card opens on a path");

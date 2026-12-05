@@ -1286,7 +1286,7 @@ impl MastikApp {
         // Four rows and a rule, the 1 pt gaps between the five, the padding and border.
         let h = 4.0 * crate::ui::MENU_ROW_H + crate::ui::MENU_SEP_H + 4.0 + 2.0 * MENU_PAD + 2.0;
         let pos = crate::ui::menu_place(ctx, at, egui::vec2(W, h));
-        let menu = egui::Area::new(egui::Id::new("tab-menu"))
+        let menu = egui::Area::new(egui::Id::unique("tab-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
@@ -1343,7 +1343,7 @@ impl MastikApp {
     /// The library's tab: the brand mark on a tab's ground, so the mark is seen
     /// centred in its tab rather than against the taller strip.
     fn home_tab(&mut self, ui: &mut egui::Ui, rect: egui::Rect, act: bool) {
-        let resp = ui.interact(rect, egui::Id::new("tab-library"), egui::Sense::CLICK);
+        let resp = ui.interact(rect, egui::Id::unique("tab-library"), egui::Sense::CLICK);
         let ground = if self.view == View::Dashboard {
             crate::theme::color::topbar()
         } else if resp.hovered() {
@@ -1558,7 +1558,7 @@ impl MastikApp {
             head.rect.bottom() + crate::ui::MENU_GAP,
         );
         let mut chosen = None;
-        let menu = egui::Area::new(egui::Id::new("tab-overflow-list"))
+        let menu = egui::Area::new(egui::Id::unique("tab-overflow-list"))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .show(ctx, |ui| {
@@ -1763,7 +1763,7 @@ impl MastikApp {
 
 /// A document tab's widget id, which a drag is recognised by.
 fn tab_widget_id(id: TabId) -> egui::Id {
-    egui::Id::new(("doc-tab", id))
+    egui::Id::unique(("doc-tab", id))
 }
 
 /// A tab's corners: round on top, square where it stands on the bar below.
@@ -1786,7 +1786,7 @@ fn strip_button(
     id: &str,
 ) -> egui::Response {
     use crate::theme::color;
-    let resp = ui.interact(rect, egui::Id::new(id), egui::Sense::CLICK);
+    let resp = ui.interact(rect, egui::Id::unique(id), egui::Sense::CLICK);
     let lit = open || resp.hovered();
     ui.painter().rect_filled(
         rect,
@@ -1872,7 +1872,7 @@ mod tests {
     /// flip: `unpark` dropping the parked session → fails at the path, a's no longer.
     #[test]
     fn a_tab_brought_back_keeps_its_camera_and_history() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("keeps");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -1916,7 +1916,7 @@ mod tests {
     #[test]
     fn an_import_lands_in_the_tab_it_was_dropped_on() {
         use crate::import::{Door, Incoming};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("import-tab");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -1981,7 +1981,7 @@ mod tests {
     /// holds and the parked state is read over.
     #[test]
     fn a_document_already_open_is_brought_forward_not_opened_again() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("twice");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -2003,7 +2003,7 @@ mod tests {
     /// flip: `forget_tab_work` giving the session a path → fails at "no path".
     #[test]
     fn discarded_untitled_work_is_not_remembered_as_a_file() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("discard-untitled");
         let mut app = app_at(&ctx, &root);
         let a = file(&root, "a");
@@ -2034,7 +2034,7 @@ mod tests {
     /// flip: `open_path` asking `tab_of_path` → fails at "one tab".
     #[test]
     fn one_file_spelled_two_ways_is_one_tab() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("spelled");
         let mut app = app_at(&ctx, &root);
         let a = file(&root, "a");
@@ -2052,7 +2052,7 @@ mod tests {
     /// flip: `park_active` without its `save_file` → fails at "clean behind".
     #[test]
     fn leaving_a_tab_saves_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("leave-saves");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -2075,7 +2075,7 @@ mod tests {
     /// flip: `close_tabs` without `end_trial_outline` → fails at "the rect on disk".
     #[test]
     fn closing_a_tab_takes_its_trial_outline_back_before_saving() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("close-trial");
         let mut app = app_at(&ctx, &root);
         let a = file(&root, "a");
@@ -2112,7 +2112,7 @@ mod tests {
     /// flip: `discard_tab` trying the left neighbour first → fails at "the right one".
     #[test]
     fn closing_the_front_tab_brings_its_neighbour_forward() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("close-order");
         let mut app = app_at(&ctx, &root);
         let (a, b, c) = (file(&root, "a"), file(&root, "b"), file(&root, "c"));
@@ -2147,7 +2147,7 @@ mod tests {
     /// flip: `close_tab` discarding without the `dirty_tabs` check → fails at "asks".
     #[test]
     fn only_work_that_cannot_be_saved_is_asked_about() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("close-asks");
         let mut app = app_at(&ctx, &root);
         let starter = app.tabs.active.unwrap();
@@ -2172,7 +2172,7 @@ mod tests {
     /// flip: `dirty_tabs` reading only the active tab → fails at the list.
     #[test]
     fn unsaved_work_behind_is_counted() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("dirty-behind");
         let mut app = app_at(&ctx, &root);
         let starter = app.tabs.active.unwrap();
@@ -2189,7 +2189,7 @@ mod tests {
     /// flip: `restore_tabs` without its `exists` check → fails at "two tabs".
     #[test]
     fn tabs_come_back_at_the_next_launch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("restore");
         let mut app = app_at(&ctx, &root);
         let (a, b, c) = (file(&root, "a"), file(&root, "b"), file(&root, "c"));
@@ -2232,7 +2232,7 @@ mod tests {
     /// flip: `restore_tabs` without its `tabs_remembered` test → fails at "none".
     #[test]
     fn closing_every_tab_brings_none_back() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("none-back");
         let mut app = app_at(&ctx, &root);
         let a = file(&root, "a");
@@ -2265,7 +2265,7 @@ mod tests {
     /// flip: `step_tab` not counting the library's slot → fails at "the library".
     #[test]
     fn the_tab_keys_walk_the_strip_with_the_library_first() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("keys");
         let mut app = app_at(&ctx, &root);
         let starter = app.tabs.active.unwrap();
@@ -2306,7 +2306,7 @@ mod tests {
     /// flip: `reopen_closed_tab` adding at the end → fails at "in its place".
     #[test]
     fn a_closed_tab_comes_back_in_its_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("reopen");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -2329,7 +2329,7 @@ mod tests {
     #[test]
     fn the_palettes_tab_rows_step_and_reopen() {
         use crate::menu::Item;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("palette-rows");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -2356,7 +2356,7 @@ mod tests {
     /// flip: `land_open` keeping a failed fresh tab → fails at "the tab goes".
     #[test]
     fn an_open_from_the_library_lands_in_a_tab_made_for_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("begin-open");
         let mut app = app_at(&ctx, &root);
         app.view = View::Dashboard;
@@ -2388,7 +2388,7 @@ mod tests {
     /// flip: `open_file_trashed` closing only unread tabs → fails at "b's tab stays".
     #[test]
     fn a_trashed_file_closes_its_tabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("trashed");
         let mut app = app_at(&ctx, &root);
         let [a, b, c, d] = ["a", "b", "c", "d"].map(|n| file(&root, n));
@@ -2431,7 +2431,7 @@ mod tests {
     /// survives the parked tab's save".
     #[test]
     fn a_kit_made_while_its_tab_is_parked_survives_that_tabs_save() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("kit-parked");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -2457,7 +2457,7 @@ mod tests {
     /// flip: `activate_tab`'s unread arm without `park_active` → fails at "saved".
     #[test]
     fn switching_to_an_unread_tab_saves_the_one_left() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("unread-switch");
         let mut app = app_at(&ctx, &root);
         let a = file(&root, "a");
@@ -2485,7 +2485,7 @@ mod tests {
     /// "spared".
     #[test]
     fn a_failed_tabs_placeholder_keeps_the_tab_rules() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("placeholder");
         let mut app = app_at(&ctx, &root);
@@ -2522,23 +2522,27 @@ mod tests {
         frame(&ctx, &mut app, Vec::new());
         // The chord's modifiers are the frame's, not the event's.
         let mut f = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1320.0, 820.0),
-            )),
-            modifiers: egui::Modifiers::COMMAND,
-            events: vec![key(egui::Key::W, egui::Modifiers::COMMAND)],
-            ..Default::default()
-        };
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events: vec![key(egui::Key::W, egui::Modifiers::COMMAND)],
+                ..Default::default()
+            },
+            egui::Modifiers::COMMAND,
+        );
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut f));
         assert!(app.tabs.get(failed).is_some(), "spared");
         app.tabs.pin(failed, false);
-        let input = egui::RawInput {
-            modifiers: egui::Modifiers::COMMAND,
-            events: vec![key(egui::Key::W, egui::Modifiers::COMMAND)],
-            ..Default::default()
-        };
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                events: vec![key(egui::Key::W, egui::Modifiers::COMMAND)],
+                ..Default::default()
+            },
+            egui::Modifiers::COMMAND,
+        );
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut f));
         assert!(
             app.tabs.get(failed).is_none(),
@@ -2555,15 +2559,17 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<String> {
         let mut f = eframe::Frame::_new_kittest();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1320.0, 820.0),
-            )),
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 820.0),
+                )),
+                events,
+                ..Default::default()
+            },
             modifiers,
-            events,
-            ..Default::default()
-        };
+        );
         let out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
         out.shapes
             .iter()
@@ -2584,7 +2590,7 @@ mod tests {
     /// frame the editor already read them → fails at "one step".
     #[test]
     fn a_tab_still_to_be_read_never_shows_the_scratch_session() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("scratch");
         let mut app = app_at(&ctx, &root);
@@ -2745,7 +2751,7 @@ mod tests {
     /// flip: `doc_tab`'s close-box arm removed → fails at "the front tab's × closes it".
     #[test]
     fn the_strip_brings_forward_and_closes_tabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("strip-clicks");
         let mut app = app_at(&ctx, &root);
@@ -2793,7 +2799,7 @@ mod tests {
     /// flip: `tab_strip` keeping egui's separator line → fails at "no seam".
     #[test]
     fn the_front_tab_meets_the_top_bar_without_a_seam() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut frame = eframe::Frame::_new_kittest();
@@ -2883,7 +2889,7 @@ mod tests {
     /// flip: `close_all_tabs` not filtering pins → fails at "the pinned tab stays".
     #[test]
     fn closing_in_bulk_spares_pinned_tabs() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("bulk-close");
         let mut app = app_at(&ctx, &root);
         let starter = app.tabs.active.unwrap();
@@ -2923,7 +2929,7 @@ mod tests {
     /// flip: `remember_tabs` not counting pins → fails at the saved count.
     #[test]
     fn pins_survive_a_restart() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let root = temp_root("pins-restart");
         let mut app = app_at(&ctx, &root);
         let (a, b) = (file(&root, "a"), file(&root, "b"));
@@ -2951,7 +2957,7 @@ mod tests {
     /// a pinned tab's end box sensing clicks → fails at "brought forward".
     #[test]
     fn a_tabs_menu_pins_it_and_a_pinned_tab_has_no_close_box() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("tab-menu");
         let mut app = app_at(&ctx, &root);
@@ -2999,7 +3005,7 @@ mod tests {
     /// flip: `strip_body`'s `live` ignoring `menu_was_up` → fails at "spent".
     #[test]
     fn the_click_that_closes_the_tab_menu_is_spent() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("tab-menu-spent");
         let mut app = app_at(&ctx, &root);
@@ -3033,7 +3039,7 @@ mod tests {
     /// flip: `tab_menu` walking every row, dim ones too → fails at "past the dim Close".
     #[test]
     fn the_tab_menu_answers_the_arrows_and_enter() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root = temp_root("tab-menu-keys");
         let mut app = app_at(&ctx, &root);

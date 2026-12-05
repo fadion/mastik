@@ -693,7 +693,7 @@ fn motion_preview(
 /// The id [`motion_preview`] keys its graph by, so the rows above it can read a
 /// drag it holds ([`ui::ease_graph_held`]).
 fn preview_id(ui: &egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
-    ui.id().with(("motion-preview", salt))
+    ui.scope_id().with(("motion-preview", salt))
 }
 
 /// An overlay's positions, in the *Position* menu's order.
@@ -3660,7 +3660,7 @@ impl MastikApp {
                 // A scope's response is never hovered; the row's own area is.
                 ui.interact(
                     rect,
-                    ui.id().with(("live-state", *state)),
+                    ui.scope_id().with(("live-state", *state)),
                     egui::Sense::hover(),
                 )
                 .on_hover_text(format!(
@@ -4015,7 +4015,7 @@ impl MastikApp {
         match &r.trigger {
             Trigger::After { ms } => {
                 let mut v = f64::from(*ms);
-                let resp_id = ui.id().with(("after", r.id));
+                let resp_id = ui.scope_id().with(("after", r.id));
                 let held = self
                     .proto
                     .scrub
@@ -4053,7 +4053,7 @@ impl MastikApp {
             }
             Trigger::LongPress { ms } => {
                 let mut v = f64::from(*ms);
-                let resp_id = ui.id().with(("hold", r.id));
+                let resp_id = ui.scope_id().with(("hold", r.id));
                 if let Some(x) = self.proto.scrub.filter(|(i, _)| *i == resp_id) {
                     v = x.1;
                 }
@@ -4179,7 +4179,7 @@ impl MastikApp {
                     ));
                 }
                 let mut v = at;
-                let resp_id = ui.id().with(("past", r.id));
+                let resp_id = ui.scope_id().with(("past", r.id));
                 if let Some(x) = self.proto.scrub.filter(|(i, _)| *i == resp_id) {
                     v = x.1;
                 }
@@ -4894,7 +4894,7 @@ impl MastikApp {
         let mut close = false;
         let mut edit: Option<(Action, &'static str, &'static str)> = None;
         let kind = ActionKind::of(&k.value);
-        let menu = egui::Area::new(egui::Id::new(("proto-action", action)))
+        let menu = egui::Area::new(egui::Id::unique(("proto-action", action)))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor)
             .constrain_to(ctx.input(|i| i.content_rect()).shrink(ui::SCREEN_MARGIN))
@@ -5220,7 +5220,7 @@ impl MastikApp {
                         }
                     }
                     VarChange::Increment { by } => {
-                        let resp_id = ui.id().with(("by", k.id));
+                        let resp_id = ui.scope_id().with(("by", k.id));
                         let mut v = self
                             .proto
                             .scrub
@@ -5346,7 +5346,7 @@ impl MastikApp {
                 let mut pick = None;
                 let mut copy: Option<String> = None;
                 let face = ui::glyph_and_text(icon::FILE_CODE, &current);
-                let fly_at = ui.id().with(("script-library", k.id));
+                let fly_at = ui.scope_id().with(("script-library", k.id));
                 let shown = ui::fitted_combo(ui, ("script", k.id), w, face, &current, |ui| {
                     ui::menu_rows(ui);
                     let mut elsewhere = false;
@@ -5854,7 +5854,7 @@ impl MastikApp {
                     if keys {
                         return;
                     }
-                    let rid = ui.id().with(("ms", salt));
+                    let rid = ui.scope_id().with(("ms", salt));
                     let mut v = self
                         .proto
                         .scrub
@@ -5890,7 +5890,7 @@ impl MastikApp {
                             ui.spacing_mut().item_spacing.x = COL;
                             let q = (w - COL) / 2.0;
                             for (i, label) in pair {
-                                let rid = ui.id().with(("cubic", salt, i));
+                                let rid = ui.scope_id().with(("cubic", salt, i));
                                 let mut v = self
                                     .proto
                                     .scrub
@@ -5965,7 +5965,7 @@ impl MastikApp {
                         ("D", damping, "Damping: how fast it stops bouncing"),
                     ];
                     for (i, (label, x, tip)) in parts.into_iter().enumerate() {
-                        let rid = ui.id().with(("spring", salt, i));
+                        let rid = ui.scope_id().with(("spring", salt, i));
                         let mut v = self
                             .proto
                             .scrub
@@ -6082,7 +6082,7 @@ impl MastikApp {
                     let half = (w - COL) / 2.0;
                     let mut held = None;
                     for (i, (label, v0)) in [("X", x), ("Y", y)].into_iter().enumerate() {
-                        let rid = ui.id().with(("overlay-xy", action, i));
+                        let rid = ui.scope_id().with(("overlay-xy", action, i));
                         let mut v = self
                             .proto
                             .scrub
@@ -6315,7 +6315,7 @@ impl MastikApp {
         let mut text = live.map_or(shown.clone(), |d| d.text.clone());
         // An open `{` asks for a variable or a table: while the field holds one
         // being named, its keys move through the list under it rather than commit.
-        let at_id = ui.id().with(("expr-at", key));
+        let at_id = ui.scope_id().with(("expr-at", key));
         let (pick_key, pressed_in) = self.at_list_keys(ui, at_id, &text, reads);
         let hint = match (literal, reads) {
             (true, _) => "A value, or { to pick a variable",
@@ -6989,7 +6989,7 @@ impl MastikApp {
                 if still {
                     ui.interact(
                         fields.response.rect,
-                        ui.id().with(("settle-still", id)),
+                        ui.scope_id().with(("settle-still", id)),
                         egui::Sense::hover(),
                     )
                     .on_hover_text(
@@ -7108,7 +7108,7 @@ impl MastikApp {
                          value: f64,
                          k: f64,
                          set: &dyn Fn(&mut ScrollEffect, f64)| {
-                let rid = ui.id().with(("effect", key));
+                let rid = ui.scope_id().with(("effect", key));
                 let mut v = value * k;
                 if let Some(x) = app.proto.scrub.filter(|(i, _)| *i == rid) {
                     v = x.1;
@@ -7267,7 +7267,7 @@ impl MastikApp {
             let half = (w - COL) / 2.0;
             let mut held = None;
             for (axis, label) in [(true, "X"), (false, "Y")] {
-                let rid = ui.id().with(("point", k.id, axis));
+                let rid = ui.scope_id().with(("point", k.id, axis));
                 let mut v = if axis { live.x } else { live.y };
                 if let Some(x) = self.proto.scrub.filter(|(i, _)| *i == rid) {
                     v = x.1;
@@ -7391,7 +7391,7 @@ impl MastikApp {
                                     )
                                 })
                                 .inner;
-                            let id = egui::Id::new(("masked-flow-name", f.id));
+                            let id = egui::Id::unique(("masked-flow-name", f.id));
                             if ui.interact(field.rect, id, egui::Sense::click()).clicked() {
                                 app.session.info(crate::private::DECLINE_RENAME);
                             }
@@ -7463,7 +7463,7 @@ impl MastikApp {
                     );
                     ui.interact(
                         r.with_max_x(r.left() + 6.0),
-                        ui.id().with("first-flow"),
+                        ui.scope_id().with("first-flow"),
                         egui::Sense::hover(),
                     )
                     .on_hover_text("Play opens this flow when no frame is selected");
@@ -8074,7 +8074,7 @@ mod tests {
     /// flip: `flow_starts` without its sort → fails at "a screen first".
     #[test]
     fn a_flow_starts_on_a_screen_before_a_main() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let f = fixture(&ctx);
         let doc = &f.app.session.doc;
         let page = f.app.session.page;
@@ -8101,7 +8101,7 @@ mod tests {
     #[test]
     fn a_flows_starting_values_names_and_modes_read() {
         use mastik_core::variable::{CollectionId, Mode, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let [light, dark] = [(); 2].map(|_| f.app.session.ids.mint_mode());
         let [count, total, on, label, brand, off] = [(); 6].map(|_| f.app.session.ids.mint_var());
@@ -8202,7 +8202,7 @@ mod tests {
     fn a_picker_offers_no_list_copy() {
         use mastik_core::chart::{Column, ColumnId, Table};
         use mastik_core::list::{self, DataSet, Source};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let f = fixture(&ctx);
         let mut doc = f.app.session.doc.clone();
         let mut ids = IdSource::new(0xB1);
@@ -8314,7 +8314,7 @@ mod tests {
     /// string".
     #[test]
     fn an_expression_reads_names_and_stores_ids() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let s = &mut f.app.session;
         let col = s.doc.variables().first_collection().id;
@@ -8351,7 +8351,7 @@ mod tests {
     /// to* off a component's variant.
     #[test]
     fn the_add_menu_refuses_what_the_layer_cannot_take() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let f = fixture(&ctx);
         let doc = &f.app.session.doc;
         let after = Trigger::After { ms: 500 };
@@ -8380,7 +8380,7 @@ mod tests {
     #[test]
     fn escape_mid_scrub_of_a_duration_keeps_the_popover() {
         use crate::repeat::tests::pass;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let to = f.cart;
@@ -8456,7 +8456,7 @@ mod tests {
     /// fails at "the layer stays".
     #[test]
     fn delete_with_an_action_open_removes_the_action() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let to = f.cart;
         let at = one_action(
@@ -8488,7 +8488,7 @@ mod tests {
     /// flip: `with_link` pushing a new navigation always → fails at "replaces".
     #[test]
     fn a_link_takes_the_pages_transition_and_replaces_the_clicks_navigation() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let page = f.app.session.doc.first_page();
         let smart = Transition {
@@ -8547,7 +8547,7 @@ mod tests {
     /// setting `proto.block` → fails at "its block is picked".
     #[test]
     fn dropping_a_link_on_a_screen_links_to_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.prototype_mode = true;
         f.app.session.selection.set_one(f.add);
@@ -8587,7 +8587,7 @@ mod tests {
     /// `knob_layers` without the hovered layer → fails at "the hovered layer's".
     #[test]
     fn every_edge_wears_a_link_dot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
         f.app.session.prototype_mode = true;
@@ -8713,7 +8713,7 @@ mod tests {
     /// "snapped to the screen's facing side".
     #[test]
     fn a_pulled_link_snaps_into_the_screen_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let f = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
         let q = f.app.selection_quad(f.add, rect, 1.0).expect("on screen");
@@ -8743,7 +8743,7 @@ mod tests {
     /// dangling one kept with its gone target.
     #[test]
     fn connectors_follow_the_actions() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let gone = f.app.session.ids.mint();
         let t = Transition::default();
@@ -8847,7 +8847,7 @@ mod tests {
     /// flip: `LINK_PICK` at the line's half-width → fails at "off the line".
     #[test]
     fn a_click_on_a_connector_opens_its_action() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let to = f.cart;
         let at = one_action(
@@ -8891,7 +8891,7 @@ mod tests {
     #[test]
     fn a_tied_hover_plays_live() {
         use mastik_core::variant::{Interaction, VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let root = f.app.session.doc.first_page();
         let [set, rest, hover] = [(); 3].map(|_| f.app.session.ids.mint());
@@ -8969,7 +8969,7 @@ mod tests {
     #[test]
     fn an_at_lists_the_variables_it_may_name() {
         use mastik_core::variable::{Cell, CollectionId, Mode, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mode = f.app.session.ids.mint_mode();
         let [a, b] = [(); 2].map(|_| f.app.session.ids.mint_var());
@@ -9018,7 +9018,7 @@ mod tests {
         use mastik_core::chart::{Column, ColumnId, Table};
         use mastik_core::list::DataSet;
         use mastik_core::variable::{Cell, CollectionId, Mode, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mode = f.app.session.ids.mint_mode();
         let [a, b] = [(); 2].map(|_| f.app.session.ids.mint_var());
@@ -9098,7 +9098,7 @@ mod tests {
     fn a_brace_lists_tables_and_then_what_they_hold() {
         use mastik_core::chart::{Column, ColumnId, Table};
         use mastik_core::list::DataSet;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let id = f.app.session.ids.mint_data_set();
         let set = DataSet {
@@ -9188,7 +9188,7 @@ mod tests {
     #[test]
     fn new_set_variable_and_condition_read_as_added() {
         use mastik_core::variable::{Cell, CollectionId, Mode, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mode = f.app.session.ids.mint_mode();
         let [text, flag] = [(); 2].map(|_| f.app.session.ids.mint_var());
@@ -9240,7 +9240,7 @@ mod tests {
     /// `leaves_from_tag` false → fails at "from the name tag".
     #[test]
     fn a_link_going_back_arches_over_the_frames() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let (home, cart) = (f.home, f.cart);
         assert!(
@@ -9313,7 +9313,7 @@ mod tests {
     /// `flow_start_row` with the raw name → fails at "masked under the frame".
     #[test]
     fn flow_chips_stay_on_their_page_and_mask_by_place() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let page = f.app.session.page;
         let flow = |n: &str, start| Flow {
@@ -9470,7 +9470,7 @@ mod tests {
     /// "masked in the card".
     #[test]
     fn the_flows_card_masks_a_flows_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let page = f.app.session.page;
         assert!(f.app.session.commit(Transaction(vec![Operation::SetFlows {
@@ -9511,7 +9511,7 @@ mod tests {
     /// flip: `placing_rect` measuring from the page's origin → fails at "by the layer".
     #[test]
     fn a_manual_overlay_is_placed_by_its_ghost() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let overlay = f.cart;
         let at = one_action(
@@ -9558,7 +9558,7 @@ mod tests {
     /// flip: `preview_backdrop` not called from `preview_slot` → fails at "held".
     #[test]
     fn an_overlay_shade_is_a_colour_slot_the_picker_drags() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let overlay = f.cart;
         let black = mastik_core::peniko::Color::from_rgba8(0, 0, 0, 102);
@@ -9609,7 +9609,7 @@ mod tests {
     /// frame's corner"; `pointed_at` without its ghost check → fails at "covered".
     #[test]
     fn a_placed_overlay_snaps_and_covers_what_is_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let overlay = f.cart;
         let at = one_action(
@@ -9651,7 +9651,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                let resp = ui.interact(rect, ui.id().with("canvas"), egui::Sense::hover());
+                let resp = ui.interact(rect, ui.scope_id().with("canvas"), egui::Sense::hover());
                 let painter = ui.painter().clone();
                 seen.push(f.app.pointed_at(ui, rect, 1.0, &resp));
                 if frame >= 2 {
@@ -9671,7 +9671,7 @@ mod tests {
     /// at "held to the axis".
     #[test]
     fn a_snap_point_is_placed_by_its_ghost() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let point = f.app.session.ids.mint_item();
         let play = LayerPlay {
@@ -9766,7 +9766,7 @@ mod tests {
     /// included → fails at "Escape gives it up".
     #[test]
     fn a_snap_point_name_is_a_draft() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let play = LayerPlay {
@@ -9873,7 +9873,7 @@ mod tests {
     /// flip: `timing_fields`' gate without `escaped` → fails at "Escape gives it up".
     #[test]
     fn escape_abandons_a_typed_duration() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let to = f.cart;
@@ -10035,7 +10035,7 @@ mod tests {
     /// on release → fails at "nothing written mid-drag".
     #[test]
     fn dragging_a_presets_handle_makes_it_a_custom_curve_in_one_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = popover_with(&ctx, Easing::EaseOut);
         let (_, handles) = settled_graph(&ctx, &mut f.app);
         assert_eq!(handles.len(), 2, "fixture: a curve shows two handles");
@@ -10069,7 +10069,7 @@ mod tests {
     /// (the model refuses the cubic, so nothing is written).
     #[test]
     fn a_dragged_handle_keeps_its_x_within_the_unit() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = popover_with(&ctx, Easing::Cubic([0.22, 1.0, 0.36, 1.0]));
         let (_, handles) = settled_graph(&ctx, &mut f.app);
         assert_eq!(handles.len(), 2, "fixture: a curve shows two handles");
@@ -10094,7 +10094,7 @@ mod tests {
     fn dragging_a_keys_curve_handle_changes_its_ease() {
         use crate::motion::KeyRef;
         use mastik_core::motion::{Ease, Key, Property, Track, Value};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let track = f.app.session.ids.mint_item();
@@ -10172,7 +10172,7 @@ mod tests {
     #[test]
     fn escape_abandons_a_typed_increment() {
         use mastik_core::variable::{Cell, CollectionId, Mode, Variable};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let (mode, var) = (f.app.session.ids.mint_mode(), f.app.session.ids.mint_var());
@@ -10229,7 +10229,7 @@ mod tests {
     /// it up".
     #[test]
     fn escape_abandons_a_typed_overlay_offset() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let overlay = f.cart;
@@ -10485,7 +10485,7 @@ mod tests {
     /// flip: `at_list` not calling `ui::keep_escape` → fails at "the popover stays".
     #[test]
     fn escape_closes_the_name_list_not_its_popover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = branch_field(&ctx);
         type_a_name(&ctx, &mut f.app);
         app_frame(
@@ -10528,7 +10528,7 @@ mod tests {
     /// flip: `at_list` not calling `ui::keep_tab` → fails at "Tab takes the name".
     #[test]
     fn tab_takes_the_highlighted_name() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = branch_field(&ctx);
         type_a_name(&ctx, &mut f.app);
         app_frame(
@@ -10571,7 +10571,7 @@ mod tests {
     /// "the action is gone".
     #[test]
     fn undoing_an_open_actions_add_closes_its_popover() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let open = one_action(&mut f, Action::Back);
@@ -10604,7 +10604,7 @@ mod tests {
     #[test]
     fn a_starting_value_is_seeded_from_the_first_mode() {
         use mastik_core::variable::{CollectionId, Mode};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let [low, high] = [(); 2].map(|_| f.app.session.ids.mint_mode());
         let var = f.app.session.ids.mint_var();
@@ -10651,7 +10651,7 @@ mod tests {
     /// keeps its own"; without the twin count → fails at "dropped, not moved".
     #[test]
     fn a_refused_draft_stays_with_its_branch_among_equal_conditions() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let with = |n| Branch {
@@ -10777,7 +10777,7 @@ mod tests {
     /// keeps its own".
     #[test]
     fn a_refused_branch_draft_stays_with_its_branch() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let branch = |w: &str| Branch {
@@ -10877,7 +10877,7 @@ mod tests {
     /// at "says it is missing".
     #[test]
     fn a_row_action_on_a_missing_table_says_so() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let gone = f.app.session.ids.mint_data_set();
@@ -10923,7 +10923,7 @@ mod tests {
     /// flip: `paint_link` dashing the whole polyline → fails at "a few hundred at 256×".
     #[test]
     fn a_dashed_connector_is_cut_to_the_view() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let overlay = f.cart;
@@ -10993,7 +10993,7 @@ mod tests {
     /// at "remembered".
     #[test]
     fn prototype_mode_is_remembered_for_the_document() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let mut meta = f.app.session.doc.meta().clone();
         meta.id = Some("proto-doc".into());
@@ -11021,7 +11021,7 @@ mod tests {
     /// the card".
     #[test]
     fn the_canvas_pointer_stops_at_a_card_over_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let card = egui::Rect::from_min_size(egui::pos2(200.0, 200.0), egui::vec2(200.0, 200.0));
         let at = |p: egui::Pos2| {
@@ -11034,7 +11034,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        egui::Area::new(egui::Id::new("card"))
+                        egui::Area::new(egui::Id::unique("card"))
                             .order(egui::Order::Foreground)
                             .fixed_pos(card.min)
                             .show(ui.ctx(), |ui| {
@@ -11058,7 +11058,7 @@ mod tests {
     /// flip: `paste_interactions` keeping the copied ids → fails at "fresh ids".
     #[test]
     fn copied_interactions_paste_onto_each_selected_layer() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let on_click = |n| {
             Keyed::new(
@@ -11122,7 +11122,7 @@ mod tests {
     fn pasted_interactions_take_the_targets_own_instance_and_point() {
         use mastik_core::prototype::{DragPoint, Follow, LayerPlay};
         use mastik_core::variant::{VariantProp, VariantSet};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let root = f.app.session.doc.first_page();
         let [set, rest, hover] = [(); 3].map(|_| f.app.session.ids.mint());
@@ -11281,7 +11281,7 @@ mod tests {
     /// "snapped to the layer's top".
     #[test]
     fn a_scroll_triggers_point_is_dragged_on_the_canvas() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.canvas_px = (1200, 900);
         f.app.session.camera.zoom = 1.0;
@@ -11359,7 +11359,7 @@ mod tests {
     /// at "the first action is now last".
     #[test]
     fn an_action_dragged_to_the_bottom_lands_last() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let at = one_action(&mut f, Action::Back);
@@ -11449,7 +11449,7 @@ mod tests {
     /// "stays open".
     #[test]
     fn a_connectors_click_opens_a_popover_that_stays() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         for nested_case in [false, true] {
             let mut f = fixture(&ctx);
@@ -11530,7 +11530,7 @@ mod tests {
     /// "ends before the timing".
     #[test]
     fn an_actions_verb_stops_short_of_its_timing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let overlay = f.cart;
@@ -11567,7 +11567,7 @@ mod tests {
     /// the page's flows with nothing selected.
     #[test]
     fn prototype_mode_shows_its_own_cards() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.home);
         draw(&mut f.app, &ctx);
@@ -11628,7 +11628,7 @@ mod tests {
     /// verb".
     #[test]
     fn an_action_rows_words_share_a_baseline() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         let nav = navigate_to(&f.app.session.doc, f.add, f.cart);
@@ -11683,7 +11683,7 @@ mod tests {
     #[test]
     fn a_folded_title_sits_midway_between_its_rules() {
         const CAP: f32 = 0.7;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.add);
@@ -11743,7 +11743,7 @@ mod tests {
     /// starts → fails at "none under the head".
     #[test]
     fn only_a_later_section_is_ruled() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.add);
         f.app.session.prototype_mode = true;
@@ -11781,7 +11781,7 @@ mod tests {
     /// `card_of` answering `None` for `SetReactions` → fails at "the card counts it".
     #[test]
     fn an_overridden_reaction_wears_the_dot() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let r = |a: Action| {
             vec![Keyed::new(

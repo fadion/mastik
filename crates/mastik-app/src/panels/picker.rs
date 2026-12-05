@@ -394,12 +394,12 @@ const WINDOW_NAME: &str = "colour-picker";
 
 /// The layer the picker draws into.
 pub(crate) fn layer_id() -> egui::Id {
-    egui::Id::new(WINDOW_NAME)
+    egui::Id::unique(WINDOW_NAME)
 }
 
 /// The gradient's *Ends and mixing* menu; one picker is open at a time.
 fn ends_menu_id() -> egui::Id {
-    egui::Id::new("gradient-ends")
+    egui::Id::unique("gradient-ends")
 }
 
 /// The picker's window, minus its position and its contents.
@@ -410,7 +410,7 @@ fn ends_menu_id() -> egui::Id {
 fn picker_window() -> egui::Window<'static> {
     egui::Window::new(WINDOW_NAME)
         // Set, not derived: egui hashes the title as an `Option`, so the id a
-        // bare `Window::new` takes is not `Id::new(WINDOW_NAME)`.
+        // bare `Window::new` takes is not `Id::unique(WINDOW_NAME)`.
         .id(layer_id())
         .title_bar(false)
         .resizable(false)
@@ -771,7 +771,7 @@ impl MastikApp {
         // pointer — measured from that face when last drawn, a 226-point list
         // until then.
         let face_top = ui.cursor().top();
-        let solid_h = egui::Id::new("picker-solid-face-h");
+        let solid_h = egui::Id::unique("picker-solid-face-h");
         if let (true, Some(k)) = (on_vars, key) {
             let h = ui
                 .ctx()
@@ -1098,7 +1098,7 @@ impl MastikApp {
         // grabs the handle rather than dropping a new stop underneath it.
         let bar_resp = ui::refuse_tip(
             ui,
-            ui.interact(bar, ui.id().with("stop-bar"), egui::Sense::click()),
+            ui.interact(bar, ui.scope_id().with("stop-bar"), egui::Sense::click()),
         );
         let mut hit_handle = false;
         let mut add_stop: Option<f32> = None;
@@ -1111,7 +1111,7 @@ impl MastikApp {
                 ui,
                 ui.interact(
                     h.expand(2.0),
-                    ui.id().with(("stop", i)),
+                    ui.scope_id().with(("stop", i)),
                     egui::Sense::click_and_drag(),
                 ),
             );
@@ -1958,7 +1958,7 @@ impl MastikApp {
             );
             ui.interact(
                 glyph_rect,
-                ui.id().with(("swatch-row", r)),
+                ui.scope_id().with(("swatch-row", r)),
                 egui::Sense::hover(),
             )
             .on_hover_text(tip);
@@ -1983,7 +1983,11 @@ impl MastikApp {
                     );
                     continue;
                 };
-                let resp = ui.interact(rect, ui.id().with(("swatch", r, i)), egui::Sense::click());
+                let resp = ui.interact(
+                    rect,
+                    ui.scope_id().with(("swatch", r, i)),
+                    egui::Sense::click(),
+                );
                 let p = ui.painter();
                 // **One rounded rect, and nothing underneath it.** A mask over a
                 // square fill hard-steps the corners (a `Mesh` is not feathered), and
@@ -2417,7 +2421,7 @@ mod tests {
     fn the_picker_opens_where_it_was_spawned_on_the_very_first_frame() {
         for (w, h) in [(1600.0_f32, 900.0_f32), (1280.0, 800.0)] {
             for ppp in [1.0, 1.25, 1.5, 2.0] {
-                let ctx = egui::Context::default();
+                let ctx = crate::theme::test_context();
                 crate::theme::install(&ctx);
                 ctx.set_pixels_per_point(ppp);
                 let input = || egui::RawInput {
@@ -2459,7 +2463,7 @@ mod tests {
     /// opened it. flip: `open_picker` spawning left of `anchor.x` again → fails at the gap.
     #[test]
     fn a_new_picker_keeps_the_popovers_gap_from_the_cards() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let input = || egui::RawInput {
@@ -2495,7 +2499,7 @@ mod tests {
     fn a_colour_written_into_a_gradient_lands_on_the_selected_stop() {
         use mastik_core::peniko::{Gradient, color::DynamicColor};
         use mastik_core::{Document, Fill, IdSource, NodeKind, Operation, Transaction};
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let mut ids = IdSource::new(0x6D1);
         let root = ids.mint();
@@ -2698,7 +2702,7 @@ mod pointer_slot_tests {
 
     /// A headless app with one rect carrying one white fill, and that fill's slot.
     fn app_with_a_fill() -> (egui::Context, MastikApp, NodeId, PaintSlot) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(1);
         let root = ids.mint();
@@ -2741,7 +2745,7 @@ mod pointer_slot_tests {
         let _ = ctx.run_ui(input, |ui| {
             let resp = ui.interact(
                 AREA,
-                egui::Id::new("picker-plane"),
+                egui::Id::unique("picker-plane"),
                 egui::Sense::click_and_drag(),
             );
             if let Some(node) = node {
@@ -2977,7 +2981,7 @@ mod mixed_hex_tests {
     /// field's arithmetic.
     #[test]
     fn a_mixed_rows_hex_field_leaves_each_layer_its_own_opacity() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![a, b]);
         app.picker = Some(Picker::new(
@@ -3006,7 +3010,7 @@ mod mixed_hex_tests {
 
         // **The control**, and it is green either way: one layer, its own slot,
         // and its alpha survives because there is no scope to lose it to.
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![b]);
         app.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
@@ -3024,7 +3028,7 @@ mod mixed_hex_tests {
     /// flip: `write_slot_rgb`'s `alpha` forced to `None` → fails at A's alpha.
     #[test]
     fn an_eight_digit_hex_sends_its_alpha() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![a, b]);
         app.picker = Some(Picker::new(
@@ -3036,7 +3040,7 @@ mod mixed_hex_tests {
         assert_eq!(rgba8(&app, a), [0, 255, 0, 128], "A takes the typed alpha");
         assert_eq!(rgba8(&app, b), [0, 255, 0, 128], "and so does B");
 
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![b]);
         app.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
@@ -3054,7 +3058,7 @@ mod mixed_hex_tests {
     /// → fails at the colour (`[0.5019608, …]` against `[0.5, …]`).
     #[test]
     fn a_bare_click_through_the_hex_field_writes_nothing() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         // 0.5 is not on the 8-bit lattice: `hex_of` rounds it to `80` and
         // `from_rgba8` gives back 0.5019608.
         let (mut app, a, _b) = two_rects(&ctx, (1.0, 0.4));
@@ -3148,7 +3152,7 @@ mod mixed_hex_tests {
         );
 
         // The control: a colour that *is* typed still lands.
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![a]);
         app.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
@@ -3186,13 +3190,18 @@ mod mixed_hex_tests {
             },
             |ui| app.picker_ui(ui.ctx()),
         );
+        // Where each text is drawn: its position rounded to the pixel grid, as
+        // `ui::drawn_text` reads it.
         out.shapes
             .iter()
             .filter_map(|cs| match &cs.shape {
-                egui::epaint::Shape::Text(t) => Some((
-                    t.galley.text().to_owned(),
-                    t.galley.rect.translate(t.pos.to_vec2()),
-                )),
+                egui::epaint::Shape::Text(t) => {
+                    let at = egui::emath::GuiRounding::round_to_pixels(t.pos, out.pixels_per_point);
+                    Some((
+                        t.galley.text().to_owned(),
+                        t.galley.rect.translate(at.to_vec2()),
+                    ))
+                }
                 _ => None,
             })
             .collect()
@@ -3221,7 +3230,7 @@ mod mixed_hex_tests {
     #[test]
     fn a_gradients_opacity_field_is_the_selected_stops_alpha() {
         use mastik_core::peniko::Gradient;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _a, b) = two_rects(&ctx, (1.0, 1.0));
         let blue = Color::from_rgba8(0, 0, 255, 255);
         let ramp = Gradient::new_linear((0.0, 0.0), (20.0, 0.0))
@@ -3279,7 +3288,7 @@ mod mixed_hex_tests {
     /// assertion.
     #[test]
     fn a_css_colour_typed_into_the_hex_lands() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, b) = on_b(&ctx, Format::Hex);
         type_hex(&ctx, &mut app, "rgb(0 255 0 / 50%)");
         assert_eq!(rgba8(&app, b), [0, 255, 0, 128]);
@@ -3296,7 +3305,7 @@ mod mixed_hex_tests {
     /// flip: `colour_text::refusal` answering `None` → fails at the status.
     #[test]
     fn text_that_is_not_a_colour_is_refused_aloud() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, b) = on_b(&ctx, Format::Hex);
         let (before, depth) = (rgba8(&app, b), app.session.history.undo_depth());
         type_hex(&ctx, &mut app, "rgb(1 2)");
@@ -3312,7 +3321,7 @@ mod mixed_hex_tests {
     /// green field.
     #[test]
     fn an_rgb_field_sets_its_one_channel() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, b) = on_b(&ctx, Format::Rgb);
         assert_eq!(
             rgba8(&app, b),
@@ -3335,7 +3344,7 @@ mod mixed_hex_tests {
     /// at the assertion (the text is refused and nothing changes).
     #[test]
     fn a_whole_colour_in_a_channel_field_sets_the_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, b) = on_b(&ctx, Format::Rgb);
         let red = field_at(&ctx, &mut app, "0", 0);
         type_at(&ctx, &mut app, red, "hsl(120 100% 25%)");
@@ -3351,7 +3360,7 @@ mod mixed_hex_tests {
     /// dropping its max test → fails at "a short number within it".
     #[test]
     fn an_all_digit_hex_in_a_channel_field_sets_the_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, b) = on_b(&ctx, Format::Rgb);
         let red = field_at(&ctx, &mut app, "0", 0);
         type_at(&ctx, &mut app, red, "333333");
@@ -3375,7 +3384,7 @@ mod mixed_hex_tests {
     /// then reads 0 0 0, so the row has forgotten the blue).
     #[test]
     fn hsb_brightness_keeps_the_hue_through_black() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, b) = on_b(&ctx, Format::Hsb);
         // Blue reads 240 100 100: B is the second 100.
         let brightness = field_at(&ctx, &mut app, "100", 1);
@@ -3396,7 +3405,7 @@ mod mixed_hex_tests {
     fn the_channel_fields_hold_their_places_and_the_opacity_clears_them() {
         // The G and B fields' texts and the opacity's, with R at `r`.
         let measure = |r: u8| {
-            let ctx = egui::Context::default();
+            let ctx = crate::theme::test_context();
             let (mut app, a, _b) = two_rects(&ctx, (1.0, 1.0));
             app.prefs.colour_format = Format::Rgb.key().into();
             app.session.commit(Transaction(vec![Operation::SetFills {
@@ -3437,7 +3446,7 @@ mod mixed_hex_tests {
     /// *Mixed*, which takes a whole colour as the hex does.
     #[test]
     fn a_mixed_row_in_a_field_format_takes_a_whole_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.prefs.colour_format = Format::Rgb.key().into();
         app.session.selection.set(vec![a, b]);
@@ -3458,7 +3467,7 @@ mod mixed_hex_tests {
     /// flip: `remember_colour` without its `retain` → fails at "once".
     #[test]
     fn a_committed_colour_goes_first_among_the_recent() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _b) = on_b(&ctx, Format::Hex);
         type_hex(&ctx, &mut app, "00FF00");
         let first = |app: &MastikApp| app.prefs.recent_colours.first().copied();
@@ -3488,7 +3497,7 @@ mod mixed_hex_tests {
     /// a point high.
     #[test]
     fn the_hex_text_shares_the_rows_line() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, _b) = on_b(&ctx, Format::Hex);
         for _ in 0..3 {
@@ -3722,7 +3731,7 @@ mod radial_centre_tests {
     /// Deleting `.range(0.0..=100.0)` does not bite here; the test below covers it.
     #[test]
     fn a_radial_centre_outside_the_shape_is_shown_and_not_rewritten_by_a_bare_click() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = radial_rect(&ctx, 1.5);
         assert_eq!(
             centre(&app, a).0,
@@ -3762,7 +3771,7 @@ mod radial_centre_tests {
         );
 
         // **The control**: a centre inside the shape, the identical click.
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = radial_rect(&ctx, 0.5);
         for _ in 0..3 {
             let _ = galleys(&ctx, &mut app, Vec::new());
@@ -3794,7 +3803,7 @@ mod radial_centre_tests {
     /// preview chip is a fixture with two answers.
     #[test]
     fn a_number_typed_past_the_fields_range_is_still_bounded_by_it() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = radial_rect(&ctx, 0.5);
         for _ in 0..3 {
             let _ = galleys(&ctx, &mut app, Vec::new());
@@ -3900,7 +3909,7 @@ mod radial_centre_tests {
     /// flip: `ends_button` calling `ui.close()` on a pick → fails at "still open".
     #[test]
     fn the_ends_menu_writes_ends_and_mixing_as_their_own_steps() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = radial_rect(&ctx, 0.5);
         for _ in 0..3 {
             let _ = placed(&ctx, &mut app, Vec::new());
@@ -3930,7 +3939,7 @@ mod radial_centre_tests {
     /// flip: `claim_popup_escape` leaving the press in the input → fails at "the picker stays".
     #[test]
     fn escape_closes_the_ends_menu_before_the_picker() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, _) = radial_rect(&ctx, 0.5);
         for _ in 0..3 {
             let _ = placed(&ctx, &mut app, Vec::new());
@@ -3976,7 +3985,7 @@ mod radial_centre_tests {
     /// A sweep's ends rows are shown and do nothing: it has no ends.
     #[test]
     fn a_sweeps_ends_rows_are_disabled() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a) = radial_rect(&ctx, 0.5);
         let sweep = paint::convert(&fill(&app, a), PaintKind::Sweep, BOX);
         app.write_slot(a, PaintSlot::Fill(0), sweep);
@@ -4147,7 +4156,7 @@ mod grid_orphan_tests {
     /// track-count assertion and both controls stay green.
     #[test]
     fn widening_past_agreement_closes_the_grid_picker_before_it_can_write() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, b, _r) = two_frames(&ctx);
         app.session.selection.set(vec![a]);
         app.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
@@ -4186,7 +4195,7 @@ mod grid_orphan_tests {
         );
 
         // **Control 1**: one frame, the identical hex. The write must land.
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _b, _r) = two_frames(&ctx);
         app.session.selection.set(vec![a]);
         app.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
@@ -4199,7 +4208,7 @@ mod grid_orphan_tests {
 
         // **Control 2**: a rect joins the selection. It has no grids, so
         // `frame_subjects` filters it out and the frames still agree.
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _b, r) = two_frames(&ctx);
         app.session.selection.set(vec![a, r]);
         app.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
@@ -4225,7 +4234,7 @@ mod grid_orphan_tests {
     #[test]
     fn a_palette_chip_already_in_the_slot_costs_no_undo_step() {
         use mastik_core::Fill;
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, a, _b, _r) = two_frames(&ctx);
         let red = Color::new([1.0, 0.0, 0.0, 1.0]);
         app.session
@@ -4323,7 +4332,7 @@ mod grid_orphan_tests {
     /// outer stroke radius grown from 6.5 to 8.0 → fails the vertical one.
     #[test]
     fn the_alpha_knob_stays_inside_the_cards_padding_at_both_ends() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let track = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(120.0, TRACK_H));
 
@@ -4400,12 +4409,14 @@ mod text_colour_route_tests {
         modifiers: egui::Modifiers,
     ) {
         let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), SCREEN)),
-                events,
+            crate::input::with_modifiers(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), SCREEN)),
+                    events,
+                    ..Default::default()
+                },
                 modifiers,
-                ..Default::default()
-            },
+            ),
             |ui| app.picker_ui(ui.ctx()),
         );
     }
@@ -4469,7 +4480,7 @@ mod text_colour_route_tests {
     /// width: the same point is less saturated on a wider plane.
     #[test]
     fn a_click_on_the_picker_writes_a_text_layers_colour() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = text_app(&ctx);
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
@@ -4523,7 +4534,7 @@ mod text_colour_route_tests {
     /// writes a colour".
     #[test]
     fn a_drag_on_the_picker_writes_a_text_layers_colour_once() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = text_app(&ctx);
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
@@ -4560,7 +4571,7 @@ mod text_colour_route_tests {
     /// flip: drop `pointer_takes_over` from `sv_plane` → fails at "the drag wrote a colour".
     #[test]
     fn a_drag_on_a_focused_plane_still_commits() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = text_app(&ctx);
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
@@ -4612,7 +4623,7 @@ mod text_colour_route_tests {
     /// "one undo step".
     #[test]
     fn arrow_steps_on_a_text_layers_colour_fold_into_one_undo_step() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         let (mut app, id) = text_app(&ctx);
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
@@ -4706,7 +4717,7 @@ mod oklch_tests {
 
     /// A rect with a white fill, selected, the picker open on it in OKLCH.
     fn app() -> (egui::Context, MastikApp, NodeId) {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let mut ids = mastik_core::IdSource::new(0x0C1C);
@@ -4909,7 +4920,7 @@ mod oklch_tests {
     /// chevron".
     #[test]
     fn the_format_button_fits_oklch_beside_its_chevron() {
-        let ctx = egui::Context::default();
+        let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let _ = ctx.run_ui(Default::default(), |ui| {
