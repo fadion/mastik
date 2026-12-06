@@ -4893,13 +4893,18 @@ impl MastikApp {
         let id = match target {
             Target::Layer(id) => id,
             Target::Selection => {
-                // The committed tree, not the preview (scaling a box being scaled
-                // compounds), and the box the chrome draws.
-                let roots = build::outermost(doc, self.session.selection.ids());
-                let Some(sel) = self.selection_resize_box() else {
-                    return Transaction(Vec::new());
-                };
-                return tools::resize_selection(doc, res, &roots, sel, handle, world, opts);
+                // The committed tree, not the gesture's preview (scaling a box
+                // being scaled compounds), posed by the playhead as the chrome
+                // draws it, the moves carried back onto the committed layers.
+                return self.session.as_drawn(|doc, res| {
+                    let roots = build::outermost(doc, self.session.selection.ids());
+                    match self.selection_resize_box_in(doc, res) {
+                        Some(sel) => {
+                            tools::resize_selection(doc, res, &roots, sel, handle, world, opts)
+                        }
+                        None => Transaction(Vec::new()),
+                    }
+                });
             }
         };
         // A handle stands on the box the playhead draws; the resize reads the
@@ -11650,8 +11655,9 @@ impl MastikApp {
     }
 
     /// The selection's extent in `frame`'s axes over the members' **quads** from
-    /// `quad`. The chrome passes the preview tree, the resize the committed one, or
-    /// a scaled box compounds.
+    /// `quad`. The chrome passes the preview tree, the resize the committed one
+    /// as the playhead poses it, never the gesture's preview, or a scaled box
+    /// compounds.
     fn selection_frame_extent(
         &self,
         frame: Affine,
@@ -11685,11 +11691,21 @@ impl MastikApp {
     /// The box a multi-selection **resizes** about: the handles' oriented box off
     /// the committed tree. `None` means nothing contributed.
     fn selection_resize_box(&self) -> Option<tools::SelectionBox> {
+        self.selection_resize_box_in(&self.session.doc, &self.session.resolved)
+    }
+
+    /// [`Self::selection_resize_box`] off `doc` and `res`: the drawn document
+    /// inside `EditorSession::as_drawn`, where a Motion-mode gesture measures.
+    pub(crate) fn selection_resize_box_in(
+        &self,
+        doc: &Document,
+        res: &Resolved,
+    ) -> Option<tools::SelectionBox> {
         let frame = self.session.selection.frame();
         let extent = self.selection_frame_extent(frame, |id| {
             Some((
-                mastik_core::local_box(&self.session.doc, &self.session.resolved, id)?,
-                self.session.resolved.world_transform(id)?,
+                mastik_core::local_box(doc, res, id)?,
+                res.world_transform(id)?,
             ))
         })?;
         Some(tools::SelectionBox { frame, extent })
@@ -11699,8 +11715,13 @@ impl MastikApp {
     /// committed tree, for the verbs that turn or mirror the set about it; `None`
     /// while it sits on the centre or one layer is selected.
     pub(crate) fn selection_pivot_world(&self) -> Option<Point> {
+        self.selection_pivot_world_in(&self.session.doc, &self.session.resolved)
+    }
+
+    /// [`Self::selection_pivot_world`] off `doc` and `res`.
+    pub(crate) fn selection_pivot_world_in(&self, doc: &Document, res: &Resolved) -> Option<Point> {
         let f = self.session.selection.pivot()?;
-        let b = self.selection_resize_box()?;
+        let b = self.selection_resize_box_in(doc, res)?;
         Some(b.frame * fraction_in(b.extent, f))
     }
 
@@ -11708,9 +11729,14 @@ impl MastikApp {
     /// commit turned or mirrored the set about it: a mirror reverses the box
     /// around the origin, so the fraction it was stored as names another point.
     pub(crate) fn keep_selection_pivot(&mut self, at: Point) {
-        let Some(b) = self.selection_resize_box() else {
-            return;
-        };
+        if let Some(b) = self.selection_resize_box() {
+            self.keep_selection_pivot_on(at, b);
+        }
+    }
+
+    /// [`Self::keep_selection_pivot`] against the box `b`, for a mirror worked
+    /// out on the drawn document, whose origin is a drawn point.
+    pub(crate) fn keep_selection_pivot_on(&mut self, at: Point, b: tools::SelectionBox) {
         let local = b.frame.inverse() * at;
         let axis = |v: f64, min: f64, extent: f64| match extent > ORIGIN_MIN_EXTENT {
             true => (v - min) / extent,

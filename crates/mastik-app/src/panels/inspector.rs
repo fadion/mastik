@@ -14079,12 +14079,21 @@ impl MastikApp {
     /// is, and the container's box when there is one. `None` for a lone top-level
     /// layer, where the only candidate is the whole document.
     pub(crate) fn align_target(&self) -> Option<mastik_core::kurbo::Rect> {
-        let ids = build::outermost(&self.session.doc, self.session.selection.ids());
-        let res = &self.session.resolved;
+        self.align_target_in(&self.session.doc, &self.session.resolved)
+    }
+    /// [`Self::align_target`] measured on `doc` and `res`: the drawn document
+    /// inside `EditorSession::as_drawn`, so in Motion mode the target is the box
+    /// the playhead draws.
+    fn align_target_in(
+        &self,
+        doc: &mastik_core::Document,
+        res: &mastik_core::Resolved,
+    ) -> Option<mastik_core::kurbo::Rect> {
+        let ids = build::outermost(doc, self.session.selection.ids());
         match ids.len() {
             0 => None,
             1 => {
-                let parent = self.session.doc.get(ids[0]).and_then(|n| n.parent())?;
+                let parent = doc.get(ids[0]).and_then(|n| n.parent())?;
                 if parent == self.session.page {
                     return None;
                 }
@@ -14109,13 +14118,13 @@ impl MastikApp {
             self.align_visual_centres(axis);
             return;
         }
-        let Some(target) = self.align_target() else {
-            return;
-        };
         let ids = self.session.selection.ids().to_vec();
         let tx = self
             .session
-            .as_drawn(|doc, res| build::align(doc, res, &ids, target, axis, edge));
+            .as_drawn(|doc, res| match self.align_target_in(doc, res) {
+                Some(target) => build::align(doc, res, &ids, target, axis, edge),
+                None => Transaction(Vec::new()),
+            });
         if !tx.0.is_empty() && self.commit_edit(tx) {
             self.session.info("Aligned");
         }
@@ -14125,24 +14134,32 @@ impl MastikApp {
     /// visual centre with a key, the selection's centre line otherwise. Text is
     /// measured by its box, and the status line says how many were.
     fn align_visual_centres(&mut self, axis: Axis) {
-        let Some(target) = self.align_target() else {
+        let ids = build::outermost(&self.session.doc, self.session.selection.ids());
+        // Measured where the playhead draws the layers (`as_drawn`).
+        let mut text = None;
+        let tx = self.session.as_drawn(|doc, res| {
+            let Some(target) = self.align_target_in(doc, res) else {
+                return Transaction(Vec::new());
+            };
+            let key = self
+                .session
+                .selection
+                .key()
+                .filter(|k| ids.len() > 1 && ids.contains(k));
+            let at = key
+                .and_then(|k| mastik_core::centroid::visual_centre(doc, res, k))
+                .map_or(target.center(), |c| c.at());
+            let at = match axis {
+                Axis::X => at.x,
+                Axis::Y => at.y,
+            };
+            let (tx, said) = mastik_core::centroid::align(doc, res, &ids, at, axis);
+            text = Some(said);
+            tx
+        });
+        let Some(text) = text else {
             return;
         };
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let ids = build::outermost(doc, self.session.selection.ids());
-        let key = self
-            .session
-            .selection
-            .key()
-            .filter(|k| ids.len() > 1 && ids.contains(k));
-        let at = key
-            .and_then(|k| mastik_core::centroid::visual_centre(doc, res, k))
-            .map_or(target.center(), |c| c.at());
-        let at = match axis {
-            Axis::X => at.x,
-            Axis::Y => at.y,
-        };
-        let (tx, text) = mastik_core::centroid::align(doc, res, &ids, at, axis);
         // The layers the step moves: not the key, nor one already in place.
         let subjects = tx.subjects();
         let moved = ids.iter().filter(|id| subjects.contains(id)).count();
@@ -14158,15 +14175,27 @@ impl MastikApp {
     /// across the lines through its placed origin, which stays where it is.
     pub(crate) fn flip(&mut self, axis: Axis) {
         let ids = self.session.selection.ids().to_vec();
-        let about = self.selection_pivot_world();
-        let tx = self.session.as_drawn(|doc, res| match about {
-            Some(p) => build::flip_about(doc, res, &ids, axis, p),
-            None => build::flip(doc, res, &ids, axis),
+        // The placed origin is measured on the drawn set the mirror acts on.
+        let mut about = None;
+        let tx = self.session.as_drawn(|doc, res| {
+            about = self.selection_pivot_world_in(doc, res);
+            match about {
+                Some(p) => build::flip_about(doc, res, &ids, axis, p),
+                None => build::flip(doc, res, &ids, axis),
+            }
         });
         let before = self.selection_turn_state();
         if !tx.0.is_empty() && self.commit_edit(tx) {
             if let Some(p) = about {
-                self.keep_selection_pivot(p);
+                // Kept on the drawn box the origin was read from.
+                let mut drawn = None;
+                self.session.as_drawn(|doc, res| {
+                    drawn = self.selection_resize_box_in(doc, res);
+                    Transaction(Vec::new())
+                });
+                if let Some(b) = drawn {
+                    self.keep_selection_pivot_on(p, b);
+                }
                 self.note_selection_turn(before);
             }
             self.session.info(match axis {

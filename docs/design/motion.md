@@ -862,7 +862,9 @@ the exported page and a take's video (`play.md`).
   placement onto the committed layer (`EditorSession::unposed_world`). A resize handle carries
   the pointer back the same way (`unposed_point`), and Align, Flip and Distribute are worked out
   on the document as drawn, each move carried back onto the committed layer as the same change
-  (`EditorSession::as_drawn`), so they act on the boxes the person sees.
+  (`EditorSession::as_drawn`), so they act on the boxes the person sees. What they measure is
+  read there too: the align target, the visual centres, a set's placed origin (kept on the drawn
+  box after a Flip), and a multi-selection's resize box, whose handles stand on the drawn set.
 - **Snapping follows the pose too** (`EditorSession::playhead_bounds`): a layer the playhead
   poses, and everything under it, is a snap target where it is drawn (`canvas::shape_targets`),
   and a move's own box starts from where the playhead draws the selection (`snapped_move`). The
