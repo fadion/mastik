@@ -8896,16 +8896,23 @@ mod tests {
     use mastik_core::kurbo::{Affine, Size, Vec2};
     use mastik_core::{IdSource, Placement};
 
-    /// A Flows row drag still held when the pointer is up (released off the
-    /// card, or with the card gone) is dropped at the frame's end, so it never
-    /// lands a *Move flow* later.
-    /// flip: `end_released_gestures` leaving `flow_drag` → fails at "dropped".
+    /// A list row drag still held when the pointer is up (released off its
+    /// card, or with the card drawing another layer) is dropped at the frame's
+    /// end, so it never lands a move later: a Flows row, a Fill row, an
+    /// effect row and an action row, each anchored on a layer no card draws.
+    /// flip: `end_released_gestures` leaving `flow_drag` → fails at "the flow
+    /// drag is dropped"; leaving `paint_drag` → fails at "the paint drag is
+    /// dropped"; likewise `effect_drag` and `action_drag`.
     #[test]
-    fn a_flow_drag_released_off_its_card_is_dropped() {
+    fn a_list_drag_released_off_its_card_is_dropped() {
         let ctx = crate::theme::test_context();
         let f = fixture(&ctx);
         let mut app = f.app;
         let page = app.session.doc.pages()[0].id;
+        assert!(
+            !app.session.selection.contains(f.add),
+            "fixture: no card draws the anchor"
+        );
         app.in_flight.flow_drag = Some(FlowDrag {
             page,
             flow: app.session.ids.mint_item(),
@@ -8913,8 +8920,46 @@ mod tests {
             to: 1,
             slots: Default::default(),
         });
+        app.in_flight.paint_drag = Some(crate::panels::PaintDrag {
+            anchor: f.add,
+            list: crate::panels::paint::PaintList::Fill,
+            from: 0,
+            to: 1,
+            slots: Default::default(),
+        });
+        app.in_flight.effect_drag = Some(crate::panels::paint::EffectDrag {
+            anchor: f.add,
+            from: 0,
+            to: 1,
+            slots: Default::default(),
+        });
+        app.in_flight.action_drag = Some(ActionDrag {
+            at: ActionAt {
+                node: f.add,
+                reaction: app.session.ids.mint_item(),
+                action: app.session.ids.mint_item(),
+            },
+            from: 0,
+            to: 1,
+            slots: Default::default(),
+        });
         crate::repeat::tests::pass(&ctx, &mut app, vec![]);
-        assert!(app.in_flight.flow_drag.is_none(), "dropped");
+        assert!(
+            app.in_flight.flow_drag.is_none(),
+            "the flow drag is dropped"
+        );
+        assert!(
+            app.in_flight.paint_drag.is_none(),
+            "the paint drag is dropped"
+        );
+        assert!(
+            app.in_flight.effect_drag.is_none(),
+            "the effect drag is dropped"
+        );
+        assert!(
+            app.in_flight.action_drag.is_none(),
+            "the action drag is dropped"
+        );
     }
 
     /// Two screens, *Home* (holding a rect *Add to cart*) and *Cart* to its right,
