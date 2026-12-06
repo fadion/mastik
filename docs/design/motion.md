@@ -1010,7 +1010,10 @@ Each is one step, every layer it touches settled by `settle_node`.
   upward, or every 10 %.
 - **A nested instance whose main has keys shows a read-only bar drawn from its clock**
   (`instance_bar`): from its delay, each pass at its speed with a tick where the next begins,
-  labelled *plays Main · 1.60 s · forever · +270 ms · 2×*. A double-click on it goes to its main.
+  labelled *plays Main · 1.60 s · forever · +270 ms · 2×*. A negative delay starts it part-way
+  in, so the bar starts at 0 and its first pass ends early. A held clock shows one frame
+  throughout: its bar spans the lane with no ticks, *… · held at 0.27 s*. A double-click on it
+  goes to its main.
   A use of a main that follows the scroll or the view plays as it scrolls, not on this clock: its
   bar spans the lane with no ticks, *plays Main · in view · as it enters* or *plays Main · with
   the scroll*.

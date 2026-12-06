@@ -3432,3 +3432,51 @@ fn a_design_time_key_removed_from_an_eased_track_re_derives_the_design() {
     );
     assert_eq!(last_step(&f).as_deref(), Some("Clear keys"));
 }
+
+/// Under a scroll range longer than the stored length a frame is under 1 ms,
+/// and the arrows still move a picked key by one.
+/// flip: `motion_nudge_keys` without its at-least-one-ms floor → fails at
+/// "the key moved".
+#[test]
+fn a_nudge_under_a_long_scroll_range_moves_the_key() {
+    use mastik_core::motion::{Drive, Timeline};
+    let mut f = fixture();
+    let t = Timeline {
+        length_ms: 1000,
+        drive: Drive::Scroll {
+            frame: None,
+            from: 0.0,
+            to: 2400.0,
+        },
+        ..mastik_core::keying::timeline_of(&f.app.session.doc, f.screen)
+    };
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTimeline {
+                id: f.screen,
+                timeline: Some(t),
+            }]))
+    );
+    f.app.set_motion_mode(true);
+    assert!(
+        f.app
+            .motion_timeline()
+            .and_then(|t| super::panel::grid_ms(&t))
+            .is_some_and(|g| g < 0.5),
+        "fixture: a frame under half a ms"
+    );
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    f.app.session.motion.selected = vec![crate::motion::KeyRef {
+        node: f.card,
+        track,
+        ms: 500,
+    }];
+    f.app.motion_nudge_keys(1);
+    let keys: Vec<u32> = f.app.session.doc.get(f.card).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.ms)
+        .collect();
+    assert_eq!(keys, vec![0, 501], "the key moved");
+}

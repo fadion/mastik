@@ -206,9 +206,10 @@ row_partialeq() {
 
 # diff_lines BASE: path \t line \t sign for every +/- line of BASE..HEAD under crates/ (.rs),
 # + numbered in HEAD and - in BASE. Hunk sizes are counted down so that a removed line
-# reading `-- x` is never taken for a file header.
+# reading `-- x` is never taken for a file header. Renames are followed, so a moved file
+# counts only the lines its move changed, - at its old path and + at its new one.
 diff_lines() {
-  git diff -U0 --no-color --no-renames "$1" HEAD -- 'crates/*.rs' "$VENDOR" | awk -v OFS='\t' '
+  git diff -U0 --no-color -M "$1" HEAD -- 'crates/*.rs' "$VENDOR" | awk -v OFS='\t' '
     ob + nb == 0 && /^--- / { old = substr($0, 5); sub(/^a\//, "", old); next }
     ob + nb == 0 && /^\+\+\+ / { new = substr($0, 5); sub(/^b\//, "", new); next }
     ob + nb == 0 && /^@@/ {
@@ -225,6 +226,9 @@ range_join() {
     tree HEAD "$WORK/head"; scan_dir "$WORK/head" "$WORK/head.scan"
     tree "$base" "$WORK/base"; scan_dir "$WORK/base" "$WORK/base.scan"
     diff_lines "$base" > "$WORK/diff"
+    # old path \t new path for every file the range moved, for testdelta's one row per file.
+    git diff --name-status -M "$base" HEAD -- 'crates/*.rs' "$VENDOR" |
+      awk -F'\t' -v OFS='\t' '$1 ~ /^R/ { print $2, $3 }' > "$WORK/renames"
     awk -F'\t' -v OFS='\t' 'FILENAME ~ /diff$/ { W[$3 SUBSEP $1 SUBSEP $2] = 1; next }
       FILENAME ~ /head.scan$/ && ("+" SUBSEP $1 SUBSEP $2) in W { print "+", $0 }
       FILENAME ~ /base.scan$/ && ("-" SUBSEP $1 SUBSEP $2) in W { print "-", $0 }' \
@@ -255,13 +259,15 @@ range_docruns() {
 
 # Per changed file: +/- line counts, then the `#[test]` attributes in the whole file at base and
 # at HEAD and their difference. Whole-file counts, because -U0 diffs often keep a moved
-# `#[test]` line as unchanged context.
+# `#[test]` line as unchanged context. A moved file is one row under its new path, its base
+# counts taken from its old one.
 range_testdelta() {
-  awk -F'\t' 'FILENAME ~ /diff$/ { if ($3 == "+") A[$1]++; else D[$1]++; seen[$1] = 1; next }
-    $4 ~ /#\[[ ]*test[ ]*\]/ { if (FILENAME ~ /head.scan$/) H[$1]++; else B[$1]++ }
+  awk -F'\t' 'FILENAME ~ /renames$/ { R[$1] = $2; seen[$2] = 1; next }
+    FILENAME ~ /diff$/ { f = ($3 == "-" && $1 in R) ? R[$1] : $1; if ($3 == "+") A[f]++; else D[f]++; seen[f] = 1; next }
+    $4 ~ /#\[[ ]*test[ ]*\]/ { if (FILENAME ~ /head.scan$/) H[$1]++; else B[($1 in R) ? R[$1] : $1]++ }
     END { printf "%-56s %6s %6s %6s %6s %6s\n", "file", "+lines", "-lines", "tests0", "tests1", "delta"
       for (f in seen) printf "%-56s %6d %6d %6d %6d %+6d\n", f, A[f], D[f], B[f], H[f], H[f] - B[f] | "sort"
-      close("sort") }' "$WORK/diff" "$WORK/head.scan" "$WORK/base.scan"
+      close("sort") }' "$WORK/renames" "$WORK/diff" "$WORK/head.scan" "$WORK/base.scan"
 }
 
 # New modules under crates/*/src, and how many lines of docs/architecture.md and docs/design/
@@ -384,7 +390,10 @@ RS
   printf '# Index\n' > docs/architecture.md; printf 'The `fresh.rs` module, and a lonely word.\n' > docs/design/x.md
   printf '%s\n' 'fn old() -> u8 { Some(1).unwrap() }' '#[cfg(test)]' 'mod tests {' '    #[test]' '    fn gone() {}' '}' > crates/k/src/lib.rs
   printf '%s\n' 'fn a(v: &[u8]) -> u8 { v[0] }' '/// Kept, unchanged.' 'fn b() {}' > crates/k/src/keep.rs
+  # Moved unchanged by the head commit: no row may count its lines as added.
+  printf '%s\n' '/// See [`m`].' '#[test]' 'fn m() { Some(1).unwrap(); }' > crates/k/tests/moved.rs
   git add -A; gc base
+  mkdir -p crates/k/tests/all; git mv crates/k/tests/moved.rs crates/k/tests/all/moved.rs
   cat > crates/k/src/lib.rs <<'RS'
 /// Mentions .unwrap(), #[allow(x)] and a TODO. See [`old`].
 #[allow(dead_code)]
@@ -422,6 +431,8 @@ RS
   check "range testdelta: +/- lines agree with git's numstat" \
     "$(git diff --numstat HEAD~1 HEAD -- crates/k/src/lib.rs | awk '{ print $1, $2 }')" \
     "$(range_testdelta | awk '$1 == "crates/k/src/lib.rs" { print $2, $3 }')"
+  check "range testdelta: the moved file is one row at its new path, nothing changed" \
+    "crates/k/tests/all/moved.rs 0 0 1 1 +0" "$(range_testdelta | awk '$1 ~ /moved\.rs$/ { print $1, $2, $3, $4, $5, $6 }')"
   check "range newmods: fresh.rs named in design/, lonely.rs nowhere" "fresh 1 lonely 0" \
     "$(range_newmods HEAD~1 | awk -F'\t' '{ f = $1; sub(/^.*\//, "", f); sub(/\.rs$/, "", f); split($3, d, " "); printf "%s%s %s", (NR > 1 ? " " : ""), f, d[2] }')"
   printf 'crates/k/src/lib.rs\n' > "$WORK/fx.changed"

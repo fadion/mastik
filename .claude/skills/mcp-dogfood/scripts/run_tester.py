@@ -24,6 +24,7 @@ ended without a report (crash, budget, no JSON block). The last line printed is 
 from __future__ import annotations
 
 import argparse
+import atexit
 import glob
 import json
 import os
@@ -41,6 +42,11 @@ WINDOWS = os.name == "nt"
 SKILL = Path(__file__).resolve().parent.parent
 REPO = SKILL.parent.parent.parent
 EXE = REPO / "target" / "release" / ("mastik.exe" if WINDOWS else "mastik")
+# What a run leaves in its folder besides the document, cleared before each run.
+RUN_OUTPUTS = (
+    "prompt.md", "mcp.json", "answer.json", "report.md", "findings.json", "surface.json",
+    "invalid.txt", "calls.jsonl", "transcript.jsonl", "page.png",
+)
 
 
 def stop_run(code: int, why: str) -> None:
@@ -129,6 +135,18 @@ def kill(pid: int) -> None:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
+
+
+def end_serve(serve: subprocess.Popen) -> None:
+    """Stops the serve this run started, if it still runs, and reaps it."""
+    if serve.poll() is not None:
+        return
+    serve.terminate()
+    try:
+        serve.wait(10)
+    except subprocess.TimeoutExpired:
+        serve.kill()
+        serve.wait()
 
 
 def wait_gone(pids: list[int], seconds: float = 10) -> None:
@@ -303,10 +321,17 @@ def main() -> None:
         if built != 0:
             stop_run(1, f"cargo build failed ({built})")
 
-    out = Path(a.out) if a.out else Path(tempfile.gettempdir()) / "mastik-dogfood" / (
-        datetime.now().strftime("%Y%m%d-%H%M%S") + f"-run{a.run}"
-    )
-    out.mkdir(parents=True, exist_ok=True)
+    if a.out:
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+    else:
+        # A fresh folder of this user's own, not a fixed name another user of a shared /tmp can own.
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        out = Path(tempfile.mkdtemp(prefix=f"mastik-dogfood-{stamp}-run{a.run}-"))
+    # A rerun into the same folder must not leave an earlier attempt's results for this one's.
+    for name in RUN_OUTPUTS:
+        (out / name).unlink(missing_ok=True)
+    shutil.rmtree(out / "photos", ignore_errors=True)
     # Claude names a session's folder after its real working path (`/private/var/…` on macOS).
     out = Path(os.path.realpath(out))
     doc = out / "page.mastik"
@@ -350,6 +375,12 @@ def main() -> None:
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         **({"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}),
     )
+    # Its own session keeps a Ctrl+C from reaching it, so every way out of this script stops it:
+    # an exit, an exception, an interrupt or a SIGTERM. Left running, it would hold the serve lock
+    # and answer the person's own agents.
+    atexit.register(end_serve, serve)
+    if not WINDOWS:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     deadline = time.time() + 15
     while not any(h["pid"] == serve.pid for h in hosts()):
         if time.time() > deadline or serve.poll() is not None:
