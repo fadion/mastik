@@ -10152,6 +10152,43 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
     );
 }
 
+/// A bare item word in another case or with separators names the layer's one
+/// item of that kind, as every other property word is put right.
+///
+/// flip: `set_track` matching `ITEM_WORDS` exactly → fails at "lowercase keys
+/// the fill".
+#[test]
+fn a_bare_item_word_in_another_case_names_the_sole_item() {
+    use mastik_core::motion::Property;
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, ..] = motion_page(&mut doc, &mut ids, page);
+    let c = card.to_wire();
+    let fill = doc.get(card).unwrap().paint().fills[0].id;
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "fill",
+                "keys": [{ "ms": 0, "value": "#ff0000" }, { "ms": 400, "value": "#0000ff" }] }),
+    );
+    let done = done.expect("lowercase keys the fill");
+    assert!(
+        done.tx
+            .0
+            .iter()
+            .any(|op| matches!(op, Operation::SetTracks { tracks, .. }
+                if tracks.iter().any(|t| t.property == Property::Fill(fill)))),
+        "lowercase keys the fill"
+    );
+    let trim = refused_why(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "trim_end", "keys": [{ "ms": 0, "value": 0 }] }),
+    );
+    assert!(trim.contains("{\"TrimEnd\": <a stroke's id>}"), "{trim}");
+}
+
 /// An x or y track off 0 at the design time on a layer its parent's flex places
 /// is refused, since no design holds that offset, and so is a design-time move
 /// that would leave one; a track at 0 there is written and keeps its keys.

@@ -193,10 +193,17 @@ fn loosen_ease(ease: &mut Json) {
 /// passes as written: `set_track` reads it as the layer's one such item
 /// ([`sole_item`]), or refuses it with its form.
 pub(super) fn property_in(v: &Json) -> Result<Json, String> {
-    if v.as_str().is_some_and(|w| ITEM_WORDS.contains(&w)) {
-        return Ok(v.clone());
+    if let Some(w) = v.as_str().and_then(item_word) {
+        return Ok(Json::String(w.into()));
     }
     settle::<Property>("TrackProperty", v.clone())
+}
+
+/// `word` as the [`ITEM_WORDS`] entry it names, in any case and with any
+/// separators, as `settle` puts every other property word right.
+fn item_word(word: &str) -> Option<&'static str> {
+    let plain = super::plain(word);
+    ITEM_WORDS.into_iter().find(|w| super::plain(w) == plain)
 }
 
 /// The properties naming an item that [`sole_item`] reads as a word alone.
@@ -608,10 +615,7 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let id = a.layer(doc, "node")?;
     let n = super::node(ctx, id)?;
     // A bare word naming an item is the layer's one item of that kind.
-    let word = a
-        .get("property")
-        .and_then(Json::as_str)
-        .filter(|w| ITEM_WORDS.contains(w));
+    let word = a.get("property").and_then(Json::as_str).and_then(item_word);
     let property: Property = match word {
         Some(w) => sole_item(n, w).ok_or_else(|| {
             a.invalid(
