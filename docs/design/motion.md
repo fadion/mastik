@@ -931,7 +931,8 @@ Each is one step, every layer it touches settled by `settle_node`.
   row does, and its ↺ resets that one item (*Reset to main*), a stop colour's its whole fill.
 - **Segments draw their ease**: a curve solid, steps as a lower line, a spring dashed over its
   settle time with a warn tick where the next key cuts it. A key past the length is drawn hollow
-  at the end in the warn ink. On a variant main's timeline a track's first key that differs from
+  at the end in the warn ink, on its layer's row too; dragged, it goes where the pointer is, and
+  a shortened timeline takes the playhead to its new end. On a variant main's timeline a track's first key that differs from
   the layer's design is drawn in the warn ink: a switch to the variant morphs onto its design,
   which the timeline then starts away from. The design time is a faint line; the playhead an accent line with a
   diamond head.

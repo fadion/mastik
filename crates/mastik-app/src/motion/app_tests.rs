@@ -237,6 +237,36 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// A timeline shortened under the playhead takes the playhead to its new end,
+/// so a key made next lands inside the length.
+///
+/// flip: `motion_tick` leaving the playhead alone → fails at "the playhead
+/// follows the end".
+#[test]
+fn a_shortened_timeline_takes_the_playhead_to_its_end() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    let t = mastik_core::motion::Timeline {
+        length_ms: 200,
+        ..mastik_core::keying::timeline_of(&f.app.session.doc, f.screen)
+    };
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTimeline {
+                id: f.screen,
+                timeline: Some(t),
+            }]))
+    );
+    let ctx = f.ctx.clone();
+    let _ = ctx.run_ui(Default::default(), |ui| f.app.motion_tick(ui.ctx()));
+    assert_eq!(
+        f.app.session.motion.playhead, 200.0,
+        "the playhead follows the end"
+    );
+}
+
 /// `Delete` in the focused timeline panel with no key picked clears the
 /// selection's keys at the playhead and leaves the layer; a hidden panel
 /// (focus mode) takes no keys.

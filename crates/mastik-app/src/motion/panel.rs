@@ -130,7 +130,9 @@ enum LaneAct {
 /// The panel's drag in flight: keys taken by their diamond, moved by whole ms.
 #[derive(Clone, Debug)]
 pub(crate) struct KeyDrag {
-    from_x: f32,
+    /// The time the press stands for: under the pointer, or a key past the
+    /// length's own stored time.
+    from_ms: f64,
     delta: i64,
     copy: bool,
 }
@@ -236,6 +238,13 @@ impl MastikApp {
             return;
         }
         self.follow_motion_scope();
+        // A timeline shortened under the playhead (the length menu, an undo, an
+        // agent) takes the playhead to its new end, so nothing keys past it.
+        if let Some(t) = self.motion_timeline()
+            && self.session.motion.playhead > f64::from(t.length_ms)
+        {
+            self.session.motion.playhead = f64::from(t.length_ms);
+        }
         // Code export's refusals for the selection, once per revision.
         let rev = self.session.revision();
         let ids = self.session.selection.ids();
@@ -1603,7 +1612,8 @@ impl MastikApp {
                         }
                     }
                     for (ms, keys) in times {
-                        let c = egui::pos2(x_of(f64::from(ms)), band.center().y);
+                        // At the end for a key past the length, as a track's key is.
+                        let c = egui::pos2(x_of(f64::from(ms.min(t.length_ms))), band.center().y);
                         let on = keys.iter().all(|k| selected_keys.contains(k));
                         let ink = match on {
                             true => color::accent(),
@@ -1878,11 +1888,17 @@ impl MastikApp {
                 if !all_on(hit) {
                     act = Some(LaneAct::Pick(hit.clone(), shift, false));
                 }
+                // A key past the length is drawn at the end; the drag counts from
+                // its stored time, so the pointer takes it where it points.
+                let excess = hit
+                    .keys
+                    .first()
+                    .map_or(0, |k| k.ms.saturating_sub(t.length_ms));
                 ui.data_mut(|d| {
                     d.insert_temp(
                         drag_id,
                         KeyDrag {
-                            from_x: p.x,
+                            from_ms: ms_of(p.x) + f64::from(excess),
                             delta: 0,
                             copy: alt,
                         },
@@ -1895,7 +1911,7 @@ impl MastikApp {
         let dragging = ui.data(|d| d.get_temp::<KeyDrag>(drag_id));
         let boxing = ui.data(|d| d.get_temp::<(egui::Pos2, bool)>(box_id));
         if let (Some(mut drag), Some(p)) = (dragging.clone(), pointer) {
-            let raw = ms_of(p.x) - ms_of(drag.from_x);
+            let raw = ms_of(p.x) - drag.from_ms;
             drag.delta = match grid_ms(&t) {
                 Some(f) => ((raw / f).round() * f).round() as i64,
                 None => raw.round() as i64,
@@ -1904,7 +1920,8 @@ impl MastikApp {
             // The keys' new places, as ghosts.
             for h in key_rects.iter().filter(|h| all_on(h)) {
                 let ms = h.keys.first().map_or(0, |k| k.ms);
-                let x = x_of((f64::from(ms) + drag.delta as f64).max(0.0));
+                let x =
+                    x_of((f64::from(ms) + drag.delta as f64).clamp(0.0, f64::from(t.length_ms)));
                 let r = match h.summary {
                     true => KEY_R - 1.0,
                     false => KEY_R,
