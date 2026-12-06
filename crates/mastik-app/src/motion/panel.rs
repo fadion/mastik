@@ -52,21 +52,6 @@ const LENGTH_PRESETS: [u32; 4] = [1, 5, 10, 25];
 /// Why play and loop are off while a timeline follows the scroll.
 const FOLLOWS_SCROLL: &str = "This timeline follows the scroll. Scroll in the player to play it";
 
-/// The scrolling frames inside `owner`, in layer order, for its timeline to
-/// follow.
-fn scrolling_frames_in(doc: &mastik_core::Document, owner: NodeId) -> Vec<NodeId> {
-    mastik_core::build::subtree_nodes(doc, &[owner])
-        .into_iter()
-        .filter(|x| *x != owner)
-        .filter(|x| {
-            doc.get(*x).is_some_and(|n| {
-                matches!(n.kind(), mastik_core::NodeKind::Artboard { .. })
-                    && n.play().scroll != mastik_core::prototype::ScrollAxis::None
-            })
-        })
-        .collect()
-}
-
 /// How far `screen` runs past its page's device, down, in px: what the
 /// stage's own scroll can travel. 0 with no device or a screen no taller.
 fn screen_overflow(doc: &mastik_core::Document, screen: NodeId) -> f64 {
@@ -1124,7 +1109,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let owner = self.session.motion.scope?;
         let main = doc.get(owner).is_some_and(|n| n.component());
-        let frames = scrolling_frames_in(doc, owner);
+        let frames = keying::scrolling_frames_in(doc, owner);
         let overflow = screen_overflow(doc, owner);
         let can_scroll = main || !frames.is_empty() || overflow > 0.0;
         let face = match t.drive {
@@ -1251,7 +1236,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let owner = self.session.motion.scope?;
         let main = doc.get(owner).is_some_and(|n| n.component());
-        let frames = scrolling_frames_in(doc, owner);
+        let frames = keying::scrolling_frames_in(doc, owner);
         let own = match main {
             true => "Nearest scroller".to_string(),
             false => crate::private::layer(doc, owner).into_owned(),

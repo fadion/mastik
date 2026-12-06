@@ -193,10 +193,6 @@ const POSTER_CELL_INSET: f32 = 2.0;
 /// Why a layer's blend mode takes no track, after *Not keyable:*.
 const BLEND_NOT_KEYABLE: &str = "CSS switches a blend mode at once, never between two";
 
-/// Why a stroke drawn with a width per side takes no width track, after *Not keyable:*.
-const SIDES_NOT_KEYABLE: &str =
-    "the stroke has a width per side; give every side one width to key it";
-
 /// Why a sharpen's, noise's, texture's, glass's or colour filter's numbers take no
 /// track, after *Not keyable:*.
 const EFFECT_NOT_KEYABLE: &str =
@@ -7142,19 +7138,17 @@ impl MastikApp {
                 };
                 if !key.is_some_and(|k| self.bound_field_ui(ui, k, field_w, &None)) {
                     let mut width = stroke.width;
-                    // Keyed on a layer's own stroke; per-side widths have no one width.
+                    // Keyed on a layer's own stroke; `key_mark` refuses per-side widths,
+                    // which have no one width (`Refusal::OwnSides`).
                     let keyed = match (scope, self.session.doc.get(scope.anchor(self))) {
-                        (PaintScope::Node(id), Some(n)) => n.paint().strokes.get(index).map(|s| {
-                            let own = mastik_core::build::draws_own_sides(n.kind(), s);
-                            (id, MotionProperty::StrokeWidth(s.id), own)
-                        }),
+                        (PaintScope::Node(id), Some(n)) => n
+                            .paint()
+                            .strokes
+                            .get(index)
+                            .map(|s| (id, MotionProperty::StrokeWidth(s.id))),
                         _ => None,
                     };
-                    let key_mark = match keyed {
-                        Some((_, _, true)) => self.not_keyable(SIDES_NOT_KEYABLE),
-                        Some((id, p, false)) => self.key_mark(id, p),
-                        None => None,
-                    };
+                    let key_mark = keyed.and_then(|(id, p)| self.key_mark(id, p));
                     let tipped = key_mark.is_none();
                     let (rw, act) = ui::value_field_keyed(
                         ui,
@@ -7171,7 +7165,7 @@ impl MastikApp {
                         true => rw.on_hover_text("Stroke weight"),
                         false => rw,
                     };
-                    if let Some((id, p, _)) = keyed {
+                    if let Some((id, p)) = keyed {
                         self.motion_field_act(id, p, act);
                     }
                     if let Some(k) = key {

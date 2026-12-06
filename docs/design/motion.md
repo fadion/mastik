@@ -994,7 +994,7 @@ where it did. A nested copy is not moved, since its place follows its source's.
   playhead's offset in px, then the range menu, its face *0 – 1200 px*, holding *From* and *To*
   fields in whole px, applied only when *To* is past *From*. The scroller is its own settings menu
   (`scroller_menu`): the screen, or *Nearest scroller* on a main, then the scrolling frames inside
-  the owner in layer order (`scrolling_frames_in`). In view the playhead reads in percent beside
+  the owner in layer order (`keying::scrolling_frames_in`, the list MCP `set_timeline` takes). In view the playhead reads in percent beside
   the menu of view ranges (`ViewRange`'s labels). Steps *Timeline scroller* and *Timeline range*.
   Play and *Loop* are disabled, *This timeline follows the scroll. Scroll in the player to play it*, and the fps snap, *Keys snap to
   whole pixels while the timeline follows the scroll* (in view *… to whole percent while the
@@ -1084,8 +1084,8 @@ where it did. A nested copy is not moved, since its place follows its source's.
   y key together.
 - **A refused field carries its reason**: gap, padding and path points (`not_keyable`), a
   per-corner field, a polygon's or star's radius, a progressive blur's ends, and the weight of a
-  stroke with a width per side (`SIDES_NOT_KEYABLE`: *the stroke has a width per side; give every
-  side one width to key it*).
+  stroke with a width per side (`key_mark`'s `keying::Refusal::OwnSides`: *the stroke has a width
+  per side; give every side one width to key it*).
 - **A field with no prefix keys from its field menu's first row**, *Add key at 1.00 s* or *Remove
   key at 1.00 s*, the playhead read as a place (*Add key at 240 px*) (`MastikApp::colour_key_row`,
   `key_row`): a fill's, a stroke's and a shadow's
