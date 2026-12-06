@@ -1927,7 +1927,23 @@ impl MastikApp {
                 egui::StrokeKind::Inside,
             );
         }
-        if resp.drag_stopped() {
+        // A key drag or box is a gesture in flight: held where the cancel finds
+        // it, since egui drops its drag on `Escape` before the app reads the
+        // press. One the cancel took lands nothing on release.
+        let live = dragging.is_some() || boxing.is_some();
+        if live && resp.dragged() && !self.gesture_cancelled {
+            self.in_flight.held_scrub = Some(drag_id);
+        }
+        let called_off = live && resp.drag_stopped() && self.in_flight.held_scrub != Some(drag_id);
+        if self.in_flight.held_scrub == Some(drag_id) && !resp.dragged() {
+            self.in_flight.held_scrub = None;
+        }
+        if called_off {
+            ui.data_mut(|d| {
+                d.remove::<KeyDrag>(drag_id);
+                d.remove::<(egui::Pos2, bool)>(box_id);
+            });
+        } else if resp.drag_stopped() {
             if let Some(drag) = dragging {
                 ui.data_mut(|d| d.remove::<KeyDrag>(drag_id));
                 act = Some(LaneAct::Drag(drag.delta, drag.copy));

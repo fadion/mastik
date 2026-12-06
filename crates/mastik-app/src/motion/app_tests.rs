@@ -2282,6 +2282,39 @@ fn a_drag_pressed_beside_a_key_moves_it() {
     assert!(keys[0][1] >= 550, "the key moved: {keys:?}");
 }
 
+/// `Escape` mid-drag of a key calls the drag off: the key stays and no step is
+/// made.
+/// flip: `timeline_body` not holding the key drag in `held_scrub` → fails at
+/// "the key stays".
+#[test]
+fn escape_mid_key_drag_calls_it_off() {
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let depth = f.app.session.history.undo_depth();
+    let mut at = egui::pos2(l.at500 + 6.0, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    for _ in 0..15 {
+        at.x += 4.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: none,
+    };
+    held_pass(&mut f, vec![escape], none);
+    held_pass(&mut f, vec![], none);
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let keys = key_times(&f);
+    assert_eq!(keys[0][1], 500, "the key stays: {keys:?}");
+    assert_eq!(f.app.session.history.undo_depth(), depth, "no step");
+}
+
 /// A Shift+click that picks a second key puts the Key popover away.
 /// flip: `LaneAct::Pick` opening the popover under Shift → fails at "no popover
 /// for two keys".

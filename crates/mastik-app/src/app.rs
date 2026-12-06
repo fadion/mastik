@@ -301,7 +301,9 @@ pub(crate) struct InFlight {
     /// The `egui` data key a field that lands on release holds its scrubbed
     /// number under (`motion::panel::hold_scrub`). egui drops its own drag on
     /// `Escape` before the app sees the press, so this is what tells the cancel a
-    /// scrub was live, and what it drops to put the stored number back.
+    /// scrub was live, and what it drops to put the stored number back. The
+    /// timeline's key drag and key box are held here too, and land nothing on a
+    /// release the cancel took.
     pub(crate) held_scrub: Option<egui::Id>,
 }
 
