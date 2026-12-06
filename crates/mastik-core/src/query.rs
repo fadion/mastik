@@ -789,7 +789,7 @@ fn is_effectively_interactable(doc: &Document, id: NodeId) -> bool {
 
 /// Child-index path from the root to `id`. Lexicographic ordering of these
 /// paths matches paint order (later = on top).
-fn paint_path(doc: &Document, id: NodeId) -> Vec<usize> {
+pub fn paint_path(doc: &Document, id: NodeId) -> Vec<usize> {
     let mut path = Vec::new();
     let mut current = id;
     while let Some(node) = doc.get(current) {

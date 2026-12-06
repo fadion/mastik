@@ -10329,31 +10329,39 @@ impl MastikApp {
             world,
             self.pick_slop(),
         );
-        // In Motion mode a layer the playhead moves is hit where it is drawn: one
-        // hit at its stored place (or a child's) is dropped, and one drawn here is
-        // put first.
+        // In Motion mode a layer the playhead moves is hit where it is drawn, its
+        // children with it: each posed subtree is hit-tested with the pointer
+        // carried back to its stored place, so `hit_test`'s rules (lock,
+        // visibility, masks, a copy as its list) hold there too, and the hits
+        // merge by paint order. A hit at a posed layer's stored place is dropped.
         let posed = self.session.posed();
         if !posed.is_empty() {
-            let doc = &self.session.doc;
+            let (doc, res) = (&self.session.doc, &self.session.resolved);
             let moved_by = |id: NodeId| {
                 std::iter::successors(Some(id), |a| doc.get(*a).and_then(|n| n.parent()))
                     .find(|a| posed.contains(a))
             };
-            let drawn_here = |id: NodeId| {
-                let (Some(w), Some(b)) = (
-                    self.session.preview_world_transform(id),
-                    self.session.preview_local_box(id),
+            hits.retain(|h| moved_by(*h).is_none());
+            for &p in &posed {
+                let (Some(committed), Some(drawn)) = (
+                    res.world_transform(p),
+                    self.session.preview_world_transform(p),
                 ) else {
-                    return false;
+                    continue;
                 };
-                b.contains(w.inverse() * world)
-            };
-            hits.retain(|h| moved_by(*h).is_none_or(|_| drawn_here(*h)));
-            for id in posed.iter().rev() {
-                if !hits.contains(id) && drawn_here(*id) {
-                    hits.insert(0, *id);
+                let at = committed * drawn.inverse() * world;
+                for h in hit_test(res, doc, self.session.page, at, self.pick_slop()) {
+                    // Its own subtree's hits, and the list or chart a copy or part
+                    // in it answers as.
+                    let owns = moved_by(h) == Some(p)
+                        || mastik_core::list::copy_owner(doc, p) == Some(h)
+                        || mastik_core::chart::owner(doc, p) == Some(h);
+                    if owns && !hits.contains(&h) {
+                        hits.push(h);
+                    }
                 }
             }
+            hits.sort_by_key(|id| std::cmp::Reverse(mastik_core::query::paint_path(doc, *id)));
         }
         hits
     }

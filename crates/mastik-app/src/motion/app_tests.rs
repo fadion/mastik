@@ -407,6 +407,77 @@ fn a_timeline_switched_to_the_scroll_stops_playing() {
     assert!(f.app.session.motion.playing.is_none(), "playing stops");
 }
 
+/// In Motion mode a click picks by `hit_test`'s rules where layers are drawn: a
+/// posed card's child is picked where it is drawn, and a locked posed
+/// background never takes a click.
+///
+/// flip: `hits_at` adding only the posed layers themselves → fails at "the
+/// child where it is drawn".
+#[test]
+fn a_click_in_motion_mode_follows_the_pose_and_the_rules() {
+    let mut f = fixture();
+    let ids = &mut f.app.session.ids;
+    let (title, back) = (ids.mint(), ids.mint());
+    let frame = |id, parent, size: Size, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size,
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let slide = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(10.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(title, f.card, Size::new(40.0, 20.0), (10.0, 10.0), "Title"),
+        frame(back, f.screen, Size::new(400.0, 400.0), (0.0, 0.0), "Back"),
+        Operation::SetTracks {
+            id: back,
+            tracks: vec![slide],
+        },
+        Operation::SetLocked {
+            id: back,
+            locked: true,
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    // The card is drawn 40 px right: Title at (70, 40)–(110, 60).
+    assert_eq!(
+        f.app.pick_leaf(mastik_core::kurbo::Point::new(100.0, 50.0)),
+        Some(title),
+        "the child where it is drawn"
+    );
+    assert_ne!(
+        f.app
+            .pick_leaf(mastik_core::kurbo::Point::new(300.0, 300.0)),
+        Some(back),
+        "a locked layer takes no click"
+    );
+}
+
 /// A timeline shortened under the playhead takes the playhead to its new end,
 /// so a key made next lands inside the length.
 ///

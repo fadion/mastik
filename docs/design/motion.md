@@ -811,8 +811,11 @@ the exported page and a take's video (`play.md`).
   as its commit will key it (`motion::preview_ops`: the rewrite below with throwaway ids, each
   layer it keys drawn at the playhead under its new tracks); a text session's is drawn as it
   stands.
-- **Hits follow the pose**: `canvas::hits_at` drops a hit at a posed layer's stored place and adds
-  one where it is drawn. The inspector reads the layer as drawn, and `place_at` carries a
+- **Hits follow the pose**: `canvas::hits_at` drops a hit at a posed layer's stored place and
+  hit-tests each posed subtree with the pointer carried back to where it is stored, so its
+  children are picked where they are drawn and `hit_test`'s rules hold (a locked or hidden layer
+  takes no click, a copy answers as its list); the hits merge by paint order. A width or height
+  pose is tested at the stored size. The inspector reads the layer as drawn, and `place_at` carries a
   placement onto the committed layer (`EditorSession::unposed_world`).
 - **Snapping follows the pose too** (`EditorSession::playhead_bounds`): a layer the playhead
   poses, and everything under it, is a snap target where it is drawn (`canvas::shape_targets`),
