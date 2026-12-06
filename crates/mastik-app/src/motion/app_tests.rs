@@ -299,6 +299,86 @@ fn a_laid_out_item_the_playhead_turns_is_drawn_as_posed() {
     assert!(off < 1e-6, "drawn as posed: {drawn:?} vs {world:?}");
 }
 
+/// The *Motion path* card's disables: a layer code export draws inside one
+/// picture takes no path row and no turn, saying why, but keeps *None*; a layer
+/// whose path is gone takes no turn; a healthy one takes both.
+///
+/// flip: `path_card` without code export's `motion_blocker` → fails at "the
+/// picture's rows are off"; `switch_off` without its `gone` arm → fails at "a
+/// gone path's switch is off".
+#[test]
+fn the_motion_path_card_disables_what_does_not_apply() {
+    let mut f = fixture();
+    let ids = &mut f.app.session.ids;
+    let (holder, mask, dot, route) = (ids.mint(), ids.mint(), ids.mint(), ids.mint());
+    let node = |id, parent, index, kind, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind,
+        transform: Some(Affine::translate((20.0, 20.0))),
+        name: Some(name.into()),
+    };
+    let rect = |w: f64| NodeKind::Rect {
+        size: Size::new(w, w),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let frame = NodeKind::Artboard {
+        size: Size::new(60.0, 60.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        node(holder, f.screen, 0, frame, "Logo"),
+        node(mask, holder, 0, rect(40.0), "Mask"),
+        node(dot, holder, 1, rect(10.0), "Dot"),
+        node(route, f.screen, 1, rect(80.0), "Route"),
+        Operation::SetMask {
+            id: mask,
+            mask: true
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    let cx = super::Ctx::of(&f.app.session.doc, &f.app.session.motion).unwrap();
+    for id in [dot, f.card] {
+        let tx = super::set_path(
+            &f.app.session.doc,
+            &f.app.session.resolved,
+            &mut f.app.session.ids,
+            cx,
+            id,
+            Some((route, false)),
+        )
+        .expect("a path");
+        assert!(f.app.session.commit(tx), "on its path");
+    }
+
+    let card = f.app.path_card(dot).expect("a card");
+    assert!(!card.rows_live(), "the picture's rows are off");
+    assert!(card.combo_live(), "None stays live");
+    assert!(
+        card.switch_off()
+            .is_some_and(|w| w.starts_with("Not keyable")),
+        "the picture's switch says why: {:?}",
+        card.switch_off()
+    );
+    let card = f.app.path_card(f.card).expect("a card");
+    assert!(card.rows_live() && card.switch_off().is_none(), "healthy");
+
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::DeleteNode { id: route }]))
+    );
+    let card = f.app.path_card(f.card).expect("a card");
+    assert_eq!(
+        card.switch_off(),
+        Some("Its path is gone: pick another, or None"),
+        "a gone path's switch is off"
+    );
+}
+
 /// Moving the design time to where a laid-out layer's x track is off 0 is
 /// refused, as `set_timeline` refuses it: its layout keeps no design offset, so
 /// settling would lose the motion.

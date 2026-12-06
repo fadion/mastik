@@ -129,7 +129,8 @@ editor
 adds code export's own refusal, `motion_blocker` (a layer inside a group written as one picture),
 asked once per revision for the selection and the scope's keyed layers (`Motion::blocked`), so
 the key marks and a track row's key button refuse alike; Auto-key makes no track on such a layer,
-the *Motion path* card is disabled with the reason, and an agent's `set_track` adding a track
+the *Motion path* card's path rows and *Turn with the path* are disabled with the reason, on the
+combo too, which stays open for *None* (`MastikApp::path_card`), and an agent's `set_track` adding a track
 there is refused with it (`mcp::writes::refuse_unexported_keys`). Fields that no layer may key carry
 their reason the same way (`MastikApp::not_keyable`): gap and padding (*a layout's gap and
 padding move every layer in it; key those layers instead*) and path points (*CSS cannot animate
