@@ -7,7 +7,7 @@ use mastik_core::motion::{Ease, Key, Property, Timeline, Track, Value};
 use mastik_core::node::Fill;
 use mastik_core::peniko::Color;
 use mastik_core::{
-    Brush, Document, IdSource, ItemId, Keyed, NodeId, NodeKind, Operation, Transaction,
+    Brush, Document, IdSource, ItemId, Keyed, NodeId, NodeKind, Operation, Transaction, VarId,
 };
 
 const RED: Color = Color::from_rgb8(0xe0, 0x20, 0x20);
@@ -843,6 +843,253 @@ fn a_strokes_trim_is_keyable_until_it_is_dashed() {
         ok(&f.doc, Property::TrimStart(s)),
         Err(Refusal::Dashed),
         "refused once dashed"
+    );
+}
+
+/// A variable holding `cell` in its one mode `mode`, added to `doc`.
+fn variable(
+    doc: &mut Document,
+    ids: &mut IdSource,
+    kind: mastik_core::VarKind,
+    (mode, cell): (mastik_core::ModeId, mastik_core::Cell),
+) -> VarId {
+    let id = ids.mint_var();
+    doc.apply(&Transaction(vec![Operation::AddVariable {
+        var: mastik_core::Variable {
+            id,
+            name: format!("{kind:?}").to_lowercase(),
+            kind,
+            cells: [(mode, cell)].into(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }]))
+    .expect("a variable");
+    id
+}
+
+/// Every bindable field the keyable set reaches takes keys while literal and is
+/// refused `Bound` once bound to a variable, a track hiding the binding.
+///
+/// flip: `field_keyable`'s `unbound` answering `Ok` → fails at the first bound
+/// row, `Opacity`.
+#[test]
+fn a_bound_field_is_refused_a_track() {
+    use mastik_core::effect::EffectKind;
+    use mastik_core::variable::BrushSource;
+    let mut f = fixture();
+    let (s, sh, bl) = dressed(&mut f);
+    let fill = f.ids.mint_item();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: f.card,
+            fills: vec![solid(fill, RED)],
+        }]))
+        .unwrap();
+    let card = f.card;
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    let rows = [
+        Property::Opacity,
+        Property::Fill(fill),
+        Property::StrokeColor(s),
+        Property::StrokeWidth(s),
+        Property::Radius,
+        Property::ShadowX(sh),
+        Property::ShadowY(sh),
+        Property::ShadowBlur(sh),
+        Property::ShadowSpread(sh),
+        Property::Blur(bl),
+        Property::Width,
+        Property::Height,
+        Property::Visible,
+    ];
+    for p in rows {
+        assert_eq!(ok(&f.doc, p), Ok(()), "{p:?} keys while literal");
+    }
+
+    use mastik_core::{Cell, VarKind};
+    let mode = f.ids.mint_mode();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: mastik_core::Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        }]))
+        .unwrap();
+    let num = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Number,
+        (mode, Cell::Number(2.0)),
+    );
+    let col = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Color,
+        (mode, Cell::Color(BLUE)),
+    );
+    let flag = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Boolean,
+        (mode, Cell::Boolean(true)),
+    );
+    let bound = BrushSource::Bound {
+        var: col,
+        alpha: 1.0,
+    };
+    let n = f.doc.get(card).unwrap();
+    let mut fills = n.paint().fills.clone();
+    fills[0].value.brush = bound.clone();
+    let mut strokes = n.paint().strokes.clone();
+    strokes[0].value.brush = bound.clone();
+    strokes[0].value.width = 0.0;
+    strokes[0].value.width_var = Some(num);
+    let mut effects = n.effects().to_vec();
+    for e in &mut effects {
+        match e.kind {
+            EffectKind::DropShadow(_) => e.vars = [Some(num); 4],
+            _ => e.vars[mastik_core::effect::EFFECT_BLUR] = Some(num),
+        }
+    }
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetOpacityVar {
+                id: card,
+                var: Some(num),
+            },
+            Operation::SetFills { id: card, fills },
+            Operation::SetStrokes { id: card, strokes },
+            Operation::SetEffects { id: card, effects },
+            Operation::SetCornerVars {
+                id: card,
+                vars: [Some(num), None, None, None],
+            },
+            Operation::SetSizeVars {
+                id: card,
+                vars: [Some(num), Some(num)],
+            },
+            Operation::SetVisibleVar {
+                id: card,
+                var: Some(flag),
+            },
+        ]))
+        .expect("every field bound");
+    for p in rows {
+        assert_eq!(ok(&f.doc, p), Err(Refusal::Bound), "{p:?} refused bound");
+    }
+    assert_eq!(
+        ok(&f.doc, Property::StopColor { fill, stop: 0 }),
+        Err(Refusal::Bound),
+        "a bound fill has no stops of its own"
+    );
+}
+
+/// A stroke drawn with a width per side keys no width and no trim, one on a
+/// single side keys its width but no trim, and a chart's part and a list's copy
+/// key nothing.
+///
+/// flip: `field_keyable`'s `StrokeWidth` arm skipping `draws_own_sides` → fails
+/// at "custom sides key no width".
+#[test]
+fn per_side_strokes_chart_parts_and_list_copies_are_refused() {
+    use mastik_core::StrokeSides;
+    let mut f = fixture();
+    let (s, _, _) = dressed(&mut f);
+    let card = f.card;
+    let sides = |doc: &mut Document, sides| {
+        let mut strokes = doc.get(card).unwrap().paint().strokes.clone();
+        strokes[0].value.sides = sides;
+        doc.apply(&Transaction(vec![Operation::SetStrokes {
+            id: card,
+            strokes,
+        }]))
+        .unwrap();
+    };
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    sides(
+        &mut f.doc,
+        StrokeSides::Custom {
+            top: 4.0,
+            right: 1.0,
+            bottom: 1.0,
+            left: 1.0,
+        },
+    );
+    assert_eq!(
+        ok(&f.doc, Property::StrokeWidth(s)),
+        Err(Refusal::OwnSides),
+        "custom sides key no width"
+    );
+    assert_eq!(ok(&f.doc, Property::TrimEnd(s)), Err(Refusal::PerSide));
+    sides(&mut f.doc, StrokeSides::Top);
+    assert_eq!(
+        ok(&f.doc, Property::StrokeWidth(s)),
+        Ok(()),
+        "one side keys"
+    );
+    assert_eq!(ok(&f.doc, Property::TrimStart(s)), Err(Refusal::PerSide));
+
+    let (chart, bar, list, main) = (f.ids.mint(), f.ids.mint(), f.ids.mint(), f.ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Item"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            node(list, f.screen, frame_kind(), "List"),
+        ]))
+        .unwrap();
+    // The template and one copy, each an instance of the item.
+    let [_, row] = [(); 2].map(|_| {
+        let (tx, at) =
+            mastik_core::build::place_instance(&f.doc, &mut f.ids, main, list, None).unwrap();
+        f.doc.apply(&tx).unwrap();
+        at
+    });
+    f.doc
+        .apply(&Transaction(vec![
+            node(chart, f.screen, frame_kind(), "Chart"),
+            node(bar, chart, rect_kind(), "Bar"),
+            Operation::SetChart {
+                id: chart,
+                chart: Some(Box::new(mastik_core::chart::Chart::sample(
+                    mastik_core::chart::ChartKind::Bar,
+                ))),
+            },
+            Operation::SetList {
+                id: list,
+                list: Some(Box::new(mastik_core::list::List {
+                    data: mastik_core::list::DataSetId(f.ids.mint()),
+                    rows: Default::default(),
+                    fill: Vec::new(),
+                    copies: vec![row],
+                    opened: 0,
+                    filter: Default::default(),
+                    sort: Vec::new(),
+                    stagger_ms: 0,
+                })),
+            },
+        ]))
+        .expect("a chart with a part and a list with a copy");
+    assert_eq!(
+        keying::keyable(&f.doc, bar, Property::X),
+        Err(Refusal::ChartPart)
+    );
+    assert_eq!(
+        keying::keyable(&f.doc, row, Property::X),
+        Err(Refusal::ListCopy)
+    );
+    assert!(
+        keying::keyable(&f.doc, chart, Property::X).is_ok(),
+        "the chart itself keys"
     );
 }
 

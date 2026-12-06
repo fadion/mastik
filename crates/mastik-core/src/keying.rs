@@ -147,6 +147,8 @@ pub enum Refusal {
     Dashed,
     /// The stroke is laid side by side, with no one outline to trim.
     PerSide,
+    /// The stroke draws a width per side and none of its own width.
+    OwnSides,
     /// The fill is no linear, radial or sweep gradient.
     NoGradient,
     /// The gradient has no stop at that place.
@@ -186,6 +188,9 @@ impl Refusal {
                  keyed"
             }
             Refusal::PerSide => "a stroke laid side by side has no one outline to trim",
+            Refusal::OwnSides => {
+                "the stroke has a width per side; give every side one width to key it"
+            }
             Refusal::NoGradient => "only a gradient fill has stops to key",
             Refusal::NoStop => "the stop is gone",
         }
@@ -291,6 +296,9 @@ fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
         }
         Property::StrokeWidth(item) => {
             let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
+            if crate::build::draws_own_sides(n.kind(), s) {
+                return Err(Refusal::OwnSides);
+            }
             unbound(s.width_var)
         }
         Property::TrimStart(item) | Property::TrimEnd(item) => {

@@ -112,6 +112,7 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | `Ramp` | the blur is progressive; CSS blurs evenly |
 | `Dashed` | a trim, on a dashed stroke: CSS trims a stroke with its dash pattern |
 | `PerSide` | a trim, on a stroke laid side by side (`geometry::effective_sides`), which has no one outline to trim |
+| `OwnSides` | a stroke's width, on a stroke drawn with a width per side (`build::draws_own_sides`), which draws none of `width` |
 | `NoCorners`, `SplitCorners` | not a frame or rectangle; its corners are not linked |
 | `NoSize` | the kind has no box of its own (`NodeKind::box_size`) |
 | `Turned` | a path, on a layer whose rotation or scale is keyed |
