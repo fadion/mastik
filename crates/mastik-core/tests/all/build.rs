@@ -524,6 +524,106 @@ fn a_frame_turned_group_keeps_its_stroke_over_its_children() {
     );
 }
 
+/// A frame turned group hands each track to the layer that now holds its field:
+/// a fill's to the *Background*, a stroke's to the *Border*, the radius to both,
+/// the transform's to the group, and a size the group has none of goes. A
+/// screen whose layers move stays a frame.
+///
+/// flip: `handed_tracks` given no paint rectangles → fails at "the fill's track
+/// on the background".
+#[test]
+fn a_frame_turned_group_hands_its_tracks_to_its_paint() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let mut f = Fixture::new();
+    let card = f.add(f.artboard, artboard(), (0.0, 0.0));
+    f.add(card, rect(800.0, 40.0), (0.0, 0.0));
+    let (fill, stroke) = (f.ids.mint_item(), f.ids.mint_item());
+    let track = |ids: &mut IdSource, property| {
+        let key = |ms, v| Key {
+            ms,
+            value: Value::Number(v),
+            ease: Ease::default(),
+        };
+        mastik_core::Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: vec![key(0, 0.0), key(400, 1.0)],
+                by_parent: false,
+            },
+        )
+    };
+    let mut tracks: Vec<_> = [
+        Property::X,
+        Property::Opacity,
+        Property::StrokeWidth(stroke),
+        Property::Radius,
+        Property::Width,
+    ]
+    .into_iter()
+    .map(|p| track(&mut f.ids, p))
+    .collect();
+    let mut fade = track(&mut f.ids, Property::Fill(fill));
+    for (k, c) in fade.value.keys.iter_mut().zip([0u8, 255]) {
+        k.value = Value::Color(mastik_core::peniko::Color::from_rgb8(c, 0, 0));
+    }
+    tracks.push(fade);
+    f.commit(Transaction(vec![
+        Operation::SetFills {
+            id: card,
+            fills: vec![mastik_core::Keyed::new(
+                fill,
+                mastik_core::Fill {
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                    visible: true,
+                },
+            )],
+        },
+        Operation::SetStrokes {
+            id: card,
+            strokes: vec![mastik_core::Keyed::new(
+                stroke,
+                mastik_core::Stroke {
+                    width: 2.0,
+                    ..Default::default()
+                },
+            )],
+        },
+        Operation::SetTracks { id: card, tracks },
+    ]));
+    assert_eq!(
+        build::convert_container_refusal(&f.doc, f.artboard),
+        Some("A screen whose layers move stays a frame"),
+    );
+    let (tx, g) = build::convert_container(&f.doc, &f.resolved(), &mut f.ids, card).unwrap();
+    f.commit(tx);
+    let kids = f.children_of(g);
+    let props = |id: NodeId| -> Vec<Property> {
+        f.doc
+            .get(id)
+            .unwrap()
+            .tracks()
+            .iter()
+            .map(|t| t.property)
+            .collect()
+    };
+    assert_eq!(
+        props(kids[0]),
+        vec![Property::Radius, Property::Fill(fill)],
+        "the fill's track on the background"
+    );
+    assert_eq!(
+        props(kids[2]),
+        vec![Property::StrokeWidth(stroke), Property::Radius],
+        "the stroke's track on the border"
+    );
+    assert_eq!(
+        props(g),
+        vec![Property::X, Property::Opacity],
+        "the group's"
+    );
+}
+
 /// The settings both kinds hold survive the conversion: a laid-out child's own
 /// alignment keeps it where its row put it, and a container's Normal keeps it
 /// isolating.
