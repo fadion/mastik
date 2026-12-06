@@ -847,8 +847,9 @@ impl MastikApp {
 
     /// The effect a shadow's offset drag makes with the pointer at `world`,
     /// re-derived from `from` (the effect at the press, `press` in the world): the
-    /// handle moved by the pointer's travel since the press, read as the tile's
-    /// throw reads it (`thrown`: whole units, Shift keeping one axis).
+    /// offset moved by the pointer's travel since the press, the travel read as
+    /// the tile's throw reads a point (`thrown`: whole units, Shift keeping one
+    /// axis still), so a fractional offset keeps its fraction.
     fn offset_drag_effect(
         &self,
         id: NodeId,
@@ -857,17 +858,16 @@ impl MastikApp {
         world: Point,
         shift: bool,
     ) -> Effect {
-        let (Some(xf), Some(b), Some(s)) = (
+        let (Some(xf), Some(s)) = (
             self.session
                 .preview_world_transform(id)
                 .filter(|t| mastik_core::build::affine_is_invertible(*t)),
-            self.session.preview_local_box(id),
             shadow_of(&from.kind),
         ) else {
             return from.clone();
         };
-        let held = xf * (b.center() + s.offset);
-        let offset = crate::panels::thrown(xf, b.center(), world + (held - press), s.offset, shift);
+        let travel = crate::panels::thrown(xf, xf.inverse() * press, world, Vec2::ZERO, shift);
+        let offset = s.offset + travel;
         let mut out = from.clone();
         if let mastik_core::EffectKind::DropShadow(s) | mastik_core::EffectKind::InnerShadow(s) =
             &mut out.kind
@@ -1864,6 +1864,61 @@ mod canvas_tests {
         let node = app.session.doc.get(id).unwrap();
         assert_eq!(node.transform(), Affine::IDENTITY, "the rect did not move");
         assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
+    /// A fractional offset keeps its fraction under a drag: the travel is
+    /// added in whole units, so an axis the pointer did not move stays, and a
+    /// drag brought back to its press changes nothing.
+    ///
+    /// flip: `offset_drag_effect` rounding the whole offset rather than the
+    /// travel → fails at "y untouched".
+    #[test]
+    fn a_fractional_shadow_offset_moves_by_whole_units_of_travel() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_shadow(&ctx);
+        app.session.commit(Transaction(vec![Operation::SetEffects {
+            id,
+            effects: mastik_core::keyed_by_position([Effect::new(
+                mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+                    offset: Vec2::new(4.5, 0.5),
+                    ..Default::default()
+                }),
+            )]),
+        }]));
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        assert!(app.edited_shadow().is_some(), "fixture: the handle is up");
+        // The box's centre is (100, 50), so the handle sits at (104.5, 50.5).
+        let handle = Point::new(104.5, 50.5);
+        drag(
+            &ctx,
+            &mut app,
+            handle,
+            handle + Vec2::new(20.0, 0.0),
+            Default::default(),
+        );
+        assert_eq!(offset(&app, id), Vec2::new(24.5, 0.5), "y untouched");
+
+        let depth = app.session.history.undo_depth();
+        let handle = Point::new(124.5, 50.5);
+        let primary = egui::PointerButton::Primary;
+        let none = egui::Modifiers::default();
+        let over = at(&app, handle);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(over)], none);
+        let press = button(at(&app, handle), primary, true, none);
+        frame(&ctx, &mut app, vec![press], none);
+        for d in [10.0, 30.0, 10.0, 0.0] {
+            let p = at(&app, handle + Vec2::new(d, 0.0));
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)], none);
+        }
+        let release = button(at(&app, handle), primary, false, none);
+        frame(&ctx, &mut app, vec![release], none);
+        frame(&ctx, &mut app, Vec::new(), none);
+        assert_eq!(offset(&app, id), Vec2::new(24.5, 0.5), "back where it was");
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth,
+            "a drag brought back makes no step"
+        );
     }
 
     /// While X is bound to a variable the handle is drawn but takes no press: the

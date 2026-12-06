@@ -327,7 +327,7 @@ impl Player {
     }
 
     /// Where `id` is on the screen now, in the space [`Self::hit`] reads a point
-    /// in: its box moved by the scrolls above it, in the screen or an overlay.
+    /// in: its box as drawn (`drawn_rect`), in the screen or an overlay.
     fn screen_area(&self, id: NodeId) -> Option<Rect> {
         let frame = self.frame_of(id)?;
         let at = self
@@ -335,7 +335,7 @@ impl Player {
             .iter()
             .find(|o| o.frame == frame)
             .map_or(Vec2::ZERO, |o| self.overlay_at(o).to_vec2());
-        Some(self.rect(id)? + self.drawn_shift(id) - self.origin(frame).to_vec2() + at)
+        Some(self.drawn_rect(id)? - self.origin(frame).to_vec2() + at)
     }
 
     /// The layers of `frame` under `q` (in the frame's own screen space), deepest
@@ -355,11 +355,14 @@ impl Player {
             return false;
         }
         let rect = self.rect(id).map(|r| r + shift);
+        let delta = self.motion_delta(id, shift);
         // A scroll effect moves, scales and turns the layer and what it holds
-        // about its centre as drawn: the point is taken back through it.
+        // about its centre as drawn, the pose's beneath it: the point is taken
+        // back through it.
         let w = match (self.effect_now(id), rect) {
             (Some(e), Some(r)) if e.transforms => {
-                let m = e.affine(r.center());
+                let centre = delta.map_or(r.center(), |d| d * r.center());
+                let m = e.affine(centre);
                 if m.determinant().abs() < 1e-9 {
                     return false;
                 }
@@ -368,7 +371,7 @@ impl Player {
             _ => w,
         };
         // So does a timeline's pose, about the layer's pivot.
-        let w = match self.motion_delta(id, shift) {
+        let w = match delta {
             Some(m) if m.determinant().abs() < 1e-9 => return false,
             Some(m) => m.inverse() * w,
             None => w,
@@ -456,29 +459,31 @@ impl Player {
                     false => self.follower(&press.chain).map(|l| (l, self.moved(l))),
                 };
                 let dragged = !press.swipe && self.fire(&press.chain, &|t| *t == Trigger::Drag);
+                // Whether `f` has room to scroll the way the drag goes.
+                let along = |f: &NodeId| {
+                    let reach = self.clamp_scroll(*f, Vec2::new(f64::MAX, f64::MAX));
+                    match side {
+                        Side::Left | Side::Right => reach.x > 0.0,
+                        Side::Up | Side::Down => reach.y > 0.0,
+                    }
+                };
                 if !press.swipe && !dragged && press.follower.is_none() {
                     // The nearest frame scrolling the way the drag goes, so a
                     // vertical drag on a carousel scrolls the page under it.
-                    let along = match side {
-                        Side::Left | Side::Right => ScrollAxis::Horizontal,
-                        Side::Up | Side::Down => ScrollAxis::Vertical,
-                    };
                     let scrolls = |f: &NodeId| self.scrolls(*f);
-                    press.scroller = press
-                        .chain
-                        .iter()
-                        .copied()
-                        .find(|f| matches!(scrolls(f), ScrollAxis::Both) || scrolls(f) == along)
-                        .or_else(|| {
-                            let mut chain = press.chain.iter().copied();
-                            chain.find(|f| scrolls(f) != ScrollAxis::None)
-                        });
+                    press.scroller = press.chain.iter().copied().find(along).or_else(|| {
+                        let mut chain = press.chain.iter().copied();
+                        chain.find(|f| scrolls(f) != ScrollAxis::None)
+                    });
                     if let Some(f) = press.scroller {
                         press.scroll_start = self.scroll_offset(f);
                     }
                 }
-                press.taken =
-                    press.swipe || dragged || press.follower.is_some() || press.scroller.is_some();
+                // A frame scrolling only across the drag leaves it to the shell.
+                press.taken = press.swipe
+                    || dragged
+                    || press.follower.is_some()
+                    || press.scroller.as_ref().is_some_and(along);
                 used = true;
             }
             if let Some(f) = press.scroller {

@@ -161,8 +161,9 @@ pub struct Player {
 }
 
 // Under `panic=unwind` wasm-bindgen asks an exported type to be `RefUnwindSafe`.
-// A method that panics is reported (`init`) and leaves the player as it stood,
-// asserted safe as `start` asserts its GPU setup.
+// A method that panics is reported (`init`): play's state may have advanced, and
+// `frame` forgets what the canvas holds before drawing, so the next frame draws
+// whole. Asserted safe as `start` asserts its GPU setup.
 impl std::panic::RefUnwindSafe for Player {}
 
 enum Backend {
@@ -349,9 +350,11 @@ impl Player {
             .map(|(.., w)| *w)
             .filter(|_| self.placed == Some(p));
         self.placed = Some(p);
-        // While play moves every frame is drawn anyway, so only what shows is.
-        let overscan = match self.play.is_moving() {
-            true => 0.0,
+        // While the scene moves every frame is drawn anyway, so little more
+        // than what shows is: a fling moves the stage after this frame read
+        // it. A hints' flash or a waiting timer draws nothing, so keeps it.
+        let overscan = match self.play.scene_moves() {
+            true => shell::MOVING_OVERSCAN,
             false => shell::OVERSCAN,
         };
         let scroll = Vec2::new(stage_x, stage_y);
@@ -388,20 +391,14 @@ impl Player {
                     .drawn
                     .as_ref()
                     .is_some_and(|(s, px, _)| *s == scene && *px == vp.pixel_size);
-            // Device rows the window moved straight down (up when negative),
-            // when the old pixels sit on the new grid.
-            let rows = self
-                .drawn
-                .as_ref()
-                .map(|(.., was)| *was)
-                .filter(|was| kept && (was.x0, was.x1) == (w.x0, w.x1))
-                .filter(|_| (scale - p.scale * dpr).abs() < 1e-9)
-                .map(|was| ((w.y0 - was.y0) * dpr).round() as i64)
-                .filter(|r| r.unsigned_abs() < u64::from(vp.pixel_size.1));
-            match rows {
-                Some(0) => {}
-                Some(rows) => self.draw_shifted(&scene, &vp, rows, scale)?,
-                None => self.draw(&scene, &vp)?,
+            // Taken, not read: a draw that fails or panics part way (a shift
+            // before its strip) leaves the canvas holding nothing known.
+            let was = self.drawn.take().map(|(.., was)| was);
+            let native = (scale - p.scale * dpr).abs() < 1e-9;
+            match shell::redraw(kept, was, w, native, dpr, vp.pixel_size.1) {
+                shell::Redraw::Keep => {}
+                shell::Redraw::Shift(rows) => self.draw_shifted(&scene, &vp, rows)?,
+                shell::Redraw::Whole => self.draw(&scene, &vp)?,
             }
             self.drawn_pictures = pictures;
             self.drawn = Some((scene, vp.pixel_size, window_px));
@@ -716,17 +713,11 @@ impl Player {
     }
 
     /// Draw `vp`, the canvas's own size, whose view moved `rows` device rows
-    /// down from the one drawn last (up when negative) at `scale` device pixels
-    /// a unit: on the CPU the canvas's pixels are shifted by as much and only
-    /// the strip they uncover is drawn, so a scroll costs its distance, not the
-    /// window; on WebGPU the whole view is drawn.
-    fn draw_shifted(
-        &mut self,
-        scene: &Scene,
-        vp: &Viewport,
-        rows: i64,
-        scale: f64,
-    ) -> Result<(), JsValue> {
+    /// down from the one drawn last (up when negative): on the CPU the canvas's
+    /// pixels are shifted by as much and only the strip they uncover is drawn,
+    /// as the whole view has those rows, so a scroll costs its distance, not
+    /// the window; on WebGPU the whole view is drawn.
+    fn draw_shifted(&mut self, scene: &Scene, vp: &Viewport, rows: i64) -> Result<(), JsValue> {
         if !matches!(self.backend, Backend::Cpu(..)) {
             return self.draw(scene, vp);
         }
@@ -734,11 +725,6 @@ impl Player {
         let n = rows.unsigned_abs() as u32;
         // The uncovered rows: at the bottom for a move down, the top for one up.
         let top = if rows > 0 { height - n } else { 0 };
-        let y = |row: u32| vp.view.y0 + f64::from(row) / scale;
-        let strip = Viewport {
-            view: Rect::new(vp.view.x0, y(top), vp.view.x1, y(top + n)),
-            pixel_size: (width, n),
-        };
         let doc = self.play.document();
         let res = self.play.resolved();
         self.images.begin_draw();
@@ -749,7 +735,7 @@ impl Player {
         ctx.set_global_composite_operation("copy")?;
         ctx.draw_image_with_html_canvas_element(&self.canvas, 0.0, -(rows as f64))?;
         ctx.set_global_composite_operation("source-over")?;
-        let rgba = strip_raster.render(doc, res, &self.images, scene, &strip);
+        let rgba = strip_raster.render_rows(doc, res, &self.images, scene, vp, top..top + n);
         let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
             wasm_bindgen::Clamped(rgba),
             width,

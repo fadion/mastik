@@ -668,6 +668,13 @@ impl Player {
         }
         // Laid out at the play size before smart animate measures it.
         self.fit_screen(to);
+        // The stage's scroll, held to what the new screen can scroll, as the
+        // shell's next frame holds it: smart animate lands on the poses there.
+        let (offset, view) = self.timelines.stage;
+        if view > 0.0 {
+            let room = (self.size(to).height - view).max(0.0);
+            self.timelines.stage.0 = offset.min(room);
+        }
         self.anims.screen = (transition.kind != TransitionKind::Instant).then(|| ScreenAnim {
             from,
             to,
@@ -720,7 +727,12 @@ impl Player {
         let Some(o) = self.overlays.pop() else { return };
         let transition = transition.unwrap_or_else(|| reversed(o.transition));
         self.anims.overlays.retain(|a| a.frame != o.frame);
-        if transition.kind != TransitionKind::Instant {
+        // Smart animate pairs no layers over a screen, so it closes at once, as
+        // it opens at once.
+        if !matches!(
+            transition.kind,
+            TransitionKind::Instant | TransitionKind::SmartAnimate
+        ) {
             let at = self.overlay_at(&o);
             self.anims.close(o.clone(), at, transition, self.now);
         }

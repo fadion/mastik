@@ -83,7 +83,7 @@ pointer events back into it.
 | `document()`, `resolved()` | The copy to draw, and its derived state |
 | `screen()`, `page()`, `overlays()`, `history()`, `scroll_offset(f)`, `moved(id)`, `focused()`, `now()` | Play state, read-only |
 | `is_moving()` | Whether anything changes without input; a shell may stop ticking while false |
-| `is_animating()`, `next_due()` | Whether a transition, a running timeline or the hints' flash changes the screen every frame now; else when, in play's clock, the next timer, held gesture or timeline waiting on its transition is due, so a shell waiting on one draws once then, not every frame |
+| `is_animating()`, `scene_moves()`, `next_due()` | Whether a transition, a running timeline or the hints' flash changes the screen every frame now (`scene_moves`: the first two, the scene a shell draws, without the flash); else when, in play's clock, the next timer, held gesture or timeline waiting on its transition is due, so a shell waiting on one draws once then, not every frame |
 | `reduce_motion()`, `has_timelines()` | Whether timelines are held at their design, and whether any layer has a track play runs, for a *Reduce motion* switch |
 | `has_scripts()` | Whether any *Run script* exists, for the scripts disclosure at start |
 | `restart()`, `record()`, `stop_recording() -> Take`, `Replay` | Restart; takes |
@@ -124,8 +124,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   with it (`Player::hits`, so a click in the corner of the square around a diamond misses), any
   other by its bounds, each moved by the scrolling frames above it and by how far it and the layers
   above it were dragged (`child_offset`), then taken back through a scroll effect's move, turn
-  and scale (`walk`, from the box's centre as drawn) and a timeline's pose (`motion_delta`, about
-  the pivot). A group is hit only through its
+  and scale (`walk`, from the box's centre as drawn, the pose's move included) and a timeline's
+  pose (`motion_delta`, about the pivot), and tested against the size the pose gives the box. A
+  group is hit only through its
   children. A clipping or scrolling frame cuts off what is outside it. A click on the box that
   holds an input text focuses it, since an empty text has no width.
 - **Overlays are modal.** A press outside the top overlay closes it when its *close when clicking
@@ -154,10 +155,12 @@ out both ends. A timeline's pose is a patch too, laid down before every other
 - A **drag** is a press that moves more than four units. A swipe reaction anywhere in the pressed
   chain toward the side the move is going (its longer axis) takes it whole. Otherwise the deepest
   layer in the chain that follows the drag moves with it (*A layer that follows the drag*) and a
-  drag reaction on the chain fires as well; the nearest scrolling frame in the chain that scrolls
-  the way the drag goes (its longer axis at the slop), else the nearest scrolling frame, scrolls
-  with it only when neither took it. So a card can take left and right while its list scrolls up
-  and down, and a vertical drag on a horizontal carousel scrolls the page beneath it.
+  drag reaction on the chain fires as well; the nearest scrolling frame in the chain with room to
+  scroll the way the drag goes (its longer axis at the slop), else the nearest scrolling frame,
+  scrolls with it only when neither took it. So a card can take left and right while its list
+  scrolls up and down, and a vertical drag on a horizontal carousel scrolls the page beneath it.
+  A frame takes the drag only when it has room that way; one scrolling only across it, or whose
+  content fits, leaves the drag to the shell (`drag_left`), which scrolls its stage.
 - **A swipe** holds the drag: nothing fires and nothing scrolls while it moves. On release, the
   side is read again from the whole move, and the deepest layer with a swipe toward it fires if
   the move went at least 30 units that way, more along than across, and was released within
@@ -210,7 +213,8 @@ out both ends. A timeline's pose is a patch too, laid down before every other
 - **Open overlay** places the frame by the action's `OverlaySettings`; **swap** replaces the top
   one, placed by its own action's; **close** closes it by the transition given. A manual position
   is measured from the opening layer's top-left as drawn when it opens (`Player::drawn_corner`:
-  in its shown frame, moved by an overlay's place, the scrolls above it and any drag it follows),
+  in its shown frame, moved by an overlay's place, the scrolls above it, any drag it follows and
+  the timeline poses on it and above it, `Player::drawn_rect`, which a hover's area reads too),
   which the overlay
   keeps (`Overlay::anchor`); a swap reads it before the top overlay goes, since the layer may be
   in it.

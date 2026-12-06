@@ -402,8 +402,8 @@ fn a_fill_track_colours_its_fill_and_a_gone_one_is_skipped() {
     assert_eq!(paint.fills.len(), 2, "no fill added for the gone one");
 }
 
-/// The rest of the keyable set plays: a stroke's width, a shadow's blur, the
-/// radius and the width land on the patch, and a visibility track shows a
+/// The rest of the keyable set plays: a stroke's width and trim, a shadow's
+/// blur, the radius and the width land on the patch, and a visibility track shows a
 /// layer hidden in the design once its key turns it on, never before.
 ///
 /// flip: `Player::posed` ignoring `SetVisible` → fails at "shown by its
@@ -449,6 +449,7 @@ fn every_keyed_field_plays_and_a_visibility_track_shows_a_hidden_layer() {
                 Property::ShadowBlur(shadow),
                 vec![key(0, 0.0), key(500, 20.0)],
             ),
+            (Property::TrimEnd(stroke), vec![key(0, 0.0), key(500, 1.0)]),
             (Property::Radius, vec![key(0, 0.0), key(500, 10.0)]),
             (Property::Width, vec![key(0, 40.0), key(500, 80.0)]),
             (Property::Visible, vec![key(0, 0.0), key(200, 1.0)]),
@@ -470,6 +471,11 @@ fn every_keyed_field_plays_and_a_visibility_track_shows_a_hidden_layer() {
     assert!(
         (paint.strokes[0].width - 5.0).abs() < 1e-6,
         "the stroke's width"
+    );
+    assert!(
+        (paint.strokes[0].trim.end - 0.5).abs() < 1e-6,
+        "the stroke's trim: {:?}",
+        paint.strokes[0].trim
     );
     let blur = match &at.effects.expect("shadowed")[0].kind {
         EffectKind::DropShadow(s) => s.blur,
@@ -517,6 +523,207 @@ fn a_layer_its_track_shows_is_hit() {
     let mut p = fx.play(a);
     click(&mut p, 20.0, 20.0);
     assert_eq!(p.screen(), b, "hit once shown");
+}
+
+/// A layer its visibility track hides is not hit.
+///
+/// flip: `Player::walk` taking the design's visibility when the track hides
+/// the layer → fails at "hidden by its track".
+#[test]
+fn a_layer_its_track_hides_is_not_hit() {
+    let (mut fx, a, _, button) = two_screens(Transition::INSTANT);
+    keyed(
+        &mut fx,
+        button,
+        vec![(Property::Visible, vec![key(0, 0.0)])],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), a, "hidden by its track");
+}
+
+/// A layer whose width track grows it is hit over the grown part, and one it
+/// shrinks is missed where it no longer draws.
+///
+/// flip: `Player::hits` reading the laid-out size → fails at "hit where it
+/// grew".
+#[test]
+fn a_layer_is_hit_at_the_size_its_tracks_give_it() {
+    for (width, at, hit) in [
+        (150.0, 120.0, "hit where it grew"),
+        (10.0, 40.0, "missed where it shrank from"),
+    ] {
+        let (mut fx, a, b, button) = two_screens(Transition::INSTANT);
+        keyed(
+            &mut fx,
+            button,
+            vec![(Property::Width, vec![key(0, width)])],
+        );
+        let mut p = fx.play(a);
+        assert_eq!(
+            p.scene()
+                .patches
+                .iter()
+                .find(|x| x.node == button)
+                .and_then(|x| x.size)
+                .map(|s| s.width),
+            Some(width),
+            "fixture: drawn {width} wide"
+        );
+        click(&mut p, at, 20.0);
+        let to = if width > 50.0 { b } else { a };
+        assert_eq!(p.screen(), to, "{hit}");
+    }
+}
+
+/// A layer scaled twice its size by its timeline, inside a scrolled frame on a
+/// screen away from the page's origin, is hit where it is drawn and missed
+/// just past it.
+///
+/// flip: `Player::motion_delta` leaving the scroll out of the world it
+/// conjugates by → fails at "hit in the scaled box".
+#[test]
+fn a_scaled_layer_in_a_scrolled_frame_is_hit_where_it_is_drawn() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 500.0, 200.0, 100.0);
+    let b = fx.frame("B", 900.0, 200.0, 100.0);
+    let list = fx.node(a, "List", frame_kind(200.0, 100.0), (0.0, 0.0));
+    fx.rect(list, "Long", 0.0, 0.0, 10.0, 400.0);
+    fx.play_settings(
+        list,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let button = fx.rect(list, "Button", 50.0, 80.0, 40.0, 20.0);
+    fx.on(
+        button,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    keyed(
+        &mut fx,
+        button,
+        vec![
+            (Property::ScaleX, vec![key(0, 2.0)]),
+            (Property::ScaleY, vec![key(0, 2.0)]),
+        ],
+    );
+    let mut p = fx.play(a);
+    p.input(Input::Wheel {
+        at: Point::new(100.0, 50.0),
+        delta: Vec2::new(0.0, 40.0),
+    });
+    assert_eq!(
+        p.scroll_offset(list),
+        Vec2::new(0.0, 40.0),
+        "fixture: scrolled"
+    );
+    // Placed at 50,40–90,60, drawn twice that about its centre: 30,30–110,70.
+    click(&mut p, 115.0, 50.0);
+    assert_eq!(p.screen(), a, "missed past the scaled box");
+    click(&mut p, 104.0, 66.0);
+    assert_eq!(p.screen(), b, "hit in the scaled box");
+}
+
+/// A layer moved by its timeline and scaled by a scroll effect is hit where
+/// both draw it: the effect about the posed centre.
+///
+/// flip: `Player::walk` taking the effect about the design centre → fails at
+/// "hit at its drawn centre".
+#[test]
+fn a_posed_layer_with_a_scroll_effect_is_hit_where_drawn() {
+    use mastik_core::prototype::{EffectEnds, ScrollEffect, ScrollProp};
+    let (mut fx, a, b, _) = two_screens(Transition::INSTANT);
+    fx.rect(a, "Long", 0.0, 0.0, 10.0, 500.0);
+    fx.play_settings(
+        a,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let card = fx.rect(a, "Card", 0.0, 120.0, 40.0, 40.0);
+    fx.on(
+        card,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    keyed(&mut fx, card, vec![(Property::X, vec![key(0, 100.0)])]);
+    fx.play_settings(
+        card,
+        LayerPlay {
+            scroll_effect: Some(ScrollEffect {
+                frame: None,
+                from: 0.0,
+                to: 100.0,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::Scale,
+                    start: 1.0,
+                    end: 0.5,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    p.input(Input::Wheel {
+        at: Point::new(150.0, 50.0),
+        delta: Vec2::new(0.0, 100.0),
+    });
+    assert_eq!(
+        p.scroll_offset(a),
+        Vec2::new(0.0, 100.0),
+        "fixture: scrolled"
+    );
+    // Placed at 0,20–40,60, moved to 100,20, halved about 120,40: 110,30–130,50.
+    click(&mut p, 125.0, 35.0);
+    assert_eq!(p.screen(), b, "hit at its drawn centre");
+}
+
+/// An overlay placed by hand opens by its button's corner as the button's
+/// timeline draws it.
+///
+/// flip: `drawn_corner` reading the design box → fails at "by the moved
+/// button".
+#[test]
+fn a_manual_overlay_opens_by_its_posed_button() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let menu = fx.frame("Menu", 600.0, 60.0, 40.0);
+    let open = fx.rect(a, "Open", 120.0, 30.0, 40.0, 20.0);
+    fx.on(
+        open,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: menu,
+            settings: OverlaySettings {
+                position: OverlayPosition::Manual { x: 0.0, y: 24.0 },
+                ..OverlaySettings::default()
+            },
+            transition: Transition::INSTANT,
+        }],
+    );
+    keyed(&mut fx, open, vec![(Property::X, vec![key(0, -100.0)])]);
+    let mut p = fx.play(a);
+    click(&mut p, 30.0, 40.0);
+    assert_eq!(p.overlays(), vec![menu], "fixture: opened");
+    let at = p
+        .scene()
+        .layers
+        .iter()
+        .find(|l| l.frame == menu)
+        .map(|l| l.at);
+    assert_eq!(at, Some(Point::new(20.0, 54.0)), "by the moved button");
 }
 
 /// Smart animate leaving mid-timeline morphs from the pose drawn then, to the
@@ -604,16 +811,81 @@ fn smart_animate_morphs_to_where_the_timeline_starts() {
     assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the first key");
 }
 
+/// Smart animate from a screen scrolled far down the stage to one that fits
+/// the room lands on the new screen's poses at the scroll it opens at, its top,
+/// not at the old screen's offset.
+///
+/// flip: `show` keeping the stage's offset → fails at "toward the pose at its
+/// top".
+#[test]
+fn smart_animate_lands_on_the_poses_at_the_new_screens_scroll() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 1000.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    fx.rect(a, "Card", 0.0, 0.0, 20.0, 20.0);
+    let card_b = fx.rect(b, "Card", 100.0, 0.0, 20.0, 20.0);
+    keyed(
+        &mut fx,
+        card_b,
+        vec![(Property::X, vec![key(0, -100.0), key(1000, 0.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: b,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 400.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(400.0, 100.0);
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(50.0);
+    let s = p.scene();
+    let at = s
+        .patches
+        .iter()
+        .find(|x| x.node == card_b)
+        .and_then(|x| x.transform)
+        .map(|t| t.translation());
+    assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the pose at its top");
+}
+
 /// An overlay's timeline starts after the overlay's own transition, and a
-/// track on the overlay frame itself patches the frame.
+/// track on the overlay frame itself patches the frame. Closed under a
+/// transition, it holds its pose while the close draws it.
 ///
 /// flip: `Player::start_timeline` reading only the screen's transition →
-/// fails at "waits for the overlay's".
+/// fails at "waits for the overlay's"; `drop_left_timelines` dropping a
+/// closing overlay's clock → fails at "held while it closes".
 #[test]
 fn an_overlays_timeline_waits_for_its_transition() {
     let mut fx = Fx::new();
     let a = fx.frame("A", 0.0, 200.0, 100.0);
     let sheet = fx.frame("Sheet", 300.0, 100.0, 50.0);
+    let shut = fx.rect(sheet, "Close", 0.0, 0.0, 100.0, 50.0);
+    fx.on(
+        shut,
+        Trigger::Click,
+        vec![Action::CloseOverlay {
+            transition: linear(TransitionKind::Dissolve, 200),
+        }],
+    );
     let open = fx.rect(a, "Open", 10.0, 10.0, 50.0, 30.0);
     fx.on(
         open,
@@ -636,6 +908,13 @@ fn an_overlays_timeline_waits_for_its_transition() {
     p.tick(250.0);
     let (o, _) = drawn(&p, sheet);
     assert!(close(o, 0.75), "waits for the overlay's: {o:?}");
+
+    // The sheet sits centred, 50,25–150,75.
+    click(&mut p, 100.0, 50.0);
+    assert!(p.overlays().is_empty(), "fixture: closing");
+    p.tick(100.0);
+    let (o, _) = drawn(&p, sheet);
+    assert!(close(o, 0.75), "held while it closes: {o:?}");
 }
 
 /// Hovering an instance shows its Hover variant, whose timeline the instance
@@ -720,14 +999,10 @@ fn a_change_of_state_starts_the_variants_timeline_after_the_morph() {
     assert!(close(o, 0.5), "half way after the morph: {o:?}");
 }
 
-/// A list's stagger plays each row late by its place: the rows fading in from
-/// the screen's timeline stand at 0.5, 0.3 and 0.1 a quarter second in, and a
-/// row's own clock (its main nudging its inside) lags the same way.
-///
-/// flip: `pose_now` leaving out the row's own stagger → fails at "row 1
-/// behind"; leaving out the owner's → fails at "its inside lags too".
-#[test]
-fn a_lists_stagger_plays_each_row_late_by_its_place() {
+/// Screen *A* holding a list of three rows, 100 ms apart: each row fades in
+/// over A's 500 ms timeline, and its main moves its *Dot* 50 px over its own
+/// 500 ms one. Returns the screen and the rows, template first.
+fn staggered_rows() -> (Fx, NodeId, Vec<NodeId>) {
     use mastik_core::chart::{Column, ColumnId, Table};
     use mastik_core::list::{DataSet, List, Source};
     let mut fx = Fx::new();
@@ -785,7 +1060,18 @@ fn a_lists_stagger_plays_each_row_late_by_its_place() {
         .chain(fx.doc.get(l).unwrap().list().unwrap().copies.clone())
         .collect();
     assert_eq!(rows.len(), 3, "fixture: three rows");
+    (fx, a, rows)
+}
 
+/// A list's stagger plays each row late by its place: the rows fading in from
+/// the screen's timeline stand at 0.5, 0.3 and 0.1 a quarter second in, and a
+/// row's own clock (its main nudging its inside) lags the same way.
+///
+/// flip: `pose_now` leaving out the row's own stagger → fails at "row 1
+/// behind"; leaving out the owner's → fails at "its inside lags too".
+#[test]
+fn a_lists_stagger_plays_each_row_late_by_its_place() {
+    let (fx, a, rows) = staggered_rows();
     let mut p = fx.play(a);
     p.tick(250.0);
     let fades: Vec<Option<f32>> = rows.iter().map(|r| drawn(&p, *r).0).collect();
@@ -801,6 +1087,170 @@ fn a_lists_stagger_plays_each_row_late_by_its_place() {
     };
     assert_eq!(inside(&p, rows[0]), Some(25.0), "the template's inside");
     assert_eq!(inside(&p, rows[2]), Some(5.0), "its inside lags too");
+}
+
+/// Play keeps ticking until the last row of a staggered list ends its run,
+/// and stops once it has.
+///
+/// flip: `timelines_due` leaving out the stagger → fails at "the last row
+/// still fading".
+#[test]
+fn a_staggered_list_keeps_play_ticking_until_its_last_row_ends() {
+    let (fx, a, rows) = staggered_rows();
+    let mut p = fx.play(a);
+    p.tick(510.0);
+    assert!(
+        p.is_animating() && p.is_moving(),
+        "the last row still fading: {:?}",
+        drawn(&p, rows[2]).0
+    );
+    p.tick(200.0);
+    assert!(close(drawn(&p, rows[2]).0, 1.0), "the last row in");
+    assert!(!p.is_moving(), "every row has ended its run");
+    assert_eq!(p.next_due(), None, "nothing waits");
+}
+
+/// A screen timeline asks for frames for as many passes as it repeats: one
+/// played forever is still playing after three passes, one played twice
+/// stops after its second.
+///
+/// flip: `timelines_due` counting one pass for *Forever* → fails at "Forever:
+/// in its second pass".
+#[test]
+fn a_repeating_timeline_asks_for_frames_for_every_pass() {
+    use mastik_core::motion::Repeat;
+    for (repeat, forever) in [(Repeat::Forever, true), (Repeat::Times(2), false)] {
+        let mut fx = Fx::new();
+        let a = fx.frame("A", 0.0, 200.0, 100.0);
+        let dot = fx.rect(a, "Dot", 0.0, 0.0, 10.0, 10.0);
+        keyed(
+            &mut fx,
+            dot,
+            vec![(Property::X, vec![key(0, 0.0), key(500, 20.0)])],
+        );
+        fx.apply(vec![Operation::SetTimeline {
+            id: a,
+            timeline: Some(Timeline {
+                length_ms: 500,
+                repeat,
+                ..Timeline::default()
+            }),
+        }]);
+        let mut p = fx.play(a);
+        p.tick(900.0);
+        assert!(p.is_animating(), "{repeat:?}: in its second pass");
+        p.tick(800.0);
+        match forever {
+            true => assert!(p.is_animating(), "forever, three passes on"),
+            false => assert!(!p.is_moving(), "twice, done"),
+        }
+    }
+}
+
+/// An instance's own clock schedules its frames: at twice the speed two
+/// passes of a 500 ms timeline end at 500 ms; held with a delay, it asks
+/// for one frame as the delay runs out and none after.
+///
+/// flip: `timelines_due` leaving out the speed → fails at "two passes at
+/// twice the speed"; a held clock due at its start → fails at "held: no frame
+/// every frame".
+#[test]
+fn an_instance_clock_schedules_its_frames() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let (mut fx, a, instance, [_, hover, _]) = super::button_set();
+    keyed(
+        &mut fx,
+        hover,
+        vec![(Property::X, vec![key(0, 0.0), key(500, 20.0)])],
+    );
+    timeline(&mut fx, hover, 500, Begin::AfterTransition);
+    fx.apply(vec![Operation::SetClock {
+        id: instance,
+        clock: InstanceClock {
+            repeat: Some(Repeat::Times(2)),
+            speed: Some(2.0),
+            ..InstanceClock::default()
+        },
+    }]);
+    let mut p = fx.play(a);
+    p.input(Input::PointerMove(Point::new(20.0, 20.0)));
+    p.tick(490.0);
+    assert!(p.is_animating(), "the second pass under way");
+    p.tick(20.0);
+    assert!(!p.is_moving(), "two passes at twice the speed");
+
+    fx.apply(vec![Operation::SetClock {
+        id: instance,
+        clock: InstanceClock {
+            repeat: Some(Repeat::Hold),
+            delay_ms: Some(200),
+            ..InstanceClock::default()
+        },
+    }]);
+    let mut p = fx.play(a);
+    p.input(Input::PointerMove(Point::new(20.0, 20.0)));
+    let at = p.now();
+    assert!(!p.is_animating(), "held: no frame every frame");
+    assert_eq!(p.next_due(), Some(at + 200.0), "due as the delay runs out");
+    p.tick(250.0);
+    assert!(!p.is_moving(), "held, nothing after");
+    assert_eq!(p.next_due(), None);
+}
+
+/// An instance root keyed by both of its timelines takes both poses: its
+/// main's scale on its own clock and the screen's move on the screen's.
+///
+/// flip: `pose_now` taking the first owner's pose alone → fails at "scaled
+/// by its main" or "moved by the screen".
+#[test]
+fn an_instance_root_keyed_by_both_timelines_takes_both() {
+    let (mut fx, a, instance, [rest, ..]) = super::button_set();
+    keyed(
+        &mut fx,
+        rest,
+        vec![(Property::ScaleX, vec![key(0, 1.0), key(500, 2.0)])],
+    );
+    timeline(&mut fx, rest, 500, Begin::AfterTransition);
+    // The instance's copy of its main's track, and its own on the screen.
+    let pulse = fx.doc.get(rest).unwrap().tracks()[0].clone();
+    let slide = Keyed::new(
+        fx.ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: vec![key(0, 0.0), key(500, 100.0)],
+            by_parent: true,
+        },
+    );
+    fx.apply(vec![Operation::SetTracks {
+        id: instance,
+        tracks: vec![pulse, slide],
+    }]);
+    timeline(&mut fx, a, 500, Begin::AfterTransition);
+    let mut p = fx.play(a);
+    assert_eq!(
+        p.timelines.layers.get(&instance).map(Vec::len),
+        Some(2),
+        "fixture: two owners"
+    );
+    p.tick(250.0);
+    let s = p.scene();
+    let t = s
+        .patches
+        .iter()
+        .find(|x| x.node == instance)
+        .and_then(|x| x.transform)
+        .expect("posed");
+    let c = t.as_coeffs();
+    assert!(
+        (c[0] - 1.5).abs() < 1e-9 && (c[3] - 1.0).abs() < 1e-9,
+        "scaled by its main: {c:?}"
+    );
+    // The 80×30 root placed at 10,10, its centre moved 50 right.
+    let centre = t * Point::new(40.0, 15.0);
+    assert!(
+        (centre - Point::new(100.0, 25.0)).hypot() < 1e-9,
+        "moved by the screen: {centre:?}"
+    );
 }
 
 /// A layer on a path plays along the path's shape from where it stands: half
@@ -1016,5 +1466,268 @@ fn an_in_view_main_follows_each_use_through_the_view() {
         close(drawn(&p, instance).0, 0.5),
         "half entered: {:?}",
         drawn(&p, instance).0
+    );
+}
+
+/// A main *Badge* (80×30) fading in over a 1 s timeline driven by `drive`,
+/// and screen *A* (200×100) holding a scrolling *Feed* (200×100, 500 tall
+/// inside) with a use of the badge at `at` in it. Returns A, the feed and the
+/// use.
+fn badge_in_a_feed(drive: mastik_core::motion::Drive, at: (f64, f64)) -> (Fx, [NodeId; 3]) {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let feed = fx.node(a, "Feed", frame_kind(200.0, 100.0), (0.0, 0.0));
+    fx.rect(feed, "Long", 0.0, 0.0, 10.0, 500.0);
+    fx.play_settings(
+        feed,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let main = fx.frame("Badge", 600.0, 80.0, 30.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    keyed(
+        &mut fx,
+        main,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive,
+            ..Timeline::default()
+        }),
+    }]);
+    let badge = super::row_instance(&mut fx, main, feed);
+    fx.apply(vec![Operation::SetTransform {
+        id: badge,
+        transform: Affine::translate(at),
+    }]);
+    (fx, [a, feed, badge])
+}
+
+/// Scroll `amount` down at `at`, and check the frame `f` took it.
+fn wheel(p: &mut Player, at: (f64, f64), amount: Vec2, f: NodeId) {
+    p.input(Input::Wheel {
+        at: Point::new(at.0, at.1),
+        delta: amount,
+    });
+    assert_eq!(p.scroll_offset(f), amount, "fixture: scrolled");
+    p.tick(16.0);
+}
+
+/// A main's timeline following no named frame follows the nearest scrolling
+/// frame above each use, not the stage.
+///
+/// flip: `scrolled_share` reading the stage for a use → fails at "its feed's
+/// scroll".
+#[test]
+fn a_mains_scroll_timeline_follows_the_feed_above_its_use() {
+    use mastik_core::motion::Drive;
+    let drive = Drive::Scroll {
+        frame: None,
+        from: 0.0,
+        to: 100.0,
+    };
+    let (fx, [a, feed, badge]) = badge_in_a_feed(drive, (10.0, 10.0));
+    let mut p = fx.play(a);
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 50.0), feed);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "its feed's scroll: {o:?}");
+}
+
+/// A use inside a scrolling frame plays its main's in-view timeline against
+/// that frame's view: 30 tall just below a 100 tall feed, it is half in once
+/// the feed has scrolled 15.
+///
+/// flip: `in_view` leaving out the frame's offset → fails at "half entered
+/// the feed".
+#[test]
+fn a_use_in_a_scrolling_frame_enters_that_frames_view() {
+    use mastik_core::motion::{Drive, ViewRange};
+    let (fx, [a, feed, badge]) = badge_in_a_feed(Drive::View(ViewRange::Enter), (10.0, 100.0));
+    let mut p = fx.play(a);
+    p.tick(16.0);
+    assert!(close(drawn(&p, badge).0, 0.0), "below the feed's view");
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 15.0), feed);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "half entered the feed: {o:?}");
+}
+
+/// In view measures the use and its scroller by their boxes, as CSS measures
+/// their border boxes: an 8 px outside stroke on either moves nothing.
+///
+/// flip: `in_view` measuring the stroked world bounds → fails at "by the
+/// boxes".
+#[test]
+fn in_view_measures_boxes_not_strokes() {
+    use mastik_core::motion::{Drive, ViewRange};
+    use mastik_core::node::{Stroke, StrokeAlign};
+    let (mut fx, [a, feed, badge]) = badge_in_a_feed(Drive::View(ViewRange::Enter), (10.0, 100.0));
+    for id in [feed, badge] {
+        let item = fx.ids.mint_item();
+        fx.apply(vec![Operation::SetStrokes {
+            id,
+            strokes: vec![Keyed::new(
+                item,
+                Stroke {
+                    brush: Brush::Solid(Color::BLACK).into(),
+                    width: 8.0,
+                    align: StrokeAlign::Outside,
+                    ..Default::default()
+                },
+            )],
+        }]);
+    }
+    let mut p = fx.play(a);
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 15.0), feed);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "by the boxes: {o:?}");
+}
+
+/// A main's timeline naming a scrolling frame inside the main follows each
+/// use's own copy of it.
+///
+/// flip: `scrolled_share` without `resolve_target` → fails at "the use's own
+/// list".
+#[test]
+fn a_mains_named_frame_is_each_uses_own() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let main = fx.frame("Card", 600.0, 100.0, 60.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    let inner = fx.node(main, "Inner", frame_kind(80.0, 60.0), (0.0, 0.0));
+    fx.rect(inner, "Rows", 0.0, 0.0, 80.0, 300.0);
+    fx.play_settings(
+        inner,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    keyed(
+        &mut fx,
+        main,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: Some(inner),
+                from: 0.0,
+                to: 100.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    let card = super::row_instance(&mut fx, main, a);
+    let own = fx.doc.get(card).unwrap().children()[0];
+    let mut p = fx.play(a);
+    // The use at 10,10, its list 10..90 across.
+    wheel(&mut p, (50.0, 40.0), Vec2::new(0.0, 50.0), own);
+    let o = drawn(&p, card).0;
+    assert!(close(o, 0.5), "the use's own list: {o:?}");
+}
+
+/// A screen's timeline following a sideways carousel reads its offset across.
+///
+/// flip: `offset_along` reading down for a sideways frame → fails at "a
+/// quarter across".
+#[test]
+fn a_timeline_follows_a_carousel_across() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let carousel = fx.node(a, "Carousel", frame_kind(200.0, 40.0), (0.0, 50.0));
+    fx.rect(carousel, "Cards", 0.0, 0.0, 600.0, 40.0);
+    fx.play_settings(
+        carousel,
+        LayerPlay {
+            scroll: ScrollAxis::Horizontal,
+            ..LayerPlay::default()
+        },
+    );
+    let title = fx.rect(a, "Title", 10.0, 10.0, 100.0, 30.0);
+    keyed(
+        &mut fx,
+        title,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: Some(carousel),
+                from: 0.0,
+                to: 200.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    let mut p = fx.play(a);
+    wheel(&mut p, (100.0, 70.0), Vec2::new(50.0, 0.0), carousel);
+    let o = drawn(&p, title).0;
+    assert!(close(o, 0.25), "a quarter across: {o:?}");
+}
+
+/// The design holds where a scroll drive's named frame no longer scrolls.
+/// (In view on a screen is refused by the document, so play never meets it.)
+///
+/// flip: `scrolled_share` reading a named frame's offset whether it scrolls →
+/// fails at "a frame that stopped scrolling".
+#[test]
+fn a_scroll_drive_with_nothing_to_follow_holds_the_design() {
+    use mastik_core::motion::Drive;
+    let (mut fx, a, title) = scrolled(|a| Drive::Scroll {
+        frame: Some(a),
+        from: 100.0,
+        to: 200.0,
+    });
+    fx.play_settings(a, LayerPlay::default());
+    let mut p = fx.play(a);
+    p.tick(16.0);
+    assert_eq!(drawn(&p, title).0, None, "a frame that stopped scrolling");
+}
+
+/// A list's stagger does not apply under a scroll drive: every row stands at
+/// the scroll's share.
+///
+/// flip: `timeline_ms` taking the stagger off a scroll's time → fails at
+/// "every row at the scroll's share".
+#[test]
+fn a_staggered_list_under_a_scroll_drive_plays_in_step() {
+    use mastik_core::motion::Drive;
+    let (mut fx, a, rows) = staggered_rows();
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 500,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 100.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    let mut p = fx.play(a);
+    p.set_stage_scroll(50.0, 100.0);
+    p.tick(16.0);
+    let fades: Vec<Option<f32>> = rows.iter().map(|r| drawn(&p, *r).0).collect();
+    assert!(
+        fades.iter().all(|o| close(*o, 0.5)),
+        "every row at the scroll's share: {fades:?}"
     );
 }

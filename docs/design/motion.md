@@ -671,11 +671,14 @@ the exported page and a take's video (`play.md`).
 - **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
   or a `rebase`, keeps them running. The re-clone cuts every move short, so a clock still waiting
   for one starts then. An owner an edit removed loses its clock. `timelines_due`
-  reads each owner's clock (delay, speed, passes); a held one redraws nothing, and a
-  scroll-driven one asks for no frames, since time moves nothing.
+  reads each owner's clock (delay, speed, passes) and keeps play ticking past its run by the
+  largest stagger among the layers it poses, so a list's last row finishes. A held one redraws
+  only as its delay and stagger run out, and a scroll-driven one asks for no frames, since time
+  moves nothing.
 - **A scroll-driven owner's time is its scroller's** (*Scroll-driven timelines*): `length ×
   clamp((offset − from) / (to − from), 0, 1)` (`Player::scrolled_share`), in view
-  `ViewRange::progress` of the use's drawn root, its world bounds, against its scroller's view
+  `ViewRange::progress` of the use's drawn root, its box in world space with strokes left out
+  (CSS's border box), against its scroller's view, measured by its box too
   (`Player::in_view`): the nearest scrolling frame above the use (`scroller_above`), else the
   stage. The clock is not read, though the owner still holds a clock entry to be shown, and a
   list's stagger is ignored. A named frame gone or not scrolling holds the design, as a scroll
@@ -686,7 +689,8 @@ the exported page and a take's video (`play.md`).
   the same from its stage's `scrollTop`, passed to `frame` and read against the last frame's
   placement, and its stage's `scroll` event wakes a frame. A take records the stage's scroll as an
   input, so its replay, GIF and MP4 included, draws the same poses (`play.md`, *Takes*). A screen shown again
-  reads the offset it opens at.
+  reads the offset it opens at, held to what it can scroll the moment it is shown (`show`), so
+  smart animate lands on the poses the shell's next frame draws.
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
   setting and no *Play timeline* action, and GIF and video fills keep their own clock. Each owner
@@ -712,8 +716,9 @@ the exported page and a take's video (`play.md`).
 - Keys past the timeline's length are left out before sampling; a track whose item (fill,
   stroke, effect) is gone is skipped.
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
-  scroll effect, and its visibility (`shown_now`): a layer its track shows is hit, one it hides
-  is not.
+  scroll effect (about the centre the pose moved), its size (`size_now`, read by `hits`), and its
+  visibility (`shown_now`): a layer its track shows is hit, one it hides is not, and one a width
+  track grows is hit over the grown part.
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
   nothing animating, scroll-driven ones too. A take records it at its start and whenever it is
   given, and `restart` keeps it. `Player::has_timelines` answers whether there is anything for it

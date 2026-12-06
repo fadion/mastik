@@ -1015,9 +1015,14 @@ const ITEM_WELL_H: f32 = 64.0;
 /// Between the well's edge and the stand-ins drawn in it.
 const ITEM_WELL_INSET: f32 = 6.0;
 
-/// The most stand-ins the Item card's well draws, those round the first subject
-/// past it: more would leave each too thin to read.
+/// The most stand-ins the Item card's well draws, those round the subjects
+/// past it: more would leave each too thin to read. Fewer where the room along
+/// the flow would draw them under [`ITEM_MIN_ALONG`].
 const ITEM_DRAWN: usize = 8;
+
+/// A stand-in's least length along the flow: shorter, its hatch and squeeze
+/// cannot be read, so a column's short well draws fewer.
+const ITEM_MIN_ALONG: f32 = 6.0;
 
 /// A stand-in's length along the flow at most, (row, column): a column's runs
 /// down the well's short side.
@@ -1106,15 +1111,12 @@ fn base_size(kind: &NodeKind, item: &LayoutItem, row: bool, inner: Option<f64>, 
 /// Each child is a stand-in of one size, in flow order from the flow's start (the
 /// far end for a reversed direction), centred across; `lit` ones in the accent; a
 /// grown child drawn [`ITEM_GROWTH`] longer, that part marked at the end of the
-/// flow it grew toward. Past [`ITEM_DRAWN`] children, those round the first lit.
+/// flow it grew toward. Past [`ITEM_DRAWN`] children, or as many as the room
+/// draws at [`ITEM_MIN_ALONG`], a window spanning the lit ones where it can,
+/// else round the first.
 fn item_kids(kids: &[LaidKid], flex: &Flex, lit: &[NodeId], well: egui::Vec2) -> Vec<ui::WellKid> {
     let row = flex.direction.is_row();
     let rev = reversed(flex.direction);
-    let first = kids.iter().position(|k| lit.contains(&k.id)).unwrap_or(0);
-    let from = first
-        .saturating_sub(ITEM_DRAWN / 2)
-        .min(kids.len().saturating_sub(ITEM_DRAWN));
-    let shown = &kids[from..kids.len().min(from + ITEM_DRAWN)];
     let inner = well - egui::Vec2::splat(2.0 * ITEM_WELL_INSET);
     let (room, thick) = if row {
         (inner.x, inner.y)
@@ -1126,12 +1128,32 @@ fn item_kids(kids: &[LaidKid], flex: &Flex, lit: &[NodeId], well: egui::Vec2) ->
     } else {
         (ITEM_ALONG.1, ITEM_ACROSS.1)
     };
-    let weights: Vec<f32> = shown
-        .iter()
-        .map(|k| if k.grown(row) { 1.0 + ITEM_GROWTH } else { 1.0 })
+    let lit_at: Vec<usize> = (0..kids.len())
+        .filter(|i| lit.contains(&kids[*i].id))
         .collect();
-    let gaps = ITEM_GAP * shown.len().saturating_sub(1) as f32;
-    let unit = ((room - gaps) / weights.iter().sum::<f32>().max(1.0)).clamp(1.0, most);
+    let (first, last) = (
+        lit_at.first().copied().unwrap_or(0),
+        lit_at.last().copied().unwrap_or(0),
+    );
+    let weight = |k: &LaidKid| if k.grown(row) { 1.0 + ITEM_GROWTH } else { 1.0 };
+    // The widest window whose stand-ins keep the least length.
+    let mut n = kids.len().min(ITEM_DRAWN);
+    let (shown, weights, unit) = loop {
+        let from = match last - first < n {
+            // Centred on the span of the lit ones.
+            true => (first + last + 1).saturating_sub(n) / 2,
+            false => first.saturating_sub(n / 2),
+        }
+        .min(kids.len().saturating_sub(n));
+        let shown = &kids[from..kids.len().min(from + n)];
+        let weights: Vec<f32> = shown.iter().map(weight).collect();
+        let gaps = ITEM_GAP * shown.len().saturating_sub(1) as f32;
+        let unit = ((room - gaps) / weights.iter().sum::<f32>().max(1.0)).clamp(1.0, most);
+        if unit >= ITEM_MIN_ALONG || n <= 1 {
+            break (shown, weights, unit);
+        }
+        n -= 1;
+    };
     let across = across.min(thick);
     let mid = ITEM_WELL_INSET + thick / 2.0;
     let mut at = 0.0;
@@ -1183,6 +1205,16 @@ fn item_kids(kids: &[LaidKid], flex: &Flex, lit: &[NodeId], well: egui::Vec2) ->
             }
         })
         .collect()
+}
+
+/// The Item card's readout for `n` subjects under one parent, `drawn` of them
+/// on the well's picture: it claims only those it draws.
+fn several_items(n: usize, drawn: usize) -> String {
+    match n - drawn.min(n) {
+        0 => format!("{n} items. Drawn lit where each sits."),
+        1 => format!("{n} items, {drawn} drawn lit; 1 sits past the picture."),
+        off => format!("{n} items, {drawn} drawn lit; {off} sit past the picture."),
+    }
 }
 
 /// A share of the free space in words, ready for *gets … the free width*: *half*,
@@ -1349,8 +1381,8 @@ impl MastikApp {
         let kids = item_kids(&laid, flex, subjects, size);
         let parent_name = crate::private::layer(doc, parent);
         let tip = format!(
-            "{parent_name}, its parent. Solid is each child's base size; hatched, \
-             the free space it grows into; amber, a child squeezed below its base"
+            "{parent_name}, its parent. Solid is each child; hatched, one that \
+             grows; amber, one squeezed below its base"
         );
         ui::parent_well(ui, size, &kids, parents.len() > 1, &tip);
 
@@ -1362,7 +1394,7 @@ impl MastikApp {
                 parents.len()
             )
         } else if subjects.len() > 1 {
-            format!("{} items. Drawn lit where each sits.", subjects.len())
+            several_items(subjects.len(), kids.iter().filter(|k| k.lit).count())
         } else {
             match laid.iter().find(|k| k.id == subjects[0]) {
                 // Its limits as laid, so a bound max reads at its number.
@@ -1726,6 +1758,44 @@ mod tests {
             "the subject drawn"
         );
         assert!(drawn.iter().all(|k| k.rect.right() < well.x), "inside");
+    }
+
+    /// A column's short well draws fewer stand-ins than a row's, each at least
+    /// `ITEM_MIN_ALONG` long, the subject among them; several subjects are
+    /// drawn together where they fit, and the readout claims only those drawn.
+    ///
+    /// flip: `item_kids` drawing `ITEM_DRAWN` whatever the room → fails at
+    /// "readable in a column".
+    #[test]
+    fn a_columns_item_picture_draws_what_it_can_read() {
+        let well = egui::vec2(300.0, ITEM_WELL_H);
+        let column = Flex {
+            direction: FlexDirection::Column,
+            ..Flex::default()
+        };
+        let eight: Vec<LaidKid> = (1..=8).map(|s| kid(s, 0.0, 10.0, 10.0, 1.0)).collect();
+        let drawn = item_kids(&eight, &column, &[id(8)], well);
+        assert!(
+            drawn
+                .iter()
+                .all(|k| k.rect.height() >= ITEM_MIN_ALONG - 0.01),
+            "readable in a column: {:?}",
+            drawn.iter().map(|k| k.rect.height()).collect::<Vec<_>>()
+        );
+        assert!(drawn.iter().any(|k| k.lit), "the subject drawn");
+
+        let many: Vec<LaidKid> = (1..=20).map(|s| kid(s, 0.0, 10.0, 10.0, 0.0)).collect();
+        let row = Flex::default();
+        let near = item_kids(&many, &row, &[id(2), id(7)], well);
+        assert_eq!(near.iter().filter(|k| k.lit).count(), 2, "both drawn");
+        let far = item_kids(&many, &row, &[id(2), id(15)], well);
+        let lit = far.iter().filter(|k| k.lit).count();
+        assert_eq!(lit, 1, "13 apart, one drawn");
+        assert_eq!(
+            several_items(2, lit),
+            "2 items, 1 drawn lit; 1 sits past the picture."
+        );
+        assert_eq!(several_items(2, 2), "2 items. Drawn lit where each sits.");
     }
 
     /// The readout names a lone grower's start and its taking the rest, two

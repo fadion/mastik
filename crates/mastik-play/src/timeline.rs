@@ -353,19 +353,19 @@ impl Player {
     }
 
     /// Where the use `root` sits in its scroller's view now, down from the
-    /// view's top, its height, and the view's height, all in world units.
+    /// view's top, its height, and the view's height, all in world units. Each
+    /// is measured by its box (`rect`), strokes left out, as CSS measures a
+    /// view timeline's subject and scroller by their border boxes.
     fn in_view(&self, root: NodeId) -> Option<(f64, f64, f64)> {
-        let drawn = self.res.world_bounds(root)?;
+        let drawn = self.rect(root)?;
         match self.scroller_above(root) {
             Scroller::Frame(f) => {
-                let frame = self.res.world_bounds(f)?;
+                let frame = self.rect(f)?;
                 let top = drawn.min_y() - frame.min_y() - self.scroll_offset(f).y;
                 Some((top, drawn.height(), frame.height()))
             }
             Scroller::Stage => {
-                let screen = self
-                    .top_frame(root)
-                    .and_then(|s| self.res.world_bounds(s))?;
+                let screen = self.top_frame(root).and_then(|s| self.rect(s))?;
                 let (offset, room) = self.timelines.stage;
                 let view = if room > 0.0 { room } else { screen.height() };
                 Some((
@@ -398,6 +398,17 @@ impl Player {
             .reduce(|a, b| a.combine(&b))?;
         mastik_core::keying::follow(&self.doc, &self.res, id, tracks, &mut pose);
         Some(pose)
+    }
+
+    /// The box size `id`'s width and height tracks give it now, as the scene
+    /// draws it; `None` when it keeps its laid-out size.
+    pub(crate) fn size_now(&self, id: NodeId) -> Option<Size> {
+        let pose = self.pose_now(id)?;
+        let sized = |p: &Property| matches!(p, Property::Width | Property::Height);
+        if !pose.values.iter().any(|(p, _)| sized(p)) {
+            return None;
+        }
+        self.posed(id, &pose).size
     }
 
     /// Whether `id`'s visibility track shows it now; `None` when it has none
@@ -579,14 +590,22 @@ impl Player {
             let Clock::Running { start } = *clock else {
                 continue;
             };
-            if !self
+            // The latest any layer it poses plays: a list row runs late by its
+            // stagger, as `pose_now` applies it.
+            let stagger = |x| mastik_core::list::stagger_of(&self.doc, x);
+            let Some(late) = self
                 .timelines
                 .layers
-                .values()
-                .any(|o| o.iter().any(|(o, _)| o == owner))
-            {
+                .iter()
+                .flat_map(|(id, o)| o.iter().map(move |o| (*id, o)))
+                .filter(|(_, (o, _))| o == owner)
+                .map(|(id, (_, by_parent))| {
+                    stagger(*owner) + if *by_parent { stagger(id) } else { 0.0 }
+                })
+                .reduce(f64::max)
+            else {
                 continue;
-            }
+            };
             let (timeline, clock, _) = self.played_by(*owner);
             // A scroll redraws what follows it; time asks for nothing.
             if !timeline.drive.is_time() {
@@ -601,14 +620,15 @@ impl Player {
             };
             let run = f64::from(timeline.length_ms) * passes / clock.speed;
             let waits = f64::from(clock.delay_ms).max(0.0);
-            // A held clock changes once, when its delay runs out.
+            // A held clock changes when its delay runs out, and its staggered
+            // rows over the `late` after that.
             let next = match clock.repeat {
                 Repeat::Hold if self.now >= start => start + waits,
                 _ => start,
             };
             if self.now < next {
                 due = Some(due.map_or(next, |d| d.min(next)));
-            } else if clock.repeat != Repeat::Hold && self.now < start + waits + run {
+            } else if self.now < start + waits + run + late {
                 playing = true;
             }
         }
