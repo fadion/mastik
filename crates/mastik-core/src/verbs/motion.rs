@@ -14,7 +14,7 @@ use crate::document::Document;
 use crate::id::NodeId;
 use crate::item::Keyed;
 use crate::keying::{self, Refusal};
-use crate::motion::eval::sample;
+use crate::motion::eval::{sample, sample_in_range};
 use crate::motion::{
     Direction, Drive, Ends, InstanceClock, Key, Property, Repeat, Snap, Start, Timeline, Track,
     Value,
@@ -332,7 +332,8 @@ fn same(a: Value, b: Value) -> bool {
 /// otherwise moves the design, and an offset track is re-zeroed there.
 fn design_moves(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
     let want = keying::design_value(doc.get(id)?, track.property)?;
-    let got = sample(track, f64::from(design_ms));
+    // Held within its range, as `settle_node` writes it.
+    let got = sample_in_range(track, f64::from(design_ms));
     if same(got, want) {
         return None;
     }

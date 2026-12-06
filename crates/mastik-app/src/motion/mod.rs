@@ -19,7 +19,7 @@ use mastik_core::motion::{Ease, Key, Pose, Property, Track, Value};
 use mastik_core::{
     Document, GeometryPatch, ItemId, Keyed, NodeId, Operation, Resolved, Transaction,
 };
-use mastik_play::motion::{pose, sample};
+use mastik_play::motion::{pose, sample_in_range};
 
 /// What a resize at the playhead keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -833,7 +833,7 @@ pub(crate) fn rewrite(
                 let design = tracks
                     .iter()
                     .find(|t| t.property == p && t.by_parent == bp)
-                    .map(|t| sample(t, f64::from(cx.design_ms)))
+                    .map(|t| sample_in_range(t, f64::from(cx.design_ms)))
                     .or(committed)
                     .unwrap_or(v);
                 match (p, design) {
@@ -997,7 +997,7 @@ pub(crate) fn value_at(
         .iter()
         .find(|t| t.property == property && t.by_parent == bp)
     {
-        return Some(sample(t, ms));
+        return Some(sample_in_range(t, ms));
     }
     keying::design_value(n, property)
 }
@@ -1398,7 +1398,7 @@ pub(crate) fn set_path(
     let d = tracks
         .iter()
         .find(|t| t.property == property && t.by_parent == bp)
-        .and_then(|t| sample(t, f64::from(cx.design_ms)).number())?;
+        .and_then(|t| sample_in_range(t, f64::from(cx.design_ms)).number())?;
     let mut ops = settle_node(doc, res, id, tracks, cx.design_ms, bp);
     if was.is_some_and(|(p, _)| p == path) {
         return Some(Transaction(ops));
@@ -1467,7 +1467,7 @@ pub(crate) fn key_tracks(doc: &Document, res: &Resolved, cx: Ctx, ids: &[NodeId]
         let mut tracks = n.tracks().to_vec();
         for t in tracks.iter_mut().filter(|t| t.by_parent == bp) {
             if t.key_at(cx.at).is_none() {
-                let v = sample(t, f64::from(cx.at));
+                let v = sample_in_range(t, f64::from(cx.at));
                 t.value = keying::with_key(&t.value, cx.at, v);
             }
         }

@@ -10018,6 +10018,38 @@ fn set_timeline_settles_every_keyed_layer_at_the_new_design_time() {
     assert!(why.contains("“Card”") && why.contains("gives 2"), "{why}");
 }
 
+/// `set_track` tells the agent the value it writes: a spring overshooting past
+/// a width's range at the design time is said held at 0, as the design is.
+///
+/// flip: `design_moves` reading `sample` → fails at "says what it wrote".
+#[test]
+fn set_track_says_an_overshoot_held_within_its_range() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, _, _] = motion_page(&mut doc, &mut ids, page);
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "design_ms": 300 } }),
+    );
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "Width", "keys": [
+            { "ms": 0, "value": 10,
+              "ease": { "Spring": { "mass": 1.0, "stiffness": 100.0, "damping": 2.0 } } },
+            { "ms": 400, "value": 0 },
+        ] }),
+    )
+    .expect("keyed");
+    let said = done.said.unwrap_or_default();
+    assert!(
+        said.contains("width is now 0 ") && !said.contains('-'),
+        "says what it wrote: {said}"
+    );
+}
+
 /// `set_timeline` moving a main's design time leaves each instance drawn where
 /// it was at every time: a plain one, one turned against its main, and one that
 /// overrides the main's y.

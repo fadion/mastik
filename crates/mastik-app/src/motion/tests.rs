@@ -105,6 +105,46 @@ fn edit(f: &mut F, tx: Transaction, cx: Ctx) -> Vec<(NodeId, Property)> {
     rw.keyed
 }
 
+/// A spring's overshoot is read within the width's range: an edit at the
+/// playhead leaves the design's width at 0, not past it, and a key at an
+/// overshooting time takes 0.
+///
+/// flip: `rewrite` reading the design time with `sample` → fails at "the
+/// design width held"; `value_at` reading `sample` → fails at "keyed within
+/// its range".
+#[test]
+fn an_overshooting_spring_is_read_within_its_range() {
+    let mut f = fixture();
+    let (card, screen) = (f.card, f.screen);
+    let mut shrink = numbers(&mut f.ids, Property::Width, &[(0, 10.0), (400, 0.0)]);
+    shrink.value.keys[0].ease = Ease::Spring {
+        mass: 1.0,
+        stiffness: 100.0,
+        damping: 2.0,
+    };
+    let ops = settle_node(&f.doc, &f.res, card, vec![shrink], 300, false);
+    apply(&mut f, Transaction(ops));
+    let at = |ms| Ctx {
+        owner: screen,
+        at: ms,
+        design_ms: 300,
+        auto_key: false,
+        resize_scale: false,
+    };
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetGeometry {
+            id: card,
+            geometry: GeometryPatch::Size(Size::new(20.0, 50.0)),
+        }]),
+        at(0),
+    );
+    let width = f.doc.get(card).unwrap().kind().box_size().unwrap().width;
+    assert!(width >= 0.0, "the design width held: {width}");
+    let tx = toggle_key(&f.doc, &f.res, &mut f.ids, at(300), card, Property::Width).expect("a key");
+    f.doc.apply(&tx).expect("keyed within its range");
+}
+
 /// A move at the playhead keys the keyed axis there and moves the design on
 /// the other, from the layer as drawn.
 ///
