@@ -432,7 +432,6 @@ fn the_report_lists_the_motion() {
     for line in [
         "layer “Card”, x: spring at 200 ms written as linear() with ",
         "layer “Tail”, x: 1 key past the timeline's end never plays",
-        "layer “Tail”, x: its last segment runs past the timeline's end, sampled at 60 fps up to it",
         "layer “Gone”: its fill colour track names a fill that is gone, so it is skipped",
     ] {
         assert!(

@@ -376,8 +376,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   settle time carries the next value; cut by the next key, its `linear()` ends short of 1. A
   spring's stops are clamped where the evaluator clamps: 0–1 for a colour, which it mixes, and at
   a bounded number's bound. Visibility's keyframes step at their end (`steps(1, jump-end)`)
-  whatever the eases say. A segment running past the end is sampled from `sample` every frame up
-  to 100%, and keys past it never play.
+  whatever the eases say. Keys past the length never play, as the player leaves them out: the
+  last key within it holds to 100%, and a track with none within it writes no stop, so the
+  design shows. `get_motion` samples the same.
 - **The static rule draws the design.** Every `var()` carries the design as its fallback, so
   *Copy as CSS* and reduced motion draw it.
   - Offsets go in `translate`, summed with the walk's own (`calc(-50% + var(--m-x, 0px))`).

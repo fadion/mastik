@@ -282,7 +282,10 @@ fn owner_json(
                             for t in tracks {
                                 values.insert(
                                     keying::track_name(n, t.property),
-                                    json!(value_words(t.property, sampled(t, here))),
+                                    json!(value_words(
+                                        t.property,
+                                        sampled(n, t, timeline.length_ms, here)
+                                    )),
                                 );
                             }
                             let mut layer =
@@ -323,9 +326,32 @@ fn on_timeline(timeline: &Timeline, ms: u32, late: f64) -> f64 {
     }
 }
 
-/// `track`'s value `ms` into its timeline, held within the property's range as
-/// the player holds a spring's overshoot.
-fn sampled(track: &Track, ms: f64) -> Value {
+/// `track`'s value `ms` into a timeline `length_ms` long, held within the
+/// property's range as the player holds a spring's overshoot. Keys past the
+/// length are left out as the player leaves them; a track with none left shows
+/// `n`'s design.
+fn sampled(n: &mastik_core::Node, track: &Track, length_ms: u32, ms: f64) -> Value {
+    let cut;
+    let track = match track.keys.iter().any(|k| k.ms > length_ms) {
+        false => track,
+        true => {
+            cut = Track {
+                keys: track
+                    .keys
+                    .iter()
+                    .filter(|k| k.ms <= length_ms)
+                    .cloned()
+                    .collect(),
+                ..track.clone()
+            };
+            &cut
+        }
+    };
+    if track.keys.is_empty()
+        && let Some(design) = keying::design_value(n, track.property)
+    {
+        return design;
+    }
     match sample(track, ms) {
         Value::Number(v) => Value::Number(
             track

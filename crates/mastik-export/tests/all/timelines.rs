@@ -168,3 +168,55 @@ fn a_lists_stagger_delays_each_row() {
         "{says:?}"
     );
 }
+
+/// Keys past the timeline's length are left out before sampling, as the
+/// player leaves them: the last key within it holds, and a track with none
+/// within it shows the design.
+///
+/// flip: `sampled` sampling the whole track → fails at "the last key within
+/// the length holds".
+#[test]
+fn keys_past_the_length_never_play() {
+    let mut ids = IdSource::new(0x7B);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, title, late] = [(); 3].map(|_| ids.mint());
+    doc.apply(&Transaction(vec![
+        frame(board, page, 400.0, (0.0, 0.0), "Screen"),
+        frame(title, board, 100.0, (0.0, 0.0), "Title"),
+        frame(late, board, 100.0, (0.0, 40.0), "Late"),
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: title,
+            tracks: keyed_by_position([track(
+                Property::Opacity,
+                &[(0, 0.0), (300, 1.0), (2000, 0.0)],
+            )]),
+        },
+        Operation::SetTracks {
+            id: late,
+            tracks: keyed_by_position([track(Property::Opacity, &[(1500, 0.2), (2000, 0.6)])]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let got = values_at(&doc, &res, board, 500);
+    let of = |id: NodeId| {
+        got.iter()
+            .find(|(w, _)| *w == id.to_wire())
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(
+        of(title),
+        Some("100%"),
+        "the last key within the length holds"
+    );
+    assert_eq!(of(late), Some("100%"), "the design shows");
+}

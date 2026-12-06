@@ -760,8 +760,9 @@ struct Stop {
 
 /// `track` as the keyframe blocks of a timeline `length_ms` long animating
 /// `property`, and what the report should say of it. Keys past the length never
-/// play: a segment running past the end is sampled every frame up to it. A held
-/// property's keyframes all step at their end, whatever the keys' eases say.
+/// play, as the player leaves them out: the last key within it holds to the
+/// end, and a track with none within it writes no stop, so the design shows. A
+/// held property's keyframes all step at their end, whatever the keys' eases say.
 pub(crate) fn keyframes(
     track: &Track,
     property: &str,
@@ -782,20 +783,13 @@ pub(crate) fn keyframes(
         });
     }
     let playing = keys.len() - past;
-    if playing == 0 {
-        stops.push(Stop {
-            at: vec!["0%".into(), "100%".into()],
-            value: value(sample(track, length)),
-            timing: None,
-        });
-    }
     for (i, a) in keys[..playing].iter().enumerate() {
         let mut at = Vec::new();
         if i == 0 && a.ms > 0 {
             at.push("0%".to_string());
         }
         at.push(pct(f64::from(a.ms), length));
-        let next: Option<&Key> = keys.get(i + 1);
+        let next: Option<&Key> = keys[..playing].get(i + 1);
         match next {
             None => {
                 if a.ms < length_ms {
@@ -806,31 +800,6 @@ pub(crate) fn keyframes(
                     value: value(a.value),
                     timing: None,
                 });
-            }
-            Some(b) if b.ms > length_ms => {
-                stops.push(Stop {
-                    at,
-                    value: value(a.value),
-                    timing: None,
-                });
-                let mut t = f64::from(a.ms) + FRAME_MS;
-                while t < length - 1e-6 {
-                    stops.push(Stop {
-                        at: vec![pct(t, length)],
-                        value: value(sample(track, t)),
-                        timing: None,
-                    });
-                    t += FRAME_MS;
-                }
-                stops.push(Stop {
-                    at: vec!["100%".into()],
-                    value: value(sample(track, length)),
-                    timing: None,
-                });
-                notes.push(
-                    "its last segment runs past the timeline's end, sampled at 60 fps up to it"
-                        .into(),
-                );
             }
             Some(b) => {
                 let gap = f64::from(b.ms - a.ms);
@@ -1888,33 +1857,37 @@ mod tests {
         );
     }
 
-    /// Keys past the length never play: the segment running past it is sampled
-    /// up to the end, and the report says so.
+    /// Keys past the length never play, as the player leaves them out: the last
+    /// key within it holds to the end, a track with none within it writes no
+    /// stop, and the report says so.
     ///
-    /// flip: `keyframes` never taking its past-the-end arm → fails at "the value
-    /// at the end".
+    /// flip: `keyframes` heading for the first key past the end → fails at "the
+    /// last key within it holds".
     #[test]
-    fn keys_past_the_end_are_sampled_up_to_it() {
+    fn keys_past_the_end_never_play() {
         let n = Value::Number;
+        let lin = Ease::Curve(Easing::Linear);
         let t = track(
             Property::Opacity,
-            &[
-                (0, n(0.0), Ease::Curve(Easing::Linear)),
-                (2000, n(1.0), Ease::default()),
-            ],
+            &[(0, n(0.0), lin), (300, n(1.0), lin), (1000, n(0.0), lin)],
         );
         let mut notes = Vec::new();
-        let f = keyframes(&t, "--m-op", 1000, &mut notes);
+        let f = keyframes(&t, "--m-op", 500, &mut notes);
         assert!(
-            f.contains("  100% { --m-op: 0.5; }"),
-            "the value at the end: {f}"
+            f.ends_with("  60%, 100% { --m-op: 1; }\n"),
+            "the last key within it holds: {f}"
         );
-        assert!(
-            !f.contains("--m-op: 1;"),
-            "the key past the end never plays: {f}"
+        assert!(!f.contains("--m-op: 0;\n"), "{f}");
+        assert_eq!(notes, ["1 key past the timeline's end never plays"]);
+
+        let all_past = track(
+            Property::Opacity,
+            &[(1500, n(0.2), lin), (2000, n(1.0), lin)],
         );
-        assert_eq!(notes[0], "1 key past the timeline's end never plays");
-        assert!(notes[1].contains("sampled at 60 fps"), "{notes:?}");
+        let mut notes = Vec::new();
+        let f = keyframes(&all_past, "--m-op", 1000, &mut notes);
+        assert_eq!(f, "", "no stop, so the design shows");
+        assert_eq!(notes, ["2 keys past the timeline's end never play"]);
     }
 
     /// A spring on a bounded number stops at its bound, as the evaluator clamps
