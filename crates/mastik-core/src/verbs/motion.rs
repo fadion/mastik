@@ -584,6 +584,12 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         .and_then(|_| unplaced(ctx.doc, id))
         .into_iter()
         .collect();
+    said.extend(stops_playing(
+        ctx.doc,
+        id,
+        own.unwrap_or_default(),
+        next.unwrap_or_default(),
+    ));
     if design_ms == own.unwrap_or_default().design_ms {
         return Ok(saying_all(Done::ops(ops), &said));
     }
@@ -782,6 +788,40 @@ pub(super) fn set_instance_motion(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Don
                 .to_owned(),
         ),
     })
+}
+
+/// What `owner`'s timeline going from `was` to `now` stops playing, one
+/// sentence each: keys a shorter length leaves past its end, and the instance
+/// clocks a scroll or view drive stops reading.
+fn stops_playing(doc: &Document, owner: NodeId, was: Timeline, now: Timeline) -> Vec<String> {
+    let mut out = Vec::new();
+    let past = keyed_members(doc, owner)
+        .iter()
+        .flat_map(|(_, tracks)| tracks.iter().flat_map(|t| &t.keys))
+        .filter(|k| k.ms > now.length_ms && k.ms <= was.length_ms)
+        .count();
+    if past > 0 {
+        out.push(format!(
+            "{} now past the timeline's length, {} ms, and never {}",
+            super::plural(past, "key lies", "keys lie"),
+            now.length_ms,
+            if past == 1 { "plays" } else { "play" },
+        ));
+    }
+    if was.drive.is_time() && !now.drive.is_time() {
+        let clocked = crate::component::instances_of(doc, owner)
+            .into_iter()
+            .filter(|i| doc.get(*i).is_some_and(|n| !n.clock().is_empty()))
+            .count();
+        if clocked > 0 {
+            out.push(format!(
+                "{} a clock of its own, which a timeline following a scroll or the view does not \
+                 read: its delay, speed and passes do nothing until the timeline plays over time",
+                super::plural(clocked, "instance sets", "instances set"),
+            ));
+        }
+    }
+    out
 }
 
 /// What `track` says of a spring that the next key cuts short: the first key

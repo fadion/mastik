@@ -10152,6 +10152,55 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
     );
 }
 
+/// `set_timeline` says what its change stops playing: keys a shorter length
+/// leaves past its end, and instance clocks a view drive stops reading.
+///
+/// flip: `set_timeline` without `stops_playing` → fails at "the key past".
+#[test]
+fn set_timeline_says_what_stops_playing() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, main, inst] = motion_page(&mut doc, &mut ids, page);
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "X",
+                "keys": [{ "ms": 0, "value": 0 }, { "ms": 900, "value": 40 }] }),
+    );
+    let said = answer(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "length_ms": 500 } }),
+    )
+    .expect("shortened")
+    .said
+    .unwrap_or_default();
+    assert!(
+        said.contains("1 key lies now past the timeline's length, 500 ms"),
+        "the key past: {said}"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": inst.to_wire(), "clock": { "delay_ms": 200 } }),
+    );
+    let said = answer(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "drive": { "view": "enter" } } }),
+    )
+    .expect("in view")
+    .said
+    .unwrap_or_default();
+    assert!(
+        said.contains("1 instance sets a clock"),
+        "the clock: {said}"
+    );
+}
+
 /// A bare item word in another case or with separators names the layer's one
 /// item of that kind, as every other property word is put right.
 ///
