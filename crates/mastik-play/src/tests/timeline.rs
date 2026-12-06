@@ -720,14 +720,10 @@ fn a_change_of_state_starts_the_variants_timeline_after_the_morph() {
     assert!(close(o, 0.5), "half way after the morph: {o:?}");
 }
 
-/// A list's stagger plays each row late by its place: the rows fading in from
-/// the screen's timeline stand at 0.5, 0.3 and 0.1 a quarter second in, and a
-/// row's own clock (its main nudging its inside) lags the same way.
-///
-/// flip: `pose_now` leaving out the row's own stagger → fails at "row 1
-/// behind"; leaving out the owner's → fails at "its inside lags too".
-#[test]
-fn a_lists_stagger_plays_each_row_late_by_its_place() {
+/// Screen *A* holding a list of three rows, 100 ms apart: each row fades in
+/// over A's 500 ms timeline, and its main moves its *Dot* 50 px over its own
+/// 500 ms one. Returns the screen and the rows, template first.
+fn staggered_rows() -> (Fx, NodeId, Vec<NodeId>) {
     use mastik_core::chart::{Column, ColumnId, Table};
     use mastik_core::list::{DataSet, List, Source};
     let mut fx = Fx::new();
@@ -785,7 +781,18 @@ fn a_lists_stagger_plays_each_row_late_by_its_place() {
         .chain(fx.doc.get(l).unwrap().list().unwrap().copies.clone())
         .collect();
     assert_eq!(rows.len(), 3, "fixture: three rows");
+    (fx, a, rows)
+}
 
+/// A list's stagger plays each row late by its place: the rows fading in from
+/// the screen's timeline stand at 0.5, 0.3 and 0.1 a quarter second in, and a
+/// row's own clock (its main nudging its inside) lags the same way.
+///
+/// flip: `pose_now` leaving out the row's own stagger → fails at "row 1
+/// behind"; leaving out the owner's → fails at "its inside lags too".
+#[test]
+fn a_lists_stagger_plays_each_row_late_by_its_place() {
+    let (fx, a, rows) = staggered_rows();
     let mut p = fx.play(a);
     p.tick(250.0);
     let fades: Vec<Option<f32>> = rows.iter().map(|r| drawn(&p, *r).0).collect();
@@ -801,6 +808,27 @@ fn a_lists_stagger_plays_each_row_late_by_its_place() {
     };
     assert_eq!(inside(&p, rows[0]), Some(25.0), "the template's inside");
     assert_eq!(inside(&p, rows[2]), Some(5.0), "its inside lags too");
+}
+
+/// Play keeps ticking until the last row of a staggered list ends its run,
+/// and stops once it has.
+///
+/// flip: `timelines_due` leaving out the stagger → fails at "the last row
+/// still fading".
+#[test]
+fn a_staggered_list_keeps_play_ticking_until_its_last_row_ends() {
+    let (fx, a, rows) = staggered_rows();
+    let mut p = fx.play(a);
+    p.tick(510.0);
+    assert!(
+        p.is_animating() && p.is_moving(),
+        "the last row still fading: {:?}",
+        drawn(&p, rows[2]).0
+    );
+    p.tick(200.0);
+    assert!(close(drawn(&p, rows[2]).0, 1.0), "the last row in");
+    assert!(!p.is_moving(), "every row has ended its run");
+    assert_eq!(p.next_due(), None, "nothing waits");
 }
 
 /// A layer on a path plays along the path's shape from where it stands: half

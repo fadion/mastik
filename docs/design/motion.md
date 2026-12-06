@@ -671,8 +671,10 @@ the exported page and a take's video (`play.md`).
 - **Clocks are kept by owner id** (`Timelines::clocks`), so a re-clone after a refused live edit,
   or a `rebase`, keeps them running. The re-clone cuts every move short, so a clock still waiting
   for one starts then. An owner an edit removed loses its clock. `timelines_due`
-  reads each owner's clock (delay, speed, passes); a held one redraws nothing, and a
-  scroll-driven one asks for no frames, since time moves nothing.
+  reads each owner's clock (delay, speed, passes) and keeps play ticking past its run by the
+  largest stagger among the layers it poses, so a list's last row finishes. A held one redraws
+  only as its delay and stagger run out, and a scroll-driven one asks for no frames, since time
+  moves nothing.
 - **A scroll-driven owner's time is its scroller's** (*Scroll-driven timelines*): `length ×
   clamp((offset − from) / (to − from), 0, 1)` (`Player::scrolled_share`), in view
   `ViewRange::progress` of the use's drawn root, its world bounds, against its scroller's view

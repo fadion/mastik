@@ -579,14 +579,22 @@ impl Player {
             let Clock::Running { start } = *clock else {
                 continue;
             };
-            if !self
+            // The latest any layer it poses plays: a list row runs late by its
+            // stagger, as `pose_now` applies it.
+            let stagger = |x| mastik_core::list::stagger_of(&self.doc, x);
+            let Some(late) = self
                 .timelines
                 .layers
-                .values()
-                .any(|o| o.iter().any(|(o, _)| o == owner))
-            {
+                .iter()
+                .flat_map(|(id, o)| o.iter().map(move |o| (*id, o)))
+                .filter(|(_, (o, _))| o == owner)
+                .map(|(id, (_, by_parent))| {
+                    stagger(*owner) + if *by_parent { stagger(id) } else { 0.0 }
+                })
+                .reduce(f64::max)
+            else {
                 continue;
-            }
+            };
             let (timeline, clock, _) = self.played_by(*owner);
             // A scroll redraws what follows it; time asks for nothing.
             if !timeline.drive.is_time() {
@@ -601,14 +609,15 @@ impl Player {
             };
             let run = f64::from(timeline.length_ms) * passes / clock.speed;
             let waits = f64::from(clock.delay_ms).max(0.0);
-            // A held clock changes once, when its delay runs out.
+            // A held clock changes when its delay runs out, and its staggered
+            // rows over the `late` after that.
             let next = match clock.repeat {
                 Repeat::Hold if self.now >= start => start + waits,
                 _ => start,
             };
             if self.now < next {
                 due = Some(due.map_or(next, |d| d.min(next)));
-            } else if clock.repeat != Repeat::Hold && self.now < start + waits + run {
+            } else if self.now < start + waits + run + late {
                 playing = true;
             }
         }
