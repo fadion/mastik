@@ -396,8 +396,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   - A path track writes `offset-path: path("…")` (`Walk::offset_path`, `motion::css_path`): the
     route in px from the element's own top-left, where browsers measure `path()`, shifted so its
     point at the design distance is the `offset-anchor`, the layer's pivot as drawn. The design
-    then stands where it is, and every other distance moves it as `Pose::follow` does.
-    `offset-rotate` is `0deg`, or with `turn` `auto` less the design tangent (`auto -30deg`);
+    then stands where it is, and every other distance moves it as `Pose::follow` does. A closed
+    route is written open, its close a line back to the start, since CSS wraps a closed path's
+    100% to 0% where the player ends on the closing segment's tangent. `offset-rotate` is `0deg`, or with `turn` `auto` less the design tangent (`auto -30deg`);
     `offset-distance: var(--m-path, <design>%)`. A layer drawn as a picture (`Placed::Picture`)
     leaves it out, and one whose path is gone or has no outline skips it, each reported.
     `code_motion_path.rs` pins it in a browser against the evaluator's pose.

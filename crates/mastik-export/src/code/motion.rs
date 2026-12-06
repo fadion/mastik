@@ -644,18 +644,38 @@ pub(super) fn percent(v: f64) -> String {
     format!("{}%", num(v * 100.0, 4))
 }
 
-/// `path` as the data of CSS `path()`, in px to two places.
+/// `path` as the data of CSS `path()`, in px to two places. A close is written
+/// as a line back to the start, or nothing where the path is already there: on
+/// a closed path CSS wraps 100% to 0% and turns by the first segment, where the
+/// player stops at the end of the closing one.
 pub(super) fn css_path(path: &mastik_core::kurbo::BezPath) -> String {
     use mastik_core::kurbo::PathEl;
     let p = |p: Point| format!("{} {}", num(p.x, 2), num(p.y, 2));
     let mut out: Vec<String> = Vec::new();
+    let (mut start, mut at) = (Point::ZERO, Point::ZERO);
     for el in path.elements() {
         out.push(match *el {
-            PathEl::MoveTo(a) => format!("M {}", p(a)),
-            PathEl::LineTo(a) => format!("L {}", p(a)),
-            PathEl::QuadTo(a, b) => format!("Q {} {}", p(a), p(b)),
-            PathEl::CurveTo(a, b, c) => format!("C {} {} {}", p(a), p(b), p(c)),
-            PathEl::ClosePath => "Z".into(),
+            PathEl::MoveTo(a) => {
+                (start, at) = (a, a);
+                format!("M {}", p(a))
+            }
+            PathEl::LineTo(a) => {
+                at = a;
+                format!("L {}", p(a))
+            }
+            PathEl::QuadTo(a, b) => {
+                at = b;
+                format!("Q {} {}", p(a), p(b))
+            }
+            PathEl::CurveTo(a, b, c) => {
+                at = c;
+                format!("C {} {} {}", p(a), p(b), p(c))
+            }
+            PathEl::ClosePath if at == start => continue,
+            PathEl::ClosePath => {
+                at = start;
+                format!("L {}", p(start))
+            }
         });
     }
     out.join(" ")
@@ -2022,5 +2042,27 @@ mod tests {
         );
         let f = keyframes(&x, "--m-x", 400, &mut notes);
         assert!(f.contains("cubic-bezier(0.18, 0.89, 0.32, 1.28)"), "{f}");
+    }
+
+    /// A closed route is written open, its close a line back to the start, so
+    /// CSS ends on the closing segment's tangent as the player does rather than
+    /// wrapping 100% to the first segment's.
+    ///
+    /// flip: `css_path` writing `Z` → fails at "no close".
+    #[test]
+    fn a_closed_route_is_written_open() {
+        use mastik_core::kurbo::Shape;
+        let square = mastik_core::kurbo::Rect::new(0.0, 0.0, 40.0, 20.0).to_path(0.1);
+        assert_eq!(
+            css_path(&square),
+            "M 0 0 L 40 0 L 40 20 L 0 20 L 0 0",
+            "no close"
+        );
+        let mut back = mastik_core::kurbo::BezPath::new();
+        back.move_to((0.0, 0.0));
+        back.line_to((10.0, 0.0));
+        back.line_to((0.0, 0.0));
+        back.close_path();
+        assert_eq!(css_path(&back), "M 0 0 L 10 0 L 0 0", "already there");
     }
 }
