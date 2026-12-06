@@ -1044,9 +1044,13 @@ impl MastikApp {
             return;
         };
         if let Some(to) = design_to {
-            let tx = super::retime_design(&self.session.doc, &self.session.resolved, owner, to);
-            self.session.name_step("Move design time", icon::KEYFRAME);
-            self.commit_edit(tx);
+            match super::retime_design(&self.session.doc, &self.session.resolved, owner, to) {
+                Ok(tx) => {
+                    self.session.name_step("Move design time", icon::KEYFRAME);
+                    self.commit_edit(tx);
+                }
+                Err(why) => self.session.info(why),
+            }
         } else if let Some(next) = set
             && next.check().is_ok()
         {

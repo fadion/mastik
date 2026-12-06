@@ -874,7 +874,7 @@ Each is one step, every layer it touches settled by `settle_node`.
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
 | `move_keys` | a drag in the lanes, the arrows | The picked keys moved as a group by one delta, which stops where the earliest would pass 0 or the latest the length, so the group keeps its spacing; a key landing on an unpicked one replaces it; `Alt` copies |
 | `set_key_times` | the Key popover's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
-| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there |
+| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there. Refused on the status line where no design could hold it, by `set_timeline`'s rule (`breaks_design`): a scale off 100%, or an x or y off 0 on a layer its layout places. The Key popover's *Value* is refused by the same rule |
 | `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |
 
 ### The timeline panel

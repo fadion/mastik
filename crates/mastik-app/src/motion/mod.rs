@@ -1587,7 +1587,14 @@ pub(crate) fn retime_design(
     res: &Resolved,
     owner: NodeId,
     design_ms: u32,
-) -> Transaction {
+) -> Result<Transaction, String> {
+    if let Some(why) = members(doc, owner).into_iter().find_map(|(id, _)| {
+        let n = doc.get(id)?;
+        let side = keying::by_parent_in(doc, id, owner);
+        breaks_design(doc, id, n.tracks(), side, design_ms)
+    }) {
+        return Err(format!("The design time can't move there: {why}"));
+    }
     let timeline = mastik_core::motion::Timeline {
         design_ms,
         ..keying::timeline_of(doc, owner)
@@ -1611,7 +1618,35 @@ pub(crate) fn retime_design(
             side,
         ));
     }
-    Transaction(ops)
+    Ok(Transaction(ops))
+}
+
+/// Why `side`'s `tracks` of `id`, settled at `design_ms`, would leave the layer
+/// off its design, in the status line's words: a scale off 100% there, or an
+/// offset on a layer its parent's layout places. The rule `set_track` and
+/// `set_timeline` refuse by (`verbs::design_breaks`).
+pub(crate) fn breaks_design(
+    doc: &Document,
+    id: NodeId,
+    tracks: &[Keyed<Track>],
+    side: bool,
+    design_ms: u32,
+) -> Option<String> {
+    let t = tracks
+        .iter()
+        .filter(|t| t.by_parent == side)
+        .find(|t| mastik_core::verbs::design_breaks(doc, id, t, design_ms).is_some())?;
+    let name = doc
+        .get(id)
+        .map(|n| n.name().to_string())
+        .unwrap_or_default();
+    let prop = property_name(doc, id, t.property);
+    Some(match t.property {
+        Property::X | Property::Y => {
+            format!("its layout places “{name}”, so its {prop} must be 0 at the design time")
+        }
+        _ => format!("“{name}”'s {prop} must be 100% at the design time"),
+    })
 }
 
 /// Every key time on the scope's timeline, sorted and once each: what `[` and

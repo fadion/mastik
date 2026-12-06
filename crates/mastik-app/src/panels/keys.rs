@@ -224,7 +224,7 @@ impl MastikApp {
             egui::Id::unique("motion-key-value"),
         );
         let mut ms = motion::panel::scrub_held(ui, time_held, was);
-        let mut out: Option<Transaction> = None;
+        let mut out: Option<Result<Transaction, String>> = None;
         let mut name = if refs.len() == 1 {
             "Move key"
         } else {
@@ -268,7 +268,7 @@ impl MastikApp {
                     to,
                     design_ms,
                 );
-                out = Some(tx);
+                out = Some(Ok(tx));
                 self.session.motion.selected = moved;
             }
             match (&numbers, values.first()) {
@@ -342,9 +342,13 @@ impl MastikApp {
                 }
             }
         });
-        if let Some(tx) = out {
-            self.session.name_step(name, icon::KEYFRAME);
-            self.commit_edit(tx);
+        match out {
+            Some(Ok(tx)) => {
+                self.session.name_step(name, icon::KEYFRAME);
+                self.commit_edit(tx);
+            }
+            Some(Err(why)) => self.session.info(why),
+            None => {}
         }
     }
 
@@ -387,7 +391,12 @@ impl MastikApp {
     }
 
     /// The edit setting every key in `refs` to `v`.
-    fn key_value_tx(&self, refs: &[KeyRef], v: Value, design_ms: u32) -> Transaction {
+    fn key_value_tx(
+        &self,
+        refs: &[KeyRef],
+        v: Value,
+        design_ms: u32,
+    ) -> Result<Transaction, String> {
         let mut nodes: Vec<NodeId> = refs.iter().map(|k| k.node).collect();
         nodes.sort();
         nodes.dedup();
@@ -409,16 +418,22 @@ impl MastikApp {
                     }
                 }
             }
+            let side = motion::side_of(n, refs);
+            if let Some(why) =
+                motion::breaks_design(&self.session.doc, id, &tracks, side, design_ms)
+            {
+                return Err(format!("That key can't take this value: {why}"));
+            }
             ops.extend(motion::settle_node(
                 &self.session.doc,
                 &self.session.resolved,
                 id,
                 tracks,
                 design_ms,
-                motion::side_of(n, refs),
+                side,
             ));
         }
-        Transaction(ops)
+        Ok(Transaction(ops))
     }
 
     /// *Curve*, *Spring* or *Steps*, and the rows of the one picked, written to

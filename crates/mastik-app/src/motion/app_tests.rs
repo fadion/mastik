@@ -237,6 +237,67 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// Moving the design time to where a laid-out layer's x track is off 0 is
+/// refused, as `set_timeline` refuses it: its layout keeps no design offset, so
+/// settling would lose the motion.
+///
+/// flip: `retime_design` skipping `breaks_design` → fails at "refused".
+#[test]
+fn moving_the_design_time_refuses_a_laid_out_offset() {
+    use mastik_core::container::{Display, Flex, FlexDirection};
+    let mut f = fixture();
+    let (stack, item) = (f.app.session.ids.mint(), f.app.session.ids.mint());
+    let frame = |id, parent, at: (f64, f64)| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(100.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some("Arrow".into()),
+    };
+    let track = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(100.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(stack, f.screen, (200.0, 100.0)),
+        frame(item, stack, (0.0, 0.0)),
+        Operation::SetDisplay {
+            id: stack,
+            display: Some(Display::Flex(Flex {
+                direction: FlexDirection::Row,
+                ..Default::default()
+            })),
+        },
+        Operation::SetTracks {
+            id: item,
+            tracks: vec![track],
+        },
+    ])));
+    let got = super::retime_design(&f.app.session.doc, &f.app.session.resolved, f.screen, 500);
+    let why = got.expect_err("refused");
+    assert!(why.contains("Arrow"), "{why}");
+}
+
 /// A timeline shortened under the playhead takes the playhead to its new end,
 /// so a key made next lands inside the length.
 ///
@@ -472,7 +533,8 @@ fn moving_the_design_time_re_derives_the_design() {
     f.app.set_motion_mode(true);
     f.app.motion_seek(500.0);
     f.app.session.refresh_playhead();
-    let tx = super::retime_design(&f.app.session.doc, &f.app.session.resolved, f.screen, 500);
+    let tx =
+        super::retime_design(&f.app.session.doc, &f.app.session.resolved, f.screen, 500).unwrap();
     f.app
         .session
         .name_step("Move design time", crate::theme::icon::KEYFRAME);
