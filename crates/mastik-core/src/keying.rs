@@ -8,7 +8,7 @@
 
 use crate::id::NodeId;
 use crate::item::{ItemId, Keyed};
-use crate::motion::eval::sample;
+use crate::motion::eval::{sample, sample_in_range};
 use crate::motion::{Ease, Key, Pose, Property, Timeline, Track, Value};
 use crate::op::{Operation, Transaction};
 use crate::variable::BrushSource;
@@ -605,7 +605,7 @@ pub fn along(
         return none;
     };
     let design = f64::from(design_ms_of(doc, id, t.by_parent));
-    let Some(d) = sample(t, design).number() else {
+    let Some(d) = sample_in_range(t, design).number() else {
         return none;
     };
     let mut only = Pose {
@@ -999,7 +999,7 @@ pub fn settle_node(
     for t in tracks.iter().filter(|t| {
         t.by_parent == by_parent && t.property.neutral().is_none() && !bound(n, t.property)
     }) {
-        match (t.property, sample(t, ms)) {
+        match (t.property, sample_in_range(t, ms)) {
             (Property::Opacity, Value::Number(v)) if (v - f64::from(n.opacity())).abs() > 1e-6 => {
                 opacity = Some(v);
             }

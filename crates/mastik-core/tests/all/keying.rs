@@ -1532,6 +1532,31 @@ fn settling_writes_no_value_over_a_bound_field() {
     assert_eq!(n.opacity_var(), Some(num), "the opacity stays bound");
 }
 
+/// A spring overshooting its range at the design time settles the field at the
+/// range's end, as the player draws it, never at a negative width.
+///
+/// flip: `settle_node` writing the raw sample → fails at "held at 0".
+#[test]
+fn settling_holds_an_overshoot_within_the_range() {
+    let mut f = fixture();
+    let mut shrink = numbers(&mut f.ids, Property::Width, &[(0, 10.0), (400, 0.0)]);
+    shrink.value.keys[0].ease = mastik_core::motion::Ease::Spring {
+        mass: 1.0,
+        stiffness: 100.0,
+        damping: 2.0,
+    };
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let ops = keying::settle_node(&f.doc, &res, f.card, vec![shrink.clone()], 300, false);
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let width = f.doc.get(f.card).unwrap().kind().box_size().unwrap().width;
+    let raw = match mastik_core::motion::eval::sample(&shrink.value, 300.0) {
+        Value::Number(v) => v,
+        Value::Color(_) => unreachable!(),
+    };
+    assert!(raw < 0.0, "the spring overshoots there: {raw}");
+    assert_eq!(width, 0.0, "held at 0");
+}
+
 /// An edit of a keyed number outside Motion mode shifts its track by the change
 /// (a stroke's width, the radius, the width); a colour or visibility edit
 /// becomes the track's key at the design time.

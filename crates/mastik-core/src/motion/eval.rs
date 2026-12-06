@@ -286,23 +286,31 @@ pub fn timeline_at(clock: &Clock, length_ms: f64, elapsed: f64) -> At {
 pub fn pose(tracks: &[Keyed<Track>], by_parent: bool, ms: f64) -> Pose {
     let mut pose = Pose::default();
     for t in tracks.iter().filter(|t| t.by_parent == by_parent) {
-        match (t.property, sample(t, ms)) {
+        match (t.property, sample_in_range(t, ms)) {
             (Property::X, Value::Number(v)) => pose.offset.x = v,
             (Property::Y, Value::Number(v)) => pose.offset.y = v,
             (Property::Rotation, Value::Number(v)) => pose.rotation = v,
             (Property::ScaleX, Value::Number(v)) => pose.scale.x = v,
             (Property::ScaleY, Value::Number(v)) => pose.scale.y = v,
-            // A spring may overshoot; opacity cannot.
-            (Property::Opacity, Value::Number(v)) => pose.opacity = Some(v.clamp(0.0, 1.0)),
-            // A spring may overshoot every other bounded number too.
-            (p, Value::Number(v)) => {
-                let v = p.range().map_or(v, |r| v.clamp(*r.start(), *r.end()));
-                pose.values.push((p, Value::Number(v)));
-            }
+            (Property::Opacity, Value::Number(v)) => pose.opacity = Some(v),
             (p, v) => pose.values.push((p, v)),
         }
     }
     pose
+}
+
+/// [`sample`], a number held within its property's range: a spring may
+/// overshoot, and no field takes a value past its range.
+pub fn sample_in_range(track: &Track, ms: f64) -> Value {
+    match sample(track, ms) {
+        Value::Number(v) => Value::Number(
+            track
+                .property
+                .range()
+                .map_or(v, |r| v.clamp(*r.start(), *r.end())),
+        ),
+        v => v,
+    }
 }
 
 /// A damped spring pulling from 0 to 1, from rest.
