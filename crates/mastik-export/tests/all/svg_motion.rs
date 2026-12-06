@@ -924,7 +924,7 @@ fn slide_around(doc: &mut Document, inst: NodeId) {
 }
 
 /// The `<g>` line of `id`'s motion group in `svg`.
-fn group_of<'a>(svg: &'a str, id: NodeId) -> &'a str {
+fn group_of(svg: &str, id: NodeId) -> &str {
     let class = format!("m{}", id.to_wire().replace(':', "_"));
     svg.lines()
         .find(|l| l.contains(&format!("<g class=\"{class}\"")))
