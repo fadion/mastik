@@ -2298,18 +2298,24 @@ fn header_menu<R>(
         .map(|r| r.inner)
 }
 
-/// The value this pass of a field that lands on release: the one its scrub
-/// holds under `id`, else `stored`. A field reset to the stored value every
-/// pass would scrub only the pass's own movement.
+/// The value this pass of a field that lands on release: the one its scrub or
+/// typing holds under `id`, else `stored`. A field reset to the stored value
+/// every pass would scrub only the pass's own movement. On `Escape` it is
+/// `stored`, so the pass where typing loses focus to it lands nothing.
 pub(crate) fn scrub_held(ui: &egui::Ui, id: egui::Id, stored: f64) -> f64 {
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return stored;
+    }
     ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(stored)
 }
 
 impl MastikApp {
-    /// Keep `value` under `id` while `resp`'s scrub lasts, for [`scrub_held`] to
-    /// hand back, and drop it after. While it lasts the scrub is a gesture in
-    /// flight, so `Escape` or a right-click calls it off and puts the stored
-    /// number back, rather than closing the menu or card around it.
+    /// Keep `value` under `id` while `resp`'s scrub or typing lasts, for
+    /// [`scrub_held`] to hand back, and drop it after: a typed number must reach
+    /// the pass that loses focus, or `Enter` lands the stored one. While it lasts
+    /// the edit is a gesture in flight, so `Escape` or a right-click calls it off
+    /// and puts the stored number back, rather than closing the menu or card
+    /// around it.
     pub(crate) fn hold_scrub(
         &mut self,
         ui: &egui::Ui,
@@ -2317,7 +2323,7 @@ impl MastikApp {
         resp: &egui::Response,
         value: f64,
     ) {
-        if resp.dragged() && !self.gesture_cancelled {
+        if (resp.dragged() || resp.has_focus()) && !self.gesture_cancelled {
             ui.data_mut(|d| d.insert_temp(id, value));
             self.in_flight.held_scrub = Some(id);
         } else {

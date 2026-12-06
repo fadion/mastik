@@ -2911,3 +2911,96 @@ fn the_timeline_comes_in_front_of_the_cards_under_the_pointer() {
     at(&mut f, egui::pos2(300.0, 200.0));
     assert!(cards(&f).bottom() > panel.top() + 20.0, "back in front");
 }
+
+/// The label of the last undo step.
+fn last_step(f: &F) -> Option<String> {
+    f.app
+        .session
+        .history
+        .done()
+        .last()
+        .map(|s| s.note.label.clone())
+}
+
+/// The Key popover's *Time* typed 0 over the 500-ms key: `Escape` calls the
+/// typing off; `Enter` lands it through the commit door, the key taking the
+/// design key's place, the design re-derived from it, the step *Move key*.
+///
+/// flip: `hold_scrub` holding the number only while dragged, or `rewrite` no
+/// longer skipping a layer whose tracks the transaction writes → fails at "one
+/// key, at the design time"; `scrub_held` ignoring `Escape` → fails at "Escape
+/// lands nothing".
+#[test]
+fn a_keys_time_typed_to_the_design_time_re_derives_the_design() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    f.app.session.motion.selected = vec![crate::motion::KeyRef {
+        node: f.card,
+        track,
+        ms: 500,
+    }];
+    f.app.session.motion.open.push(f.card);
+    pass(&f.ctx, &mut f.app, vec![]);
+    f.app.session.motion.popover = Some((f.card, track));
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let t = texts(&out);
+    let label = t
+        .iter()
+        .find(|(s, _)| s == "Time")
+        .map(|(_, r)| *r)
+        .expect("the Key popover's Time");
+    let field = t
+        .iter()
+        .find(|(s, r)| s == "500" && (r.center().y - label.center().y).abs() < 2.0)
+        .map(|(_, r)| r.center())
+        .expect("its 500");
+    let click = |pressed| egui::Event::PointerButton {
+        pos: field,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let type_0 = |f: &mut F| {
+        pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(field)]);
+        pass(&f.ctx, &mut f.app, vec![click(true)]);
+        pass(&f.ctx, &mut f.app, vec![click(false)]);
+        pass(&f.ctx, &mut f.app, vec![]);
+        assert!(f.ctx.memory(|m| m.focused()).is_some(), "fixture: focused");
+        pass(&f.ctx, &mut f.app, vec![egui::Event::Text("0".into())]);
+        // A pass between the typing and its end, as a person's would be.
+        pass(&f.ctx, &mut f.app, vec![]);
+    };
+    // `Escape` calls the typing off.
+    type_0(&mut f);
+    pass(&f.ctx, &mut f.app, vec![key(egui::Key::Escape)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert_eq!(key_times(&f), vec![vec![0, 500]], "Escape lands nothing");
+    if f.app.session.motion.popover.is_none() {
+        f.app.session.motion.popover = Some((f.card, track));
+        pass(&f.ctx, &mut f.app, vec![]);
+        pass(&f.ctx, &mut f.app, vec![]);
+    }
+    type_0(&mut f);
+    pass(&f.ctx, &mut f.app, vec![key(egui::Key::Enter)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    assert_eq!(key_times(&f), vec![vec![0]], "one key, at the design time");
+    let n = f.app.session.doc.get(f.card).unwrap();
+    assert!(
+        (n.transform().translation().x - 60.0).abs() < 1e-6,
+        "the design is the key's: {:?}",
+        n.transform()
+    );
+    assert_eq!(last_step(&f).as_deref(), Some("Move key"));
+}
