@@ -412,6 +412,39 @@ fn a_duplicate_carries_the_timeline_and_tracks() {
     assert_eq!(copy_screen.timeline(), Some(&Timeline::default()));
 }
 
+/// A copy of a screen whose timeline follows one of its scrolling frames
+/// follows the copy of that frame.
+///
+/// flip: `remap_subtree` copying the timeline raw → fails at "the copy's own
+/// scroller".
+#[test]
+fn a_copys_scroll_drive_names_the_copys_frame() {
+    use mastik_core::motion::Drive;
+    let (mut doc, mut ids, screen, card) = screen();
+    let drive = |frame| Drive::Scroll {
+        frame: Some(frame),
+        from: 0.0,
+        to: 600.0,
+    };
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: screen,
+        timeline: Some(Timeline {
+            drive: drive(card),
+            ..Timeline::default()
+        }),
+    }]))
+    .unwrap();
+    let template = doc.capture_subtree(screen).expect("captured");
+    let (nodes, _) = mastik_core::remap_subtree(&template, &mut ids).expect("copied");
+    let copy_card = nodes.iter().find(|n| n.name() == "Card").unwrap().id();
+    let copy_screen = nodes.iter().find(|n| n.name() == "Screen").unwrap();
+    assert_eq!(
+        copy_screen.timeline().unwrap().drive,
+        drive(copy_card),
+        "the copy's own scroller"
+    );
+}
+
 /// An instance's clock: the door refuses a speed out of range and no passes,
 /// takes *Hold*, plays a timeline with every unset field the timeline's own,
 /// and round-trips through the file.

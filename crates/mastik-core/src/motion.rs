@@ -230,6 +230,19 @@ impl Property {
         }
     }
 
+    /// This property with the path layer it names passed through `f`. A copy
+    /// within a document never calls it (the copy travels the same outline);
+    /// vendoring into another does, where the published id names nothing.
+    pub fn map_layers(self, f: &mut impl FnMut(NodeId) -> NodeId) -> Property {
+        match self {
+            Property::Path { layer, turn } => Property::Path {
+                layer: f(layer),
+                turn,
+            },
+            p => p,
+        }
+    }
+
     /// The property with what it may change without becoming another left out:
     /// a path track's layer and turn. One timeline keys each slot once.
     pub fn slot(self) -> Property {
@@ -617,6 +630,22 @@ impl Drive {
     /// Whether the timeline plays over time.
     pub fn is_time(&self) -> bool {
         matches!(self, Drive::Time)
+    }
+
+    /// This drive with the scrolling frame it names passed through `f`.
+    pub fn map_layers(self, f: &mut impl FnMut(NodeId) -> NodeId) -> Drive {
+        match self {
+            Drive::Scroll {
+                frame: Some(fr),
+                from,
+                to,
+            } => Drive::Scroll {
+                frame: Some(f(fr)),
+                from,
+                to,
+            },
+            d => d,
+        }
     }
 }
 

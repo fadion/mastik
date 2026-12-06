@@ -1109,6 +1109,21 @@ pub fn vendor(
             c.origin = Some(source_origin(src, kit, version, s));
             held.insert(key(s), c.id);
         }
+        // A path track names the published outline, which within the copy is
+        // the copy's: `remap_subtree` keeps it, as a copy in one document should.
+        let here: FxHashMap<NodeId, NodeId> = template
+            .iter()
+            .zip(&copy)
+            .map(|(s, c)| (s.id, c.id))
+            .collect();
+        for c in &mut copy {
+            for t in &mut c.tracks {
+                t.value.property = t
+                    .value
+                    .property
+                    .map_layers(&mut |l| here.get(&l).copied().unwrap_or(l));
+            }
+        }
         // The kit's name on the top node, for when the kit cannot be found — only
         // on a main **of this kit**: a third kit's main keeps the name it arrived
         // with, or none, rather than taking the name of the kit it came through
@@ -2082,9 +2097,19 @@ fn update_in_order(
         let n = b.scratch.get(d).ok_or(KitError::Incomplete(d))?;
         let reactions = crate::prototype::map_layers(&n.reactions, &mut |t| b.here(t).unwrap_or(t));
         let play = n.play.map_layers(&mut |t| b.here(t).unwrap_or(t));
+        let mut tracks = n.tracks.clone();
+        for t in &mut tracks {
+            t.value.property = t.value.property.map_layers(&mut |l| b.here(l).unwrap_or(l));
+        }
+        let timeline = n.timeline.map(|t| crate::motion::Timeline {
+            drive: t.drive.map_layers(&mut |l| b.here(l).unwrap_or(l)),
+            ..t
+        });
         let from = b.ops.len();
         b.push(Operation::SetReactions { id: d, reactions })?;
         b.push(Operation::SetPlay { id: d, play })?;
+        b.push(Operation::SetTracks { id: d, tracks })?;
+        b.push(Operation::SetTimeline { id: d, timeline })?;
         if b.ops.len() > from
             && let Some(t) = top_of(&b.scratch, d)
             && !changed.contains(&t)
@@ -2612,8 +2637,9 @@ impl Builder<'_> {
         let mut want = pn.clone();
         want.id = d;
         self.tokens.apply(&mut want);
-        // Reactions name the kit's layers: each pointed at the scratch's copy,
-        // and one whose copy a later sync makes pointed again once all are done.
+        // Reactions, a path track and a scroll drive name the kit's layers: each
+        // pointed at the scratch's copy, and one whose copy a later sync makes
+        // pointed again once all are done.
         let mut owed = false;
         let mut f = |t| {
             self.here(t).unwrap_or_else(|| {
@@ -2623,6 +2649,13 @@ impl Builder<'_> {
         };
         want.reactions = crate::prototype::map_layers(&want.reactions, &mut f);
         want.play = want.play.map_layers(&mut f);
+        for t in &mut want.tracks {
+            t.value.property = t.value.property.map_layers(&mut f);
+        }
+        let timeline = pn.timeline.map(|t| crate::motion::Timeline {
+            drive: t.drive.map_layers(&mut f),
+            ..t
+        });
         if owed {
             self.later_reactions.push((d, x, self.at));
         }
@@ -2693,10 +2726,7 @@ impl Builder<'_> {
             },
             Operation::SetProperties { id: d, props },
             // A main's timeline, which `state_ops` leaves out as no override.
-            Operation::SetTimeline {
-                id: d,
-                timeline: pn.timeline,
-            },
+            Operation::SetTimeline { id: d, timeline },
             Operation::SetOrigin { id: d, origin },
         ] {
             self.push(op)?;

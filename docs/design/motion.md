@@ -251,7 +251,9 @@ compose both, but for a React or Vue use (*Two owners in code*).
   door nor the loader checks it, and readers skip a path that is gone or has no outline, leaving
   the layer where it stands. A copy keeps the reference, where a reaction's target inside the copied
   layers follows the copy (`remap_subtree`): what is travelled is the shape, not its place, so a duplicate, or an instance
-  following its main's path layer, moves the same.
+  following its main's path layer, moves the same. Vendoring a kit main is the exception, since
+  the published id names nothing in the consumer: `kit::vendor` and `kit::sync` point it at the
+  vendored copy of the outline (`Property::map_layers`).
 - **Every pose folds it in**: `keying::along` gives the path's share of a pose, reading the design
   distance from the track at its own side's design time (`keying::design_ms_of`), and
   `keying::follow` adds it. `keying::pose_ops` (the playhead), the player's `pose_now` and the
@@ -265,7 +267,7 @@ compose both, but for a React or Vue use (*Two owners in code*).
   | `Drive` | Time follows |
   | --- | --- |
   | `Time` (default) | the clock, from when its owner is shown |
-  | `Scroll { frame, from, to }` | a scroller's offset from `from` to `to` px, down, or across for a frame that scrolls only sideways. `frame` is one of the screen's scrolling frames; `None` is the screen's own scroll, or on a main the nearest scrolling frame above each use |
+  | `Scroll { frame, from, to }` | a scroller's offset from `from` to `to` px, down, or across for a frame that scrolls only sideways. `frame` is one of the screen's scrolling frames, and a copy or a vendored main names its own copy of it (`Drive::map_layers`); `None` is the screen's own scroll, or on a main the nearest scrolling frame above each use |
   | `View(ViewRange)` | each use of a main as it crosses its scroller's view; a main's timeline only, each use its own subject |
 
 - **`ViewRange` is CSS's view timeline ranges**: `Enter`, `Cover`, `Exit`, `Contain`, whose

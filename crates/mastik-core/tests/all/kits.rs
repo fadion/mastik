@@ -3435,3 +3435,140 @@ fn a_vendored_set_mode_names_the_consumers_kit_mode() {
         "the consumer's kit mode"
     );
 }
+
+/// A vendored main's motion names the vendored layers: a dot's path track the
+/// copy of the outline it travels, and the main's scroll drive the copy of its
+/// scrolling frame.
+///
+/// flip: `Builder::sync` writing the tracks as published → fails at "the
+/// vendored outline, updated".
+#[test]
+fn a_vendored_mains_motion_names_its_vendored_layers() {
+    use mastik_core::Keyed;
+    use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value};
+    let mut ids = IdSource::new(0xAD);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let [loader, feed, route, dot] = [(); 4].map(|_| ids.mint());
+    let key = |ms, v| Key {
+        ms,
+        value: Value::Number(v),
+        ease: Ease::default(),
+    };
+    let along = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::Path {
+                layer: route,
+                turn: false,
+            },
+            keys: vec![key(0, 0.0), key(400, 1.0)],
+            by_parent: false,
+        },
+    );
+    doc.apply(&Transaction(vec![
+        create(loader, root, 0, frame(200.0, 200.0), "Loader"),
+        create(feed, loader, 0, frame(100.0, 100.0), "Feed"),
+        create(route, loader, 1, rect(), "Route"),
+        create(dot, loader, 2, rect(), "Dot"),
+        main_on(loader),
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![along],
+        },
+        Operation::SetTimeline {
+            id: loader,
+            timeline: Some(Timeline {
+                drive: Drive::Scroll {
+                    frame: Some(feed),
+                    from: 0.0,
+                    to: 600.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .expect("a kit main with motion");
+    doc.set_meta(DocumentMeta {
+        id: Some(L_ID.into()),
+        name: Some("Atlas".into()),
+        kit: Some(KitMark {
+            version: 4,
+            ..KitMark::default()
+        }),
+        ..DocumentMeta::default()
+    });
+    let published = kit::freeze(&doc).expect("the kit has a main");
+    doc.set_published(Some(published));
+    let (mut d, mut ids) = consumer();
+    let page = d.first_page();
+    let (tx, _) = kit::insert(
+        &d,
+        &mut ids,
+        L_ID,
+        4,
+        doc.published().unwrap(),
+        loader,
+        page,
+    )
+    .unwrap();
+    d.apply(&tx).unwrap();
+    let [copy] = vault_children(&d)[..] else {
+        panic!("one vendored main")
+    };
+    let kids = d.get(copy).unwrap().children().to_vec();
+    let (feed_here, route_here, dot_here) = (kids[0], kids[1], kids[2]);
+    let check = |d: &Document, to: f64, when: &str| {
+        assert_eq!(
+            d.get(dot_here).unwrap().tracks()[0].property,
+            Property::Path {
+                layer: route_here,
+                turn: false
+            },
+            "the vendored outline, {when}"
+        );
+        assert_eq!(
+            d.get(copy).unwrap().timeline().unwrap().drive,
+            Drive::Scroll {
+                frame: Some(feed_here),
+                from: 0.0,
+                to,
+            },
+            "the vendored scroller, {when}"
+        );
+    };
+    check(&d, 600.0, "inserted");
+
+    // An update rewrites both through `sync`.
+    let mut along = doc.get(dot).unwrap().tracks().to_vec();
+    along[0].value.keys[1].ms = 500;
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: dot,
+            tracks: along,
+        },
+        Operation::SetTimeline {
+            id: loader,
+            timeline: Some(Timeline {
+                drive: Drive::Scroll {
+                    frame: Some(feed),
+                    from: 0.0,
+                    to: 700.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let version = kit::publish(&mut doc, None, 1).expect("a new version");
+    let u = kit::update(&d, &mut ids, page, L_ID, version, doc.published().unwrap()).unwrap();
+    let mut tx = u.tx.clone();
+    mastik_core::propagate::owed(&d, &mut tx, &mut ids);
+    d.apply(&tx).expect("the update commits");
+    assert_eq!(
+        d.get(dot_here).unwrap().tracks()[0].keys[1].ms,
+        500,
+        "updated"
+    );
+    check(&d, 700.0, "updated");
+}
