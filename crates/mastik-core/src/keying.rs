@@ -1023,18 +1023,9 @@ pub fn settle_node(
     let (moved, turned) = normalize(&mut tracks, design_ms, by_parent);
     let mut ops = Vec::new();
     if moved != Vec2::ZERO || turned != 0.0 {
-        let design = n.transform();
-        let pivot = pivot_of(doc, res, id);
-        let angle = crate::build::Orientation::of(design).angle;
-        let [a, b, c, d, _, _] = design.as_coeffs();
-        let rest = Affine::rotate(-angle) * Affine::new([a, b, c, d, 0.0, 0.0]);
-        let at = design * pivot + moved;
         ops.push(Operation::SetTransform {
             id,
-            transform: Affine::translate(at.to_vec2())
-                * Affine::rotate(angle + turned.to_radians())
-                * rest
-                * Affine::translate(-pivot.to_vec2()),
+            transform: rezeroed(n.transform(), pivot_of(doc, res, id), moved, turned),
         });
     }
     let ms = f64::from(design_ms);
@@ -1058,6 +1049,137 @@ pub fn settle_node(
         ops.push(Operation::SetTracks { id, tracks });
     }
     ops
+}
+
+/// `design` with `moved` and `turned` (degrees) taken in about `pivot`: the
+/// offsets live in the parent's space, so the move is added there and the turn
+/// is about the layer's own pivot, as `motion::compose` adds them.
+fn rezeroed(design: Affine, pivot: kurbo::Point, moved: Vec2, turned: f64) -> Affine {
+    let angle = crate::build::Orientation::of(design).angle;
+    let [a, b, c, d, _, _] = design.as_coeffs();
+    let rest = Affine::rotate(-angle) * Affine::new([a, b, c, d, 0.0, 0.0]);
+    let at = design * pivot + moved;
+    Affine::translate(at.to_vec2())
+        * Affine::rotate(angle + turned.to_radians())
+        * rest
+        * Affine::translate(-pivot.to_vec2())
+}
+
+/// A track a door's settle refuses: one that would leave layer `id` off any
+/// design at the design time, `why` worded for an agent
+/// ([`crate::verbs::design_breaks`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Broken {
+    pub id: NodeId,
+    pub property: Property,
+    pub why: String,
+}
+
+/// [`settle_node`] as every door that settles a layer commits it: refused where
+/// a track of side `by_parent` would leave `id` off any design at `design_ms` (a
+/// scale off 1, a laid-out layer's offset), and with a main root's instances
+/// carried by what the re-zeroing moved into its design ([`carried_to_instances`]).
+/// A track already standing at the design time it stands at is not asked again.
+pub fn settle_checked(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    tracks: Vec<Keyed<Track>>,
+    design_ms: u32,
+    by_parent: bool,
+) -> Result<Vec<Operation>, Broken> {
+    let Some(n) = doc.get(id) else {
+        return Ok(Vec::new());
+    };
+    let standing = design_ms == design_ms_of(doc, id, by_parent);
+    for t in tracks
+        .iter()
+        .filter(|t| t.by_parent == by_parent && !t.keys.is_empty())
+    {
+        if standing && n.tracks().contains(t) {
+            continue;
+        }
+        if let Some(why) = crate::verbs::design_breaks(doc, id, t, design_ms) {
+            return Err(Broken {
+                id,
+                property: t.property,
+                why,
+            });
+        }
+    }
+    let carried = carried_to_instances(doc, res, id, &tracks, design_ms, by_parent);
+    let mut ops = settle_node(doc, res, id, tracks, design_ms, by_parent);
+    ops.extend(carried);
+    Ok(ops)
+}
+
+/// The instances of the main root `id` moved by what settling its main-side
+/// `tracks` at `design_ms` re-zeroes into its design, each by the offsets and
+/// rotation it follows and no other, in its own parent's space and about its own
+/// pivot. The re-zeroed tracks reach each instance over its placement, which
+/// never follows its main's, so without this every instance would play
+/// displaced. A nested copy is not moved: its place follows its source's.
+pub fn carried_to_instances(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    tracks: &[Keyed<Track>],
+    design_ms: u32,
+    by_parent: bool,
+) -> Vec<Operation> {
+    if by_parent || !doc.get(id).is_some_and(|n| n.component()) {
+        return Vec::new();
+    }
+    let ms = f64::from(design_ms);
+    let zeroed: Vec<(crate::ItemId, Property, f64)> = tracks
+        .iter()
+        .filter(|t| !t.by_parent && !t.keys.is_empty())
+        .filter(|t| matches!(t.property, Property::X | Property::Y | Property::Rotation))
+        .filter_map(|t| {
+            let at = sample(t, ms).number()?;
+            (at.abs() >= 1e-9).then_some((t.id, t.property, at))
+        })
+        .collect();
+    if zeroed.is_empty() {
+        return Vec::new();
+    }
+    let Some(main) = doc.get(id) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for inst in crate::component::instances_of(doc, id) {
+        let Some(n) = doc.get(inst) else { continue };
+        if !crate::reset::placement_is_own(doc, inst) {
+            continue;
+        }
+        let states = crate::reset::item_states(main.tracks(), n.tracks());
+        let follows = |item: crate::ItemId| {
+            n.tracks()
+                .iter()
+                .position(|t| t.id == item)
+                .and_then(|at| states.get(at))
+                == Some(&crate::reset::ItemState::Follows)
+        };
+        let (mut moved, mut turned) = (Vec2::ZERO, 0.0);
+        for (item, property, at) in &zeroed {
+            if !follows(*item) {
+                continue;
+            }
+            match property {
+                Property::X => moved.x += at,
+                Property::Y => moved.y += at,
+                _ => turned += at,
+            }
+        }
+        if moved == Vec2::ZERO && turned == 0.0 {
+            continue;
+        }
+        out.push(Operation::SetTransform {
+            id: inst,
+            transform: rezeroed(n.transform(), pivot_of(doc, res, inst), moved, turned),
+        });
+    }
+    out
 }
 
 /// What the edit in `tx` owes the tracks of the absolute fields it changes, so

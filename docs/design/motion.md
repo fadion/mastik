@@ -904,7 +904,16 @@ already assumes.
 
 ### Key edits
 
-Each is one step, every layer it touches settled by `settle_node`.
+Each is one step, every layer it touches settled by `settle_node`. `clear_keys`, `move_keys`,
+`set_key_times`, `retime_design`, the Key popover's *Value* and MCP `set_track` and `set_timeline`
+settle through `keying::settle_checked` (the app's `motion::settled`), which does two things
+beside it. It refuses, by `set_timeline`'s rule (`verbs::design_breaks`), a track the edit
+changes that no design could hold at the design time: a scale off 100%, or an x or y off 0 on a
+layer its layout places. The status line says why and names the layer. And on a main root it
+moves each instance by what the re-zeroing moved into the main root, counting only the offset
+and rotation tracks that instance follows, in its own parent's space and about its own pivot
+(`keying::carried_to_instances`): a root's placement never follows, so every instance plays
+where it did. A nested copy is not moved, since its place follows its source's.
 
 | Edit | Door | What it does |
 | --- | --- | --- |
@@ -913,7 +922,7 @@ Each is one step, every layer it touches settled by `settle_node`.
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
 | `move_keys` | a drag in the lanes, the arrows | The picked keys moved as a group by one delta, which stops where the earliest would pass 0 or the latest the length, so the group keeps its spacing; a key landing on an unpicked one replaces it; `Alt` copies |
 | `set_key_times` | the Key popover's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
-| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there. On a main, each instance root following the main root's offset tracks moves by what the re-zeroing moved into the main root (`carried_to_instances`), since a root's placement never follows, so every instance plays where it did. Refused on the status line where no design could hold it, by `set_timeline`'s rule (`breaks_design`): a scale off 100%, or an x or y off 0 on a layer its layout places. The Key popover's *Value* is refused by the same rule |
+| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there, a main's instances carried as above |
 | `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |
 
 ### The timeline panel

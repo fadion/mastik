@@ -749,7 +749,7 @@ fn moving_the_design_time_re_derives_the_design() {
 /// moved the main's root, so the instance plays where it did: its design and
 /// its re-zeroed track together start where they started.
 ///
-/// flip: `retime_design` without `carried_to_instances` → fails at "the
+/// flip: `keying::settle_checked` without `carried_to_instances` → fails at "the
 /// instance starts where it did".
 #[test]
 fn moving_a_mains_design_time_keeps_its_instances_in_place() {
@@ -864,7 +864,7 @@ fn clearing_the_design_time_key_off_it_leaves_the_other_key() {
         track,
         ms: 0,
     }];
-    let tx = super::clear_keys(&f.app.session.doc, &f.app.session.resolved, &keys, 0);
+    let tx = super::clear_keys(&f.app.session.doc, &f.app.session.resolved, &keys, 0).unwrap();
     f.app
         .session
         .name_step("Clear keys", crate::theme::icon::KEYFRAME);

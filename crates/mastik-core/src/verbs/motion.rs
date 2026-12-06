@@ -468,25 +468,26 @@ fn retime_breaks(doc: &Document, owner: NodeId, design_ms: u32) -> Option<String
 
 /// Every keyed layer of `owner`'s timeline settled at `design_ms`, its design
 /// becoming what the timeline shows there, as the editor's design-time move
-/// does; with the number of layers whose design moved.
+/// does, a main's instances carried with it; with the number of layers whose
+/// design moved.
 fn retime_ops(
     doc: &Document,
     res: &Resolved,
     owner: NodeId,
     design_ms: u32,
-) -> (Vec<Operation>, usize) {
+) -> Result<(Vec<Operation>, usize), keying::Broken> {
     let mut ops = Vec::new();
     let mut moved = 0;
     for (id, _) in keyed_members(doc, owner) {
         let Some(n) = doc.get(id) else { continue };
         let side = id != owner && keying::by_parent(doc, id);
-        let settled = keying::settle_node(doc, res, id, n.tracks().to_vec(), design_ms, side);
+        let settled = keying::settle_checked(doc, res, id, n.tracks().to_vec(), design_ms, side)?;
         if !settled.is_empty() {
             moved += 1;
         }
         ops.extend(settled);
     }
-    (ops, moved)
+    Ok((ops, moved))
 }
 
 /// What an answer says when `owner` is a plain main with no instance: its
@@ -596,7 +597,8 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     if let Some(why) = retime_breaks(ctx.doc, id, design_ms) {
         return Err(a.invalid("timeline", why));
     }
-    let (settled, moved) = retime_ops(ctx.doc, ctx.res, id, design_ms);
+    let (settled, moved) =
+        retime_ops(ctx.doc, ctx.res, id, design_ms).map_err(|b| a.invalid("timeline", b.why))?;
     ops.extend(settled);
     if moved > 0 {
         said.insert(
@@ -691,7 +693,8 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         return Err(a.invalid("keys", why));
     }
     let moved = design_moves(doc, id, &track, timeline.design_ms);
-    let ops = keying::settle_node(doc, ctx.res, id, tracks, timeline.design_ms, by_parent);
+    let ops = keying::settle_checked(doc, ctx.res, id, tracks, timeline.design_ms, by_parent)
+        .map_err(|b| a.invalid("keys", b.why))?;
     let past = track
         .keys
         .iter()

@@ -10018,6 +10018,110 @@ fn set_timeline_settles_every_keyed_layer_at_the_new_design_time() {
     assert!(why.contains("“Card”") && why.contains("gives 2"), "{why}");
 }
 
+/// `set_timeline` moving a main's design time leaves each instance drawn where
+/// it was at every time: a plain one, one turned against its main, and one that
+/// overrides the main's y.
+///
+/// flip: `settle_checked` without `carried_to_instances` → fails at "plain at
+/// 0 ms"; `carried_to_instances` moving each instance by every re-zeroed track,
+/// followed or not → fails at "overriding y at 0 ms".
+#[test]
+fn moving_a_mains_design_time_leaves_its_instances_drawn_in_place() {
+    use mastik_core::motion::{Timeline, compose, eval::pose};
+    let (mut doc, mut ids, page) = blank();
+    let main = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0, 10.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline::default()),
+        },
+    ]))
+    .unwrap();
+    let places = [
+        ("plain", Affine::translate((300.0, 40.0))),
+        (
+            "turned",
+            Affine::translate((300.0, 300.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+        ),
+        ("overriding y", Affine::translate((600.0, 40.0))),
+    ];
+    let mut insts = Vec::new();
+    for (_, at) in places {
+        let (tx, inst) =
+            mastik_core::build::place_instance(&doc, &mut ids, main, page, None).expect("placed");
+        doc.apply(&tx).unwrap();
+        doc.apply(&Transaction(vec![Operation::SetTransform {
+            id: inst,
+            transform: at,
+        }]))
+        .unwrap();
+        insts.push(inst);
+    }
+    for (property, to) in [("X", 100), ("Y", 50), ("Rotation", 30)] {
+        run(
+            &mut doc,
+            &mut ids,
+            "set_track",
+            json!({ "node": main.to_wire(), "property": property, "keys": [
+                { "ms": 0, "value": 0 }, { "ms": 500, "value": to },
+            ] }),
+        );
+    }
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": insts[2].to_wire(), "property": "Y", "by_parent": false, "keys": [
+            { "ms": 0, "value": 0 }, { "ms": 500, "value": 20 },
+        ] }),
+    );
+    let drawn = |doc: &Document, id: NodeId, ms: f64| {
+        let res = Resolved::rebuild(doc);
+        let n = doc.get(id).unwrap();
+        let pivot = mastik_core::keying::pivot_of(doc, &res, id);
+        compose(n.transform(), pivot, &pose(n.tracks(), false, ms))
+    };
+    let times = [0.0, 250.0, 500.0];
+    let before: Vec<Vec<Affine>> = insts
+        .iter()
+        .map(|i| times.iter().map(|ms| drawn(&doc, *i, *ms)).collect())
+        .collect();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "design_ms": 500 } }),
+    );
+    for ((i, (what, _)), was) in insts.iter().zip(places).zip(before) {
+        for (ms, was) in times.iter().zip(was) {
+            let now = drawn(&doc, *i, *ms);
+            let off = now
+                .as_coeffs()
+                .iter()
+                .zip(was.as_coeffs())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(off < 1e-6, "{what} at {ms} ms: {now:?} vs {was:?}");
+        }
+    }
+}
+
 /// `set_instance_motion` writes an instance's clock in part over its own, a
 /// `null` setting following the timeline's and `clock: null` every one; it
 /// refuses a layer that is no instance and the door's checks.

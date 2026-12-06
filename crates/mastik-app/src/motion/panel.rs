@@ -529,7 +529,10 @@ impl MastikApp {
         if keys.is_empty() {
             return;
         }
-        let tx = super::clear_keys(doc, &self.session.resolved, &keys, cx.design_ms);
+        let tx = match super::clear_keys(doc, &self.session.resolved, &keys, cx.design_ms) {
+            Ok(tx) => tx,
+            Err(why) => return self.session.info(why),
+        };
         self.session.name_step("Clear keys", icon::KEYFRAME);
         if self.commit_edit(tx) {
             self.session.motion.selected.clear();
@@ -560,7 +563,7 @@ impl MastikApp {
         let (design_ms, length_ms) = self
             .motion_timeline()
             .map_or((0, u32::MAX), |t| (t.design_ms, t.length_ms));
-        let (tx, moved) = super::move_keys(
+        let (tx, moved) = match super::move_keys(
             &self.session.doc,
             &self.session.resolved,
             &keys,
@@ -568,7 +571,10 @@ impl MastikApp {
             copy,
             design_ms,
             length_ms,
-        );
+        ) {
+            Ok(moved) => moved,
+            Err(why) => return self.session.info(why),
+        };
         let n = keys.len();
         self.session.name_step(
             match (copy, n) {
