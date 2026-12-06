@@ -607,14 +607,17 @@ impl MastikApp {
                     }
                 }
             }
-            ops.extend(motion::settle_node(
+            match motion::settled(
                 &self.session.doc,
                 &self.session.resolved,
                 id,
                 tracks,
                 design_ms,
                 motion::side_of(n, refs),
-            ));
+            ) {
+                Ok(settled) => ops.extend(settled),
+                Err(why) => return self.session.info(format!("That ease can't be set: {why}")),
+            }
         }
         self.session.name_step("Change ease", icon::KEYFRAME);
         self.commit_edit(Transaction(ops));

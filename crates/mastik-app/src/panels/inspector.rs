@@ -193,10 +193,6 @@ const POSTER_CELL_INSET: f32 = 2.0;
 /// Why a layer's blend mode takes no track, after *Not keyable:*.
 const BLEND_NOT_KEYABLE: &str = "CSS switches a blend mode at once, never between two";
 
-/// Why a stroke drawn with a width per side takes no width track, after *Not keyable:*.
-const SIDES_NOT_KEYABLE: &str =
-    "the stroke has a width per side; give every side one width to key it";
-
 /// Why a sharpen's, noise's, texture's, glass's or colour filter's numbers take no
 /// track, after *Not keyable:*.
 const EFFECT_NOT_KEYABLE: &str =
@@ -4041,15 +4037,20 @@ impl MastikApp {
                 (now * pct / 100.0).max(0.01)
             };
             let factor = [axis(MotionProperty::ScaleX), axis(MotionProperty::ScaleY)];
-            let tx = crate::motion::scale_keys(
+            match crate::motion::scale_keys(
                 &self.session.doc,
                 &self.session.resolved,
                 &mut self.session.ids,
                 cx,
                 id,
                 factor,
-            );
-            ops.extend(tx.0);
+            ) {
+                Ok(tx) => ops.extend(tx.0),
+                Err(why) => {
+                    self.session.info(why);
+                    return Transaction::default();
+                }
+            }
         }
         Transaction(ops)
     }
@@ -5482,7 +5483,11 @@ impl MastikApp {
                 cx,
                 id,
                 [(pct / 100.0).max(0.01); 2],
-            ),
+            )
+            .unwrap_or_else(|why| {
+                self.session.info(why);
+                Transaction::default()
+            }),
             false => Transaction::default(),
         };
         self.named_valve("Key scale", icon::KEYFRAME, &resp, tx);
@@ -6720,10 +6725,11 @@ impl MastikApp {
                 });
             } else if let (Some(_), Some(src)) = (restore, source.as_deref()) {
                 // A ghost row's restore is the whole list back as the main has it.
-                app.write_fill_list(scope, src.to_vec());
+                app.past_rewrite(|app| app.write_fill_list(scope, src.to_vec()));
             } else if let (Some(item), Some(src)) = (reset.map(|i| fills[i].id), source.as_deref())
             {
-                app.write_fill_list(scope, mastik_core::reset::reset_item(src, fills, item));
+                let list = mastik_core::reset::reset_item(src, fills, item);
+                app.past_rewrite(|app| app.write_fill_list(scope, list));
             } else if let Some(i) = toggle {
                 let mut next = fills.to_vec();
                 next[i].visible = !next[i].visible;
@@ -6901,11 +6907,12 @@ impl MastikApp {
                         paint::reordered_index(n, from, to, i)
                     });
                 } else if let (Some(_), Some(src)) = (restore, source.as_deref()) {
-                    app.write_strokes(scope, src.to_vec());
+                    app.past_rewrite(|app| app.write_strokes(scope, src.to_vec()));
                 } else if let (Some(item), Some(src)) =
                     (reset.map(|i| strokes[i].id), source.as_deref())
                 {
-                    app.write_strokes(scope, mastik_core::reset::reset_item(src, strokes, item));
+                    let list = mastik_core::reset::reset_item(src, strokes, item);
+                    app.past_rewrite(|app| app.write_strokes(scope, list));
                 } else if let Some(i) = toggle {
                     let mut next = strokes.to_vec();
                     next[i].visible = !next[i].visible;
@@ -7131,19 +7138,17 @@ impl MastikApp {
                 };
                 if !key.is_some_and(|k| self.bound_field_ui(ui, k, field_w, &None)) {
                     let mut width = stroke.width;
-                    // Keyed on a layer's own stroke; per-side widths have no one width.
+                    // Keyed on a layer's own stroke; `key_mark` refuses per-side widths,
+                    // which have no one width (`Refusal::OwnSides`).
                     let keyed = match (scope, self.session.doc.get(scope.anchor(self))) {
-                        (PaintScope::Node(id), Some(n)) => n.paint().strokes.get(index).map(|s| {
-                            let own = mastik_core::build::draws_own_sides(n.kind(), s);
-                            (id, MotionProperty::StrokeWidth(s.id), own)
-                        }),
+                        (PaintScope::Node(id), Some(n)) => n
+                            .paint()
+                            .strokes
+                            .get(index)
+                            .map(|s| (id, MotionProperty::StrokeWidth(s.id))),
                         _ => None,
                     };
-                    let key_mark = match keyed {
-                        Some((_, _, true)) => self.not_keyable(SIDES_NOT_KEYABLE),
-                        Some((id, p, false)) => self.key_mark(id, p),
-                        None => None,
-                    };
+                    let key_mark = keyed.and_then(|(id, p)| self.key_mark(id, p));
                     let tipped = key_mark.is_none();
                     let (rw, act) = ui::value_field_keyed(
                         ui,
@@ -7160,7 +7165,7 @@ impl MastikApp {
                         true => rw.on_hover_text("Stroke weight"),
                         false => rw,
                     };
-                    if let Some((id, p, _)) = keyed {
+                    if let Some((id, p)) = keyed {
                         self.motion_field_act(id, p, act);
                     }
                     if let Some(k) = key {
@@ -11549,10 +11554,11 @@ impl MastikApp {
         if let (Some(list), [one]) = (list, subjects) {
             self.session
                 .name_step("Effects", effects_step_glyph(&effects, &list));
-            self.commit_edit(Transaction(vec![Operation::SetEffects {
+            let tx = Transaction(vec![Operation::SetEffects {
                 id: *one,
                 effects: list,
-            }]));
+            }]);
+            self.past_rewrite(|app| app.commit_edit(tx));
             return;
         }
         let Some(index) = acted else { return };

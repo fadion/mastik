@@ -129,7 +129,8 @@ editor
 adds code export's own refusal, `motion_blocker` (a layer inside a group written as one picture),
 asked once per revision for the selection and the scope's keyed layers (`Motion::blocked`), so
 the key marks and a track row's key button refuse alike; Auto-key makes no track on such a layer,
-the *Motion path* card is disabled with the reason, and an agent's `set_track` adding a track
+the *Motion path* card's path rows and *Turn with the path* are disabled with the reason, on the
+combo too, which stays open for *None* (`MastikApp::path_card`), and an agent's `set_track` adding a track
 there is refused with it (`mcp::writes::refuse_unexported_keys`). Fields that no layer may key carry
 their reason the same way (`MastikApp::not_keyable`): gap and padding (*a layout's gap and
 padding move every layer in it; key those layers instead*) and path points (*CSS cannot animate
@@ -839,7 +840,10 @@ the exported page and a take's video (`play.md`).
   places the layer (`Resolved::used_local`), as the player's is, and a layer it leaves alone is
   measured there too (`playhead_world`), never at its stored transform. It is built without the
   follows a commit owes and never committed; a scrub is never an undo step. `EditorSession::refresh_playhead` rebuilds it when the playhead, the scope or the document
-  moves.
+  moves. Every layer it gives a transform is passed as posed
+  (`RenderOverrides::from_transaction_posed`, `playhead_posed`), so the preview's flex pass never
+  re-lays it in its slot: an in-flow item the playhead moves and turns or scales is drawn as the
+  player draws it, its offset kept and its turn about its pivot. The onion skins pass theirs too.
 - **It is a standing preview under every gesture's.** `set_preview` and `set_session_preview`
   lay their transaction over it (`under_playhead`), and `clear_preview` falls back to it
   (`playhead_overrides`), so ending a gesture never drops the pose. `clear_preview` poses the
@@ -874,8 +878,10 @@ transforms or resizes, or whose absolute fields it writes (opacity, visibility, 
 effects, size, corners), if they have tracks or *Auto-key* is on. An agent's edit
 over MCP (`Origin::Mcp`, or any commit made while an MCP call is answered, `run_script`'s
 included) is never rewritten: it names its keys itself (`set_track`), and the person's playhead
-is not its. Nor is a reset or a push (`Session::set_past_rewrite`), which puts stated values
-back. Nor is a layer whose tracks the transaction writes, or any layer when it writes the scope's
+is not its. Nor is a reset or a push, which puts stated values back: every door that commits one
+goes through `MastikApp::past_rewrite` (the Component card's reset, the context menu's *Reset
+instance*, *Reset <property>* and *Restore children*, a fill's, stroke's or effect's ↺ and ghost
+row, and *Push to main*). Nor is a layer whose tracks the transaction writes, or any layer when it writes the scope's
 timeline: that is the panel's own key edit or re-derivation (a key drag, *Clear keys*, *Move
 design time*, a track reset), which states the tracks and the design both, as `keying::settle`
 already assumes.
@@ -916,9 +922,8 @@ already assumes.
 
 ### Key edits
 
-Each is one step, every layer it touches settled by `settle_node`. `clear_keys`, `move_keys`,
-`set_key_times`, `retime_design`, the Key popover's *Value* and MCP `set_track` and `set_timeline`
-settle through `keying::settle_checked` (the app's `motion::settled`), which does two things
+Each is one step, every layer it touches settled by `settle_node`. Every key edit below, the Key
+popover's *Value* and ease, and MCP `set_track` and `set_timeline` settle through `keying::settle_checked` (the app's `motion::settled`), which does two things
 beside it. It refuses, by `set_timeline`'s rule (`verbs::design_breaks`), a track the edit
 changes that no design could hold at the design time: a scale off 100%, or an x or y off 0 on a
 layer its layout places. The status line says why and names the layer. And on a main root it
@@ -991,7 +996,7 @@ where it did. A nested copy is not moved, since its place follows its source's.
   playhead's offset in px, then the range menu, its face *0 – 1200 px*, holding *From* and *To*
   fields in whole px, applied only when *To* is past *From*. The scroller is its own settings menu
   (`scroller_menu`): the screen, or *Nearest scroller* on a main, then the scrolling frames inside
-  the owner in layer order (`scrolling_frames_in`). In view the playhead reads in percent beside
+  the owner in layer order (`keying::scrolling_frames_in`, the list MCP `set_timeline` takes). In view the playhead reads in percent beside
   the menu of view ranges (`ViewRange`'s labels). Steps *Timeline scroller* and *Timeline range*.
   Play and *Loop* are disabled, *This timeline follows the scroll. Scroll in the player to play it*, and the fps snap, *Keys snap to
   whole pixels while the timeline follows the scroll* (in view *… to whole percent while the
@@ -1081,8 +1086,8 @@ where it did. A nested copy is not moved, since its place follows its source's.
   y key together.
 - **A refused field carries its reason**: gap, padding and path points (`not_keyable`), a
   per-corner field, a polygon's or star's radius, a progressive blur's ends, and the weight of a
-  stroke with a width per side (`SIDES_NOT_KEYABLE`: *the stroke has a width per side; give every
-  side one width to key it*).
+  stroke with a width per side (`key_mark`'s `keying::Refusal::OwnSides`: *the stroke has a width
+  per side; give every side one width to key it*).
 - **A field with no prefix keys from its field menu's first row**, *Add key at 1.00 s* or *Remove
   key at 1.00 s*, the playhead read as a place (*Add key at 240 px*) (`MastikApp::colour_key_row`,
   `key_row`): a fill's, a stroke's and a shadow's

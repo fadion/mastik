@@ -237,6 +237,148 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// An in-flow item the playhead moves and turns is drawn on the canvas where
+/// the playhead poses it, as the player draws it, not re-laid in its slot.
+///
+/// flip: `flex_relayout` re-laying a posed layer it sees turned → fails at
+/// "drawn as posed".
+#[test]
+fn a_laid_out_item_the_playhead_turns_is_drawn_as_posed() {
+    use mastik_core::container::{Display, Flex, FlexDirection};
+    let mut f = fixture();
+    let (screen, card) = (f.screen, f.card);
+    let mut tracks = f.app.session.doc.get(card).unwrap().tracks().to_vec();
+    tracks.push(Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Rotation,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(45.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    ));
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetDisplay {
+            id: screen,
+            display: Some(Display::Flex(Flex {
+                direction: FlexDirection::Row,
+                ..Default::default()
+            })),
+        },
+        Operation::SetTracks { id: card, tracks },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let posed = super::playhead_ops(&f.app.session.doc, &f.app.session.resolved, screen, 500.0)
+        .0
+        .into_iter()
+        .find_map(|op| match op {
+            Operation::SetTransform { id, transform } if id == card => Some(transform),
+            _ => None,
+        })
+        .expect("the card is posed");
+    let world = f.app.session.resolved.world_transform(screen).unwrap() * posed;
+    let drawn = f.app.session.preview_world_transform(card).unwrap();
+    let off = drawn
+        .as_coeffs()
+        .iter()
+        .zip(world.as_coeffs())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(off < 1e-6, "drawn as posed: {drawn:?} vs {world:?}");
+}
+
+/// The *Motion path* card's disables: a layer code export draws inside one
+/// picture takes no path row and no turn, saying why, but keeps *None*; a layer
+/// whose path is gone takes no turn; a healthy one takes both.
+///
+/// flip: `path_card` without code export's `motion_blocker` → fails at "the
+/// picture's rows are off"; `switch_off` without its `gone` arm → fails at "a
+/// gone path's switch is off".
+#[test]
+fn the_motion_path_card_disables_what_does_not_apply() {
+    let mut f = fixture();
+    let ids = &mut f.app.session.ids;
+    let (holder, mask, dot, route) = (ids.mint(), ids.mint(), ids.mint(), ids.mint());
+    let node = |id, parent, index, kind, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind,
+        transform: Some(Affine::translate((20.0, 20.0))),
+        name: Some(name.into()),
+    };
+    let rect = |w: f64| NodeKind::Rect {
+        size: Size::new(w, w),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let frame = NodeKind::Artboard {
+        size: Size::new(60.0, 60.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        node(holder, f.screen, 0, frame, "Logo"),
+        node(mask, holder, 0, rect(40.0), "Mask"),
+        node(dot, holder, 1, rect(10.0), "Dot"),
+        node(route, f.screen, 1, rect(80.0), "Route"),
+        Operation::SetMask {
+            id: mask,
+            mask: true
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    let cx = super::Ctx::of(&f.app.session.doc, &f.app.session.motion).unwrap();
+    for id in [dot, f.card] {
+        let tx = super::set_path(
+            &f.app.session.doc,
+            &f.app.session.resolved,
+            &mut f.app.session.ids,
+            cx,
+            id,
+            Some((route, false)),
+        )
+        .expect("a path");
+        assert!(f.app.session.commit(tx), "on its path");
+    }
+
+    let card = f.app.path_card(dot).expect("a card");
+    assert!(!card.rows_live(), "the picture's rows are off");
+    assert!(card.combo_live(), "None stays live");
+    assert!(
+        card.switch_off()
+            .is_some_and(|w| w.starts_with("Not keyable")),
+        "the picture's switch says why: {:?}",
+        card.switch_off()
+    );
+    let card = f.app.path_card(f.card).expect("a card");
+    assert!(card.rows_live() && card.switch_off().is_none(), "healthy");
+
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::DeleteNode { id: route }]))
+    );
+    let card = f.app.path_card(f.card).expect("a card");
+    assert_eq!(
+        card.switch_off(),
+        Some("Its path is gone: pick another, or None"),
+        "a gone path's switch is off"
+    );
+}
+
 /// Moving the design time to where a laid-out layer's x track is off 0 is
 /// refused, as `set_timeline` refuses it: its layout keeps no design offset, so
 /// settling would lose the motion.
@@ -1352,7 +1494,8 @@ fn several_layers_scale_off_the_design_time_keys_each() {
         cx,
         f.card,
         [1.5, 2.0],
-    );
+    )
+    .unwrap();
     assert!(f.app.session.commit(tx));
     assert_eq!(
         key_at_250(&f, f.card, Property::ScaleY),
@@ -1718,7 +1861,7 @@ fn a_key_inside_an_instance_overrides_its_track_and_resets() {
 /// back on the copy: it is not keyed at the playhead, and the copy's track
 /// still follows its main's.
 ///
-/// flip: `commit_reset` leaving `set_past_rewrite` off → fails at "the copy is
+/// flip: `commit_reset` committing without `past_rewrite` → fails at "the copy is
 /// back on its main".
 #[test]
 fn a_fields_reset_at_the_playhead_is_not_a_key_edit() {
@@ -1767,6 +1910,59 @@ fn a_fields_reset_at_the_playhead_is_not_a_key_edit() {
     assert_eq!(
         crate::motion::track_state(&f.app.session.doc, copy, item),
         Some(ItemState::Follows)
+    );
+}
+
+/// The context menu's *Reset instance* in Motion mode off the design time puts
+/// the main's values back on the copy, as the card's reset does: no key at the
+/// playhead.
+///
+/// flip: `reset_selection` committing without `past_rewrite` → fails at "the
+/// copy is back on its main".
+#[test]
+fn reset_instance_at_the_playhead_is_not_a_key_edit() {
+    use mastik_core::reset::ItemState;
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: f.screen,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        f.screen,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let copy = f.app.session.doc.get(instance).unwrap().children()[0];
+    let item = f.app.session.doc.get(copy).unwrap().tracks()[0].id;
+    let design = f.app.session.doc.get(copy).unwrap().transform();
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTransform {
+                id: copy,
+                transform: Affine::translate((7.0, 0.0)) * design,
+            }]))
+    );
+    f.app.session.selection.set_one(copy);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.reset_selection(mastik_core::reset::Kind::All);
+    let n = f.app.session.doc.get(copy).unwrap();
+    assert_eq!(n.transform(), design, "the copy is back on its main");
+    assert_eq!(
+        crate::motion::track_state(&f.app.session.doc, copy, item),
+        Some(ItemState::Follows),
+        "its track follows"
     );
 }
 
