@@ -1050,7 +1050,6 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
         if wrote_timeline(own) {
             continue;
         }
-        let design_ms = timeline_of(doc, own).design_ms;
         let before = Fields::of(n);
         let after = before.clone().with(id, &tx.0);
         let mut tracks = n.tracks().to_vec();
@@ -1081,7 +1080,12 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
                     }
                 }
                 (_, Value::Number(_)) if !t.property.is_held() => {}
-                _ => t.value = with_key(&t.value, design_ms, new),
+                // At the design time of the timeline the track plays on: an
+                // instance root's main side plays its main's.
+                _ => {
+                    let design_ms = design_ms_of(doc, id, t.by_parent);
+                    t.value = with_key(&t.value, design_ms, new);
+                }
             }
         }
         if tracks != n.tracks() {

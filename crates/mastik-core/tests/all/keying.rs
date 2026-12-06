@@ -433,6 +433,77 @@ fn a_fill_edit_sets_the_design_time_key() {
     assert!(keying::settle(&f.doc, &tx).is_empty());
 }
 
+/// An instance root's main-side colour track is keyed at its main's design
+/// time when the instance's fill is edited, not the screen's around it.
+///
+/// flip: `settle` taking the design time of `scope_of` for every track → fails
+/// at "the main's design time took the colour".
+#[test]
+fn an_instance_roots_main_side_settles_at_its_mains_design_time() {
+    let mut f = fixture();
+    let (main, item) = (f.ids.mint(), f.ids.mint_item());
+    let fade = Keyed::new(
+        f.ids.mint_item(),
+        Track {
+            property: Property::Fill(item),
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Color(RED),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 600,
+                    value: Value::Color(BLUE),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Card"),
+            Operation::SetFills {
+                id: main,
+                fills: vec![solid(item, BLUE)],
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: main,
+                tracks: vec![fade],
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    design_ms: 600,
+                    ..Timeline::default()
+                }),
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    commit(
+        &mut f.doc,
+        &mut f.ids,
+        Transaction(vec![Operation::SetFills {
+            id: use_,
+            fills: vec![solid(item, GREEN)],
+        }]),
+    );
+    let keys = &f.doc.get(use_).unwrap().tracks()[0].keys;
+    assert_eq!(
+        keys.iter().map(|k| (k.ms, k.value)).collect::<Vec<_>>(),
+        vec![(0, Value::Color(RED)), (600, Value::Color(GREEN))],
+        "the main's design time took the colour"
+    );
+}
+
 /// Detaching an instance writes its main's tracks onto the timeline around it,
 /// each key retimed by the clock's delay and speed, and says it dropped the
 /// clock's repeat.
