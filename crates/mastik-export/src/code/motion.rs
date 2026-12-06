@@ -69,9 +69,14 @@ pub(crate) struct Motion {
     pub clock: Clock,
     pub anims: Vec<Anim>,
     pub reads: Reads,
-    /// How long the timeline waits for the transition that shows its variant
-    /// before its own delay starts; 0 for one that starts with it.
+    /// How long the timeline waits before its own delay starts: a list row's
+    /// stagger; 0 for one that starts with it.
     pub wait_ms: u32,
+    /// The wait for the *Change state* transition that switches to its
+    /// variant, and the custom property its component's root sets to 1 once a
+    /// variant prop has changed, so a use showing the variant from the start
+    /// does not wait, as the player waits only on a switch.
+    pub switch: Option<(u32, String)>,
     /// Played beside this one in the same rule: for an instance root keyed by
     /// both owners the timeline around it, its main's being this one; for a
     /// layer with a scroll effect, the effect.
@@ -1212,7 +1217,13 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
             ("animation-timing-function", "linear".into()),
             (
                 "animation-delay",
-                format!("{}ms", i64::from(c.delay_ms) + i64::from(m.wait_ms)),
+                match &m.switch {
+                    None => format!("{}ms", i64::from(c.delay_ms) + i64::from(m.wait_ms)),
+                    Some((ms, by)) => format!(
+                        "calc({}ms + var({by}, 0) * {ms}ms)",
+                        i64::from(c.delay_ms) + i64::from(m.wait_ms)
+                    ),
+                },
             ),
             ("animation-iteration-count", iter),
             ("animation-direction", dir.into()),
@@ -1235,9 +1246,19 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         ("animation-timing-function", "linear".into()),
         (
             "animation-delay",
-            match m.wait_ms {
-                0 => format!("var({p}-delay, {}ms)", c.delay_ms),
-                w => format!("calc({w}ms + var({p}-delay, {}ms))", c.delay_ms),
+            match (m.wait_ms, &m.switch) {
+                (0, None) => format!("var({p}-delay, {}ms)", c.delay_ms),
+                (w, None) => format!("calc({w}ms + var({p}-delay, {}ms))", c.delay_ms),
+                (0, Some((s, by))) => {
+                    format!(
+                        "calc(var({by}, 0) * {s}ms + var({p}-delay, {}ms))",
+                        c.delay_ms
+                    )
+                }
+                (w, Some((s, by))) => format!(
+                    "calc({w}ms + var({by}, 0) * {s}ms + var({p}-delay, {}ms))",
+                    c.delay_ms
+                ),
             },
         ),
         (
@@ -2031,6 +2052,7 @@ mod tests {
             }],
             reads: Reads::Instance,
             wait_ms: 0,
+            switch: None,
             beside: None,
             follows: Follows::Time,
             layout: false,

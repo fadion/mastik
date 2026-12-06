@@ -38,6 +38,10 @@ pub(crate) struct Element {
     pub live: Option<Live>,
     /// A component's root, which takes the class its user places it with.
     pub takes_class: bool,
+    /// A component's root whose variants wait for the switch to them: the
+    /// custom property it sets to 1 once one of these variant props has
+    /// changed since it mounted (`Motion::switch`).
+    pub switched: Option<(String, Vec<String>)>,
     /// The Vue directive choosing this variant's tree (`v-if="…"`, `v-else`),
     /// written whole.
     pub branch: Option<String>,
@@ -718,6 +722,24 @@ impl Element {
         }
         if let Some(live) = &self.live {
             live.attrs(out, syntax);
+        }
+        // Set once a variant prop has changed, so a switched-to variant waits
+        // for the switch and one shown from the start does not.
+        if let Some((by, _)) = &self.switched {
+            // A style passed through the root's own props joins it.
+            let passed = self.live.as_ref().map(|l| format!("{}.style", l.spread));
+            let _ = match syntax {
+                Syntax::Html => Ok(()),
+                Syntax::Jsx => write!(
+                    out,
+                    " style={{mSwitched.current ? ({{ {}\"{by}\": 1 }} as CSSProperties) : {}}}",
+                    passed
+                        .as_ref()
+                        .map_or(String::new(), |p| format!("...{p}, ")),
+                    passed.as_deref().unwrap_or("undefined"),
+                ),
+                Syntax::Vue => write!(out, " :style=\"mSwitched ? {{ '{by}': 1 }} : undefined\""),
+            };
         }
         if syntax == Syntax::Vue {
             if let Some(b) = &self.branch {

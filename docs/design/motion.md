@@ -682,9 +682,13 @@ still. `svg::animates` says whether anything under a spec's subject moves.
 - **A layer only some variants draw fades in** from `@starting-style { opacity: 0 }` with
   `transition-behavior: allow-discrete`. There is no exit fade: React and Vue unmount it. A switch
   to a variant keeping a tree of its own jumps and is reported.
-- **The switched-to variant's timeline waits** `calc(<transition>ms + var(--m-delay, 0ms))` unless
-  its start is *with the transition*. The default variant and interaction-state variants never
-  wait.
+- **The switched-to variant's timeline waits** `calc(var(--m-switched-<component>, 0) *
+  <transition>ms + var(--m-delay, 0ms))` unless its start is *with the transition*. The default
+  variant and interaction-state variants never wait. The component's root sets
+  `--m-switched-<component>: 1` once one of its variant props has changed since it mounted (a
+  `useRef` in React, a `watch` in Vue), so a use showing the variant from the start plays at once,
+  as the player waits only on a switch. The property is named per component so a nested
+  component never reads its outer one's.
 
 ### Two owners in code
 

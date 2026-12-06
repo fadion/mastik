@@ -96,6 +96,9 @@ fn module(c: &Component, tokens: bool, dirs: &HashMap<&str, &str>) -> String {
     let live = bodies
         .iter()
         .find_map(|(_, r)| r.live.as_ref().map(|l| (r.tag, l.spread.as_str())));
+    // The variant props whose change since mount lets a variant wait for the
+    // switch to it (`Element::switched`).
+    let switched = bodies.iter().find_map(|(_, r)| r.switched.as_ref());
     let mut out = String::new();
     let types: Vec<&str> = [
         (
@@ -103,6 +106,7 @@ fn module(c: &Component, tokens: bool, dirs: &HashMap<&str, &str>) -> String {
             "ComponentType",
         ),
         (live.is_some(), "ComponentPropsWithoutRef"),
+        (switched.is_some(), "CSSProperties"),
     ]
     .into_iter()
     .filter_map(|(on, t)| on.then_some(t))
@@ -113,6 +117,9 @@ fn module(c: &Component, tokens: bool, dirs: &HashMap<&str, &str>) -> String {
             "import type {{ {} }} from \"react\";",
             types.join(", ")
         );
+    }
+    if switched.is_some() {
+        out.push_str("import { useRef } from \"react\";\n");
     }
     let _ = writeln!(out, "import \"{up}base.css\";");
     if tokens {
@@ -188,6 +195,16 @@ fn module(c: &Component, tokens: bool, dirs: &HashMap<&str, &str>) -> String {
             "export default function {name}({{ {} }}: {name}Props) {{",
             params.join(", ")
         );
+    }
+    if let Some((_, choices)) = switched {
+        let _ = writeln!(
+            out,
+            "  const mShown = JSON.stringify([{}]);",
+            choices.join(", ")
+        );
+        out.push_str("  const mShownFirst = useRef(mShown);\n");
+        out.push_str("  const mSwitched = useRef(false);\n");
+        out.push_str("  if (mShown !== mShownFirst.current) mSwitched.current = true;\n");
     }
     for (when, root) in bodies {
         if when.is_empty() {

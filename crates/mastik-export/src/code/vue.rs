@@ -202,6 +202,12 @@ fn sfc(
     if c.props.iter().any(|(_, ty, _)| *ty == Ty::Component) {
         out.push_str("import type { Component } from \"vue\";\n");
     }
+    // The variant props whose change since mount lets a variant wait for the
+    // switch to it (`Element::switched`).
+    let switched = bodies.iter().find_map(|r| r.switched.clone());
+    if switched.is_some() {
+        out.push_str("import { ref, watch } from \"vue\";\n");
+    }
     let _ = writeln!(out, "import \"{up}base.css\";");
     if tokens {
         let _ = writeln!(out, "import \"{up}tokens.css\";");
@@ -215,7 +221,10 @@ fn sfc(
         let _ = writeln!(out, "import {u} from \"{from}\";");
     }
     if !c.props.is_empty() {
-        out.push_str("\nwithDefaults(\n  defineProps<{\n");
+        out.push_str(match switched {
+            Some(_) => "\nconst props = withDefaults(\n  defineProps<{\n",
+            None => "\nwithDefaults(\n  defineProps<{\n",
+        });
         for (p, ty, _) in &c.props {
             let ty = match ty {
                 Ty::Bool => "boolean".to_string(),
@@ -242,6 +251,15 @@ fn sfc(
             let _ = writeln!(out, "    {p}: {v},");
         }
         out.push_str("  },\n);\n");
+    }
+    if let Some((_, choices)) = &switched {
+        let read: Vec<String> = choices.iter().map(|p| format!("props.{p}")).collect();
+        out.push_str("const mSwitched = ref(false);\n");
+        let _ = writeln!(
+            out,
+            "watch(\n  () => JSON.stringify([{}]),\n  () => {{\n    mSwitched.value = true;\n  }},\n);",
+            read.join(", ")
+        );
     }
     out.push_str("</script>\n\n<template>\n");
     for body in &mut bodies {

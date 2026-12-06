@@ -427,8 +427,8 @@ struct Walk<'a> {
     /// on its own timeline, on the clock its use sets.
     shown: Option<NodeId>,
     /// How long the shown main's timeline waits for the transition a switch
-    /// to it plays.
-    wait_ms: u32,
+    /// to it plays, and the custom property that gates it (`Motion::switch`).
+    switch: Option<(u32, String)>,
     /// Set by a child instance root that sets its own clock and is animated
     /// by an instance's timeline around it: the clock of that timeline, which
     /// the element being built passes down, and the set of properties the root
@@ -525,7 +525,7 @@ impl<'a> Walk<'a> {
             scroll_driven: false,
             scroll_timeline: false,
             shown: None,
-            wait_ms: 0,
+            switch: None,
             parent_clock: None,
             trims_written: Vec::new(),
         }
@@ -934,14 +934,15 @@ impl Walk<'_> {
             clock: timeline.clock(),
             anims,
             reads,
-            // Only the shown variant's own timeline waits for the switch; a
-            // list row waits its stagger for the tracks it takes from around it.
-            wait_ms: match scope.main.is_some() && scope.main == self.shown {
-                true => self.wait_ms,
-                false => 0,
-            } + match root && scope.screen != Some(node.id()) {
+            // A list row waits its stagger for the tracks it takes from around
+            // it; only the shown variant's own timeline waits for the switch.
+            wait_ms: match root && scope.screen != Some(node.id()) {
                 true => motion::stagger_ms(doc, node.id(), false) as u32,
                 false => 0,
+            },
+            switch: match scope.main.is_some() && scope.main == self.shown {
+                true => self.switch.clone(),
+                false => None,
             },
             beside: None,
             follows,
@@ -958,6 +959,7 @@ impl Walk<'_> {
                     anims: own_anims,
                     reads: motion::Reads::Instance,
                     wait_ms: 0,
+                    switch: None,
                     beside: (!parent.anims.is_empty()).then(|| Box::new(parent)),
                     follows: own_follows,
                     layout: false,
@@ -1083,6 +1085,7 @@ impl Walk<'_> {
             }],
             reads: motion::Reads::Fixed,
             wait_ms: 0,
+            switch: None,
             beside: None,
             follows: motion::Follows::Scroll {
                 timeline: format!(
@@ -1209,6 +1212,7 @@ impl Walk<'_> {
             }],
             reads: motion::Reads::Fixed,
             wait_ms: 0,
+            switch: None,
             beside: None,
             follows: motion::Follows::Scroll {
                 timeline,
@@ -2618,7 +2622,11 @@ impl Walk<'_> {
         let outer_bound = std::mem::replace(&mut self.bound, bound);
         let outer_forwards = std::mem::replace(&mut self.forwards, forwards);
         let outer_shown = self.shown;
-        let outer_wait = self.wait_ms;
+        let outer_switch = self.switch.take();
+        // The property this component's root sets once switched, which gates
+        // the wait of every variant that waits for the switch.
+        let switched_by = format!("--m-switched-{}", super::dom::slug(&name));
+        let mut waits = false;
         // How a *Change state* switches between the set's variants.
         let switch = owner
             .set()
@@ -2647,9 +2655,12 @@ impl Walk<'_> {
                     .get(*at)
                     .is_some_and(|v| ties.contains_key(v))
             });
-            self.wait_ms = match *t != default && after && !state {
-                true => switch_ms,
-                false => 0,
+            self.switch = match *t != default && after && !state && switch_ms > 0 {
+                true => {
+                    waits = true;
+                    Some((switch_ms, switched_by.clone()))
+                }
+                false => None,
             };
             let element = match &marked {
                 Some(_) => variant::root_element(doc, owner_id)
@@ -2703,7 +2714,7 @@ impl Walk<'_> {
         self.bound = outer_bound;
         self.forwards = outer_forwards;
         self.shown = outer_shown;
-        self.wait_ms = outer_wait;
+        self.switch = outer_switch;
         // Every tree's layers keyed as the default's counterparts.
         if let Some((last, others)) = bodies.split_last_mut() {
             for b in others {
@@ -2796,6 +2807,16 @@ impl Walk<'_> {
         {
             let comps = self.components.as_mut().expect("components are on");
             comps.interactive.insert(name.clone());
+        }
+        if waits {
+            let choices: Vec<String> = params
+                .iter()
+                .filter(|p| matches!(p.kind, ParamKind::Choice(_)))
+                .map(|p| p.code.clone())
+                .collect();
+            for (_, root) in &mut bodies {
+                root.switched = Some((switched_by.clone(), choices.clone()));
+            }
         }
         self.classes = classes;
         self.inside = outer_inside;

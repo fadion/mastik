@@ -350,8 +350,9 @@ fn a_change_of_state_is_a_transition() {
         "the heart's drawing does not change: {css}"
     );
     assert!(
-        rule(&css, "  .liked .heart-2")
-            .contains("animation-delay: calc(200ms + var(--m-delay, 0ms));"),
+        rule(&css, "  .liked .heart-2").contains(
+            "animation-delay: calc(var(--m-switched-likebutton, 0) * 200ms + var(--m-delay, 0ms));"
+        ),
         "Liked waits for the switch: {css}"
     );
     let hover = rule(
@@ -362,6 +363,41 @@ fn a_change_of_state_is_a_transition() {
     assert!(
         hover.contains("animation-delay: var(--m-delay, 0ms);"),
         "Hover starts at once: {hover}"
+    );
+}
+
+/// The wait for a switch applies only once a variant prop has changed since
+/// the component mounted, as the player waits only on a switch: a use showing
+/// Liked from the start plays at once. React and Vue each set the gating
+/// property on the root once switched.
+///
+/// flip: `Element::open` writing no switched style → fails at "React sets it
+/// once switched".
+#[test]
+fn a_variant_shown_from_the_start_waits_for_no_switch() {
+    let f = fixture();
+    let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
+    let tsx = file(&out, "components/LikeButton.tsx");
+    assert!(
+        tsx.contains("if (mShown !== mShownFirst.current) mSwitched.current = true;"),
+        "React notes a switch: {tsx}"
+    );
+    assert!(
+        tsx.contains(
+            "style={mSwitched.current ? ({ ...rest.style, \"--m-switched-likebutton\": 1 } as \
+             CSSProperties) : rest.style}"
+        ),
+        "React sets it once switched: {tsx}"
+    );
+    let out = Target::Vue.export(&f.doc, &f.res, &[f.screen]);
+    let vue = file(&out, "components/LikeButton.vue");
+    assert!(
+        vue.contains("const props = withDefaults(") && vue.contains("mSwitched.value = true;"),
+        "Vue notes a switch: {vue}"
+    );
+    assert!(
+        vue.contains(":style=\"mSwitched ? { '--m-switched-likebutton': 1 } : undefined\""),
+        "Vue sets it once switched: {vue}"
     );
 }
 
