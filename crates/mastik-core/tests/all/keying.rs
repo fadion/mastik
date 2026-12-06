@@ -760,6 +760,43 @@ fn detaching_names_merged_keys_and_keys_past_the_end() {
     );
 }
 
+/// Detaching an instance whose clock starts otherwise than the timeline around
+/// and shows the design outside its keys names both; one that shows its keys
+/// before and after, starting as the timeline around does, names neither.
+///
+/// flip: `detach_tracks` without its start check → fails at "its start";
+/// without its `ends` check → fails at "before and after".
+#[test]
+fn detaching_names_a_start_and_ends_the_timeline_around_plays_otherwise() {
+    use mastik_core::motion::{Ends, InstanceClock, Start};
+    let mut f = fixture();
+    let own = InstanceClock {
+        start: Some(Start::WithTransition),
+        ends: Some(Ends::Design),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], own);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert!(
+        dropped.contains(&"its start".to_string()),
+        "its start: {dropped:?}"
+    );
+    assert!(
+        dropped.contains(&"what it shows before and after".to_string()),
+        "before and after: {dropped:?}"
+    );
+
+    let plain = InstanceClock {
+        ends: Some(Ends::Both),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Tile", &[(0, 0.0), (500, 40.0)], plain);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert!(dropped.is_empty(), "nothing to name: {dropped:?}");
+}
+
 /// The root's branches: its own `by_parent` track stays at its times as a plain
 /// track, its main's track of the same property goes and is named, a nested
 /// instance's main side keeps its times, and a negative delay and a direction

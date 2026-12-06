@@ -9540,10 +9540,13 @@ fn set_timeline_writes_an_owners_settings_and_refuses_a_non_owner() {
 /// `set_timeline`'s `drive` takes the short forms — `{"scroll": {…}}`,
 /// `{"view": "entry"}`, `"time"` — and refuses a frame that is no scroller
 /// inside the owner, an empty range and in view on a screen's timeline, which
-/// only a main may follow.
+/// only a main may follow. A drive already written stands once its frame stops
+/// scrolling, so the timeline's other settings still change.
 ///
 /// flip: `set_timeline` without its in-view check → fails at "a screen
-/// follows no view"; without its scroller check → `refused_why` panics.
+/// follows no view"; without its scroller check → `refused_why` panics; its
+/// scroller check asking of a drive already written → fails at "a stale drive
+/// stands".
 #[test]
 fn set_timeline_takes_a_drive_in_its_short_forms() {
     use mastik_core::motion::{Drive, ViewRange};
@@ -9632,6 +9635,34 @@ fn set_timeline_takes_a_drive_in_its_short_forms() {
         json!({ "node": s, "timeline": { "drive": { "scroll": { "from": 50, "to": 50 } } } }),
     );
     assert!(bad.contains("its end past its start"), "{bad}");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_play",
+        json!({ "nodes": [feed.to_wire()], "play": { "scroll": "None" } }),
+    );
+    answer(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 2000 } }),
+    )
+    .expect("a stale drive stands");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 2000 } }),
+    );
+    assert_eq!(
+        drive(&doc, screen),
+        Drive::Scroll {
+            frame: Some(feed),
+            from: 0.0,
+            to: 600.0
+        },
+        "the drive kept"
+    );
 }
 
 /// `set_track` writes one track whole, in the snapshot's shape and the short

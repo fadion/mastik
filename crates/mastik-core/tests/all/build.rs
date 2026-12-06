@@ -527,10 +527,12 @@ fn a_frame_turned_group_keeps_its_stroke_over_its_children() {
 /// A frame turned group hands each track to the layer that now holds its field:
 /// a fill's to the *Background*, a stroke's to the *Border*, the radius to both,
 /// the transform's to the group, and a size the group has none of goes. A
-/// screen whose layers move stays a frame.
+/// screen whose layers move stays a frame; a main whose layers move is refused
+/// as a main.
 ///
 /// flip: `handed_tracks` given no paint rectangles → fails at "the fill's track
-/// on the background".
+/// on the background"; the screen arm of `convert_container_refusal` taking a
+/// main → fails at "a main is no screen".
 #[test]
 fn a_frame_turned_group_hands_its_tracks_to_its_paint() {
     use mastik_core::motion::{Ease, Key, Property, Track, Value};
@@ -621,6 +623,15 @@ fn a_frame_turned_group_hands_its_tracks_to_its_paint() {
         props(g),
         vec![Property::X, Property::Opacity],
         "the group's"
+    );
+    f.commit(Transaction(vec![Operation::SetComponent {
+        id: f.artboard,
+        component: true,
+    }]));
+    assert_eq!(
+        build::convert_container_refusal(&f.doc, f.artboard),
+        Some("A component keeps its kind: its copies link to it"),
+        "a main is no screen"
     );
 }
 

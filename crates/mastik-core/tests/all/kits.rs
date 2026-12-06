@@ -2023,10 +2023,7 @@ fn a_nested_instance_pointed_late_keeps_its_published_motion() {
                 id: small,
                 timeline: Some(Timeline::default()),
             },
-            Operation::SetClock {
-                id: nested,
-                clock: clock.clone(),
-            },
+            Operation::SetClock { id: nested, clock },
         ],
     );
     let (mut d, mut ids) = consumer();
@@ -3532,10 +3529,12 @@ fn a_vendored_set_mode_names_the_consumers_kit_mode() {
 
 /// A vendored main's motion names the vendored layers: a dot's path track the
 /// copy of the outline it travels, and the main's scroll drive the copy of its
-/// scrolling frame.
+/// scrolling frame, also when the update itself brings the outline and the
+/// scroller.
 ///
 /// flip: `Builder::sync` writing the tracks as published → fails at "the
-/// vendored outline, updated".
+/// vendored outline, updated"; `update_in_order` without its late `SetTracks`
+/// and `SetTimeline` → fails at "the new outline's copy".
 #[test]
 fn a_vendored_mains_motion_names_its_vendored_layers() {
     use mastik_core::Keyed;
@@ -3665,4 +3664,64 @@ fn a_vendored_mains_motion_names_its_vendored_layers() {
         "updated"
     );
     check(&d, 700.0, "updated");
+
+    // An update that brings a new outline and a new scroller after the dot.
+    let mut kit_ids = IdSource::new(0xA7);
+    let [feed2, route2] = [(); 2].map(|_| kit_ids.mint());
+    let mut along = doc.get(dot).unwrap().tracks().to_vec();
+    along[0].value.property = Property::Path {
+        layer: route2,
+        turn: false,
+    };
+    doc.apply(&Transaction(vec![
+        create(feed2, loader, 3, frame(100.0, 100.0), "Feed 2"),
+        create(route2, loader, 4, rect(), "Route 2"),
+        Operation::SetTracks {
+            id: dot,
+            tracks: along,
+        },
+        Operation::SetTimeline {
+            id: loader,
+            timeline: Some(Timeline {
+                drive: Drive::Scroll {
+                    frame: Some(feed2),
+                    from: 0.0,
+                    to: 700.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let version = kit::publish(&mut doc, None, 2).expect("a third version");
+    let u = kit::update(&d, &mut ids, page, L_ID, version, doc.published().unwrap()).unwrap();
+    let mut tx = u.tx.clone();
+    mastik_core::propagate::owed(&d, &mut tx, &mut ids);
+    d.apply(&tx).expect("the third update commits");
+    let named = |name: &str| {
+        d.get(copy)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| d.get(*c).unwrap().name() == name)
+            .unwrap()
+    };
+    assert_eq!(
+        d.get(dot_here).unwrap().tracks()[0].property,
+        Property::Path {
+            layer: named("Route 2"),
+            turn: false
+        },
+        "the new outline's copy"
+    );
+    assert_eq!(
+        d.get(copy).unwrap().timeline().unwrap().drive,
+        Drive::Scroll {
+            frame: Some(named("Feed 2")),
+            from: 0.0,
+            to: 700.0,
+        },
+        "the new scroller's copy"
+    );
 }

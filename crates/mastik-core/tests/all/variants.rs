@@ -977,7 +977,9 @@ fn a_switch_carries_a_fill_override_between_variants_made_apart() {
 /// fills: a track naming the copy's fill names it under the new variant's id,
 /// and an overridden x meets the new variant's x as one track.
 ///
-/// flip: `carry` without `rekey_tracks` → fails at "names the fill it keys".
+/// flip: `carry` without `rekey_tracks` → fails at "names the fill it keys";
+/// `rekey_tracks`' `ids` rename left empty → fails at "one x, under the new
+/// variant's id".
 #[test]
 fn a_switch_carries_tracks_between_variants_made_apart() {
     use mastik_core::motion::{Ease, Key, Property, Track, Value};
@@ -1024,7 +1026,7 @@ fn a_switch_carries_tracks_between_variants_made_apart() {
         },
         Operation::SetTracks {
             id: f.lbg,
-            tracks: vec![large_x],
+            tracks: vec![large_x.clone()],
         },
     ]);
     let ibg = f.kids(f.i)[0];
@@ -1051,6 +1053,11 @@ fn a_switch_carries_tracks_between_variants_made_apart() {
         "names the fill it keys"
     );
     assert_eq!(n.tracks()[0].keys, own_keys, "the override carries");
+    assert_eq!(
+        n.tracks()[0].id,
+        large_x.id,
+        "one x, under the new variant's id"
+    );
 }
 
 /// A counterpart with no match in the new variant that the instance changed is

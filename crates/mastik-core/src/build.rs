@@ -1326,9 +1326,11 @@ pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static 
         NodeKind::Artboard { .. } if !n.modes().is_empty() => {
             return Some("A group cannot set a variable mode");
         }
-        // A screen owns its timeline, and a group on the page owns none.
+        // A screen owns its timeline, and a group on the page owns none. A main
+        // is refused below for being a main.
         NodeKind::Artboard { .. }
-            if crate::keying::is_owner(doc, id)
+            if !n.component()
+                && crate::keying::is_owner(doc, id)
                 && (n.timeline().is_some()
                     || subtree_nodes(doc, &[id])
                         .iter()
