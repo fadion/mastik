@@ -375,7 +375,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   from `segment_progress` over its settle time: settling before the next key, a keyframe at the
   settle time carries the next value; cut by the next key, its `linear()` ends short of 1. A
   spring's stops are clamped where the evaluator clamps: 0–1 for a colour, which it mixes, and at
-  a bounded number's bound. Visibility's keyframes step at their end (`steps(1, jump-end)`)
+  a bounded number's bound. A cubic curve whose overshoot would cross that bound is written as a
+  clamped `linear()` the same way, since CSS would extrapolate a value it voids (a negative
+  size) or wraps (a closed path's distance). Visibility's keyframes step at their end (`steps(1, jump-end)`)
   whatever the eases say. Keys past the length never play, as the player leaves them out: the
   last key within it holds to 100%, and a track with none within it writes no stop, so the
   design shows. `get_motion` samples the same.

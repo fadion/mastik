@@ -720,6 +720,24 @@ fn spring(ease: &Ease, span: f64, gap: f64, bounds: Option<(f64, f64)>) -> (Stri
     (format!("linear({})", stops.join(", ")), n + 1)
 }
 
+/// Whether a cubic curve `ease` over a segment `gap` ms long takes progress
+/// outside `bounds`, where the evaluator clamps the value.
+fn overshoots(ease: &Ease, gap: f64, bounds: Option<(f64, f64)>) -> bool {
+    let Some((lo, hi)) = bounds else {
+        return false;
+    };
+    let Ease::Curve(Easing::Cubic([_, y1, _, y2])) = *ease else {
+        return false;
+    };
+    if (0.0..=1.0).contains(&y1) && (0.0..=1.0).contains(&y2) {
+        return false;
+    }
+    (0..=64).any(|i| {
+        let p = segment_progress(ease, gap * f64::from(i) / 64.0, gap);
+        p < lo - 1e-9 || p > hi + 1e-9
+    })
+}
+
 /// Visibility tracks on one timeline folded into one, shown only while every
 /// one of them shows: a key wherever any of them changes.
 pub(crate) fn all_shown(tracks: &[&Track]) -> Track {
@@ -834,6 +852,22 @@ pub(crate) fn keyframes(
                         };
                         notes.push(format!(
                             "spring at {} ms written as linear() with {count} stops{cut}",
+                            a.ms
+                        ));
+                    }
+                    // A curve overshooting past where the evaluator clamps would
+                    // have CSS extrapolate a value it voids or wraps; it is
+                    // written as `linear()`, clamped as a spring's is.
+                    None if !held && overshoots(&a.ease, gap, bounds) => {
+                        let (linear, count) = spring(&a.ease, gap, gap, bounds);
+                        stops.push(Stop {
+                            at,
+                            value: value(a.value),
+                            timing: Some(linear),
+                        });
+                        notes.push(format!(
+                            "curve at {} ms overshoots the property's range, written as \
+                             linear() with {count} stops held within it",
                             a.ms
                         ));
                     }
@@ -1926,5 +1960,39 @@ mod tests {
             inner.split(", ").any(|s| s.parse::<f64>().unwrap() > 1.0),
             "the fixture overshoots: {line}"
         );
+    }
+
+    /// An overshooting curve on a bounded number stops at its bound, as the
+    /// evaluator clamps it: a height eased out-back to 0 never asks CSS for a
+    /// negative length, which would void the declaration.
+    ///
+    /// flip: `keyframes` writing every curve as `cubic-bezier()` → fails at "no
+    /// cubic-bezier past 1".
+    #[test]
+    fn an_overshooting_curve_on_a_bounded_number_stops_at_its_bound() {
+        let back = Ease::Curve(Easing::Cubic([0.18, 0.89, 0.32, 1.28]));
+        let n = Value::Number;
+        let t = track(
+            Property::Height,
+            &[(0, n(180.0), back), (400, n(0.0), Ease::default())],
+        );
+        let mut notes = Vec::new();
+        let f = keyframes(&t, "--m-h", 400, &mut notes);
+        assert!(!f.contains("cubic-bezier"), "no cubic-bezier past 1: {f}");
+        let line = f.lines().next().unwrap();
+        let inner = &line[line.find("linear(").unwrap() + 7..line.rfind(')').unwrap()];
+        let stops: Vec<f64> = inner.split(", ").map(|s| s.parse().unwrap()).collect();
+        assert!(stops.iter().all(|p| *p <= 1.0), "never past 0: {line}");
+        assert!(
+            notes[0].starts_with("curve at 0 ms overshoots"),
+            "{notes:?}"
+        );
+        // The same curve on an offset overshoots, as the evaluator lets it.
+        let x = track(
+            Property::X,
+            &[(0, n(180.0), back), (400, n(0.0), Ease::default())],
+        );
+        let f = keyframes(&x, "--m-x", 400, &mut notes);
+        assert!(f.contains("cubic-bezier(0.18, 0.89, 0.32, 1.28)"), "{f}");
     }
 }
