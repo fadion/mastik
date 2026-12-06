@@ -618,7 +618,7 @@ fn registration(property: &str) -> (&'static str, &'static str) {
 /// A key's value as the custom property takes it: degrees with the turns kept,
 /// factors, opacity 0–1, visibility as its keyword, a colour in sRGB, and
 /// every other number in px.
-fn css_value(property: Property, value: Value) -> String {
+pub(crate) fn css_value(property: Property, value: Value) -> String {
     match (property, value) {
         (_, Value::Color(c)) => css::color(c, 1.0),
         (Property::Rotation, Value::Number(v)) => format!("{}deg", fmt(v)),

@@ -452,3 +452,19 @@ fn a_blended_layers_opacity_sits_with_its_blend() {
         .expect("the dot's group");
     assert!(!group.contains("opacity:var"), "not on the group: {group}");
 }
+
+/// A moving layer's group sets its offset's neutral, so outside its run it
+/// never reads a keyed ancestor's live offset through the inheriting variable.
+///
+/// flip: `Layer::anims` pushing no design for a combining property → fails at
+/// "its own neutral".
+#[test]
+fn a_moving_layers_group_sets_its_neutral_offset() {
+    let (doc, res, board) = fixture(true);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let dot = svg
+        .lines()
+        .find(|l| l.contains("<g class=") && l.contains("--m-color:"))
+        .expect("the dot's group");
+    assert!(dot.contains("--m-x:0;"), "its own neutral: {dot}");
+}

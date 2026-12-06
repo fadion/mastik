@@ -264,7 +264,15 @@ impl Layer {
                                     .1
                                     .push(v);
                             }
-                            _ => self.moves.push((p, v)),
+                            _ => {
+                                self.moves.push((p, v));
+                                // The variables inherit: outside its run the
+                                // layer reads its own neutral, never a keyed
+                                // ancestor's live offset.
+                                let neutral =
+                                    mastik_core::motion::Value::Number(p.neutral().unwrap_or(0.0));
+                                self.values.push((v, cm::css_value(p, neutral)));
+                            }
                         }
                     }
                     v
