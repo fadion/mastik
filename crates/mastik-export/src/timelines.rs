@@ -697,8 +697,11 @@ fn instance_json(
 /// The layers of the instance `root` whose tracks on its main's timeline are
 /// its own, overriding its main's, with those tracks: an inside layer whose
 /// track list differs from its source's, and the root's main-side tracks where
-/// they differ from its main's root.
+/// they differ from its main's root. A layer inside a nested copy plays on
+/// that copy's clock and is listed under it; of the nested copy root, only
+/// the tracks it takes from `root`'s timeline (`by_parent`) are listed here.
 fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
+    use mastik_core::component::instance_root;
     let main_side = |id: NodeId| -> Vec<&Track> {
         doc.get(id)
             .map(|n| {
@@ -723,13 +726,30 @@ fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
                 mine
             }
             false => {
+                let nested = instance_root(doc, id) == Some(id);
+                let owner = match nested {
+                    true => n.parent().and_then(|p| instance_root(doc, p)),
+                    false => instance_root(doc, id),
+                };
+                if owner != Some(root) {
+                    continue;
+                }
                 let own = mastik_core::reset::overrides(doc, id)
                     .iter()
                     .any(|o| matches!(o.reset, mastik_core::Operation::SetTracks { .. }));
                 if !own {
                     continue;
                 }
-                n.tracks().iter().map(|t| &t.value).collect()
+                let tracks: Vec<&Track> = n
+                    .tracks()
+                    .iter()
+                    .filter(|t| !nested || t.by_parent)
+                    .map(|t| &t.value)
+                    .collect();
+                if nested && tracks.is_empty() {
+                    continue;
+                }
+                tracks
             }
         };
         out.push((id, tracks));

@@ -290,29 +290,146 @@ fn a_held_instance_names_the_frame_it_shows() {
 }
 
 /// A copy that overrides its main's track lists its own under its instance,
-/// sampled on the instance's clock, and a read of that layer is not refused.
+/// sampled on the instance's clock (twice as fast here), and a read of that
+/// layer is not refused; the root's own main-side track is listed too.
 ///
-/// flip: `overridden` finding no layer → fails at "the copy's own keys".
+/// flip: `overridden` finding no layer → fails at "the copy's own keys";
+/// `instance_json` sampling on the timeline's own clock → fails at "on the
+/// instance's clock"; `overridden` skipping the root → fails at "the root's
+/// own track".
 #[test]
 fn an_instances_own_tracks_are_read() {
+    use mastik_core::motion::InstanceClock;
     let (mut doc, inst) = card_on_screen();
     let dot = doc.get(inst).unwrap().children()[0];
-    doc.apply(&Transaction(vec![Operation::SetTracks {
-        id: dot,
-        tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, 300.0)])]),
-    }]))
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: dot,
+            tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, 300.0)])]),
+        },
+        Operation::SetClock {
+            id: inst,
+            clock: InstanceClock {
+                speed: Some(2.0),
+                ..InstanceClock::default()
+            },
+        },
+    ]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
-    let out = timelines::read(&doc, &res, Some(dot), &[1000]).unwrap();
+    let out = timelines::read(&doc, &res, Some(dot), &[500]).unwrap();
     let instance = &out["instances"][0];
+    let row = |at: &serde_json::Value, id: NodeId| {
+        at.as_array()
+            .and_then(|l| l.iter().find(|r| r["id"] == id.to_wire()).cloned())
+            .unwrap_or_default()
+    };
     assert_eq!(
-        instance["layers"][0]["tracks"][0]["says"], "0 px at 0 ms, linear to 300 px at 1000 ms",
+        row(&instance["layers"], dot)["tracks"][0]["says"],
+        "0 px at 0 ms, linear to 300 px at 1000 ms",
         "the copy's own keys: {out}"
     );
     assert_eq!(
-        instance["at"][0]["layers"][0]["values"]["x"], "300 px",
-        "{out}"
+        row(&instance["at"][0]["layers"], dot)["values"]["x"],
+        "300 px",
+        "on the instance's clock: {out}"
     );
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: inst,
+        tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, 50.0)])]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = timelines::read(&doc, &res, None, &[]).unwrap();
+    let instance = &out["instances"][0];
+    assert_eq!(
+        row(&instance["layers"], inst)["tracks"][0]["says"],
+        "0 px at 0 ms, linear to 50 px at 1000 ms",
+        "the root's own track: {out}"
+    );
+}
+
+/// A *Button* main used inside *Card*, and Card on a screen: a key on the
+/// label inside the nested button copy is listed under that copy, on its
+/// clock, and not under the Card instance around it.
+///
+/// flip: `overridden` taking every overridden layer in reset's scope → fails
+/// at "not under the card".
+#[test]
+fn a_nested_copys_keys_are_read_under_the_nested_copy() {
+    use mastik_core::motion::InstanceClock;
+    let (mut doc, first) = card_on_screen();
+    let card_main = mastik_core::component::main_of(&doc, first).unwrap();
+    let board = doc.get(first).unwrap().parent().unwrap();
+    let mut ids = IdSource::new(0x7F);
+    let page = doc.first_page();
+    let [button, label] = [(); 2].map(|_| ids.mint());
+    doc.apply(&Transaction(vec![
+        frame(button, page, 60.0, (900.0, 0.0), "Button"),
+        frame(label, button, 40.0, (0.0, 0.0), "Label"),
+        Operation::SetComponent {
+            id: button,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: button,
+            timeline: Some(Timeline {
+                length_ms: 400,
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let (tx, _) =
+        mastik_core::build::place_instance(&doc, &mut ids, button, card_main, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let (tx, card) =
+        mastik_core::build::place_instance(&doc, &mut ids, card_main, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let btn = doc
+        .get(card)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| mastik_core::component::main_of(&doc, *c) == Some(button))
+        .expect("the card holds a button copy");
+    let inner = doc.get(btn).unwrap().children()[0];
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: inner,
+            tracks: keyed_by_position([track(Property::Opacity, &[(0, 0.0), (400, 1.0)])]),
+        },
+        Operation::SetClock {
+            id: btn,
+            clock: InstanceClock {
+                speed: Some(2.0),
+                ..InstanceClock::default()
+            },
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = timelines::read(&doc, &res, None, &[100]).unwrap();
+    let entry = |id: NodeId| {
+        out["instances"]
+            .as_array()
+            .and_then(|l| l.iter().find(|i| i["id"] == id.to_wire()).cloned())
+            .unwrap_or_else(|| panic!("an entry for {id:?}: {out}"))
+    };
+    let lists = |e: &serde_json::Value| {
+        e["layers"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|r| r["id"] == inner.to_wire()))
+    };
+    assert!(!lists(&entry(card)), "not under the card: {out}");
+    let nested = entry(btn);
+    assert!(lists(&nested), "under the nested copy: {out}");
+    let at = nested["at"][0]["layers"]
+        .as_array()
+        .and_then(|l| l.iter().find(|r| r["id"] == inner.to_wire()).cloned())
+        .unwrap_or_default();
+    assert_eq!(at["values"]["opacity"], "50%", "on its clock: {out}");
 }
 
 /// A layer's keyed offsets move it along its parent's axes: under a parent
