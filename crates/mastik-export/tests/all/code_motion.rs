@@ -1651,6 +1651,79 @@ fn a_keyed_trim_plays_through_the_dash_pattern() {
     );
 }
 
+/// Beside the ring keying its trim end, an *Arc* trimmed to 0.75 keys only its
+/// trim start: its element and its animated SVG group set its design end too,
+/// since the registered `--m-trim-end` never falls back to the dash's 0.75.
+///
+/// flip: `Walk::value_through` setting only the keyed end's design → fails at
+/// "the arc's end in HTML"; `Layer::anims` doing so → fails at "the arc's end
+/// in the animated SVG".
+#[test]
+fn a_stroke_keyed_on_one_trim_end_sets_the_others_design() {
+    use mastik_core::node::Stroke;
+    let Fixture { mut doc, board, .. } = trimmed_ring();
+    let mut ids = IdSource::new(0x5B);
+    let arc = ids.mint();
+    let lin = Ease::Curve(Easing::Linear);
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: arc,
+            parent: board,
+            index: 1,
+            kind: NodeKind::Ellipse {
+                size: Size::new(60.0, 60.0),
+                arc: Default::default(),
+            },
+            transform: Some(Affine::translate((20.0, 20.0))),
+            name: Some("Arc".into()),
+        },
+        Operation::SetStrokes {
+            id: arc,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
+                width: 4.0,
+                trim: mastik_core::Trim {
+                    start: 0.0,
+                    end: 0.75,
+                },
+                ..Stroke::default()
+            }]),
+        },
+    ]))
+    .unwrap();
+    let item = doc.get(arc).unwrap().paint().strokes[0].id;
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: arc,
+        tracks: keyed_by_position([track(
+            Property::TrimStart(item),
+            &[
+                (0, Value::Number(0.0), lin),
+                (1000, Value::Number(0.5), lin),
+            ],
+        )]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[board]);
+    let css = file(&out, "styles.css");
+    assert!(
+        rule(&css, ".arc").contains("--m-trim-end: 0.75;"),
+        "the arc's end in HTML: {css}"
+    );
+    let spec = mastik_core::ExportSpec {
+        motion: mastik_core::SvgMotion::Animated,
+        ..mastik_core::ExportSpec::new(
+            mastik_core::ExportFormat::Svg,
+            mastik_core::ExportScale::default(),
+        )
+    };
+    let svg = mastik_export::svg::svg_spec(&doc, &res, board, &spec).svg;
+    assert!(
+        svg.contains("--m-trim-end:0.75"),
+        "the arc's end in the animated SVG: {svg}"
+    );
+}
+
 /// In a browser asking for reduced motion, the trimmed ring's dash pattern
 /// draws the quarter the canvas cuts. Skipped without a browser, except on CI.
 ///

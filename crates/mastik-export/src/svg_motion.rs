@@ -348,13 +348,21 @@ impl Layer {
                             if !out.trims.contains(&(node.id(), i)) {
                                 out.trims.push((node.id(), i));
                             }
+                            // Both ends' designs, whichever is keyed: a
+                            // registered end never falls back to the dash's.
                             let s = &paint.strokes[i];
-                            let (v, design) = match property {
-                                Property::TrimStart(_) => ("--m-trim-start", s.trim.start),
-                                _ => ("--m-trim-end", s.trim.end),
-                            };
-                            self.values.push((v, fmt(design)));
-                            Some(v)
+                            for (v, design) in [
+                                ("--m-trim-start", s.trim.start),
+                                ("--m-trim-end", s.trim.end),
+                            ] {
+                                if !self.values.iter().any(|(n, _)| *n == v) {
+                                    self.values.push((v, fmt(design)));
+                                }
+                            }
+                            Some(match property {
+                                Property::TrimStart(_) => "--m-trim-start",
+                                _ => "--m-trim-end",
+                            })
                         }
                         None => None,
                     }

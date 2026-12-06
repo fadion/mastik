@@ -440,7 +440,10 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   along the whole outline with `pathLength="1"` and
   `stroke-dasharray: calc(var(--m-trim-end, E) - var(--m-trim-start, S)) 2;
   stroke-dashoffset: calc(var(--m-trim-start, S) * -1)`, the design values as fallbacks; the
-  picture's element sets the design values and animates the two.
+  picture's element sets both ends' design values, whichever is keyed, and animates the two. A
+  registered property never takes a `var()` fallback, so with one end keyed on another layer the
+  unkeyed end would otherwise read its initial value or a keyed ancestor's. The animated SVG's
+  group does the same.
   `code_motion.rs`'s `a_trimmed_ring_at_rest_is_the_design` checks it in Chrome. Only the first
   drawn stroke's trim plays; `motion::trim_blocker` leaves out and reports a trim on any other
   stroke, a dashed one, one laid per side, one wearing heads (they would stay where the design

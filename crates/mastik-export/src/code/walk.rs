@@ -1579,18 +1579,18 @@ impl Walk<'_> {
                     .unwrap_or("a trim plays only on a layer written as inline SVG");
                 return Err(format!("is left out, since {why}"));
             };
-            // Inherited by the picture's stroke, which reads it in its dash pattern.
+            // Inherited by the picture's stroke, which reads both in its dash
+            // pattern. Both ends' designs are set whichever is keyed: once any
+            // layer animates one, it is registered, and a registered property
+            // never falls back to the dash's design.
             let trim = node
                 .paint()
                 .strokes
                 .iter()
                 .find(|s| s.id == item)
                 .map_or(mastik_core::Trim::FULL, |s| s.trim);
-            let design = match property {
-                P::TrimStart(_) => trim.start,
-                _ => trim.end,
-            };
-            el.set(name, fmt(design));
+            el.set("--m-trim-start", fmt(trim.start));
+            el.set("--m-trim-end", fmt(trim.end));
             return Ok(name);
         }
         if baked && property != P::Visible {
