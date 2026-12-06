@@ -23,6 +23,7 @@ use mastik_core::peniko::{
 };
 use mastik_core::{Brush, Document, Effect, Resolved};
 use rustc_hash::FxHashMap;
+use std::ops::Range;
 use vello_cpu::{
     Glyph, Image as CpuImage, ImageSource, Level, Pixmap, RasterizerSettings, RenderContext,
     RenderSettings, Resources,
@@ -152,6 +153,7 @@ impl VelloCpuRenderer {
                 images,
                 image_memo: FxHashMap::default(),
                 root: &mut ctx,
+                page: None,
                 fx: Vec::new(),
                 base,
                 resources: &mut resources,
@@ -188,6 +190,7 @@ impl VelloCpuRenderer {
                 images,
                 image_memo: FxHashMap::default(),
                 root: &mut ctx,
+                page: None,
                 fx: Vec::new(),
                 base: scene::device_base(&vp),
                 resources: &mut resources,
@@ -234,12 +237,38 @@ impl PlayRaster {
         scene: &mastik_play::Scene,
         vp: &Viewport,
     ) -> &[u8] {
+        self.render_rows(doc, res, images, scene, vp, 0..vp.pixel_size.1)
+    }
+
+    /// Draw only `rows` of `vp` (at least one), as the whole of `vp` draws them:
+    /// `vp.pixel_size.0` wide and `rows.len()` tall. An effect buffer is limited
+    /// and budgeted by the whole window, not the strip, so a shadow or blur
+    /// crossing the strip's edge is not cut there.
+    pub fn render_rows(
+        &mut self,
+        doc: &Document,
+        res: &Resolved,
+        images: &ImageStore,
+        scene: &mastik_play::Scene,
+        vp: &Viewport,
+        rows: Range<u32>,
+    ) -> &[u8] {
         let side = |v: u32| v.clamp(1, MAX_RASTER_SIDE) as u16;
-        let (w, h) = (side(vp.pixel_size.0), side(vp.pixel_size.1));
+        let (w, whole) = (side(vp.pixel_size.0), u32::from(side(vp.pixel_size.1)));
+        let top = rows.start.min(whole - 1);
+        let h = side(rows.end.min(whole).saturating_sub(top));
+        // The window's own edges where the strip reaches them, so a whole draw
+        // keeps its view exactly.
+        let y = |row: u32| match row {
+            0 => vp.view.y0,
+            r if r >= whole => vp.view.y1,
+            r => vp.view.y0 + f64::from(r) * vp.view.height() / f64::from(whole),
+        };
         let vp = Viewport {
-            view: vp.view,
+            view: Rect::new(vp.view.x0, y(top), vp.view.x1, y(top + u32::from(h))),
             pixel_size: (u32::from(w), u32::from(h)),
         };
+        let page = Rect::new(0.0, -f64::from(top), f64::from(w), f64::from(whole - top));
         self.ctx.reset_and_resize(w, h);
         if (self.pixmap.width(), self.pixmap.height()) != (w, h) {
             self.pixmap.resize(w, h);
@@ -250,6 +279,7 @@ impl PlayRaster {
                 images,
                 image_memo: FxHashMap::default(),
                 root: &mut self.ctx,
+                page: Some(page),
                 fx: Vec::new(),
                 base: scene::device_base(&vp),
                 resources: &mut self.resources,
@@ -351,6 +381,10 @@ struct CpuPainter<'a> {
     image_memo: FxHashMap<u64, ImageSource>,
     /// The page. Drawing goes here whenever no effect layer is open.
     root: &'a mut RenderContext,
+    /// The whole drawing's device rect when `root` holds only a strip of it,
+    /// `None` when `root` is the whole: an effect buffer is limited and
+    /// budgeted by this, so a strip's buffers are the whole drawing's.
+    page: Option<Rect>,
     /// One frame per open effect layer, innermost last — see
     /// [`CpuPainter::push_effect_layer`].
     ///
@@ -906,6 +940,12 @@ impl CpuPainter<'_> {
         glass: bool,
     ) -> u16 {
         let device = (self.base * transform).transform_rect_bbox(bounds);
+        let page = self.page.unwrap_or(Rect::new(
+            0.0,
+            0.0,
+            self.root.width() as f64,
+            self.root.height() as f64,
+        ));
         let limit = match self.fx.last() {
             Some(f) => crate::effects::drawing_area(
                 f.size.0.into(),
@@ -915,12 +955,7 @@ impl CpuPainter<'_> {
                 }
                 .into(),
             ),
-            None => Rect::new(
-                0.0,
-                0.0,
-                self.root.width() as f64,
-                self.root.height() as f64,
-            ),
+            None => page,
         };
         // The target grown by the escape: the silhouette is read from this buffer,
         // so clipping at the target's edge would cast a shadow from the visible
@@ -933,7 +968,7 @@ impl CpuPainter<'_> {
             limit,
             mastik_core::effect::buffer_escape(effects),
             self.base * transform,
-            self.root.width() as f64 * self.root.height() as f64,
+            page.area(),
         );
         // Rounded outward, so a fractional edge keeps the pixel it touches.
         let (x0, y0) = (clipped.x0.floor(), clipped.y0.floor());
@@ -1082,6 +1117,7 @@ mod memo_tests {
             images: &images,
             image_memo: FxHashMap::default(),
             root: &mut ctx,
+            page: None,
             fx: Vec::new(),
             base: Affine::IDENTITY,
             resources: &mut resources,
@@ -1111,6 +1147,7 @@ mod memo_tests {
             images: &images,
             image_memo: FxHashMap::default(),
             root: &mut ctx,
+            page: None,
             fx: Vec::new(),
             base: Affine::IDENTITY,
             resources: &mut resources,

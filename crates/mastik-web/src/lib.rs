@@ -400,7 +400,7 @@ impl Player {
                 .filter(|r| r.unsigned_abs() < u64::from(vp.pixel_size.1));
             match rows {
                 Some(0) => {}
-                Some(rows) => self.draw_shifted(&scene, &vp, rows, scale)?,
+                Some(rows) => self.draw_shifted(&scene, &vp, rows)?,
                 None => self.draw(&scene, &vp)?,
             }
             self.drawn_pictures = pictures;
@@ -716,17 +716,11 @@ impl Player {
     }
 
     /// Draw `vp`, the canvas's own size, whose view moved `rows` device rows
-    /// down from the one drawn last (up when negative) at `scale` device pixels
-    /// a unit: on the CPU the canvas's pixels are shifted by as much and only
-    /// the strip they uncover is drawn, so a scroll costs its distance, not the
-    /// window; on WebGPU the whole view is drawn.
-    fn draw_shifted(
-        &mut self,
-        scene: &Scene,
-        vp: &Viewport,
-        rows: i64,
-        scale: f64,
-    ) -> Result<(), JsValue> {
+    /// down from the one drawn last (up when negative): on the CPU the canvas's
+    /// pixels are shifted by as much and only the strip they uncover is drawn,
+    /// as the whole view has those rows, so a scroll costs its distance, not
+    /// the window; on WebGPU the whole view is drawn.
+    fn draw_shifted(&mut self, scene: &Scene, vp: &Viewport, rows: i64) -> Result<(), JsValue> {
         if !matches!(self.backend, Backend::Cpu(..)) {
             return self.draw(scene, vp);
         }
@@ -734,11 +728,6 @@ impl Player {
         let n = rows.unsigned_abs() as u32;
         // The uncovered rows: at the bottom for a move down, the top for one up.
         let top = if rows > 0 { height - n } else { 0 };
-        let y = |row: u32| vp.view.y0 + f64::from(row) / scale;
-        let strip = Viewport {
-            view: Rect::new(vp.view.x0, y(top), vp.view.x1, y(top + n)),
-            pixel_size: (width, n),
-        };
         let doc = self.play.document();
         let res = self.play.resolved();
         self.images.begin_draw();
@@ -749,7 +738,7 @@ impl Player {
         ctx.set_global_composite_operation("copy")?;
         ctx.draw_image_with_html_canvas_element(&self.canvas, 0.0, -(rows as f64))?;
         ctx.set_global_composite_operation("source-over")?;
-        let rgba = strip_raster.render(doc, res, &self.images, scene, &strip);
+        let rgba = strip_raster.render_rows(doc, res, &self.images, scene, vp, top..top + n);
         let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
             wasm_bindgen::Clamped(rgba),
             width,

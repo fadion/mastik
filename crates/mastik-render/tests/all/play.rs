@@ -439,3 +439,78 @@ fn a_play_raster_draws_its_window_as_the_whole_screen_has_it() {
         "a strip, as the window has those rows"
     );
 }
+
+/// A strip of a window's rows draws a shadow crossing its edge as the whole
+/// window does: its effect buffers are limited and budgeted by the window, not
+/// by the strip.
+/// flip: `CpuPainter::open_fx` limiting the buffer to the strip's own target →
+/// fails at "the strip's rows".
+#[test]
+fn a_strip_draws_a_shadow_across_its_edge_as_the_window_does() {
+    let mut ids = IdSource::new(0x5E4);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let screen = frame(&mut doc, &mut ids, page, 0.0, [255, 255, 255]);
+    let card = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: card,
+            parent: screen,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(100.0, 35.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((0.0, 40.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: card,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::from_rgba8(40, 90, 200, 255)).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetEffects {
+            id: card,
+            effects: keyed_by_position([mastik_core::Effect::new(
+                mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+                    offset: mastik_core::kurbo::Vec2::new(0.0, 4.0),
+                    blur: 20.0,
+                    spread: 0.0,
+                    color: Color::from_rgba8(0, 0, 0, 160),
+                    blend: mastik_core::BlendMode::Normal,
+                }),
+            )]),
+        },
+    ]))
+    .expect("a shadowed card");
+    let p = Player::new(&doc, Start::Frame(screen), 0x5E4).expect("plays");
+    let (scene, images) = (p.scene(), ImageStore::new());
+    let window = mastik_render::play::viewport(&scene, 2.0);
+    let (w, _) = window.pixel_size;
+    let mut raster = mastik_render::PlayRaster::default();
+    let whole = raster
+        .render(p.document(), p.resolved(), &images, &scene, &window)
+        .to_vec();
+    // Rows 137..160 cross the card's bottom edge at row 150, into its shadow.
+    let rows = &whole[(137 * w * 4) as usize..(160 * w * 4) as usize];
+    assert!(
+        rows.chunks(4)
+            .skip((15 * w) as usize)
+            .any(|px| px[..3] != [255, 255, 255] && px[..3] != [40, 90, 200]),
+        "fixture: the shadow falls in the strip"
+    );
+    let strip = raster
+        .render_rows(
+            p.document(),
+            p.resolved(),
+            &images,
+            &scene,
+            &window,
+            137..160,
+        )
+        .to_vec();
+    assert!(strip == rows, "the strip's rows");
+}
