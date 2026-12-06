@@ -321,8 +321,10 @@ export's checks call the same functions, so they all agree.
   may.
 - **`timeline_at(clock, length, elapsed)`**: CSS's `animation-*` arithmetic — delay (negative
   starts part-way in), speed, iterations, direction and fill mode (`Ends`: design, first key,
-  last key, both) — answering a time on the timeline or `At::Design`. *Hold* shows the frame its
-  negative delay picks. `Timeline::clock()` gives a screen's clock, `InstanceClock::over` an
+  last key, both) — answering a time on the timeline or `At::Design`. *Hold* is CSS's paused
+  animation at its start: the negative delay is its active time, read through the direction and
+  the ends like any other, so it shows the frame the exported `paused` animation shows.
+  `Timeline::clock()` gives a screen's clock, `InstanceClock::over` an
   instance's.
 - **`pose(tracks, by_parent, ms)`** gathers one owner's tracks into a `Pose`: the offsets, the
   opacity, and every other absolute property in `Pose::values`, each bounded number clamped to its

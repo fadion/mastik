@@ -240,10 +240,12 @@ pub fn timeline_at(clock: &Clock, length_ms: f64, elapsed: f64) -> At {
         1.0
     };
     let delay = f64::from(clock.delay_ms);
-    if clock.repeat == Repeat::Hold {
-        // Paused, the negative delay picking the frame.
-        return At::Ms(((-delay) * speed).clamp(0.0, length));
-    }
+    // Held is paused at its start, as CSS's `paused` is: the active time is the
+    // negative delay, read through the direction and the ends below.
+    let elapsed = match clock.repeat {
+        Repeat::Hold => 0.0,
+        _ => elapsed,
+    };
     // One pass in real time, and the time `i` passes in.
     let pass = length / speed;
     let at = |i: f64, p: f64| {
@@ -737,6 +739,42 @@ mod tests {
             ..clock(Repeat::Hold, Direction::Normal, Ends::Both)
         };
         assert_eq!(timeline_at(&hold, 1000.0, 5000.0), At::Ms(400.0));
+    }
+
+    /// *Hold* is CSS's paused animation at its start: its active time the
+    /// negative delay, run through the direction and the ends as any other.
+    ///
+    /// flip: `timeline_at` returning the delay's frame before the direction →
+    /// fails at "reversed".
+    #[test]
+    fn hold_honours_the_direction_and_the_ends() {
+        let back = Clock {
+            delay_ms: -250,
+            ..clock(Repeat::Hold, Direction::Reverse, Ends::Both)
+        };
+        assert_eq!(
+            timeline_at(&back, 1000.0, 5000.0),
+            At::Ms(750.0),
+            "reversed"
+        );
+        let before = Clock {
+            delay_ms: 100,
+            ..clock(Repeat::Hold, Direction::Normal, Ends::Design)
+        };
+        assert_eq!(
+            timeline_at(&before, 1000.0, 5000.0),
+            At::Design,
+            "not started"
+        );
+        let past = Clock {
+            delay_ms: -1500,
+            ..clock(Repeat::Hold, Direction::Reverse, Ends::Both)
+        };
+        assert_eq!(
+            timeline_at(&past, 1000.0, 0.0),
+            At::Ms(0.0),
+            "reverse ends at 0"
+        );
     }
 
     /// A layer's pose reads its own scope's tracks only, and clamps opacity.
