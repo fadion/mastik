@@ -480,7 +480,10 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   timeline around it never reads its own `--m-*`: animated by a screen, it writes that clock as
   fixed values (`Reads::Fixed`); animated by an instance's timeline, it reads `--p-delay`,
   `--p-iter`, `--p-dir`, `--p-speed`, `--p-fill` and `--p-play` (`Reads::Parent`), which its
-  parent element sets as `var(--m-*, <the timeline's own>)` (`parent_clock`).
+  parent element sets as `var(--m-*, <the timeline's own>)` (`parent_clock`). A root held by two
+  instances reads `--q-*` instead, alternating deeper (`passed_set`): a root that reads one set
+  and holds such a root directly writes the other on its own element, so it never shadows the
+  clock it reads.
 - **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
   no-preference)`, after the `@property` rules and before the `@keyframes`.
   `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap when

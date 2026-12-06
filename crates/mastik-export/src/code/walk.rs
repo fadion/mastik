@@ -431,8 +431,9 @@ struct Walk<'a> {
     wait_ms: u32,
     /// Set by a child instance root that sets its own clock and is animated
     /// by an instance's timeline around it: the clock of that timeline, which
-    /// the element being built passes down as `--p-*`.
-    parent_clock: Option<mastik_core::motion::Clock>,
+    /// the element being built passes down, and the set of properties the root
+    /// reads it in (`motion::passed_set`).
+    parent_clock: Option<(mastik_core::motion::Clock, usize)>,
     /// The strokes whose keyed trim a picture wrote as a dash pattern its
     /// element's `--m-trim-*` reach, by layer and stroke.
     trims_written: Vec<(NodeId, mastik_core::ItemId)>,
@@ -809,13 +810,14 @@ impl Walk<'_> {
         };
         let timeline = timeline_of(scope.main.unwrap_or(screen));
         // A root setting its own clock reads the one around it otherwise: a
-        // screen's as written, an instance's through `--p-*` from its parent.
+        // screen's as written, an instance's through what its parent passes down.
         let reads = match (scope.main, sets_clock) {
             // A root playing its own main's timeline reads the clock it sets itself.
             (Some(_), _) if scope.screen == Some(node.id()) => motion::Reads::Instance,
             (Some(_), true) => {
-                self.parent_clock = Some(timeline.clock());
-                motion::Reads::Parent
+                let set = motion::passed_set(doc, node.id());
+                self.parent_clock = Some((timeline.clock(), set));
+                motion::Reads::Parent(set)
             }
             (Some(_), false) => motion::Reads::Instance,
             (None, true) => motion::Reads::Fixed,
@@ -3225,9 +3227,10 @@ impl Walk<'_> {
             }
         }
         // A child root that sets its own clock reads the instance clock around
-        // it from here, where `--m-*` are still the outer instance's.
-        if let Some(clock) = std::mem::replace(&mut self.parent_clock, outer_clock) {
-            for (p, v) in motion::parent_clock(&clock) {
+        // it from here, where `--m-*` are still the outer instance's; in the
+        // other set from this element's own, if it reads one.
+        if let Some((clock, set)) = std::mem::replace(&mut self.parent_clock, outer_clock) {
+            for (p, v) in motion::parent_clock(&clock, set) {
                 el.set(p, v);
             }
         }

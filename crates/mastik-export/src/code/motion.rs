@@ -183,23 +183,65 @@ pub(crate) enum Reads {
     /// inside's: the clock written as it is.
     Fixed,
     /// An instance's timeline around an instance root nested in it, whose own
-    /// `--m-*` are its inside's: the `--p-*` properties its parent element
-    /// passes down from the instance around it ([`parent_clock`]).
-    Parent,
+    /// `--m-*` are its inside's: the set of [`PASSED`] properties its parent
+    /// element passes down from the instance around it ([`parent_clock`]),
+    /// chosen by [`passed_set`].
+    Parent(usize),
 }
 
-/// The `--p-*` properties an element sets for the instance roots directly in
-/// it that set their own clock: the instance clock around them, as it reads
-/// there, with the timeline's own, `clock`, as fallbacks.
-pub(super) fn parent_clock(clock: &Clock) -> Vec<(&'static str, String)> {
+/// The two sets of properties a parent element passes an instance clock down
+/// in, by [`passed_set`]: a root reading one set from its parent writes the
+/// other for the roots in it, so it never shadows what it reads itself.
+const PASSED: [[&str; 6]; 2] = [
+    [
+        "--p-delay",
+        "--p-iter",
+        "--p-dir",
+        "--p-speed",
+        "--p-fill",
+        "--p-play",
+    ],
+    [
+        "--q-delay",
+        "--q-iter",
+        "--q-dir",
+        "--q-speed",
+        "--q-fill",
+        "--q-play",
+    ],
+];
+
+/// The set of [`PASSED`] properties the instance root `root` reads: `--p-*`
+/// held by one instance, `--q-*` by two, and alternating deeper, so a root
+/// and the roots directly in it never read the same set.
+pub(crate) fn passed_set(doc: &Document, root: NodeId) -> usize {
+    let outer = |id: NodeId| {
+        doc.get(id)
+            .and_then(Node::parent)
+            .and_then(|p| component::instance_root(doc, p))
+    };
+    let mut held = 0;
+    let mut at = outer(root);
+    while let Some(r) = at {
+        held += 1;
+        at = outer(r);
+    }
+    (held + 1) % 2
+}
+
+/// The properties of set `set` ([`PASSED`]) an element sets for the instance
+/// roots directly in it that set their own clock: the instance clock around
+/// them, as it reads there, with the timeline's own, `clock`, as fallbacks.
+pub(super) fn parent_clock(clock: &Clock, set: usize) -> Vec<(&'static str, String)> {
     let w = words(clock);
+    let [delay, iter, dir, speed, fill, play] = PASSED[set];
     vec![
-        ("--p-delay", format!("var(--m-delay, {}ms)", clock.delay_ms)),
-        ("--p-iter", format!("var(--m-iter, {})", w.iter)),
-        ("--p-dir", format!("var(--m-dir, {})", w.dir)),
-        ("--p-speed", format!("var(--m-speed, {})", fmt(w.speed))),
-        ("--p-fill", format!("var(--m-fill, {})", w.fill)),
-        ("--p-play", "var(--m-play, running)".into()),
+        (delay, format!("var(--m-delay, {}ms)", clock.delay_ms)),
+        (iter, format!("var(--m-iter, {})", w.iter)),
+        (dir, format!("var(--m-dir, {})", w.dir)),
+        (speed, format!("var(--m-speed, {})", fmt(w.speed))),
+        (fill, format!("var(--m-fill, {})", w.fill)),
+        (play, "var(--m-play, running)".into()),
     ]
 }
 
@@ -1150,7 +1192,7 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         return out;
     }
     let p = match m.reads {
-        Reads::Parent => "--p",
+        Reads::Parent(set) => PASSED[set][0].trim_end_matches("-delay"),
         _ => "--m",
     };
     let mut out = vec![
@@ -1173,7 +1215,7 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         ("animation-direction", format!("var({p}-dir, {dir})")),
         ("animation-fill-mode", format!("var({p}-fill, {fill})")),
     ];
-    if matches!(m.reads, Reads::Instance | Reads::Parent) {
+    if matches!(m.reads, Reads::Instance | Reads::Parent(_)) {
         out.push(("animation-play-state", format!("var({p}-play, running)")));
     }
     out
