@@ -1624,7 +1624,56 @@ pub(crate) fn retime_design(
             side,
         ));
     }
+    ops.extend(carried_to_instances(doc, owner, &ops));
     Ok(Transaction(ops))
+}
+
+/// The instance roots that follow a main root's re-zeroed offset tracks, moved
+/// by what the re-zeroing moved into the main root: the copied tracks reach each
+/// root over its own placement, which never follows, so without this every
+/// instance would play displaced by that offset.
+fn carried_to_instances(doc: &Document, owner: NodeId, ops: &[Operation]) -> Vec<Operation> {
+    let Some(old) = doc.get(owner).map(|n| n.transform()) else {
+        return Vec::new();
+    };
+    let Some(new) = ops.iter().rev().find_map(|op| match op {
+        Operation::SetTransform { id, transform } if *id == owner => Some(*transform),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let offsets: Vec<ItemId> = doc
+        .get(owner)
+        .map(|n| {
+            n.tracks()
+                .iter()
+                .filter(|t| !t.by_parent && t.property.neutral().is_some())
+                .map(|t| t.id)
+                .collect()
+        })
+        .unwrap_or_default();
+    let [a, b, c, d, _, _] = old.as_coeffs();
+    let [na, nb, nc, nd, _, _] = new.as_coeffs();
+    let same_linear = [a, b, c, d] == [na, nb, nc, nd];
+    mastik_core::component::instances_of(doc, owner)
+        .into_iter()
+        .filter(|inst| {
+            offsets.iter().any(|item| {
+                track_state(doc, *inst, *item) == Some(mastik_core::reset::ItemState::Follows)
+            })
+        })
+        .filter_map(|inst| {
+            let t = doc.get(inst)?.transform();
+            let transform = match same_linear {
+                true => Affine::translate(new.translation() - old.translation()) * t,
+                false => t * old.inverse() * new,
+            };
+            Some(Operation::SetTransform {
+                id: inst,
+                transform,
+            })
+        })
+        .collect()
 }
 
 /// Why `side`'s `tracks` of `id`, settled at `design_ms`, would leave the layer

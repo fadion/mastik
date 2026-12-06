@@ -745,6 +745,58 @@ fn moving_the_design_time_re_derives_the_design() {
     );
 }
 
+/// Moving a main's design time moves each following instance root by what it
+/// moved the main's root, so the instance plays where it did: its design and
+/// its re-zeroed track together start where they started.
+///
+/// flip: `retime_design` without `carried_to_instances` → fails at "the
+/// instance starts where it did".
+#[test]
+fn moving_a_mains_design_time_keeps_its_instances_in_place() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: f.card,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        f.card,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let start = |f: &F| {
+        let n = f.app.session.doc.get(instance).unwrap();
+        let x0 = n
+            .tracks()
+            .iter()
+            .find(|t| t.property == Property::X && !t.by_parent)
+            .and_then(|t| t.keys.first())
+            .and_then(|k| k.value.number())
+            .unwrap();
+        n.transform().translation().x + x0
+    };
+    let before = start(&f);
+    let tx =
+        super::retime_design(&f.app.session.doc, &f.app.session.resolved, f.card, 500).unwrap();
+    f.app
+        .session
+        .name_step("Move design time", crate::theme::icon::KEYFRAME);
+    assert!(f.app.commit_edit(tx));
+    assert!(
+        (start(&f) - before).abs() < 1e-6,
+        "the instance starts where it did: {} vs {before}",
+        start(&f)
+    );
+}
+
 /// Clearing the design-time key with the playhead elsewhere re-derives the
 /// design from the key left, through the door: the cleared key is gone and no
 /// key is made at the playhead.
