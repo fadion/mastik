@@ -302,10 +302,7 @@ fn owner_json(
                             for t in tracks {
                                 values.insert(
                                     keying::track_name(n, t.property),
-                                    json!(value_words(
-                                        t.property,
-                                        sampled(n, t, timeline.length_ms, here)
-                                    )),
+                                    json!(value_words(t.property, sampled(n, t, &timeline, here))),
                                 );
                             }
                             let mut layer =
@@ -346,11 +343,14 @@ fn on_timeline(timeline: &Timeline, ms: u32, late: f64) -> f64 {
     }
 }
 
-/// `track`'s value `ms` into a timeline `length_ms` long, held within the
-/// property's range as the player holds a spring's overshoot. Keys past the
-/// length are left out as the player leaves them; a track with none left shows
-/// `n`'s design.
-fn sampled(n: &mastik_core::Node, track: &Track, length_ms: u32, ms: f64) -> Value {
+/// `track`'s value `ms` into `timeline`, held within the property's range as
+/// the player holds a spring's overshoot. Keys past the length are left out as
+/// the player leaves them; a track with none left shows `n`'s design, or, for
+/// a property no field stores (a path's distance), the whole track at the
+/// design time, where the player leaves the layer.
+fn sampled(n: &mastik_core::Node, track: &Track, timeline: &Timeline, ms: f64) -> Value {
+    let length_ms = timeline.length_ms;
+    let whole = track;
     let cut;
     let track = match track.keys.iter().any(|k| k.ms > length_ms) {
         false => track,
@@ -367,10 +367,9 @@ fn sampled(n: &mastik_core::Node, track: &Track, length_ms: u32, ms: f64) -> Val
             &cut
         }
     };
-    if track.keys.is_empty()
-        && let Some(design) = keying::design_value(n, track.property)
-    {
-        return design;
+    if track.keys.is_empty() {
+        return keying::design_value(n, track.property)
+            .unwrap_or_else(|| sample(whole, f64::from(timeline.design_ms)));
     }
     match sample(track, ms) {
         Value::Number(v) => Value::Number(
@@ -672,7 +671,7 @@ fn instance_json(
                             let values: serde_json::Map<String, Json> = tracks
                                 .iter()
                                 .map(|t| {
-                                    let v = sampled(n, t, timeline.length_ms, here);
+                                    let v = sampled(n, t, &timeline, here);
                                     (
                                         keying::track_name(n, t.property),
                                         json!(value_words(t.property, v)),
