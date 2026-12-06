@@ -1103,9 +1103,9 @@ fn scrubbing_an_instances_delay_lands_on_release() {
 /// its main's timeline; a move at the playhead there overrides the copy's whole
 /// track and leaves the main's, and the track's reset puts the main's back.
 ///
-/// flip: `keyable` refusing a layer inside an instance → fails at "keyed on the
-/// copy"; `reset_track` returning the copy's own tracks → fails at "follows
-/// again".
+/// flip: `on_scope` refusing a layer inside an instance's view → fails at
+/// "keyed on the copy"; `reset_track` returning the copy's own tracks → fails
+/// at "follows again".
 #[test]
 fn a_key_inside_an_instance_overrides_its_track_and_resets() {
     use mastik_core::reset::ItemState;
@@ -2837,6 +2837,19 @@ fn a_command_drag_boxes_keys_and_shift_adds() {
 #[test]
 fn a_space_tap_plays_and_a_pan_does_not() {
     let mut f = fixture();
+    // Play runs on the wall clock: repeating forever, a slow frame cannot end
+    // it between the two taps.
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTimeline {
+                id: f.screen,
+                timeline: Some(mastik_core::motion::Timeline {
+                    repeat: mastik_core::motion::Repeat::Forever,
+                    ..Default::default()
+                }),
+            }]))
+    );
     lanes(&mut f);
     let none = egui::Modifiers::NONE;
     let space = |pressed| egui::Event::Key {
@@ -2922,6 +2935,123 @@ fn last_step(f: &F) -> Option<String> {
         .map(|s| s.note.label.clone())
 }
 
+/// A press of `key` under `mods` through a whole frame, then a quiet frame.
+fn tap(f: &mut F, key: egui::Key, mods: egui::Modifiers) {
+    let ev = egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: mods,
+    };
+    held_pass(f, vec![ev], mods);
+    held_pass(f, vec![], egui::Modifiers::NONE);
+}
+
+/// Motion mode's keys through whole frames. With a key picked in the focused
+/// panel the arrows nudge it a frame (`Shift`: ten) and leave the layer, `[`
+/// and `]` jump the playhead between keys, `Home`/`End` take it to the ends,
+/// `,`/`.` step a frame and `Delete` clears the picked key; with none picked,
+/// `F6` keys the selection's tracks at the playhead and `Shift+F6` clears them.
+///
+/// flip: `motion_keys` returning before the picked keys' arrows → fails at "→
+/// nudges the key a frame".
+#[test]
+fn motion_modes_keys_drive_the_playhead_and_the_keys() {
+    use egui::Key;
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+    let a = egui::pos2(l.at500, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(a)], none);
+    held_pass(&mut f, vec![press(a, true, none)], none);
+    held_pass(&mut f, vec![press(a, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    assert!(
+        f.app.session.motion.focused && f.app.session.motion.selected.len() == 1,
+        "fixture: a key picked in the focused panel"
+    );
+    let design = f.app.session.doc.get(f.card).unwrap().transform();
+    tap(&mut f, Key::ArrowRight, none);
+    assert_eq!(
+        key_times(&f),
+        vec![vec![0, 517]],
+        "→ nudges the key a frame"
+    );
+    assert_eq!(
+        f.app.session.doc.get(f.card).unwrap().transform(),
+        design,
+        "and leaves the layer"
+    );
+    tap(&mut f, Key::ArrowRight, shift);
+    assert_eq!(key_times(&f), vec![vec![0, 684]], "⇧→ ten frames");
+    tap(&mut f, Key::ArrowLeft, none);
+    assert_eq!(key_times(&f), vec![vec![0, 667]]);
+    assert_eq!(last_step(&f).as_deref(), Some("Move key"));
+
+    let playhead = |f: &F| f.app.session.motion.playhead;
+    tap(&mut f, Key::Home, none);
+    assert_eq!(playhead(&f), 0.0, "Home: the start");
+    tap(&mut f, Key::CloseBracket, none);
+    assert_eq!(playhead(&f), 667.0, "]: the next key");
+    assert!(f.app.retouch.is_none(), "not the retouch brush's");
+    tap(&mut f, Key::OpenBracket, none);
+    assert_eq!(playhead(&f), 0.0, "[: the previous key");
+    tap(&mut f, Key::End, none);
+    assert_eq!(playhead(&f), 1000.0, "End: the end");
+    tap(&mut f, Key::Home, none);
+    tap(&mut f, Key::Period, none);
+    assert_eq!(playhead(&f), 17.0, ".: a frame on");
+    tap(&mut f, Key::Comma, none);
+    assert_eq!(playhead(&f), 0.0, ",: a frame back");
+
+    tap(&mut f, Key::Delete, none);
+    assert_eq!(key_times(&f), vec![vec![0]], "Delete clears the picked key");
+    assert!(f.app.session.doc.get(f.card).is_some(), "and not the layer");
+    assert!(f.app.session.motion.selected.is_empty());
+
+    f.app.motion_seek(250.0);
+    tap(&mut f, Key::F6, none);
+    assert_eq!(key_times(&f), vec![vec![0, 250]], "F6 keys the selection");
+    assert_eq!(last_step(&f).as_deref(), Some("Key Card x"));
+    tap(&mut f, Key::F6, shift);
+    assert_eq!(key_times(&f), vec![vec![0]], "⇧F6 clears its keys there");
+    assert_eq!(last_step(&f).as_deref(), Some("Clear keys"));
+}
+
+/// The 500-ms key dragged onto the design time, through the commit door: it
+/// takes the design key's place, the design is re-derived from it, and the step
+/// is the panel's *Move key*.
+///
+/// flip: `rewrite` no longer skipping a layer whose tracks the transaction
+/// writes → fails at "one key, at the design time".
+#[test]
+fn a_key_dragged_onto_the_design_time_re_derives_the_design() {
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let mut at = egui::pos2(l.at500, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    // Past the start: the drag stops at 0.
+    let step = (l.at500 - l.at0 + 20.0) / 15.0;
+    for _ in 0..15 {
+        at.x -= step;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    assert_eq!(key_times(&f), vec![vec![0]], "one key, at the design time");
+    let n = f.app.session.doc.get(f.card).unwrap();
+    assert_eq!(n.tracks()[0].keys[0].value.number(), Some(0.0));
+    assert!(
+        (n.transform().translation().x - 60.0).abs() < 1e-6,
+        "the design is the key's: {:?}",
+        n.transform()
+    );
+    assert_eq!(last_step(&f).as_deref(), Some("Move key"));
+}
+
 /// The Key popover's *Time* typed 0 over the 500-ms key: `Escape` calls the
 /// typing off; `Enter` lands it through the commit door, the key taking the
 /// design key's place, the design re-derived from it, the step *Move key*.
@@ -3003,4 +3133,74 @@ fn a_keys_time_typed_to_the_design_time_re_derives_the_design() {
         n.transform()
     );
     assert_eq!(last_step(&f).as_deref(), Some("Move key"));
+}
+
+/// A field's key removed at the design time from an eased opacity track,
+/// through the commit door: the key is gone, the design takes what the keys
+/// left give there, and the step is *Clear keys*.
+///
+/// flip: `rewrite` no longer skipping a layer whose tracks the transaction
+/// writes → fails at "the key at the design time is gone".
+#[test]
+fn a_design_time_key_removed_from_an_eased_track_re_derives_the_design() {
+    use mastik_core::prototype::Easing;
+    let mut f = fixture();
+    let mut ids = IdSource::new(0x7B);
+    let key = |ms, v, ease| Key {
+        ms,
+        value: Value::Number(v),
+        ease: Ease::Curve(ease),
+    };
+    let fade = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: vec![
+                key(0, 1.0, Easing::EaseIn),
+                key(250, 0.5, Easing::EaseIn),
+                key(500, 0.0, Easing::EaseIn),
+            ],
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetTracks {
+            id: f.card,
+            tracks: vec![fade],
+        },
+        Operation::SetOpacity {
+            id: f.card,
+            opacity: 0.5,
+        },
+        Operation::SetTimeline {
+            id: f.screen,
+            timeline: Some(mastik_core::motion::Timeline {
+                design_ms: 250,
+                ..Default::default()
+            }),
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    f.app.motion_toggle_key(f.card, Property::Opacity);
+    let doc = &f.app.session.doc;
+    assert_eq!(
+        key_times(&f),
+        vec![vec![0, 500]],
+        "the key at the design time is gone"
+    );
+    let shown = super::value_at(doc, f.screen, f.card, Property::Opacity, 250.0)
+        .and_then(|v| v.number())
+        .unwrap();
+    let opacity = f64::from(doc.get(f.card).unwrap().opacity());
+    assert!(
+        (shown - 0.5).abs() > 0.01,
+        "fixture: the eased keys left give another value: {shown}"
+    );
+    assert!(
+        (opacity - shown).abs() < 1e-6,
+        "the design is what the keys give there: {opacity} against {shown}"
+    );
+    assert_eq!(last_step(&f).as_deref(), Some("Clear keys"));
 }
