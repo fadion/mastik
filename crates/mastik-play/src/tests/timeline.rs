@@ -1377,3 +1377,235 @@ fn an_in_view_main_follows_each_use_through_the_view() {
         drawn(&p, instance).0
     );
 }
+
+/// A main *Badge* (80×30) fading in over a 1 s timeline driven by `drive`,
+/// and screen *A* (200×100) holding a scrolling *Feed* (200×100, 500 tall
+/// inside) with a use of the badge at `at` in it. Returns A, the feed and the
+/// use.
+fn badge_in_a_feed(drive: mastik_core::motion::Drive, at: (f64, f64)) -> (Fx, [NodeId; 3]) {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let feed = fx.node(a, "Feed", frame_kind(200.0, 100.0), (0.0, 0.0));
+    fx.rect(feed, "Long", 0.0, 0.0, 10.0, 500.0);
+    fx.play_settings(
+        feed,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let main = fx.frame("Badge", 600.0, 80.0, 30.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    keyed(
+        &mut fx,
+        main,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive,
+            ..Timeline::default()
+        }),
+    }]);
+    let badge = super::row_instance(&mut fx, main, feed);
+    fx.apply(vec![Operation::SetTransform {
+        id: badge,
+        transform: Affine::translate(at),
+    }]);
+    (fx, [a, feed, badge])
+}
+
+/// Scroll `amount` down at `at`, and check the frame `f` took it.
+fn wheel(p: &mut Player, at: (f64, f64), amount: Vec2, f: NodeId) {
+    p.input(Input::Wheel {
+        at: Point::new(at.0, at.1),
+        delta: amount,
+    });
+    assert_eq!(p.scroll_offset(f), amount, "fixture: scrolled");
+    p.tick(16.0);
+}
+
+/// A main's timeline following no named frame follows the nearest scrolling
+/// frame above each use, not the stage.
+///
+/// flip: `scrolled_share` reading the stage for a use → fails at "its feed's
+/// scroll".
+#[test]
+fn a_mains_scroll_timeline_follows_the_feed_above_its_use() {
+    use mastik_core::motion::Drive;
+    let drive = Drive::Scroll {
+        frame: None,
+        from: 0.0,
+        to: 100.0,
+    };
+    let (fx, [a, feed, badge]) = badge_in_a_feed(drive, (10.0, 10.0));
+    let mut p = fx.play(a);
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 50.0), feed);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "its feed's scroll: {o:?}");
+}
+
+/// A use inside a scrolling frame plays its main's in-view timeline against
+/// that frame's view: 30 tall just below a 100 tall feed, it is half in once
+/// the feed has scrolled 15.
+///
+/// flip: `in_view` leaving out the frame's offset → fails at "half entered
+/// the feed".
+#[test]
+fn a_use_in_a_scrolling_frame_enters_that_frames_view() {
+    use mastik_core::motion::{Drive, ViewRange};
+    let (fx, [a, feed, badge]) = badge_in_a_feed(Drive::View(ViewRange::Enter), (10.0, 100.0));
+    let mut p = fx.play(a);
+    p.tick(16.0);
+    assert!(close(drawn(&p, badge).0, 0.0), "below the feed's view");
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 15.0), feed);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "half entered the feed: {o:?}");
+}
+
+/// A main's timeline naming a scrolling frame inside the main follows each
+/// use's own copy of it.
+///
+/// flip: `scrolled_share` without `resolve_target` → fails at "the use's own
+/// list".
+#[test]
+fn a_mains_named_frame_is_each_uses_own() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let main = fx.frame("Card", 600.0, 100.0, 60.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    let inner = fx.node(main, "Inner", frame_kind(80.0, 60.0), (0.0, 0.0));
+    fx.rect(inner, "Rows", 0.0, 0.0, 80.0, 300.0);
+    fx.play_settings(
+        inner,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    keyed(
+        &mut fx,
+        main,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: Some(inner),
+                from: 0.0,
+                to: 100.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    let card = super::row_instance(&mut fx, main, a);
+    let own = fx.doc.get(card).unwrap().children()[0];
+    let mut p = fx.play(a);
+    // The use at 10,10, its list 10..90 across.
+    wheel(&mut p, (50.0, 40.0), Vec2::new(0.0, 50.0), own);
+    let o = drawn(&p, card).0;
+    assert!(close(o, 0.5), "the use's own list: {o:?}");
+}
+
+/// A screen's timeline following a sideways carousel reads its offset across.
+///
+/// flip: `offset_along` reading down for a sideways frame → fails at "a
+/// quarter across".
+#[test]
+fn a_timeline_follows_a_carousel_across() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let carousel = fx.node(a, "Carousel", frame_kind(200.0, 40.0), (0.0, 50.0));
+    fx.rect(carousel, "Cards", 0.0, 0.0, 600.0, 40.0);
+    fx.play_settings(
+        carousel,
+        LayerPlay {
+            scroll: ScrollAxis::Horizontal,
+            ..LayerPlay::default()
+        },
+    );
+    let title = fx.rect(a, "Title", 10.0, 10.0, 100.0, 30.0);
+    keyed(
+        &mut fx,
+        title,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: Some(carousel),
+                from: 0.0,
+                to: 200.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    let mut p = fx.play(a);
+    wheel(&mut p, (100.0, 70.0), Vec2::new(50.0, 0.0), carousel);
+    let o = drawn(&p, title).0;
+    assert!(close(o, 0.25), "a quarter across: {o:?}");
+}
+
+/// The design holds where a scroll drive's named frame no longer scrolls.
+/// (In view on a screen is refused by the document, so play never meets it.)
+///
+/// flip: `scrolled_share` reading a named frame's offset whether it scrolls →
+/// fails at "a frame that stopped scrolling".
+#[test]
+fn a_scroll_drive_with_nothing_to_follow_holds_the_design() {
+    use mastik_core::motion::Drive;
+    let (mut fx, a, title) = scrolled(|a| Drive::Scroll {
+        frame: Some(a),
+        from: 100.0,
+        to: 200.0,
+    });
+    fx.play_settings(a, LayerPlay::default());
+    let mut p = fx.play(a);
+    p.tick(16.0);
+    assert_eq!(drawn(&p, title).0, None, "a frame that stopped scrolling");
+}
+
+/// A list's stagger does not apply under a scroll drive: every row stands at
+/// the scroll's share.
+///
+/// flip: `timeline_ms` taking the stagger off a scroll's time → fails at
+/// "every row at the scroll's share".
+#[test]
+fn a_staggered_list_under_a_scroll_drive_plays_in_step() {
+    use mastik_core::motion::Drive;
+    let (mut fx, a, rows) = staggered_rows();
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 500,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 100.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    let mut p = fx.play(a);
+    p.set_stage_scroll(50.0, 100.0);
+    p.tick(16.0);
+    let fades: Vec<Option<f32>> = rows.iter().map(|r| drawn(&p, *r).0).collect();
+    assert!(
+        fades.iter().all(|o| close(*o, 0.5)),
+        "every row at the scroll's share: {fades:?}"
+    );
+}
