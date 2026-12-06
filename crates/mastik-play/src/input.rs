@@ -4,7 +4,7 @@
 use crate::actions::Undo;
 use crate::player::{Notice, Player};
 use crate::scene::Hotspot;
-use mastik_core::kurbo::{Point, Rect, Size, Vec2};
+use mastik_core::kurbo::{Affine, Point, Rect, Size, Vec2};
 use mastik_core::prototype::{self, Going, Pin, ScrollAxis, Side, Trigger};
 use mastik_core::variable::{ModeId, Value, VarId};
 use mastik_core::variant::{self, Interaction};
@@ -358,11 +358,20 @@ impl Player {
         let delta = self.motion_delta(id, shift);
         // A scroll effect moves, scales and turns the layer and what it holds
         // about its centre as drawn, the pose's beneath it: the point is taken
-        // back through it.
+        // back through it. The renderer applies it in the parent's space, so
+        // it is carried into the world through the parent's (shifted) world.
         let w = match (self.effect_now(id), rect) {
             (Some(e), Some(r)) if e.transforms => {
                 let centre = delta.map_or(r.center(), |d| d * r.center());
-                let m = e.affine(centre);
+                let parent = n
+                    .parent()
+                    .and_then(|p| self.res.world_transform(p))
+                    .unwrap_or(Affine::IDENTITY);
+                let a = Affine::translate(shift) * parent;
+                if a.determinant().abs() < 1e-9 {
+                    return false;
+                }
+                let m = a * e.affine(a.inverse() * centre) * a.inverse();
                 if m.determinant().abs() < 1e-9 {
                     return false;
                 }
@@ -383,7 +392,7 @@ impl Player {
             return false;
         }
         for c in n.children().iter().rev() {
-            if self.walk(*c, w, shift + self.child_offset(id, *c), out) {
+            if self.walk(*c, w, shift + self.child_offset_world(id, *c), out) {
                 out.push(id);
                 return true;
             }
@@ -401,6 +410,17 @@ impl Player {
     /// when it follows the drag.
     pub(crate) fn child_offset(&self, parent: NodeId, child: NodeId) -> Vec2 {
         self.scroll_shift(parent, child) + self.moved(child)
+    }
+
+    /// [`Self::child_offset`] in world units: the renderer moves the child
+    /// along `parent`'s axes, so a scaled or turned parent scales and turns
+    /// the move.
+    pub(crate) fn child_offset_world(&self, parent: NodeId, child: NodeId) -> Vec2 {
+        let off = self.child_offset(parent, child);
+        match self.res.world_transform(parent) {
+            Some(t) if off != Vec2::ZERO => t * off.to_point() - t * Point::ZERO,
+            _ => off,
+        }
     }
 
     /// The scroll part of [`Self::child_offset`].
@@ -427,13 +447,13 @@ impl Player {
         }
     }
 
-    /// How far `id` is drawn from where it is placed: every scrolling frame
-    /// above it, by each one's pin.
+    /// How far `id` is drawn from where it is placed, in world units: every
+    /// scrolling frame above it, by each one's pin.
     pub(crate) fn drawn_shift(&self, id: NodeId) -> Vec2 {
         let mut shift = Vec2::ZERO;
         let mut child = id;
         while let Some(parent) = self.doc.get(child).and_then(|n| n.parent()) {
-            shift += self.child_offset(parent, child);
+            shift += self.child_offset_world(parent, child);
             child = parent;
         }
         shift

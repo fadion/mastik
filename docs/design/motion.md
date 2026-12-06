@@ -783,7 +783,10 @@ the exported page and a take's video (`play.md`).
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
   scroll effect (about the centre the pose moved), its size (`size_now`, read by `hits`), and its
   visibility (`shown_now`): a layer its track shows is hit, one it hides is not, and one a width
-  track grows is hit over the grown part.
+  track grows is hit over the grown part. A scroll effect and a scrolling frame's offset move
+  along the parent's axes, as the renderer draws them, so under a scaled or turned ancestor
+  `walk` carries both into the world through the parent's world transform
+  (`child_offset_world`).
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
   nothing animating, scroll-driven ones too. A take records it at its start and whenever it is
   given, and `restart` keeps it. `Player::has_timelines` answers whether there is anything for it
