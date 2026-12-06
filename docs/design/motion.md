@@ -440,9 +440,11 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 - **A visibility track is folded with its ancestors'.** CSS draws a visible element inside a
   hidden one, so a child's `--m-vis` keyframes are its own track and every ancestor's on the same
   timeline at the same delay folded into one, shown only where all of them show
-  (`Walk::visibility_within`, `motion::all_shown`); its design value is folded the same way. An
-  ancestor keying visibility on another clock (an instance's timeline around its inside, a list
-  row's stagger) cannot be folded in, and is reported.
+  (`Walk::visibility_within`, `motion::all_shown`); its design value is folded the same way. The
+  instance root whose clock the child plays on folds in by its main-side track whatever its
+  list row's stagger, which that clock carries. An ancestor keying visibility on another clock
+  (an instance's timeline around its inside, another row's stagger) cannot be folded in, and is
+  reported.
 - **The clock** is custom properties with the timeline's own (`Timeline::clock()`) as fallbacks:
   `animation-duration: calc(<length>ms / var(--m-speed, 1))`, `animation-delay: var(--m-delay,
   …)`, `animation-iteration-count: var(--m-iter, …)`, `animation-direction: var(--m-dir, …)`,
@@ -575,7 +577,8 @@ still. `svg::animates` says whether anything under a spec's subject moves.
 - **Opacity and visibility ride the group.** A keyed layer's markup is drawn opaque and the group
   carries `opacity: var(--m-op)` (two owners multiply, the design on the one around), with an
   `opacity` attribute as fallback. Visibility is `visibility: var(--m-vis)`, folded with the
-  ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`); a layer a
+  ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`), its design
+  too, so a keyed child of a menu hidden at its design is hidden with it at rest; a layer a
   visibility track hides at its design is written, `visibility="hidden"`.
 - **Every variable's design value is set on the group**, so at rest and under reduced motion the
   file draws the still picture; the attributes stay for a reader that takes no CSS.

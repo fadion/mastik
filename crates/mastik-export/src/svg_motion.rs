@@ -263,8 +263,11 @@ impl Layer {
                     v
                 }
                 Property::Visible => {
-                    self.visible = Some(doc.shown(node.id()));
-                    let design = match doc.shown(node.id()) {
+                    // Hidden at the design where an ancestor folded in hides it.
+                    let (_, folded) = visibility_within(ctx, t);
+                    let shown = doc.shown(node.id()) && folded.iter().all(|n| doc.shown(*n));
+                    self.visible = Some(shown);
+                    let design = match shown {
                         true => "visible",
                         false => "hidden",
                     };
@@ -360,7 +363,7 @@ impl Layer {
             };
             // A visibility track is hidden too wherever an ancestor's hides it.
             let folded = match property {
-                Property::Visible => visibility_within(ctx, t),
+                Property::Visible => visibility_within(ctx, t).0,
                 _ => None,
             };
             let track = folded.as_ref().unwrap_or(&t.value);
@@ -603,29 +606,33 @@ fn shown_main(doc: &Document, id: NodeId) -> Option<NodeId> {
 
 /// `own`, the layer's visibility track, folded with those of its ancestors in
 /// the file on the same timeline, since a group's `visibility` would show
-/// through a hidden ancestor's.
-fn visibility_within(ctx: &Ctx, own: &Keyed<Track>) -> Option<Track> {
+/// through a hidden ancestor's; `None` with none folded. Also the ancestors
+/// folded in, whose design hides the layer's too.
+fn visibility_within(ctx: &Ctx, own: &Keyed<Track>) -> (Option<Track>, Vec<NodeId>) {
     let doc = ctx.doc;
     let scope = cm::scope(doc, ctx.node, ctx.shown);
     let late = mastik_core::list::stagger_of(doc, ctx.node.id());
     let mut folded: Vec<&Track> = vec![&own.value];
+    let mut nodes = Vec::new();
     let mut at = ctx.node.parent().filter(|p| ctx.ids.contains(p));
     while let Some(n) = at.and_then(|a| doc.get(a)) {
         let theirs = cm::scope(doc, n, ctx.shown);
-        let same = theirs.screen == scope.screen
-            && theirs.main == scope.main
-            && mastik_core::list::stagger_of(doc, n.id()) == late;
-        if same
-            && let Some(t) = theirs
-                .tracks
-                .iter()
-                .find(|t| t.property == Property::Visible)
-        {
+        // The instance root whose clock the layer plays on keys that clock on
+        // its main's side, the stagger already on it.
+        let clock_root = scope.screen == Some(n.id());
+        let beside = clock_root && theirs.screen != Some(n.id());
+        let same = clock_root
+            || (theirs.screen == scope.screen
+                && theirs.main == scope.main
+                && mastik_core::list::stagger_of(doc, n.id()) == late);
+        let tracks = if beside { &theirs.own } else { &theirs.tracks };
+        if same && let Some(t) = tracks.iter().find(|t| t.property == Property::Visible) {
             folded.push(&t.value);
+            nodes.push(n.id());
         }
         at = n.parent().filter(|p| ctx.ids.contains(p));
     }
-    (folded.len() > 1).then(|| cm::all_shown(&folded))
+    ((folded.len() > 1).then(|| cm::all_shown(&folded)), nodes)
 }
 
 #[cfg(test)]

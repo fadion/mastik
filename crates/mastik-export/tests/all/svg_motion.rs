@@ -227,3 +227,96 @@ fn an_animated_file_plays_its_keys_in_css() {
     );
     assert_eq!(out.held, vec!["Card: radius".to_string()]);
 }
+
+/// A board on a 1 s timeline holding *Menu*, a frame hidden at its design and
+/// keyed shown at 500 ms, and inside it *Badge*, shown at its design, keyed
+/// hidden at 800 ms and shown again at 1000 ms. Answers the document, the board
+/// and the badge.
+fn menu_and_badge() -> (Document, Resolved, NodeId, NodeId) {
+    let mut ids = IdSource::new(0x7E);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, menu, badge] = [(); 3].map(|_| ids.mint());
+    let frame = |w: f64| NodeKind::Artboard {
+        size: Size::new(w, w),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let n = Value::Number;
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: frame(200.0),
+            transform: None,
+            name: Some("Board".into()),
+        },
+        Operation::CreateNode {
+            id: menu,
+            parent: board,
+            index: 0,
+            kind: frame(100.0),
+            transform: Some(Affine::translate((20.0, 20.0))),
+            name: Some("Menu".into()),
+        },
+        Operation::CreateNode {
+            id: badge,
+            parent: menu,
+            index: 0,
+            kind: rect(20.0, 20.0),
+            transform: Some(Affine::translate((10.0, 10.0))),
+            name: Some("Badge".into()),
+        },
+        Operation::SetFills {
+            id: badge,
+            fills: keyed_by_position([solid(200, 40, 40)]),
+        },
+        Operation::SetVisible {
+            id: menu,
+            visible: false,
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: menu,
+            tracks: keyed_by_position([track(Property::Visible, &[(0, n(0.0)), (500, n(1.0))])]),
+        },
+        Operation::SetTracks {
+            id: badge,
+            tracks: keyed_by_position([track(
+                Property::Visible,
+                &[(0, n(1.0)), (800, n(0.0)), (1000, n(1.0))],
+            )]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    (doc, res, board, badge)
+}
+
+/// A keyed child of a hidden ancestor it folds with is hidden at its design
+/// too, so at rest and under reduced motion it never shows alone.
+///
+/// flip: `Layer::anims` writing the visibility design from the layer's own eye
+/// → fails at "hidden with its menu".
+#[test]
+fn a_keyed_child_of_a_hidden_menu_is_hidden_at_rest() {
+    let (doc, res, board, badge) = menu_and_badge();
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let class = format!("m{}", badge.to_wire().replace(':', "_"));
+    let group = svg
+        .lines()
+        .find(|l| l.contains(&format!("<g class=\"{class}\"")))
+        .unwrap_or_else(|| panic!("the badge's group: {svg}"));
+    assert!(
+        group.contains("--m-vis:hidden"),
+        "hidden with its menu: {group}"
+    );
+}
