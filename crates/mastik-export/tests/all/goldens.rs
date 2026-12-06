@@ -1807,8 +1807,9 @@ fn json_snapshot_matches_its_golden() {
 }
 
 /// The prototype and data fields of the snapshot, byte for byte: a page's flows
-/// and play, a layer's reactions and play, the export's play settings, a list
-/// over a data set with its copies, and a chart reading the same set.
+/// and play, a layer's reactions and play, the export's play settings, a
+/// staggered list over a data set with its copies, and a chart reading the same
+/// set.
 #[test]
 fn prototype_and_data_snapshot_matches_its_golden() {
     use mastik_core::chart::{Column, ColumnId, Table};
@@ -1902,6 +1903,15 @@ fn prototype_and_data_snapshot_matches_its_golden() {
     let res = Resolved::rebuild(&doc);
     let (tx, l) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).unwrap();
     doc.apply(&tx).unwrap();
+    let staggered = list::List {
+        stagger_ms: 120,
+        ..doc.get(l).unwrap().list().unwrap().clone()
+    };
+    doc.apply(&Transaction(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(staggered)),
+    }]))
+    .unwrap();
     list::regenerate_outside_history(&mut doc, &[l]);
 
     let (screen, chart) = (ids.mint(), ids.mint());
@@ -2004,12 +2014,155 @@ fn prototype_and_data_snapshot_matches_its_golden() {
     assert!(snap.play_export.is_some(), "the export's play settings");
     let list = node(l).list.as_ref().expect("the list");
     assert_eq!(list.table_rows, Some(2), "the list's rows");
+    assert_eq!(list.stagger_ms, Some(120), "the list's stagger");
     assert!(list.table_id.is_some(), "the list's table");
     let c = node(chart).chart.as_ref().expect("the chart");
     assert_eq!(c.data_id, list.table_id, "the chart reads the list's set");
     let json = serde_json::to_vec_pretty(&snap).expect("serialize snapshot");
     check_golden(
         "prototype-and-data.json",
+        &String::from_utf8(json).expect("snapshot is UTF-8"),
+    );
+}
+
+/// The motion fields of the snapshot, byte for byte: a screen's timeline off
+/// its defaults, and a layer keyed on it — an x track with a spring key, a fill
+/// colour, a trim end on a trimmed stroke and a gradient stop's colour — whose
+/// stroke says its trim.
+///
+/// flip: `snapshot`'s stroke summary leaving out `trim` → the golden differs.
+#[test]
+fn motion_snapshot_matches_its_golden() {
+    use mastik_core::ItemId;
+    use mastik_core::motion::{Direction, Ease, Key, Property, Repeat, Timeline, Track, Value};
+    let mut ids = IdSource::new(0x60E);
+    let mut doc = Document::new(ids.mint());
+    let page = doc.first_page();
+    let (screen, mover) = (ids.mint(), ids.mint());
+    let key = |ms, value, ease| Key { ms, value, ease };
+    let track = |property, keys: Vec<Key>| Track {
+        property,
+        keys,
+        by_parent: false,
+    };
+    let (n, c) = (Value::Number, |r, g, b| {
+        Value::Color(Color::from_rgba8(r, g, b, 255))
+    });
+    let spring = Ease::Spring {
+        mass: 1.0,
+        stiffness: 170.0,
+        damping: 26.0,
+    };
+    let ramp = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(60.0, 0.0)).with_stops([
+        (0.0_f32, Color::from_rgba8(255, 0, 0, 255)),
+        (1.0_f32, Color::from_rgba8(0, 0, 255, 255)),
+    ]);
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: screen,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(300.0, 200.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Stage".into()),
+        },
+        Operation::CreateNode {
+            id: mover,
+            parent: screen,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(60.0, 40.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((20.0, 20.0))),
+            name: Some("Mover".into()),
+        },
+        Operation::SetFills {
+            id: mover,
+            fills: keyed_by_position([
+                Fill {
+                    brush: Brush::Solid(Color::from_rgba8(200, 40, 40, 255)).into(),
+                    visible: true,
+                },
+                Fill {
+                    brush: Brush::Gradient(ramp.into()).into(),
+                    visible: true,
+                },
+            ]),
+        },
+        Operation::SetStrokes {
+            id: mover,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::BLACK).into(),
+                width: 2.0,
+                trim: mastik_core::Trim {
+                    start: 0.0,
+                    end: 0.75,
+                },
+                ..Default::default()
+            }]),
+        },
+        Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline {
+                length_ms: 1200,
+                repeat: Repeat::Times(2),
+                direction: Direction::Alternate,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: mover,
+            tracks: keyed_by_position([
+                track(
+                    Property::X,
+                    vec![key(0, n(0.0), spring), key(600, n(40.0), Ease::default())],
+                ),
+                track(
+                    Property::Fill(ItemId::positional(0)),
+                    vec![
+                        key(0, c(200, 40, 40), Ease::default()),
+                        key(1200, c(0, 128, 0), Ease::default()),
+                    ],
+                ),
+                track(
+                    Property::TrimEnd(ItemId::positional(0)),
+                    vec![
+                        key(0, n(0.75), Ease::default()),
+                        key(1200, n(1.0), Ease::default()),
+                    ],
+                ),
+                track(
+                    Property::StopColor {
+                        fill: ItemId::positional(1),
+                        stop: 1,
+                    },
+                    vec![
+                        key(0, c(0, 0, 255), Ease::default()),
+                        key(1200, c(0, 200, 0), Ease::default()),
+                    ],
+                ),
+            ]),
+        },
+    ]))
+    .expect("a timeline and a layer keyed on it");
+    let res = Resolved::rebuild(&doc);
+    let snap = snapshot(&doc, &res);
+    let node = snap
+        .nodes
+        .iter()
+        .find(|s| s.id == mover.to_wire())
+        .expect("in the snapshot");
+    // The fixture reached the state the golden is meant to hold.
+    assert!(node.motion.is_some(), "the layer's motion");
+    let json = serde_json::to_vec_pretty(&snap).expect("serialize snapshot");
+    check_golden(
+        "motion.json",
         &String::from_utf8(json).expect("snapshot is UTF-8"),
     );
 }
