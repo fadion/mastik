@@ -1403,7 +1403,17 @@ impl EditorSession {
         // A resize drag draws its gradients carried, as the commit will write them.
         let composed = mastik_core::paint_box::keep_gradients(&self.doc, Transaction(ops));
         let tx = &composed;
-        let follows = self.preview_follows(tx);
+        // In Motion mode the copies follow what the commit will write: the
+        // rewrite's keys, not the raw move it turns into them.
+        let follows = match crate::motion::Ctx::of(&self.doc, &self.motion) {
+            Some(cx) => {
+                let mut scratch = mastik_core::IdSource::new(u64::MAX);
+                let rw =
+                    crate::motion::rewrite(&self.doc, &self.resolved, &mut scratch, tx.clone(), cx);
+                self.preview_follows(&rw.tx)
+            }
+            None => self.preview_follows(tx),
+        };
         self.overrides = RenderOverrides::from_transaction_following(
             &self.doc,
             &self.resolved,

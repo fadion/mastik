@@ -797,6 +797,55 @@ fn moving_a_mains_design_time_keeps_its_instances_in_place() {
     );
 }
 
+/// Dragging a main's keyed layer off the design time previews its instances
+/// as the commit will leave them: the move becomes a key, so the copies' design
+/// does not move.
+///
+/// flip: `set_preview` computing the follows from the raw gesture → fails at
+/// "the instance stays".
+#[test]
+fn a_mains_move_at_the_playhead_previews_its_instances_unmoved() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: f.screen,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        f.screen,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let copy = f.app.session.doc.get(instance).unwrap().children()[0];
+    f.app.session.selection.set_one(f.card);
+    f.app.set_motion_mode(true);
+    assert_eq!(
+        f.app.session.motion.scope,
+        Some(f.screen),
+        "the main's view"
+    );
+    f.app.motion_seek(300.0);
+    f.app.session.refresh_playhead();
+    let shown = |f: &F| f.app.session.preview_world_transform(copy).unwrap();
+    let before = shown(&f);
+    let design = f.app.session.doc.get(f.card).unwrap().transform();
+    f.app
+        .session
+        .set_preview(&Transaction(vec![Operation::SetTransform {
+            id: f.card,
+            transform: Affine::translate((50.0, 0.0)) * design,
+        }]));
+    assert_eq!(shown(&f), before, "the instance's copy stays");
+}
+
 /// Clearing the design-time key with the playhead elsewhere re-derives the
 /// design from the key left, through the door: the cleared key is gone and no
 /// key is made at the playhead.
