@@ -4025,29 +4025,34 @@ impl MastikApp {
     }
 
     /// Each of `ids` keyed at the playhead to its scale there times `pct` per
-    /// cent, about its own origin ([`crate::motion::scale_keys`]), in one edit.
+    /// cent, each axis its own, about its own origin
+    /// ([`crate::motion::scale_keys`]), in one edit.
     fn several_scale_tx(&mut self, ids: &[NodeId], pct: f64) -> Transaction {
         let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
             return Transaction::default();
         };
         let mut ops = Vec::new();
         for &id in ids {
-            let now = crate::motion::value_at(
-                &self.session.doc,
-                cx.owner,
-                id,
-                MotionProperty::ScaleX,
-                f64::from(cx.at),
-            )
-            .and_then(|v| v.number())
-            .unwrap_or(1.0);
+            let axis = |p| {
+                let now = crate::motion::value_at(
+                    &self.session.doc,
+                    cx.owner,
+                    id,
+                    p,
+                    f64::from(cx.at),
+                )
+                .and_then(|v| v.number())
+                .unwrap_or(1.0);
+                (now * pct / 100.0).max(0.01)
+            };
+            let factor = [axis(MotionProperty::ScaleX), axis(MotionProperty::ScaleY)];
             let tx = crate::motion::scale_keys(
                 &self.session.doc,
                 &self.session.resolved,
                 &mut self.session.ids,
                 cx,
                 id,
-                (now * pct / 100.0).max(0.01),
+                factor,
             );
             ops.extend(tx.0);
         }
@@ -5481,7 +5486,7 @@ impl MastikApp {
                 &mut self.session.ids,
                 cx,
                 id,
-                (pct / 100.0).max(0.01),
+                [(pct / 100.0).max(0.01); 2],
             ),
             false => Transaction::default(),
         };

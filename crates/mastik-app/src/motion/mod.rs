@@ -1427,26 +1427,26 @@ pub(crate) fn set_path(
 }
 
 /// The Transform card's *Scale* in Motion mode: scale x and y keyed together at
-/// the playhead to `factor`, the linked pair editing as one.
+/// the playhead to `factor` (x, y), the linked pair editing as one.
 pub(crate) fn scale_keys(
     doc: &Document,
     res: &Resolved,
     ids: &mut mastik_core::IdSource,
     cx: Ctx,
     id: NodeId,
-    factor: f64,
+    factor: [f64; 2],
 ) -> Transaction {
     let Some(n) = doc.get(id) else {
         return Transaction::default();
     };
     let bp = keying::by_parent_in(doc, id, cx.owner);
     let mut tracks = n.tracks().to_vec();
-    for p in [Property::ScaleX, Property::ScaleY] {
+    for (p, f) in [Property::ScaleX, Property::ScaleY].into_iter().zip(factor) {
         set_key(
             &mut tracks,
             ids,
             (p, bp),
-            (cx.at, Value::Number(factor)),
+            (cx.at, Value::Number(f)),
             (cx.design_ms, Value::Number(1.0)),
         );
     }

@@ -1109,11 +1109,12 @@ fn key_at_250(f: &F, id: NodeId, p: Property) -> Option<f64> {
 }
 
 /// Off the design time, 200% typed into the several-layer card's Scale keys
-/// each layer's scale at the playhead to twice what it was there, x and y
-/// together, in one *Key scale* step; every design keeps its size.
+/// each layer's scale at the playhead to twice what it was there, each axis
+/// its own, in one *Key scale* step; every design keeps its size.
 ///
 /// flip: `scale_field` taking several layers to the design's scale
-/// (`several_scale_keys` answering none) → fails at "the design keeps its size".
+/// (`several_scale_keys` answering none) → fails at "the design keeps its size";
+/// `several_scale_tx` reading x for both axes → fails at `ScaleY`.
 #[test]
 fn several_layers_scale_off_the_design_time_keys_each() {
     let (mut f, dot) = card_and_dot(false);
@@ -1124,12 +1125,12 @@ fn several_layers_scale_off_the_design_time_keys_each() {
         &mut f.app.session.ids,
         cx,
         f.card,
-        1.5,
+        [1.5, 2.0],
     );
     assert!(f.app.session.commit(tx));
     assert_eq!(
-        key_at_250(&f, f.card, Property::ScaleX),
-        Some(1.5),
+        key_at_250(&f, f.card, Property::ScaleY),
+        Some(2.0),
         "fixture"
     );
     let steps = f.app.session.history.done().len();
@@ -1138,8 +1139,8 @@ fn several_layers_scale_off_the_design_time_keys_each() {
     assert_eq!(size, Size::new(40.0, 40.0), "the design keeps its size");
     let card = f.app.session.doc.get(f.card).unwrap().kind().box_size();
     assert_eq!(card, Some(Size::new(100.0, 50.0)));
-    for (id, want) in [(f.card, 3.0), (dot, 2.0)] {
-        for p in [Property::ScaleX, Property::ScaleY] {
+    for (id, want) in [(f.card, [3.0, 4.0]), (dot, [2.0, 2.0])] {
+        for (p, want) in [Property::ScaleX, Property::ScaleY].into_iter().zip(want) {
             let got = key_at_250(&f, id, p);
             assert!(
                 got.is_some_and(|s| (s - want).abs() < 1e-9),
