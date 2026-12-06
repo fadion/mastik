@@ -620,15 +620,17 @@ impl Player {
             };
             let run = f64::from(timeline.length_ms) * passes / clock.speed;
             let waits = f64::from(clock.delay_ms).max(0.0);
-            // A held clock changes when its delay runs out, and its staggered
-            // rows over the `late` after that.
-            let next = match clock.repeat {
-                Repeat::Hold if self.now >= start => start + waits,
+            // A held clock changes when its delay runs out. The evaluator
+            // pauses it at its start, so a list's stagger never moves it and
+            // its rows ask for no frames over the `late` after that.
+            let held = clock.repeat == Repeat::Hold;
+            let next = match held {
+                true if self.now >= start => start + waits,
                 _ => start,
             };
             if self.now < next {
                 due = Some(due.map_or(next, |d| d.min(next)));
-            } else if self.now < start + waits + run + late {
+            } else if !held && self.now < start + waits + run + late {
                 playing = true;
             }
         }

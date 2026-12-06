@@ -738,8 +738,8 @@ the exported page and a take's video (`play.md`).
   for one starts then. An owner an edit removed loses its clock. `timelines_due`
   reads each owner's clock (delay, speed, passes) and keeps play ticking past its run by the
   largest stagger among the layers it poses, so a list's last row finishes. A held one redraws
-  only as its delay and stagger run out, and a scroll-driven one asks for no frames, since time
-  moves nothing.
+  once, as its delay runs out, and never over a stagger, which leaves it unmoved; a
+  scroll-driven one asks for no frames, since time moves nothing.
 - **A scroll-driven owner's time is its scroller's** (*Scroll-driven timelines*): `length ×
   clamp((offset − from) / (to − from), 0, 1)` (`Player::scrolled_share`), in view
   `ViewRange::progress` of the use's drawn root, its box in world space with strokes left out

@@ -1200,6 +1200,52 @@ fn a_staggered_list_keeps_play_ticking_until_its_last_row_ends() {
     assert_eq!(p.next_due(), None, "nothing waits");
 }
 
+/// Rows of a staggered list whose clocks are held show one still frame, so
+/// play asks for no frame every frame across the stagger.
+///
+/// flip: `timelines_due` counting a held clock's stagger as running → fails at
+/// "held rows ask for no frames".
+#[test]
+fn held_staggered_rows_ask_for_no_frames() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let (mut fx, a, rows) = staggered_rows();
+    // Only the rows' own clocks play: the screen's fade goes.
+    let mut ops = vec![Operation::SetTimeline {
+        id: a,
+        timeline: None,
+    }];
+    for r in &rows {
+        let n = fx.doc.get(*r).unwrap();
+        let mut own = n.tracks().to_vec();
+        own.retain(|t| !t.by_parent);
+        ops.push(Operation::SetTracks {
+            id: *r,
+            tracks: own,
+        });
+        ops.push(Operation::SetClock {
+            id: *r,
+            clock: InstanceClock {
+                repeat: Some(Repeat::Hold),
+                ..InstanceClock::default()
+            },
+        });
+    }
+    fx.apply(ops);
+    assert!(
+        mastik_core::list::stagger_of(&fx.doc, rows[2]) > 0.0,
+        "fixture: the last row is late"
+    );
+    let mut p = fx.play(a);
+    for step in 0..60 {
+        assert!(
+            !p.is_animating(),
+            "held rows ask for no frames: at {} ms",
+            step * 16
+        );
+        p.tick(16.0);
+    }
+}
+
 /// A screen timeline asks for frames for as many passes as it repeats: one
 /// played forever is still playing after three passes, one played twice
 /// stops after its second.
