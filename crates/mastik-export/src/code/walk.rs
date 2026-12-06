@@ -1714,10 +1714,20 @@ impl Walk<'_> {
         while let Some(n) = at {
             if n.tracks().iter().any(|t| t.property == P::Visible) {
                 let theirs = motion::scope(doc, n, self.shown);
-                let same = theirs.screen == scope.screen
-                    && theirs.main == scope.main
-                    && mastik_core::list::stagger_of(doc, n.id()) == late;
-                match theirs.tracks.iter().find(|t| t.property == P::Visible) {
+                // The instance root whose clock `node` plays on keys that clock
+                // on its main's side, the stagger already on it; what the root
+                // takes from the timeline around it plays apart.
+                let clock_root = scope.screen == Some(n.id());
+                let beside = clock_root && theirs.screen != Some(n.id());
+                let same = clock_root
+                    || (theirs.screen == scope.screen
+                        && theirs.main == scope.main
+                        && mastik_core::list::stagger_of(doc, n.id()) == late);
+                let tracks = if beside { &theirs.own } else { &theirs.tracks };
+                if beside && theirs.tracks.iter().any(|t| t.property == P::Visible) {
+                    apart.get_or_insert(n.id());
+                }
+                match tracks.iter().find(|t| t.property == P::Visible) {
                     Some(t) if same => {
                         folded.push(&t.value);
                         nodes.push(n.id());

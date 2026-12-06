@@ -1995,6 +1995,110 @@ fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
     );
 }
 
+/// In a staggered list, a row's root and a layer inside it both play on the
+/// row's clock, which carries the stagger, so the inside's visibility folds
+/// with the root's in every row.
+///
+/// flip: `Walk::visibility_within` comparing the root's stagger with the
+/// inside layer's → fails at "every row folds".
+#[test]
+fn a_staggered_rows_visibility_folds_with_its_root() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Source};
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x47);
+    let page = f.doc.first_page();
+    let (main, badge) = (ids.mint(), ids.mint());
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(120.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Row".into()),
+            },
+            Operation::CreateNode {
+                id: badge,
+                parent: main,
+                index: 0,
+                kind: rect(10.0, 10.0),
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: main,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(0.0), lin), (300, n(1.0), lin)],
+                )]),
+            },
+            Operation::SetTracks {
+                id: badge,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(1.0), lin), (600, n(0.0), lin)],
+                )]),
+            },
+        ]))
+        .unwrap();
+    let (tx, item) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, main, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let set = DataSet {
+        id: ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, l) = mastik_core::list::make(&f.doc, &res, &mut ids, item, Source::New(set)).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let staggered = List {
+        stagger_ms: 100,
+        ..f.doc.get(l).unwrap().list().unwrap().clone()
+    };
+    f.doc
+        .apply(&Transaction(vec![Operation::SetList {
+            id: l,
+            list: Some(Box::new(staggered)),
+        }]))
+        .unwrap();
+    mastik_core::list::regenerate_outside_history(&mut f.doc, &[l]);
+    assert_eq!(
+        f.doc.get(l).unwrap().list().unwrap().copies.len(),
+        2,
+        "fixture: three rows"
+    );
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    assert!(
+        !out.motion.iter().any(|m| m.contains("around it is hidden")),
+        "every row folds: {:?}",
+        out.motion
+    );
+    let css = file(&out, "styles.css");
+    assert!(css.contains("--m-delay: 200ms;"), "row 2's clock: {css}");
+}
+
 /// React and Vue carry the rest of the keyable set as HTML does, in each
 /// component's stylesheet.
 ///
