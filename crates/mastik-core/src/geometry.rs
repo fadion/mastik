@@ -824,15 +824,21 @@ pub fn trimmed_path(path: &BezPath, trim: crate::node::Trim) -> std::borrow::Cow
     let (lo, hi) = (lo * total, hi * total);
     let mut walked = 0.0;
     for (segs, closed) in subpaths {
-        let length: f64 = segs.iter().map(|(_, l)| l).sum();
-        let whole = walked >= lo && walked + length <= hi;
+        // Whole when the walk takes every segment uncut, read from the same
+        // running sum as `total`: a sum of the subpath alone can round past `hi`.
+        let mut whole = true;
         let mut open = false;
         for (seg, len) in segs {
             let (a, b) = (walked, walked + len);
             walked = b;
-            if b <= lo || a >= hi || len <= 0.0 {
+            if len <= 0.0 {
                 continue;
             }
+            if b <= lo || a >= hi {
+                whole = false;
+                continue;
+            }
+            whole &= lo <= a && hi >= b;
             let t0 = match lo > a {
                 true => seg.inv_arclen(lo - a, ARCLEN_ACC),
                 false => 0.0,
@@ -2350,6 +2356,32 @@ mod tests {
         );
         assert!((side.perimeter(TOLERANCE) - 10.0).abs() < 1e-3, "{side:?}");
         assert!(!side.elements().contains(&PathEl::ClosePath), "cut open");
+    }
+
+    /// A subpath the trim takes whole keeps its close even where its length,
+    /// summed alone, rounds past the total the trim's end is measured on.
+    ///
+    /// flip: `trimmed_path` judging a subpath whole by its own summed length →
+    /// fails at "the second square stays closed".
+    #[test]
+    fn a_whole_subpath_keeps_its_close_at_the_trims_end() {
+        use crate::node::Trim;
+        let square = |x: f64| Rect::new(x, 0.0, x + 10.3, 10.3).to_path(TOLERANCE);
+        let mut two = square(0.0);
+        two.extend(square(20.0).iter());
+        let cut = trimmed_path(
+            &two,
+            Trim {
+                start: 0.25,
+                end: 1.0,
+            },
+        );
+        let closes = cut
+            .elements()
+            .iter()
+            .filter(|e| **e == PathEl::ClosePath)
+            .count();
+        assert_eq!(closes, 1, "the second square stays closed: {cut:?}");
     }
 
     fn rect(radii: RoundedRectRadii) -> NodeKind {
