@@ -1616,10 +1616,12 @@ impl EditorSession {
                 })
             })
         };
+        // A layer the playhead leaves alone stands where layout placed it, not
+        // at its stored transform.
         let mut world = Affine::IDENTITY;
         let mut at = Some(id);
         while let Some(n) = at.and_then(|a| self.doc.get(a)) {
-            world = posed(n.id()).unwrap_or_else(|| n.transform()) * world;
+            world = posed(n.id()).unwrap_or_else(|| self.resolved.used_local_of(n)) * world;
             at = n.parent();
         }
         Some(world)

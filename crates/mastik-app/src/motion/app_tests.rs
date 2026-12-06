@@ -237,6 +237,58 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// In Motion mode a layer the playhead leaves alone is measured where layout
+/// places it: a free child of an in-flow item whose stored place is not its
+/// slot has its committed bounds, as outside Motion mode.
+///
+/// flip: `playhead_world` composing stored transforms → fails at "the slot,
+/// not the stored place".
+#[test]
+fn an_unposed_layer_under_a_laid_out_frame_keeps_its_bounds() {
+    use mastik_core::container::{Display, Flex, FlexDirection};
+    let mut f = fixture();
+    let ids = &mut f.app.session.ids;
+    let (stack, first, second, icon) = (ids.mint(), ids.mint(), ids.mint(), ids.mint());
+    let frame = |id, parent, index, h: f64, at: (f64, f64)| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Artboard {
+            size: Size::new(100.0, h),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: None,
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(stack, f.screen, 0, 300.0, (200.0, 100.0)),
+        frame(first, stack, 0, 120.0, (0.0, 0.0)),
+        frame(second, stack, 1, 60.0, (0.0, 0.0)),
+        frame(icon, second, 0, 10.0, (5.0, 5.0)),
+        Operation::SetDisplay {
+            id: stack,
+            display: Some(Display::Flex(Flex {
+                direction: FlexDirection::Column,
+                ..Default::default()
+            })),
+        },
+    ])));
+    let committed = f.app.session.resolved.world_bounds(icon).unwrap();
+    assert!(
+        committed.y0 >= 220.0,
+        "the fixture: the second item is laid out below the first: {committed:?}"
+    );
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    let drawn = f.app.session.playhead_bounds(icon).unwrap();
+    assert!(
+        (drawn.y0 - committed.y0).abs() < 1e-6 && (drawn.x0 - committed.x0).abs() < 1e-6,
+        "the slot, not the stored place: {drawn:?} vs {committed:?}"
+    );
+}
+
 /// An agent's edit over MCP in Motion mode changes the design, never a key at
 /// the person's playhead.
 ///

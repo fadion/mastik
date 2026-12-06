@@ -259,11 +259,13 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
     let mut ops = Vec::new();
     for (id, p) in poses {
         let Some(n) = doc.get(id) else { continue };
+        // Over where layout places the layer, as the player poses it: an in-flow
+        // item's stored transform is only where it returns to on leaving.
         ops.extend(keying::pose_ops(
             doc,
             res,
             id,
-            n.transform(),
+            res.used_local_of(n),
             &p,
             &keying::Fields::of(n),
         ));
@@ -889,7 +891,7 @@ pub(crate) fn preview_ops(
                 Operation::SetTransform { id: i, transform } if *i == id => Some(*transform),
                 _ => None,
             })
-            .unwrap_or_else(|| n.transform());
+            .unwrap_or_else(|| res.used_local_of(n));
         let tracks = rw
             .tx
             .0
@@ -1275,11 +1277,12 @@ pub(crate) fn local_at(
     ms: f64,
 ) -> Option<Affine> {
     let n = doc.get(id)?;
+    let placed = res.used_local_of(n);
     let ops = drawn(
         doc,
         res,
         (scope, id),
-        n.transform(),
+        placed,
         n.tracks(),
         &keying::Fields::of(n),
         ms,
@@ -1290,7 +1293,7 @@ pub(crate) fn local_at(
                 Operation::SetTransform { id: i, transform } if *i == id => Some(*transform),
                 _ => None,
             })
-            .unwrap_or_else(|| n.transform()),
+            .unwrap_or(placed),
     )
 }
 
