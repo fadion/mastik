@@ -14,72 +14,8 @@ use std::collections::BTreeMap;
 
 /// The snapshot schema version, bumped whenever a reader of an older version
 /// would misdescribe the document or an untouched document's bytes change. It is
-/// independent of the save schema (`mastik_core::io::CURRENT_SCHEMA_VERSION`, §7.3).
-///
-/// - **2** text style detail, gradient stop detail and `warnings`.
-/// - **3** the text attribute model (§5.4): `line_height` became a string, `align`
-///   gained `start`/`end`, sizing gained `AutoHeight`, `styled_runs` was added.
-/// - **4** `PaintSummary::Image` carries the id, framing mode and alpha (§15 D185).
-/// - **5** `PaintSummary::Image` gained `adjust`, absent when nothing is adjusted.
-/// - **6** `NodeSnapshot::mask`, reported for every node beside `clip` (§5.3).
-/// - **7** `NodeSnapshot::mask_mode`, `"Shape"` or `"Alpha"`.
-/// - **8** `NodeSnapshot::effects`, absent when empty (§5.3a).
-/// - **9** `Geometry::Artboard` lost `background`; a frame's paint arrives in
-///   `fills` like every other layer's, so one paint is reported in one place.
-/// - **10** `PaintSummary::Gradient` gained `opacity`, so a faded gradient differs
-///   from an opaque one.
-/// - **11** every platform-sensitive number (`geometry.svg`, `local_transform`,
-///   `world_transform`, `world_bounds`) is written at the SVG writer's four places.
-/// - **12** pages: `root` became `pages`, and every node says which page it is on.
-/// - **13** the `"slice"` kind and `Geometry::Slice`.
-/// - **14** `NodeSnapshot::blend`, absent at the kind's default, and
-///   `EffectSummary::blend`, absent at Normal.
-/// - **15** the `"spiral"` and `"arc"` kinds, `Geometry::Spiral` and
-///   `Geometry::Arc`.
-/// - **16** `PaintSummary::Image` gained `duotone`, the two colours a duotone
-///   maps onto, present while its amount is above zero.
-/// - **17** `NodeSnapshot::chart` on a chart frame and `NodeSnapshot::role` on
-///   each of its parts.
-/// - **18** `NodeSnapshot::display`, `item` and `insets`, the layout a node
-///   gives its children and takes from its parent.
-/// - **19** `NodeSnapshot::bindings`, `styles`, `modes`, `component` and
-///   `fill_indices`; `StrokeSummary::id` and `index`, `EffectSummary::id`.
-/// - **20** `PaintSummary::Image` gained `pixel_size`, the picture's own width
-///   and height.
-/// - **21** `fills` became `FillSummary` (`id`, `index`, `paint`) and
-///   `fill_indices` went; `Geometry::Text` traded `align` and `styled_runs` for
-///   `color`, `paragraph`, `block`, `runs` and `paragraphs`; `NodeSnapshot::specified`;
-///   `ComponentSummary::properties` and `overrides`; a missing family in a run warns.
-/// - **22** `Geometry::Path` gained `subpaths`, the anchors `set_point` edits.
-/// - **23** a node's fields at their defaults are absent (an identity
-///   `local_transform` among them), `world_transform` where it equals
-///   `local_transform`, `mask_mode` off a mask; lengths in geometry, strokes,
-///   effects and `pivot` are at four places.
-/// - **24** `world_bounds` is `[x, y, w, h]`, not its two corners.
-/// - **25** `Geometry::Text` gained `letter_spacing`, absent at none.
-/// - **26** `PaintSummary::Image` gained `curve`, the tone curve's inner points;
-///   `adjust` names each amount by its key in the file (`white_point`).
-/// - **27** `PaintSummary::Gradient` gained `extend` and `smooth`, absent at pad
-///   and sRGB; `NodeSnapshot::mask_inverted`, on an inverted mask only;
-///   `StrokeSummary::start`, `end` and `marker_size`, on a marked stroke only.
-/// - **28** The prototype: `NodeSnapshot::reactions` and `play`,
-///   `PageSnapshot::flows` and `play`, and `Snapshot::play_export`, each absent
-///   when empty or at its default.
-/// - **29** `NodeSnapshot::list` (`ListSummary`) on a list frame and
-///   `list_copy` on a copy and every layer inside one; `ChartSummary::data_id`.
-/// - **30** `ChartSummary::kind` may read *Waterfall* or *Radar*; a chart's parts take the
-///   new roles (stems, heads, connectors, totals, line ends, references);
-///   `ChartSummary::highlight` and `references`, absent when unset, and
-///   `ChartSummary::options`, the options that differ from the default, all
-///   three as a script's `chart` value reads them, colours as `#rrggbb`;
-///   `NodeSnapshot::styles` may carry `chart`, a chart style;
-///   `PaintSummary::Image::moving`, on a GIF or video; and on a picture,
-///   `adjust` may name `midpoint` and `dim`, with `curves` (each channel's
-///   points) and `balance`, absent at rest.
-/// - **31** `NodeSnapshot::motion`: a layer's tracks and an owner's timeline, as
-///   the file stores them, absent when it has neither.
-/// - **32** `StrokeSummary::trim`, `[start, end]` on a trimmed stroke only; a
-///   track may key a stroke's trim or a gradient stop's colour.
+/// independent of the save schema (`mastik_core::io::CURRENT_SCHEMA_VERSION`).
+/// What each version added is `docs/design/export.md`'s *Snapshot* table.
 pub const SNAPSHOT_VERSION: u32 = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

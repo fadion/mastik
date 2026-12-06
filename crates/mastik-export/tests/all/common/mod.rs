@@ -226,3 +226,27 @@ pub fn fixture_with_stroke_align(align: StrokeAlign) -> Fixture {
     f.res = Resolved::rebuild(&f.doc);
     f
 }
+
+std::thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with this thread's panics kept off the panic hook, as a panic the
+/// code under test catches would otherwise print. The hook is process-wide and
+/// the tests run as threads of one binary, so it is installed once, wrapping the
+/// default, and stays silent only for the thread inside `quietly`.
+pub fn quietly<T>(f: impl FnOnce() -> T) -> T {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let default = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !QUIET.with(std::cell::Cell::get) {
+                default(info);
+            }
+        }));
+    });
+    QUIET.with(|q| q.set(true));
+    let out = f();
+    QUIET.with(|q| q.set(false));
+    out
+}

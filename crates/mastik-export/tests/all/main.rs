@@ -48,6 +48,7 @@ mod snapshot;
 mod svg;
 mod svg_motion;
 mod svg_roundtrip;
+mod timelines;
 mod two_walks;
 mod vault;
 mod video;

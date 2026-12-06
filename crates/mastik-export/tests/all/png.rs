@@ -1486,16 +1486,15 @@ fn a_boolean_the_arithmetic_gave_up_on_paints_the_placeholder() {
         view: Rect::new(-10.0, -10.0, 410.0, 410.0),
         pixel_size: (210, 210),
     };
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let (doc, b) = ring_doc(mastik_core::BoolOp::Exclude, 40);
     // **Injected since flo_curves 0.8.1 fixed the defect this ring used to trip**
-    // (`boolean::poison_next`, §15 D239). The assertion below is unchanged and is
-    // still the one that matters: it says the fixture reached the failed state, by
-    // whatever route, before anything is measured about pixels.
-    mastik_core::boolean::poison_next(1);
-    let res = Resolved::rebuild(&doc);
-    std::panic::set_hook(hook);
+    // (`boolean::poison_next`). The assertion below is the one that matters: it
+    // says the fixture reached the failed state, by whatever route, before
+    // anything is measured about pixels.
+    let res = crate::common::quietly(|| {
+        mastik_core::boolean::poison_next(1);
+        Resolved::rebuild(&doc)
+    });
     assert!(
         res.boolean_failed(b),
         "the ring has to be in the failed state, or this test is about nothing"

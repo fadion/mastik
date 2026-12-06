@@ -50,8 +50,8 @@ pub fn read(
         .filter_map(|&(id, main)| {
             let around = keying::owner(doc, id);
             let shown = scope.is_none_or(|s| s == main || Some(s) == around);
-            (moving.contains(&main) && shown)
-                .then(|| instance_json(doc, id, main, around, &mut notes))
+            let moves = moving.contains(&main) || !overridden(doc, id).is_empty();
+            (moves && shown).then(|| instance_json(doc, id, main, around, at, &mut notes))
         })
         .collect();
     // A main's timeline plays only through its instances; a variant's plays
@@ -91,11 +91,15 @@ fn scope_of(doc: &Document, id: NodeId) -> Result<NodeId, String> {
     {
         return Ok(main);
     }
-    keying::owner(doc, id).ok_or_else(|| {
-        format!(
-            "`{wire}` is on no timeline: a timeline belongs to a top-level frame or a main, and the inside of an instance plays its main's"
-        )
-    })
+    // The inside of an instance plays its main's, its own keys included.
+    keying::owner(doc, id)
+        .or_else(|| {
+            let root = mastik_core::component::instance_root(doc, id)?;
+            mastik_core::component::main_of(doc, root)
+        })
+        .ok_or_else(|| {
+            format!("`{wire}` is on no timeline: a timeline belongs to a top-level frame or a main")
+        })
 }
 
 fn all_nodes(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
@@ -183,11 +187,27 @@ fn clipped(
     {
         return None;
     }
+    // The keys offset the layer in its parent's space; in the world a turned or
+    // flipped parent sends them along other axes.
+    let linear = doc
+        .get(layer)?
+        .parent()
+        .and_then(|p| res.world_transform(p))
+        .map_or(mastik_core::kurbo::Affine::IDENTITY, |t| {
+            t.with_translation(mastik_core::kurbo::Vec2::ZERO)
+        });
+    let corners = [(x_lo, y_lo), (x_lo, y_hi), (x_hi, y_lo), (x_hi, y_hi)]
+        .map(|(x, y)| linear * mastik_core::kurbo::Point::new(x, y));
+    let (dx_lo, dx_hi, dy_lo, dy_hi) = corners
+        .iter()
+        .fold((0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64), |(a, b, c, d), p| {
+            (a.min(p.x), b.max(p.x), c.min(p.y), d.max(p.y))
+        });
     let past = [
-        clip.x0 - (b.x0 + x_lo),
-        b.x1 + x_hi - clip.x1,
-        clip.y0 - (b.y0 + y_lo),
-        b.y1 + y_hi - clip.y1,
+        clip.x0 - (b.x0 + dx_lo),
+        b.x1 + dx_hi - clip.x1,
+        clip.y0 - (b.y0 + dy_lo),
+        b.y1 + dy_hi - clip.y1,
     ]
     .into_iter()
     .fold(0.0_f64, f64::max);
@@ -265,18 +285,35 @@ fn owner_json(
         out["at"] = json!(
             at.iter()
                 .map(|&ms| {
-                    let on = on_timeline(&timeline, ms);
+                    let on = on_timeline(&timeline, ms, 0.0);
                     let layers: Vec<Json> = rows
                         .iter()
                         .map(|(row, n, tracks)| {
+                            // A list row plays late by its stagger, as the
+                            // player poses it.
+                            let stagger = |x| mastik_core::list::stagger_of(doc, x);
+                            let late = stagger(owner)
+                                + match row["by_parent"] == true {
+                                    true => stagger(n.id()),
+                                    false => 0.0,
+                                };
+                            let here = on_timeline(&timeline, ms, late);
                             let mut values = serde_json::Map::new();
                             for t in tracks {
                                 values.insert(
                                     keying::track_name(n, t.property),
-                                    json!(value_words(t.property, sampled(t, on))),
+                                    json!(value_words(
+                                        t.property,
+                                        sampled(n, t, timeline.length_ms, here)
+                                    )),
                                 );
                             }
-                            json!({ "id": row["id"], "name": row["name"], "values": values })
+                            let mut layer =
+                                json!({ "id": row["id"], "name": row["name"], "values": values });
+                            if (here - on).abs() > 0.5 {
+                                layer["on_timeline_ms"] = json!(here.round());
+                            }
+                            layer
                         })
                         .collect();
                     let mut sample = json!({ "ms": ms, "layers": layers });
@@ -295,22 +332,46 @@ fn owner_json(
 /// Where on `timeline` it stands `ms` after it starts over time: through its
 /// repeat and direction, as the player plays it, the design once a single pass
 /// has ended without filling. Under a scroll or view drive `ms` is the place on
-/// the timeline itself.
-fn on_timeline(timeline: &Timeline, ms: u32) -> f64 {
+/// the timeline itself. Over time, a layer `late` ms behind (a list row's
+/// stagger) stands that much earlier; a scroll carries no stagger.
+fn on_timeline(timeline: &Timeline, ms: u32, late: f64) -> f64 {
     use mastik_core::motion::eval::{At, timeline_at};
     let ms = f64::from(ms);
     if !timeline.drive.is_time() {
         return ms;
     }
-    match timeline_at(&timeline.clock(), f64::from(timeline.length_ms), ms) {
+    match timeline_at(&timeline.clock(), f64::from(timeline.length_ms), ms - late) {
         At::Ms(t) => t,
         At::Design => f64::from(timeline.design_ms),
     }
 }
 
-/// `track`'s value `ms` into its timeline, held within the property's range as
-/// the player holds a spring's overshoot.
-fn sampled(track: &Track, ms: f64) -> Value {
+/// `track`'s value `ms` into a timeline `length_ms` long, held within the
+/// property's range as the player holds a spring's overshoot. Keys past the
+/// length are left out as the player leaves them; a track with none left shows
+/// `n`'s design.
+fn sampled(n: &mastik_core::Node, track: &Track, length_ms: u32, ms: f64) -> Value {
+    let cut;
+    let track = match track.keys.iter().any(|k| k.ms > length_ms) {
+        false => track,
+        true => {
+            cut = Track {
+                keys: track
+                    .keys
+                    .iter()
+                    .filter(|k| k.ms <= length_ms)
+                    .cloned()
+                    .collect(),
+                ..track.clone()
+            };
+            &cut
+        }
+    };
+    if track.keys.is_empty()
+        && let Some(design) = keying::design_value(n, track.property)
+    {
+        return design;
+    }
     match sample(track, ms) {
         Value::Number(v) => Value::Number(
             track
@@ -496,11 +557,13 @@ fn start_words(s: Start) -> &'static str {
 /// An instance that plays its main's timeline: which, how its clock plays it,
 /// and the timeline it sits on, so a stagger reads in one place. Under a scroll
 /// or view drive the clock is not read, which a clock of its own is noted for.
+/// Tracks the copy overrides are its `layers`, sampled at `at` on its clock.
 fn instance_json(
     doc: &Document,
     id: NodeId,
     main: NodeId,
     around: Option<NodeId>,
+    at: &[u32],
     notes: &mut Vec<String>,
 ) -> Json {
     let timeline = keying::timeline_of(doc, id);
@@ -524,7 +587,14 @@ fn instance_json(
             ));
         }
     } else if clock.repeat == Repeat::Hold {
-        parts.push(format!("held at {} ms", number(-f64::from(clock.delay_ms))));
+        // The frame the evaluator shows, through the speed and the length.
+        use mastik_core::motion::eval::{At, timeline_at};
+        parts.push(
+            match timeline_at(&clock, f64::from(timeline.length_ms), 0.0) {
+                At::Ms(t) => format!("held at {} ms", number(t)),
+                At::Design => "held at its design".into(),
+            },
+        );
     } else {
         parts.push(repeat_words(clock.repeat));
         if let Some(d) = direction_words(clock.direction) {
@@ -534,6 +604,13 @@ fn instance_json(
             0 => {}
             d if d > 0 => parts.push(format!("{d} ms late")),
             d => parts.push(format!("starting {} ms in", -d)),
+        }
+        let late = mastik_core::list::stagger_of(doc, id);
+        if late > 0.0 {
+            parts.push(format!(
+                "{} ms late, by its place in the list",
+                number(late)
+            ));
         }
         if (clock.speed - 1.0).abs() > f64::EPSILON {
             parts.push(format!("at {}× speed", number(clock.speed)));
@@ -548,6 +625,114 @@ fn instance_json(
     out["says"] = json!(parts.join(", "));
     if !own.is_empty() {
         out["clock"] = serde_json::to_value(own).unwrap_or_default();
+    }
+    let overridden = overridden(doc, id);
+    if overridden.is_empty() {
+        return out;
+    }
+    // What the copy keys for itself, which it plays in place of its main's.
+    out["layers"] = json!(
+        overridden
+            .iter()
+            .filter_map(|(layer, tracks)| {
+                let n = doc.get(*layer)?;
+                let mut row = named(doc, *layer);
+                row["tracks"] = json!(
+                    tracks
+                        .iter()
+                        .map(|t| json!({
+                            "property": serde_json::to_value(t.property).unwrap_or_default(),
+                            "track": keying::track_name(n, t.property),
+                            "says": keys_words(t),
+                        }))
+                        .collect::<Vec<_>>()
+                );
+                Some(row)
+            })
+            .collect::<Vec<_>>()
+    );
+    if !at.is_empty() {
+        use mastik_core::motion::eval::{At, timeline_at};
+        let length = f64::from(timeline.length_ms);
+        let late = mastik_core::list::stagger_of(doc, id);
+        out["at"] = json!(
+            at.iter()
+                .map(|&ms| {
+                    let here = match timeline.drive.is_time() {
+                        false => f64::from(ms),
+                        true => match timeline_at(&clock, length, f64::from(ms) - late) {
+                            At::Ms(t) => t,
+                            At::Design => f64::from(timeline.design_ms),
+                        },
+                    };
+                    let layers: Vec<Json> = overridden
+                        .iter()
+                        .filter_map(|(layer, tracks)| {
+                            let n = doc.get(*layer)?;
+                            let values: serde_json::Map<String, Json> = tracks
+                                .iter()
+                                .map(|t| {
+                                    let v = sampled(n, t, timeline.length_ms, here);
+                                    (
+                                        keying::track_name(n, t.property),
+                                        json!(value_words(t.property, v)),
+                                    )
+                                })
+                                .collect();
+                            Some(json!({ "id": layer.to_wire(), "name": n.name(), "values": values }))
+                        })
+                        .collect();
+                    let mut sample = json!({ "ms": ms, "layers": layers });
+                    if (here - f64::from(ms)).abs() > 0.5 {
+                        sample["on_timeline_ms"] = json!(here.round());
+                    }
+                    sample
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    out
+}
+
+/// The layers of the instance `root` whose tracks on its main's timeline are
+/// its own, overriding its main's, with those tracks: an inside layer whose
+/// track list differs from its source's, and the root's main-side tracks where
+/// they differ from its main's root.
+fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
+    let main_side = |id: NodeId| -> Vec<&Track> {
+        doc.get(id)
+            .map(|n| {
+                n.tracks()
+                    .iter()
+                    .filter(|t| !t.by_parent)
+                    .map(|t| &t.value)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for id in mastik_core::reset::scope_nodes(doc, root) {
+        let Some(n) = doc.get(id) else { continue };
+        let tracks = match id == root {
+            true => {
+                let mine = main_side(root);
+                let source = mastik_core::reset::source_of(doc, root).map(main_side);
+                if source.unwrap_or_default() == mine {
+                    continue;
+                }
+                mine
+            }
+            false => {
+                let own = mastik_core::reset::overrides(doc, id)
+                    .iter()
+                    .any(|o| matches!(o.reset, mastik_core::Operation::SetTracks { .. }));
+                if !own {
+                    continue;
+                }
+                n.tracks().iter().map(|t| &t.value).collect()
+            }
+        };
+        out.push((id, tracks));
     }
     out
 }

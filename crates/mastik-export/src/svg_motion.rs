@@ -54,6 +54,9 @@ pub(crate) struct Layer {
     width: Option<(usize, &'static str)>,
     /// The gradient stops whose colour it keys: fill slot, stop, variable.
     stops: Vec<(String, usize, &'static str)>,
+    /// The variable each keyed fill reads, named once over both owners'
+    /// tracks so two fills never share one.
+    fill_names: Vec<(mastik_core::ItemId, &'static str)>,
     /// Each absolute variable's design value, set on the group.
     values: Vec<(&'static str, String)>,
     /// The point in its own space it turns and scales about.
@@ -95,6 +98,10 @@ pub(crate) fn plan(
             paints: Vec::new(),
             width: None,
             stops: Vec::new(),
+            fill_names: {
+                let all: Vec<_> = scope.tracks.iter().chain(&scope.own).copied().collect();
+                cm::fill_props(node, &all)
+            },
             values: Vec::new(),
             pivot: mastik_core::geometry::pivot_point(
                 node.pivot(),
@@ -131,6 +138,7 @@ pub(crate) fn plan(
         };
         let ctx = Ctx {
             doc,
+            res,
             ids: &ids,
             node,
             current_color,
@@ -185,6 +193,7 @@ pub(crate) fn plan(
 /// What [`Layer::anims`] reads besides the tracks.
 struct Ctx<'a> {
     doc: &'a Document,
+    res: &'a Resolved,
     ids: &'a [NodeId],
     node: &'a Node,
     current_color: bool,
@@ -237,8 +246,12 @@ impl Layer {
             .strokes
             .iter()
             .position(|s| s.visible && s.width > 0.0);
-        let fill_names = cm::fill_props(node, tracks);
-        let mut stop_names = STOP_PROPS.iter();
+        // A stroke the file writes as filled ink has no width or dash to animate.
+        let kind = ctx.res.used_kind_of(node);
+        let outlined = |i: usize| {
+            paint.strokes[i].two_caps() || paint.strokes[i].drawn_profile(kind).is_some()
+        };
+        let fill_names = self.fill_names.clone();
         let mut anims = Vec::new();
         for t in tracks {
             let property = t.property;
@@ -257,14 +270,25 @@ impl Layer {
                                     .1
                                     .push(v);
                             }
-                            _ => self.moves.push((p, v)),
+                            _ => {
+                                self.moves.push((p, v));
+                                // The variables inherit: outside its run the
+                                // layer reads its own neutral, never a keyed
+                                // ancestor's live offset.
+                                let neutral =
+                                    mastik_core::motion::Value::Number(p.neutral().unwrap_or(0.0));
+                                self.values.push((v, cm::css_value(p, neutral)));
+                            }
                         }
                     }
                     v
                 }
                 Property::Visible => {
-                    self.visible = Some(doc.shown(node.id()));
-                    let design = match doc.shown(node.id()) {
+                    // Hidden at the design where an ancestor folded in hides it.
+                    let (_, folded) = visibility_within(ctx, t);
+                    let shown = doc.shown(node.id()) && folded.iter().all(|n| doc.shown(*n));
+                    self.visible = Some(shown);
+                    let design = match shown {
                         true => "visible",
                         false => "hidden",
                     };
@@ -300,7 +324,8 @@ impl Layer {
                     }
                 }
                 Property::StrokeWidth(item) if ctx.strokes == ExportStrokes::Keep => {
-                    match first_stroke.filter(|i| paint.strokes[*i].id == item) {
+                    let first = first_stroke.filter(|i| paint.strokes[*i].id == item);
+                    match first.filter(|i| !outlined(*i)) {
                         Some(i) => {
                             self.width = Some((i, "--m-stroke-width"));
                             self.values
@@ -313,7 +338,10 @@ impl Layer {
                 Property::TrimStart(item) | Property::TrimEnd(item)
                     if ctx.strokes == ExportStrokes::Keep =>
                 {
-                    match first_stroke.filter(|i| paint.strokes[*i].id == item) {
+                    // Code export's rule for a trim written as a dash pattern.
+                    let first = first_stroke.filter(|i| paint.strokes[*i].id == item);
+                    let writable = cm::trim_blocker(ctx.res, node, item).is_none();
+                    match first.filter(|i| writable && !outlined(*i)) {
                         Some(i) => {
                             if !out.trims.contains(&(node.id(), i)) {
                                 out.trims.push((node.id(), i));
@@ -337,7 +365,8 @@ impl Layer {
                     });
                     match ramp {
                         Some((i, g)) if stop_drawn(g, usize::from(stop)) => {
-                            match stop_names.next() {
+                            // Numbered across both owners' calls, as the fills are.
+                            match STOP_PROPS.get(self.stops.len()) {
                                 Some(v) => {
                                     let c = g.gradient.stops[usize::from(stop)]
                                         .color
@@ -360,7 +389,7 @@ impl Layer {
             };
             // A visibility track is hidden too wherever an ancestor's hides it.
             let folded = match property {
-                Property::Visible => visibility_within(ctx, t),
+                Property::Visible => visibility_within(ctx, t).0,
                 _ => None,
             };
             let track = folded.as_ref().unwrap_or(&t.value);
@@ -376,8 +405,10 @@ impl Layer {
     }
 
     /// The group that wraps the layer's markup, opened, in a parent space
-    /// `outer` maps into the file's, the layer's own transform `local`.
-    pub(crate) fn open(&self, outer: Affine, local: Affine) -> String {
+    /// `outer` maps into the file's, the layer's own transform `local`. Its
+    /// keyed opacity goes elsewhere when `blended`, onto the blend wrapper
+    /// ([`Self::opacity`]).
+    pub(crate) fn open(&self, outer: Affine, local: Affine, blended: bool) -> String {
         let mut style: Vec<String> = Vec::new();
         if let Some(t) = self.transform(outer, local) {
             style.push("transform-box:view-box".into());
@@ -385,11 +416,9 @@ impl Layer {
             style.push(format!("transform:{t}"));
         }
         let mut attrs = String::new();
-        if let Some((design, vars)) = &self.opacity {
-            style.push(format!("opacity:{}", product(vars)));
-            if *design < 1.0 {
-                attrs.push_str(&format!(r#" opacity="{}""#, fmt(f64::from(*design))));
-            }
+        if let Some((s, a)) = self.opacity().filter(|_| !blended) {
+            style.push(s);
+            attrs.push_str(&a);
         }
         if let Some(shown) = self.visible {
             style.push("visibility:var(--m-vis)".into());
@@ -474,6 +503,19 @@ impl Layer {
     /// to the group.
     pub(crate) fn keys_opacity(&self) -> bool {
         self.opacity.is_some()
+    }
+
+    /// The keyed opacity as a style declaration and its design as an
+    /// attribute (empty at 1). A blended layer wears it on its blend wrapper:
+    /// an SVG group below opacity 1 is isolated, so on the motion group outside
+    /// it the blend would mix with nothing.
+    pub(crate) fn opacity(&self) -> Option<(String, String)> {
+        let (design, vars) = self.opacity.as_ref()?;
+        let attr = match *design < 1.0 {
+            true => format!(r#" opacity="{}""#, fmt(f64::from(*design))),
+            false => String::new(),
+        };
+        Some((format!("opacity:{}", product(vars)), attr))
     }
 
     /// Whether the layer is written hidden, a track showing it later.
@@ -603,29 +645,33 @@ fn shown_main(doc: &Document, id: NodeId) -> Option<NodeId> {
 
 /// `own`, the layer's visibility track, folded with those of its ancestors in
 /// the file on the same timeline, since a group's `visibility` would show
-/// through a hidden ancestor's.
-fn visibility_within(ctx: &Ctx, own: &Keyed<Track>) -> Option<Track> {
+/// through a hidden ancestor's; `None` with none folded. Also the ancestors
+/// folded in, whose design hides the layer's too.
+fn visibility_within(ctx: &Ctx, own: &Keyed<Track>) -> (Option<Track>, Vec<NodeId>) {
     let doc = ctx.doc;
     let scope = cm::scope(doc, ctx.node, ctx.shown);
     let late = mastik_core::list::stagger_of(doc, ctx.node.id());
     let mut folded: Vec<&Track> = vec![&own.value];
+    let mut nodes = Vec::new();
     let mut at = ctx.node.parent().filter(|p| ctx.ids.contains(p));
     while let Some(n) = at.and_then(|a| doc.get(a)) {
         let theirs = cm::scope(doc, n, ctx.shown);
-        let same = theirs.screen == scope.screen
-            && theirs.main == scope.main
-            && mastik_core::list::stagger_of(doc, n.id()) == late;
-        if same
-            && let Some(t) = theirs
-                .tracks
-                .iter()
-                .find(|t| t.property == Property::Visible)
-        {
+        // The instance root whose clock the layer plays on keys that clock on
+        // its main's side, the stagger already on it.
+        let clock_root = scope.screen == Some(n.id());
+        let beside = clock_root && theirs.screen != Some(n.id());
+        let same = clock_root
+            || (theirs.screen == scope.screen
+                && theirs.main == scope.main
+                && mastik_core::list::stagger_of(doc, n.id()) == late);
+        let tracks = if beside { &theirs.own } else { &theirs.tracks };
+        if same && let Some(t) = tracks.iter().find(|t| t.property == Property::Visible) {
             folded.push(&t.value);
+            nodes.push(n.id());
         }
         at = n.parent().filter(|p| ctx.ids.contains(p));
     }
-    (folded.len() > 1).then(|| cm::all_shown(&folded))
+    ((folded.len() > 1).then(|| cm::all_shown(&folded)), nodes)
 }
 
 #[cfg(test)]
@@ -715,6 +761,7 @@ mod tests {
             paints: Vec::new(),
             width: None,
             stops: Vec::new(),
+            fill_names: Vec::new(),
             values: Vec::new(),
             pivot,
         }

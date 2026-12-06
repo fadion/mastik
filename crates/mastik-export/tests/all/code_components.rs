@@ -1314,3 +1314,43 @@ fn a_prop_never_takes_a_reserved_name() {
         assert!(card.contains(prop), "{prop}: {card}");
     }
 }
+
+/// An instance whose own play sets what code export writes — here its root's
+/// scroll — is its layers, since its component's file would leave that out; a
+/// play setting code export never writes keeps it a use.
+///
+/// flip: `Walk::why_inline` waving every `SetPlay` through → fails at "its
+/// scroll inlines it".
+#[test]
+fn an_instance_scrolling_where_its_main_does_not_is_its_layers() {
+    use mastik_core::prototype::{LayerPlay, ScrollAxis, Snap};
+    let f = fixture();
+    let play = |scroll, snap| Operation::SetPlay {
+        id: f.clean,
+        play: LayerPlay {
+            scroll,
+            snap,
+            ..LayerPlay::default()
+        },
+    };
+    let mut doc = f.doc.clone();
+    doc.apply(&Transaction(vec![play(ScrollAxis::Vertical, Snap::None)]))
+        .unwrap();
+    let res = Resolved::rebuild(&doc);
+    for out in [
+        react_of(&doc, &res, &[f.clean]),
+        vue_of(&doc, &res, &[f.clean]),
+    ] {
+        assert_eq!(out.inlined.len(), 1, "its scroll inlines it");
+    }
+    let mut doc = f.doc.clone();
+    doc.apply(&Transaction(vec![play(ScrollAxis::None, Snap::Pages)]))
+        .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = react_of(&doc, &res, &[f.clean]);
+    assert!(
+        out.inlined.is_empty(),
+        "a snap keeps it a use: {:?}",
+        out.inlined
+    );
+}

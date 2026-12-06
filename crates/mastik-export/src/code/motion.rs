@@ -78,8 +78,9 @@ pub(crate) struct Motion {
     pub beside: Option<Box<Motion>>,
     /// What its progress follows: the clock, or a scroll or view timeline.
     pub follows: Follows,
-    /// Layout, not motion: a pin, which reduced motion keeps, so the sheet
-    /// writes it outside the reduced-motion wrap.
+    /// Kept under reduced motion, so the sheet writes it outside the wrap: a
+    /// pin, which is layout, and a scroll effect, which the player plays
+    /// whatever reduced motion says, as it holds only timelines.
     pub layout: bool,
 }
 
@@ -617,7 +618,7 @@ fn registration(property: &str) -> (&'static str, &'static str) {
 /// A key's value as the custom property takes it: degrees with the turns kept,
 /// factors, opacity 0–1, visibility as its keyword, a colour in sRGB, and
 /// every other number in px.
-fn css_value(property: Property, value: Value) -> String {
+pub(crate) fn css_value(property: Property, value: Value) -> String {
     match (property, value) {
         (_, Value::Color(c)) => css::color(c, 1.0),
         (Property::Rotation, Value::Number(v)) => format!("{}deg", fmt(v)),
@@ -638,23 +639,76 @@ fn css_value(property: Property, value: Value) -> String {
     }
 }
 
+/// Why the trim of `node`'s stroke `item` cannot be written as a dash pattern
+/// its keyframes animate, or `None`: code export's and an animated SVG's rule.
+/// CSS restarts a dash pattern on every subpath and leaves an SVG marker where
+/// it is.
+pub(crate) fn trim_blocker(
+    res: &mastik_core::Resolved,
+    node: &Node,
+    item: ItemId,
+) -> Option<&'static str> {
+    let strokes = &node.paint().strokes;
+    let s = strokes.iter().find(|s| s.id == item)?;
+    let first = strokes.iter().find(|s| s.visible && s.width > 0.0);
+    if first.is_none_or(|f| f.id != item) {
+        return Some("code export animates the trim of the first drawn stroke only");
+    }
+    if !s.dashes.is_empty() {
+        return Some("CSS trims a stroke with its dash pattern, and this one is dashed");
+    }
+    let kind = res.used_kind_of(node);
+    if !mastik_core::geometry::effective_sides(kind, s).is_all() {
+        return Some("a stroke laid side by side has no one outline to trim");
+    }
+    if !s.markers().is_none() && mastik_core::marker::drawn_on(kind) {
+        return Some("its heads would stay where the design puts them");
+    }
+    let outline =
+        mastik_core::geometry::local_path(kind).or_else(|| res.boolean_path(node.id()).cloned());
+    match outline {
+        Some(p) if mastik_core::geometry::subpaths(&p).len() == 1 => None,
+        _ => Some("CSS trims each of its outline's subpaths on its own"),
+    }
+}
+
 /// A path's distance, 0–1, as `offset-distance` takes it.
 pub(super) fn percent(v: f64) -> String {
     format!("{}%", num(v * 100.0, 4))
 }
 
-/// `path` as the data of CSS `path()`, in px to two places.
+/// `path` as the data of CSS `path()`, in px to two places. A close is written
+/// as a line back to the start, or nothing where the path is already there: on
+/// a closed path CSS wraps 100% to 0% and turns by the first segment, where the
+/// player stops at the end of the closing one.
 pub(super) fn css_path(path: &mastik_core::kurbo::BezPath) -> String {
     use mastik_core::kurbo::PathEl;
     let p = |p: Point| format!("{} {}", num(p.x, 2), num(p.y, 2));
     let mut out: Vec<String> = Vec::new();
+    let (mut start, mut at) = (Point::ZERO, Point::ZERO);
     for el in path.elements() {
         out.push(match *el {
-            PathEl::MoveTo(a) => format!("M {}", p(a)),
-            PathEl::LineTo(a) => format!("L {}", p(a)),
-            PathEl::QuadTo(a, b) => format!("Q {} {}", p(a), p(b)),
-            PathEl::CurveTo(a, b, c) => format!("C {} {} {}", p(a), p(b), p(c)),
-            PathEl::ClosePath => "Z".into(),
+            PathEl::MoveTo(a) => {
+                (start, at) = (a, a);
+                format!("M {}", p(a))
+            }
+            PathEl::LineTo(a) => {
+                at = a;
+                format!("L {}", p(a))
+            }
+            PathEl::QuadTo(a, b) => {
+                at = b;
+                format!("Q {} {}", p(a), p(b))
+            }
+            PathEl::CurveTo(a, b, c) => {
+                at = c;
+                format!("C {} {} {}", p(a), p(b), p(c))
+            }
+            PathEl::ClosePath if at == start => continue,
+            PathEl::ClosePath => {
+                at = start;
+                format!("L {}", p(start))
+            }
         });
     }
     out.join(" ")
@@ -720,6 +774,24 @@ fn spring(ease: &Ease, span: f64, gap: f64, bounds: Option<(f64, f64)>) -> (Stri
     (format!("linear({})", stops.join(", ")), n + 1)
 }
 
+/// Whether a cubic curve `ease` over a segment `gap` ms long takes progress
+/// outside `bounds`, where the evaluator clamps the value.
+fn overshoots(ease: &Ease, gap: f64, bounds: Option<(f64, f64)>) -> bool {
+    let Some((lo, hi)) = bounds else {
+        return false;
+    };
+    let Ease::Curve(Easing::Cubic([_, y1, _, y2])) = *ease else {
+        return false;
+    };
+    if (0.0..=1.0).contains(&y1) && (0.0..=1.0).contains(&y2) {
+        return false;
+    }
+    (0..=64).any(|i| {
+        let p = segment_progress(ease, gap * f64::from(i) / 64.0, gap);
+        p < lo - 1e-9 || p > hi + 1e-9
+    })
+}
+
 /// Visibility tracks on one timeline folded into one, shown only while every
 /// one of them shows: a key wherever any of them changes.
 pub(crate) fn all_shown(tracks: &[&Track]) -> Track {
@@ -760,8 +832,9 @@ struct Stop {
 
 /// `track` as the keyframe blocks of a timeline `length_ms` long animating
 /// `property`, and what the report should say of it. Keys past the length never
-/// play: a segment running past the end is sampled every frame up to it. A held
-/// property's keyframes all step at their end, whatever the keys' eases say.
+/// play, as the player leaves them out: the last key within it holds to the
+/// end, and a track with none within it writes no stop, so the design shows. A
+/// held property's keyframes all step at their end, whatever the keys' eases say.
 pub(crate) fn keyframes(
     track: &Track,
     property: &str,
@@ -782,20 +855,13 @@ pub(crate) fn keyframes(
         });
     }
     let playing = keys.len() - past;
-    if playing == 0 {
-        stops.push(Stop {
-            at: vec!["0%".into(), "100%".into()],
-            value: value(sample(track, length)),
-            timing: None,
-        });
-    }
     for (i, a) in keys[..playing].iter().enumerate() {
         let mut at = Vec::new();
         if i == 0 && a.ms > 0 {
             at.push("0%".to_string());
         }
         at.push(pct(f64::from(a.ms), length));
-        let next: Option<&Key> = keys.get(i + 1);
+        let next: Option<&Key> = keys[..playing].get(i + 1);
         match next {
             None => {
                 if a.ms < length_ms {
@@ -806,31 +872,6 @@ pub(crate) fn keyframes(
                     value: value(a.value),
                     timing: None,
                 });
-            }
-            Some(b) if b.ms > length_ms => {
-                stops.push(Stop {
-                    at,
-                    value: value(a.value),
-                    timing: None,
-                });
-                let mut t = f64::from(a.ms) + FRAME_MS;
-                while t < length - 1e-6 {
-                    stops.push(Stop {
-                        at: vec![pct(t, length)],
-                        value: value(sample(track, t)),
-                        timing: None,
-                    });
-                    t += FRAME_MS;
-                }
-                stops.push(Stop {
-                    at: vec!["100%".into()],
-                    value: value(sample(track, length)),
-                    timing: None,
-                });
-                notes.push(
-                    "its last segment runs past the timeline's end, sampled at 60 fps up to it"
-                        .into(),
-                );
             }
             Some(b) => {
                 let gap = f64::from(b.ms - a.ms);
@@ -865,6 +906,22 @@ pub(crate) fn keyframes(
                         };
                         notes.push(format!(
                             "spring at {} ms written as linear() with {count} stops{cut}",
+                            a.ms
+                        ));
+                    }
+                    // A curve overshooting past where the evaluator clamps would
+                    // have CSS extrapolate a value it voids or wraps; it is
+                    // written as `linear()`, clamped as a spring's is.
+                    None if !held && overshoots(&a.ease, gap, bounds) => {
+                        let (linear, count) = spring(&a.ease, gap, gap, bounds);
+                        stops.push(Stop {
+                            at,
+                            value: value(a.value),
+                            timing: Some(linear),
+                        });
+                        notes.push(format!(
+                            "curve at {} ms overshoots the property's range, written as \
+                             linear() with {count} stops held within it",
                             a.ms
                         ));
                     }
@@ -1393,8 +1450,22 @@ fn rules_of(root: &Element, el: &Element, depth: usize, out: &mut Vec<Rule>) {
         false => format!(".{class}"),
     };
     if let Some(m) = &el.motion {
+        // A variant with no motion of its own plays the default's, under
+        // whichever class it wears; a class worn only by variants with motion
+        // of their own is left to their rules, written after.
+        let mut selectors = vec![own(&el.class)];
+        for a in &el.alts {
+            let defaults = a
+                .when
+                .iter()
+                .any(|w| !el.motion_alts.iter().any(|(ws, _)| ws.contains(w)));
+            let s = own(&a.class);
+            if defaults && !selectors.contains(&s) {
+                selectors.push(s);
+            }
+        }
         out.push(Rule {
-            selector: own(&el.class),
+            selector: selectors.join(",\n"),
             name: el.class.clone(),
             motion: Some((**m).clone()),
         });
@@ -1539,11 +1610,12 @@ pub(crate) fn sheet<'a>(
         }
         let _ = writeln!(out, "{indent}}}");
     };
-    // A pin is layout, which reduced motion keeps: its part of a rule is
+    // What reduced motion keeps (`Motion::layout`): its part of a rule is
     // written alone outside the wrap, before the wrapped whole that overrides it.
     let layout_part = |r: &Rule| -> Option<Rule> {
         let m = r.motion.as_ref()?;
         let part = match (m.layout, &m.beside) {
+            (true, Some(b)) if b.layout => m.clone(),
             (true, _) => Motion {
                 beside: None,
                 ..m.clone()
@@ -1560,7 +1632,7 @@ pub(crate) fn sheet<'a>(
     let only_layout = |r: &Rule| {
         r.motion
             .as_ref()
-            .is_some_and(|m| m.layout && m.beside.is_none())
+            .is_some_and(|m| m.layout && m.beside.as_ref().is_none_or(|b| b.layout))
     };
     let wrapped: Vec<&Rule> = rules.iter().filter(|r| !(wrap && only_layout(r))).collect();
     let wrap = wrap && !wrapped.is_empty();
@@ -1568,6 +1640,32 @@ pub(crate) fn sheet<'a>(
         let pins: Vec<Rule> = rules.iter().filter_map(layout_part).collect();
         if !pins.is_empty() {
             out.push_str("@supports (animation-timeline: scroll()) {\n");
+            // The named timelines these parts follow, in scope outside the wrap.
+            let named: Vec<&String> = pins
+                .iter()
+                .filter_map(|r| r.motion.as_ref())
+                .flat_map(|m| {
+                    std::iter::once(&m.follows).chain(m.beside.iter().map(|b| &b.follows))
+                })
+                .filter_map(|f| match f {
+                    Follows::Scroll { scope: Some(n), .. } => Some(n),
+                    _ => None,
+                })
+                .collect();
+            for (class, names) in &scopes {
+                let names: Vec<&str> = names
+                    .iter()
+                    .filter(|n| named.contains(n))
+                    .map(String::as_str)
+                    .collect();
+                if !names.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "  .{class} {{\n    timeline-scope: {};\n  }}",
+                        names.join(", ")
+                    );
+                }
+            }
             for r in &pins {
                 write_rule(&mut out, r, "  ");
             }
@@ -1874,33 +1972,37 @@ mod tests {
         );
     }
 
-    /// Keys past the length never play: the segment running past it is sampled
-    /// up to the end, and the report says so.
+    /// Keys past the length never play, as the player leaves them out: the last
+    /// key within it holds to the end, a track with none within it writes no
+    /// stop, and the report says so.
     ///
-    /// flip: `keyframes` never taking its past-the-end arm → fails at "the value
-    /// at the end".
+    /// flip: `keyframes` heading for the first key past the end → fails at "the
+    /// last key within it holds".
     #[test]
-    fn keys_past_the_end_are_sampled_up_to_it() {
+    fn keys_past_the_end_never_play() {
         let n = Value::Number;
+        let lin = Ease::Curve(Easing::Linear);
         let t = track(
             Property::Opacity,
-            &[
-                (0, n(0.0), Ease::Curve(Easing::Linear)),
-                (2000, n(1.0), Ease::default()),
-            ],
+            &[(0, n(0.0), lin), (300, n(1.0), lin), (1000, n(0.0), lin)],
         );
         let mut notes = Vec::new();
-        let f = keyframes(&t, "--m-op", 1000, &mut notes);
+        let f = keyframes(&t, "--m-op", 500, &mut notes);
         assert!(
-            f.contains("  100% { --m-op: 0.5; }"),
-            "the value at the end: {f}"
+            f.ends_with("  60%, 100% { --m-op: 1; }\n"),
+            "the last key within it holds: {f}"
         );
-        assert!(
-            !f.contains("--m-op: 1;"),
-            "the key past the end never plays: {f}"
+        assert!(!f.contains("--m-op: 0;\n"), "{f}");
+        assert_eq!(notes, ["1 key past the timeline's end never plays"]);
+
+        let all_past = track(
+            Property::Opacity,
+            &[(1500, n(0.2), lin), (2000, n(1.0), lin)],
         );
-        assert_eq!(notes[0], "1 key past the timeline's end never plays");
-        assert!(notes[1].contains("sampled at 60 fps"), "{notes:?}");
+        let mut notes = Vec::new();
+        let f = keyframes(&all_past, "--m-op", 1000, &mut notes);
+        assert_eq!(f, "", "no stop, so the design shows");
+        assert_eq!(notes, ["2 keys past the timeline's end never play"]);
     }
 
     /// A spring on a bounded number stops at its bound, as the evaluator clamps
@@ -1939,5 +2041,119 @@ mod tests {
             inner.split(", ").any(|s| s.parse::<f64>().unwrap() > 1.0),
             "the fixture overshoots: {line}"
         );
+    }
+
+    /// An overshooting curve on a bounded number stops at its bound, as the
+    /// evaluator clamps it: a height eased out-back to 0 never asks CSS for a
+    /// negative length, which would void the declaration.
+    ///
+    /// flip: `keyframes` writing every curve as `cubic-bezier()` → fails at "no
+    /// cubic-bezier past 1".
+    #[test]
+    fn an_overshooting_curve_on_a_bounded_number_stops_at_its_bound() {
+        let back = Ease::Curve(Easing::Cubic([0.18, 0.89, 0.32, 1.28]));
+        let n = Value::Number;
+        let t = track(
+            Property::Height,
+            &[(0, n(180.0), back), (400, n(0.0), Ease::default())],
+        );
+        let mut notes = Vec::new();
+        let f = keyframes(&t, "--m-h", 400, &mut notes);
+        assert!(!f.contains("cubic-bezier"), "no cubic-bezier past 1: {f}");
+        let line = f.lines().next().unwrap();
+        let inner = &line[line.find("linear(").unwrap() + 7..line.rfind(')').unwrap()];
+        let stops: Vec<f64> = inner.split(", ").map(|s| s.parse().unwrap()).collect();
+        assert!(stops.iter().all(|p| *p <= 1.0), "never past 0: {line}");
+        assert!(
+            notes[0].starts_with("curve at 0 ms overshoots"),
+            "{notes:?}"
+        );
+        // The same curve on an offset overshoots, as the evaluator lets it.
+        let x = track(
+            Property::X,
+            &[(0, n(180.0), back), (400, n(0.0), Ease::default())],
+        );
+        let f = keyframes(&x, "--m-x", 400, &mut notes);
+        assert!(f.contains("cubic-bezier(0.18, 0.89, 0.32, 1.28)"), "{f}");
+    }
+
+    /// A closed route is written open, its close a line back to the start, so
+    /// CSS ends on the closing segment's tangent as the player does rather than
+    /// wrapping 100% to the first segment's.
+    ///
+    /// flip: `css_path` writing `Z` → fails at "no close".
+    #[test]
+    fn a_closed_route_is_written_open() {
+        use mastik_core::kurbo::Shape;
+        let square = mastik_core::kurbo::Rect::new(0.0, 0.0, 40.0, 20.0).to_path(0.1);
+        assert_eq!(
+            css_path(&square),
+            "M 0 0 L 40 0 L 40 20 L 0 20 L 0 0",
+            "no close"
+        );
+        let mut back = mastik_core::kurbo::BezPath::new();
+        back.move_to((0.0, 0.0));
+        back.line_to((10.0, 0.0));
+        back.line_to((0.0, 0.0));
+        back.close_path();
+        assert_eq!(css_path(&back), "M 0 0 L 10 0 L 0 0", "already there");
+    }
+
+    /// A clock's `animation-*` words say what the evaluator plays: the fill
+    /// mode shows a frame before the run and after it exactly where
+    /// `timeline_at` does, the direction starts at the end it starts from, and
+    /// the speed is written as a plain factor.
+    ///
+    /// flip: `words` swapping `backwards` and `forwards` → fails at "before the
+    /// run".
+    #[test]
+    fn a_clocks_words_say_what_the_evaluator_plays() {
+        use mastik_core::motion::Ends;
+        use mastik_core::motion::eval::{At, timeline_at};
+        for ends in [Ends::Design, Ends::First, Ends::Last, Ends::Both] {
+            let c = Clock {
+                delay_ms: 100,
+                repeat: Repeat::Once,
+                direction: Direction::Normal,
+                speed: 1.0,
+                ends,
+            };
+            let fill = words(&c).fill;
+            let before = matches!(timeline_at(&c, 1000.0, 50.0), At::Ms(_));
+            let after = matches!(timeline_at(&c, 1000.0, 5000.0), At::Ms(_));
+            assert_eq!(
+                before,
+                matches!(fill, "backwards" | "both"),
+                "before the run: {ends:?} is {fill}"
+            );
+            assert_eq!(
+                after,
+                matches!(fill, "forwards" | "both"),
+                "after the run: {ends:?} is {fill}"
+            );
+        }
+        for direction in [
+            Direction::Normal,
+            Direction::Reverse,
+            Direction::Alternate,
+            Direction::AlternateReverse,
+        ] {
+            let c = Clock {
+                delay_ms: 0,
+                repeat: Repeat::Forever,
+                direction,
+                speed: 2.0,
+                ends: Ends::Both,
+            };
+            let w = words(&c);
+            let from_end = matches!(timeline_at(&c, 1000.0, 10.0), At::Ms(t) if t > 500.0);
+            assert_eq!(
+                from_end,
+                w.dir.starts_with("reverse") || w.dir == "alternate-reverse",
+                "{direction:?} is {}",
+                w.dir
+            );
+            assert_eq!(fmt(w.speed), "2");
+        }
     }
 }

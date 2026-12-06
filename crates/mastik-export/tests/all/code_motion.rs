@@ -432,7 +432,6 @@ fn the_report_lists_the_motion() {
     for line in [
         "layer “Card”, x: spring at 200 ms written as linear() with ",
         "layer “Tail”, x: 1 key past the timeline's end never plays",
-        "layer “Tail”, x: its last segment runs past the timeline's end, sampled at 60 fps up to it",
         "layer “Gone”: its fill colour track names a fill that is gone, so it is skipped",
     ] {
         assert!(
@@ -1993,6 +1992,289 @@ fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
         "nothing left to report: {:?}",
         out.motion
     );
+}
+
+/// In a staggered list, a row's root and a layer inside it both play on the
+/// row's clock, which carries the stagger, so the inside's visibility folds
+/// with the root's in every row.
+///
+/// flip: `Walk::visibility_within` comparing the root's stagger with the
+/// inside layer's → fails at "every row folds".
+#[test]
+fn a_staggered_rows_visibility_folds_with_its_root() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Source};
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x47);
+    let page = f.doc.first_page();
+    let (main, badge) = (ids.mint(), ids.mint());
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(120.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Row".into()),
+            },
+            Operation::CreateNode {
+                id: badge,
+                parent: main,
+                index: 0,
+                kind: rect(10.0, 10.0),
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: main,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(0.0), lin), (300, n(1.0), lin)],
+                )]),
+            },
+            Operation::SetTracks {
+                id: badge,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(1.0), lin), (600, n(0.0), lin)],
+                )]),
+            },
+        ]))
+        .unwrap();
+    let (tx, item) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, main, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let set = DataSet {
+        id: ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, l) = mastik_core::list::make(&f.doc, &res, &mut ids, item, Source::New(set)).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let staggered = List {
+        stagger_ms: 100,
+        ..f.doc.get(l).unwrap().list().unwrap().clone()
+    };
+    f.doc
+        .apply(&Transaction(vec![Operation::SetList {
+            id: l,
+            list: Some(Box::new(staggered)),
+        }]))
+        .unwrap();
+    mastik_core::list::regenerate_outside_history(&mut f.doc, &[l]);
+    assert_eq!(
+        f.doc.get(l).unwrap().list().unwrap().copies.len(),
+        2,
+        "fixture: three rows"
+    );
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    assert!(
+        !out.motion.iter().any(|m| m.contains("around it is hidden")),
+        "every row folds: {:?}",
+        out.motion
+    );
+    let css = file(&out, "styles.css");
+    assert!(css.contains("--m-delay: 200ms;"), "row 2's clock: {css}");
+}
+
+/// The darkness of the ink at `(x, y)` in Chrome, every animation of the page
+/// written from `doc` paused `at` ms in, with no reduced-motion wrap.
+fn ink_at_time(
+    doc: &Document,
+    res: &Resolved,
+    board: NodeId,
+    browser: &std::path::Path,
+    at: f64,
+    (x, y): (usize, usize),
+) -> f64 {
+    let out = Target::Html.export_with(
+        doc,
+        res,
+        &[board],
+        &Options {
+            reduced_motion_wrap: false,
+        },
+    );
+    let dir = std::env::temp_dir().join(format!(
+        "mastik-motion-clock-{}-{:?}-{at}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    mastik_export::code::fidelity::write_page(&out, &dir).unwrap();
+    let index = dir.join("index.html");
+    let pause = format!(
+        "<script>document.getAnimations().forEach(a => {{ a.pause(); a.currentTime = {at}; }});\
+         </script></body>"
+    );
+    let html = std::fs::read_to_string(&index)
+        .unwrap()
+        .replace("</body>", &pause);
+    std::fs::write(&index, html).unwrap();
+    let shot = dir.join("shot.png");
+    let args = [
+        "--disable-gpu".to_string(),
+        "--hide-scrollbars".to_string(),
+        "--force-device-scale-factor=1".to_string(),
+        "--force-color-profile=srgb".to_string(),
+        "--virtual-time-budget=2000".to_string(),
+        "--default-background-color=ffffffff".to_string(),
+        "--window-size=600,600".to_string(),
+        format!("--screenshot={}", shot.display()),
+        format!("file://{}", index.display()),
+    ];
+    mastik_export::code::fidelity::headless(browser, &dir, &args).expect("the browser runs");
+    let bytes = std::fs::read(&shot).expect("a screenshot");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let channels = info.line_size / info.width as usize;
+    1.0 - f64::from(buf[y * info.line_size + x * channels]) / 255.0
+}
+
+/// Paused at three moments in Chrome, an instance's inside fades as the
+/// evaluator plays it on the instance's clock — its delay, speed and
+/// direction, which reach the inside as inherited `--m-*` values: the clock
+/// plumbing played, not read as text.
+///
+/// flip: `instance_clock` writing `--m-speed: 1` → fails at the assertion, at
+/// 450 ms.
+#[test]
+fn the_browser_plays_an_instance_clock_as_the_evaluator_does() {
+    use mastik_core::motion::eval::{At, timeline_at};
+    use mastik_core::motion::{Ends, InstanceClock};
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let mut ids = IdSource::new(0x48);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, main, dot] = [(); 3].map(|_| ids.mint());
+    let frame = |w: f64, h: f64| NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let lin = Ease::Curve(Easing::Linear);
+    let fade = track(
+        Property::Opacity,
+        &[
+            (0, Value::Number(1.0), lin),
+            (1000, Value::Number(0.0), lin),
+        ],
+    );
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: frame(300.0, 200.0),
+            transform: None,
+            name: Some("Stage".into()),
+        },
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 1,
+            kind: frame(100.0, 100.0),
+            transform: Some(Affine::translate((600.0, 0.0))),
+            name: Some("Card".into()),
+        },
+        Operation::CreateNode {
+            id: dot,
+            parent: main,
+            index: 0,
+            kind: rect(100.0, 100.0),
+            transform: None,
+            name: Some("Dot".into()),
+        },
+        Operation::SetFills {
+            id: dot,
+            fills: keyed_by_position([solid(0, 0, 0)]),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: keyed_by_position([fade.clone()]),
+        },
+    ]))
+    .unwrap();
+    let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, main, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let own = InstanceClock {
+        delay_ms: Some(200),
+        speed: Some(2.0),
+        direction: Some(Direction::Reverse),
+        ends: Some(Ends::Both),
+        ..InstanceClock::default()
+    };
+    doc.apply(&Transaction(vec![
+        Operation::SetClock {
+            id: inst,
+            clock: own,
+        },
+        Operation::SetTransform {
+            id: inst,
+            transform: Affine::translate((50.0, 50.0)),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let clock = own.over(doc.get(main).unwrap().timeline().unwrap());
+    for at in [100.0, 450.0, 600.0] {
+        let got = ink_at_time(&doc, &res, board, &browser, at, (100, 100));
+        let want = match timeline_at(&clock, 1000.0, at) {
+            At::Ms(t) => mastik_core::motion::eval::sample(&fade, t)
+                .number()
+                .unwrap(),
+            At::Design => 1.0,
+        };
+        assert!(
+            (got - want).abs() < 0.03,
+            "at {at} ms: browser {got}, evaluator {want}"
+        );
+    }
 }
 
 /// React and Vue carry the rest of the keyable set as HTML does, in each

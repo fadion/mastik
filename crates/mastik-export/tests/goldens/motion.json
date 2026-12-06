@@ -1,0 +1,256 @@
+{
+  "snapshot_version": 32,
+  "pages": [
+    {
+      "id": "60e:1",
+      "name": "Page 1",
+      "ground": "#171718",
+      "draft": false,
+      "mode": null
+    }
+  ],
+  "nodes": [
+    {
+      "id": "60e:1",
+      "kind": "root",
+      "name": "Page 1",
+      "page": "60e:1",
+      "children": [
+        "60e:2"
+      ],
+      "world_bounds": [
+        0.0,
+        0.0,
+        300.0,
+        200.0
+      ]
+    },
+    {
+      "id": "60e:2",
+      "kind": "artboard",
+      "name": "Stage",
+      "page": "60e:1",
+      "parent": "60e:1",
+      "children": [
+        "60e:3"
+      ],
+      "world_bounds": [
+        0.0,
+        0.0,
+        300.0,
+        200.0
+      ],
+      "clip": true,
+      "geometry": {
+        "type": "Artboard",
+        "width": 300.0,
+        "height": 200.0
+      },
+      "motion": {
+        "timeline": {
+          "direction": "Alternate",
+          "length_ms": 1200,
+          "repeat": {
+            "Times": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "60e:3",
+      "kind": "rect",
+      "name": "Mover",
+      "page": "60e:1",
+      "parent": "60e:2",
+      "artboard": "60e:2",
+      "local_transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        20.0,
+        20.0
+      ],
+      "world_bounds": [
+        19.0,
+        19.0,
+        62.0,
+        42.0
+      ],
+      "geometry": {
+        "type": "Rect",
+        "width": 60.0,
+        "height": 40.0
+      },
+      "fills": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Solid",
+            "color": "#c82828",
+            "alpha": 1.0
+          }
+        },
+        {
+          "id": "0:1",
+          "index": 1,
+          "paint": {
+            "type": "Gradient",
+            "kind": "linear",
+            "opacity": 1.0,
+            "stops": [
+              {
+                "offset": 0.0,
+                "color": "#ff0000",
+                "alpha": 1.0
+              },
+              {
+                "offset": 1.0,
+                "color": "#0000ff",
+                "alpha": 1.0
+              }
+            ]
+          }
+        }
+      ],
+      "strokes": [
+        {
+          "id": "0:0",
+          "index": 0,
+          "paint": {
+            "type": "Solid",
+            "color": "#000000",
+            "alpha": 1.0
+          },
+          "width": 2.0,
+          "trim": [
+            0.0,
+            0.75
+          ]
+        }
+      ],
+      "motion": {
+        "tracks": [
+          {
+            "id": "0:0",
+            "keys": [
+              {
+                "ease": {
+                  "Spring": {
+                    "damping": 26.0,
+                    "mass": 1.0,
+                    "stiffness": 170.0
+                  }
+                },
+                "ms": 0,
+                "value": {
+                  "Number": 0.0
+                }
+              },
+              {
+                "ms": 600,
+                "value": {
+                  "Number": 40.0
+                }
+              }
+            ],
+            "property": "X"
+          },
+          {
+            "id": "0:1",
+            "keys": [
+              {
+                "ms": 0,
+                "value": {
+                  "Color": {
+                    "components": [
+                      0.7843137979507446,
+                      0.1568627506494522,
+                      0.1568627506494522,
+                      1.0
+                    ]
+                  }
+                }
+              },
+              {
+                "ms": 1200,
+                "value": {
+                  "Color": {
+                    "components": [
+                      0.0,
+                      0.501960813999176,
+                      0.0,
+                      1.0
+                    ]
+                  }
+                }
+              }
+            ],
+            "property": {
+              "Fill": "0:0"
+            }
+          },
+          {
+            "id": "0:2",
+            "keys": [
+              {
+                "ms": 0,
+                "value": {
+                  "Number": 0.75
+                }
+              },
+              {
+                "ms": 1200,
+                "value": {
+                  "Number": 1.0
+                }
+              }
+            ],
+            "property": {
+              "TrimEnd": "0:0"
+            }
+          },
+          {
+            "id": "0:3",
+            "keys": [
+              {
+                "ms": 0,
+                "value": {
+                  "Color": {
+                    "components": [
+                      0.0,
+                      0.0,
+                      1.0,
+                      1.0
+                    ]
+                  }
+                }
+              },
+              {
+                "ms": 1200,
+                "value": {
+                  "Color": {
+                    "components": [
+                      0.0,
+                      0.7843137979507446,
+                      0.0,
+                      1.0
+                    ]
+                  }
+                }
+              }
+            ],
+            "property": {
+              "StopColor": {
+                "fill": "0:1",
+                "stop": 1
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "warnings": []
+}

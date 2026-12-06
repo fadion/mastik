@@ -178,6 +178,81 @@ fn a_timeline_following_the_screen_plays_on_the_pages_scroll() {
     assert!(!css.contains("timeline-scope"), "nothing named: {css}");
 }
 
+/// What the player holds at the design, code export writes still and reports:
+/// a timeline following a frame that no longer scrolls, and a scroll effect
+/// with no scrolling frame to follow. A screen's timeline in view is refused
+/// by the document, so its arm is reached by no fixture.
+///
+/// flip: `Follows::of` answering a time clock for a frame that no longer
+/// scrolls → fails at "holds the design".
+#[test]
+fn what_follows_no_scroll_holds_the_design() {
+    let held = |out: &CodeExport, line: &str| {
+        let css = file(out, "styles.css");
+        assert!(
+            !css.contains("animation-name: header-op"),
+            "holds the design: {css}"
+        );
+        assert!(
+            out.motion.iter().any(|l| l == line),
+            "{line}: {:?}",
+            out.motion
+        );
+    };
+    let (mut doc, _, screen) = landing(|feed| Drive::Scroll {
+        frame: Some(feed),
+        from: 0.0,
+        to: 600.0,
+    });
+    let feed = doc.get(screen).unwrap().children()[1];
+    doc.apply(&Transaction(vec![Operation::SetPlay {
+        id: feed,
+        play: LayerPlay::default(),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    held(
+        &Target::Html.export(&doc, &res, &[screen]),
+        "frame “Header”: its timeline follows “Feed”, which no longer scrolls, so it holds the \
+         design",
+    );
+
+    let (mut doc, _, screen) = landing(|_| Drive::Time);
+    let header = doc.get(screen).unwrap().children()[0];
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: header,
+            tracks: keyed_by_position([]),
+        },
+        Operation::SetPlay {
+            id: header,
+            play: LayerPlay {
+                scroll_effect: Some(ScrollEffect {
+                    frame: None,
+                    from: 0.0,
+                    to: 100.0,
+                    props: vec![EffectEnds {
+                        prop: ScrollProp::Opacity,
+                        start: 1.0,
+                        end: 0.0,
+                    }],
+                }),
+                ..LayerPlay::default()
+            },
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    assert!(!file(&out, "styles.css").contains("header-scroll"));
+    assert!(
+        out.motion.iter().any(|l| l
+            == "frame “Header”: its scroll effect follows no frame that scrolls, so it is left out"),
+        "{:?}",
+        out.motion
+    );
+}
+
 /// The header's opacity in the browser with the feed scrolled to `offset`,
 /// read from a screenshot: its black over the page's white. A scroll timeline
 /// moves only at a frame, which `--dump-dom` never runs.
@@ -391,9 +466,13 @@ fn an_in_view_mains_use_names_its_view_timeline() {
     );
 }
 
-/// The report's last motion line wherever something follows a scroll.
+/// The report's last motion line wherever a timeline follows a scroll.
 const SHOWS_THE_DESIGN: &str =
     "Browsers without scroll-driven animations, and reduced motion, show the design";
+
+/// The report's last motion line where only scroll effects follow a scroll,
+/// which reduced motion keeps.
+const EFFECTS_SHOW_THE_DESIGN: &str = "Browsers without scroll-driven animations show the design";
 
 /// The face's opacity in the browser with the feed scrolled to `offset`, read
 /// as `in_browser` reads the header's.
@@ -581,7 +660,7 @@ fn a_scroll_effect_plays_on_its_frames_scroll() {
         "{css}"
     );
     assert!(!css.contains("@property opacity"), "{css}");
-    assert_eq!(out.motion, [SHOWS_THE_DESIGN]);
+    assert_eq!(out.motion, [EFFECTS_SHOW_THE_DESIGN]);
 
     let feed = doc.get(screen).unwrap().children()[1];
     let named = ScrollEffect {
@@ -603,6 +682,42 @@ fn a_scroll_effect_plays_on_its_frames_scroll() {
         css.contains("animation-name: header-scroll;"),
         "the header's effect: {css}"
     );
+}
+
+/// Reduced motion keeps a scroll effect, as the player plays it whatever
+/// reduced motion says: its rule sits outside the wrap, a named timeline it
+/// follows in scope there too.
+///
+/// flip: `Walk::scroll_effect` writing its motion as not `layout` → fails at
+/// "outside the wrap".
+#[test]
+fn reduced_motion_keeps_a_scroll_effect() {
+    let feed_named = |doc: &Document, screen: NodeId| ScrollEffect {
+        frame: Some(doc.get(screen).unwrap().children()[1]),
+        from: 0.0,
+        to: 100.0,
+        props: vec![EffectEnds {
+            prop: ScrollProp::Opacity,
+            start: 1.0,
+            end: 0.5,
+        }],
+    };
+    let (doc, _, screen, _, _) = effects(None, Pin::Scrolls);
+    let named = feed_named(&doc, screen);
+    let (doc, res, screen, _, _) = effects(Some(named), Pin::Scrolls);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    let media = css
+        .find("@media (prefers-reduced-motion")
+        .unwrap_or(css.len());
+    for name in ["title-scroll", "header-scroll"] {
+        let at = css
+            .find(&format!("animation-name: {name};"))
+            .unwrap_or_else(|| panic!("{name}: {css}"));
+        assert!(at < media, "outside the wrap: {name}: {css}");
+    }
+    let scope = css.find("timeline-scope: --m-feed-").expect("in scope");
+    assert!(scope < media, "in scope outside the wrap: {css}");
 }
 
 /// A layer that also plays its screen's timeline plays both in one rule, the
@@ -737,7 +852,7 @@ fn a_pinned_child_undoes_the_scroll() {
         css.contains("0% { translate: 0 0; }\n  100% { translate: 0 900px; }"),
         "{css}"
     );
-    assert_eq!(out.motion, [SHOWS_THE_DESIGN], "the title's effect");
+    assert_eq!(out.motion, [EFFECTS_SHOW_THE_DESIGN], "the title's effect");
 
     let (doc, res, screen, _) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
     let out = Target::Html.export(&doc, &res, &[screen]);
@@ -754,9 +869,50 @@ fn a_pinned_child_undoes_the_scroll() {
             "Feed scrolls sideways and down; what follows its scroll follows it down",
             "frame “Bar”: pinned in Feed as Sticky; Feed scrolls both ways, so it is written \
              as scrolling and moves with Feed's content",
-            SHOWS_THE_DESIGN
+            EFFECTS_SHOW_THE_DESIGN
         ],
         "the title's effect follows Feed down"
+    );
+}
+
+/// A pinned child whose scroll effect moves it cannot be pinned too: CSS's two
+/// `translate` animations would replace rather than add, so the pin is written
+/// as scrolling and reported, and the effect's move plays.
+///
+/// flip: `Walk::pin` attaching beside a moving scroll effect → fails at "the
+/// pin is left out".
+#[test]
+fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
+    let (mut doc, _, screen, bar) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
+    doc.apply(&Transaction(vec![Operation::SetPlay {
+        id: bar,
+        play: LayerPlay {
+            pin: Pin::Sticky,
+            scroll_effect: Some(ScrollEffect {
+                frame: None,
+                from: 0.0,
+                to: 300.0,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::MoveX,
+                    start: 0.0,
+                    end: 120.0,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    assert!(!css.contains("bar-pin"), "the pin is left out: {css}");
+    assert!(css.contains("animation-name: bar-scroll;"), "{css}");
+    assert!(
+        out.motion.iter().any(|l| l
+            == "frame “Bar”: pinned in Feed as Sticky; its timeline or scroll effect already \
+                moves it, so it is written as scrolling and moves with Feed's content"),
+        "{:?}",
+        out.motion
     );
 }
 

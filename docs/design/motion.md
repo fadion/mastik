@@ -393,9 +393,12 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   from `segment_progress` over its settle time: settling before the next key, a keyframe at the
   settle time carries the next value; cut by the next key, its `linear()` ends short of 1. A
   spring's stops are clamped where the evaluator clamps: 0–1 for a colour, which it mixes, and at
-  a bounded number's bound. Visibility's keyframes step at their end (`steps(1, jump-end)`)
-  whatever the eases say. A segment running past the end is sampled from `sample` every frame up
-  to 100%, and keys past it never play.
+  a bounded number's bound. A cubic curve whose overshoot would cross that bound is written as a
+  clamped `linear()` the same way, since CSS would extrapolate a value it voids (a negative
+  size) or wraps (a closed path's distance). Visibility's keyframes step at their end (`steps(1, jump-end)`)
+  whatever the eases say. Keys past the length never play, as the player leaves them out: the
+  last key within it holds to 100%, and a track with none within it writes no stop, so the
+  design shows. `get_motion` samples the same.
 - **The static rule draws the design.** Every `var()` carries the design as its fallback, so
   *Copy as CSS* and reduced motion draw it.
   - Offsets go in `translate`, summed with the walk's own (`calc(-50% + var(--m-x, 0px))`).
@@ -411,8 +414,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   - A path track writes `offset-path: path("…")` (`Walk::offset_path`, `motion::css_path`): the
     route in px from the element's own top-left, where browsers measure `path()`, shifted so its
     point at the design distance is the `offset-anchor`, the layer's pivot as drawn. The design
-    then stands where it is, and every other distance moves it as `Pose::follow` does.
-    `offset-rotate` is `0deg`, or with `turn` `auto` less the design tangent (`auto -30deg`);
+    then stands where it is, and every other distance moves it as `Pose::follow` does. A closed
+    route is written open, its close a line back to the start, since CSS wraps a closed path's
+    100% to 0% where the player ends on the closing segment's tangent. `offset-rotate` is `0deg`, or with `turn` `auto` less the design tangent (`auto -30deg`);
     `offset-distance: var(--m-path, <design>%)`. A layer drawn as a picture (`Placed::Picture`)
     leaves it out, and one whose path is gone or has no outline skips it, each reported.
     `code_motion_path.rs` pins it in a browser against the evaluator's pose.
@@ -435,7 +439,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   stroke-dashoffset: calc(var(--m-trim-start, S) * -1)`, the design values as fallbacks; the
   picture's element sets the design values and animates the two.
   `code_motion.rs`'s `a_trimmed_ring_at_rest_is_the_design` checks it in Chrome. Only the first
-  drawn stroke's trim plays; `Walk::trim_blocker` leaves out and reports a trim on any other
+  drawn stroke's trim plays; `motion::trim_blocker` leaves out and reports a trim on any other
   stroke, a dashed one, one laid per side, one wearing heads (they would stay where the design
   puts them) and one on an outline of several subpaths (CSS restarts a dash pattern on each), and
   a trim on a layer written as a PNG.
@@ -454,9 +458,11 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 - **A visibility track is folded with its ancestors'.** CSS draws a visible element inside a
   hidden one, so a child's `--m-vis` keyframes are its own track and every ancestor's on the same
   timeline at the same delay folded into one, shown only where all of them show
-  (`Walk::visibility_within`, `motion::all_shown`); its design value is folded the same way. An
-  ancestor keying visibility on another clock (an instance's timeline around its inside, a list
-  row's stagger) cannot be folded in, and is reported.
+  (`Walk::visibility_within`, `motion::all_shown`); its design value is folded the same way. The
+  instance root whose clock the child plays on folds in by its main-side track whatever its
+  list row's stagger, which that clock carries. An ancestor keying visibility on another clock
+  (an instance's timeline around its inside, another row's stagger) cannot be folded in, and is
+  reported.
 - **The clock** is custom properties with the timeline's own (`Timeline::clock()`) as fallbacks:
   `animation-duration: calc(<length>ms / var(--m-speed, 1))`, `animation-delay: var(--m-delay,
   …)`, `animation-iteration-count: var(--m-iter, …)`, `animation-direction: var(--m-dir, …)`,
@@ -520,7 +526,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   the box's centre as the player's patch does, and over the layer's opacity as the patch replaces
   it. On a layer that also plays a timeline it joins that rule's lists (`Motion::beside`); when
   the timeline already sets `translate`, `rotate`, `scale` or the origin, a moving effect is left
-  out and reported.
+  out and reported. Reduced motion keeps it, as the player's *Reduce motion* holds timelines
+  only: like a pin it is `Motion::layout`, written outside the wrap.
 - **A pin undoes the scroll on the frame's own timeline** (`Walk::pin`): a *Fixed* or *Sticky*
   child of a scrolling frame animates `translate` from 0 to the content's reach (a bound past the
   furthest the frame scrolls, so one px per px of scroll is exact) on `scroll(nearest block)`
@@ -528,7 +535,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   *Sticky*, as the player's `scroll_shift`. The walk places children absolutely, where `position:
   sticky` does nothing, so the scroll timeline is the one way to write it. A pin is layout, not
   motion (`Motion::layout`): the sheet writes its part of a rule alone in its own `@supports`
-  outside the reduced-motion wrap, before the wrapped whole, so reduced motion keeps it. Reported
+  outside the reduced-motion wrap, before the wrapped whole, so reduced motion keeps it, with the
+  `timeline-scope` of any named timeline it follows. Reported
   and written as scrolling: a frame scrolling both ways, and a child whose timeline or scroll
   effect already sets `translate`.
 - **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
@@ -548,8 +556,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   view* (*while each use crosses the view*, *as each use leaves view*, *while each use is fully in
   view*). A frame scrolling both ways that a timeline or effect follows gets *Feed scrolls
   sideways and down; what follows its scroll follows it down*, and the motion list ends with
-  *Browsers without scroll-driven animations, and reduced motion, show the design* whenever
-  anything follows a scroll or a view.
+  *Browsers without scroll-driven animations, and reduced motion, show the design* whenever a
+  timeline follows a scroll or a view, and *Browsers without scroll-driven animations show the
+  design* where only scroll effects do.
 - **Checked in Chrome**: `code_motion_scroll.rs`'s `the_browser_plays_the_scroll_as_the_evaluator_does`
   scrolls a feed to 0, 150 and 300 px and compares the header's opacity with `motion::pose` at
   the matching time, and `the_browser_plays_a_use_entering_view_as_the_evaluator_does` scrolls a
@@ -585,8 +594,10 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   `Pose::combine`.
 - **Opacity and visibility ride the group.** A keyed layer's markup is drawn opaque and the group
   carries `opacity: var(--m-op)` (two owners multiply, the design on the one around), with an
-  `opacity` attribute as fallback. Visibility is `visibility: var(--m-vis)`, folded with the
-  ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`); a layer a
+  `opacity` attribute as fallback; a blended layer's sits on its blend wrapper instead, since a
+  group below opacity 1 isolates what blends inside it. Visibility is `visibility: var(--m-vis)`, folded with the
+  ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`), its design
+  too, so a keyed child of a menu hidden at its design is hidden with it at rest; a layer a
   visibility track hides at its design is written, `visibility="hidden"`.
 - **Every variable's design value is set on the group**, so at rest and under reduced motion the
   file draws the still picture; the attributes stay for a reader that takes no CSS.
@@ -599,7 +610,9 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   ramp written stop for stop plays (sRGB mixing, not a sweep).
 - **Held at the design**, each in `svg::Export::held` as `Layer: property`: size, radius,
   shadows, blurs and paths; a colour under `currentColor`; a width or trim under outlined
-  strokes; a fill that is not a visible solid; a stroke past the first; a layer whose keys play
+  strokes, or on a stroke the file writes as filled ink (two caps, a width profile); a trim
+  code export would not write as a dash pattern (`motion::trim_blocker`: heads, several
+  subpaths, dashes, per-side strokes); a fill that is not a visible solid; a stroke past the first; a layer whose keys play
   on no timeline, or on one that follows a scroll or a view, since a picture has no scroll.
   Nothing inside a pattern's tiles moves.
 - **Browsers.** Checked in Chrome, Safari and Firefox, as `<img>` and inline: at a frozen moment
@@ -617,16 +630,20 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   falls back to its own timeline's, and an outer use's value is still shut out. A use's placement
   rule carries the `--m-x` and `--m-y` its root animates in its `translate`.
 - **An instance with only its own clock and `by_parent` tracks stays a component use**:
-  `why_inline` does not count either as an override. Nor does it count a reaction, a layer play
-  or an export setting, which code export never writes, so an instance holding the *Change
-  state* that switches it is still a use.
+  `why_inline` does not count either as an override. Nor does it count a reaction, an export
+  setting or a layer play other than its scroll, pin and scroll effect, which code export never
+  writes, so an instance holding the *Change state* that switches it is still a use. An instance
+  whose own scroll, pin or scroll effect differs from its main's is its layers, as the
+  component's file would leave them out.
 
 ### Variants and states
 
 - **A merged set collects each variant's motion per element** (`Element::motion_alts`). A
   variant's timeline plays under `.<variant root class> .<element>`; a variant playing nothing
   where another does writes `animation-name: none`. `motion::split_roots` gives a variant its own
-  root class when it shares one with a variant that plays differently.
+  root class when it shares one with a variant that plays differently. The default's motion is
+  written under every class an element wears for a variant with no motion of its own, so a
+  variant that differs only in its rules still plays it.
 - **An interaction state's timeline plays under the selectors `code::states` writes**, live and
   forced (`Element::state_rules` the one source), reading the use's clock, inside the wrap.
   `states::diff` records an element whose motion differs from rest's.

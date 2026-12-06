@@ -345,11 +345,16 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         })
         .collect();
     walk.report.lead_motion(played);
-    if walk.scroll_driven {
-        walk.report.motion(
+    // Reduced motion holds a timeline, never a scroll effect.
+    match (walk.scroll_driven, walk.scroll_timeline) {
+        (_, true) => walk.report.motion(
             "Browsers without scroll-driven animations, and reduced motion, show the design"
                 .to_string(),
-        );
+        ),
+        (true, false) => walk
+            .report
+            .motion("Browsers without scroll-driven animations show the design".to_string()),
+        _ => {}
     }
     for name in walk.tokens.unfollowed(doc) {
         walk.report.approximate(format!(
@@ -415,6 +420,9 @@ struct Walk<'a> {
     /// Whether a timeline or a scroll effect was written to follow a scroll or
     /// a view, which the report's last motion line notes.
     scroll_driven: bool,
+    /// Whether a timeline was, which reduced motion holds where it keeps a
+    /// scroll effect.
+    scroll_timeline: bool,
     /// The main whose tree is being written as a component: its tracks play
     /// on its own timeline, on the clock its use sets.
     shown: Option<NodeId>,
@@ -514,6 +522,7 @@ impl<'a> Walk<'a> {
             placed: None,
             timelines: Vec::new(),
             scroll_driven: false,
+            scroll_timeline: false,
             shown: None,
             wait_ms: 0,
             parent_clock: None,
@@ -1009,8 +1018,16 @@ impl Walk<'_> {
                 .motion(unwritten(&format!("{} scrolls both ways", p.name())));
             return;
         }
+        // Two animations of `translate` replace rather than add, so a scroll
+        // effect that moves the layer leaves no room for the pin's.
+        let effect_moves = el.motion.as_ref().is_some_and(|m| {
+            m.anims
+                .iter()
+                .any(|a| a.suffix == "scroll" && a.frames.contains("translate:"))
+        });
         if el.style.iter().any(|(q, _)| *q == "translate")
             || el.motion.as_ref().is_some_and(|m| m.beside.is_some())
+            || effect_moves
         {
             self.report
                 .motion(unwritten("its timeline or scroll effect already moves it"));
@@ -1190,7 +1207,8 @@ impl Walk<'_> {
                 range: format!("{}px {}px", fmt(from), fmt(to)),
                 scope,
             },
-            layout: false,
+            // The player plays a scroll effect under reduced motion too.
+            layout: true,
         };
         match el.motion.as_mut() {
             Some(m) => m.beside = Some(Box::new(effect)),
@@ -1263,6 +1281,7 @@ impl Walk<'_> {
         }
         if matches!(follows, Some(motion::Follows::Scroll { .. })) {
             self.scroll_driven = true;
+            self.scroll_timeline = true;
         }
         if let Drive::Scroll { frame: Some(f), .. } = timeline.drive
             && !main
@@ -1537,8 +1556,7 @@ impl Walk<'_> {
             let name = values.iter().find(|(p, _)| *p == property).map(|(_, n)| *n);
             let Some(name) = name.filter(|_| self.trims_written.contains(&(node.id(), item)))
             else {
-                let why = self
-                    .trim_blocker(node, item)
+                let why = motion::trim_blocker(self.res, node, item)
                     .unwrap_or("a trim plays only on a layer written as inline SVG");
                 return Err(format!("is left out, since {why}"));
             };
@@ -1658,34 +1676,6 @@ impl Walk<'_> {
         }
     }
 
-    /// Why the trim of `node`'s stroke `item` cannot be written as a dash
-    /// pattern its keyframes animate, or `None`. CSS restarts a dash pattern on
-    /// every subpath and leaves an SVG marker where it is.
-    fn trim_blocker(&self, node: &Node, item: mastik_core::ItemId) -> Option<&'static str> {
-        let strokes = &node.paint().strokes;
-        let s = strokes.iter().find(|s| s.id == item)?;
-        let first = strokes.iter().find(|s| s.visible && s.width > 0.0);
-        if first.is_none_or(|f| f.id != item) {
-            return Some("code export animates the trim of the first drawn stroke only");
-        }
-        if !s.dashes.is_empty() {
-            return Some("CSS trims a stroke with its dash pattern, and this one is dashed");
-        }
-        let kind = self.res.used_kind_of(node);
-        if !mastik_core::geometry::effective_sides(kind, s).is_all() {
-            return Some("a stroke laid side by side has no one outline to trim");
-        }
-        if !s.markers().is_none() && mastik_core::marker::drawn_on(kind) {
-            return Some("its heads would stay where the design puts them");
-        }
-        let outline = mastik_core::geometry::local_path(kind)
-            .or_else(|| self.res.boolean_path(node.id()).cloned());
-        match outline {
-            Some(p) if mastik_core::geometry::subpaths(&p).len() == 1 => None,
-            _ => Some("CSS trims each of its outline's subpaths on its own"),
-        }
-    }
-
     /// `node`'s visibility track folded with every ancestor's that plays on the
     /// same timeline at the same delay, shown only where all of them show, since
     /// CSS draws a visible element inside a hidden one. Also the ancestors folded
@@ -1714,10 +1704,20 @@ impl Walk<'_> {
         while let Some(n) = at {
             if n.tracks().iter().any(|t| t.property == P::Visible) {
                 let theirs = motion::scope(doc, n, self.shown);
-                let same = theirs.screen == scope.screen
-                    && theirs.main == scope.main
-                    && mastik_core::list::stagger_of(doc, n.id()) == late;
-                match theirs.tracks.iter().find(|t| t.property == P::Visible) {
+                // The instance root whose clock `node` plays on keys that clock
+                // on its main's side, the stagger already on it; what the root
+                // takes from the timeline around it plays apart.
+                let clock_root = scope.screen == Some(n.id());
+                let beside = clock_root && theirs.screen != Some(n.id());
+                let same = clock_root
+                    || (theirs.screen == scope.screen
+                        && theirs.main == scope.main
+                        && mastik_core::list::stagger_of(doc, n.id()) == late);
+                let tracks = if beside { &theirs.own } else { &theirs.tracks };
+                if beside && theirs.tracks.iter().any(|t| t.property == P::Visible) {
+                    apart.get_or_insert(n.id());
+                }
+                match tracks.iter().find(|t| t.property == P::Visible) {
                     Some(t) if same => {
                         folded.push(&t.value);
                         nodes.push(n.id());
@@ -1887,7 +1887,24 @@ impl Walk<'_> {
                         O::SetTracks { .. } => id == at && self.plays_mains_tracks(at),
                         // Code export writes none of these, so the use and an
                         // inlined copy would be the same markup.
-                        O::SetReactions { .. } | O::SetPlay { .. } | O::SetExports { .. } => true,
+                        O::SetReactions { .. } | O::SetExports { .. } => true,
+                        // Of a layer's play, code export writes its scroll, pin
+                        // and scroll effect, which the component's file would
+                        // not carry for one use.
+                        O::SetPlay { ref play, .. } => {
+                            let mine = doc.get(id)?.play();
+                            let effect = match (&mine.scroll_effect, &play.scroll_effect) {
+                                (None, None) => true,
+                                (Some(a), Some(b)) => {
+                                    let frame = a.frame == b.frame
+                                        || a.frame.and_then(|f| reset::source_of(doc, f))
+                                            == b.frame;
+                                    frame && a.from == b.from && a.to == b.to && a.props == b.props
+                                }
+                                _ => false,
+                            };
+                            mine.scroll == play.scroll && mine.pin == play.pin && effect
+                        }
                         _ => false,
                     };
                     if !allowed {
@@ -4844,7 +4861,7 @@ impl Walk<'_> {
                 | mastik_core::motion::Property::TrimEnd(item) => Some(item),
                 _ => None,
             })
-            .filter(|item| self.trim_blocker(node, *item).is_none())
+            .filter(|item| motion::trim_blocker(self.res, node, *item).is_none())
             .filter_map(|item| {
                 let at = node.paint().strokes.iter().position(|s| s.id == item)?;
                 Some((at, item))

@@ -2419,11 +2419,12 @@ fn emit_node(
     // layer's shadow with it.
     let motion_pad = "  ".repeat(depth);
     let depth = depth + usize::from(moving.is_some());
+    let blend = blend_style(doc, node);
     if let Some(m) = moving {
         let _ = writeln!(
             out,
             "{motion_pad}{}",
-            m.open(outer, res.used_local_of(node))
+            m.open(outer, res.used_local_of(node), blend.is_some())
         );
     }
     // The effect stack gets a transform-free wrapper, not an attribute: `filter`
@@ -2448,11 +2449,16 @@ fn emit_node(
     }
     // The blend mode is the outermost wrapper, outside even the filter, as the
     // scene walk's blend layer is: a layer's shadow blends with it.
-    let blend = blend_style(doc, node);
     let blend_pad = "  ".repeat(depth);
     let depth = depth + usize::from(blend.is_some());
     if let Some(style) = &blend {
-        let _ = writeln!(out, "{blend_pad}<g style=\"{style}\">");
+        // A keyed opacity sits with the blend, as the renderer's layer has it.
+        let (alpha, attr) = moving
+            .and_then(|m| m.opacity())
+            .map_or((String::new(), String::new()), |(s, a)| {
+                (format!(";{s}"), a)
+            });
+        let _ = writeln!(out, "{blend_pad}<g{attr} style=\"{style}{alpha}\">");
     }
     let wrap_pad = "  ".repeat(depth);
     let depth = depth + usize::from(fx);
@@ -3455,12 +3461,25 @@ fn box_shape(kind: &NodeKind) -> (&'static str, String) {
                 ),
             )
         }
-        None => {
-            let d = geometry::local_path(kind)
-                .map(|p| path_d(&p))
-                .unwrap_or_default();
-            ("path", format!(r#" d="{d}""#))
-        }
+        None => outline_shape(kind),
+    }
+}
+
+/// A box's outline as the canvas lays it (`local_path`), as a `<path>`.
+fn outline_shape(kind: &NodeKind) -> (&'static str, String) {
+    let d = geometry::local_path(kind)
+        .map(|p| path_d(&p))
+        .unwrap_or_default();
+    ("path", format!(r#" d="{d}""#))
+}
+
+/// [`box_shape`], or the outline as a `<path>` where a keyed trim's dash runs
+/// along it: a `<rect>`'s path starts on its top edge, the canvas's outline a
+/// corner's arc earlier.
+fn trimmed_box_shape(kind: &NodeKind, trimmed: bool) -> (&'static str, String) {
+    match trimmed {
+        true => outline_shape(kind),
+        false => box_shape(kind),
     }
 }
 
@@ -3495,9 +3514,10 @@ fn write_element(
         }
         false => (fill, stroke),
     };
+    let trimmed = joined.contains(r#"pathLength="1""#);
     match kind {
         NodeKind::Rect { .. } => {
-            let (tag, attrs) = box_shape(kind);
+            let (tag, attrs) = trimmed_box_shape(kind, trimmed);
             let _ = writeln!(out, r#"{pad}<{tag}{t}{attrs}{fill}{stroke}{op}/>"#);
         }
         // A rounded one has curves a `<polygon>` cannot carry.
@@ -3653,7 +3673,7 @@ fn write_element(
         }
         // Only a frame's stroke asks for this; `emit_node` writes the background.
         NodeKind::Artboard { .. } => {
-            let (tag, attrs) = box_shape(kind);
+            let (tag, attrs) = trimmed_box_shape(kind, trimmed);
             let _ = writeln!(out, r#"{pad}<{tag}{t}{attrs}{fill}{stroke}{op}/>"#);
         }
         // `emit_node` never reaches here with a slice.

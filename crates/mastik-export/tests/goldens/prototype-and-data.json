@@ -1850,7 +1850,8 @@
             "property": "Title",
             "column": "title"
           }
-        ]
+        ],
+        "stagger_ms": 120
       },
       "display": {
         "Flex": {
