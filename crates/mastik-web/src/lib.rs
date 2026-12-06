@@ -350,9 +350,10 @@ impl Player {
             .map(|(.., w)| *w)
             .filter(|_| self.placed == Some(p));
         self.placed = Some(p);
-        // While play moves every frame is drawn anyway, so little more than
-        // what shows is: a fling moves the stage after this frame read it.
-        let overscan = match self.play.is_moving() {
+        // While the scene moves every frame is drawn anyway, so little more
+        // than what shows is: a fling moves the stage after this frame read
+        // it. A hints' flash or a waiting timer draws nothing, so keeps it.
+        let overscan = match self.play.scene_moves() {
             true => shell::MOVING_OVERSCAN,
             false => shell::OVERSCAN,
         };

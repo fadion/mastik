@@ -510,7 +510,14 @@ impl Player {
     /// Whether something changes every frame now: a transition, a timeline or
     /// the hints' flash. A shell draws continuously only while this is true.
     pub fn is_animating(&self) -> bool {
-        !self.anims.is_empty() || self.flash.is_some() || self.timelines_due().0
+        self.scene_moves() || self.flash.is_some()
+    }
+
+    /// Whether the scene changes every frame now: a transition or a timeline.
+    /// [`Self::is_animating`] without the hints' flash, which a shell draws
+    /// on its own.
+    pub fn scene_moves(&self) -> bool {
+        !self.anims.is_empty() || self.timelines_due().0
     }
 
     /// When, in play's clock (`now()`), the next timer, held gesture or

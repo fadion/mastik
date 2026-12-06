@@ -99,9 +99,11 @@ renderer, so the page draws what the editor draws.
   (`Player::draw_shifted`, through a second `PlayRaster`'s `render_rows`), the same pixels a
   whole draw gives: the strip's effect buffers are limited and budgeted by the whole window, so
   a shadow or blur crossing its edge is not cut there. A scroll costs its distance, so it never stalls a frame long enough for the finger to jump.
-  While play moves (`Player::is_moving`) every frame is drawn anyway, so the window is what
-  shows with a sixteenth of the room each way (`MOVING_OVERSCAN`): a fling moves the stage
-  after the frame read it, and that lag must not show bare stage at the leading edge. The canvas is placed over the window alone, rounded only where it meets the screen's own corners,
+  While the scene moves (`Player::scene_moves`: a transition or a timeline) every frame is
+  drawn anyway, so the window is what shows with a sixteenth of the room each way
+  (`MOVING_OVERSCAN`): a fling moves the stage after the frame read it, and that lag must not
+  show bare stage at the leading edge. The hints' flash and a waiting timer change no pixels of
+  the canvas, so they keep the resting window. The canvas is placed over the window alone, rounded only where it meets the screen's own corners,
   while the hints canvas spans the whole screen and the pointer is read from its corner. A tall
   *Fill width* or *Actual size* screen so costs the room's pixels a frame, not the screen's,
   which matters most on a phone: a LAN address over HTTP is no secure context, so a phone gets

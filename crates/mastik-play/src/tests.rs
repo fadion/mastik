@@ -302,9 +302,11 @@ fn a_dangling_target_is_skipped_and_said_once() {
     assert!(matches!(notices[0], Notice::Missing { .. }));
 }
 
-/// A click on nothing flashes the hints, which fade.
+/// A click on nothing flashes the hints, which fade; the flash moves play but
+/// not the scene a shell draws.
 ///
-/// flip: `pointer_up` never setting the flash → fails at "flashes".
+/// flip: `pointer_up` never setting the flash → fails at "flashes";
+/// `scene_moves` counting the flash → fails at "the scene stands".
 #[test]
 fn a_click_on_nothing_flashes_the_hints() {
     let (fx, a, _, button) = two_screens(Transition::INSTANT);
@@ -318,6 +320,7 @@ fn a_click_on_nothing_flashes_the_hints() {
     );
     click(&mut p, 150.0, 80.0);
     assert_eq!(p.scene().hint_flash, Some(1.0), "flashes");
+    assert!(p.is_moving() && !p.scene_moves(), "the scene stands");
     p.tick(300.0);
     assert_eq!(p.scene().hint_flash, Some(0.5));
     p.tick(300.0);
