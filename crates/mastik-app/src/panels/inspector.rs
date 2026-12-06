@@ -4013,7 +4013,10 @@ impl MastikApp {
         {
             return resp;
         }
-        let some = self.selection_union().is_some();
+        // Off the design time several layers' Scale would scale every design
+        // photographically, not key: it keys one layer at a time.
+        let several_off = node.is_none() && off_design;
+        let some = self.selection_union().is_some() && !several_off;
         let mut pct = self.scale_pct;
         let resp = ui::disable_unless(ui, some, |ui| {
             value_field(
@@ -4028,6 +4031,12 @@ impl MastikApp {
         })
         .inner
         .on_hover_text("Scale the selection — strokes, corner radii and type scale with it");
+        let resp = match several_off {
+            true => resp.on_disabled_hover_text(
+                "Off the design time, scale keys one layer at a time: select it alone",
+            ),
+            false => resp,
+        };
         self.scale_pct = pct;
         // At 100 there is nothing to apply, and `scale_tx` walks every descendant:
         // the valve still runs, on an empty edit, so its latch sees every frame.

@@ -896,6 +896,74 @@ fn typing_a_scale_at_the_playhead_keys_it() {
     assert_eq!(scale, Some(2.0), "the typed 200% keyed");
 }
 
+/// Off the design time, the several-layer card's Scale is disabled: it would
+/// scale every design photographically rather than key, so 200% typed there
+/// changes nothing.
+///
+/// flip: `scale_field` leaving the several-layer field live off the design time
+/// → fails at "the design keeps its size".
+#[test]
+fn several_layers_scale_off_the_design_time_changes_nothing() {
+    use crate::repeat::tests::pass;
+    let mut f = fixture();
+    let other = f.app.session.ids.mint();
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::CreateNode {
+                id: other,
+                parent: f.screen,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((200.0, 200.0))),
+                name: Some("Dot".into()),
+            }]))
+    );
+    f.app.session.selection.set_one(f.card);
+    f.app.session.selection.add(other);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    let field = texts(&out)
+        .into_iter()
+        .filter(|(s, r)| s == "%" && r.left() > 900.0)
+        .map(|(_, r)| r)
+        .next()
+        .expect("the Scale field");
+    let at = field.center() - egui::vec2(20.0, 0.0);
+    let click = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(at)]);
+    pass(&f.ctx, &mut f.app, vec![click(true)]);
+    pass(&f.ctx, &mut f.app, vec![click(false)]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    for ch in "200".chars() {
+        pass(&f.ctx, &mut f.app, vec![egui::Event::Text(ch.to_string())]);
+    }
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    pass(&f.ctx, &mut f.app, vec![enter]);
+    pass(&f.ctx, &mut f.app, vec![]);
+    let size = f.app.session.resolved.world_bounds(other).unwrap().size();
+    assert_eq!(size, Size::new(40.0, 40.0), "the design keeps its size");
+}
+
 /// Scale's key keys x and y together, and takes both off together.
 ///
 /// flip: `toggle_key` keying the clicked property alone → fails at "y with it".

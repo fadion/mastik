@@ -1031,7 +1031,9 @@ Each is one step, every layer it touches settled by `settle_node`.
 - **Transform's *Scale*** (the third of the angle row) is, off the design time and for a layer on
   the scope's timeline, the layer's scale at the playhead, x and y together
   (`motion_scale_field`). At the design time it scales the selection as outside Motion mode,
-  since there a layer's scale is its size (`inspector.md`, *Transform*).
+  since there a layer's scale is its size (`inspector.md`, *Transform*). Over several layers off
+  the design time it is disabled, saying scale keys one layer at a time: scaling there would
+  resize every design photographically rather than key.
 
 ### The Key popover
 
