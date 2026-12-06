@@ -1414,12 +1414,13 @@ impl EditorSession {
             }
             None => self.preview_follows(tx),
         };
-        self.overrides = RenderOverrides::from_transaction_following(
+        self.overrides = RenderOverrides::from_transaction_posed(
             &self.doc,
             &self.resolved,
             &self.under_playhead(tx, true),
             &follows,
             None,
+            &self.playhead_posed(),
         )
         .unwrap_or_default();
         // A chart's description changes what its parts are, which no patch can
@@ -1579,12 +1580,13 @@ impl EditorSession {
         // The session's own transaction is what is kept below, so a rebuild
         // (`clear_gesture_preview`) runs the follows pass afresh.
         let follows = self.preview_follows(tx);
-        self.overrides = RenderOverrides::from_transaction_following(
+        self.overrides = RenderOverrides::from_transaction_posed(
             &self.doc,
             &self.resolved,
             &self.under_playhead(tx, false),
             &follows,
             shaped,
+            &self.playhead_posed(),
         )
         .unwrap_or_default();
         self.drawn = next_revision();
@@ -1749,16 +1751,30 @@ impl EditorSession {
     /// The overrides the playhead's layer draws on its own.
     fn playhead_overrides(&self) -> RenderOverrides {
         match &self.playhead {
-            Some(tx) => RenderOverrides::from_transaction_following(
+            Some(tx) => RenderOverrides::from_transaction_posed(
                 &self.doc,
                 &self.resolved,
                 tx,
                 &Transaction::default(),
                 None,
+                &self.playhead_posed(),
             )
             .unwrap_or_default(),
             None => RenderOverrides::default(),
         }
+    }
+
+    /// The layers the playhead's layer poses with a transform: drawn where the
+    /// player draws them, never re-laid by the preview's layout pass.
+    fn playhead_posed(&self) -> rustc_hash::FxHashSet<NodeId> {
+        self.playhead
+            .iter()
+            .flat_map(|tx| &tx.0)
+            .filter_map(|op| match op {
+                Operation::SetTransform { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Pose the scope's layers at the playhead again, after the playhead, the

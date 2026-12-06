@@ -850,6 +850,21 @@ impl RenderOverrides {
         follows: &Transaction,
         shaped: Option<(NodeId, TextLayout)>,
     ) -> Option<Self> {
+        Self::from_transaction_posed(doc, res, tx, follows, shaped, &FxHashSet::default())
+    }
+
+    /// [`Self::from_transaction_following`] with `posed`, the layers a timeline
+    /// poses at the playhead: each one's `SetTransform` is where the player draws
+    /// it, offset and turn about its pivot over its laid-out place, so no layout
+    /// pass re-lays it, even turned or scaled, and it is no drag with a landing.
+    pub fn from_transaction_posed(
+        doc: &Document,
+        res: &Resolved,
+        tx: &Transaction,
+        follows: &Transaction,
+        shaped: Option<(NodeId, TextLayout)>,
+        posed: &FxHashSet<NodeId>,
+    ) -> Option<Self> {
         let mut out = Self {
             prepared_text: shaped,
             ..Self::default()
@@ -862,10 +877,10 @@ impl RenderOverrides {
         // Before the booleans, which read the transforms these can change — and the
         // flex pass before the insets one, so a pinned child is placed against the
         // box its container's layout has just given it.
-        let dragged = out.flex_relayout(doc, res, tx);
+        let dragged = out.flex_relayout(doc, res, tx, posed);
         out.relayout(doc, res, tx);
         // The dragged items' landings last, once both passes have placed their containers.
-        for (id, placed) in dragged {
+        for (id, placed) in dragged.into_iter().filter(|(id, _)| !posed.contains(id)) {
             if let Some(landing) = out.landing_of(doc, res, id, &placed) {
                 out.landing.push(landing);
             }
@@ -889,8 +904,10 @@ impl RenderOverrides {
     /// A layer the transaction drags with `SetTransform` is skipped: that is where
     /// the drag wants it. A *resized* item (even with a `SetTransform` from a left
     /// or top handle) and a *turned* one (linear part changed, applied about the box
-    /// centre) are re-laid. Items of a layout this preview removes are put back by
-    /// their transforms, since no pass roots at a container with no layout.
+    /// centre) are re-laid, but never a `posed` one, whose transform already is
+    /// its pose over its laid-out place. Items of a layout this preview removes
+    /// are put back by their transforms, since no pass roots at a container with
+    /// no layout.
     ///
     /// It hands back each dragged item's placement rather than composing its
     /// landing: `relayout` may yet move the container.
@@ -899,6 +916,7 @@ impl RenderOverrides {
         doc: &Document,
         res: &Resolved,
         tx: &Transaction,
+        posed: &FxHashSet<NodeId>,
     ) -> Vec<(NodeId, mastik_core::container::Placed)> {
         // The commit keeps a resized item's stored translation
         // (`build::keep_flex_sizes`), so the layout places it, handle `SetTransform` or not.
@@ -924,17 +942,18 @@ impl RenderOverrides {
                     .any(|(x, y)| (x - y).abs() > 1e-9)
             })
         };
-        let dragged: FxHashSet<NodeId> =
-            tx.0.iter()
-                .filter_map(|op| match op {
-                    Operation::SetTransform { id, transform }
-                        if !resized.contains(id) && !turned(id, transform) =>
-                    {
-                        Some(*id)
-                    }
-                    _ => None,
-                })
-                .collect();
+        let dragged: FxHashSet<NodeId> = tx
+            .0
+            .iter()
+            .filter_map(|op| match op {
+                Operation::SetTransform { id, transform }
+                    if posed.contains(id) || (!resized.contains(id) && !turned(id, transform)) =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .collect();
         let results = {
             let view = PreviewView { doc, ov: self, res };
             // Every layout root from a touched node up to its chain root, not the chain

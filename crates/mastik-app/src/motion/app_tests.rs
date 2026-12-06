@@ -237,6 +237,68 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// An in-flow item the playhead moves and turns is drawn on the canvas where
+/// the playhead poses it, as the player draws it, not re-laid in its slot.
+///
+/// flip: `flex_relayout` re-laying a posed layer it sees turned → fails at
+/// "drawn as posed".
+#[test]
+fn a_laid_out_item_the_playhead_turns_is_drawn_as_posed() {
+    use mastik_core::container::{Display, Flex, FlexDirection};
+    let mut f = fixture();
+    let (screen, card) = (f.screen, f.card);
+    let mut tracks = f.app.session.doc.get(card).unwrap().tracks().to_vec();
+    tracks.push(Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Rotation,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 500,
+                    value: Value::Number(45.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    ));
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetDisplay {
+            id: screen,
+            display: Some(Display::Flex(Flex {
+                direction: FlexDirection::Row,
+                ..Default::default()
+            })),
+        },
+        Operation::SetTracks { id: card, tracks },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let posed = super::playhead_ops(&f.app.session.doc, &f.app.session.resolved, screen, 500.0)
+        .0
+        .into_iter()
+        .find_map(|op| match op {
+            Operation::SetTransform { id, transform } if id == card => Some(transform),
+            _ => None,
+        })
+        .expect("the card is posed");
+    let world = f.app.session.resolved.world_transform(screen).unwrap() * posed;
+    let drawn = f.app.session.preview_world_transform(card).unwrap();
+    let off = drawn
+        .as_coeffs()
+        .iter()
+        .zip(world.as_coeffs())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(off < 1e-6, "drawn as posed: {drawn:?} vs {world:?}");
+}
+
 /// Moving the design time to where a laid-out layer's x track is off 0 is
 /// refused, as `set_timeline` refuses it: its layout keeps no design offset, so
 /// settling would lose the motion.

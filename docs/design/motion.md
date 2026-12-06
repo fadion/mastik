@@ -839,7 +839,10 @@ the exported page and a take's video (`play.md`).
   places the layer (`Resolved::used_local`), as the player's is, and a layer it leaves alone is
   measured there too (`playhead_world`), never at its stored transform. It is built without the
   follows a commit owes and never committed; a scrub is never an undo step. `EditorSession::refresh_playhead` rebuilds it when the playhead, the scope or the document
-  moves.
+  moves. Every layer it gives a transform is passed as posed
+  (`RenderOverrides::from_transaction_posed`, `playhead_posed`), so the preview's flex pass never
+  re-lays it in its slot: an in-flow item the playhead moves and turns or scales is drawn as the
+  player draws it, its offset kept and its turn about its pivot. The onion skins pass theirs too.
 - **It is a standing preview under every gesture's.** `set_preview` and `set_session_preview`
   lay their transaction over it (`under_playhead`), and `clear_preview` falls back to it
   (`playhead_overrides`), so ending a gesture never drops the pose. `clear_preview` poses the

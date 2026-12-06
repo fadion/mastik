@@ -1242,12 +1242,20 @@ pub(crate) fn onion_ghosts(
         for (far, ms) in times {
             if !poses.iter().any(|(t, _)| *t == ms) {
                 let tx = playhead_ops(doc, res, scope, f64::from(ms));
-                let pose = mastik_render::RenderOverrides::from_transaction_following(
+                let posed =
+                    tx.0.iter()
+                        .filter_map(|op| match op {
+                            Operation::SetTransform { id, .. } => Some(*id),
+                            _ => None,
+                        })
+                        .collect();
+                let pose = mastik_render::RenderOverrides::from_transaction_posed(
                     doc,
                     res,
                     &tx,
                     &Transaction::default(),
                     None,
+                    &posed,
                 )
                 .unwrap_or_default();
                 poses.push((ms, pose));
