@@ -1498,7 +1498,10 @@ impl Walk<'_> {
         let to_box = Affine::translate(anchor - at.to_vec2());
         el.set(
             "offset-path",
-            format!("path(\"{}\")", motion::css_path(&(to_box * route.path))),
+            format!(
+                "path(\"{}\")",
+                motion::css_path(&(to_box * route.path.clone()))
+            ),
         );
         el.set(
             "offset-anchor",

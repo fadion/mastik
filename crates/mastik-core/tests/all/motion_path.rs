@@ -270,3 +270,47 @@ fn a_dangling_path_leaves_the_layer_where_it_stands() {
     let pivot = Point::new(5.0, 5.0);
     assert!(close(drawn_at(&f, 500.0) * pivot, pivot));
 }
+
+/// A route is measured once while its outline and place stand, and measured
+/// again when the path's shape or its place changes.
+///
+/// flip: `keying::route` keeping a measure without comparing the outline →
+/// fails at "the new shape".
+#[test]
+fn a_route_is_measured_again_only_when_it_changes() {
+    let mut f = fixture();
+    let res = Resolved::rebuild(&f.doc);
+    let first = keying::route(&f.doc, &res, f.card, f.path).expect("a route");
+    let again = keying::route(&f.doc, &res, f.card, f.path).expect("a route");
+    assert!(std::rc::Rc::ptr_eq(&first, &again), "kept while it stands");
+    // Straight down 200 px: half way is (20, 130), not the L's corner.
+    let mut line = BezPath::new();
+    line.move_to((0.0, 0.0));
+    line.line_to((0.0, 200.0));
+    f.doc
+        .apply(&Transaction(vec![Operation::SetGeometry {
+            id: f.path,
+            geometry: mastik_core::GeometryPatch::Path {
+                path: line,
+                corner_radii: Vec::new(),
+                mirror: None,
+            },
+        }]))
+        .unwrap();
+    let res = Resolved::rebuild(&f.doc);
+    let (p, _) = keying::route(&f.doc, &res, f.card, f.path)
+        .expect("a route")
+        .at(0.5);
+    assert!(close(p, Point::new(20.0, 130.0)), "the new shape: {p:?}");
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTransform {
+            id: f.path,
+            transform: Affine::translate((60.0, 30.0)),
+        }]))
+        .unwrap();
+    let res = Resolved::rebuild(&f.doc);
+    let (p, _) = keying::route(&f.doc, &res, f.card, f.path)
+        .expect("a route")
+        .at(0.5);
+    assert!(close(p, Point::new(60.0, 130.0)), "the new place: {p:?}");
+}

@@ -14,6 +14,7 @@ use crate::op::{Operation, Transaction};
 use crate::variable::BrushSource;
 use crate::{Brush, Document, Resolved};
 use kurbo::{Affine, Point, Vec2};
+use std::rc::Rc;
 
 /// Whether `id` owns a timeline: a top-level frame, or a main (a plain
 /// component, or one variant of a set). Never a set, never a nested frame.
@@ -577,11 +578,41 @@ pub fn route(
     res: &Resolved,
     id: NodeId,
     path: NodeId,
-) -> Option<crate::motion::Route> {
+) -> Option<Rc<crate::motion::Route>> {
     let outline = res.shape_path(path)?;
     let parent = doc.get(id)?.parent()?;
     let to_parent = res.world_transform(parent)?.inverse() * res.world_transform(path)?;
-    crate::motion::Route::new(&(to_parent * outline.clone()))
+    // Measuring a long route is the cost of every frame a layer travels it:
+    // keep the last measure of each, reused while its outline and transform
+    // stand as they were.
+    ROUTES.with_borrow_mut(|routes| {
+        let key = (parent, path);
+        if let Some((t, o, r)) = routes.get(&key)
+            && *t == to_parent
+            && o == outline
+        {
+            return r.clone();
+        }
+        let route = crate::motion::Route::new(&(to_parent * outline.clone())).map(Rc::new);
+        if routes.len() >= ROUTES_KEPT {
+            routes.clear();
+        }
+        routes.insert(key, (to_parent, outline.clone(), route.clone()));
+        route
+    })
+}
+
+/// How many measured routes [`route`] keeps per thread before starting over.
+const ROUTES_KEPT: usize = 256;
+
+type RouteCache = rustc_hash::FxHashMap<
+    (NodeId, NodeId),
+    (Affine, kurbo::BezPath, Option<Rc<crate::motion::Route>>),
+>;
+
+thread_local! {
+    /// [`route`]'s measures, by the follower's parent and the route layer.
+    static ROUTES: std::cell::RefCell<RouteCache> = std::cell::RefCell::default();
 }
 
 /// `pose` with its path track, if it has one, folded into its offset and turn

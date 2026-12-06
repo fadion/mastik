@@ -240,14 +240,15 @@ fn eased(points: &[WidthPoint], t: f64, side: impl Fn(&WidthPoint) -> f64) -> f6
 const ARCLEN_ACC: f64 = 1e-4;
 
 /// The segments of `path` that have any length, in order, each with whether it
-/// starts a subpath.
-fn segments(path: &BezPath) -> Vec<(PathSeg, bool)> {
+/// starts a subpath and its length.
+fn segments(path: &BezPath) -> Vec<(PathSeg, bool, f64)> {
     let mut out = Vec::new();
     for sub in crate::geometry::subpaths(path) {
         let mut first = true;
         for seg in sub.segments() {
-            if seg.arclen(ARCLEN_ACC) > 1e-9 {
-                out.push((seg, first));
+            let len = seg.arclen(ARCLEN_ACC);
+            if len > 1e-9 {
+                out.push((seg, first, len));
                 first = false;
             }
         }
@@ -257,10 +258,7 @@ fn segments(path: &BezPath) -> Vec<(PathSeg, bool)> {
 
 /// `path`'s whole length, every subpath end to end.
 pub fn length(path: &BezPath) -> f64 {
-    segments(path)
-        .iter()
-        .map(|(s, _)| s.arclen(ARCLEN_ACC))
-        .sum()
+    segments(path).iter().map(|(_, _, len)| len).sum()
 }
 
 /// A path's segments with their lengths, summed once, for a caller asking
@@ -274,7 +272,7 @@ impl Measured {
     pub fn new(path: &BezPath) -> Self {
         let segs: Vec<(PathSeg, f64)> = segments(path)
             .into_iter()
-            .map(|(s, _)| (s, s.arclen(ARCLEN_ACC)))
+            .map(|(s, _, len)| (s, len))
             .collect();
         let total = segs.iter().map(|(_, len)| len).sum();
         Self { segs, total }
