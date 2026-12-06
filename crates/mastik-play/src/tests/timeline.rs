@@ -996,6 +996,93 @@ fn a_staggered_list_keeps_play_ticking_until_its_last_row_ends() {
     assert_eq!(p.next_due(), None, "nothing waits");
 }
 
+/// A screen timeline asks for frames for as many passes as it repeats: one
+/// played forever is still playing after three passes, one played twice
+/// stops after its second.
+///
+/// flip: `timelines_due` counting one pass for *Forever* → fails at "Forever:
+/// in its second pass".
+#[test]
+fn a_repeating_timeline_asks_for_frames_for_every_pass() {
+    use mastik_core::motion::Repeat;
+    for (repeat, forever) in [(Repeat::Forever, true), (Repeat::Times(2), false)] {
+        let mut fx = Fx::new();
+        let a = fx.frame("A", 0.0, 200.0, 100.0);
+        let dot = fx.rect(a, "Dot", 0.0, 0.0, 10.0, 10.0);
+        keyed(
+            &mut fx,
+            dot,
+            vec![(Property::X, vec![key(0, 0.0), key(500, 20.0)])],
+        );
+        fx.apply(vec![Operation::SetTimeline {
+            id: a,
+            timeline: Some(Timeline {
+                length_ms: 500,
+                repeat,
+                ..Timeline::default()
+            }),
+        }]);
+        let mut p = fx.play(a);
+        p.tick(900.0);
+        assert!(p.is_animating(), "{repeat:?}: in its second pass");
+        p.tick(800.0);
+        match forever {
+            true => assert!(p.is_animating(), "forever, three passes on"),
+            false => assert!(!p.is_moving(), "twice, done"),
+        }
+    }
+}
+
+/// An instance's own clock schedules its frames: at twice the speed two
+/// passes of a 500 ms timeline end at 500 ms; held with a delay, it asks
+/// for one frame as the delay runs out and none after.
+///
+/// flip: `timelines_due` leaving out the speed → fails at "two passes at
+/// twice the speed"; a held clock due at its start → fails at "held: no frame
+/// every frame".
+#[test]
+fn an_instance_clock_schedules_its_frames() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let (mut fx, a, instance, [_, hover, _]) = super::button_set();
+    keyed(
+        &mut fx,
+        hover,
+        vec![(Property::X, vec![key(0, 0.0), key(500, 20.0)])],
+    );
+    timeline(&mut fx, hover, 500, Begin::AfterTransition);
+    fx.apply(vec![Operation::SetClock {
+        id: instance,
+        clock: InstanceClock {
+            repeat: Some(Repeat::Times(2)),
+            speed: Some(2.0),
+            ..InstanceClock::default()
+        },
+    }]);
+    let mut p = fx.play(a);
+    p.input(Input::PointerMove(Point::new(20.0, 20.0)));
+    p.tick(490.0);
+    assert!(p.is_animating(), "the second pass under way");
+    p.tick(20.0);
+    assert!(!p.is_moving(), "two passes at twice the speed");
+
+    fx.apply(vec![Operation::SetClock {
+        id: instance,
+        clock: InstanceClock {
+            repeat: Some(Repeat::Hold),
+            delay_ms: Some(200),
+            ..InstanceClock::default()
+        },
+    }]);
+    let mut p = fx.play(a);
+    p.input(Input::PointerMove(Point::new(20.0, 20.0)));
+    let at = p.now();
+    assert!(!p.is_animating(), "held: no frame every frame");
+    assert_eq!(p.next_due(), Some(at + 200.0), "due as the delay runs out");
+    p.tick(250.0);
+    assert!(!p.is_moving(), "held, nothing after");
+    assert_eq!(p.next_due(), None);
+}
+
 /// A layer on a path plays along the path's shape from where it stands: half
 /// way along an L of two 100 px strokes it has moved 100 px right.
 ///
