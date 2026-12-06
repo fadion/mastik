@@ -375,12 +375,15 @@ def main() -> None:
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         **({"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}),
     )
-    # Its own session keeps a Ctrl+C from reaching it, so every way out of this script stops it:
-    # an exit, an exception, an interrupt or a SIGTERM. Left running, it would hold the serve lock
-    # and answer the person's own agents.
+    # Its own session keeps a Ctrl+C or a closed terminal from reaching it, so every way out of
+    # this script stops it: an exit, an exception, an interrupt, a SIGTERM, a SIGHUP (the terminal
+    # closed) or a SIGQUIT, each of which would otherwise end Python without running `atexit`.
+    # Only a SIGKILL leaves it. Left running, it would hold the serve lock and answer the person's
+    # own agents.
     atexit.register(end_serve, serve)
     if not WINDOWS:
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            signal.signal(sig, lambda signum, _: sys.exit(128 + signum))
     deadline = time.time() + 15
     while not any(h["pid"] == serve.pid for h in hosts()):
         if time.time() > deadline or serve.poll() is not None:
