@@ -2098,4 +2098,62 @@ mod tests {
         back.close_path();
         assert_eq!(css_path(&back), "M 0 0 L 10 0 L 0 0", "already there");
     }
+
+    /// A clock's `animation-*` words say what the evaluator plays: the fill
+    /// mode shows a frame before the run and after it exactly where
+    /// `timeline_at` does, the direction starts at the end it starts from, and
+    /// the speed is written as a plain factor.
+    ///
+    /// flip: `words` swapping `backwards` and `forwards` → fails at "before the
+    /// run".
+    #[test]
+    fn a_clocks_words_say_what_the_evaluator_plays() {
+        use mastik_core::motion::Ends;
+        use mastik_core::motion::eval::{At, timeline_at};
+        for ends in [Ends::Design, Ends::First, Ends::Last, Ends::Both] {
+            let c = Clock {
+                delay_ms: 100,
+                repeat: Repeat::Once,
+                direction: Direction::Normal,
+                speed: 1.0,
+                ends,
+            };
+            let fill = words(&c).fill;
+            let before = matches!(timeline_at(&c, 1000.0, 50.0), At::Ms(_));
+            let after = matches!(timeline_at(&c, 1000.0, 5000.0), At::Ms(_));
+            assert_eq!(
+                before,
+                matches!(fill, "backwards" | "both"),
+                "before the run: {ends:?} is {fill}"
+            );
+            assert_eq!(
+                after,
+                matches!(fill, "forwards" | "both"),
+                "after the run: {ends:?} is {fill}"
+            );
+        }
+        for direction in [
+            Direction::Normal,
+            Direction::Reverse,
+            Direction::Alternate,
+            Direction::AlternateReverse,
+        ] {
+            let c = Clock {
+                delay_ms: 0,
+                repeat: Repeat::Forever,
+                direction,
+                speed: 2.0,
+                ends: Ends::Both,
+            };
+            let w = words(&c);
+            let from_end = matches!(timeline_at(&c, 1000.0, 10.0), At::Ms(t) if t > 500.0);
+            assert_eq!(
+                from_end,
+                w.dir.starts_with("reverse") || w.dir == "alternate-reverse",
+                "{direction:?} is {}",
+                w.dir
+            );
+            assert_eq!(fmt(w.speed), "2");
+        }
+    }
 }
