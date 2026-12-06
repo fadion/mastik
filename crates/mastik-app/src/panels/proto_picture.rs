@@ -302,24 +302,19 @@ pub(super) fn paint_gesture(p: &egui::Painter, r: egui::Rect, g: Gesture, ink: e
             );
             p.line_segment([c, c + egui::vec2(0.0, -3.5)], egui::Stroke::new(1.1, a));
         }
-        Gesture::Variable => {
+        // A variable and a table wear the glyphs they wear everywhere else.
+        Gesture::Variable | Gesture::Table => {
+            let glyph = match g {
+                Gesture::Variable => theme::icon::BRACKETS_CURLY,
+                _ => theme::icon::TABLE,
+            };
             p.text(
                 r.center(),
                 egui::Align2::CENTER_CENTER,
-                "{x}",
-                egui::FontId::proportional(ui::CAPTION_PT),
+                glyph,
+                theme::icon_font(r.height()),
                 ink,
             );
-        }
-        Gesture::Table => {
-            let t = r.shrink(1.5);
-            p.rect_stroke(t, 1.5, s, egui::StrokeKind::Inside);
-            for f in [1.0 / 3.0, 2.0 / 3.0] {
-                let y = t.top() + t.height() * f;
-                let x = t.left() + t.width() * f;
-                p.line_segment([egui::pos2(t.left(), y), egui::pos2(t.right(), y)], s);
-                p.line_segment([egui::pos2(x, t.top()), egui::pos2(x, t.bottom())], s);
-            }
         }
         Gesture::ScrollPast => {
             let f = egui::Rect::from_center_size(
@@ -511,7 +506,8 @@ pub(super) fn overlay_motion(
     };
     let off = toward_vec(d) * (t - 1.0);
     match kind {
-        K::Instant | K::SmartAnimate => (egui::Vec2::ZERO, 1.0),
+        // Shown at once and closed at once: gone as soon as a close starts.
+        K::Instant | K::SmartAnimate => (egui::Vec2::ZERO, f32::from(!closing || t >= 1.0)),
         K::Dissolve => (egui::Vec2::ZERO, t.clamp(0.0, 1.0)),
         K::MoveIn | K::Push | K::Slide => (off, 1.0),
         K::MoveOut => (-off, 1.0),
@@ -551,13 +547,21 @@ pub(super) fn tile_sentence(
 ) -> String {
     let (from, to) = (pic.from.as_str(), pic.to.as_str());
     use TransitionKind as K;
-    let smart = kind == K::SmartAnimate;
     let instant = kind == K::Instant;
+    // The player morphs an instance's state under every kind but *Instant*.
+    let smart = kind == K::SmartAnimate || (pic.family == Family::State && !instant);
     let base = match &pic.family {
         Family::Screen => match kind {
             K::Instant => format!("{to} replaces {from} at once"),
             K::Dissolve => format!("{to} fades in over {from}"),
-            K::SmartAnimate => format!("Layers in both {from} and {to} move; the rest fade"),
+            // With a side, the unpaired layers slide toward it instead.
+            K::SmartAnimate => match d {
+                Direction::None => format!("Layers in both {from} and {to} move; the rest fade"),
+                d => format!(
+                    "Layers in both {from} and {to} move; the rest slide {}",
+                    toward_side(d)
+                ),
+            },
             K::MoveIn => format!("{to} moves in {} over {from}", from_side(d)),
             K::MoveOut => format!("{from} moves out {}, showing {to}", toward_side(d)),
             K::Push => format!("{to} pushes {from} out {}", toward_side(d)),
@@ -590,10 +594,8 @@ pub(super) fn tile_sentence(
             false => format!("{from} scrolls to {to}"),
         },
         Family::State => match kind {
-            K::SmartAnimate => format!("Layers in both states move to {to}; the rest fade"),
             K::Instant => format!("{from} changes to {to} at once"),
-            K::Dissolve => format!("{from} fades to {to}"),
-            _ => format!("{from} changes to {to}"),
+            _ => format!("Layers in both states move to {to}; the rest fade"),
         },
     };
     match instant || smart {
@@ -1073,6 +1075,25 @@ fn fade_of(lit: Option<ScrollPart>, part: ScrollPart) -> f32 {
     }
 }
 
+/// Where the scrolling drawing's frame `v` lands a snapped child, across or
+/// down as the frame scrolls; `None` unless it snaps to children. A frame that
+/// does not scroll keeps a stored snap the player never uses.
+fn land_line(s: &ScrollPicture<'_>, v: egui::Rect) -> Option<f32> {
+    if s.axis == ScrollAxis::None {
+        return None;
+    }
+    let across = s.axis == ScrollAxis::Horizontal;
+    match (s.snap, s.align, across) {
+        (Snap::Children, SnapAlign::Centre, false) => Some(v.center().y),
+        (Snap::Children, SnapAlign::End, false) => Some(v.bottom() - 6.0),
+        (Snap::Children, _, false) => Some(v.top() + 14.0),
+        (Snap::Children, SnapAlign::Centre, true) => Some(v.center().x),
+        (Snap::Children, SnapAlign::End, true) => Some(v.right() - 5.0),
+        (Snap::Children, _, true) => Some(v.left() + 5.0),
+        _ => None,
+    }
+}
+
 /// The *Scrolling* section's drawing: the frame over its content, the axis it
 /// scrolls on as arrows, its pinned bar, and the child a snap lands. `lit`
 /// lights the part the last-touched control sets and fades the rest.
@@ -1109,15 +1130,7 @@ pub(super) fn paint_scrolling(
     };
     // The snapped child sits where its edge lands.
     let landed = 1;
-    let land_line = match (s.snap, s.align, across) {
-        (Snap::Children, SnapAlign::Centre, false) => Some(v.center().y),
-        (Snap::Children, SnapAlign::End, false) => Some(v.bottom() - 6.0),
-        (Snap::Children, _, false) => Some(v.top() + 14.0),
-        (Snap::Children, SnapAlign::Centre, true) => Some(v.center().x),
-        (Snap::Children, SnapAlign::End, true) => Some(v.right() - 5.0),
-        (Snap::Children, _, true) => Some(v.left() + 5.0),
-        _ => None,
-    };
+    let land_line = land_line(s, v);
     let offset = match (land_line, across) {
         (Some(y), false) => {
             let c = child(landed);
@@ -1347,23 +1360,20 @@ pub(super) fn paint_dragging(
                 pts.clone(),
                 egui::Stroke::new(1.0, faint_ink(points_f)),
             ));
-            // Let go between the first two, it snaps to the nearer: the second.
-            let a = pts[0];
-            let b = pts[1];
-            let ghost_at = a + (b - a) * 0.4 - egui::vec2(0.0, 20.0);
-            let to = b - egui::vec2(0.0, 20.0);
+            // Let go between the first two: it stays there, goes back to the
+            // first, or snaps to the nearer, the second.
+            let lift = egui::vec2(0.0, 20.0);
+            let (a, b) = (pts[0], pts[1]);
+            let ghost_at = a + (b - a) * 0.4 - lift;
+            let goal = points_settle(d.release, a - lift, ghost_at, b - lift);
             let ghost = egui::Rect::from_center_size(ghost_at, layer);
-            let held = egui::Rect::from_center_size(to, layer);
-            ui::dashed_rect(
-                p,
-                ghost,
-                egui::Stroke::new(1.0, theme::text::muted().gamma_multiply(release_f)),
-            );
+            let held = egui::Rect::from_center_size(goal, layer);
             if d.release != Release::Stays {
-                let goal = match d.release {
-                    Release::Returns => a - egui::vec2(0.0, 20.0),
-                    _ => to,
-                };
+                ui::dashed_rect(
+                    p,
+                    ghost,
+                    egui::Stroke::new(1.0, theme::text::muted().gamma_multiply(release_f)),
+                );
                 let mid =
                     ghost.center_top() + (goal - ghost.center()) * 0.5 - egui::vec2(0.0, 14.0);
                 let curve = egui::epaint::QuadraticBezierShape::from_points_stroke(
@@ -1457,6 +1467,22 @@ pub(super) fn paint_dragging(
                 released(p, box_, let_go, d.release, release_f, release_f);
             }
         }
+    }
+}
+
+/// Where the *Snap points* drawing settles the layer let go at `let_go` between
+/// `start` and `nearer`, as the player's release does: it stays, goes back to
+/// where it is drawn, or snaps to the nearer point.
+fn points_settle(
+    release: Release,
+    start: egui::Pos2,
+    let_go: egui::Pos2,
+    nearer: egui::Pos2,
+) -> egui::Pos2 {
+    match release {
+        Release::Stays => let_go,
+        Release::Returns => start,
+        Release::Snaps => nearer,
     }
 }
 
@@ -1607,6 +1633,36 @@ mod tests {
         );
     }
 
+    /// Smart animate says what the player does with the unpaired layers: they
+    /// fade with no side and slide toward one; a state changes the same way
+    /// under every kind but *Instant*.
+    /// flip: `tile_sentence` reading smart animate's side as none → fails at
+    /// "slide toward the side"; reading a state's dissolve as a fade → fails at
+    /// "a state morphs".
+    #[test]
+    fn smart_animate_and_a_state_read_as_they_play() {
+        let screen = pic(Family::Screen);
+        let s = |p: &ActionPicture, k, d| tile_sentence(p, k, d, "over 300 ms");
+        assert_eq!(
+            s(&screen, TransitionKind::SmartAnimate, Direction::None),
+            "Layers in both Cart and Checkout move; the rest fade"
+        );
+        assert_eq!(
+            s(&screen, TransitionKind::SmartAnimate, Direction::Left),
+            "Layers in both Cart and Checkout move; the rest slide to the left",
+            "slide toward the side"
+        );
+        assert_eq!(
+            s(
+                &pic(Family::State),
+                TransitionKind::Dissolve,
+                Direction::None
+            ),
+            "Layers in both states move to Checkout; the rest fade",
+            "a state morphs"
+        );
+    }
+
     /// A move in toward the top comes in from the bottom; smart animate says no timing.
     #[test]
     fn a_move_comes_from_the_far_side() {
@@ -1695,7 +1751,8 @@ mod tests {
 
     /// An overlay moves as the player moves it: in from the far side of its
     /// direction, a move out arriving from the side it names, and closing back
-    /// the way it came; the arrow and the sentence say the same.
+    /// the way it came, or at once under *Instant* and *Smart animate*; the
+    /// arrow and the sentence say the same.
     /// flip: `overlay_motion` closing a move in toward its side → fails at
     /// "a move in leaves the way it came".
     #[test]
@@ -1742,6 +1799,19 @@ mod tests {
             "Menu opens at once",
             "an overlay pairs no layers"
         );
+        // A smart-animate or instant close rests with the overlay gone.
+        for k in [K::SmartAnimate, K::Instant] {
+            assert_eq!(
+                overlay_motion(k, Direction::None, true, 1.0).1,
+                0.0,
+                "{k:?} closed"
+            );
+            assert_eq!(
+                overlay_motion(k, Direction::None, false, 1.0).1,
+                1.0,
+                "{k:?} open"
+            );
+        }
     }
 
     /// The arrows step between the seven places, over the middle row's sides.
@@ -1807,7 +1877,10 @@ mod tests {
         );
     }
 
-    /// The scrolling readout follows the axis and the snap's edge.
+    /// The scrolling readout follows the axis and the snap's edge, and the
+    /// drawing lands a child only while the frame scrolls.
+    /// flip: `land_line` reading the stored snap of a frame that does not
+    /// scroll → fails at "no landing without a scroll".
     #[test]
     fn the_scrolling_readout_follows_axis_and_snap() {
         let pinned = ["Top bar".to_string()];
@@ -1821,6 +1894,37 @@ mod tests {
             scrolling_sentence(&s),
             "Scrolls up and down; each child lands at the top. Top bar stays put"
         );
+        let v = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(60.0, 100.0));
+        assert!(
+            land_line(&s, v).is_some(),
+            "a scrolling frame lands a child"
+        );
+        let still = ScrollPicture {
+            axis: ScrollAxis::None,
+            ..s
+        };
+        assert_eq!(
+            scrolling_sentence(&still),
+            "Does not scroll. Top bar stays put"
+        );
+        assert_eq!(land_line(&still, v), None, "no landing without a scroll");
+    }
+
+    /// Under *Snap points* the drawing settles the layer where the player's
+    /// release leaves it: where let go, back at the start, or on the nearer.
+    /// flip: `points_settle` answering the nearer point for every release →
+    /// fails at "stays where let go".
+    #[test]
+    fn snap_points_settle_where_the_release_leaves_the_layer() {
+        let (start, let_go, nearer) = (
+            egui::pos2(0.0, 0.0),
+            egui::pos2(40.0, 0.0),
+            egui::pos2(100.0, 0.0),
+        );
+        let at = |r| points_settle(r, start, let_go, nearer);
+        assert_eq!(at(Release::Stays), let_go, "stays where let go");
+        assert_eq!(at(Release::Returns), start, "goes back");
+        assert_eq!(at(Release::Snaps), nearer, "snaps to the nearer");
     }
 
     /// Snapping between two points names both.

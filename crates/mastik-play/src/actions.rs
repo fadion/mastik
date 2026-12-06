@@ -727,7 +727,12 @@ impl Player {
         let Some(o) = self.overlays.pop() else { return };
         let transition = transition.unwrap_or_else(|| reversed(o.transition));
         self.anims.overlays.retain(|a| a.frame != o.frame);
-        if transition.kind != TransitionKind::Instant {
+        // Smart animate pairs no layers over a screen, so it closes at once, as
+        // it opens at once.
+        if !matches!(
+            transition.kind,
+            TransitionKind::Instant | TransitionKind::SmartAnimate
+        ) {
             let at = self.overlay_at(&o);
             self.anims.close(o.clone(), at, transition, self.now);
         }

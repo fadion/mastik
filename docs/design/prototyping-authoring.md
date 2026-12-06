@@ -306,11 +306,14 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   in from the side opposite its direction, and a move out arrives from the side it names;
   closing plays the opening backwards, so a move in, push or slide leaves back the way it came
   and a move out leaves toward its side. The overlay's arrow is that motion, start to end. Under
-  *Smart animate* an overlay shows at once, since the player pairs no layers over a screen.
-  The readout says who moves which way and its timing (`tile_sentence`: *Checkout pushes Cart
-  out to the left over 300 ms, easing out*, *Menu moves in from the left*, *The overlay on top
-  moves out to the right*, *Menu opens at once*, *Closes the overlay on top at once*); *Smart
-  animate* and *Instant* say no timing. It follows a timing being scrubbed: the timing rows
+  *Smart animate* an overlay opens and closes at once, since the player pairs no layers over a
+  screen (`close_top` treats it as *Instant*). The readout says who moves which way and its
+  timing (`tile_sentence`: *Checkout pushes Cart out to the left over 300 ms, easing out*, *Menu
+  moves in from the left*, *The overlay on top moves out to the right*, *Menu opens at once*,
+  *Closes the overlay on top at once*). Smart animate between screens says the unpaired layers
+  fade with no side and slide toward one (*the rest slide to the left*); *Change to* reads as
+  smart animate under every kind but *Instant*, as the player morphs a state under them all.
+  *Smart animate*, a state's change and *Instant* say no timing. It follows a timing being scrubbed: the timing rows
   store the timing they show under the graph's id (`graph.with("shown")`), which the tile,
   drawn above them, reads a frame later. The page's *Default transition* has no tile.
 - ***Back* has a still tile** (`back_picture`): it has no transition rows, so its popover shows,

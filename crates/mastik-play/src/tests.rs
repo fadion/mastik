@@ -1401,6 +1401,44 @@ fn an_overlay_kept_open_takes_an_outside_click() {
     assert!(p.overlays().is_empty(), "*Close overlay* closes it");
 }
 
+/// *Close overlay* under *Smart animate* closes it at once, as it opens: the
+/// overlay pairs no layers, so nothing of it is drawn after the click.
+///
+/// flip: `close_top` animating a smart-animate close → fails at "gone at once".
+#[test]
+fn a_smart_animate_close_closes_at_once() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let menu = fx.frame("Menu", 300.0, 100.0, 50.0);
+    let open = fx.rect(a, "Open", 0.0, 0.0, 40.0, 40.0);
+    fx.on(
+        open,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: menu,
+            settings: OverlaySettings::default(),
+            transition: Transition::INSTANT,
+        }],
+    );
+    let close = fx.rect(menu, "Close", 0.0, 0.0, 20.0, 20.0);
+    fx.on(
+        close,
+        Trigger::Click,
+        vec![Action::CloseOverlay {
+            transition: linear(TransitionKind::SmartAnimate, 600),
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 10.0, 10.0);
+    assert_eq!(p.overlays(), vec![menu], "fixture: open");
+    // Close sits at the centred overlay's top-left.
+    click(&mut p, 55.0, 30.0);
+    p.tick(16.0);
+    let frames: Vec<NodeId> = p.scene().layers.iter().map(|l| l.frame).collect();
+    assert_eq!(frames, vec![a], "gone at once");
+    assert!(!p.is_moving(), "nothing left to animate");
+}
+
 /// *Swap overlay* from a layer inside the top overlay replaces it, the new one
 /// placed by the layer's corner as drawn before the swap; *Navigate* with an
 /// overlay open closes it.
