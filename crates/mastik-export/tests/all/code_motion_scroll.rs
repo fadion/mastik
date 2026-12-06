@@ -800,6 +800,47 @@ fn a_pinned_child_undoes_the_scroll() {
     );
 }
 
+/// A pinned child whose scroll effect moves it cannot be pinned too: CSS's two
+/// `translate` animations would replace rather than add, so the pin is written
+/// as scrolling and reported, and the effect's move plays.
+///
+/// flip: `Walk::pin` attaching beside a moving scroll effect → fails at "the
+/// pin is left out".
+#[test]
+fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
+    let (mut doc, _, screen, bar) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
+    doc.apply(&Transaction(vec![Operation::SetPlay {
+        id: bar,
+        play: LayerPlay {
+            pin: Pin::Sticky,
+            scroll_effect: Some(ScrollEffect {
+                frame: None,
+                from: 0.0,
+                to: 300.0,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::MoveX,
+                    start: 0.0,
+                    end: 120.0,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    assert!(!css.contains("bar-pin"), "the pin is left out: {css}");
+    assert!(css.contains("animation-name: bar-scroll;"), "{css}");
+    assert!(
+        out.motion.iter().any(|l| l
+            == "frame “Bar”: pinned in Feed as Sticky; its timeline or scroll effect already \
+                moves it, so it is written as scrolling and moves with Feed's content"),
+        "{:?}",
+        out.motion
+    );
+}
+
 /// In Chrome, a fixed bar stays at the feed's top as the feed scrolls, and a
 /// sticky one 100 px down scrolls with the content until it reaches the top,
 /// then stays, as the player's `scroll_shift` draws them.

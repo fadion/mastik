@@ -1018,8 +1018,16 @@ impl Walk<'_> {
                 .motion(unwritten(&format!("{} scrolls both ways", p.name())));
             return;
         }
+        // Two animations of `translate` replace rather than add, so a scroll
+        // effect that moves the layer leaves no room for the pin's.
+        let effect_moves = el.motion.as_ref().is_some_and(|m| {
+            m.anims
+                .iter()
+                .any(|a| a.suffix == "scroll" && a.frames.contains("translate:"))
+        });
         if el.style.iter().any(|(q, _)| *q == "translate")
             || el.motion.as_ref().is_some_and(|m| m.beside.is_some())
+            || effect_moves
         {
             self.report
                 .motion(unwritten("its timeline or scroll effect already moves it"));
