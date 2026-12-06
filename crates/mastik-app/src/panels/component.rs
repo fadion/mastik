@@ -403,7 +403,11 @@ impl MastikApp {
             self.session
                 .name_step("Reset", icon::ARROW_COUNTER_CLOCKWISE);
         }
+        // A reset puts the main's values back; in Motion mode that is never a
+        // key at the playhead.
+        self.session.set_past_rewrite(true);
         self.commit_edit(tx.clone());
+        self.session.set_past_rewrite(false);
         if restyles {
             self.text_session_restyled_after(&tx);
         }

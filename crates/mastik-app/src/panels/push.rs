@@ -460,7 +460,12 @@ impl MastikApp {
         let main = self.landed_name(root, &ops);
         let before = self.session.doc.clone();
         self.session.name_step("Push to main", icon::PUSH_TO_MAIN);
-        if !self.commit_edit(Transaction(ops.clone())) {
+        // A push writes the instance's values onto its main; in Motion mode
+        // that is never a key at the playhead.
+        self.session.set_past_rewrite(true);
+        let landed = self.commit_edit(Transaction(ops.clone()));
+        self.session.set_past_rewrite(false);
+        if !landed {
             return;
         }
         let out = push::outcome(&before, &self.session.doc, root, &ops);

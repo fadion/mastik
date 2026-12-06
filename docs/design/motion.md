@@ -782,8 +782,13 @@ the exported page and a take's video (`play.md`).
 it reads the design it really changes. It takes the layers on the scope's timeline that the edit
 transforms or resizes, or whose absolute fields it writes (opacity, visibility, fills, strokes,
 effects, size, corners), if they have tracks or *Auto-key* is on. An agent's edit
-over MCP (`Origin::Mcp`) is never rewritten: it names its keys itself (`set_track`), and the
-person's playhead is not its.
+over MCP (`Origin::Mcp`, or any commit made while an MCP call is answered, `run_script`'s
+included) is never rewritten: it names its keys itself (`set_track`), and the person's playhead
+is not its. Nor is a reset or a push (`Session::set_past_rewrite`), which puts stated values
+back. Nor is a layer whose tracks the transaction writes, or any layer when it writes the scope's
+timeline: that is the panel's own key edit or re-derivation (a key drag, *Clear keys*, *Move
+design time*, a track reset), which states the tracks and the design both, as `keying::settle`
+already assumes.
 
 - **An edit at the playhead is read as a change to the committed layer laid on the drawn one**:
   the canvas's tools edit the committed layer. The result is decomposed into offset, rotation

@@ -261,6 +261,33 @@ fn an_agents_edit_in_motion_mode_is_not_a_key_edit() {
     assert!((key - 40.0).abs() < 1e-9, "the key stays: {key}");
 }
 
+/// An agent's `run_script` commits through the session host with no step name
+/// of its own; the call's agent marker alone keeps it past the rewrite.
+///
+/// flip: `commit_inner` reading `naming` alone for `by_agent` → fails at "the
+/// design moved".
+#[test]
+fn a_scripts_edit_in_motion_mode_is_not_a_key_edit() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let design = f.app.session.doc.get(f.card).unwrap().transform();
+    let moved = Affine::translate((5.0, 0.0)) * design;
+    f.app.session.mcp_agent = Some("agent".into());
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTransform {
+                id: f.card,
+                transform: moved,
+            }]))
+    );
+    f.app.session.mcp_agent = None;
+    let n = f.app.session.doc.get(f.card).unwrap();
+    assert_eq!(n.transform(), moved, "the design moved");
+}
+
 /// A field's key on a property with no track starts one: a key at the design
 /// time and one at the playhead, both with what it shows; a second click there
 /// removes the playhead's key.
@@ -309,16 +336,32 @@ fn the_playhead_steps_frames_and_jumps_keys() {
     assert_eq!(f.app.session.motion.playhead, 0.0, "back to the start");
 }
 
-/// Moving the design time to the end re-derives the design in one step: the
-/// card is stored where the timeline ends, its track zero there.
+/// Moving the design time to the end, committed through the door at the
+/// playhead, re-derives the design in one step: the card is stored where the
+/// timeline ends, its track zero there.
 ///
-/// flip: `retime_design` writing the timeline alone → fails at "the design moved".
+/// flip: `rewrite` no longer skipping a transaction that writes the scope's
+/// timeline → fails at the step name (`Key Card x`).
 #[test]
 fn moving_the_design_time_re_derives_the_design() {
-    let f = fixture();
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
     let tx = super::retime_design(&f.app.session.doc, &f.app.session.resolved, f.screen, 500);
-    let mut doc = f.app.session.doc.clone();
-    doc.apply(&tx).unwrap();
+    f.app
+        .session
+        .name_step("Move design time", crate::theme::icon::KEYFRAME);
+    assert!(f.app.commit_edit(tx));
+    let step = f
+        .app
+        .session
+        .history
+        .done()
+        .last()
+        .map(|s| s.note.label.clone());
+    assert_eq!(step.as_deref(), Some("Move design time"));
+    let doc = &f.app.session.doc;
     let n = doc.get(f.card).unwrap();
     assert!(
         (n.transform().translation().x - 60.0).abs() < 1e-6,
@@ -334,6 +377,39 @@ fn moving_the_design_time_re_derives_the_design() {
         doc.get(f.screen).unwrap().timeline().unwrap().design_ms,
         500
     );
+}
+
+/// Clearing the design-time key with the playhead elsewhere re-derives the
+/// design from the key left, through the door: the cleared key is gone and no
+/// key is made at the playhead.
+///
+/// flip: `rewrite` no longer skipping a layer whose tracks the transaction
+/// writes → fails at the key list.
+#[test]
+fn clearing_the_design_time_key_off_it_leaves_the_other_key() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    let keys = [super::KeyRef {
+        node: f.card,
+        track,
+        ms: 0,
+    }];
+    let tx = super::clear_keys(&f.app.session.doc, &f.app.session.resolved, &keys, 0);
+    f.app
+        .session
+        .name_step("Clear keys", crate::theme::icon::KEYFRAME);
+    assert!(f.app.commit_edit(tx));
+    let n = f.app.session.doc.get(f.card).unwrap();
+    let keys: Vec<(u32, f64)> = n.tracks()[0]
+        .keys
+        .iter()
+        .map(|k| (k.ms, k.value.number().unwrap()))
+        .collect();
+    assert_eq!(keys, vec![(500, 0.0)]);
+    assert!((n.transform().translation().x - 60.0).abs() < 1e-6);
 }
 
 /// A stroke's weight edited at the playhead under Auto-key, through the commit
@@ -681,6 +757,62 @@ fn a_key_inside_an_instance_overrides_its_track_and_resets() {
     .unwrap();
     f.app.commit_reset(tx);
     assert_eq!(state(&f), Some(ItemState::Follows), "follows again");
+}
+
+/// A field's reset in Motion mode off the design time puts the main's value
+/// back on the copy: it is not keyed at the playhead, and the copy's track
+/// still follows its main's.
+///
+/// flip: `commit_reset` leaving `set_past_rewrite` off → fails at "the copy is
+/// back on its main".
+#[test]
+fn a_fields_reset_at_the_playhead_is_not_a_key_edit() {
+    use mastik_core::reset::ItemState;
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: f.screen,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        f.screen,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let copy = f.app.session.doc.get(instance).unwrap().children()[0];
+    let item = f.app.session.doc.get(copy).unwrap().tracks()[0].id;
+    let design = f.app.session.doc.get(copy).unwrap().transform();
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTransform {
+                id: copy,
+                transform: Affine::translate((7.0, 0.0)) * design,
+            }]))
+    );
+    f.app.session.selection.set_one(copy);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app
+        .commit_reset(Transaction(vec![Operation::SetTransform {
+            id: copy,
+            transform: design,
+        }]));
+    let n = f.app.session.doc.get(copy).unwrap();
+    assert_eq!(n.transform(), design, "the copy is back on its main");
+    assert_eq!(
+        crate::motion::track_state(&f.app.session.doc, copy, item),
+        Some(ItemState::Follows)
+    );
 }
 
 /// An instance root keyed by both owners is drawn with its main's pose too, and

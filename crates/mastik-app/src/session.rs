@@ -637,6 +637,10 @@ pub struct EditorSession {
     /// the call: every step committed meanwhile carries it as
     /// [`mastik_core::StepNote::agent`], however the step was named.
     pub(crate) mcp_agent: Option<String>,
+    /// Set by a door around a commit that puts back stated values (a reset, a
+    /// push), which is never a key edit at the playhead: Motion mode's rewrite
+    /// leaves it alone. See [`Self::set_past_rewrite`].
+    past_rewrite: bool,
     /// Which step's state is on disk: `Some(None)` for the document as it was
     /// opened, `Some(Some(serial))` for the state just after that step, `None`
     /// when no state in the history is (never saved, or restored from a crash).
@@ -966,6 +970,7 @@ impl EditorSession {
             run: None,
             naming: None,
             mcp_agent: None,
+            past_rewrite: false,
             saved_step,
             opened: saved_step.is_some(),
             resumed: false,
@@ -1882,6 +1887,13 @@ impl EditorSession {
         self.naming = None;
     }
 
+    /// Whether the commits made until it is turned off again put back stated
+    /// values (a reset, a push) that Motion mode's rewrite must not key at the
+    /// playhead. The door turns it off once its commit is made.
+    pub(crate) fn set_past_rewrite(&mut self, on: bool) {
+        self.past_rewrite = on;
+    }
+
     /// [`Self::commit`] under its own name, leaving a name already waiting for the
     /// commit after it — for an edit a door makes on the way to its own, such as the
     /// live text session a page or kit verb finishes first.
@@ -2016,10 +2028,13 @@ impl EditorSession {
         // **In Motion mode an edit at the playhead is a key edit** where its
         // property is keyed — first, so every pass below reads the design it
         // really changes, and the step is named for the keys. An agent's edit
-        // over MCP never is: it names its keys itself (`set_track`), and the
-        // person's playhead is not its.
-        let by_agent = matches!(self.naming, Some((_, _, mastik_core::Origin::Mcp { .. })));
-        let tx = match crate::motion::Ctx::of(&self.doc, &self.motion).filter(|_| !by_agent) {
+        // over MCP never is, `run_script`'s commits included: it names its keys
+        // itself (`set_track`), and the person's playhead is not its. Nor is a
+        // reset or push, which puts back stated values.
+        let by_agent = matches!(self.naming, Some((_, _, mastik_core::Origin::Mcp { .. })))
+            || self.mcp_agent.is_some();
+        let plain = by_agent || self.past_rewrite;
+        let tx = match crate::motion::Ctx::of(&self.doc, &self.motion).filter(|_| !plain) {
             Some(cx) => {
                 let rw = crate::motion::rewrite(&self.doc, &self.resolved, &mut self.ids, tx, cx);
                 if let Some(name) = crate::motion::step_name(&self.doc, &rw.keyed) {

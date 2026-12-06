@@ -560,6 +560,16 @@ pub(crate) fn rewrite(
     tx: Transaction,
     cx: Ctx,
 ) -> Rewritten {
+    // A transaction that writes a layer's tracks, or the scope's timeline, is
+    // the panel's own key edit or re-derivation and states both sides already
+    // (the rule `keying::settle` keeps); rewriting it would key its settle.
+    let wrote_timeline =
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetTimeline { id, .. } if *id == cx.owner));
+    let wrote_tracks = |id: NodeId| {
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetTracks { id: i, .. } if *i == id))
+    };
     let mut touched: Vec<NodeId> = Vec::new();
     for op in &tx.0 {
         let id = match op {
@@ -569,7 +579,11 @@ pub(crate) fn rewrite(
                 None => continue,
             },
         };
-        if !touched.contains(&id) && on_scope(doc, id, cx.owner) {
+        if !wrote_timeline
+            && !wrote_tracks(id)
+            && !touched.contains(&id)
+            && on_scope(doc, id, cx.owner)
+        {
             touched.push(id);
         }
     }
