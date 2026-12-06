@@ -1839,6 +1839,23 @@ impl StartChoices {
     fn is_empty(&self) -> bool {
         self.modes.iter().chain(&self.values).all(|c| c.taken)
     }
+
+    /// The `+`'s tip, and the note under *As the flow starts* when the flow
+    /// sets nothing (`unset`): the `+` offers what it does, or says why not,
+    /// and the note points at it only when it does something.
+    fn words(&self, unset: bool) -> (&'static str, Option<&'static str>) {
+        let none = self.modes.is_empty() && self.values.is_empty();
+        let tip = match (self.is_empty(), none) {
+            (false, _) => "Set a mode or a value as the flow starts",
+            (true, true) => "This document has no variables or modes to start with",
+            (true, false) => "Every collection and variable is set as the flow starts",
+        };
+        let note = unset.then(|| match self.is_empty() {
+            false => "Starts with every mode and value as the frame reads them; add one with +",
+            true => "Starts with every mode and value as the frame reads them",
+        });
+        (tip, note)
+    }
 }
 
 /// What a flow's `+` offers: each switchable collection at the mode the start
@@ -5300,15 +5317,7 @@ impl MastikApp {
                         let room = ui.available_width();
                         let layout = egui::Layout::left_to_right(egui::Align::Center);
                         ui.with_layout(layout, |ui| {
-                            let verb_w = egui::WidgetText::from(verb.clone())
-                                .into_galley(
-                                    ui,
-                                    Some(egui::TextWrapMode::Extend),
-                                    f32::INFINITY,
-                                    egui::TextStyle::Body,
-                                )
-                                .size()
-                                .x;
+                            let verb_w = laid_width(ui, verb.clone());
                             let h = ui.available_height();
                             ui.allocate_ui_with_layout(
                                 egui::vec2(verb_w.min(room), h),
@@ -5324,24 +5333,7 @@ impl MastikApp {
                                 );
                                 super::binding::capsule(ui, r.left_center(), name, max);
                             }
-                            // A target with no room for a letter before its `…`
-                            // is left out: a lone `…` overflows onto the timing.
-                            let text = egui::RichText::new(&target).size(ui::SMALL_PT).color(ink);
-                            let width = |ui: &egui::Ui, s: &str| {
-                                egui::WidgetText::from(egui::RichText::new(s).size(ui::SMALL_PT))
-                                    .into_galley(
-                                        ui,
-                                        Some(egui::TextWrapMode::Extend),
-                                        f32::INFINITY,
-                                        egui::TextStyle::Body,
-                                    )
-                                    .size()
-                                    .x
-                            };
-                            let least = width(ui, "W…").min(width(ui, &target));
-                            if !target.is_empty() && ui.available_width() >= least {
-                                ui.add(egui::Label::new(text).truncate());
-                            }
+                            row_target(ui, &target, ink);
                         });
                     });
                 });
@@ -6325,7 +6317,16 @@ impl MastikApp {
         let mut out = None;
         let spring = matches!(t, Timing::Spring { .. });
         // The cubic a drag on the graph below holds, which the X and Y fields follow.
-        let dragged = ui::ease_graph_held(ui.ctx(), preview_id(ui, salt));
+        let graph = preview_id(ui, salt);
+        let dragged = ui::ease_graph_held(ui.ctx(), graph);
+        // Held, it arms the scrub hold as a number field's scrub does
+        // (`proto_hold`): egui drops the drag on `Escape` before the cancel
+        // reads the key, which would otherwise close the popover.
+        if dragged.is_some() && !self.gesture_cancelled {
+            self.in_flight.held_scrub = Some(graph);
+        } else if self.in_flight.held_scrub == Some(graph) {
+            self.in_flight.held_scrub = None;
+        }
         let pick = match keys {
             true => None,
             false => ui::segmented_tipped(
@@ -8361,18 +8362,15 @@ impl MastikApp {
                     let label = egui::RichText::new(&shown)
                         .size(ui::CONTROL_PT)
                         .color(theme::text::strong());
-                    let name_w = egui::WidgetText::from(label.clone())
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Extend),
-                            f32::INFINITY,
-                            egui::TextStyle::Body,
-                        )
-                        .size()
-                        .x;
-                    // Typed over, the name takes the room the target leaves it.
+                    let name_w = laid_width(ui, label.clone());
+                    let arrow = egui::RichText::new("→")
+                        .size(ui::SMALL_PT)
+                        .color(theme::text::faint());
+                    // Typed over, the name takes the room the target leaves it,
+                    // never more than the row has beside its arrow.
+                    let beside = laid_width(ui, arrow.clone()) + 2.0 * ui.spacing().item_spacing.x;
                     let w = match renaming {
-                        true => (room * 0.6).max(name_w),
+                        true => (room * 0.6).max(name_w).min(room - beside).max(0.0),
                         false => name_w.min(room * 0.6),
                     };
                     let r = ui.allocate_ui_with_layout(egui::vec2(w, h), layout, |ui| {
@@ -8390,15 +8388,11 @@ impl MastikApp {
                         true => color::error(),
                         false => color::accent_200(),
                     };
-                    let arrow = egui::RichText::new("→")
-                        .size(ui::SMALL_PT)
-                        .color(theme::text::faint());
                     ui::baseline_label(ui, arrow, ui::SMALL_PT, false);
                     if missing {
                         ui.label(theme::icon_text(icon::WARNING, ui::SMALL_PT, ink));
                     }
-                    let to = egui::RichText::new(&target).size(ui::SMALL_PT).color(ink);
-                    ui.add(egui::Label::new(to).truncate());
+                    row_target(ui, &target, ink);
                 });
             });
         });
@@ -8513,10 +8507,7 @@ impl MastikApp {
                     ui::card_rule(ui);
                     let choices = flow_start_choices(&self.session.doc, &f.value);
                     let live = !choices.is_empty();
-                    let tip = match live {
-                        true => "Set a mode or a value as the flow starts",
-                        false => "Every collection and variable is set as the flow starts",
-                    };
+                    let (tip, note) = choices.words(f.modes.is_empty() && f.values.is_empty());
                     let (plus, _) = ui::labelled_glyph_act(
                         ui,
                         "As the flow starts",
@@ -8524,12 +8515,8 @@ impl MastikApp {
                         live,
                         tip,
                         |ui| {
-                            if f.modes.is_empty() && f.values.is_empty() {
-                                ui::empty_note(
-                                    ui,
-                                    "Starts with every mode and value as the frame reads them; \
-                                     add one with +",
-                                );
+                            if let Some(note) = note {
+                                ui::empty_note(ui, note);
                             }
                             if let Some((modes, label)) = self.flow_modes(ui, f) {
                                 edit = Some((with_flow(flows, f.id, |v| v.modes = modes), label));
@@ -8754,6 +8741,31 @@ impl MastikApp {
     }
 }
 
+/// How wide `text` lays out on one line.
+fn laid_width(ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> f32 {
+    text.into()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+}
+
+/// An action's or a flow's target at the end of its row, in `ink`, cut to the
+/// room left. One with no room for a letter before its `…` is left out: a lone
+/// `…` overflows onto the note beside it.
+fn row_target(ui: &mut egui::Ui, target: &str, ink: egui::Color32) {
+    let width = |ui: &egui::Ui, s: &str| laid_width(ui, egui::RichText::new(s).size(ui::SMALL_PT));
+    let least = width(ui, "W…").min(width(ui, target));
+    if !target.is_empty() && ui.available_width() >= least {
+        let text = egui::RichText::new(target).size(ui::SMALL_PT).color(ink);
+        ui.add(egui::Label::new(text).truncate());
+    }
+}
+
 /// A dropdown of the screens, page by page; answers a new pick.
 fn frame_combo(
     ui: &mut egui::Ui,
@@ -8823,8 +8835,11 @@ fn layer_combo_noted(
     note: Option<&str>,
 ) -> (Option<NodeId>, bool) {
     let current = current.into();
+    // A list of frames, which wears the frame glyph, names a gone one as
+    // `frame_combo` does.
     let shown = match current {
         Some(c) if doc.get(c).is_some() => name(doc, c),
+        Some(_) if glyph == Some(icon::FRAME) => "Missing frame".into(),
         Some(_) => "Missing layer".into(),
         None => "None".into(),
     };
@@ -10974,6 +10989,60 @@ mod tests {
         assert_eq!(top.note.label, "Set transition");
     }
 
+    /// `Escape` mid-drag of a graph handle puts the curve back and keeps the
+    /// action's popover open, as it does mid-scrub of a field.
+    /// flip: `timing_fields` not arming `InFlight::held_scrub` for the graph →
+    /// fails at "the popover stays".
+    #[test]
+    fn escape_mid_drag_of_a_graph_handle_keeps_the_popover() {
+        let ctx = crate::theme::test_context();
+        let mut f = popover_with(&ctx, Easing::EaseOut);
+        // A whole frame of the app, the clock a second on, so the popover's
+        // grounds are opaque.
+        let pass = |ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>| {
+            let mut frame = eframe::Frame::_new_kittest();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 2400.0),
+                )),
+                time: Some(ctx.input(|i| i.time) + 1.0),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame))
+        };
+        let mut out = pass(&ctx, &mut f.app, vec![]);
+        for _ in 0..4 {
+            out = pass(&ctx, &mut f.app, vec![]);
+        }
+        let (_, handles) = graph_handles(&out);
+        assert_eq!(handles.len(), 2, "fixture: a curve shows two handles");
+        let p1 = handles[0];
+        pass(&ctx, &mut f.app, vec![egui::Event::PointerMoved(p1)]);
+        pass(&ctx, &mut f.app, vec![button(p1, true)]);
+        let mut p = p1;
+        for _ in 0..6 {
+            p += egui::vec2(6.0, -3.0);
+            pass(&ctx, &mut f.app, vec![egui::Event::PointerMoved(p)]);
+        }
+        assert!(ctx.dragged_id().is_some(), "fixture: the handle is held");
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut f.app, vec![escape]);
+        pass(&ctx, &mut f.app, vec![button(p, false)]);
+        for _ in 0..2 {
+            pass(&ctx, &mut f.app, vec![]);
+        }
+        assert!(f.app.proto.open.is_some(), "the popover stays");
+        assert_eq!(nav_curve(&f.app), Easing::EaseOut, "the curve is put back");
+    }
+
     /// A handle dragged far past the graph keeps its x within 0..=1 and its y
     /// within `ui::CUBIC_Y`.
     /// flip: `ease_graph` writing the dragged x unclamped → fails at "x held at 1"
@@ -13038,11 +13107,47 @@ mod tests {
             doc.variables().iter().find(|v| v.name == "on").unwrap().id,
             Cell::Boolean(true),
         ));
-        assert!(flow_start_choices(doc, &flow).is_empty(), "nothing left");
+        let all_set = flow_start_choices(doc, &flow);
+        assert!(all_set.is_empty(), "nothing left");
+        assert_eq!(
+            all_set.words(false).0,
+            "Every collection and variable is set as the flow starts"
+        );
         assert_eq!(flow_note(doc, &flow), "Dark · 2 values");
         flow.modes.clear();
         flow.values.clear();
         assert_eq!(flow_note(doc, &flow), "");
+        let (_, note) = flow_start_choices(doc, &flow).words(true);
+        assert!(note.is_some_and(|n| n.ends_with("add one with +")));
+    }
+
+    /// In a document with nothing to start a flow with, the `+` says so and
+    /// the empty note does not point at it.
+    /// flip: `StartChoices::words` keeping "add one with +" whatever the `+`
+    /// offers → fails at "no pointer at an inert +".
+    #[test]
+    fn a_flow_in_a_document_with_no_variables_says_so() {
+        let ctx = crate::theme::test_context();
+        let f = fixture(&ctx);
+        let doc = &f.app.session.doc;
+        let flow = Flow {
+            name: "A".into(),
+            start: f.home,
+            modes: Vec::new(),
+            values: Vec::new(),
+        };
+        let choices = flow_start_choices(doc, &flow);
+        assert!(
+            choices.modes.is_empty() && choices.values.is_empty(),
+            "fixture: nothing to start with"
+        );
+        let (tip, note) = choices.words(true);
+        assert_eq!(tip, "This document has no variables or modes to start with");
+        assert_eq!(
+            note,
+            Some("Starts with every mode and value as the frame reads them"),
+            "no pointer at an inert +"
+        );
     }
 
     /// A flow carried to the bottom by its grip lands last on the release, in
@@ -13176,5 +13281,137 @@ mod tests {
         frame(&mut f.app, vec![click(false)]);
         assert_eq!(f.app.proto.flow_rename, Some(item(2)), "renaming");
         assert_eq!(f.app.proto.flow_open, None, "the popover put away");
+    }
+
+    /// A flow with a long name and a long note keeps its row's texts apart:
+    /// a target with no room is left out rather than drawn as a lone `…` over
+    /// the note, and its name typed over stays inside the row.
+    /// flip: `flow_row` adding its target whatever room is left → fails at
+    /// "apart".
+    #[test]
+    fn a_long_flows_row_keeps_its_texts_apart() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        let (dark, count) = three_flows(&mut f);
+        let page = f.app.session.page;
+        let mut flows = f.app.session.doc.page(page).unwrap().flows.clone();
+        flows[0].value.name = "Checkout with a saved card and a coupon".into();
+        flows[0].value.modes = vec![dark];
+        flows[0].value.values = vec![(count, Cell::Number(3.0))];
+        assert!(
+            f.app
+                .session
+                .commit(Transaction(vec![Operation::SetFlows { id: page, flows }])),
+            "fixture: the long flow"
+        );
+        let texts = |app: &mut MastikApp, w: f32| {
+            let mut out = None;
+            for i in 0..4 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1400.0, 2400.0),
+                    )),
+                    time: Some(f64::from(i) * 0.5),
+                    ..Default::default()
+                };
+                out = Some(ctx.run_ui(input, |ui| {
+                    ui.set_max_width(w);
+                    app.inspector_ui(ui)
+                }));
+            }
+            out.unwrap()
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    // As drawn: an inline edit scrolls its text under its clip.
+                    egui::Shape::Text(x) if !x.galley.text().trim().is_empty() => Some((
+                        x.galley.text().to_string(),
+                        x.galley
+                            .rect
+                            .translate(x.pos.to_vec2())
+                            .intersect(s.clip_rect),
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Across widths, so at one of them the target has room for less than a
+        // letter and its `…`.
+        let widths = (0..24).map(|i| 220.0 + 2.5 * i as f32);
+        for (renaming, w) in widths.flat_map(|w| [(false, w), (true, w)]) {
+            f.app.proto.flow_rename = renaming.then_some(item(1));
+            let all = texts(&mut f.app, w);
+            let (_, name) = all
+                .iter()
+                .find(|(t, _)| t.starts_with("Checkout with"))
+                .expect("fixture: the long flow's row");
+            let row: Vec<_> = all
+                .iter()
+                .filter(|(_, r)| (r.center().y - name.center().y).abs() < 4.0)
+                .collect();
+            for (i, (a, ra)) in row.iter().enumerate() {
+                for (b, rb) in &row[i + 1..] {
+                    assert!(
+                        ra.intersect(*rb).width() <= 0.5,
+                        "apart (renaming {renaming}, {w} wide): {a:?} {ra:?} and {b:?} {rb:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A flow whose start frame is gone reads *Missing frame* on its row and
+    /// in its popover's *Start frame*, as the actions' frame pickers say it.
+    /// flip: `layer_combo_noted` naming every gone pick *Missing layer* →
+    /// fails at "the row's word and the popover's word".
+    #[test]
+    fn a_flow_with_its_start_gone_reads_missing_frame_everywhere() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        three_flows(&mut f);
+        let cart = f.cart;
+        assert!(
+            f.app
+                .session
+                .commit(Transaction(vec![Operation::DeleteNode { id: cart }])),
+            "fixture: B's start deleted"
+        );
+        f.app.proto.flow_open = Some(item(2));
+        let mut out = None;
+        for i in 0..6 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 2400.0),
+                )),
+                time: Some(f64::from(i) * 0.5),
+                ..Default::default()
+            };
+            out = Some(ctx.run_ui(input, |ui| {
+                ui.set_max_width(280.0);
+                f.app.inspector_ui(ui)
+            }));
+        }
+        let texts: Vec<String> = out
+            .unwrap()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(x) => Some(x.galley.text().to_string()),
+                _ => None,
+            })
+            .collect();
+        let missing = texts.iter().filter(|t| t.contains("Missing frame")).count();
+        assert!(
+            missing >= 2,
+            "the row's word and the popover's word: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t.contains("Missing layer")),
+            "the popover's word: {texts:?}"
+        );
     }
 }
