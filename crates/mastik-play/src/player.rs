@@ -4,7 +4,7 @@
 use crate::anim::Anims;
 use crate::input::{Press, Tap, While};
 use crate::take::Recording;
-use mastik_core::kurbo::{Point, Rect, Size, Vec2};
+use mastik_core::kurbo::{Affine, Point, Rect, Size, Vec2};
 use mastik_core::prototype::{self, FlowRef, OverlaySettings, Transition, Trigger};
 use mastik_core::variable::{Cell, ModeId, Value, VarId, VarKind};
 use mastik_core::{
@@ -1070,8 +1070,9 @@ impl Player {
     }
 
     /// `id`'s top-left in screen space as drawn now: in the shown frame holding
-    /// it, moved by that frame's place (an overlay's) and by any scroll above it.
-    /// The screen's origin when no shown frame holds it.
+    /// it, moved by that frame's place (an overlay's), by any scroll above it
+    /// and by the poses on it and above it. The screen's origin when no shown
+    /// frame holds it.
     pub(crate) fn drawn_corner(&self, id: NodeId) -> Point {
         let Some(frame) = self.frame_of(id) else {
             return Point::ZERO;
@@ -1080,8 +1081,30 @@ impl Player {
             Some(o) => self.overlay_at(o),
             None => Point::ZERO,
         };
-        let corner = self.rect(id).map_or(self.origin(id), |r| r.origin());
-        corner + self.drawn_shift(id) + (at - self.origin(frame))
+        let corner = self
+            .drawn_rect(id)
+            .map_or(self.origin(id) + self.drawn_shift(id), |r| r.origin());
+        corner + (at - self.origin(frame))
+    }
+
+    /// The world box around `id` as drawn now: at the size its tracks give it,
+    /// moved by the scrolls above it, and taken through its pose and those of
+    /// the layers above it. `None` when it has no box or bounds.
+    pub(crate) fn drawn_rect(&self, id: NodeId) -> Option<Rect> {
+        let sized = self.size_now(id).and_then(|size| {
+            let t = self.res.world_transform(id)?;
+            Some(t.transform_rect_bbox(Rect::from_origin_size(Point::ZERO, size)))
+        });
+        let rect = sized.or_else(|| self.rect(id))? + self.drawn_shift(id);
+        let mut posed = Affine::IDENTITY;
+        let mut at = Some(id);
+        while let Some(x) = at {
+            if let Some(d) = self.motion_delta(x, self.drawn_shift(x)) {
+                posed = d * posed;
+            }
+            at = self.doc.get(x).and_then(|n| n.parent());
+        }
+        Some(posed.transform_rect_bbox(rect))
     }
 
     /// The frames shown and acted on, bottom first: the screen, then each overlay.

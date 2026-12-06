@@ -690,6 +690,42 @@ fn a_posed_layer_with_a_scroll_effect_is_hit_where_drawn() {
     assert_eq!(p.screen(), b, "hit at its drawn centre");
 }
 
+/// An overlay placed by hand opens by its button's corner as the button's
+/// timeline draws it.
+///
+/// flip: `drawn_corner` reading the design box → fails at "by the moved
+/// button".
+#[test]
+fn a_manual_overlay_opens_by_its_posed_button() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let menu = fx.frame("Menu", 600.0, 60.0, 40.0);
+    let open = fx.rect(a, "Open", 120.0, 30.0, 40.0, 20.0);
+    fx.on(
+        open,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: menu,
+            settings: OverlaySettings {
+                position: OverlayPosition::Manual { x: 0.0, y: 24.0 },
+                ..OverlaySettings::default()
+            },
+            transition: Transition::INSTANT,
+        }],
+    );
+    keyed(&mut fx, open, vec![(Property::X, vec![key(0, -100.0)])]);
+    let mut p = fx.play(a);
+    click(&mut p, 30.0, 40.0);
+    assert_eq!(p.overlays(), vec![menu], "fixture: opened");
+    let at = p
+        .scene()
+        .layers
+        .iter()
+        .find(|l| l.frame == menu)
+        .map(|l| l.at);
+    assert_eq!(at, Some(Point::new(20.0, 54.0)), "by the moved button");
+}
+
 /// Smart animate leaving mid-timeline morphs from the pose drawn then, to the
 /// screen it shows.
 ///

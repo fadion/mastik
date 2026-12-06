@@ -327,7 +327,7 @@ impl Player {
     }
 
     /// Where `id` is on the screen now, in the space [`Self::hit`] reads a point
-    /// in: its box moved by the scrolls above it, in the screen or an overlay.
+    /// in: its box as drawn (`drawn_rect`), in the screen or an overlay.
     fn screen_area(&self, id: NodeId) -> Option<Rect> {
         let frame = self.frame_of(id)?;
         let at = self
@@ -335,7 +335,7 @@ impl Player {
             .iter()
             .find(|o| o.frame == frame)
             .map_or(Vec2::ZERO, |o| self.overlay_at(o).to_vec2());
-        Some(self.rect(id)? + self.drawn_shift(id) - self.origin(frame).to_vec2() + at)
+        Some(self.drawn_rect(id)? - self.origin(frame).to_vec2() + at)
     }
 
     /// The layers of `frame` under `q` (in the frame's own screen space), deepest

@@ -213,7 +213,8 @@ out both ends. A timeline's pose is a patch too, laid down before every other
 - **Open overlay** places the frame by the action's `OverlaySettings`; **swap** replaces the top
   one, placed by its own action's; **close** closes it by the transition given. A manual position
   is measured from the opening layer's top-left as drawn when it opens (`Player::drawn_corner`:
-  in its shown frame, moved by an overlay's place, the scrolls above it and any drag it follows),
+  in its shown frame, moved by an overlay's place, the scrolls above it, any drag it follows and
+  the timeline poses on it and above it, `Player::drawn_rect`, which a hover's area reads too),
   which the overlay
   keeps (`Overlay::anchor`); a swap reads it before the top overlay goes, since the layer may be
   in it.
