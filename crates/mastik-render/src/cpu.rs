@@ -52,8 +52,9 @@ fn export_settings() -> RenderSettings {
 ///
 /// The values are chosen, not inherited: `OptimizeSpeed` because the speed/quality
 /// `match` is behind `cfg(all(u8_pipeline, f32_pipeline))` and only `u8_pipeline`
-/// is on, so the field is inert; `Replace` because every target is a fresh
-/// [`Pixmap`]; `Rgba8` because [`color::straight_rgba8_from_premul`] reads the
+/// is on, so the field is inert; `Replace` because a [`PlayRaster`]'s
+/// [`Pixmap`] is kept from frame to frame and every pixel must be written, or a
+/// transparent part shows the last frame; `Rgba8` because [`color::straight_rgba8_from_premul`] reads the
 /// buffer as premultiplied RGBA8 (load-bearing); a zero `offset` because the
 /// context and the pixmap are always the same size.
 fn raster_settings() -> RasterizerSettings {
