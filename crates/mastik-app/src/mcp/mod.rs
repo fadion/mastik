@@ -26,7 +26,7 @@ mod set;
 mod short;
 pub(crate) mod system_fonts;
 pub(crate) mod window;
-mod writes;
+pub(crate) mod writes;
 
 use crate::library::state::Library;
 use crate::session::EditorSession;

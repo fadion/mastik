@@ -76,8 +76,9 @@ pub(crate) struct Motion {
     pub drawn_pass: u64,
     /// The Key popover's colour, as typed and not yet committed, for its first key.
     pub colour_draft: Option<crate::ui::Draft<KeyRef>>,
-    /// Code export's refusals for the selected layers (`mastik_export::motion_blocker`),
-    /// worked out once per document revision since each asks the export's walk.
+    /// Code export's refusals for the selected layers and the scope's keyed ones
+    /// (`mastik_export::motion_blocker`), worked out once per document revision
+    /// since each asks the export's walk.
     pub blocked: (u64, Vec<(NodeId, Option<String>)>),
 }
 
@@ -626,7 +627,12 @@ pub(crate) fn rewrite(
         let has = |tracks: &[Keyed<Track>], p: Property| {
             tracks.iter().any(|t| t.property == p && t.by_parent == bp)
         };
-        let may = |p: Property| new_tracks_allowed && keying::keyable(doc, id, p).is_ok();
+        // Auto-key makes no track code export could not play: a mask, or a
+        // layer it draws inside one picture.
+        let exported =
+            !new_tracks_allowed || mastik_export::code::motion_blocker(doc, res, id).is_none();
+        let may =
+            |p: Property| new_tracks_allowed && exported && keying::keyable(doc, id, p).is_ok();
         let mut changed_props: Vec<Property> = Vec::new();
 
         // The transform, a resize at the playhead included.

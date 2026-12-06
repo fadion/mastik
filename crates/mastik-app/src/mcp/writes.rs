@@ -36,6 +36,9 @@ pub(super) fn write(
         };
         mastik_core::verbs::call(&mut ctx, verb.name, &args).map_err(|e| e.to_string())?
     };
+    if verb.name == "set_track" {
+        refuse_unexported_keys(s, &done.tx)?;
+    }
     if let Some(base) = base {
         let base = base.as_u64().ok_or("`base_rev` must be a `rev`")?;
         stale(conn, s, base, &done.tx)?;
@@ -117,6 +120,28 @@ pub(super) fn write(
         }
     }
     Ok(Answer::Json(answer))
+}
+
+/// Refuse a `set_track` that writes a track code export cannot play — on a mask,
+/// or a layer it draws inside one picture — as the inspector's key marks refuse
+/// it. Removing a track passes.
+pub(crate) fn refuse_unexported_keys(
+    s: &EditorSession,
+    tx: &mastik_core::Transaction,
+) -> Result<(), String> {
+    for op in &tx.0 {
+        let mastik_core::Operation::SetTracks { id, tracks } = op else {
+            continue;
+        };
+        let old = s.doc.get(*id).map(|n| n.tracks()).unwrap_or_default();
+        let adds = tracks
+            .iter()
+            .any(|t| old.iter().all(|o| o.value != t.value));
+        if adds && let Some(why) = mastik_export::code::motion_blocker(&s.doc, &s.resolved, *id) {
+            return Err(format!("Not keyable: {why}"));
+        }
+    }
+    Ok(())
 }
 
 /// The key a write answers what else it made under, named for what it is.

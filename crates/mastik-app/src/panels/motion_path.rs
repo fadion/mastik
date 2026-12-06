@@ -28,9 +28,11 @@ impl MastikApp {
         };
         let why = match keying::keyable(doc, id, probe) {
             Err(keying::Refusal::NoPath) => None,
-            Err(why) => Some(why.reason()),
+            Err(why) => Some(why.reason().to_string()),
             Ok(_) => None,
-        };
+        }
+        // Code export's own refusal, as the key marks show it.
+        .or_else(|| mastik_export::code::motion_blocker(doc, &self.session.resolved, id));
         let choices: Vec<(NodeId, String)> = crate::motion::path_choices(doc, scope, id)
             .into_iter()
             .filter_map(|p| Some((p, doc.get(p)?.name().to_string())))

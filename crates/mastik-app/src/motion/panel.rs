@@ -245,9 +245,21 @@ impl MastikApp {
         {
             self.session.motion.playhead = f64::from(t.length_ms);
         }
-        // Code export's refusals for the selection, once per revision.
+        // Code export's refusals for the selection and every keyed layer of the
+        // scope (whose rows carry key buttons), once per revision.
         let rev = self.session.revision();
-        let ids = self.session.selection.ids();
+        let mut ids = self.session.selection.ids().to_vec();
+        if let Some(owner) = self.session.motion.scope {
+            let doc = &self.session.doc;
+            ids.extend(
+                super::members(doc, owner)
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .filter(|id| doc.get(*id).is_some_and(|n| !n.tracks().is_empty())),
+            );
+            ids.sort();
+            ids.dedup();
+        }
         let m = &self.session.motion;
         if m.blocked.0 != rev
             || ids

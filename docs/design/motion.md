@@ -127,7 +127,10 @@ owner, else the instance whose inside it is (`keying::inside_of`), which
 plays its main's timeline: a layer inside an instance keys an override of its main's track. The
 editor
 adds code export's own refusal, `motion_blocker` (a layer inside a group written as one picture),
-asked once per revision for the selection (`Motion::blocked`). Fields that no layer may key carry
+asked once per revision for the selection and the scope's keyed layers (`Motion::blocked`), so
+the key marks and a track row's key button refuse alike; Auto-key makes no track on such a layer,
+the *Motion path* card is disabled with the reason, and an agent's `set_track` adding a track
+there is refused with it (`mcp::writes::refuse_unexported_keys`). Fields that no layer may key carry
 their reason the same way (`MastikApp::not_keyable`): gap and padding (*a layout's gap and
 padding move every layer in it; key those layers instead*) and path points (*CSS cannot animate
 a path's points everywhere*). A card no track can reach is drawn inside `ui::refusing`

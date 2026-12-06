@@ -298,6 +298,82 @@ fn moving_the_design_time_refuses_a_laid_out_offset() {
     assert!(why.contains("Arrow"), "{why}");
 }
 
+/// A layer code export draws inside one picture (beside a mask) takes no key:
+/// Auto-key moves its design instead of making a track, and an agent's
+/// `set_track` on it is refused with export's reason.
+///
+/// flip: `rewrite`'s `may` not asking `motion_blocker` → fails at "no track";
+/// `refuse_unexported_keys` passing everything → fails at "refused".
+#[test]
+fn a_layer_inside_one_picture_takes_no_key() {
+    let mut f = fixture();
+    let ids = &mut f.app.session.ids;
+    let (holder, mask, dot) = (ids.mint(), ids.mint(), ids.mint());
+    let size = |w: f64| Size::new(w, w);
+    let node = |id, parent, index, kind| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind,
+        transform: Some(Affine::translate((20.0, 20.0))),
+        name: Some("Logo".into()),
+    };
+    let rect = |w: f64| NodeKind::Rect {
+        size: size(w),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let frame = NodeKind::Artboard {
+        size: size(60.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        node(holder, f.screen, 0, frame),
+        node(mask, holder, 0, rect(40.0)),
+        node(dot, holder, 1, rect(10.0)),
+        Operation::SetMask {
+            id: mask,
+            mask: true
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.session.motion.auto_key = true;
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    let design = f.app.session.doc.get(dot).unwrap().transform();
+    let moved = Affine::translate((5.0, 0.0)) * design;
+    assert!(f.app.commit_edit(Transaction(vec![Operation::SetTransform {
+        id: dot,
+        transform: moved,
+    }])));
+    let n = f.app.session.doc.get(dot).unwrap();
+    assert!(n.tracks().is_empty(), "no track");
+    assert_eq!(n.transform(), moved, "the design moved");
+    let track = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: vec![Key {
+                ms: 0,
+                value: Value::Number(0.5),
+                ease: Ease::default(),
+            }],
+            by_parent: false,
+        },
+    );
+    let tx = Transaction(vec![Operation::SetTracks {
+        id: dot,
+        tracks: vec![track],
+    }]);
+    let got = crate::mcp::writes::refuse_unexported_keys(&f.app.session, &tx);
+    assert!(
+        got.as_ref()
+            .is_err_and(|why| why.starts_with("Not keyable: ")),
+        "refused: {got:?}"
+    );
+}
+
 /// A timeline shortened under the playhead takes the playhead to its new end,
 /// so a key made next lands inside the length.
 ///
