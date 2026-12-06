@@ -101,13 +101,15 @@ pub(crate) enum Follows {
 }
 
 impl Follows {
-    /// What `drive` follows for a layer in `owner`'s timeline: `main` when the
-    /// owner is a main, whose scroll is each use's nearest scroller and whose
-    /// view is the use's own. `named` gives a frame's scroll timeline its
-    /// name and axis, or `None` when that frame is gone or does not scroll.
+    /// What `drive` follows for a layer in a timeline: `main` when the owner is
+    /// a main, whose scroll is each use's nearest scroller and whose view is
+    /// the use's own, by that main's name. `named` gives a frame's scroll
+    /// timeline its name and axis, or `None` when that frame is gone or does
+    /// not scroll.
     pub(crate) fn of(
+        doc: &Document,
         drive: Drive,
-        main: bool,
+        main: Option<NodeId>,
         named: impl Fn(NodeId) -> Option<(String, &'static str)>,
     ) -> Option<Follows> {
         // Units on both ends, a zero included: a range reads as two offsets.
@@ -120,8 +122,8 @@ impl Follows {
                 to,
             } => Follows::Scroll {
                 timeline: match main {
-                    true => "scroll(nearest block)".into(),
-                    false => "scroll(root block)".into(),
+                    Some(_) => "scroll(nearest block)".into(),
+                    None => "scroll(root block)".into(),
                 },
                 range: px(from, to),
                 scope: None,
@@ -138,19 +140,26 @@ impl Follows {
                     scope: Some(name),
                 }
             }
-            Drive::View(r) if main => Follows::Scroll {
-                timeline: VIEW_TIMELINE.into(),
+            Drive::View(r) => Follows::Scroll {
+                timeline: view_timeline_name(doc, main?),
                 range: format!("{0} 0% {0} 100%", r.css()),
                 scope: None,
             },
-            Drive::View(_) => return None,
         })
     }
 }
 
 /// The view timeline an in-view main's root names, which the layers inside it
-/// read; the nearest name wins, so a nested use follows its own.
-pub(crate) const VIEW_TIMELINE: &str = "--m-view";
+/// read: `--m-view-`, the main's name and its id. One name per main, so the
+/// tracks an in-view root nested in another use takes from that use's
+/// timeline read the outer name, not the one its own element declares.
+pub(crate) fn view_timeline_name(doc: &Document, main: NodeId) -> String {
+    let slug = doc
+        .get(main)
+        .map_or_else(String::new, |n| super::dom::slug(n.name()));
+    let serial = main.to_wire().replace(':', "-");
+    format!("--m-view-{slug}-{serial}")
+}
 
 /// The name a scrolling frame's scroll timeline takes: `--m-` and the frame's
 /// name, with its id so two frames of one name keep theirs.

@@ -776,12 +776,13 @@ impl Walk<'_> {
                 .is_some_and(|t| matches!(t.drive, mastik_core::motion::Drive::View(_)))
         };
         let names_view = match (root, self.shown) {
-            (true, _) if !used => component::main_of(doc, node.id()).is_some_and(in_view),
-            (_, Some(shown)) => shown == node.id() && in_view(shown),
-            _ => false,
+            (true, _) if !used => component::main_of(doc, node.id()),
+            (_, Some(shown)) if shown == node.id() => Some(shown),
+            _ => None,
         };
-        if names_view {
-            el.set("view-timeline", format!("{} block", motion::VIEW_TIMELINE));
+        if let Some(main) = names_view.filter(|m| in_view(*m)) {
+            let name = motion::view_timeline_name(doc, main);
+            el.set("view-timeline", format!("{name} block"));
         }
         let Some(screen) = scope.screen else { return };
         if used && (scope.screen == Some(node.id()) || el.instance.is_none()) {
@@ -900,9 +901,9 @@ impl Walk<'_> {
         }
         // What each owner's progress follows; a named frame gone or not
         // scrolling holds the design, as the player holds it.
-        let follows = self.follows(node, &timeline, scope.main.is_some());
+        let follows = self.follows(node, &timeline, scope.main);
         let own_follows = match scope.own_main.filter(|_| both) {
-            Some(main) => self.follows(node, &timeline_of(main), true),
+            Some(main) => self.follows(node, &timeline_of(main), Some(main)),
             None => Some(motion::Follows::Time),
         };
         let (Some(follows), Some(own_follows)) = (follows, own_follows) else {
@@ -1216,14 +1217,14 @@ impl Walk<'_> {
         }
     }
 
-    /// What `node`'s tracks on `timeline` follow (`main`: a main's timeline),
-    /// `None` when they hold the design, with the report saying why. A list
-    /// row under a scroll keeps no stagger.
+    /// What `node`'s tracks on `timeline` follow (`main`: the main owning it,
+    /// if a main does), `None` when they hold the design, with the report
+    /// saying why. A list row under a scroll keeps no stagger.
     fn follows(
         &mut self,
         node: &Node,
         timeline: &mastik_core::motion::Timeline,
-        main: bool,
+        main: Option<NodeId>,
     ) -> Option<motion::Follows> {
         use mastik_core::motion::Drive;
         let doc = self.doc;
@@ -1242,7 +1243,7 @@ impl Walk<'_> {
             from,
             to,
         } = timeline.drive
-            && main
+            && main.is_some()
         {
             self.report.motion(format!(
                 "{who}: its component's timeline follows {}, a frame inside the component; \
@@ -1254,9 +1255,9 @@ impl Walk<'_> {
                 from,
                 to,
             };
-            return motion::Follows::of(nearest, true, named);
+            return motion::Follows::of(doc, nearest, main, named);
         }
-        let follows = motion::Follows::of(timeline.drive, main, named);
+        let follows = motion::Follows::of(doc, timeline.drive, main, named);
         match (&follows, timeline.drive) {
             (None, Drive::Scroll { frame: Some(f), .. }) => {
                 self.report.motion(format!(
@@ -1284,7 +1285,7 @@ impl Walk<'_> {
             self.scroll_timeline = true;
         }
         if let Drive::Scroll { frame: Some(f), .. } = timeline.drive
-            && !main
+            && main.is_none()
         {
             self.both_ways(f);
         }

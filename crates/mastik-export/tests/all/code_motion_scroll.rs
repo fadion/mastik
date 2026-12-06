@@ -440,18 +440,22 @@ fn reveal() -> (Document, Resolved, NodeId, NodeId) {
 /// "the use names it".
 #[test]
 fn an_in_view_mains_use_names_its_view_timeline() {
-    let (doc, res, screen, _) = reveal();
+    let (doc, res, screen, used) = reveal();
     let out = Target::Html.export(&doc, &res, &[screen]);
     let css = file(&out, "styles.css");
+    let name = view_name(&doc, used, "reveal");
     assert!(
-        css.contains("view-timeline: --m-view block;"),
+        css.contains(&format!("view-timeline: {name} block;")),
         "the use names it: {css}"
     );
     let supports = css
         .find("@supports (animation-timeline: scroll())")
         .map(|at| &css[at..])
         .unwrap_or_else(|| panic!("guarded: {css}"));
-    assert!(supports.contains("animation-timeline: --m-view;"), "{css}");
+    assert!(
+        supports.contains(&format!("animation-timeline: {name};")),
+        "{css}"
+    );
     assert!(
         supports.contains("animation-range: entry 0% entry 100%;"),
         "{css}"
@@ -463,6 +467,95 @@ fn an_in_view_mains_use_names_its_view_timeline() {
             "main “Reveal”: 1 track, written as 1 @keyframes, played as each use enters view",
             SHOWS_THE_DESIGN
         ]
+    );
+}
+
+/// The view timeline the main of `used` names: `--m-view-`, `slug` and its id.
+fn view_name(doc: &Document, used: NodeId, slug: &str) -> String {
+    let main = mastik_core::component::main_of(doc, used).expect("a use");
+    format!("--m-view-{slug}-{}", main.to_wire().replace(':', "-"))
+}
+
+/// An in-view *Avatar* inside the in-view *Reveal*, its root keyed `by_parent`
+/// to slide as the reveal enters view: the root names its own view timeline,
+/// and its slide follows the reveal's, as the player poses it with the use
+/// around it.
+///
+/// flip: `Follows::of` naming one view timeline for every in-view main →
+/// fails at "the slide follows the reveal".
+#[test]
+fn a_nested_in_view_roots_slide_follows_the_view_around_it() {
+    let (mut doc, _, screen, first) = reveal();
+    let reveal_main = mastik_core::component::main_of(&doc, first).unwrap();
+    let list = doc.get(first).unwrap().parent().unwrap();
+    let mut ids = IdSource::new(0x5E);
+    let page = doc.first_page();
+    let avatar = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: avatar,
+            parent: page,
+            index: 2,
+            kind: frame(40.0, 40.0),
+            transform: Some(Affine::translate((1100.0, 0.0))),
+            name: Some("Avatar".into()),
+        },
+        Operation::SetComponent {
+            id: avatar,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: avatar,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive: Drive::View(ViewRange::Enter),
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let (tx, nested) =
+        mastik_core::build::place_instance(&doc, &mut ids, avatar, reveal_main, None).unwrap();
+    doc.apply(&tx).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: nested,
+        tracks: keyed_by_position([Track {
+            property: Property::X,
+            keys: [(0, 0.0), (1000, 20.0)]
+                .into_iter()
+                .map(|(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::Curve(Easing::Linear),
+                })
+                .collect(),
+            by_parent: true,
+        }]),
+    }]))
+    .unwrap();
+    let (tx, used) =
+        mastik_core::build::place_instance(&doc, &mut ids, reveal_main, list, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    let inner = doc.get(used).unwrap().children()[1];
+    let (outer, own) = (
+        view_name(&doc, used, "reveal"),
+        view_name(&doc, inner, "avatar"),
+    );
+    assert!(
+        css.contains(&format!("view-timeline: {own} block;")),
+        "the avatar names its own: {css}"
+    );
+    let slide = css
+        .find("@supports (animation-timeline: scroll())")
+        .and_then(|at| css[at..].find(".avatar {").map(|r| &css[at + r..]))
+        .and_then(|r| r.find('}').map(|end| &r[..end]))
+        .unwrap_or_else(|| panic!("the slide is guarded: {css}"));
+    assert!(
+        slide.contains(&format!("animation-timeline: {outer};")),
+        "the slide follows the reveal: {slide}"
     );
 }
 
