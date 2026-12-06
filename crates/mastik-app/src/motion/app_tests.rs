@@ -2679,6 +2679,142 @@ fn align_and_flip_act_on_the_drawn_box() {
     );
 }
 
+/// The fixture with a second 100×50 card *Other* at (200, 200), keyed to move
+/// as the card does when `keyed`, selected with the card. Answers the other.
+fn with_other(f: &mut F, keyed: bool) -> NodeId {
+    let other = f.app.session.ids.mint();
+    let mut ops = vec![Operation::CreateNode {
+        id: other,
+        parent: f.screen,
+        index: 1,
+        kind: NodeKind::Artboard {
+            size: Size::new(100.0, 50.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((200.0, 200.0))),
+        name: Some("Other".into()),
+    }];
+    if keyed {
+        let mut tracks = f.app.session.doc.get(f.card).unwrap().tracks().to_vec();
+        tracks[0].id = f.app.session.ids.mint_item();
+        ops.push(Operation::SetTracks { id: other, tracks });
+    }
+    let mut doc = f.app.session.doc.clone();
+    doc.apply(&Transaction(ops)).unwrap();
+    f.app.session.adopt_document(doc, None);
+    f.app.session.selection.set_one(f.card);
+    f.app.session.selection.add(other);
+    other
+}
+
+/// In Motion mode the align target is the box the playhead draws: *Align
+/// left* to a posed key layer puts the other card's drawn left at the key's
+/// drawn left, and *Align centre* by visual centres at its drawn centre.
+///
+/// flip: `align` reading `align_target` off the committed tree → fails at "at
+/// the key's drawn left"; `align_visual_centres` measuring the key's visual
+/// centre on the committed tree → fails at "at the key's drawn centre".
+#[test]
+fn align_targets_a_posed_key_where_it_is_drawn() {
+    use mastik_core::build::{Axis, Edge};
+    let mut f = fixture();
+    let other = with_other(&mut f, false);
+    f.app.session.selection.set_key(f.card);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    assert_eq!(drawn_x(&f), 60.0, "the fixture draws the card at its key");
+    let left = |f: &F| f.app.session.playhead_bounds(other).unwrap().min_x();
+    f.app.align(Axis::X, Edge::Min);
+    f.app.session.refresh_playhead();
+    assert!(
+        (left(&f) - 60.0).abs() < 1e-6,
+        "at the key's drawn left: {}",
+        left(&f)
+    );
+    f.app.align_visual = true;
+    f.app.align(Axis::X, Edge::Mid);
+    f.app.session.refresh_playhead();
+    let centre = f.app.session.playhead_bounds(other).unwrap().center().x;
+    assert!(
+        (centre - 110.0).abs() < 1e-6,
+        "at the key's drawn centre: {centre}"
+    );
+}
+
+/// Two posed cards resized by a 10 px drag of the set's right handle, drawn on
+/// their posed box, grow by that pixel, not by the pose's offset too.
+///
+/// flip: `resize_tx` measuring the set on the committed tree → fails at "grows
+/// by the drag".
+#[test]
+fn resizing_two_posed_layers_grows_them_by_the_drag() {
+    use mastik_core::kurbo::{Point, Vec2};
+    let mut f = fixture();
+    let other = with_other(&mut f, true);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.camera.center = Point::new(200.0, 150.0);
+    f.app.session.camera.zoom = 1.0;
+    for _ in 0..2 {
+        canvas_frame(&mut f, Vec::new());
+    }
+    assert_eq!(drawn_x(&f), 60.0, "the fixture draws the card at its key");
+    let union = |f: &F| {
+        let s = &f.app.session;
+        s.playhead_bounds(f.card)
+            .unwrap()
+            .union(s.playhead_bounds(other).unwrap())
+    };
+    assert_eq!(union(&f).min_x(), 60.0, "fixture: the set drawn at its key");
+    assert_eq!(union(&f).width(), 280.0, "fixture: the drawn set");
+    // Drawn from 60 to 340 across and 30 to 250 down: the right handle's middle.
+    let from = Point::new(340.0, 140.0);
+    canvas_drag(&mut f, from, from + Vec2::new(10.0, 0.0));
+    f.app.session.refresh_playhead();
+    let w = union(&f).width();
+    assert!((w - 290.0).abs() <= 0.5, "grows by the drag: {w}");
+}
+
+/// Two posed cards with the set's origin placed at its left edge flip about
+/// that edge as drawn: the drawn set ends where it started, at 60, and the
+/// origin stays on that drawn point.
+///
+/// flip: `flip` reading the placed origin off the committed tree → fails at
+/// "mirrored about the drawn origin"; `flip` keeping the origin on the
+/// committed box → fails at "the origin stays on the drawn edge".
+#[test]
+fn a_placed_origin_flip_mirrors_about_the_drawn_origin() {
+    use mastik_core::build::Axis;
+    use mastik_core::kurbo::Vec2;
+    let mut f = fixture();
+    let other = with_other(&mut f, true);
+    f.app.session.selection.set_pivot(Some(Vec2::new(0.0, 0.5)));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let union = |f: &F| {
+        let s = &f.app.session;
+        s.playhead_bounds(f.card)
+            .unwrap()
+            .union(s.playhead_bounds(other).unwrap())
+    };
+    assert_eq!(union(&f).min_x(), 60.0, "fixture: the set drawn at its key");
+    f.app.flip(Axis::X);
+    f.app.session.refresh_playhead();
+    let right = union(&f).max_x();
+    assert!(
+        (right - 60.0).abs() < 1e-6,
+        "mirrored about the drawn origin: {right}"
+    );
+    assert_eq!(
+        f.app.session.selection.pivot().map(|p| p.x),
+        Some(1.0),
+        "the origin stays on the drawn edge, now the set's right"
+    );
+}
+
 /// A commit at the playhead draws the layer posed under its new design at
 /// once, not for a frame at the old pose.
 /// flip: `clear_preview` keeping the old playhead layer → fails at "posed
