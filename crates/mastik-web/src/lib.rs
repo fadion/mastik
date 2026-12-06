@@ -389,20 +389,12 @@ impl Player {
                     .drawn
                     .as_ref()
                     .is_some_and(|(s, px, _)| *s == scene && *px == vp.pixel_size);
-            // Device rows the window moved straight down (up when negative),
-            // when the old pixels sit on the new grid.
-            let rows = self
-                .drawn
-                .as_ref()
-                .map(|(.., was)| *was)
-                .filter(|was| kept && (was.x0, was.x1) == (w.x0, w.x1))
-                .filter(|_| (scale - p.scale * dpr).abs() < 1e-9)
-                .map(|was| ((w.y0 - was.y0) * dpr).round() as i64)
-                .filter(|r| r.unsigned_abs() < u64::from(vp.pixel_size.1));
-            match rows {
-                Some(0) => {}
-                Some(rows) => self.draw_shifted(&scene, &vp, rows)?,
-                None => self.draw(&scene, &vp)?,
+            let was = self.drawn.as_ref().map(|(.., was)| *was);
+            let native = (scale - p.scale * dpr).abs() < 1e-9;
+            match shell::redraw(kept, was, w, native, dpr, vp.pixel_size.1) {
+                shell::Redraw::Keep => {}
+                shell::Redraw::Shift(rows) => self.draw_shifted(&scene, &vp, rows)?,
+                shell::Redraw::Whole => self.draw(&scene, &vp)?,
             }
             self.drawn_pictures = pictures;
             self.drawn = Some((scene, vp.pixel_size, window_px));

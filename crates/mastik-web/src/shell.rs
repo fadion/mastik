@@ -373,6 +373,46 @@ fn span(view0: f64, view1: f64, screen: f64, len: f64, d: f64) -> (f64, f64) {
     (start, start + len)
 }
 
+/// How a frame brings the canvas to its window: see [`redraw`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum Redraw {
+    /// The canvas already holds it.
+    Keep,
+    /// Shift the canvas's pixels by this many device rows (down when
+    /// positive) and draw the strip they uncover.
+    Shift(i64),
+    /// Draw the whole window.
+    Whole,
+}
+
+/// How to bring the canvas from `was`, the window it holds, to `window`, both
+/// in CSS pixels. `kept`: it still holds this picture at this pixel size;
+/// `native`: it is drawn at the device's `dpr`, so shifted pixels land on the
+/// new grid; `rows`: its device rows. An unmoved window is kept at any density.
+pub fn redraw(
+    kept: bool,
+    was: Option<Rect>,
+    window: Rect,
+    native: bool,
+    dpr: f64,
+    rows: u32,
+) -> Redraw {
+    let Some(was) = was.filter(|_| kept) else {
+        return Redraw::Whole;
+    };
+    if was == window {
+        return Redraw::Keep;
+    }
+    if !native || (was.x0, was.x1) != (window.x0, window.x1) {
+        return Redraw::Whole;
+    }
+    match ((window.y0 - was.y0) * dpr).round() as i64 {
+        0 => Redraw::Keep,
+        n if n.unsigned_abs() < u64::from(rows) => Redraw::Shift(n),
+        _ => Redraw::Whole,
+    }
+}
+
 /// The text a DOM key types into a focused field: one printable character, or
 /// `None` for a named key (`"Enter"`, `"Backspace"`).
 pub fn typed(key: &str) -> Option<&str> {
@@ -516,6 +556,41 @@ mod tests {
             "a screen that fits, whole"
         );
         assert_eq!(at(10_000.0, None), None, "out of view");
+    }
+
+    /// A frame that leaves the window where it was keeps the canvas, at a scale
+    /// lowered to the canvas's cap too; a straight move at the device's density
+    /// shifts it, and anything else draws it whole.
+    ///
+    /// flip: `redraw` testing `native` before an unmoved window → fails at "a
+    /// lowered scale".
+    #[test]
+    fn a_frame_that_moves_nothing_is_not_drawn() {
+        let w = Rect::new(0.0, 789.0, 390.0, 2055.0);
+        let down = w + Vec2::new(0.0, 10.0);
+        assert_eq!(
+            redraw(true, Some(w), w, false, 2.0, 2532),
+            Redraw::Keep,
+            "a lowered scale"
+        );
+        assert_eq!(redraw(true, Some(w), w, true, 2.0, 2532), Redraw::Keep);
+        assert_eq!(
+            redraw(true, Some(w), down, true, 2.0, 2532),
+            Redraw::Shift(20)
+        );
+        assert_eq!(redraw(true, Some(w), down, false, 2.0, 2532), Redraw::Whole);
+        assert_eq!(
+            redraw(false, Some(w), w, true, 2.0, 2532),
+            Redraw::Whole,
+            "changed"
+        );
+        assert_eq!(
+            redraw(true, None, w, true, 2.0, 2532),
+            Redraw::Whole,
+            "none drawn"
+        );
+        let far = w + Vec2::new(0.0, 2000.0);
+        assert_eq!(redraw(true, Some(w), far, true, 2.0, 2532), Redraw::Whole);
     }
 
     /// A pointer maps back by the scale the screen was placed at.
