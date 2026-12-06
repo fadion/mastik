@@ -161,8 +161,9 @@ pub struct Player {
 }
 
 // Under `panic=unwind` wasm-bindgen asks an exported type to be `RefUnwindSafe`.
-// A method that panics is reported (`init`) and leaves the player as it stood,
-// asserted safe as `start` asserts its GPU setup.
+// A method that panics is reported (`init`): play's state may have advanced, and
+// `frame` forgets what the canvas holds before drawing, so the next frame draws
+// whole. Asserted safe as `start` asserts its GPU setup.
 impl std::panic::RefUnwindSafe for Player {}
 
 enum Backend {
@@ -389,7 +390,9 @@ impl Player {
                     .drawn
                     .as_ref()
                     .is_some_and(|(s, px, _)| *s == scene && *px == vp.pixel_size);
-            let was = self.drawn.as_ref().map(|(.., was)| *was);
+            // Taken, not read: a draw that fails or panics part way (a shift
+            // before its strip) leaves the canvas holding nothing known.
+            let was = self.drawn.take().map(|(.., was)| was);
             let native = (scale - p.scale * dpr).abs() < 1e-9;
             match shell::redraw(kept, was, w, native, dpr, vp.pixel_size.1) {
                 shell::Redraw::Keep => {}
