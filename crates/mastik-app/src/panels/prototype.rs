@@ -8896,6 +8896,27 @@ mod tests {
     use mastik_core::kurbo::{Affine, Size, Vec2};
     use mastik_core::{IdSource, Placement};
 
+    /// A Flows row drag still held when the pointer is up (released off the
+    /// card, or with the card gone) is dropped at the frame's end, so it never
+    /// lands a *Move flow* later.
+    /// flip: `end_released_gestures` leaving `flow_drag` → fails at "dropped".
+    #[test]
+    fn a_flow_drag_released_off_its_card_is_dropped() {
+        let ctx = crate::theme::test_context();
+        let f = fixture(&ctx);
+        let mut app = f.app;
+        let page = app.session.doc.pages()[0].id;
+        app.in_flight.flow_drag = Some(FlowDrag {
+            page,
+            flow: app.session.ids.mint_item(),
+            from: 0,
+            to: 1,
+            slots: Default::default(),
+        });
+        crate::repeat::tests::pass(&ctx, &mut app, vec![]);
+        assert!(app.in_flight.flow_drag.is_none(), "dropped");
+    }
+
     /// Two screens, *Home* (holding a rect *Add to cart*) and *Cart* to its right,
     /// and a main *Button* with an instance on *Home*: adopted into a headless app.
     struct F {

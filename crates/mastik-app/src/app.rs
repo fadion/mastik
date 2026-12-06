@@ -3719,6 +3719,12 @@ impl MastikApp {
         self.in_flight.retouch_scrub = None;
         self.in_flight.vision_scrub = None;
         self.in_flight.track_drag = None;
+        // A list row's drag released off its card (or with the card closed) would
+        // otherwise land a move nobody made when the card next draws.
+        self.in_flight.paint_drag = None;
+        self.in_flight.effect_drag = None;
+        self.in_flight.action_drag = None;
+        self.in_flight.flow_drag = None;
         self.in_flight.held_scrub = None;
         // Released where their panel was not drawn: nothing of theirs lands later.
         // An edge or well band drag still held owned the preview its valve never
