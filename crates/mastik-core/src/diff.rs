@@ -1008,11 +1008,32 @@ fn motion_changes(
             .collect()
     };
     let (ta, tb) = (tracks(a), tracks(b));
+    // What a track keys, in words, where its keys alone would not say it: the
+    // path it travels and whether it turns, and the timeline around.
+    let layer_name = name;
+    let keyed = |n: &Node, id: crate::ItemId| -> Option<String> {
+        let t = n.tracks().iter().find(|t| t.id == id)?;
+        let mut s = match t.property.path() {
+            Some((layer, turn)) => format!(
+                "along {}{}",
+                layer_name(layer).unwrap_or_else(|| "a layer gone".into()),
+                if turn { ", turning" } else { "" }
+            ),
+            None => track_word(n, t.property),
+        };
+        if t.by_parent {
+            s.push_str(", on the timeline around");
+        }
+        Some(s)
+    };
     for (id, name, keys) in &tb {
         match ta.iter().find(|(x, ..)| x == id) {
             None => out.push(Change::new(name.clone(), None, keys.clone())),
             Some((_, _, was)) if was != keys => {
                 out.push(Change::new(name.clone(), was.clone(), keys.clone()))
+            }
+            Some(_) if keyed(a, *id) != keyed(b, *id) => {
+                out.push(Change::new(name.clone(), keyed(a, *id), keyed(b, *id)));
             }
             Some(_) => {
                 let eases = |n: &Node| -> Vec<crate::motion::Ease> {
