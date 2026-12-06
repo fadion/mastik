@@ -769,6 +769,17 @@ impl Walk<'_> {
             let screen = self.counted(node.id());
             self.count(screen, 0, 1);
         }
+        // A use of a main following the scroll names the scroller above it,
+        // on its axis, which every layer inside reads.
+        if root && let Some(scroller) = motion::use_scroller(doc, node.id()) {
+            let timeline = match scroller {
+                Some(f) => motion::scroll_timeline_name(doc, f),
+                None => Some("scroll(root block)".into()),
+            };
+            if let Some(t) = timeline {
+                el.set("--m-scroll", t);
+            }
+        }
         // An in-view main's root names the view timeline the layers inside it
         // read: a use written inline, or the main written as its component.
         let in_view = |main: NodeId| {
@@ -975,6 +986,7 @@ impl Walk<'_> {
             doc.get(x).and_then(Node::timeline).is_some_and(|t| {
                 matches!(t.drive, mastik_core::motion::Drive::Scroll { frame: Some(f), .. } if f == id)
             }) || effect_frame(doc, x) == Some((id, true))
+                || motion::use_scroller(doc, x) == Some(Some(id))
         });
         if followed && let Some(name) = motion::scroll_timeline_name(doc, id) {
             el.set("scroll-timeline", format!("{name} {axis}"));

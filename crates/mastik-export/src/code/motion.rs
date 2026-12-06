@@ -121,8 +121,10 @@ impl Follows {
                 from,
                 to,
             } => Follows::Scroll {
+                // A main's reads the scroller above each use, which the use
+                // names as `--m-scroll` (`use_scroller`).
                 timeline: match main {
-                    Some(_) => "scroll(nearest block)".into(),
+                    Some(_) => "var(--m-scroll, scroll(nearest block))".into(),
                     None => "scroll(root block)".into(),
                 },
                 range: px(from, to),
@@ -159,6 +161,36 @@ pub(crate) fn view_timeline_name(doc: &Document, main: NodeId) -> String {
         .map_or_else(String::new, |n| super::dom::slug(n.name()));
     let serial = main.to_wire().replace(':', "-");
     format!("--m-view-{slug}-{serial}")
+}
+
+/// The scroller an instance root's main timeline follows when that timeline
+/// follows the scroll, as the player picks it: the nearest scrolling frame
+/// above the use, `Some(None)` for the page's own scroll. `None` when the main
+/// follows no scroll, or when a main encloses the use before any scroller
+/// does, so the use inherits the `--m-scroll` its enclosing use sets.
+pub(crate) fn use_scroller(doc: &Document, root: NodeId) -> Option<Option<NodeId>> {
+    if component::instance_root(doc, root) != Some(root) {
+        return None;
+    }
+    let main = component::main_of(doc, root)?;
+    let scrolls = doc
+        .get(main)
+        .and_then(Node::timeline)
+        .is_some_and(|t| matches!(t.drive, Drive::Scroll { .. }));
+    if !scrolls {
+        return None;
+    }
+    let mut at = doc.get(root).and_then(|n| n.parent());
+    while let Some(n) = at.and_then(|a| doc.get(a)) {
+        if n.component() {
+            return None;
+        }
+        if n.play().scroll != mastik_core::prototype::ScrollAxis::None {
+            return Some(Some(n.id()));
+        }
+        at = n.parent();
+    }
+    Some(None)
 }
 
 /// The name a scrolling frame's scroll timeline takes: `--m-` and the frame's

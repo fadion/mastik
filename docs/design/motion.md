@@ -500,7 +500,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 - **A scrolling frame is a scroll container** (`Walk::scroll_container`): a frame whose
   `LayerPlay::scroll` is not `None` writes `overflow: hidden auto` (vertical), `auto hidden`
   (horizontal) or `auto` (both), and `scrollbar-width: none`, since the canvas draws no
-  scrollbar. When a timeline follows it, it names `scroll-timeline: <name> block|inline`, the
+  scrollbar. When a timeline follows it, a use's main's among them, it names
+  `scroll-timeline: <name> block|inline`, the
   name `--m-<slug of its name>-<its id>` (`scroll_timeline_name`; the id keeps two frames of one
   name apart), and the screen's page root brings every such name into scope (`timeline-scope`)
   so layers outside the frame read it.
@@ -513,9 +514,16 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   | Drive | `animation-timeline` | `animation-range` |
   | --- | --- | --- |
   | Scroll, the screen's own | `scroll(root block)`: a code export page is one screen, so its scroll is the page's | `<from>px <to>px`, units on both ends |
-  | Scroll, on a main | `scroll(nearest block)` | the same |
+  | Scroll, on a main | `var(--m-scroll, scroll(nearest block))`: the scroller its use names | the same |
   | Scroll, a named frame | the frame's scroll timeline | the same |
   | View, on a main | the main's view timeline, `--m-view-<slug of its name>-<its id>` (`view_timeline_name`) | `<range> 0% <range> 100%` (`entry 0% entry 100%`) |
+
+  A use of a main following the scroll sets `--m-scroll` to the scroller the player picks for it
+  (`use_scroller`): the nearest scrolling frame above the use, whose scroll timeline it then
+  names on that frame's axis, or `scroll(root block)` for the page. Read from the layers' own
+  elements, `scroll(nearest)` would find a scrolling frame inside the main, or a sideways
+  carousel's empty block axis. A use nested in a main with no scroller between sets nothing and
+  inherits its enclosing use's.
 
   An in-view main's root names `view-timeline: <its name> block`: an instance root written inline,
   or the main written as its component, so a use sets nothing. Each main names its own, so an

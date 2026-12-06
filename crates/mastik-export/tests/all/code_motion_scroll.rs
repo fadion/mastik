@@ -476,6 +476,81 @@ fn view_name(doc: &Document, used: NodeId, slug: &str) -> String {
     format!("--m-view-{slug}-{}", main.to_wire().replace(':', "-"))
 }
 
+/// A main whose timeline follows the scroll plays on the scroller above each
+/// use, on that scroller's axis, as the player does: the use in the feed names
+/// the feed's scroll timeline, across when the feed scrolls sideways, and a
+/// use on the screen names the page's scroll. Its layers read the use's choice.
+///
+/// flip: `Walk::animate` setting no `--m-scroll` on a use → fails at "the use
+/// in the feed names it".
+#[test]
+fn a_scrolling_mains_uses_follow_the_scroller_above_them() {
+    let (mut doc, _, screen, used) = reveal();
+    let main = mastik_core::component::main_of(&doc, used).unwrap();
+    let feed = doc.get(screen).unwrap().children()[1];
+    let mut ids = IdSource::new(0x5F);
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 200.0,
+            },
+            ..Timeline::default()
+        }),
+    }]))
+    .unwrap();
+    let (tx, _) = mastik_core::build::place_instance(&doc, &mut ids, main, screen, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let feed_name = format!("--m-feed-{}", feed.to_wire().replace(':', "-"));
+    for (axis, word) in [
+        (ScrollAxis::Vertical, "block"),
+        (ScrollAxis::Horizontal, "inline"),
+    ] {
+        doc.apply(&Transaction(vec![Operation::SetPlay {
+            id: feed,
+            play: LayerPlay {
+                scroll: axis,
+                ..LayerPlay::default()
+            },
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let out = Target::Html.export(&doc, &res, &[screen]);
+        let css = file(&out, "styles.css");
+        assert!(
+            css.contains(&format!("--m-scroll: {feed_name};")),
+            "the use in the feed names it: {css}"
+        );
+        assert!(
+            css.contains(&format!("scroll-timeline: {feed_name} {word};")),
+            "the feed's timeline runs {word}: {css}"
+        );
+        assert!(
+            css.contains("--m-scroll: scroll(root block);"),
+            "the use on the screen names the page: {css}"
+        );
+        assert!(
+            css.contains("animation-timeline: var(--m-scroll, scroll(nearest block));"),
+            "the face reads its use's: {css}"
+        );
+    }
+    let res = Resolved::rebuild(&doc);
+    let out = Target::React.export(&doc, &res, &[screen]);
+    let all: String = out
+        .files
+        .iter()
+        .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+        .collect();
+    assert!(
+        all.contains(&format!("--m-scroll: {feed_name};"))
+            && all.contains("--m-scroll: scroll(root block);"),
+        "a component's uses name theirs too: {all}"
+    );
+}
+
 /// An in-view *Avatar* inside the in-view *Reveal*, its root keyed `by_parent`
 /// to slide as the reveal enters view: the root names its own view timeline,
 /// and its slide follows the reveal's, as the player poses it with the use
@@ -624,6 +699,51 @@ fn face_in_browser(
     let y = (60.0 + 400.0 + 4.0 - offset) as usize;
     let at = y * info.line_size + 200 * channels;
     1.0 - f64::from(buf[at]) / 255.0
+}
+
+/// A main following the scroll over the feed's first 400 px plays in Chrome on
+/// the timeline its use names in `--m-scroll`, as the evaluator does.
+///
+/// flip: `Walk::scroll_container` not naming the feed's scroll timeline for a
+/// use's main → fails at the assertion, at 170 px.
+#[test]
+fn the_browser_plays_a_scrolling_main_on_its_uses_scroller() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (mut doc, _, screen, used) = reveal();
+    let main = mastik_core::component::main_of(&doc, used).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 400.0,
+            },
+            ..Timeline::default()
+        }),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let face = doc.get(used).unwrap().children()[0];
+    let tracks = doc.get(face).unwrap().tracks().to_vec();
+    for offset in [170.0, 200.0, 230.0] {
+        let got = face_in_browser(&doc, &res, screen, &browser, offset);
+        let want = mastik_play::motion::pose(&tracks, false, 1000.0 * offset / 400.0)
+            .opacity
+            .expect("keyed");
+        assert!(
+            (got - want).abs() < 0.02,
+            "at {offset} px: browser {got}, evaluator {want}"
+        );
+    }
 }
 
 /// Scrolled so the use is a quarter, half and three quarters of the way into
