@@ -389,6 +389,128 @@ fn a_timeline_starting_with_the_switch_does_not_wait() {
     );
 }
 
+/// A *Change state* of the fixture's instance to Liked with `kind` and `timing`.
+fn change(f: &Fixture, kind: TransitionKind, timing: Timing) -> Action {
+    Action::ChangeState {
+        instance: f.inst,
+        to: f.liked,
+        transition: Transition {
+            kind,
+            timing,
+            ..Transition::default()
+        },
+    }
+}
+
+/// The fixture with the screen's click running `actions` instead, exported
+/// as React: the component's stylesheet and the report.
+fn switched(mut f: Fixture, actions: Vec<Action>) -> (String, Vec<String>) {
+    f.apply(vec![Operation::SetReactions {
+        id: f.screen,
+        reactions: keyed_by_position([Reaction {
+            trigger: Trigger::Click,
+            actions: keyed_by_position(actions),
+        }]),
+    }]);
+    let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
+    (file(&out, "components/LikeButton.module.css"), out.motion)
+}
+
+const DISSOLVE_200: Timing = Timing::Ease {
+    curve: Easing::EaseOut,
+    ms: 200,
+};
+
+/// An *Instant* switch, which the player shows at once whatever timing the
+/// action still stores, writes no transition and the switched-to timeline
+/// does not wait.
+///
+/// flip: `state_transition` keeping an instant switch → fails at "no
+/// transition".
+#[test]
+fn an_instant_switch_writes_no_transition() {
+    let f = fixture();
+    let action = change(&f, TransitionKind::Instant, DISSOLVE_200);
+    let (css, _) = switched(f, vec![action]);
+    assert!(
+        !rule(&css, ".default").contains("transition"),
+        "no transition: {css}"
+    );
+    assert!(
+        rule(&css, "  .liked .heart-2").contains("animation-delay: var(--m-delay, 0ms);"),
+        "Liked starts at once: {css}"
+    );
+}
+
+/// A *Change state* inside a conditional is a switch like any other.
+///
+/// flip: `change_states` not looking inside a conditional → fails at "the
+/// conditional's switch fades".
+#[test]
+fn a_switch_inside_a_conditional_is_a_transition() {
+    let f = fixture();
+    let inner = change(&f, TransitionKind::Dissolve, DISSOLVE_200);
+    let (css, _) = switched(
+        f,
+        vec![Action::Conditional {
+            branches: Vec::new(),
+            // Its own id: an action's id is unique across the whole reaction.
+            otherwise: vec![mastik_core::Keyed::new(
+                mastik_core::ItemId::positional(1),
+                inner,
+            )],
+        }],
+    );
+    assert!(
+        rule(&css, ".default").contains("transition: background 200ms ease-out;"),
+        "the conditional's switch fades: {css}"
+    );
+}
+
+/// Two switches with different timing write the first's and say so; a spring
+/// switch alone is written as its settle time and a sampled `linear()`.
+///
+/// flip: `Walk::component` never reporting mixed timing → fails at "reported";
+/// `transition_timing` taking a spring for 0 ms → fails at "the spring's
+/// settle time".
+#[test]
+fn switches_with_different_timing_keep_the_first() {
+    let spring = Timing::Spring {
+        mass: 1.0,
+        stiffness: 170.0,
+        damping: 26.0,
+    };
+    let f = fixture();
+    let actions = vec![
+        change(&f, TransitionKind::Dissolve, DISSOLVE_200),
+        change(&f, TransitionKind::Dissolve, spring),
+    ];
+    let (css, report) = switched(f, actions);
+    assert!(
+        rule(&css, ".default").contains("transition: background 200ms ease-out;"),
+        "the first's timing: {css}"
+    );
+    assert!(
+        report.iter().any(|l| l
+            == "LikeButton: its Change state actions switch with different timing; written \
+                with the first's, 200 ms"),
+        "reported: {report:?}"
+    );
+
+    let f = fixture();
+    let action = change(&f, TransitionKind::Dissolve, spring);
+    let (css, _) = switched(f, vec![action]);
+    let root = rule(&css, ".default");
+    let ms = root
+        .split("transition: background ")
+        .nth(1)
+        .and_then(|t| t.split("ms ").next())
+        .and_then(|ms| ms.parse::<u32>().ok())
+        .unwrap_or_else(|| panic!("a transition: {root}"));
+    assert!(ms > 100, "the spring's settle time: {root}");
+    assert!(root.contains(&format!("{ms}ms linear(")), "{root}");
+}
+
 /// A layer only some variants draw fades in from `@starting-style`, its
 /// `display` through `allow-discrete`.
 ///

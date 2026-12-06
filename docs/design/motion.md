@@ -480,7 +480,10 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   timeline around it never reads its own `--m-*`: animated by a screen, it writes that clock as
   fixed values (`Reads::Fixed`); animated by an instance's timeline, it reads `--p-delay`,
   `--p-iter`, `--p-dir`, `--p-speed`, `--p-fill` and `--p-play` (`Reads::Parent`), which its
-  parent element sets as `var(--m-*, <the timeline's own>)` (`parent_clock`).
+  parent element sets as `var(--m-*, <the timeline's own>)` (`parent_clock`). A root held by two
+  instances reads `--q-*` instead, alternating deeper (`passed_set`): a root that reads one set
+  and holds such a root directly writes the other on its own element, so it never shadows the
+  clock it reads.
 - **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
   no-preference)`, after the `@property` rules and before the `@keyframes`.
   `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap when
@@ -512,11 +515,13 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   | Scroll, the screen's own | `scroll(root block)`: a code export page is one screen, so its scroll is the page's | `<from>px <to>px`, units on both ends |
   | Scroll, on a main | `scroll(nearest block)` | the same |
   | Scroll, a named frame | the frame's scroll timeline | the same |
-  | View, on a main | `--m-view` (`VIEW_TIMELINE`) | `<range> 0% <range> 100%` (`entry 0% entry 100%`) |
+  | View, on a main | the main's view timeline, `--m-view-<slug of its name>-<its id>` (`view_timeline_name`) | `<range> 0% <range> 100%` (`entry 0% entry 100%`) |
 
-  An in-view main's root names `view-timeline: --m-view block`: an instance root written inline,
-  or the main written as its component, so a use sets nothing. The nearest name wins, so a nested
-  use follows its own.
+  An in-view main's root names `view-timeline: <its name> block`: an instance root written inline,
+  or the main written as its component, so a use sets nothing. Each main names its own, so an
+  in-view root nested in another in-view use names its main's timeline while the tracks it takes
+  from the use around it (`by_parent`) read that use's, as the player poses them with the outer
+  use.
 - **Held at the design and reported**: a timeline following a frame that is gone or no longer
   scrolls, and one in view on anything but a main. A main's timeline naming a frame is written to
   follow each use's nearest scroller, and reported. A list row under a scroll keeps no stagger

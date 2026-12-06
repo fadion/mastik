@@ -440,18 +440,22 @@ fn reveal() -> (Document, Resolved, NodeId, NodeId) {
 /// "the use names it".
 #[test]
 fn an_in_view_mains_use_names_its_view_timeline() {
-    let (doc, res, screen, _) = reveal();
+    let (doc, res, screen, used) = reveal();
     let out = Target::Html.export(&doc, &res, &[screen]);
     let css = file(&out, "styles.css");
+    let name = view_name(&doc, used, "reveal");
     assert!(
-        css.contains("view-timeline: --m-view block;"),
+        css.contains(&format!("view-timeline: {name} block;")),
         "the use names it: {css}"
     );
     let supports = css
         .find("@supports (animation-timeline: scroll())")
         .map(|at| &css[at..])
         .unwrap_or_else(|| panic!("guarded: {css}"));
-    assert!(supports.contains("animation-timeline: --m-view;"), "{css}");
+    assert!(
+        supports.contains(&format!("animation-timeline: {name};")),
+        "{css}"
+    );
     assert!(
         supports.contains("animation-range: entry 0% entry 100%;"),
         "{css}"
@@ -463,6 +467,95 @@ fn an_in_view_mains_use_names_its_view_timeline() {
             "main “Reveal”: 1 track, written as 1 @keyframes, played as each use enters view",
             SHOWS_THE_DESIGN
         ]
+    );
+}
+
+/// The view timeline the main of `used` names: `--m-view-`, `slug` and its id.
+fn view_name(doc: &Document, used: NodeId, slug: &str) -> String {
+    let main = mastik_core::component::main_of(doc, used).expect("a use");
+    format!("--m-view-{slug}-{}", main.to_wire().replace(':', "-"))
+}
+
+/// An in-view *Avatar* inside the in-view *Reveal*, its root keyed `by_parent`
+/// to slide as the reveal enters view: the root names its own view timeline,
+/// and its slide follows the reveal's, as the player poses it with the use
+/// around it.
+///
+/// flip: `Follows::of` naming one view timeline for every in-view main →
+/// fails at "the slide follows the reveal".
+#[test]
+fn a_nested_in_view_roots_slide_follows_the_view_around_it() {
+    let (mut doc, _, screen, first) = reveal();
+    let reveal_main = mastik_core::component::main_of(&doc, first).unwrap();
+    let list = doc.get(first).unwrap().parent().unwrap();
+    let mut ids = IdSource::new(0x5E);
+    let page = doc.first_page();
+    let avatar = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: avatar,
+            parent: page,
+            index: 2,
+            kind: frame(40.0, 40.0),
+            transform: Some(Affine::translate((1100.0, 0.0))),
+            name: Some("Avatar".into()),
+        },
+        Operation::SetComponent {
+            id: avatar,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: avatar,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive: Drive::View(ViewRange::Enter),
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let (tx, nested) =
+        mastik_core::build::place_instance(&doc, &mut ids, avatar, reveal_main, None).unwrap();
+    doc.apply(&tx).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: nested,
+        tracks: keyed_by_position([Track {
+            property: Property::X,
+            keys: [(0, 0.0), (1000, 20.0)]
+                .into_iter()
+                .map(|(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::Curve(Easing::Linear),
+                })
+                .collect(),
+            by_parent: true,
+        }]),
+    }]))
+    .unwrap();
+    let (tx, used) =
+        mastik_core::build::place_instance(&doc, &mut ids, reveal_main, list, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    let inner = doc.get(used).unwrap().children()[1];
+    let (outer, own) = (
+        view_name(&doc, used, "reveal"),
+        view_name(&doc, inner, "avatar"),
+    );
+    assert!(
+        css.contains(&format!("view-timeline: {own} block;")),
+        "the avatar names its own: {css}"
+    );
+    let slide = css
+        .find("@supports (animation-timeline: scroll())")
+        .and_then(|at| css[at..].find(".avatar {").map(|r| &css[at + r..]))
+        .and_then(|r| r.find('}').map(|end| &r[..end]))
+        .unwrap_or_else(|| panic!("the slide is guarded: {css}"));
+    assert!(
+        slide.contains(&format!("animation-timeline: {outer};")),
+        "the slide follows the reveal: {slide}"
     );
 }
 
@@ -913,6 +1006,85 @@ fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
                 moves it, so it is written as scrolling and moves with Feed's content"),
         "{:?}",
         out.motion
+    );
+}
+
+/// A frame scrolling sideways is followed along `inline`: its scroll
+/// container and named timeline, a scroll effect on its nearest scroller, and
+/// a *Fixed* child, which undoes the scroll across, over the content's
+/// 1000 px width.
+///
+/// flip: `Walk::pin` taking every frame to scroll down (`across` false) →
+/// fails at "the pin follows the scroll across".
+#[test]
+fn a_frame_scrolling_sideways_is_followed_inline() {
+    let sideways = |doc: &mut Document, screen: NodeId| {
+        let feed = doc.get(screen).unwrap().children()[1];
+        doc.apply(&Transaction(vec![Operation::SetPlay {
+            id: feed,
+            play: LayerPlay {
+                scroll: ScrollAxis::Horizontal,
+                ..LayerPlay::default()
+            },
+        }]))
+        .unwrap();
+        feed
+    };
+    let rule_of = |css: &str, selector: &str| {
+        let at = css
+            .find(&format!("{selector} {{"))
+            .unwrap_or_else(|| panic!("no {selector}: {css}"));
+        css[at..at + css[at..].find('}').unwrap()].to_string()
+    };
+
+    let (mut doc, _, screen) = landing(|feed| Drive::Scroll {
+        frame: Some(feed),
+        from: 0.0,
+        to: 600.0,
+    });
+    let feed = sideways(&mut doc, screen);
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    let rule = rule_of(&css, ".feed");
+    assert!(rule.contains("overflow: auto hidden;"), "{rule}");
+    let name = feed.to_wire().replace(':', "-");
+    assert!(
+        rule.contains(&format!("scroll-timeline: --m-feed-{name} inline;")),
+        "the feed names its timeline across: {rule}"
+    );
+
+    let (mut doc, _, screen, _, _) = effects(None, Pin::Scrolls);
+    sideways(&mut doc, screen);
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    assert!(
+        css.contains("animation-timeline: scroll(nearest inline);"),
+        "the title's effect follows the scroll across: {css}"
+    );
+
+    let (mut doc, _, screen, _) = pinned(Pin::Fixed, 0.0, ScrollAxis::Horizontal);
+    let feed = doc.get(screen).unwrap().children()[1];
+    doc.apply(&Transaction(vec![Operation::CreateNode {
+        id: IdSource::new(0x60).mint(),
+        parent: feed,
+        index: 2,
+        kind: frame(1000.0, 30.0),
+        transform: Some(Affine::translate((0.0, 100.0))),
+        name: Some("Strip".into()),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    let pin = css.find("animation-name: bar-pin;").expect("the pin");
+    let bar = &css[css[..pin].rfind(".bar {").unwrap()..];
+    assert!(
+        bar.contains("animation-timeline: scroll(nearest inline);"),
+        "the pin follows the scroll across: {css}"
+    );
+    assert!(bar.contains("animation-range: 0px 1000px;"), "{css}");
+    assert!(
+        css.contains("0% { translate: 0 0; }\n  100% { translate: 1000px 0; }"),
+        "{css}"
     );
 }
 

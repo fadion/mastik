@@ -110,6 +110,20 @@ fn fixture(turn: bool, turned: f64, (from, to): (f64, f64)) -> Fixture {
     }
 }
 
+/// `f` with the card's pivot moved to its top-left corner.
+fn pivoted(mut f: Fixture) -> Fixture {
+    f.doc
+        .apply(&Transaction(vec![Operation::SetPivot {
+            id: f.card,
+            pivot: Some(mastik_core::Pivot::Normalized(
+                mastik_core::kurbo::Vec2::ZERO,
+            )),
+        }]))
+        .expect("a pivot");
+    f.res = Resolved::rebuild(&f.doc);
+    f
+}
+
 fn file(out: &CodeExport, path: &str) -> String {
     String::from_utf8(out.file(path).expect("the file").to_vec()).unwrap()
 }
@@ -127,7 +141,8 @@ fn rule<'a>(css: &'a str, selector: &str) -> &'a str {
 /// registered percentage.
 ///
 /// flip: `Walk::offset_path` leaving the route where it lies in the parent →
-/// fails at "shifted onto the anchor".
+/// fails at "shifted onto the anchor"; its anchor without the pivot term →
+/// fails at "the pivot is the anchor".
 #[test]
 fn a_path_track_is_an_offset_path_through_a_registered_percentage() {
     let f = fixture(true, 0.0, (0.0, 1.0));
@@ -165,6 +180,19 @@ fn a_path_track_is_an_offset_path_through_a_registered_percentage() {
     assert!(
         rule(&css, ".card").contains("offset-rotate: auto -90deg;"),
         "{css}"
+    );
+    // A pivot at the top-left is the anchor, the route shifted onto it.
+    let f = pivoted(fixture(true, 0.0, (0.0, 1.0)));
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let card = rule(&css, ".card");
+    assert!(
+        card.contains("offset-anchor: 0 0;"),
+        "the pivot is the anchor: {card}"
+    );
+    assert!(
+        card.contains("offset-path: path(\"M 0 0 L 100 0 L 100 100\");"),
+        "{card}"
     );
 }
 
@@ -255,12 +283,13 @@ fn in_browser(f: &Fixture, browser: &std::path::Path, times: &[f64]) -> Vec<Rect
 }
 
 /// Paused along the way back from the down stroke round the corner to the
-/// start, a plain and a turned card, each turning with the path or not, stand
-/// in the browser where the evaluator puts them, which is where the player and
-/// the playhead draw them.
+/// start, a plain and a turned card, each turning with the path or not, and a
+/// turned one pivoting at its top-left, stand in the browser where the
+/// evaluator puts them, which is where the player and the playhead draw them.
 ///
 /// flip: `Walk::offset_path` writing `offset-rotate: auto` without the design
-/// tangent taken back → fails at "turn true, turned 0".
+/// tangent taken back → fails at "turn true, turned 0"; its anchor without the
+/// pivot term → fails at "pivot moved true".
 #[test]
 fn the_browser_plays_the_path_as_the_evaluator_does() {
     let Some(browser) = mastik_export::code::fidelity::browser() else {
@@ -272,8 +301,17 @@ fn the_browser_plays_the_path_as_the_evaluator_does() {
         return;
     };
     let times = [0.0, 250.0, 500.0, 750.0];
-    for (turn, turned) in [(false, 0.0), (true, 0.0), (true, 0.4), (false, 0.4)] {
-        let f = fixture(turn, turned, (0.6, 0.0));
+    for (turn, turned, pivot) in [
+        (false, 0.0, false),
+        (true, 0.0, false),
+        (true, 0.4, false),
+        (false, 0.4, false),
+        (true, 0.4, true),
+    ] {
+        let f = match pivot {
+            true => pivoted(fixture(turn, turned, (0.6, 0.0))),
+            false => fixture(turn, turned, (0.6, 0.0)),
+        };
         let (start, half) = (evaluated(&f, 0.0), evaluated(&f, 500.0));
         assert!(
             (start.center() - half.center()).hypot() > 20.0,
@@ -290,7 +328,8 @@ fn the_browser_plays_the_path_as_the_evaluator_does() {
             ];
             assert!(
                 off.iter().all(|d| d.abs() < 0.5),
-                "turn {turn}, turned {turned}, at {t} ms: browser {g:?}, evaluator {want:?}"
+                "turn {turn}, turned {turned}, pivot moved {pivot}, at {t} ms: browser {g:?}, \
+                 evaluator {want:?}"
             );
         }
     }

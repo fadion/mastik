@@ -162,7 +162,8 @@ const BROWSER_LOG: &str = "browser.log";
 
 /// Run `browser` headless with `args`, on a profile of its own in `dir`, and return
 /// what it printed. A run past [`BROWSER_DEADLINE`] is killed with what it started
-/// and tried once more on a fresh profile. Output goes to files in `dir`, not pipes:
+/// and tried once more on a fresh profile; a run that ends has what it left behind
+/// killed (on Unix). Output goes to files in `dir`, not pipes:
 /// a process the browser leaves behind would hold a pipe open, and the wait for it
 /// would never end.
 pub fn headless(browser: &Path, dir: &Path, args: &[String]) -> Result<Vec<u8>, String> {
@@ -202,14 +203,21 @@ fn headless_within(
                 .try_wait()
                 .map_err(|e| format!("cannot wait for {}: {e}", browser.display()))?;
             if done.is_some() {
+                // What the browser left behind would keep running on its profile.
+                kill_group(&child);
                 return std::fs::read(&out)
                     .map_err(|e| format!("cannot read {}: {e}", out.display()));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        #[cfg(unix)]
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
+        kill_group(&child);
+        // Windows has no group: the tree is walked from the browser, which must
+        // still be alive (and unreaped, so its pid is not reused) when it is.
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status();
         let _ = child.kill();
         let _ = child.wait();
@@ -218,6 +226,20 @@ fn headless_within(
         "the browser did not finish within {deadline:?}, twice:\n{}",
         String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default())
     ))
+}
+
+/// Kill the process group `child` leads, on Unix; an empty group is not an error.
+/// A group's id is not reused while any member lives, so this is safe after
+/// `child` itself is reaped.
+fn kill_group(child: &std::process::Child) {
+    #[cfg(unix)]
+    let _ = std::process::Command::new("kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    #[cfg(not(unix))]
+    let _ = child;
 }
 
 /// `dir/index.html` screenshotted at `width`×`height` CSS px, one device pixel each.
@@ -1129,13 +1151,18 @@ mod tests {
     }
 
     /// A browser that exits leaving a process behind returns at once with what it
-    /// printed, the process holding no pipe the wait reads to its end.
+    /// printed, the process holding no pipe the wait reads to its end, and the
+    /// process is killed.
     /// flip: `headless_within` reading the browser's output through a pipe →
-    /// waits out the leftover `sleep`, failing at the elapsed time.
+    /// waits out the leftover `sleep`, failing at the elapsed time; without the
+    /// group kill on exit → fails at "the leftover is killed".
     #[cfg(unix)]
     #[test]
     fn a_browser_that_leaves_a_process_behind_still_returns() {
-        let (dir, browser) = fake_browser("leftover", "sleep 30 & echo printed");
+        let (dir, browser) = fake_browser(
+            "leftover",
+            "sleep 30 & echo $! > \"$0.child\"; echo printed",
+        );
         let started = Instant::now();
         let got = headless_within(&browser, &dir, &[], Duration::from_secs(20));
         assert!(
@@ -1144,6 +1171,20 @@ mod tests {
             started.elapsed()
         );
         assert_eq!(got.as_deref(), Ok(&b"printed\n"[..]));
+        let child = std::fs::read_to_string(dir.join("browser.sh.child")).unwrap();
+        let alive = || {
+            std::process::Command::new("kill")
+                .args(["-0", child.trim()])
+                .status()
+                .unwrap()
+                .success()
+        };
+        // A killed orphan lingers until init reaps it.
+        let waited = Instant::now();
+        while alive() && waited.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "the leftover is killed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -101,13 +101,15 @@ pub(crate) enum Follows {
 }
 
 impl Follows {
-    /// What `drive` follows for a layer in `owner`'s timeline: `main` when the
-    /// owner is a main, whose scroll is each use's nearest scroller and whose
-    /// view is the use's own. `named` gives a frame's scroll timeline its
-    /// name and axis, or `None` when that frame is gone or does not scroll.
+    /// What `drive` follows for a layer in a timeline: `main` when the owner is
+    /// a main, whose scroll is each use's nearest scroller and whose view is
+    /// the use's own, by that main's name. `named` gives a frame's scroll
+    /// timeline its name and axis, or `None` when that frame is gone or does
+    /// not scroll.
     pub(crate) fn of(
+        doc: &Document,
         drive: Drive,
-        main: bool,
+        main: Option<NodeId>,
         named: impl Fn(NodeId) -> Option<(String, &'static str)>,
     ) -> Option<Follows> {
         // Units on both ends, a zero included: a range reads as two offsets.
@@ -120,8 +122,8 @@ impl Follows {
                 to,
             } => Follows::Scroll {
                 timeline: match main {
-                    true => "scroll(nearest block)".into(),
-                    false => "scroll(root block)".into(),
+                    Some(_) => "scroll(nearest block)".into(),
+                    None => "scroll(root block)".into(),
                 },
                 range: px(from, to),
                 scope: None,
@@ -138,19 +140,26 @@ impl Follows {
                     scope: Some(name),
                 }
             }
-            Drive::View(r) if main => Follows::Scroll {
-                timeline: VIEW_TIMELINE.into(),
+            Drive::View(r) => Follows::Scroll {
+                timeline: view_timeline_name(doc, main?),
                 range: format!("{0} 0% {0} 100%", r.css()),
                 scope: None,
             },
-            Drive::View(_) => return None,
         })
     }
 }
 
 /// The view timeline an in-view main's root names, which the layers inside it
-/// read; the nearest name wins, so a nested use follows its own.
-pub(crate) const VIEW_TIMELINE: &str = "--m-view";
+/// read: `--m-view-`, the main's name and its id. One name per main, so the
+/// tracks an in-view root nested in another use takes from that use's
+/// timeline read the outer name, not the one its own element declares.
+pub(crate) fn view_timeline_name(doc: &Document, main: NodeId) -> String {
+    let slug = doc
+        .get(main)
+        .map_or_else(String::new, |n| super::dom::slug(n.name()));
+    let serial = main.to_wire().replace(':', "-");
+    format!("--m-view-{slug}-{serial}")
+}
 
 /// The name a scrolling frame's scroll timeline takes: `--m-` and the frame's
 /// name, with its id so two frames of one name keep theirs.
@@ -174,23 +183,65 @@ pub(crate) enum Reads {
     /// inside's: the clock written as it is.
     Fixed,
     /// An instance's timeline around an instance root nested in it, whose own
-    /// `--m-*` are its inside's: the `--p-*` properties its parent element
-    /// passes down from the instance around it ([`parent_clock`]).
-    Parent,
+    /// `--m-*` are its inside's: the set of [`PASSED`] properties its parent
+    /// element passes down from the instance around it ([`parent_clock`]),
+    /// chosen by [`passed_set`].
+    Parent(usize),
 }
 
-/// The `--p-*` properties an element sets for the instance roots directly in
-/// it that set their own clock: the instance clock around them, as it reads
-/// there, with the timeline's own, `clock`, as fallbacks.
-pub(super) fn parent_clock(clock: &Clock) -> Vec<(&'static str, String)> {
+/// The two sets of properties a parent element passes an instance clock down
+/// in, by [`passed_set`]: a root reading one set from its parent writes the
+/// other for the roots in it, so it never shadows what it reads itself.
+const PASSED: [[&str; 6]; 2] = [
+    [
+        "--p-delay",
+        "--p-iter",
+        "--p-dir",
+        "--p-speed",
+        "--p-fill",
+        "--p-play",
+    ],
+    [
+        "--q-delay",
+        "--q-iter",
+        "--q-dir",
+        "--q-speed",
+        "--q-fill",
+        "--q-play",
+    ],
+];
+
+/// The set of [`PASSED`] properties the instance root `root` reads: `--p-*`
+/// held by one instance, `--q-*` by two, and alternating deeper, so a root
+/// and the roots directly in it never read the same set.
+pub(crate) fn passed_set(doc: &Document, root: NodeId) -> usize {
+    let outer = |id: NodeId| {
+        doc.get(id)
+            .and_then(Node::parent)
+            .and_then(|p| component::instance_root(doc, p))
+    };
+    let mut held = 0;
+    let mut at = outer(root);
+    while let Some(r) = at {
+        held += 1;
+        at = outer(r);
+    }
+    (held + 1) % 2
+}
+
+/// The properties of set `set` ([`PASSED`]) an element sets for the instance
+/// roots directly in it that set their own clock: the instance clock around
+/// them, as it reads there, with the timeline's own, `clock`, as fallbacks.
+pub(super) fn parent_clock(clock: &Clock, set: usize) -> Vec<(&'static str, String)> {
     let w = words(clock);
+    let [delay, iter, dir, speed, fill, play] = PASSED[set];
     vec![
-        ("--p-delay", format!("var(--m-delay, {}ms)", clock.delay_ms)),
-        ("--p-iter", format!("var(--m-iter, {})", w.iter)),
-        ("--p-dir", format!("var(--m-dir, {})", w.dir)),
-        ("--p-speed", format!("var(--m-speed, {})", fmt(w.speed))),
-        ("--p-fill", format!("var(--m-fill, {})", w.fill)),
-        ("--p-play", "var(--m-play, running)".into()),
+        (delay, format!("var(--m-delay, {}ms)", clock.delay_ms)),
+        (iter, format!("var(--m-iter, {})", w.iter)),
+        (dir, format!("var(--m-dir, {})", w.dir)),
+        (speed, format!("var(--m-speed, {})", fmt(w.speed))),
+        (fill, format!("var(--m-fill, {})", w.fill)),
+        (play, "var(--m-play, running)".into()),
     ]
 }
 
@@ -1141,7 +1192,7 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         return out;
     }
     let p = match m.reads {
-        Reads::Parent => "--p",
+        Reads::Parent(set) => PASSED[set][0].trim_end_matches("-delay"),
         _ => "--m",
     };
     let mut out = vec![
@@ -1164,7 +1215,7 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
         ("animation-direction", format!("var({p}-dir, {dir})")),
         ("animation-fill-mode", format!("var({p}-fill, {fill})")),
     ];
-    if matches!(m.reads, Reads::Instance | Reads::Parent) {
+    if matches!(m.reads, Reads::Instance | Reads::Parent(_)) {
         out.push(("animation-play-state", format!("var({p}-play, running)")));
     }
     out

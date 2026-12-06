@@ -1064,6 +1064,115 @@ fn a_nested_root_setting_its_clock_reads_the_one_around_it() {
     );
 }
 
+/// Three levels of roots that each set their own clock, the middle one keyed
+/// by the outer instance and holding the inner one directly, keyed by the
+/// middle's timeline: the middle reads the outer clock in one set of passed
+/// properties and passes its own down to the inner in the other, so it never
+/// shadows what it reads.
+///
+/// flip: `motion::passed_set` answering one set at every depth → fails at
+/// "the middle passes its own in the other set".
+#[test]
+fn a_root_passing_its_clock_down_keeps_the_one_it_reads() {
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x45);
+    let page = f.doc.first_page();
+    let frame = |id, parent, index, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Artboard {
+            size: Size::new(40.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let keys = [
+        (0, Value::Number(0.0), Ease::default()),
+        (1000, Value::Number(20.0), Ease::default()),
+    ];
+    let timeline = |id, length_ms| Operation::SetTimeline {
+        id,
+        timeline: Some(Timeline {
+            length_ms,
+            ..Timeline::default()
+        }),
+    };
+    let around = |id| {
+        let mut keyed = track(Property::X, &keys);
+        keyed.by_parent = true;
+        Operation::SetTracks {
+            id,
+            tracks: keyed_by_position([keyed]),
+        }
+    };
+    let (pip, bead, dot, spot, row) = (ids.mint(), ids.mint(), ids.mint(), ids.mint(), ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            frame(pip, page, 1, (600.0, 0.0), "Pip"),
+            frame(bead, pip, 0, (0.0, 0.0), "Bead"),
+            Operation::SetComponent {
+                id: pip,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: bead,
+                tracks: keyed_by_position([track(Property::Y, &keys)]),
+            },
+            frame(dot, page, 2, (700.0, 0.0), "Dot"),
+            frame(spot, dot, 0, (0.0, 0.0), "Spot"),
+            Operation::SetComponent {
+                id: dot,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: spot,
+                tracks: keyed_by_position([track(Property::Y, &keys)]),
+            },
+            timeline(dot, 1500),
+            frame(row, page, 3, (800.0, 0.0), "Row"),
+            Operation::SetComponent {
+                id: row,
+                component: true,
+            },
+            timeline(row, 2000),
+        ]))
+        .unwrap();
+    let (tx, inner) = mastik_core::build::place_instance(&f.doc, &mut ids, pip, dot, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.doc.apply(&Transaction(vec![around(inner)])).unwrap();
+    let (tx, middle) =
+        mastik_core::build::place_instance(&f.doc, &mut ids, dot, row, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.doc.apply(&Transaction(vec![around(middle)])).unwrap();
+    let (tx, _) = mastik_core::build::place_instance(&f.doc, &mut ids, row, f.board, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let row = rule(&css, ".row");
+    assert!(
+        row.contains("--p-delay: var(--m-delay, 0ms);"),
+        "the row's clock, passed down: {row}"
+    );
+    let dot = rule(&css, ".dot");
+    assert!(
+        dot.contains("--q-delay: var(--m-delay, 0ms);"),
+        "the middle passes its own in the other set: {dot}"
+    );
+    assert!(!dot.contains("--p-delay:"), "{dot}");
+    assert!(
+        rule(&css, "  .dot").contains("calc(2000ms / var(--p-speed, 1))"),
+        "the middle plays the row's timeline on the row's clock: {css}"
+    );
+    assert!(
+        rule(&css, "  .pip").contains("calc(1500ms / var(--q-speed, 1))"),
+        "the inner plays the middle's timeline on the middle's clock: {css}"
+    );
+}
+
 /// A main with its root keyed on its own timeline, beside the screen, and its
 /// instance on the screen keyed by the screen's timeline too: x and opacity
 /// by both owners.
