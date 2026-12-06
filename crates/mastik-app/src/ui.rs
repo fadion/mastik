@@ -6306,8 +6306,15 @@ pub fn badge_field(
             ui.spacing_mut().button_padding = egui::Vec2::ZERO;
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.spacing_mut().interact_size = number.size();
+            // `add_sized`'s own child, made here so the number's id is known
+            // before it runs: typed text is held as in `value_field`.
+            let layout = egui::Layout::centered_and_justified(ui.layout().main_dir());
+            let mut boxed = ui.new_child(egui::UiBuilder::new().max_rect(number).layout(layout));
+            let id = boxed.next_auto_id();
+            let read = *value;
+            let held = hold_typed(boxed.ctx(), id, value);
             let dv = build(
-                egui::DragValue::new(value)
+                egui::DragValue::new(&mut *value)
                     .speed(scrub.speed)
                     .range(scrub.range.clone())
                     // As in `value_field_f64`: egui would otherwise rewrite a stored
@@ -6315,7 +6322,10 @@ pub fn badge_field(
                     .clamp_existing_to_range(false)
                     .custom_parser(crate::expr::eval),
             );
-            ui.add_sized(number.size(), scrub_speed_for(ui.ctx(), dv))
+            let resp = boxed.add(scrub_speed_for(boxed.ctx(), dv));
+            keep_typed(boxed.ctx(), id, read, held, value);
+            ui.advance_cursor_after_rect(number);
+            resp
         })
         .inner;
     scrub_cursor(&resp);
@@ -11390,27 +11400,43 @@ fn keep_typed(ctx: &egui::Context, id: egui::Id, read: f64, held: Held, value: &
 /// floats on whatever row it sits in.
 ///
 /// The paint rows and the picker's hex row already are fields, and a second
-/// bordered box for the opacity inside one reads as bolted on.
-pub fn bare_drag_value(ui: &mut egui::Ui, value: egui::DragValue<'_>) -> egui::Response {
-    bare_drag_value_parsed(ui, value, crate::expr::eval)
+/// bordered box for the opacity inside one reads as bolted on. `build` sets the
+/// range, speed and text; typed text is held as in [`value_field`], so a value
+/// that reads back a hair off (an `f32` alpha) keeps a typed decimal point.
+pub fn bare_drag_value(
+    ui: &mut egui::Ui,
+    value: &mut f64,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    bare_drag_value_parsed(ui, value, build, crate::expr::eval)
 }
 
 /// [`bare_drag_value`] reading typed text with `parser` rather than plain
 /// arithmetic — the picker's channel fields, which also take a whole colour.
-pub fn bare_drag_value_parsed<'a>(
+pub fn bare_drag_value_parsed(
     ui: &mut egui::Ui,
-    value: egui::DragValue<'a>,
-    parser: impl 'a + Fn(&str) -> Option<f64>,
+    value: &mut f64,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+    parser: impl Fn(&str) -> Option<f64>,
 ) -> egui::Response {
     ui.scope(|ui| {
         strip_drag_value_chrome(ui);
+        let id = ui.next_auto_id();
+        let before = *value;
+        let held = hold_typed(ui.ctx(), id, value);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the primitive the composed field rows' numbers are built on"
+        )]
+        let dv = build(egui::DragValue::new(&mut *value));
         // No clamping of a stored value outside a caller's `.range(0.0..=100.0)`:
         // egui's default would rewrite it each frame and report a user edit. Both
         // go on last, the `DragValue` being finished.
-        let value = scrub_speed_for(ui.ctx(), value)
+        let dv = scrub_speed_for(ui.ctx(), dv)
             .custom_parser(parser)
             .clamp_existing_to_range(false);
-        let resp = ui.add(value);
+        let resp = ui.add(dv);
+        keep_typed(ui.ctx(), id, before, held, value);
         scrub_cursor(&resp);
         if resp.dragged() {
             wrap_scrub(ui.ctx());
@@ -12605,6 +12631,69 @@ mod keyboard_focus_tests {
             }
         }
         assert_eq!(edges, 1, "one");
+    }
+
+    /// `12.5` typed into a bare or badge field over an `f32` alpha lands as 12.5:
+    /// the field is handed back what it held, not the hair-off value the alpha
+    /// reads back as, so egui keeps the typed decimal point.
+    /// flip: `bare_drag_value_parsed` / `badge_field` skipping `hold_typed` →
+    /// fails at "the decimal point survives".
+    #[test]
+    fn a_typed_decimal_survives_an_f32_round_trip() {
+        for what in ["bare_drag_value", "badge_field"] {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            let mut alpha = 0.0_f32;
+            let mut frame = |events: Vec<egui::Event>| {
+                let raw = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(raw, |ui| {
+                    let mut pct = f64::from(alpha) * 100.0;
+                    match what {
+                        "bare_drag_value" => {
+                            field_row(ui, egui::vec2(120.0, CONTROL_H), |ui| {
+                                bare_drag_value(ui, &mut pct, |d| {
+                                    d.range(0.0..=100.0).max_decimals(0).suffix("%")
+                                })
+                            });
+                        }
+                        _ => {
+                            let scrub = Scrub::whole(0.5).range(0.0..=100.0);
+                            badge_field(ui, "A", 120.0, &mut pct, scrub, |d| {
+                                d.max_decimals(0).suffix("%")
+                            });
+                        }
+                    }
+                    alpha = (pct / 100.0) as f32;
+                });
+            };
+            frame(Vec::new());
+            frame(vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            for c in ["1", "2", ".", "5"] {
+                frame(vec![egui::Event::Text(c.into())]);
+                frame(Vec::new());
+            }
+            frame(vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            frame(Vec::new());
+            assert!(
+                (alpha - 0.125).abs() < 1e-4,
+                "{what}: the decimal point survives: {alpha}"
+            );
+        }
     }
 
     /// A refused `text_field_glyph` typed in keeps the error ring and no typing
@@ -16298,10 +16387,9 @@ mod selection_tests {
 
             let mut v = 12345.0_f64;
             let field = |ui: &mut egui::Ui, v: &mut f64| match what {
-                "bare_drag_value" => {
-                    let dv = egui::DragValue::new(v).custom_formatter(number(2));
-                    field_row(ui, egui::vec2(120.0, 28.0), |ui| bare_drag_value(ui, dv))
-                }
+                "bare_drag_value" => field_row(ui, egui::vec2(120.0, 28.0), |ui| {
+                    bare_drag_value(ui, v, |d| d.custom_formatter(number(2)))
+                }),
                 "badge_field" => badge_field(ui, "W", 120.0, v, Scrub::whole(0.5), |d| {
                     d.custom_formatter(number(2))
                 }),
@@ -16403,12 +16491,9 @@ mod selection_tests {
                 let mut v = at;
                 let scrub = || Scrub::whole(0.5).range(0.0..=100.0);
                 let field = |ui: &mut egui::Ui, v: &mut f64| match what {
-                    "bare_drag_value" => {
-                        let dv = egui::DragValue::new(v)
-                            .range(0.0..=100.0)
-                            .custom_formatter(number(0));
-                        field_row(ui, egui::vec2(120.0, 28.0), |ui| bare_drag_value(ui, dv))
-                    }
+                    "bare_drag_value" => field_row(ui, egui::vec2(120.0, 28.0), |ui| {
+                        bare_drag_value(ui, v, |d| d.range(0.0..=100.0).custom_formatter(number(0)))
+                    }),
                     "badge_field" => badge_field(ui, "W", 120.0, v, scrub(), |d| {
                         d.custom_formatter(number(0))
                     }),

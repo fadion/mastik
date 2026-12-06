@@ -9990,26 +9990,24 @@ impl MastikApp {
                         let hazy = mixed.is_some_and(|m| m.alpha);
                         // A bound paint's `%` is the binding's multiplier, not the alpha drawn.
                         let bound_alpha = self.field_alpha(super::binding::FieldKey::Paint { id, slot });
-                        let mut pct = match bound_alpha {
+                        let mut typed = f64::from(match bound_alpha {
                             Some(a) => a * 100.0,
                             None => paint::alpha_of(brush) * 100.0,
-                        };
-                        #[expect(
-                            clippy::disallowed_methods,
-                            reason = "the number inside a composed field row"
-                        )]
-                        let value = egui::DragValue::new(&mut pct)
-                            .speed(ui::scrub(0.5))
-                            .max_decimals(0)
-                            .range(0.0..=100.0);
-                        // egui appends a suffix after the formatter.
-                        let value = if hazy {
-                            value.custom_formatter(|_, _| "Mixed".into())
-                        } else {
-                            value.suffix("%")
-                        };
+                        });
                         // `ui::bare_drag_value`'s parser drops a typed `%` on both branches.
-                        let resp = ui::bare_drag_value(ui, value);
+                        let resp = ui::bare_drag_value(ui, &mut typed, |value| {
+                            let value = value
+                                .speed(ui::scrub(0.5))
+                                .max_decimals(0)
+                                .range(0.0..=100.0);
+                            // egui appends a suffix after the formatter.
+                            if hazy {
+                                value.custom_formatter(|_, _| "Mixed".into())
+                            } else {
+                                value.suffix("%")
+                            }
+                        });
+                        let pct = typed as f32;
                         match slot {
                             // Into each paint, not the slot's write, which would carry
                             // the stand-in brush to every layer.
@@ -12922,18 +12920,12 @@ impl MastikApp {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut pct = f64::from(color.components[3]) * 100.0;
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "the number inside a composed field row"
-                )]
-                let resp = ui::bare_drag_value(
-                    ui,
-                    egui::DragValue::new(&mut pct)
-                        .suffix("%")
+                let resp = ui::bare_drag_value(ui, &mut pct, |d| {
+                    d.suffix("%")
                         .speed(ui::scrub(0.5))
                         .max_decimals(0)
-                        .range(0.0..=100.0),
-                );
+                        .range(0.0..=100.0)
+                });
                 let next = Brush::Solid(color.with_alpha((pct / 100.0) as f32));
                 self.valve_slot(&resp, id, slot, next);
             });
@@ -15261,7 +15253,6 @@ mod carry_tests {
     ///
     /// Debug-only: egui puts `Style::debug` behind `debug_assertions`.
     #[test]
-    #[expect(clippy::disallowed_methods, reason = "a test's probe widget")]
     fn shrinking_a_paint_list_paints_no_warning_outline() {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
@@ -15275,7 +15266,7 @@ mod carry_tests {
                     carried_unit(ui, false, ("fill-row", i), |ui| {
                         ui::field_row(ui, egui::vec2(200.0, 28.0), |ui| {
                             let mut v = 50.0_f64;
-                            ui::bare_drag_value(ui, egui::DragValue::new(&mut v));
+                            ui::bare_drag_value(ui, &mut v, |d| d);
                         });
                     });
                 }

@@ -1501,23 +1501,18 @@ impl MastikApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Clamped on read too: the range would otherwise clamp an
                 // out-of-range alpha from a file into a write on a bare click.
-                let mut pct = current.components[3].clamp(0.0, 1.0) * 100.0;
+                let mut typed = f64::from(current.components[3].clamp(0.0, 1.0) * 100.0);
                 // Held to its budget, which `channel_fields` leaves it: the theme's
                 // minimum width would push it over the last channel.
                 ui.spacing_mut().interact_size.x = PCT_W;
                 ui.spacing_mut().button_padding.x = 0.0;
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "the number inside a composed field row"
-                )]
-                let r = ui::bare_drag_value(
-                    ui,
-                    egui::DragValue::new(&mut pct)
-                        .suffix("%")
+                let r = ui::bare_drag_value(ui, &mut typed, |d| {
+                    d.suffix("%")
                         .speed(ui::scrub(0.5))
                         .max_decimals(0)
-                        .range(0.0..=100.0),
-                );
+                        .range(0.0..=100.0)
+                });
+                let pct = typed as f32;
                 // 🚨 **This out-clamp stays.** A stop's alpha is clamped on import
                 // and on read, but nothing clamps it on load, so the value is not
                 // 0..1 by construction.
@@ -1687,17 +1682,7 @@ impl MastikApp {
                     let decimals = if format.is_chroma(i) { 2 } else { 0 };
                     // Read only when the edit ends, so a number half-typed is never
                     // mistaken for a colour on the way.
-                    #[expect(
-                        clippy::disallowed_methods,
-                        reason = "the number inside a composed field row"
-                    )]
-                    let field = egui::DragValue::new(&mut v)
-                        .range(0.0..=max)
-                        .speed(ui::scrub(speed))
-                        .max_decimals(decimals)
-                        .custom_formatter(move |n, _| format.channel_text(i, n))
-                        .update_while_editing(false);
-                    ui::bare_drag_value_parsed(ui, field, |s| {
+                    let parse = |s: &str| {
                         let number = crate::expr::eval(s).filter(|n| !hex_not_number(s, *n, max));
                         number.or_else(|| match colour_text::parse(s) {
                             Some(t) => {
@@ -1709,7 +1694,19 @@ impl MastikApp {
                                 None
                             }
                         })
-                    })
+                    };
+                    ui::bare_drag_value_parsed(
+                        ui,
+                        &mut v,
+                        |d| {
+                            d.range(0.0..=max)
+                                .speed(ui::scrub(speed))
+                                .max_decimals(decimals)
+                                .custom_formatter(move |n, _| format.channel_text(i, n))
+                                .update_while_editing(false)
+                        },
+                        parse,
+                    )
                 })
                 .inner
                 .on_hover_text(warn.unwrap_or(name));

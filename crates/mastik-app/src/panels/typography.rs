@@ -2666,18 +2666,12 @@ impl MastikApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mut pct = f64::from(shown.components[3]) * 100.0;
-                        #[expect(
-                            clippy::disallowed_methods,
-                            reason = "the number inside a composed field row"
-                        )]
-                        let resp = ui::bare_drag_value(
-                            ui,
-                            egui::DragValue::new(&mut pct)
-                                .suffix("%")
+                        let resp = ui::bare_drag_value(ui, &mut pct, |d| {
+                            d.suffix("%")
                                 .speed(ui::scrub(0.5))
                                 .max_decimals(0)
-                                .range(0.0..=100.0),
-                        );
+                                .range(0.0..=100.0)
+                        });
                         opacity = Some((resp, pct));
                     });
                 },
@@ -7525,10 +7519,7 @@ mod tests {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mut pct = 100.0_f64;
-                        ui::bare_drag_value(
-                            ui,
-                            egui::DragValue::new(&mut pct).suffix("%").max_decimals(0),
-                        );
+                        ui::bare_drag_value(ui, &mut pct, |d| d.suffix("%").max_decimals(0));
                     });
                 });
                 let _ = reset_slot(ui, true, "Back to the text's own colour");
