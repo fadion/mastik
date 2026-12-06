@@ -4034,15 +4034,10 @@ impl MastikApp {
         let mut ops = Vec::new();
         for &id in ids {
             let axis = |p| {
-                let now = crate::motion::value_at(
-                    &self.session.doc,
-                    cx.owner,
-                    id,
-                    p,
-                    f64::from(cx.at),
-                )
-                .and_then(|v| v.number())
-                .unwrap_or(1.0);
+                let now =
+                    crate::motion::value_at(&self.session.doc, cx.owner, id, p, f64::from(cx.at))
+                        .and_then(|v| v.number())
+                        .unwrap_or(1.0);
                 (now * pct / 100.0).max(0.01)
             };
             let factor = [axis(MotionProperty::ScaleX), axis(MotionProperty::ScaleY)];
