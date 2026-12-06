@@ -287,8 +287,8 @@ impl MastikApp {
 
     /// Motion mode's keys, read ahead of the keymap (`frame_body`) and spent so
     /// it never also sees them: `F6`/`Shift+F6`, `,`/`.`, `[`/`]` and
-    /// `Shift+Space`; with the panel focused, `Home`/`End` move the playhead and
-    /// the arrows and `Delete` act on the picked keys.
+    /// `Shift+Space`; with the panel focused and shown, `Home`/`End` move the
+    /// playhead, `Delete` clears keys and the arrows nudge the picked keys.
     pub(crate) fn motion_keys(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() || self.session.motion.scope.is_none() {
             self.space_tap = None;
@@ -298,7 +298,8 @@ impl MastikApp {
             self.motion_toggle_play();
         }
         use egui::{Key, Modifiers};
-        let focused = self.session.motion.focused;
+        // Focus mode and a compare hide the panel, and with it its keyboard.
+        let focused = self.session.motion.focused && !self.focus && self.session.compare.is_none();
         let pressed = |k: Key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, k));
         if pressed(Key::F6, Modifiers::SHIFT) {
             self.motion_clear_keys();
@@ -330,6 +331,11 @@ impl MastikApp {
             let len = self.motion_timeline().map_or(0, |t| t.length_ms);
             self.motion_seek(f64::from(len));
         }
+        // `Delete` in the focused panel is always a key edit: the picked keys,
+        // or else the selection's keys at the playhead — never the layers.
+        if pressed(Key::Delete, Modifiers::NONE) || pressed(Key::Backspace, Modifiers::NONE) {
+            self.motion_clear_keys();
+        }
         if !self.session.motion.selected.is_empty() {
             for (key, frames) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
                 if pressed(key, Modifiers::SHIFT) {
@@ -338,9 +344,6 @@ impl MastikApp {
                 if pressed(key, Modifiers::NONE) {
                     self.motion_nudge_keys(frames);
                 }
-            }
-            if pressed(Key::Delete, Modifiers::NONE) || pressed(Key::Backspace, Modifiers::NONE) {
-                self.motion_clear_keys();
             }
         }
     }
@@ -478,11 +481,16 @@ impl MastikApp {
                 .selection
                 .ids()
                 .iter()
+                // Only the scope's own timeline: a layer on another screen, or an
+                // instance root's main side, keys on a timeline the panel does
+                // not show.
+                .filter(|id| super::on_scope(doc, **id, cx.owner))
                 .filter_map(|id| doc.get(*id))
                 .flat_map(|n| {
+                    let side = keying::by_parent_in(doc, n.id(), cx.owner);
                     n.tracks()
                         .iter()
-                        .filter(|t| t.key_at(cx.at).is_some())
+                        .filter(|t| t.by_parent == side && t.key_at(cx.at).is_some())
                         .map(|t| KeyRef {
                             node: n.id(),
                             track: t.id,

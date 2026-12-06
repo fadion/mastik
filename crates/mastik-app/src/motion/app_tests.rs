@@ -237,6 +237,48 @@ fn a_move_at_the_playhead_is_a_key_edit() {
     assert_eq!(step.as_deref(), Some("Key Card x"));
 }
 
+/// `Delete` in the focused timeline panel with no key picked clears the
+/// selection's keys at the playhead and leaves the layer; a hidden panel
+/// (focus mode) takes no keys.
+///
+/// flip: `motion_keys` reading `Delete` only with keys picked → fails at "the
+/// key at the playhead is cleared"; dropping the `focus` gate → fails at "a
+/// hidden panel takes no keys".
+#[test]
+fn delete_in_the_focused_panel_clears_keys_not_layers() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.motion.focused = true;
+    let press = |f: &mut F| {
+        let raw = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let ctx = f.ctx.clone();
+        let _ = ctx.run_ui(raw, |ui| f.app.motion_keys(ui.ctx()));
+    };
+    let key_at_500 = |f: &F| {
+        f.app.session.doc.get(f.card).unwrap().tracks()[0]
+            .key_at(500)
+            .is_some()
+    };
+    f.app.focus = true;
+    press(&mut f);
+    assert!(key_at_500(&f), "a hidden panel takes no keys");
+    f.app.focus = false;
+    press(&mut f);
+    assert!(f.app.session.doc.get(f.card).is_some(), "the layer stays");
+    assert!(!key_at_500(&f), "the key at the playhead is cleared");
+}
+
 /// In Motion mode a layer the playhead leaves alone is measured where layout
 /// places it: a free child of an in-flow item whose stored place is not its
 /// slot has its committed bounds, as outside Motion mode.

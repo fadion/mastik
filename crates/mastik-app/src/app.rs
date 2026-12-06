@@ -2869,8 +2869,9 @@ impl MastikApp {
                 self.tab_key(key);
             } else {
                 self.compare_overlay_key(&ctx);
-                // Motion mode's keys are spent first, so `Delete`, the arrows and
-                // the brackets never also reach the keymap's layer actions.
+                // Motion mode's keys are spent first, so the brackets, `Delete` in
+                // the focused panel and the arrows over picked keys never also
+                // reach the keymap's layer actions.
                 if self.motion_mode() {
                     self.motion_keys(&ctx);
                 }

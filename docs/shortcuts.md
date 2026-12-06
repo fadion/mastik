@@ -431,13 +431,14 @@ consumed, so the keymap's layer actions never also read it.
 | `Shift+Space` | play / pause. `canvas::space_down` ignores `Space` under `Shift`, so it never pans |
 | `Space` tap | play / pause: a bare `Space` pressed and released within `SPACE_TAP_S` (0.25 s) with no pointer button down meanwhile (`MastikApp::space_tapped`). Held, it pans the canvas (`canvas::space_down`); a press during the hold makes it a pan, so it never plays |
 
-While the timeline panel has focus (a press in it; a press outside gives it up):
+While the timeline panel has focus (a press in it; a press outside gives it up) and is shown
+(focus mode and a compare hide it, and its keys with it):
 
 | Key | Action |
 |---|---|
 | `Home` / `End` | the playhead to the start / end |
-| `←` / `→` | the picked keys one frame earlier / later; `Shift`: ten frames |
-| `Delete` · `Backspace` | clear the picked keys |
+| `←` / `→` | the picked keys one frame earlier / later; `Shift`: ten frames. With none picked they move the selection, as outside the panel |
+| `Delete` · `Backspace` | clear the picked keys, or with none picked the selection's keys at the playhead; never the layers |
 
 In the lanes, a press on a key picks it and `Shift` adds or takes it out; a drag on empty lane
 under the command key boxes keys, replacing the picked ones, and under `Shift` adds to them
