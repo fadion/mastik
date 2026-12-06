@@ -349,9 +349,10 @@ impl Player {
             .map(|(.., w)| *w)
             .filter(|_| self.placed == Some(p));
         self.placed = Some(p);
-        // While play moves every frame is drawn anyway, so only what shows is.
+        // While play moves every frame is drawn anyway, so little more than
+        // what shows is: a fling moves the stage after this frame read it.
         let overscan = match self.play.is_moving() {
-            true => 0.0,
+            true => shell::MOVING_OVERSCAN,
             false => shell::OVERSCAN,
         };
         let scroll = Vec2::new(stage_x, stage_y);

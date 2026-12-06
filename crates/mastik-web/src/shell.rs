@@ -302,6 +302,11 @@ pub fn hint_density(p: &Placement, dpr: f64) -> f64 {
 /// nothing in play moves.
 pub const OVERSCAN: f64 = 0.25;
 
+/// [`OVERSCAN`] while play moves and every frame is drawn anyway: enough to
+/// cover the stage's scroll between reading it and the paint, about 50 CSS
+/// pixels on a phone's room, against a fling's 30 or so a frame.
+pub const MOVING_OVERSCAN: f64 = 0.0625;
+
 /// The part of `p`'s screen the page draws, in CSS pixels from the screen's
 /// top-left: the room grown by `overscan` of itself each way, centred on what a
 /// `room` scrolled to `scroll` shows and held to the screen, on whole device
@@ -445,12 +450,13 @@ mod tests {
 
     /// A tall screen is drawn only round what the room shows, one size wherever
     /// it is, kept while a small scroll stays inside it with room to spare and
-    /// moved by a longer one; with no overscan it is what shows. A screen that
-    /// fits is drawn whole, and one scrolled out of view not at all.
+    /// moved by a longer one; with no overscan it is what shows, and while play
+    /// moves a fling's frame of lag past it. A screen that fits is drawn whole,
+    /// and one scrolled out of view not at all.
     ///
     /// flip: `window` answering the whole screen → fails at "the room's part";
     /// `span` leaving its start off the grid and snapping its end → fails at
-    /// "one size".
+    /// "one size"; `MOVING_OVERSCAN` at 0 → fails at "a fling's frame of lag".
     #[test]
     fn a_tall_screen_is_drawn_round_what_shows() {
         let room = Size::new(390.0, 844.0);
@@ -481,6 +487,19 @@ mod tests {
             still,
             Some(Rect::new(0.0, 1000.0, 390.0, 1844.0)),
             "what shows"
+        );
+        // While play moves, a fling's scroll between the read and the paint.
+        let moving = window(
+            &tall,
+            room,
+            Vec2::new(0.0, 1000.0),
+            3.0,
+            MOVING_OVERSCAN,
+            None,
+        );
+        assert!(
+            moving.is_some_and(|m| m.contains_rect(Rect::new(0.0, 960.0, 390.0, 1884.0))),
+            "a fling's frame of lag: {moving:?}"
         );
 
         // Off a whole device pixel, its start falls back onto one.
