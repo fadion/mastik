@@ -201,7 +201,10 @@ compose both, but for a React or Vue use (*Two owners in code*).
   an instance's track to its main track by track.
 - **An instance root's `by_parent` tracks are its use, not an override**, as its placement is:
   only the main-side tracks compare with the main's (`reset::overrides`), a reset puts the main's
-  back beside them, and a push leaves them on the root (`reset::pushed_side`).
+  back beside them, and a push leaves them on the root (`reset::pushed_side`). A main's track
+  `motion::check` refuses beside them stays off the root and is no override either: the root's
+  own track wins, so a reset leaves the main's off and a push leaves it on the main
+  (`reset::held_beside`).
 - **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
   a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
   it too; the inspector names its override *Motion* (`card_of`).

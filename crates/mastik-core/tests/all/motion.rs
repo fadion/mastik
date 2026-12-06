@@ -431,6 +431,69 @@ fn a_mains_new_track_the_copy_cannot_hold_stays_off_it() {
     );
 }
 
+/// A main's track that an instance holds off beside its own screen track — a
+/// rotation beside a path, one fill keyed on both timelines — is no override:
+/// the instance shows none, its reset commits, and a push of another override
+/// leaves the held-off track on the main.
+///
+/// flip: `root_tracks` comparing against the main's whole list → fails at "no
+/// override"; `pushed_side` sending the copy's main side alone → fails at "the
+/// main keeps its track".
+#[test]
+fn a_mains_track_an_instance_holds_off_is_no_override() {
+    use mastik_core::push::{self, Kind};
+    use mastik_core::reset;
+    for fill in [false, true] {
+        let mut f = instance();
+        let (main, inst) = (f.main, f.instance);
+        let (mut own, theirs) = if fill {
+            let item = f.ids.mint_item();
+            let mut pair = [Property::Fill(item); 2].map(|p| track(&mut f.ids, p, &[(0, 0.0)]));
+            for t in &mut pair {
+                t.value.keys[0].value = Value::Color(mastik_core::peniko::Color::BLACK);
+            }
+            let [a, b] = pair;
+            (a, b)
+        } else {
+            let route = f.doc.get(main).unwrap().children()[0];
+            let along = Property::Path {
+                layer: route,
+                turn: false,
+            };
+            (
+                track(&mut f.ids, along, &[(0, 0.0), (500, 1.0)]),
+                track(&mut f.ids, Property::Rotation, &[(0, 0.0), (500, 90.0)]),
+            )
+        };
+        own.value.by_parent = true;
+        f.doc.apply(&set(inst, vec![own.clone()])).unwrap();
+        commit(&mut f, set(main, vec![theirs.clone()]));
+        assert_eq!(f.doc.get(inst).unwrap().tracks(), [own.clone()], "held off");
+        assert!(reset::overrides(&f.doc, inst).is_empty(), "no override");
+
+        let fade = track(&mut f.ids, Property::Opacity, &[(0, 0.0), (500, 1.0)]);
+        commit(&mut f, set(main, vec![theirs.clone(), fade.clone()]));
+        let mut faded = fade.clone();
+        faded.value.keys[1].ms = 800;
+        f.doc
+            .apply(&set(inst, vec![own.clone(), faded.clone()]))
+            .unwrap();
+        let mut reset_doc = f.doc.clone();
+        let reset = reset::reset_fields(&reset_doc, &[inst]);
+        reset_doc
+            .apply(&Transaction(reset))
+            .expect("the reset commits");
+        assert_eq!(reset_doc.get(inst).unwrap().tracks(), [fade, own], "reset");
+        let tx = Transaction(push::push(&f.doc, Kind::All, inst, &mut f.ids));
+        commit(&mut f, tx);
+        assert_eq!(
+            f.doc.get(main).unwrap().tracks(),
+            [theirs, faded],
+            "the main keeps its track"
+        );
+    }
+}
+
 /// Duplicating a keyed screen carries its timeline and its layers' tracks.
 ///
 /// flip: `remap_subtree` writing no tracks → fails at "tracks carried".
