@@ -50,8 +50,8 @@ pub fn read(
         .filter_map(|&(id, main)| {
             let around = keying::owner(doc, id);
             let shown = scope.is_none_or(|s| s == main || Some(s) == around);
-            (moving.contains(&main) && shown)
-                .then(|| instance_json(doc, id, main, around, &mut notes))
+            let moves = moving.contains(&main) || !overridden(doc, id).is_empty();
+            (moves && shown).then(|| instance_json(doc, id, main, around, at, &mut notes))
         })
         .collect();
     // A main's timeline plays only through its instances; a variant's plays
@@ -91,11 +91,15 @@ fn scope_of(doc: &Document, id: NodeId) -> Result<NodeId, String> {
     {
         return Ok(main);
     }
-    keying::owner(doc, id).ok_or_else(|| {
-        format!(
-            "`{wire}` is on no timeline: a timeline belongs to a top-level frame or a main, and the inside of an instance plays its main's"
-        )
-    })
+    // The inside of an instance plays its main's, its own keys included.
+    keying::owner(doc, id)
+        .or_else(|| {
+            let root = mastik_core::component::instance_root(doc, id)?;
+            mastik_core::component::main_of(doc, root)
+        })
+        .ok_or_else(|| {
+            format!("`{wire}` is on no timeline: a timeline belongs to a top-level frame or a main")
+        })
 }
 
 fn all_nodes(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
@@ -537,11 +541,13 @@ fn start_words(s: Start) -> &'static str {
 /// An instance that plays its main's timeline: which, how its clock plays it,
 /// and the timeline it sits on, so a stagger reads in one place. Under a scroll
 /// or view drive the clock is not read, which a clock of its own is noted for.
+/// Tracks the copy overrides are its `layers`, sampled at `at` on its clock.
 fn instance_json(
     doc: &Document,
     id: NodeId,
     main: NodeId,
     around: Option<NodeId>,
+    at: &[u32],
     notes: &mut Vec<String>,
 ) -> Json {
     let timeline = keying::timeline_of(doc, id);
@@ -603,6 +609,114 @@ fn instance_json(
     out["says"] = json!(parts.join(", "));
     if !own.is_empty() {
         out["clock"] = serde_json::to_value(own).unwrap_or_default();
+    }
+    let overridden = overridden(doc, id);
+    if overridden.is_empty() {
+        return out;
+    }
+    // What the copy keys for itself, which it plays in place of its main's.
+    out["layers"] = json!(
+        overridden
+            .iter()
+            .filter_map(|(layer, tracks)| {
+                let n = doc.get(*layer)?;
+                let mut row = named(doc, *layer);
+                row["tracks"] = json!(
+                    tracks
+                        .iter()
+                        .map(|t| json!({
+                            "property": serde_json::to_value(t.property).unwrap_or_default(),
+                            "track": keying::track_name(n, t.property),
+                            "says": keys_words(t),
+                        }))
+                        .collect::<Vec<_>>()
+                );
+                Some(row)
+            })
+            .collect::<Vec<_>>()
+    );
+    if !at.is_empty() {
+        use mastik_core::motion::eval::{At, timeline_at};
+        let length = f64::from(timeline.length_ms);
+        let late = mastik_core::list::stagger_of(doc, id);
+        out["at"] = json!(
+            at.iter()
+                .map(|&ms| {
+                    let here = match timeline.drive.is_time() {
+                        false => f64::from(ms),
+                        true => match timeline_at(&clock, length, f64::from(ms) - late) {
+                            At::Ms(t) => t,
+                            At::Design => f64::from(timeline.design_ms),
+                        },
+                    };
+                    let layers: Vec<Json> = overridden
+                        .iter()
+                        .filter_map(|(layer, tracks)| {
+                            let n = doc.get(*layer)?;
+                            let values: serde_json::Map<String, Json> = tracks
+                                .iter()
+                                .map(|t| {
+                                    let v = sampled(n, t, timeline.length_ms, here);
+                                    (
+                                        keying::track_name(n, t.property),
+                                        json!(value_words(t.property, v)),
+                                    )
+                                })
+                                .collect();
+                            Some(json!({ "id": layer.to_wire(), "name": n.name(), "values": values }))
+                        })
+                        .collect();
+                    let mut sample = json!({ "ms": ms, "layers": layers });
+                    if (here - f64::from(ms)).abs() > 0.5 {
+                        sample["on_timeline_ms"] = json!(here.round());
+                    }
+                    sample
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    out
+}
+
+/// The layers of the instance `root` whose tracks on its main's timeline are
+/// its own, overriding its main's, with those tracks: an inside layer whose
+/// track list differs from its source's, and the root's main-side tracks where
+/// they differ from its main's root.
+fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
+    let main_side = |id: NodeId| -> Vec<&Track> {
+        doc.get(id)
+            .map(|n| {
+                n.tracks()
+                    .iter()
+                    .filter(|t| !t.by_parent)
+                    .map(|t| &t.value)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for id in mastik_core::reset::scope_nodes(doc, root) {
+        let Some(n) = doc.get(id) else { continue };
+        let tracks = match id == root {
+            true => {
+                let mine = main_side(root);
+                let source = mastik_core::reset::source_of(doc, root).map(main_side);
+                if source.unwrap_or_default() == mine {
+                    continue;
+                }
+                mine
+            }
+            false => {
+                let own = mastik_core::reset::overrides(doc, id)
+                    .iter()
+                    .any(|o| matches!(o.reset, mastik_core::Operation::SetTracks { .. }));
+                if !own {
+                    continue;
+                }
+                n.tracks().iter().map(|t| &t.value).collect()
+            }
+        };
+        out.push((id, tracks));
     }
     out
 }

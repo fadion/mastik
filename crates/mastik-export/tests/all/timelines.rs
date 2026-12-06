@@ -221,13 +221,9 @@ fn keys_past_the_length_never_play() {
     assert_eq!(of(late), Some("100%"), "the design shows");
 }
 
-/// A held instance names the frame the evaluator shows: its negative delay
-/// through its speed, within the timeline's length.
-///
-/// flip: `instance_json` naming the delay alone → fails at "through its speed".
-#[test]
-fn a_held_instance_names_the_frame_it_shows() {
-    use mastik_core::motion::{InstanceClock, Repeat};
+/// A *Card* main on a 1000 ms timeline whose *Dot* is keyed X 0 → 20 px over
+/// it, and an instance of Card on a screen; the document and the instance.
+fn card_on_screen() -> (Document, NodeId) {
     let mut ids = IdSource::new(0x7D);
     let root = ids.mint();
     let mut doc = Document::new(root);
@@ -256,6 +252,17 @@ fn a_held_instance_names_the_frame_it_shows() {
     .unwrap();
     let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, main, board, None).unwrap();
     doc.apply(&tx).unwrap();
+    (doc, inst)
+}
+
+/// A held instance names the frame the evaluator shows: its negative delay
+/// through its speed, within the timeline's length.
+///
+/// flip: `instance_json` naming the delay alone → fails at "through its speed".
+#[test]
+fn a_held_instance_names_the_frame_it_shows() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let (doc, inst) = card_on_screen();
     let says = |doc: &Document, delay: i32| {
         let mut doc = doc.clone();
         doc.apply(&Transaction(vec![Operation::SetClock {
@@ -279,5 +286,31 @@ fn a_held_instance_names_the_frame_it_shows() {
     assert!(
         says(&doc, -5000).contains("held at 1000 ms"),
         "within the length"
+    );
+}
+
+/// A copy that overrides its main's track lists its own under its instance,
+/// sampled on the instance's clock, and a read of that layer is not refused.
+///
+/// flip: `overridden` finding no layer → fails at "the copy's own keys".
+#[test]
+fn an_instances_own_tracks_are_read() {
+    let (mut doc, inst) = card_on_screen();
+    let dot = doc.get(inst).unwrap().children()[0];
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: dot,
+        tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, 300.0)])]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = timelines::read(&doc, &res, Some(dot), &[1000]).unwrap();
+    let instance = &out["instances"][0];
+    assert_eq!(
+        instance["layers"][0]["tracks"][0]["says"], "0 px at 0 ms, linear to 300 px at 1000 ms",
+        "the copy's own keys: {out}"
+    );
+    assert_eq!(
+        instance["at"][0]["layers"][0]["values"]["x"], "300 px",
+        "{out}"
     );
 }
