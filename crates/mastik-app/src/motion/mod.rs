@@ -1525,12 +1525,19 @@ pub(crate) fn move_keys(
     design_ms: u32,
     length_ms: u32,
 ) -> (Transaction, Vec<KeyRef>) {
+    let delta = group_delta(keys, delta, length_ms);
+    shift_keys(doc, res, keys, copy, design_ms, |ms| i64::from(ms) + delta)
+}
+
+/// `delta` stopped where the earliest of `keys` would pass 0 or the latest
+/// `length_ms`: [`move_keys`]' group bound, shared with the lanes' drag ghosts
+/// so the preview shows where the release lands.
+pub(crate) fn group_delta(keys: &[KeyRef], delta: i64, length_ms: u32) -> i64 {
     let first = keys.iter().map(|k| i64::from(k.ms)).min().unwrap_or(0);
     let last = keys.iter().map(|k| i64::from(k.ms)).max().unwrap_or(0);
     // A key already past the end may still move left, never further right.
     let hi = (i64::from(length_ms) - last).max(0);
-    let delta = delta.clamp(-first, hi.max(-first));
-    shift_keys(doc, res, keys, copy, design_ms, |ms| i64::from(ms) + delta)
+    delta.clamp(-first, hi.max(-first))
 }
 
 /// The keys `keys` all moved to `to` ms: the Key popover's *Time* over keys that

@@ -391,8 +391,8 @@ impl MastikApp {
         }
     }
 
-    /// The edit setting every key in `refs` to `v`.
-    fn key_value_tx(
+    /// The edit setting every key in `refs` to `v`, or why a key may not take it.
+    pub(crate) fn key_value_tx(
         &self,
         refs: &[KeyRef],
         v: Value,

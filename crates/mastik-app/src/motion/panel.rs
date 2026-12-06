@@ -359,7 +359,23 @@ impl MastikApp {
         }
         // `Delete` in the focused panel is always a key edit: the picked keys,
         // or else the selection's keys at the playhead — never the layers.
-        if pressed(Key::Delete, Modifiers::NONE) || pressed(Key::Backspace, Modifiers::NONE) {
+        // Spent under any modifier, since the keymap's `Delete` answers to
+        // `⌘⌫`/`Ctrl+Delete` too and `consume_key` would leave those queued.
+        let delete = ctx.input_mut(|i| {
+            let before = i.events.len();
+            i.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::Key {
+                        key: Key::Delete | Key::Backspace,
+                        pressed: true,
+                        ..
+                    }
+                )
+            });
+            i.events.len() != before
+        });
+        if delete {
             self.motion_clear_keys();
         }
         if !self.session.motion.selected.is_empty() {
@@ -495,7 +511,7 @@ impl MastikApp {
 
     /// `Shift+F6`: clear the keys picked in the panel, or the keys at the playhead
     /// on the selection.
-    fn motion_clear_keys(&mut self) {
+    pub(super) fn motion_clear_keys(&mut self) {
         let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
             return;
         };
@@ -1943,11 +1959,11 @@ impl MastikApp {
                 None => raw.round() as i64,
             };
             ui.data_mut(|d| d.insert_temp(drag_id, drag.clone()));
-            // The keys' new places, as ghosts.
+            // The keys' new places, as ghosts, stopped as the group stops.
+            let delta = super::group_delta(&self.session.motion.selected, drag.delta, t.length_ms);
             for h in key_rects.iter().filter(|h| all_on(h)) {
                 let ms = h.keys.first().map_or(0, |k| k.ms);
-                let x =
-                    x_of((f64::from(ms) + drag.delta as f64).clamp(0.0, f64::from(t.length_ms)));
+                let x = x_of((f64::from(ms) + delta as f64).clamp(0.0, f64::from(t.length_ms)));
                 let r = match h.summary {
                     true => KEY_R - 1.0,
                     false => KEY_R,
@@ -2008,8 +2024,9 @@ impl MastikApp {
             && (resp.clicked() || resp.dragged())
             && let Some(p) = pointer
             // A click on an instance's read-only bar is half of the double-click
-            // that goes to its main, never a scrub; a drag over it still scrubs.
-            && !(resp.clicked() && bars.iter().any(|(r, _)| r.contains(p)))
+            // that goes to its main, never a scrub; a drag over it still scrubs,
+            // and a click on a diamond drawn over it still picks.
+            && !(resp.clicked() && on_key(p).is_none() && bars.iter().any(|(r, _)| r.contains(p)))
             && !matches!(act, Some(LaneAct::GoMain(_)))
         {
             match (resp.clicked(), on_key(p)) {

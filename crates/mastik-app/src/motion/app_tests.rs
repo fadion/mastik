@@ -550,6 +550,37 @@ fn delete_in_the_focused_panel_clears_keys_not_layers() {
     assert!(!key_at_500(&f), "the key at the playhead is cleared");
 }
 
+/// `⌘⌫` and `Ctrl+Delete` in the focused timeline panel, through whole frames
+/// and the keymap, clear the keys at the playhead and leave the layer.
+///
+/// flip: `motion_keys` spending `Delete` under no modifier only → fails at
+/// "the layer stays".
+#[test]
+fn a_modified_delete_in_the_focused_panel_leaves_the_layer() {
+    for (key, mods) in [
+        (egui::Key::Backspace, egui::Modifiers::COMMAND),
+        (egui::Key::Delete, egui::Modifiers::CTRL),
+    ] {
+        let mut f = fixture();
+        f.app.set_motion_mode(true);
+        f.app.motion_seek(500.0);
+        f.app.session.refresh_playhead();
+        held_pass(&mut f, vec![], egui::Modifiers::NONE);
+        f.app.session.motion.focused = true;
+        let keyed = |f: &F| {
+            f.app
+                .session
+                .doc
+                .get(f.card)
+                .is_some_and(|n| n.tracks()[0].key_at(500).is_some())
+        };
+        assert!(keyed(&f), "fixture");
+        tap(&mut f, key, mods);
+        assert!(f.app.session.doc.get(f.card).is_some(), "the layer stays");
+        assert!(!keyed(&f), "{key:?}: the key at the playhead is cleared");
+    }
+}
+
 /// In Motion mode a layer the playhead leaves alone is measured where layout
 /// places it: a free child of an in-flow item whose stored place is not its
 /// slot has its committed bounds, as outside Motion mode.
@@ -1779,6 +1810,100 @@ fn a_double_click_on_an_instance_bar_goes_to_its_main() {
     held_pass(&mut f, vec![], none);
     assert_eq!(f.app.session.motion.scope, Some(main), "the main's view");
     assert_eq!(f.app.session.motion.playhead, before, "no scrub");
+}
+
+/// A click on a nested instance's own diamond inside its bar's span picks the
+/// diamond's keys.
+///
+/// flip: the lanes' bar guard standing aside for every click on the bar →
+/// fails at "the diamond picks".
+#[test]
+fn a_diamond_over_an_instance_bar_picks() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let (main, dot) = (f.app.session.ids.mint(), f.app.session.ids.mint());
+    let keyed = |ids: &mut IdSource, property, by_parent, to: f64, at: [u32; 2]| {
+        Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: at
+                    .iter()
+                    .zip([0.0, to])
+                    .map(|(&ms, v)| Key {
+                        ms,
+                        value: Value::Number(v),
+                        ease: Ease::default(),
+                    })
+                    .collect(),
+                by_parent,
+            },
+        )
+    };
+    let fade = keyed(
+        &mut f.app.session.ids,
+        Property::Opacity,
+        false,
+        1.0,
+        [0, 1000],
+    );
+    let frame = |id, parent, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(80.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((600.0, 0.0))),
+        name: Some(name.into()),
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(main, page, "Reveal"),
+        frame(dot, main, "Dot"),
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![fade],
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+    ])));
+    let (tx, inst) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        f.screen,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let side = mastik_core::keying::by_parent_in(&f.app.session.doc, inst, f.screen);
+    let slide = keyed(&mut f.app.session.ids, Property::X, side, 40.0, [0, 250]);
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetTracks {
+        id: inst,
+        tracks: vec![slide],
+    }])));
+    let l = lanes(&mut f);
+    let none = egui::Modifiers::NONE;
+    let out = held_pass(&mut f, vec![], none);
+    let bar = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t.starts_with("plays Reveal"))
+        .map(|(_, r)| r)
+        .expect("the instance's bar");
+    let at = egui::pos2(l.at0 + (l.at500 - l.at0) / 2.0, bar.center().y);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let picked = &f.app.session.motion.selected;
+    assert!(
+        picked.iter().any(|k| k.node == inst && k.ms == 250),
+        "the diamond picks: {picked:?}"
+    );
 }
 
 /// A nested use of a main that plays in view shows its bar in the screen's
@@ -3088,6 +3213,314 @@ fn escape_mid_key_drag_calls_it_off() {
     let keys = key_times(&f);
     assert_eq!(keys[0][1], 500, "the key stays: {keys:?}");
     assert_eq!(f.app.session.history.undo_depth(), depth, "no step");
+}
+
+/// A right-click mid-drag of a key calls the drag off as `Escape` does, and a
+/// `Shift` box called off by `Escape` picks nothing on release.
+///
+/// flip: `called_off` not removing the box → fails at "the box picks nothing".
+#[test]
+fn a_right_click_or_escape_calls_off_a_key_drag_or_box() {
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+    let depth = f.app.session.history.undo_depth();
+    let mut at = egui::pos2(l.at500 + 6.0, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    for _ in 0..15 {
+        at.x += 4.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    let right = egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: none,
+    };
+    held_pass(&mut f, vec![right], none);
+    held_pass(&mut f, vec![], none);
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let keys = key_times(&f);
+    assert_eq!(keys[0][1], 500, "the key stays: {keys:?}");
+    assert_eq!(f.app.session.history.undo_depth(), depth, "no step");
+
+    let mut f = fixture();
+    let l = lanes(&mut f);
+    let from = egui::pos2(l.at500 + 30.0, l.x_row + 6.0);
+    let mut to = from;
+    held_pass(&mut f, vec![egui::Event::PointerMoved(from)], shift);
+    held_pass(&mut f, vec![press(from, true, shift)], shift);
+    for _ in 0..12 {
+        to.x -= 4.0;
+        to.y -= 1.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(to)], shift);
+    }
+    assert!(to.x < l.at500, "fixture: the box spans the key");
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: shift,
+    };
+    held_pass(&mut f, vec![escape], shift);
+    held_pass(&mut f, vec![], shift);
+    held_pass(&mut f, vec![press(to, false, shift)], shift);
+    held_pass(&mut f, vec![], none);
+    assert!(
+        f.app.session.motion.selected.is_empty(),
+        "the release picks nothing"
+    );
+    // A plain scrub after it: a box left over would end it picking the key.
+    let mut scrub = to;
+    held_pass(&mut f, vec![press(scrub, true, none)], none);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(scrub)], none);
+    for _ in 0..6 {
+        scrub.x -= 4.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(scrub)], none);
+    }
+    held_pass(&mut f, vec![press(scrub, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    assert!(
+        f.app.session.motion.selected.is_empty(),
+        "the box picks nothing: {:?}",
+        f.app.session.motion.selected
+    );
+}
+
+/// A group of keys dragged stops where its first would pass 0 or its last the
+/// length, so the drag's ghosts and its release agree; a key past the end may
+/// move left only.
+///
+/// flip: `group_delta` clamping each key alone → fails at "keeps its spacing".
+#[test]
+fn a_key_drag_stops_as_a_group() {
+    let f = fixture();
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    let keys = |ms: &[u32]| -> Vec<super::KeyRef> {
+        ms.iter()
+            .map(|&ms| super::KeyRef {
+                node: f.card,
+                track,
+                ms,
+            })
+            .collect()
+    };
+    assert_eq!(
+        super::group_delta(&keys(&[100, 500]), -600, 1000),
+        -100,
+        "keeps its spacing"
+    );
+    assert_eq!(super::group_delta(&keys(&[200, 800]), 900, 1000), 200);
+    assert_eq!(super::group_delta(&keys(&[500, 3000]), 100, 1000), 0);
+    assert_eq!(super::group_delta(&keys(&[500, 3000]), -2600, 1000), -500);
+}
+
+/// A key past the length is drawn at the lane's end, on its track row and its
+/// layer's row, and dragged from there it lands where the pointer points.
+///
+/// flip: the drag counting from the end instead of the key's stored time →
+/// fails at "lands at 500".
+#[test]
+fn a_key_past_the_length_drags_from_its_own_time() {
+    let mut f = fixture();
+    let mut track = f.app.session.doc.get(f.card).unwrap().tracks()[0].clone();
+    track.value.keys[1].ms = 3000;
+    let id = track.id;
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetTracks {
+        id: f.card,
+        tracks: vec![track],
+    }])));
+    let len = mastik_core::keying::timeline_of(&f.app.session.doc, f.screen).length_ms;
+    assert!(len < 3000, "fixture: the key is past the length");
+    let l = lanes(&mut f);
+    // With nothing selected the inspector is short and leaves the lane's end
+    // open to the pointer.
+    f.app.session.selection.clear();
+    for _ in 0..4 {
+        held_pass(&mut f, vec![], egui::Modifiers::NONE);
+    }
+    let px_per_ms = (l.at500 - l.at0) / 500.0;
+    let end = l.at0 + px_per_ms * len as f32;
+    let none = egui::Modifiers::NONE;
+    let on_layer = egui::pos2(end, l.layer);
+    assert_eq!(
+        f.ctx.layer_id_at(on_layer).map(|l| l.order),
+        Some(egui::Order::Background),
+        "fixture: the lane's end is open"
+    );
+    held_pass(&mut f, vec![egui::Event::PointerMoved(on_layer)], none);
+    held_pass(&mut f, vec![press(on_layer, true, none)], none);
+    held_pass(&mut f, vec![press(on_layer, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    assert!(
+        f.app.session.motion.selected.iter().any(|k| k.ms == 3000),
+        "the layer row's diamond sits at the end"
+    );
+    f.app.session.motion.selected.clear();
+    let mut at = egui::pos2(end, l.x_row);
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    let steps = 20;
+    let dx = (l.at500 - end) / steps as f32;
+    for _ in 0..steps {
+        at.x += dx;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let n = f.app.session.doc.get(f.card).unwrap();
+    let t = n.tracks().iter().find(|t| t.id == id).unwrap();
+    let last = t.keys.last().unwrap().ms;
+    assert!(last.abs_diff(500) <= 20, "lands at 500: {last}");
+}
+
+/// `Shift+F6` with no key picked clears only the scope's keys at the playhead:
+/// not a selected layer's on another screen, nor an instance root's main side.
+///
+/// flip: `motion_clear_keys` dropping the `on_scope` filter → fails at "the
+/// other screen's layer keeps its key"; dropping the side filter → fails at
+/// "the main's side untouched".
+#[test]
+fn shift_f6_clears_only_the_scopes_own_keys() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let (other, far, dot) = (
+        f.app.session.ids.mint(),
+        f.app.session.ids.mint(),
+        f.app.session.ids.mint(),
+    );
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].clone();
+    let x = |ids: &mut IdSource, by_parent| {
+        let mut t = track.clone();
+        t.id = ids.mint_item();
+        t.value.by_parent = by_parent;
+        t
+    };
+    let far_x = x(&mut f.app.session.ids, false);
+    let main_x = x(&mut f.app.session.ids, false);
+    let frame = |id, parent, at: f64, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(40.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((at, 0.0))),
+        name: Some(name.into()),
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(other, page, 600.0, "Other"),
+        frame(far, other, 0.0, "Far"),
+        Operation::SetTracks {
+            id: far,
+            tracks: vec![far_x],
+        },
+        frame(dot, page, 1200.0, "Dot"),
+        Operation::SetComponent {
+            id: dot,
+            component: true,
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![main_x],
+        },
+    ])));
+    let (tx, inst) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        dot,
+        f.screen,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let side = mastik_core::keying::by_parent_in(&f.app.session.doc, inst, f.screen);
+    assert!(
+        side,
+        "fixture: the screen keys an instance root on its own side"
+    );
+    let screen_x = x(&mut f.app.session.ids, true);
+    let mut both = f.app.session.doc.get(inst).unwrap().tracks().to_vec();
+    both.push(screen_x);
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetTracks {
+        id: inst,
+        tracks: both,
+    }])));
+    f.app.session.selection.set(vec![f.card, far, inst]);
+    f.app.set_motion_mode(true);
+    assert_eq!(f.app.session.motion.scope, Some(f.screen), "fixture");
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.motion.selected.clear();
+    f.app.motion_clear_keys();
+    let at_500 = |f: &F, id: NodeId, by_parent: bool| {
+        f.app.session.doc.get(id).unwrap().tracks().iter().any(|t| {
+            t.by_parent == by_parent && t.property == Property::X && t.key_at(500).is_some()
+        })
+    };
+    assert!(!at_500(&f, f.card, false), "the scope's layer is cleared");
+    assert!(
+        !at_500(&f, inst, true),
+        "the instance's screen side is cleared"
+    );
+    assert!(
+        at_500(&f, far, false),
+        "the other screen's layer keeps its key"
+    );
+    assert!(at_500(&f, inst, false), "the main's side untouched");
+}
+
+/// The Key popover's *Value* refuses a value that would leave the layer off
+/// its design: a scale key at the design time set off 100%.
+///
+/// flip: `key_value_tx` without its `breaks_design` check → fails at "refused".
+#[test]
+fn a_key_value_off_the_design_is_refused() {
+    let mut f = fixture();
+    let mut ids = IdSource::new(0x7B);
+    let scale = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::ScaleX,
+            keys: [(0, 1.0), (500, 1.5)]
+                .map(|(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::default(),
+                })
+                .to_vec(),
+            by_parent: false,
+        },
+    );
+    let id = scale.id;
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetTracks {
+        id: f.card,
+        tracks: vec![scale],
+    }])));
+    let design_ms = mastik_core::keying::timeline_of(&f.app.session.doc, f.screen).design_ms;
+    assert_eq!(design_ms, 0, "fixture");
+    let key = super::KeyRef {
+        node: f.card,
+        track: id,
+        ms: 0,
+    };
+    let got = f.app.key_value_tx(&[key], Value::Number(0.5), design_ms);
+    assert!(
+        got.as_ref()
+            .is_err_and(|e| e.starts_with("That key can't take this value")),
+        "refused: {got:?}"
+    );
+    let mid = super::KeyRef { ms: 500, ..key };
+    assert!(
+        f.app
+            .key_value_tx(&[mid], Value::Number(2.0), design_ms)
+            .is_ok()
+    );
 }
 
 /// A Shift+click that picks a second key puts the Key popover away.
