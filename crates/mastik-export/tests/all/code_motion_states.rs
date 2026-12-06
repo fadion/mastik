@@ -516,3 +516,85 @@ fn an_instance_holding_its_own_reaction_stays_a_use() {
         assert!(out.inlined.is_empty(), "a use: {:?}", out.inlined);
     }
 }
+
+/// A variant whose rule differs from the default's but whose timeline is the
+/// default's plays it under the class its root wears, in React and Vue alike.
+///
+/// flip: `motion::rules_of` writing the default's motion under its own class
+/// alone → fails at "Primary's root class animates".
+#[test]
+fn a_variant_with_the_defaults_motion_plays_under_its_own_class() {
+    let mut ids = IdSource::new(0x71);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let [set, rest, screen] = [(); 3].map(|_| ids.mint());
+    doc.apply(&Transaction(vec![
+        create(screen, root, frame(200.0, 200.0), (700.0, 0.0), "Screen"),
+        create(set, root, frame(600.0, 600.0), (0.0, 0.0), "Button"),
+        create(rest, set, frame(80.0, 40.0), (10.0, 10.0), "Default"),
+        paint(rest, (240, 240, 240)),
+        Operation::SetComponent {
+            id: rest,
+            component: true,
+        },
+        Operation::SetVariantSet {
+            id: set,
+            set: Some(VariantSet {
+                props: vec![VariantProp::new(
+                    "Kind",
+                    vec!["Default".into(), "Primary".into()],
+                )],
+            }),
+        },
+        Operation::SetVariant {
+            id: rest,
+            values: vec!["Default".into()],
+        },
+        Operation::SetTimeline {
+            id: rest,
+            timeline: Some(Timeline {
+                length_ms: 600,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: rest,
+            tracks: keyed_by_position([track(Property::Opacity, &[(0, 0.0), (600, 1.0)])]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let (tx, primary) = variant::add_variant(&doc, &res, &mut ids, set, Some(rest)).unwrap();
+    doc.apply(&tx).unwrap();
+    doc.apply(&variant::set_values(&doc, primary, vec!["Primary".into()]).unwrap())
+        .unwrap();
+    doc.apply(&Transaction(vec![paint(primary, (30, 90, 220))]))
+        .unwrap();
+    assert_eq!(
+        doc.get(primary).unwrap().tracks().len(),
+        1,
+        "Primary took the default's track"
+    );
+    let (tx, _) =
+        mastik_core::build::place_instance(&doc, &mut ids, primary, screen, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    for (target, path) in [
+        (Target::React, "components/Button.module.css"),
+        (Target::Vue, "components/Button.vue"),
+    ] {
+        let out = target.export(&doc, &res, &[screen]);
+        let css = file(&out, path);
+        assert!(
+            css.contains(".primary"),
+            "Primary wears its own class: {css}"
+        );
+        let animated = css.split('}').any(|r| {
+            r.contains("animation-name")
+                && r.rsplit('{')
+                    .nth(1)
+                    .is_some_and(|s| s.split(',').any(|s| s.trim() == ".primary"))
+        });
+        assert!(animated, "Primary's root class animates: {css}");
+    }
+}

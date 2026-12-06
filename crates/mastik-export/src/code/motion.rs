@@ -1393,8 +1393,22 @@ fn rules_of(root: &Element, el: &Element, depth: usize, out: &mut Vec<Rule>) {
         false => format!(".{class}"),
     };
     if let Some(m) = &el.motion {
+        // A variant with no motion of its own plays the default's, under
+        // whichever class it wears; a class worn only by variants with motion
+        // of their own is left to their rules, written after.
+        let mut selectors = vec![own(&el.class)];
+        for a in &el.alts {
+            let defaults = a
+                .when
+                .iter()
+                .any(|w| !el.motion_alts.iter().any(|(ws, _)| ws.contains(w)));
+            let s = own(&a.class);
+            if defaults && !selectors.contains(&s) {
+                selectors.push(s);
+            }
+        }
         out.push(Rule {
-            selector: own(&el.class),
+            selector: selectors.join(",\n"),
             name: el.class.clone(),
             motion: Some((**m).clone()),
         });

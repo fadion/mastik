@@ -608,7 +608,9 @@ still. `svg::animates` says whether anything under a spec's subject moves.
 - **A merged set collects each variant's motion per element** (`Element::motion_alts`). A
   variant's timeline plays under `.<variant root class> .<element>`; a variant playing nothing
   where another does writes `animation-name: none`. `motion::split_roots` gives a variant its own
-  root class when it shares one with a variant that plays differently.
+  root class when it shares one with a variant that plays differently. The default's motion is
+  written under every class an element wears for a variant with no motion of its own, so a
+  variant that differs only in its rules still plays it.
 - **An interaction state's timeline plays under the selectors `code::states` writes**, live and
   forced (`Element::state_rules` the one source), reading the use's clock, inside the wrap.
   `states::diff` records an element whose motion differs from rest's.
