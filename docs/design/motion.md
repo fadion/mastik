@@ -621,7 +621,10 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   group below opacity 1 isolates what blends inside it. Visibility is `visibility: var(--m-vis)`, folded with the
   ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`), its design
   too, so a keyed child of a menu hidden at its design is hidden with it at rest; a layer a
-  visibility track hides at its design is written, `visibility="hidden"`.
+  visibility track hides at its design is written, `visibility="hidden"`. It follows the code
+  export's rule: an instance root keyed by both owners folds no ancestor into its main-side track,
+  which plays on its own clock, and an ancestor keying visibility on another clock is reported in
+  `held`.
 - **Every variable's design value is set on the group**, so at rest and under reduced motion the
   file draws the still picture; the attributes stay for a reader that takes no CSS.
 - **Paints.** A keyed solid fill's or first stroke's colour adds `fill: var(--m-color);

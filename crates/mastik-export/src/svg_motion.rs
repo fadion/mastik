@@ -146,7 +146,7 @@ pub(crate) fn plan(
             strokes,
             shown,
         };
-        around.anims = layer.anims(&ctx, &scope.tracks, &timeline, both, &mut out);
+        around.anims = layer.anims(&ctx, &scope.tracks, &timeline, both, false, &mut out);
         let motion = match scope.own_main.filter(|_| both) {
             Some(main) => {
                 let own = timeline_of(doc, main);
@@ -155,7 +155,7 @@ pub(crate) fn plan(
                 Motion {
                     length_ms: own.length_ms,
                     clock: delayed(c, cm::stagger_ms(doc, *id, held)),
-                    anims: layer.anims(&ctx, &scope.own, &own, false, &mut out),
+                    anims: layer.anims(&ctx, &scope.own, &own, false, true, &mut out),
                     reads: Reads::Fixed,
                     wait_ms: 0,
                     switch: None,
@@ -225,13 +225,15 @@ impl Plan {
 impl Layer {
     /// One owner's `tracks` as animations over `timeline`, through the `--p-*`
     /// properties when `around` (the timeline around a root keyed by both
-    /// owners), and what each reads recorded on the layer.
+    /// owners), and what each reads recorded on the layer. `main_side` marks
+    /// such a root's own tracks, on its main's timeline.
     fn anims(
         &mut self,
         ctx: &Ctx,
         tracks: &[&Keyed<Track>],
         timeline: &Timeline,
         around: bool,
+        main_side: bool,
         out: &mut Plan,
     ) -> Vec<Anim> {
         let (doc, node) = (ctx.doc, ctx.node);
@@ -287,7 +289,17 @@ impl Layer {
                 }
                 Property::Visible => {
                     // Hidden at the design where an ancestor folded in hides it.
-                    let (_, folded) = visibility_within(ctx, t);
+                    let (_, folded, apart) = visibility_within(ctx, t, main_side);
+                    if let Some(a) = apart.and_then(|a| doc.get(a)) {
+                        let line = format!(
+                            "{name}: visibility, shown while “{}” around it is hidden, \
+                             which plays on another clock",
+                            a.name()
+                        );
+                        if !out.left_out.contains(&line) {
+                            out.left_out.push(line);
+                        }
+                    }
                     let shown = doc.shown(node.id()) && folded.iter().all(|n| doc.shown(*n));
                     self.visible = Some(shown);
                     let design = match shown {
@@ -399,7 +411,7 @@ impl Layer {
             };
             // A visibility track is hidden too wherever an ancestor's hides it.
             let folded = match property {
-                Property::Visible => visibility_within(ctx, t).0,
+                Property::Visible => visibility_within(ctx, t, main_side).0,
                 _ => None,
             };
             let track = folded.as_ref().unwrap_or(&t.value);
@@ -656,32 +668,60 @@ fn shown_main(doc: &Document, id: NodeId) -> Option<NodeId> {
 /// `own`, the layer's visibility track, folded with those of its ancestors in
 /// the file on the same timeline, since a group's `visibility` would show
 /// through a hidden ancestor's; `None` with none folded. Also the ancestors
-/// folded in, whose design hides the layer's too.
-fn visibility_within(ctx: &Ctx, own: &Keyed<Track>) -> (Option<Track>, Vec<NodeId>) {
+/// folded in, whose design hides the layer's too, and the first ancestor
+/// keying visibility on another clock, which the file cannot fold. A root's
+/// `main_side` track plays on its own clock, which no ancestor shares.
+fn visibility_within(
+    ctx: &Ctx,
+    own: &Keyed<Track>,
+    main_side: bool,
+) -> (Option<Track>, Vec<NodeId>, Option<NodeId>) {
     let doc = ctx.doc;
     let scope = cm::scope(doc, ctx.node, ctx.shown);
     let late = mastik_core::list::stagger_of(doc, ctx.node.id());
     let mut folded: Vec<&Track> = vec![&own.value];
     let mut nodes = Vec::new();
+    let mut apart = None;
     let mut at = ctx.node.parent().filter(|p| ctx.ids.contains(p));
     while let Some(n) = at.and_then(|a| doc.get(a)) {
-        let theirs = cm::scope(doc, n, ctx.shown);
-        // The instance root whose clock the layer plays on keys that clock on
-        // its main's side, the stagger already on it.
-        let clock_root = scope.screen == Some(n.id());
-        let beside = clock_root && theirs.screen != Some(n.id());
-        let same = clock_root
-            || (theirs.screen == scope.screen
-                && theirs.main == scope.main
-                && mastik_core::list::stagger_of(doc, n.id()) == late);
-        let tracks = if beside { &theirs.own } else { &theirs.tracks };
-        if same && let Some(t) = tracks.iter().find(|t| t.property == Property::Visible) {
-            folded.push(&t.value);
-            nodes.push(n.id());
+        if n.tracks().iter().any(|t| t.property == Property::Visible) {
+            let theirs = cm::scope(doc, n, ctx.shown);
+            // The instance root whose clock the layer plays on keys that clock
+            // on its main's side, the stagger already on it; what the root
+            // takes from the timeline around it plays apart.
+            let clock_root = scope.screen == Some(n.id());
+            let beside = clock_root && theirs.screen != Some(n.id());
+            let same = !main_side
+                && (clock_root
+                    || (theirs.screen == scope.screen
+                        && theirs.main == scope.main
+                        && mastik_core::list::stagger_of(doc, n.id()) == late));
+            let tracks = if beside { &theirs.own } else { &theirs.tracks };
+            if beside
+                && theirs
+                    .tracks
+                    .iter()
+                    .any(|t| t.property == Property::Visible)
+            {
+                apart.get_or_insert(n.id());
+            }
+            match tracks.iter().find(|t| t.property == Property::Visible) {
+                Some(t) if same => {
+                    folded.push(&t.value);
+                    nodes.push(n.id());
+                }
+                _ => {
+                    apart.get_or_insert(n.id());
+                }
+            }
         }
         at = n.parent().filter(|p| ctx.ids.contains(p));
     }
-    ((folded.len() > 1).then(|| cm::all_shown(&folded)), nodes)
+    (
+        (folded.len() > 1).then(|| cm::all_shown(&folded)),
+        nodes,
+        apart,
+    )
 }
 
 #[cfg(test)]

@@ -833,3 +833,244 @@ fn two_owners_keying_two_fills_give_each_its_own_variable() {
         "two colours: {group}"
     );
 }
+
+/// A *Row* main on a 1 s timeline under `page`, its root keyed visibility
+/// `root_keys` and hidden at its design when `hidden`, holding a *Badge*
+/// shown at its design and keyed hidden at 600 ms. Answers the main and the
+/// badge.
+fn row_main(
+    doc: &mut Document,
+    ids: &mut IdSource,
+    hidden: bool,
+    root_keys: &[(u32, Value)],
+) -> (NodeId, NodeId) {
+    let page = doc.first_page();
+    let (main, badge) = (ids.mint(), ids.mint());
+    let n = Value::Number;
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(120.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((600.0, 0.0))),
+            name: Some("Row".into()),
+        },
+        Operation::CreateNode {
+            id: badge,
+            parent: main,
+            index: 0,
+            kind: rect(10.0, 10.0),
+            transform: None,
+            name: Some("Badge".into()),
+        },
+        Operation::SetFills {
+            id: badge,
+            fills: keyed_by_position([solid(200, 40, 40)]),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetVisible {
+            id: main,
+            visible: !hidden,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: main,
+            tracks: keyed_by_position([track(Property::Visible, root_keys)]),
+        },
+        Operation::SetTracks {
+            id: badge,
+            tracks: keyed_by_position([track(Property::Visible, &[(0, n(1.0)), (600, n(0.0))])]),
+        },
+    ]))
+    .unwrap();
+    (main, badge)
+}
+
+/// Keys the instance root `inst` to slide 20 px on the timeline around it
+/// (`by_parent`), beside the main-side tracks its copy holds.
+fn slide_around(doc: &mut Document, inst: NodeId) {
+    let mut tracks: Vec<Track> = doc
+        .get(inst)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.value.clone())
+        .collect();
+    let mut slide = track(
+        Property::X,
+        &[(0, Value::Number(0.0)), (1000, Value::Number(20.0))],
+    );
+    slide.by_parent = true;
+    tracks.push(slide);
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: inst,
+        tracks: keyed_by_position(tracks),
+    }]))
+    .unwrap();
+}
+
+/// The `<g>` line of `id`'s motion group in `svg`.
+fn group_of<'a>(svg: &'a str, id: NodeId) -> &'a str {
+    let class = format!("m{}", id.to_wire().replace(':', "_"));
+    svg.lines()
+        .find(|l| l.contains(&format!("<g class=\"{class}\"")))
+        .unwrap_or_else(|| panic!("the group of {id:?}: {svg}"))
+}
+
+/// In a list staggered 100 ms, a later row's badge plays on the row's clock
+/// with the row's root, so it folds with the root's visibility and is hidden
+/// at its design where the root is.
+///
+/// flip: `visibility_within` taking no root as the clock's (`clock_root`
+/// false) → fails at "a later row's badge folds".
+#[test]
+fn a_staggered_rows_badge_folds_with_its_root() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Source};
+    let (mut doc, _, board) = fixture(false);
+    let mut ids = IdSource::new(0x48);
+    let n = Value::Number;
+    let (main, _) = row_main(&mut doc, &mut ids, true, &[(0, n(0.0)), (300, n(1.0))]);
+    let (tx, item) = mastik_core::build::place_instance(&doc, &mut ids, main, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let set = DataSet {
+        id: ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let res = Resolved::rebuild(&doc);
+    let (tx, l) = mastik_core::list::make(&doc, &res, &mut ids, item, Source::New(set)).unwrap();
+    doc.apply(&tx).unwrap();
+    let staggered = List {
+        stagger_ms: 100,
+        ..doc.get(l).unwrap().list().unwrap().clone()
+    };
+    doc.apply(&Transaction(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(staggered)),
+    }]))
+    .unwrap();
+    mastik_core::list::regenerate_outside_history(&mut doc, &[l]);
+    let copies = doc.get(l).unwrap().list().unwrap().copies.clone();
+    assert_eq!(copies.len(), 2, "fixture: three rows");
+    let last = *copies.last().unwrap();
+    assert!(
+        mastik_core::list::stagger_of(&doc, last) > 0.0,
+        "fixture: the last row is late"
+    );
+    let res = Resolved::rebuild(&doc);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let badge = doc.get(last).unwrap().children()[0];
+    assert!(
+        group_of(&svg, badge).contains("--m-vis:hidden"),
+        "a later row's badge folds: {}",
+        group_of(&svg, badge)
+    );
+}
+
+/// An instance root keyed by both owners, its visibility on its main's side:
+/// the badge inside folds with that side's track and is hidden at its design
+/// with the root.
+///
+/// flip: `visibility_within` reading the root's around-side tracks for the
+/// clock's root (`beside`) → fails at "folds with the main's side".
+#[test]
+fn a_badge_folds_with_its_roots_main_side_visibility() {
+    let (mut doc, _, board) = fixture(false);
+    let mut ids = IdSource::new(0x49);
+    let n = Value::Number;
+    let (main, _) = row_main(&mut doc, &mut ids, true, &[(0, n(0.0)), (300, n(1.0))]);
+    let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, main, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    slide_around(&mut doc, inst);
+    let res = Resolved::rebuild(&doc);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let badge = doc.get(inst).unwrap().children()[0];
+    assert!(
+        group_of(&svg, badge).contains("--m-vis:hidden"),
+        "folds with the main's side: {}",
+        group_of(&svg, badge)
+    );
+}
+
+/// A screen's *Gate* group keyed hidden at 500 ms holds an instance root keyed
+/// by both owners whose main blinks its root's visibility on its own 1 s
+/// timeline: the root's main-side keyframes are its main's track alone, not
+/// folded with Gate's on the screen's clock, and the file reports that it
+/// shows while Gate is hidden.
+///
+/// flip: `visibility_within` folding a main-side track with the ancestors on
+/// the screen's timeline → fails at "the main's blink alone".
+#[test]
+fn a_roots_main_side_visibility_folds_no_screen_ancestor() {
+    let (mut doc, _, board) = fixture(false);
+    let mut ids = IdSource::new(0x4A);
+    let n = Value::Number;
+    let gate = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: gate,
+            parent: board,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: Some("Gate".into()),
+        },
+        Operation::SetTracks {
+            id: gate,
+            tracks: keyed_by_position([track(Property::Visible, &[(0, n(1.0)), (500, n(0.0))])]),
+        },
+    ]))
+    .unwrap();
+    let (main, _) = row_main(
+        &mut doc,
+        &mut ids,
+        false,
+        &[(0, n(1.0)), (200, n(0.0)), (300, n(1.0))],
+    );
+    let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, main, gate, None).unwrap();
+    doc.apply(&tx).unwrap();
+    slide_around(&mut doc, inst);
+    let res = Resolved::rebuild(&doc);
+    let out = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated));
+    let class = format!("m{}", inst.to_wire().replace(':', "_"));
+    let frames = out
+        .svg
+        .split("@keyframes ")
+        .find(|k| k.starts_with(&class) && k.contains("--m-vis"))
+        .map(|k| &k[..k.find("}\n}").map_or(k.len(), |e| e + 3)])
+        .unwrap_or_else(|| panic!("the root's visibility keyframes: {}", out.svg));
+    assert!(
+        frames.contains("100% { --m-vis: visible; }"),
+        "the main's blink alone: {frames}"
+    );
+    assert!(
+        out.held
+            .iter()
+            .any(|h| h.starts_with("Row:") && h.contains("Gate")),
+        "reported: {:?}",
+        out.held
+    );
+}
