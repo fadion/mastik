@@ -816,7 +816,10 @@ the exported page and a take's video (`play.md`).
   children are picked where they are drawn and `hit_test`'s rules hold (a locked or hidden layer
   takes no click, a copy answers as its list); the hits merge by paint order. A width or height
   pose is tested at the stored size. The inspector reads the layer as drawn, and `place_at` carries a
-  placement onto the committed layer (`EditorSession::unposed_world`).
+  placement onto the committed layer (`EditorSession::unposed_world`). A resize handle carries
+  the pointer back the same way (`unposed_point`), and Align, Flip and Distribute are worked out
+  on the document as drawn, each move carried back onto the committed layer as the same change
+  (`EditorSession::as_drawn`), so they act on the boxes the person sees.
 - **Snapping follows the pose too** (`EditorSession::playhead_bounds`): a layer the playhead
   poses, and everything under it, is a snap target where it is drawn (`canvas::shape_targets`),
   and a move's own box starts from where the playhead draws the selection (`snapped_move`). The

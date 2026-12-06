@@ -14037,14 +14037,9 @@ impl MastikApp {
             return;
         };
         let ids = self.session.selection.ids().to_vec();
-        let tx = build::align(
-            &self.session.doc,
-            &self.session.resolved,
-            &ids,
-            target,
-            axis,
-            edge,
-        );
+        let tx = self
+            .session
+            .as_drawn(|doc, res| build::align(doc, res, &ids, target, axis, edge));
         if !tx.0.is_empty() && self.commit_edit(tx) {
             self.session.info("Aligned");
         }
@@ -14087,12 +14082,11 @@ impl MastikApp {
     /// across the lines through its placed origin, which stays where it is.
     pub(crate) fn flip(&mut self, axis: Axis) {
         let ids = self.session.selection.ids().to_vec();
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
         let about = self.selection_pivot_world();
-        let tx = match about {
+        let tx = self.session.as_drawn(|doc, res| match about {
             Some(p) => build::flip_about(doc, res, &ids, axis, p),
             None => build::flip(doc, res, &ids, axis),
-        };
+        });
         let before = self.selection_turn_state();
         if !tx.0.is_empty() && self.commit_edit(tx) {
             if let Some(p) = about {
@@ -14108,7 +14102,9 @@ impl MastikApp {
     /// Space the selection evenly along one axis.
     pub(crate) fn distribute(&mut self, axis: Axis) {
         let ids = self.session.selection.ids().to_vec();
-        let tx = build::distribute(&self.session.doc, &self.session.resolved, &ids, axis);
+        let tx = self
+            .session
+            .as_drawn(|doc, res| build::distribute(doc, res, &ids, axis));
         if tx.0.is_empty() {
             self.session.info("Already evenly spaced");
             return;

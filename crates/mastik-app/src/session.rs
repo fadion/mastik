@@ -1633,6 +1633,65 @@ impl EditorSession {
     /// The placement itself outside Motion mode or for a layer the playhead
     /// leaves alone.
     pub(crate) fn unposed_world(&self, id: NodeId, world: Affine) -> Affine {
+        match self.posed_and_committed(id) {
+            Some((drawn, committed)) => world * drawn.inverse() * committed,
+            None => world,
+        }
+    }
+
+    /// A world point over `id` as the playhead draws it, carried to the same
+    /// place on the committed layer: where a gesture reading committed geometry
+    /// (a resize handle) must take the pointer. The point itself outside Motion
+    /// mode or for a layer the playhead leaves alone.
+    pub(crate) fn unposed_point(&self, id: NodeId, p: Point) -> Point {
+        match self.posed_and_committed(id) {
+            Some((drawn, committed)) => committed * drawn.inverse() * p,
+            None => p,
+        }
+    }
+
+    /// `door`'s edit worked out on the document as the playhead draws it, each
+    /// move carried back onto the committed layer as the same change (`t · d⁻¹ ·
+    /// c` for drawn local `d` and committed local `c`), which the commit door's
+    /// rewrite then lays on the pose again: so Align, Flip and Distribute act on
+    /// the boxes the person sees. `door` on the document itself outside Motion
+    /// mode or with nothing posed.
+    pub(crate) fn as_drawn(
+        &self,
+        door: impl FnOnce(&Document, &Resolved) -> Transaction,
+    ) -> Transaction {
+        let Some(pose) = self.playhead.as_ref().filter(|p| !p.0.is_empty()) else {
+            return door(&self.doc, &self.resolved);
+        };
+        let mut drawn = self.doc.clone();
+        if drawn.apply(pose).is_err() {
+            return door(&self.doc, &self.resolved);
+        }
+        let res = Resolved::settled(&mut drawn);
+        let tx = door(&drawn, &res);
+        Transaction(
+            tx.0.into_iter()
+                .map(|op| match op {
+                    Operation::SetTransform { id, transform } => {
+                        let d = drawn.get(id).map(|n| n.transform());
+                        let c = self.doc.get(id).map(|n| n.transform());
+                        match (d, c) {
+                            (Some(d), Some(c)) => Operation::SetTransform {
+                                id,
+                                transform: transform * d.inverse() * c,
+                            },
+                            _ => Operation::SetTransform { id, transform },
+                        }
+                    }
+                    op => op,
+                })
+                .collect(),
+        )
+    }
+
+    /// `id`'s drawn and committed world transforms, while the playhead moves it
+    /// or an ancestor.
+    fn posed_and_committed(&self, id: NodeId) -> Option<(Affine, Affine)> {
         let chain: Vec<NodeId> =
             std::iter::successors(Some(id), |a| self.doc.get(*a).and_then(|n| n.parent()))
                 .collect();
@@ -1640,14 +1699,10 @@ impl EditorSession {
             tx.0.iter()
                 .any(|op| matches!(op, Operation::SetTransform { id: p, .. } if chain.contains(p)))
         });
-        match (
-            posed,
-            self.playhead_world(id),
-            self.resolved.world_transform(id),
-        ) {
-            (true, Some(drawn), Some(committed)) => world * drawn.inverse() * committed,
-            _ => world,
+        if !posed {
+            return None;
         }
+        Some((self.playhead_world(id)?, self.resolved.world_transform(id)?))
     }
 
     /// The layers the playhead's layer moves, in paint order.

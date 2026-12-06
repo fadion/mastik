@@ -2255,6 +2255,62 @@ fn a_posed_layer_moves_from_where_it_is_drawn() {
     );
 }
 
+/// A posed layer's resize handle takes the pointer onto the committed box: a
+/// 10 px drag of the right handle grows the card by 10, not by the pose's
+/// offset too.
+///
+/// flip: `resize_tx` passing the drawn pointer through → fails at "grows by
+/// the drag".
+#[test]
+fn resizing_a_posed_layer_grows_it_by_the_drag() {
+    use mastik_core::kurbo::{Point, Vec2};
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.camera.center = Point::new(200.0, 200.0);
+    f.app.session.camera.zoom = 1.0;
+    for _ in 0..2 {
+        canvas_frame(&mut f, Vec::new());
+    }
+    assert_eq!(drawn_x(&f), 60.0, "the fixture draws the card at its key");
+    let from = Point::new(160.0, 55.0);
+    canvas_drag(&mut f, from, from + Vec2::new(10.0, 0.0));
+    let w = f.app.session.resolved.world_bounds(f.card).unwrap().width();
+    assert!((w - 110.0).abs() <= 0.5, "grows by the drag: {w}");
+}
+
+/// In Motion mode Align and Flip act on the box the playhead draws: *Align
+/// left* puts the drawn card at its screen's left, and *Flip horizontal*
+/// keeps its drawn centre.
+///
+/// flip: `as_drawn` ignoring the playhead → fails at "drawn at the left edge"
+/// (40, the ledger's 20 px move laid on the pose).
+#[test]
+fn align_and_flip_act_on_the_drawn_box() {
+    use mastik_core::build::{Axis, Edge};
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    assert_eq!(drawn_x(&f), 60.0, "the fixture draws the card at its key");
+    f.app.align(Axis::X, Edge::Min);
+    f.app.session.refresh_playhead();
+    assert!(
+        drawn_x(&f).abs() < 1e-6,
+        "drawn at the left edge: {}",
+        drawn_x(&f)
+    );
+    let centre = |f: &F| f.app.session.playhead_bounds(f.card).unwrap().center().x;
+    let before = centre(&f);
+    f.app.flip(Axis::X);
+    f.app.session.refresh_playhead();
+    assert!(
+        (centre(&f) - before).abs() < 1e-6,
+        "the drawn centre stays: {} vs {before}",
+        centre(&f)
+    );
+}
+
 /// A commit at the playhead draws the layer posed under its new design at
 /// once, not for a frame at the old pose.
 /// flip: `clear_preview` keeping the old playhead layer → fails at "posed

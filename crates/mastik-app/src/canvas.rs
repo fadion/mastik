@@ -4902,6 +4902,9 @@ impl MastikApp {
                 return tools::resize_selection(doc, res, &roots, sel, handle, world, opts);
             }
         };
+        // A handle stands on the box the playhead draws; the resize reads the
+        // committed box, so the pointer is carried back onto it.
+        let world = self.session.unposed_point(id, world);
         tools::resize_layer(doc, res, id, handle, world, opts)
     }
 
