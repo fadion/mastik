@@ -668,13 +668,6 @@ impl Player {
         }
         // Laid out at the play size before smart animate measures it.
         self.fit_screen(to);
-        // The stage's scroll, held to what the new screen can scroll, as the
-        // shell's next frame holds it: smart animate lands on the poses there.
-        let (offset, view) = self.timelines.stage;
-        if view > 0.0 {
-            let room = (self.size(to).height - view).max(0.0);
-            self.timelines.stage.0 = offset.min(room);
-        }
         self.anims.screen = (transition.kind != TransitionKind::Instant).then(|| ScreenAnim {
             from,
             to,
@@ -683,6 +676,14 @@ impl Player {
             smart: (transition.kind == TransitionKind::SmartAnimate)
                 .then(|| Smart::between_frames(self, from, to, transition.direction)),
         });
+        // The stage's scroll, held to what the new screen can scroll, as the
+        // shell's next frame holds it: smart animate lands on the poses there.
+        // Only after it measured the old screen, drawn at the old offset.
+        let (offset, view) = self.timelines.stage;
+        if view > 0.0 {
+            let room = (self.size(to).height - view).max(0.0);
+            self.timelines.stage.0 = offset.min(room);
+        }
         if let Some(page) = self.doc.page_of(to) {
             self.page = page;
         }

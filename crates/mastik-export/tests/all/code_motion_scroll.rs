@@ -178,6 +178,44 @@ fn a_timeline_following_the_screen_plays_on_the_pages_scroll() {
     assert!(!css.contains("timeline-scope"), "nothing named: {css}");
 }
 
+/// The report names reduced motion as showing the design only while the
+/// export wraps its timelines for it.
+///
+/// flip: `export_with` keeping the wrapped line when the wrap is off → fails
+/// at "no reduced motion unwrapped".
+#[test]
+fn the_report_names_reduced_motion_only_when_wrapped() {
+    let (doc, res, screen) = landing(|_| Drive::Scroll {
+        frame: None,
+        from: 0.0,
+        to: 300.0,
+    });
+    for target in Target::ALL {
+        let wrapped = target.export(&doc, &res, &[screen]).motion.join("\n");
+        assert!(
+            wrapped.contains(
+                "Browsers without scroll-driven animations, and reduced motion, show the design"
+            ),
+            "wrapped: {wrapped}"
+        );
+        let options = mastik_export::code::Options {
+            reduced_motion_wrap: false,
+        };
+        let bare = target
+            .export_with(&doc, &res, &[screen], &options)
+            .motion
+            .join("\n");
+        assert!(
+            !bare.contains("reduced motion"),
+            "no reduced motion unwrapped: {bare}"
+        );
+        assert!(
+            bare.contains("Browsers without scroll-driven animations show the design"),
+            "{bare}"
+        );
+    }
+}
+
 /// What the player holds at the design, code export writes still and reports:
 /// a timeline following a frame that no longer scrolls, and a scroll effect
 /// with no scrolling frame to follow. A screen's timeline in view is refused
@@ -549,6 +587,82 @@ fn a_scrolling_mains_uses_follow_the_scroller_above_them() {
             && all.contains("--m-scroll: scroll(root block);"),
         "a component's uses name theirs too: {all}"
     );
+}
+
+/// A scrolling *Reveal* used inside a *Card* main with no timeline, and Card
+/// used in a feed scrolling sideways: in React and Vue the Card use names the
+/// feed for the Reveal inside it, which inherits it, and the feed runs its
+/// timeline inline, as the player plays the reveal on the feed.
+///
+/// flip: `use_scroller` answering only for a main that follows the scroll
+/// itself → fails at "the card's use names the feed".
+#[test]
+fn a_scrolling_main_inside_a_still_main_follows_the_scroller_above() {
+    let (mut doc, _, screen, used) = reveal();
+    let reveal_main = mastik_core::component::main_of(&doc, used).unwrap();
+    let list = doc.get(used).unwrap().parent().unwrap();
+    let feed = doc.get(screen).unwrap().children()[1];
+    let mut ids = IdSource::new(0x60);
+    let card = ids.mint();
+    let page = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::DeleteNode { id: used },
+        Operation::SetTimeline {
+            id: reveal_main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive: Drive::Scroll {
+                    frame: None,
+                    from: 0.0,
+                    to: 200.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+        Operation::CreateNode {
+            id: card,
+            parent: page,
+            index: 2,
+            kind: frame(400.0, 40.0),
+            transform: Some(Affine::translate((1100.0, 0.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetComponent {
+            id: card,
+            component: true,
+        },
+        Operation::SetPlay {
+            id: feed,
+            play: LayerPlay {
+                scroll: ScrollAxis::Horizontal,
+                ..LayerPlay::default()
+            },
+        },
+    ]))
+    .unwrap();
+    let (tx, _) =
+        mastik_core::build::place_instance(&doc, &mut ids, reveal_main, card, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let (tx, _) = mastik_core::build::place_instance(&doc, &mut ids, card, list, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let feed_name = format!("--m-feed-{}", feed.to_wire().replace(':', "-"));
+    for target in [Target::React, Target::Vue] {
+        let out = target.export(&doc, &res, &[screen]);
+        let all: String = out
+            .files
+            .iter()
+            .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+            .collect();
+        assert!(
+            all.contains(&format!("--m-scroll: {feed_name};")),
+            "the card's use names the feed: {all}"
+        );
+        assert!(
+            all.contains(&format!("scroll-timeline: {feed_name} inline;")),
+            "the feed runs its timeline inline: {all}"
+        );
+    }
 }
 
 /// An in-view *Avatar* inside the in-view *Reveal*, its root keyed `by_parent`

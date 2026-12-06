@@ -1354,3 +1354,112 @@ fn an_instance_scrolling_where_its_main_does_not_is_its_layers() {
         out.inlined
     );
 }
+
+/// A *Gallery* main whose *Tile* fades with a scroll effect on the *Strip*
+/// frame inside it, used in a scrolling *Feed*: the untouched use stays a
+/// use, and so does one whose tile's effect names the copy's own strip; a use
+/// whose tile's effect range differs, or whose root is pinned where the
+/// main's is not, is its layers.
+///
+/// flip: `why_inline` dropping the copy-frame mapping (`reset::source_of`) →
+/// fails at "naming its own strip keeps it a use"; `why_inline` not comparing
+/// the pin → fails at "its pin inlines it".
+#[test]
+fn a_use_whose_scroll_effect_or_pin_differs_is_its_layers() {
+    use mastik_core::prototype::{
+        EffectEnds, LayerPlay, Pin, ScrollAxis, ScrollEffect, ScrollProp,
+    };
+    let board = |w, h| NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let mut ids = IdSource::new(0x7A);
+    let mut doc = Document::new(ids.mint());
+    let page = doc.first_page();
+    let [screen, feed, gallery, strip, tile] = [(); 5].map(|_| ids.mint());
+    let scrolls = |id| Operation::SetPlay {
+        id,
+        play: LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    };
+    let effect = |id, frame, to| Operation::SetPlay {
+        id,
+        play: LayerPlay {
+            scroll_effect: Some(ScrollEffect {
+                frame: Some(frame),
+                from: 0.0,
+                to,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::Opacity,
+                    start: 1.0,
+                    end: 0.0,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    };
+    doc.apply(&Transaction(vec![
+        create(screen, (page, 0), board(400.0, 300.0), (0.0, 0.0), "Home"),
+        create(feed, (screen, 0), board(400.0, 300.0), (0.0, 0.0), "Feed"),
+        create(
+            gallery,
+            (page, 1),
+            board(200.0, 100.0),
+            (600.0, 0.0),
+            "Gallery",
+        ),
+        create(
+            strip,
+            (gallery, 0),
+            board(200.0, 100.0),
+            (0.0, 0.0),
+            "Strip",
+        ),
+        create(tile, (strip, 0), board(200.0, 400.0), (0.0, 0.0), "Tile"),
+        Operation::SetComponent {
+            id: gallery,
+            component: true,
+        },
+        scrolls(feed),
+        scrolls(strip),
+        effect(tile, strip, 100.0),
+    ]))
+    .unwrap();
+    let (tx, used) =
+        mastik_core::build::place_instance(&doc, &mut ids, gallery, feed, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let copy_strip = doc.get(used).unwrap().children()[0];
+    let copy_tile = doc.get(copy_strip).unwrap().children()[0];
+    let inlined = |doc: &Document| {
+        let res = Resolved::rebuild(doc);
+        [react_of(doc, &res, &[screen]), vue_of(doc, &res, &[screen])].map(|o| o.inlined.len())
+    };
+    assert_eq!(inlined(&doc), [0, 0], "the untouched use stays a use");
+    let mut own = doc.clone();
+    own.apply(&Transaction(vec![effect(copy_tile, copy_strip, 100.0)]))
+        .unwrap();
+    assert!(
+        own.get(copy_tile).unwrap().play() != doc.get(copy_tile).unwrap().play(),
+        "the copy's effect names the copy's strip"
+    );
+    assert_eq!(inlined(&own), [0, 0], "naming its own strip keeps it a use");
+    let mut ranged = doc.clone();
+    ranged
+        .apply(&Transaction(vec![effect(copy_tile, copy_strip, 150.0)]))
+        .unwrap();
+    assert_eq!(inlined(&ranged), [1, 1], "its range inlines it");
+    let mut pinned = doc.clone();
+    pinned
+        .apply(&Transaction(vec![Operation::SetPlay {
+            id: used,
+            play: LayerPlay {
+                pin: Pin::Fixed,
+                ..LayerPlay::default()
+            },
+        }]))
+        .unwrap();
+    assert_eq!(inlined(&pinned), [1, 1], "its pin inlines it");
+}

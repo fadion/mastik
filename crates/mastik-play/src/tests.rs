@@ -1796,7 +1796,8 @@ fn a_drag_scrolls_the_frame_that_scrolls_its_way() {
 /// one a scrolling frame takes is not, and neither is a press not yet a drag.
 /// A sideways carousel takes a sideways drag and leaves an upward one.
 ///
-/// flip: `pointer_move` never setting `taken` → fails at "the frame took it";
+/// flip: `pointer_move` never setting `taken` → fails at "the carousel took a
+/// sideways drag";
 /// counting any scrolling frame as taking the drag → fails at "across the
 /// carousel".
 #[test]

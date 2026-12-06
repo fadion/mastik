@@ -447,7 +447,10 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   along the whole outline with `pathLength="1"` and
   `stroke-dasharray: calc(var(--m-trim-end, E) - var(--m-trim-start, S)) 2;
   stroke-dashoffset: calc(var(--m-trim-start, S) * -1)`, the design values as fallbacks; the
-  picture's element sets the design values and animates the two.
+  picture's element sets both ends' design values, whichever is keyed, and animates the two. A
+  registered property never takes a `var()` fallback, so with one end keyed on another layer the
+  unkeyed end would otherwise read its initial value or a keyed ancestor's. The animated SVG's
+  group does the same.
   `code_motion.rs`'s `a_trimmed_ring_at_rest_is_the_design` checks it in Chrome. Only the first
   drawn stroke's trim plays; `motion::trim_blocker` leaves out and reports a trim on any other
   stroke, a dashed one, one laid per side, one wearing heads (they would stay where the design
@@ -530,7 +533,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   names on that frame's axis, or `scroll(root block)` for the page. Read from the layers' own
   elements, `scroll(nearest)` would find a scrolling frame inside the main, or a sideways
   carousel's empty block axis. A use nested in a main with no scroller between sets nothing and
-  inherits its enclosing use's.
+  inherits its enclosing use's, so a use of a main holding such a use sets `--m-scroll` too,
+  whether or not its own main follows the scroll.
 
   An in-view main's root names `view-timeline: <its name> block`: an instance root written inline,
   or the main written as its component, so a use sets nothing. Each main names its own, so an
@@ -624,7 +628,10 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   group below opacity 1 isolates what blends inside it. Visibility is `visibility: var(--m-vis)`, folded with the
   ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`), its design
   too, so a keyed child of a menu hidden at its design is hidden with it at rest; a layer a
-  visibility track hides at its design is written, `visibility="hidden"`.
+  visibility track hides at its design is written, `visibility="hidden"`. It follows the code
+  export's rule: an instance root keyed by both owners folds no ancestor into its main-side track,
+  which plays on its own clock, and an ancestor keying visibility on another clock is reported in
+  `held`.
 - **Every variable's design value is set on the group**, so at rest and under reduced motion the
   file draws the still picture; the attributes stay for a reader that takes no CSS.
 - **Paints.** A keyed solid fill's or first stroke's colour adds `fill: var(--m-color);
@@ -738,8 +745,8 @@ the exported page and a take's video (`play.md`).
   for one starts then. An owner an edit removed loses its clock. `timelines_due`
   reads each owner's clock (delay, speed, passes) and keeps play ticking past its run by the
   largest stagger among the layers it poses, so a list's last row finishes. A held one redraws
-  only as its delay and stagger run out, and a scroll-driven one asks for no frames, since time
-  moves nothing.
+  once, as its delay runs out, and never over a stagger, which leaves it unmoved; a
+  scroll-driven one asks for no frames, since time moves nothing.
 - **A scroll-driven owner's time is its scroller's** (*Scroll-driven timelines*): `length ×
   clamp((offset − from) / (to − from), 0, 1)` (`Player::scrolled_share`), in view
   `ViewRange::progress` of the use's drawn root, its box in world space with strokes left out
@@ -783,7 +790,10 @@ the exported page and a take's video (`play.md`).
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
   scroll effect (about the centre the pose moved), its size (`size_now`, read by `hits`), and its
   visibility (`shown_now`): a layer its track shows is hit, one it hides is not, and one a width
-  track grows is hit over the grown part.
+  track grows is hit over the grown part. A scroll effect and a scrolling frame's offset move
+  along the parent's axes, as the renderer draws them, so under a scaled or turned ancestor
+  `walk` carries both into the world through the parent's world transform
+  (`child_offset_world`).
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
   nothing animating, scroll-driven ones too. A take records it at its start and whenever it is
   given, and `restart` keeps it. `Player::has_timelines` answers whether there is anything for it

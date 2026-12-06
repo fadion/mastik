@@ -163,7 +163,7 @@ const BROWSER_LOG: &str = "browser.log";
 /// Run `browser` headless with `args`, on a profile of its own in `dir`, and return
 /// what it printed. A run past [`BROWSER_DEADLINE`] is killed with what it started
 /// and tried once more on a fresh profile; a run that ends has what it left behind
-/// killed (on Unix). Output goes to files in `dir`, not pipes:
+/// killed ([`kill_left`]). Output goes to files in `dir`, not pipes:
 /// a process the browser leaves behind would hold a pipe open, and the wait for it
 /// would never end.
 pub fn headless(browser: &Path, dir: &Path, args: &[String]) -> Result<Vec<u8>, String> {
@@ -204,13 +204,13 @@ fn headless_within(
                 .map_err(|e| format!("cannot wait for {}: {e}", browser.display()))?;
             if done.is_some() {
                 // What the browser left behind would keep running on its profile.
-                kill_group(&child);
+                kill_left(&child, &profile);
                 return std::fs::read(&out)
                     .map_err(|e| format!("cannot read {}: {e}", out.display()));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        kill_group(&child);
+        kill_left(&child, &profile);
         // Windows has no group: the tree is walked from the browser, which must
         // still be alive (and unreaped, so its pid is not reused) when it is.
         #[cfg(windows)]
@@ -222,16 +222,24 @@ fn headless_within(
         let _ = child.kill();
         let _ = child.wait();
     }
+    // Nothing reads the profiles of two hung runs, and they are most of the folder.
+    for attempt in 0..2 {
+        let _ = std::fs::remove_dir_all(dir.join(format!("profile-{attempt}")));
+    }
     Err(format!(
         "the browser did not finish within {deadline:?}, twice:\n{}",
         String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default())
     ))
 }
 
-/// Kill the process group `child` leads, on Unix; an empty group is not an error.
-/// A group's id is not reused while any member lives, so this is safe after
-/// `child` itself is reaped.
-fn kill_group(child: &std::process::Child) {
+/// Kill what the browser `child` started on `profile`. On Unix, the process
+/// group it leads; an empty group is not an error, and a group's id is not
+/// reused while any member lives, so this is safe after `child` is reaped. On
+/// Windows, which has no group, every process whose command line names the
+/// profile: each process Chrome or Edge starts carries its `--user-data-dir`,
+/// so they are found after the browser itself has exited. The PowerShell
+/// running the query names the profile too, so it leaves itself out.
+fn kill_left(child: &std::process::Child, profile: &Path) {
     #[cfg(unix)]
     let _ = std::process::Command::new("kill")
         .args(["-KILL", "--", &format!("-{}", child.id())])
@@ -240,6 +248,23 @@ fn kill_group(child: &std::process::Child) {
         .status();
     #[cfg(not(unix))]
     let _ = child;
+    #[cfg(windows)]
+    {
+        let quoted = profile.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and \
+             $_.CommandLine -and $_.CommandLine.Contains('{quoted}') }} | ForEach-Object {{ \
+             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    let _ = profile;
 }
 
 /// `dir/index.html` screenshotted at `width`×`height` CSS px, one device pixel each.
@@ -1120,15 +1145,19 @@ mod tests {
     }
 
     /// A browser that never ends is killed at the deadline with what it started,
-    /// tried once more, and reported. The deadline leaves a loaded machine time to
-    /// start the script, or the kill comes before it has written its child's pid.
+    /// tried once more, and reported, the two runs' profiles removed. The
+    /// deadline leaves a loaded machine time to start the script, or the kill
+    /// comes before it has written its child's pid.
     /// flip: `headless_within` without the process-group kill → fails at "the
-    /// group is killed".
+    /// group is killed"; without removing the profiles → fails at "the hung
+    /// runs' profiles go".
     #[cfg(unix)]
     #[test]
     fn a_hung_browser_is_killed_at_the_deadline() {
         let (dir, browser) =
             fake_browser("hung", "sleep 30 & echo $! > \"$0.child\"; exec sleep 30");
+        // The stand-in writes no profile; one is laid out as a browser would.
+        std::fs::create_dir_all(dir.join("profile-0").join("Default")).unwrap();
         let started = Instant::now();
         let got = headless_within(&browser, &dir, &[], Duration::from_secs(3));
         assert!(
@@ -1147,6 +1176,10 @@ mod tests {
             .unwrap()
             .success();
         assert!(!alive, "the group is killed");
+        assert!(
+            !dir.join("profile-0").exists(),
+            "the hung runs' profiles go"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -368,16 +368,21 @@ fn a_change_of_state_is_a_transition() {
 
 /// The wait for a switch applies only once a variant prop has changed since
 /// the component mounted, as the player waits only on a switch: a use showing
-/// Liked from the start plays at once. React and Vue each set the gating
-/// property on the root once switched.
+/// Liked from the start plays at once. React and Vue each watch the *State*
+/// prop and set the gating property on the root once switched.
 ///
 /// flip: `Element::open` writing no switched style → fails at "React sets it
-/// once switched".
+/// once switched"; `Walk::component` collecting no choice props → fails at
+/// "React watches the state".
 #[test]
 fn a_variant_shown_from_the_start_waits_for_no_switch() {
     let f = fixture();
     let out = Target::React.export(&f.doc, &f.res, &[f.screen]);
     let tsx = file(&out, "components/LikeButton.tsx");
+    assert!(
+        tsx.contains("const mShown = JSON.stringify([state]);"),
+        "React watches the state: {tsx}"
+    );
     assert!(
         tsx.contains("if (mShown !== mShownFirst.current) mSwitched.current = true;"),
         "React notes a switch: {tsx}"
@@ -394,6 +399,10 @@ fn a_variant_shown_from_the_start_waits_for_no_switch() {
     assert!(
         vue.contains("const props = withDefaults(") && vue.contains("mSwitched.value = true;"),
         "Vue notes a switch: {vue}"
+    );
+    assert!(
+        vue.contains("() => JSON.stringify([props.state]),"),
+        "Vue watches the state: {vue}"
     );
     assert!(
         vue.contains(":style=\"mSwitched ? { '--m-switched-likebutton': 1 } : undefined\""),

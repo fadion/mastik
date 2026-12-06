@@ -717,6 +717,126 @@ fn a_posed_layer_with_a_scroll_effect_is_hit_where_drawn() {
     assert_eq!(p.screen(), b, "hit at its drawn centre");
 }
 
+/// A frame scaled 2× holding a button whose scroll effect moves it 100 along
+/// its parent's axis: the move is drawn 200 world px, and the button is hit
+/// there, not 100 px along.
+///
+/// flip: `Player::walk` taking the effect back in world units (no
+/// conjugation by the parent) → fails at "missed at the world-unit guess".
+#[test]
+fn a_scroll_effect_under_a_scaled_parent_is_hit_where_drawn() {
+    use mastik_core::prototype::{EffectEnds, ScrollEffect, ScrollProp};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 100.0);
+    let b = fx.frame("B", 500.0, 200.0, 100.0);
+    fx.rect(a, "Long", 0.0, 0.0, 10.0, 500.0);
+    fx.play_settings(
+        a,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let holder = fx.node(a, "Holder", frame_kind(150.0, 100.0), (0.0, 0.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: holder,
+        transform: Affine::scale(2.0),
+    }]);
+    let button = fx.rect(holder, "Button", 0.0, 60.0, 20.0, 20.0);
+    fx.on(
+        button,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    fx.play_settings(
+        button,
+        LayerPlay {
+            scroll_effect: Some(ScrollEffect {
+                frame: None,
+                from: 0.0,
+                to: 100.0,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::MoveX,
+                    start: 0.0,
+                    end: 100.0,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    p.input(Input::Wheel {
+        at: Point::new(300.0, 50.0),
+        delta: Vec2::new(0.0, 100.0),
+    });
+    assert_eq!(
+        p.scroll_offset(a),
+        Vec2::new(0.0, 100.0),
+        "fixture: scrolled"
+    );
+    // Placed at 0,120–40,160 in the world, scrolled up 100 and moved 2 × 100:
+    // 200,20–240,60.
+    click(&mut p, 120.0, 40.0);
+    assert_eq!(p.screen(), a, "missed at the world-unit guess");
+    click(&mut p, 220.0, 40.0);
+    assert_eq!(p.screen(), b, "hit where the scaled move drew it");
+}
+
+/// A scrolling list inside a frame scaled 2×: its offset moves its rows twice
+/// as far in the world, and a row is hit where it is drawn.
+///
+/// flip: `Player::child_offset_world` answering the offset as it is, in the
+/// list's units → fails at "missed at the world-unit guess".
+#[test]
+fn a_scrolled_row_under_a_scaled_parent_is_hit_where_drawn() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 200.0);
+    let b = fx.frame("B", 500.0, 200.0, 100.0);
+    let holder = fx.node(a, "Holder", frame_kind(150.0, 100.0), (0.0, 0.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: holder,
+        transform: Affine::scale(2.0),
+    }]);
+    let list = fx.node(holder, "List", frame_kind(100.0, 40.0), (0.0, 0.0));
+    fx.rect(list, "Long", 0.0, 0.0, 10.0, 400.0);
+    fx.play_settings(
+        list,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let row = fx.rect(list, "Row", 20.0, 30.0, 40.0, 10.0);
+    fx.on(
+        row,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.input(Input::Wheel {
+        at: Point::new(150.0, 40.0),
+        delta: Vec2::new(0.0, 20.0),
+    });
+    let off = p.scroll_offset(list).y;
+    assert!(off > 5.0, "fixture: scrolled {off}");
+    // Drawn at 2 × (30 − off) to 2 × (40 − off) down.
+    let (top, bottom) = (2.0 * (30.0 - off), 2.0 * (40.0 - off));
+    let guess = 60.0 - off + 10.0;
+    assert!(guess > bottom, "fixture: the guess misses the drawn row");
+    click(&mut p, 80.0, guess);
+    assert_eq!(p.screen(), a, "missed at the world-unit guess");
+    click(&mut p, 80.0, (top + bottom) / 2.0);
+    assert_eq!(p.screen(), b, "hit where the scaled scroll drew it");
+}
+
 /// An overlay placed by hand opens by its button's corner as the button's
 /// timeline draws it.
 ///
@@ -891,6 +1011,69 @@ fn smart_animate_lands_on_the_poses_at_the_new_screens_scroll() {
         .and_then(|x| x.transform)
         .map(|t| t.translation());
     assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the pose at its top");
+}
+
+/// Smart animate from a screen whose own timeline follows the stage's scroll,
+/// scrolled to 400, to a shorter screen starts the morph where the old screen
+/// drew its card at that scroll, not at the offset the new screen opens at.
+///
+/// flip: `show` holding the stage's offset to the new screen before smart
+/// animate measures the old one → fails at "from where it was drawn".
+#[test]
+fn smart_animate_starts_from_the_old_screens_scroll() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 1000.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let card_a = fx.rect(a, "Card", 0.0, 0.0, 20.0, 20.0);
+    let card_b = fx.rect(b, "Card", 100.0, 0.0, 20.0, 20.0);
+    keyed(
+        &mut fx,
+        card_a,
+        vec![(Property::X, vec![key(0, -100.0), key(1000, 0.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 400.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(400.0, 100.0);
+    let drawn_at = p
+        .scene()
+        .patches
+        .iter()
+        .find(|x| x.node == card_a)
+        .and_then(|x| x.transform)
+        .map_or(Vec2::ZERO, |t| t.translation());
+    assert_eq!(drawn_at, Vec2::ZERO, "fixture: drawn at its scroll");
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(50.0);
+    let at = p
+        .scene()
+        .patches
+        .iter()
+        .find(|x| x.node == card_b)
+        .and_then(|x| x.transform)
+        .map(|t| t.translation());
+    assert_eq!(at, Some(Vec2::new(50.0, 0.0)), "from where it was drawn");
 }
 
 /// An overlay's timeline starts after the overlay's own transition, and a
@@ -1135,6 +1318,52 @@ fn a_staggered_list_keeps_play_ticking_until_its_last_row_ends() {
     assert!(close(drawn(&p, rows[2]).0, 1.0), "the last row in");
     assert!(!p.is_moving(), "every row has ended its run");
     assert_eq!(p.next_due(), None, "nothing waits");
+}
+
+/// Rows of a staggered list whose clocks are held show one still frame, so
+/// play asks for no frame every frame across the stagger.
+///
+/// flip: `timelines_due` counting a held clock's stagger as running → fails at
+/// "held rows ask for no frames".
+#[test]
+fn held_staggered_rows_ask_for_no_frames() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let (mut fx, a, rows) = staggered_rows();
+    // Only the rows' own clocks play: the screen's fade goes.
+    let mut ops = vec![Operation::SetTimeline {
+        id: a,
+        timeline: None,
+    }];
+    for r in &rows {
+        let n = fx.doc.get(*r).unwrap();
+        let mut own = n.tracks().to_vec();
+        own.retain(|t| !t.by_parent);
+        ops.push(Operation::SetTracks {
+            id: *r,
+            tracks: own,
+        });
+        ops.push(Operation::SetClock {
+            id: *r,
+            clock: InstanceClock {
+                repeat: Some(Repeat::Hold),
+                ..InstanceClock::default()
+            },
+        });
+    }
+    fx.apply(ops);
+    assert!(
+        mastik_core::list::stagger_of(&fx.doc, rows[2]) > 0.0,
+        "fixture: the last row is late"
+    );
+    let mut p = fx.play(a);
+    for step in 0..60 {
+        assert!(
+            !p.is_animating(),
+            "held rows ask for no frames: at {} ms",
+            step * 16
+        );
+        p.tick(16.0);
+    }
 }
 
 /// A screen timeline asks for frames for as many passes as it repeats: one
