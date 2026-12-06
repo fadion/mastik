@@ -58,6 +58,21 @@ fn is_instance_root(doc: &Document, id: NodeId) -> bool {
     crate::component::instance_root(doc, id) == Some(id)
 }
 
+/// The scrolling frames inside `owner`, in layer order: what its timeline's
+/// scroll drive may name.
+pub fn scrolling_frames_in(doc: &Document, owner: NodeId) -> Vec<NodeId> {
+    crate::build::subtree_nodes(doc, &[owner])
+        .into_iter()
+        .filter(|x| *x != owner)
+        .filter(|x| {
+            doc.get(*x).is_some_and(|n| {
+                matches!(n.kind(), crate::NodeKind::Artboard { .. })
+                    && n.play().scroll != crate::prototype::ScrollAxis::None
+            })
+        })
+        .collect()
+}
+
 /// The instance whose inside `id` is: the nearest instance root above it, or
 /// at it for a layer that is not a root itself. Its tracks there are copies of
 /// its main's, played on that instance's clock, and editing one overrides it.

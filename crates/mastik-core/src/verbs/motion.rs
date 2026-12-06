@@ -544,6 +544,31 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         if matches!(t.drive, Drive::View(_)) && !main {
             return Err(a.invalid("timeline", crate::motion::MotionError::ViewOnScreen));
         }
+        // A named scroller is one of the owner's, as the editor's menu offers;
+        // a drive already written stands, though its frame stopped scrolling.
+        if let Drive::Scroll { frame: Some(f), .. } = t.drive
+            && own.map(|o| o.drive) != Some(t.drive)
+        {
+            let frames = keying::scrolling_frames_in(ctx.doc, id);
+            if !frames.contains(&f) {
+                let named: Vec<String> = frames
+                    .iter()
+                    .filter_map(|x| ctx.doc.get(*x))
+                    .map(|n| format!("“{}” ({})", n.name(), n.id().to_wire()))
+                    .collect();
+                let offer = match named.is_empty() {
+                    true => "none; omit `frame` to follow the screen's own scroll".to_string(),
+                    false => named.join(", "),
+                };
+                return Err(a.invalid(
+                    "timeline",
+                    format!(
+                        "`frame` names no scrolling frame inside this timeline's owner; \
+                         the ones there: {offer}"
+                    ),
+                ));
+            }
+        }
     }
     let design_ms = next.unwrap_or_default().design_ms;
     let mut ops = vec![Operation::SetTimeline { id, timeline: next }];

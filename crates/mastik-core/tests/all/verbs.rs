@@ -9538,11 +9538,12 @@ fn set_timeline_writes_an_owners_settings_and_refuses_a_non_owner() {
 }
 
 /// `set_timeline`'s `drive` takes the short forms — `{"scroll": {…}}`,
-/// `{"view": "entry"}`, `"time"` — and refuses an empty range and in view on a
-/// screen's timeline, which only a main may follow.
+/// `{"view": "entry"}`, `"time"` — and refuses a frame that is no scroller
+/// inside the owner, an empty range and in view on a screen's timeline, which
+/// only a main may follow.
 ///
 /// flip: `set_timeline` without its in-view check → fails at "a screen
-/// follows no view".
+/// follows no view"; without its scroller check → `refused_why` panics.
 #[test]
 fn set_timeline_takes_a_drive_in_its_short_forms() {
     use mastik_core::motion::{Drive, ViewRange};
@@ -9550,17 +9551,41 @@ fn set_timeline_takes_a_drive_in_its_short_forms() {
     let [screen, card, main, _] = motion_page(&mut doc, &mut ids, page);
     let s = screen.to_wire();
     let drive = |doc: &Document, id: NodeId| doc.get(id).unwrap().timeline().unwrap().drive;
+    let feed = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": s, "kind": frame(200.0, 200.0), "name": "Feed" }),
+    )[0];
     run(
         &mut doc,
+        &mut ids,
+        "set_play",
+        json!({ "nodes": [feed.to_wire()], "play": { "scroll": "Vertical" } }),
+    );
+    // Only a scrolling frame inside the owner is followed; the refusal names it.
+    let bad = refused_why(
+        &doc,
         &mut ids,
         "set_timeline",
         json!({ "node": s, "timeline": { "drive": { "scroll": {
             "frame": card.to_wire(), "from": 0, "to": 600 } } } }),
     );
+    assert!(
+        bad.contains("“Feed”") && bad.contains(&feed.to_wire()),
+        "a rectangle scrolls nothing: {bad}"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "drive": { "scroll": {
+            "frame": feed.to_wire(), "from": 0, "to": 600 } } } }),
+    );
     assert_eq!(
         drive(&doc, screen),
         Drive::Scroll {
-            frame: Some(card),
+            frame: Some(feed),
             from: 0.0,
             to: 600.0
         }
