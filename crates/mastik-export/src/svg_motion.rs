@@ -54,6 +54,9 @@ pub(crate) struct Layer {
     width: Option<(usize, &'static str)>,
     /// The gradient stops whose colour it keys: fill slot, stop, variable.
     stops: Vec<(String, usize, &'static str)>,
+    /// The variable each keyed fill reads, named once over both owners'
+    /// tracks so two fills never share one.
+    fill_names: Vec<(mastik_core::ItemId, &'static str)>,
     /// Each absolute variable's design value, set on the group.
     values: Vec<(&'static str, String)>,
     /// The point in its own space it turns and scales about.
@@ -95,6 +98,10 @@ pub(crate) fn plan(
             paints: Vec::new(),
             width: None,
             stops: Vec::new(),
+            fill_names: {
+                let all: Vec<_> = scope.tracks.iter().chain(&scope.own).copied().collect();
+                cm::fill_props(node, &all)
+            },
             values: Vec::new(),
             pivot: mastik_core::geometry::pivot_point(
                 node.pivot(),
@@ -244,8 +251,7 @@ impl Layer {
         let outlined = |i: usize| {
             paint.strokes[i].two_caps() || paint.strokes[i].drawn_profile(kind).is_some()
         };
-        let fill_names = cm::fill_props(node, tracks);
-        let mut stop_names = STOP_PROPS.iter();
+        let fill_names = self.fill_names.clone();
         let mut anims = Vec::new();
         for t in tracks {
             let property = t.property;
@@ -359,7 +365,8 @@ impl Layer {
                     });
                     match ramp {
                         Some((i, g)) if stop_drawn(g, usize::from(stop)) => {
-                            match stop_names.next() {
+                            // Numbered across both owners' calls, as the fills are.
+                            match STOP_PROPS.get(self.stops.len()) {
                                 Some(v) => {
                                     let c = g.gradient.stops[usize::from(stop)]
                                         .color
@@ -754,6 +761,7 @@ mod tests {
             paints: Vec::new(),
             width: None,
             stops: Vec::new(),
+            fill_names: Vec::new(),
             values: Vec::new(),
             pivot,
         }

@@ -734,3 +734,102 @@ fn an_instance_plays_its_mains_timeline_on_its_clock() {
         "the instance's delay: {svg}"
     );
 }
+
+/// An instance root keyed by both owners on two different fills gives each
+/// fill its own variable.
+///
+/// flip: `Layer::anims` naming the fills per owner → fails at "two colours".
+#[test]
+fn two_owners_keying_two_fills_give_each_its_own_variable() {
+    use mastik_core::ItemId;
+    let mut ids = IdSource::new(0x82);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, chip] = [(); 2].map(|_| ids.mint());
+    let c = |r, g, b| Value::Color(Color::from_rgba8(r, g, b, 255));
+    let frame = |w: f64| NodeKind::Artboard {
+        size: Size::new(w, w),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: frame(200.0),
+            transform: None,
+            name: Some("Board".into()),
+        },
+        Operation::CreateNode {
+            id: chip,
+            parent: page,
+            index: 1,
+            kind: frame(40.0),
+            transform: Some(Affine::translate((400.0, 0.0))),
+            name: Some("Chip".into()),
+        },
+        Operation::SetFills {
+            id: chip,
+            fills: keyed_by_position([solid(200, 40, 40), solid(40, 40, 200)]),
+        },
+        Operation::SetComponent {
+            id: chip,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: chip,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: chip,
+            tracks: keyed_by_position([track(
+                Property::Fill(ItemId::positional(0)),
+                &[(0, c(200, 40, 40)), (1000, c(250, 200, 200))],
+            )]),
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, chip, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let mut tracks: Vec<Track> = doc
+        .get(inst)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.value.clone())
+        .collect();
+    let mut around = track(
+        Property::Fill(ItemId::positional(1)),
+        &[(0, c(40, 40, 200)), (1000, c(0, 200, 0))],
+    );
+    around.by_parent = true;
+    tracks.push(around);
+    doc.apply(&Transaction(vec![Operation::SetTracks {
+        id: inst,
+        tracks: keyed_by_position(tracks),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let class = format!("m{}", inst.to_wire().replace(':', "_"));
+    let group = svg
+        .lines()
+        .find(|l| l.contains(&format!("<g class=\"{class}\"")))
+        .unwrap_or_else(|| panic!("the chip's group: {svg}"));
+    assert!(
+        group.contains("--m-color:") && group.contains("--m-color-2:"),
+        "two colours: {group}"
+    );
+}
