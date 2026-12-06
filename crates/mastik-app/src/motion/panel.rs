@@ -537,12 +537,17 @@ impl MastikApp {
     }
 
     /// The arrows in the focused panel: the picked keys one frame (`Shift`: ten).
-    fn motion_nudge_keys(&mut self, frames: i64) {
+    /// Keys sit on whole ms, so a frame under 1 ms (a scroll range longer than
+    /// the stored length) still moves them by one.
+    pub(super) fn motion_nudge_keys(&mut self, frames: i64) {
         let Some(t) = self.motion_timeline() else {
             return;
         };
         let frame = grid_ms(&t).unwrap_or(1.0);
-        let delta = (frames as f64 * frame).round() as i64;
+        let mut delta = (frames as f64 * frame).round() as i64;
+        if delta == 0 {
+            delta = frames.signum();
+        }
         self.motion_move_keys(delta, false);
     }
 
