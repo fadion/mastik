@@ -374,6 +374,39 @@ fn a_layer_inside_one_picture_takes_no_key() {
     );
 }
 
+/// Switching a playing timeline to follow the scroll stops playing, as its
+/// disabled Pause says.
+///
+/// flip: `motion_tick` keeping `playing` under a scroll drive → fails at
+/// "playing stops".
+#[test]
+fn a_timeline_switched_to_the_scroll_stops_playing() {
+    use mastik_core::motion::{Drive, Timeline};
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_toggle_play();
+    assert!(f.app.session.motion.playing.is_some(), "the fixture plays");
+    let t = Timeline {
+        drive: Drive::Scroll {
+            frame: None,
+            from: 0.0,
+            to: 600.0,
+        },
+        ..mastik_core::keying::timeline_of(&f.app.session.doc, f.screen)
+    };
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTimeline {
+                id: f.screen,
+                timeline: Some(t),
+            }]))
+    );
+    let ctx = f.ctx.clone();
+    let _ = ctx.run_ui(Default::default(), |ui| f.app.motion_tick(ui.ctx()));
+    assert!(f.app.session.motion.playing.is_none(), "playing stops");
+}
+
 /// A timeline shortened under the playhead takes the playhead to its new end,
 /// so a key made next lands inside the length.
 ///
@@ -946,6 +979,58 @@ fn an_instance_gets_the_motion_card() {
     assert!(shown.iter().any(|t| t == "Delay"), "{shown:?}");
 }
 
+/// A scrub of the instance Motion card's *Delay* lands on release: the clock
+/// takes the scrubbed delay.
+///
+/// flip: `clock_fields` reading Delay without `scrub_held` → fails at "the
+/// delay landed".
+#[test]
+fn scrubbing_an_instances_delay_lands_on_release() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let main = f.screen;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: main,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    f.app.session.selection.set_one(instance);
+    f.app.set_motion_mode(true);
+    let none = egui::Modifiers::NONE;
+    let mut out = held_pass(&mut f, vec![], none);
+    for _ in 0..3 {
+        out = held_pass(&mut f, vec![], none);
+    }
+    let label = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Delay")
+        .map(|(_, r)| r.center())
+        .expect("the Delay field");
+    let mut at = label;
+    held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    held_pass(&mut f, vec![press(at, true, none)], none);
+    for _ in 0..20 {
+        at.x += 5.0;
+        held_pass(&mut f, vec![egui::Event::PointerMoved(at)], none);
+    }
+    held_pass(&mut f, vec![press(at, false, none)], none);
+    held_pass(&mut f, vec![], none);
+    let delay = f.app.session.doc.get(instance).unwrap().clock().delay_ms;
+    assert!(delay.is_some_and(|d| d > 0), "the delay landed: {delay:?}");
+}
+
 /// Selecting a layer inside an instance scopes the panel to the instance, on
 /// its main's timeline; a move at the playhead there overrides the copy's whole
 /// track and leaves the main's, and the track's reset puts the main's back.
@@ -1228,6 +1313,90 @@ fn the_canvas_shows_the_view_at_the_playheads_offset() {
     );
     assert!(f.app.session.commit(timeline(Drive::Time)));
     assert!(!texts(&mut f).iter().any(|t| t.starts_with("View at")));
+}
+
+/// A double-click on a nested instance's bar goes to its main, and its clicks
+/// never scrub the playhead.
+///
+/// flip: the lanes' click branch not standing aside for `GoMain` → fails at
+/// "the main's view".
+#[test]
+fn a_double_click_on_an_instance_bar_goes_to_its_main() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let (main, dot) = (f.app.session.ids.mint(), f.app.session.ids.mint());
+    let track = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Number(0.0),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 1000,
+                    value: Value::Number(1.0),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    let frame = |id, parent, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(80.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((600.0, 0.0))),
+        name: Some(name.into()),
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        frame(main, page, "Reveal"),
+        frame(dot, main, "Dot"),
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![track],
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+    ])));
+    let (tx, _) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        f.screen,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    f.app.set_motion_mode(true);
+    let none = egui::Modifiers::NONE;
+    let mut out = held_pass(&mut f, vec![], none);
+    for _ in 0..3 {
+        out = held_pass(&mut f, vec![], none);
+    }
+    let bar = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t.starts_with("plays Reveal"))
+        .map(|(_, r)| r.center())
+        .expect("the instance's bar");
+    let before = f.app.session.motion.playhead;
+    held_pass(&mut f, vec![egui::Event::PointerMoved(bar)], none);
+    for _ in 0..2 {
+        held_pass(&mut f, vec![press(bar, true, none)], none);
+        held_pass(&mut f, vec![press(bar, false, none)], none);
+    }
+    held_pass(&mut f, vec![], none);
+    assert_eq!(f.app.session.motion.scope, Some(main), "the main's view");
+    assert_eq!(f.app.session.motion.playhead, before, "no scrub");
 }
 
 /// A nested use of a main that plays in view shows its bar in the screen's

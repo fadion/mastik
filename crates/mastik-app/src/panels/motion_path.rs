@@ -43,7 +43,7 @@ impl MastikApp {
         };
         let shown = now.map_or_else(|| "None".to_string(), |(p, _)| name_of(p));
         let editable = why.is_none() && (now.is_some() || !choices.is_empty());
-        let tip = match (why, choices.is_empty()) {
+        let tip = match (&why, choices.is_empty()) {
             (Some(why), _) => format!("Not keyable: {why}"),
             (None, true) => "Draw a path or a shape on this timeline to move along it".into(),
             (None, false) => String::new(),
@@ -60,25 +60,38 @@ impl MastikApp {
                         if ui.selectable_label(now.is_none(), "None").clicked() && now.is_some() {
                             next = Some((None, "Remove path"));
                         }
-                        for (p, name) in &choices {
-                            let on = now.is_some_and(|(q, _)| q == *p);
-                            if ui.selectable_label(on, name).clicked() && !on {
-                                let turn = now.is_some_and(|(_, t)| t);
-                                next = Some((Some((*p, turn)), "Move along path"));
+                        // A refused layer keeps *None* live, to take its path off.
+                        ui::disable_unless(ui, why.is_none(), |ui| {
+                            for (p, name) in &choices {
+                                let on = now.is_some_and(|(q, _)| q == *p);
+                                if ui.selectable_label(on, name).clicked() && !on {
+                                    let turn = now.is_some_and(|(_, t)| t);
+                                    next = Some((Some((*p, turn)), "Move along path"));
+                                }
                             }
-                        }
+                        });
                     })
                     .response
                     .on_hover_text("The outline this layer travels; its keys say how far")
                     .on_disabled_hover_text(&tip);
                 });
             });
-            if let Some((path, turn)) = now
-                && ui::switch_row(ui, "Turn with the path", turn, crate::settings::SWITCH_H)
-                    .on_hover_text("Turn the layer as the path turns, from how it is designed")
-                    .clicked()
-            {
-                next = Some((Some((path, !turn)), "Turn with path"));
+            if let Some((path, turn)) = now {
+                let off = match (&why, gone) {
+                    (Some(_), _) => Some(tip.as_str()),
+                    (None, true) => Some("Its path is gone: pick another, or None"),
+                    (None, false) => None,
+                };
+                let clicked = ui::disable_unless(ui, off.is_none(), |ui| {
+                    ui::switch_row(ui, "Turn with the path", turn, crate::settings::SWITCH_H)
+                        .on_hover_text("Turn the layer as the path turns, from how it is designed")
+                        .on_disabled_hover_text(off.unwrap_or_default())
+                        .clicked()
+                })
+                .inner;
+                if clicked {
+                    next = Some((Some((path, !turn)), "Turn with path"));
+                }
             }
             if gone {
                 ui::selection_note(ui, "Its path is gone, so it stands still");

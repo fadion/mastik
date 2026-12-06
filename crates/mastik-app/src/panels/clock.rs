@@ -259,7 +259,13 @@ impl MastikApp {
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            let mut delay = f64::from(plays.delay_ms);
+            // Both land on release, so a scrub holds its number until then.
+            let (delay_held, speed_held) = (
+                egui::Id::unique("instance-clock-delay"),
+                egui::Id::unique("instance-clock-speed"),
+            );
+            let mut delay =
+                crate::motion::panel::scrub_held(ui, delay_held, f64::from(plays.delay_ms));
             let rd = ui::value_field_suffixed(
                 ui,
                 egui::vec2(half, ui::CONTROL_H),
@@ -275,6 +281,7 @@ impl MastikApp {
             )
             .0
             .on_hover_text("How long it waits before it starts; below zero it starts part-way in");
+            self.hold_scrub(ui, delay_held, &rd, delay);
             let d = delay.round() as i32;
             if d != plays.delay_ms && !rd.dragged() && !rd.has_focus() {
                 next = Some((
@@ -285,7 +292,7 @@ impl MastikApp {
                     "Change delay",
                 ));
             }
-            let mut speed = plays.speed;
+            let mut speed = crate::motion::panel::scrub_held(ui, speed_held, plays.speed);
             let rs = ui::value_field_suffixed(
                 ui,
                 egui::vec2(half, ui::CONTROL_H),
@@ -304,6 +311,7 @@ impl MastikApp {
             )
             .0
             .on_hover_text("How fast it plays: 2× takes half the time");
+            self.hold_scrub(ui, speed_held, &rs, speed);
             if (speed - plays.speed).abs() > 1e-9 && !rs.dragged() && !rs.has_focus() {
                 next = Some((
                     InstanceClock {

@@ -245,6 +245,11 @@ impl MastikApp {
         {
             self.session.motion.playhead = f64::from(t.length_ms);
         }
+        // A timeline that follows the scroll or the view has no clock to play,
+        // and its Pause is disabled: playing stops with the switch.
+        if self.motion_timeline().is_some_and(|t| !t.drive.is_time()) {
+            self.session.motion.playing = None;
+        }
         // Code export's refusals for the selection and every keyed layer of the
         // scope (whose rows carry key buttons), once per revision.
         let rev = self.session.revision();
@@ -1997,6 +2002,10 @@ impl MastikApp {
             && boxing.is_none()
             && (resp.clicked() || resp.dragged())
             && let Some(p) = pointer
+            // A click on an instance's read-only bar is half of the double-click
+            // that goes to its main, never a scrub; a drag over it still scrubs.
+            && !(resp.clicked() && bars.iter().any(|(r, _)| r.contains(p)))
+            && !matches!(act, Some(LaneAct::GoMain(_)))
         {
             match (resp.clicked(), on_key(p)) {
                 (true, Some(hit)) => act = Some(LaneAct::Pick(hit.clone(), shift, true)),
