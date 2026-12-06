@@ -631,6 +631,33 @@ fn a_scaled_layer_in_a_scrolled_frame_is_hit_where_it_is_drawn() {
     assert_eq!(p.screen(), b, "hit in the scaled box");
 }
 
+/// A layer its timeline turns is hit along its drawn length and missed where
+/// it was designed.
+///
+/// flip: `Player::motion_delta` leaving the pose's turn out → fails at "missed
+/// where the design lay".
+#[test]
+fn a_turned_layer_is_hit_where_it_is_drawn() {
+    let (mut fx, a, b, _) = two_screens(Transition::INSTANT);
+    let bar = fx.rect(a, "Bar", 60.0, 45.0, 80.0, 10.0);
+    fx.on(
+        bar,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    keyed(&mut fx, bar, vec![(Property::Rotation, vec![key(0, 90.0)])]);
+    let mut p = fx.play(a);
+    // Designed 60,45–140,55; turned a quarter about its centre: 95,10–105,90.
+    click(&mut p, 70.0, 50.0);
+    assert_eq!(p.screen(), a, "missed where the design lay");
+    click(&mut p, 100.0, 20.0);
+    assert_eq!(p.screen(), b, "hit along its drawn length");
+}
+
 /// A layer moved by its timeline and scaled by a scroll effect is hit where
 /// both draw it: the effect about the posed centre.
 ///
