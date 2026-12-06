@@ -402,8 +402,8 @@ fn a_fill_track_colours_its_fill_and_a_gone_one_is_skipped() {
     assert_eq!(paint.fills.len(), 2, "no fill added for the gone one");
 }
 
-/// The rest of the keyable set plays: a stroke's width, a shadow's blur, the
-/// radius and the width land on the patch, and a visibility track shows a
+/// The rest of the keyable set plays: a stroke's width and trim, a shadow's
+/// blur, the radius and the width land on the patch, and a visibility track shows a
 /// layer hidden in the design once its key turns it on, never before.
 ///
 /// flip: `Player::posed` ignoring `SetVisible` → fails at "shown by its
@@ -449,6 +449,7 @@ fn every_keyed_field_plays_and_a_visibility_track_shows_a_hidden_layer() {
                 Property::ShadowBlur(shadow),
                 vec![key(0, 0.0), key(500, 20.0)],
             ),
+            (Property::TrimEnd(stroke), vec![key(0, 0.0), key(500, 1.0)]),
             (Property::Radius, vec![key(0, 0.0), key(500, 10.0)]),
             (Property::Width, vec![key(0, 40.0), key(500, 80.0)]),
             (Property::Visible, vec![key(0, 0.0), key(200, 1.0)]),
@@ -470,6 +471,11 @@ fn every_keyed_field_plays_and_a_visibility_track_shows_a_hidden_layer() {
     assert!(
         (paint.strokes[0].width - 5.0).abs() < 1e-6,
         "the stroke's width"
+    );
+    assert!(
+        (paint.strokes[0].trim.end - 0.5).abs() < 1e-6,
+        "the stroke's trim: {:?}",
+        paint.strokes[0].trim
     );
     let blur = match &at.effects.expect("shadowed")[0].kind {
         EffectKind::DropShadow(s) => s.blur,

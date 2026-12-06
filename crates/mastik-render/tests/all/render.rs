@@ -746,6 +746,103 @@ fn a_lines_arrowhead_is_drawn() {
     assert_eq!(none[3], 0, "the control: nothing there without a head");
 }
 
+/// A hairline trimmed to the first half of a square path's outline draws that
+/// half only, though a whole axis-aligned hairline at whole zoom is snapped.
+/// flip: `paint_strokes` snapping a trimmed stroke → fails at "the far half".
+#[test]
+fn a_trimmed_hairline_draws_only_its_trim() {
+    use mastik_core::{Stroke, Trim};
+    let mut square = mastik_core::kurbo::BezPath::new();
+    square.move_to((0.0, 0.0));
+    square.line_to((40.0, 0.0));
+    square.line_to((40.0, 40.0));
+    square.line_to((0.0, 40.0));
+    square.close_path();
+    let draw = |trim: Trim| {
+        let mut ids = IdSource::new(6);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let rect = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Path {
+                    path: square.clone(),
+                    corner_radii: Vec::new(),
+                    corner_smoothing: 0.0,
+                    mirror: Default::default(),
+                },
+                transform: Some(Affine::translate((10.0, 10.0))),
+                name: None,
+            },
+            Operation::SetStrokes {
+                id: rect,
+                strokes: keyed_by_position([Stroke {
+                    brush: Brush::Solid(Color::BLACK).into(),
+                    width: 1.0,
+                    join: mastik_core::kurbo::Join::Miter,
+                    cap: mastik_core::kurbo::Cap::Butt,
+                    trim,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let vp = Viewport {
+            view: Rect::new(0.0, 0.0, 60.0, 60.0),
+            pixel_size: (60, 60),
+        };
+        let (px, w, _) = mastik_render::VelloCpuRenderer::new().render_to_rgba(
+            &doc,
+            &res,
+            &vp,
+            &mastik_render::ImageStore::default(),
+            doc.first_page(),
+        );
+        // The most ink across the band two rows (or columns) round an edge.
+        move |x: usize, y: usize, across: bool| {
+            (0..2)
+                .map(|d| {
+                    let (x, y) = if across {
+                        (x - 1 + d, y)
+                    } else {
+                        (x, y - 1 + d)
+                    };
+                    px[(y * w as usize + x) * 4 + 3]
+                })
+                .max()
+                .unwrap_or(0)
+        }
+    };
+    let whole = draw(Trim::FULL);
+    let half = draw(Trim {
+        start: 0.0,
+        end: 0.5,
+    });
+    // Mid-edge points: top (30,10), right (50,30), bottom (30,50), left (10,30).
+    let edges = [
+        (30, 10, false),
+        (50, 30, true),
+        (30, 50, false),
+        (10, 30, true),
+    ];
+    for (x, y, across) in edges {
+        assert!(
+            whole(x, y, across) > 0,
+            "fixture: the whole outline at {x},{y}"
+        );
+    }
+    let drawn: Vec<bool> = edges.iter().map(|&(x, y, a)| half(x, y, a) > 0).collect();
+    assert_eq!(
+        drawn.iter().filter(|d| **d).count(),
+        2,
+        "the far half: {drawn:?}"
+    );
+}
+
 /// Outline mode outlines an inverted alpha or luminance mask's fill as it does a
 /// plain one's: the mask is a layer of the document, not a knock-out.
 /// flip: `push_ink_mask` opening `push_erase_layer` for an inverted mask → fails
