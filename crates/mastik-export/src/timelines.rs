@@ -565,7 +565,14 @@ fn instance_json(
             ));
         }
     } else if clock.repeat == Repeat::Hold {
-        parts.push(format!("held at {} ms", number(-f64::from(clock.delay_ms))));
+        // The frame the evaluator shows, through the speed and the length.
+        use mastik_core::motion::eval::{At, timeline_at};
+        parts.push(
+            match timeline_at(&clock, f64::from(timeline.length_ms), 0.0) {
+                At::Ms(t) => format!("held at {} ms", number(t)),
+                At::Design => "held at its design".into(),
+            },
+        );
     } else {
         parts.push(repeat_words(clock.repeat));
         if let Some(d) = direction_words(clock.direction) {

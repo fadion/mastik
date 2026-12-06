@@ -220,3 +220,64 @@ fn keys_past_the_length_never_play() {
     );
     assert_eq!(of(late), Some("100%"), "the design shows");
 }
+
+/// A held instance names the frame the evaluator shows: its negative delay
+/// through its speed, within the timeline's length.
+///
+/// flip: `instance_json` naming the delay alone → fails at "through its speed".
+#[test]
+fn a_held_instance_names_the_frame_it_shows() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let mut ids = IdSource::new(0x7D);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, main, dot] = [(); 3].map(|_| ids.mint());
+    doc.apply(&Transaction(vec![
+        frame(board, page, 400.0, (0.0, 0.0), "Screen"),
+        frame(main, page, 100.0, (600.0, 0.0), "Card"),
+        frame(dot, main, 10.0, (0.0, 0.0), "Dot"),
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, 20.0)])]),
+        },
+    ]))
+    .unwrap();
+    let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, main, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let says = |doc: &Document, delay: i32| {
+        let mut doc = doc.clone();
+        doc.apply(&Transaction(vec![Operation::SetClock {
+            id: inst,
+            clock: InstanceClock {
+                repeat: Some(Repeat::Hold),
+                delay_ms: Some(delay),
+                speed: Some(2.0),
+                ..InstanceClock::default()
+            },
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let out = timelines::read(&doc, &res, None, &[]).unwrap();
+        out["instances"][0]["says"].as_str().unwrap().to_owned()
+    };
+    assert!(
+        says(&doc, -300).contains("held at 600 ms"),
+        "through its speed"
+    );
+    assert!(
+        says(&doc, -5000).contains("held at 1000 ms"),
+        "within the length"
+    );
+}
