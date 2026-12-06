@@ -1084,3 +1084,44 @@ fn the_view_box_stands_at_the_playheads_offset() {
     );
     assert_eq!(scroll_view(&f.doc, screen, 0.0), None, "over time");
 }
+
+/// A nested instance's bar runs where the player plays it: a negative delay
+/// ends its first pass early, and a held clock spans the lane with no ticks.
+/// flip: `instance_span` clamping the delay to 0 → fails at "part-way in";
+/// treating Hold as Once → fails at "held".
+#[test]
+fn an_instance_bar_follows_its_delay_and_hold() {
+    use mastik_core::motion::{Clock, Direction, Ends, Repeat};
+    let clock = |delay_ms, repeat| Clock {
+        delay_ms,
+        repeat,
+        direction: Direction::Normal,
+        speed: 1.0,
+        ends: Ends::default(),
+    };
+    let span = |c| panel::instance_span(&c, 1000, 3000.0);
+    assert_eq!(
+        span(clock(-270, Repeat::Once)),
+        (-270.0, 730.0, vec![]),
+        "part-way in"
+    );
+    assert_eq!(
+        span(clock(-270, Repeat::Times(3))),
+        (-270.0, 2730.0, vec![730.0, 1730.0]),
+        "each pass after the first, from the shortened one's end"
+    );
+    assert_eq!(
+        span(clock(-2500, Repeat::Forever)).2,
+        vec![500.0, 1500.0, 2500.0],
+        "no tick before the lane"
+    );
+    assert_eq!(
+        span(clock(200, Repeat::Times(2))),
+        (200.0, 2200.0, vec![1200.0])
+    );
+    assert_eq!(
+        span(clock(-270, Repeat::Hold)),
+        (0.0, 3000.0, vec![]),
+        "held"
+    );
+}
