@@ -576,7 +576,8 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   `Pose::combine`.
 - **Opacity and visibility ride the group.** A keyed layer's markup is drawn opaque and the group
   carries `opacity: var(--m-op)` (two owners multiply, the design on the one around), with an
-  `opacity` attribute as fallback. Visibility is `visibility: var(--m-vis)`, folded with the
+  `opacity` attribute as fallback; a blended layer's sits on its blend wrapper instead, since a
+  group below opacity 1 isolates what blends inside it. Visibility is `visibility: var(--m-vis)`, folded with the
   ancestors' visibility tracks in the file on the same timeline (`motion::all_shown`), its design
   too, so a keyed child of a menu hidden at its design is hidden with it at rest; a layer a
   visibility track hides at its design is written, `visibility="hidden"`.

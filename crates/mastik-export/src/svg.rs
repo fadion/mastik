@@ -2419,11 +2419,12 @@ fn emit_node(
     // layer's shadow with it.
     let motion_pad = "  ".repeat(depth);
     let depth = depth + usize::from(moving.is_some());
+    let blend = blend_style(doc, node);
     if let Some(m) = moving {
         let _ = writeln!(
             out,
             "{motion_pad}{}",
-            m.open(outer, res.used_local_of(node))
+            m.open(outer, res.used_local_of(node), blend.is_some())
         );
     }
     // The effect stack gets a transform-free wrapper, not an attribute: `filter`
@@ -2448,11 +2449,16 @@ fn emit_node(
     }
     // The blend mode is the outermost wrapper, outside even the filter, as the
     // scene walk's blend layer is: a layer's shadow blends with it.
-    let blend = blend_style(doc, node);
     let blend_pad = "  ".repeat(depth);
     let depth = depth + usize::from(blend.is_some());
     if let Some(style) = &blend {
-        let _ = writeln!(out, "{blend_pad}<g style=\"{style}\">");
+        // A keyed opacity sits with the blend, as the renderer's layer has it.
+        let (alpha, attr) = moving
+            .and_then(|m| m.opacity())
+            .map_or((String::new(), String::new()), |(s, a)| {
+                (format!(";{s}"), a)
+            });
+        let _ = writeln!(out, "{blend_pad}<g{attr} style=\"{style}{alpha}\">");
     }
     let wrap_pad = "  ".repeat(depth);
     let depth = depth + usize::from(fx);

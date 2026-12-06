@@ -390,8 +390,10 @@ impl Layer {
     }
 
     /// The group that wraps the layer's markup, opened, in a parent space
-    /// `outer` maps into the file's, the layer's own transform `local`.
-    pub(crate) fn open(&self, outer: Affine, local: Affine) -> String {
+    /// `outer` maps into the file's, the layer's own transform `local`. Its
+    /// keyed opacity goes elsewhere when `blended`, onto the blend wrapper
+    /// ([`Self::opacity`]).
+    pub(crate) fn open(&self, outer: Affine, local: Affine, blended: bool) -> String {
         let mut style: Vec<String> = Vec::new();
         if let Some(t) = self.transform(outer, local) {
             style.push("transform-box:view-box".into());
@@ -399,11 +401,9 @@ impl Layer {
             style.push(format!("transform:{t}"));
         }
         let mut attrs = String::new();
-        if let Some((design, vars)) = &self.opacity {
-            style.push(format!("opacity:{}", product(vars)));
-            if *design < 1.0 {
-                attrs.push_str(&format!(r#" opacity="{}""#, fmt(f64::from(*design))));
-            }
+        if let Some((s, a)) = self.opacity().filter(|_| !blended) {
+            style.push(s);
+            attrs.push_str(&a);
         }
         if let Some(shown) = self.visible {
             style.push("visibility:var(--m-vis)".into());
@@ -488,6 +488,19 @@ impl Layer {
     /// to the group.
     pub(crate) fn keys_opacity(&self) -> bool {
         self.opacity.is_some()
+    }
+
+    /// The keyed opacity as a style declaration and its design as an
+    /// attribute (empty at 1). A blended layer wears it on its blend wrapper:
+    /// an SVG group below opacity 1 is isolated, so on the motion group outside
+    /// it the blend would mix with nothing.
+    pub(crate) fn opacity(&self) -> Option<(String, String)> {
+        let (design, vars) = self.opacity.as_ref()?;
+        let attr = match *design < 1.0 {
+            true => format!(r#" opacity="{}""#, fmt(f64::from(*design))),
+            false => String::new(),
+        };
+        Some((format!("opacity:{}", product(vars)), attr))
     }
 
     /// Whether the layer is written hidden, a track showing it later.

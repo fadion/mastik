@@ -418,3 +418,37 @@ fn a_trim_a_dash_cannot_draw_is_held() {
     );
     assert_eq!(held("Capped:"), 2, "trim and width: {:?}", out.held);
 }
+
+/// A blended layer's keyed opacity sits on its blend wrapper, not on the
+/// motion group outside it, whose opacity below 1 would isolate the blend.
+///
+/// flip: `emit_node` opening the motion group as unblended → fails at "not on
+/// the group".
+#[test]
+fn a_blended_layers_opacity_sits_with_its_blend() {
+    use mastik_core::BlendMode;
+    let (mut doc, _, board) = fixture(true);
+    let dot = doc.get(board).unwrap().children()[0];
+    assert_eq!(doc.get(dot).unwrap().name(), "Dot", "the fixture's dot");
+    doc.apply(&Transaction(vec![Operation::SetBlend {
+        id: dot,
+        blend: BlendMode::Multiply,
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let blend = svg
+        .lines()
+        .find(|l| l.contains("mix-blend-mode:multiply"))
+        .unwrap_or_else(|| panic!("the blend wrapper: {svg}"));
+    assert!(
+        blend.contains("opacity:var(--m-op)"),
+        "with the blend: {blend}"
+    );
+    assert!(blend.contains(r#"opacity="0.5""#), "{blend}");
+    let group = svg
+        .lines()
+        .find(|l| l.contains("<g class=") && l.contains("--m-color:"))
+        .expect("the dot's group");
+    assert!(!group.contains("opacity:var"), "not on the group: {group}");
+}
