@@ -146,7 +146,7 @@ fn a_move_at_the_playhead_keys_the_keyed_axis_and_moves_the_design_on_the_other(
 /// the design time with the old value and one at the playhead. Off, the edit
 /// changes the design.
 ///
-/// flip: `may` ignoring `auto_key` → fails at "auto-key made the track".
+/// flip: `may` answering `false` → fails at "the design keeps its opacity".
 #[test]
 fn auto_key_makes_a_track_from_the_design_and_the_playhead() {
     let mut f = fixture();
@@ -1083,4 +1083,977 @@ fn the_view_box_stands_at_the_playheads_offset() {
         }]),
     );
     assert_eq!(scroll_view(&f.doc, screen, 0.0), None, "over time");
+}
+
+/// `t` with every key eased linearly.
+fn linear(mut t: Keyed<Track>) -> Keyed<Track> {
+    for k in &mut t.value.keys {
+        k.ease = Ease::Curve(mastik_core::prototype::Easing::Linear);
+    }
+    t
+}
+
+/// The fixture's screen given a one-second timeline designed at its end.
+fn designed_at_end(f: &mut F) {
+    let screen = f.screen;
+    apply(
+        f,
+        Transaction(vec![Operation::SetTimeline {
+            id: screen,
+            timeline: Some(mastik_core::motion::Timeline {
+                length_ms: 1000,
+                design_ms: 1000,
+                ..Default::default()
+            }),
+        }]),
+    );
+}
+
+/// `cx` with the design time the screen's timeline has.
+fn cx_designed(f: &F, at: u32, auto_key: bool) -> Ctx {
+    Ctx {
+        design_ms: keying::timeline_of(&f.doc, f.screen).design_ms,
+        ..cx(f, at, auto_key)
+    }
+}
+
+/// A 200-px horizontal path *Route* on the screen, starting at (150, 200).
+fn route(f: &mut F) -> NodeId {
+    let route = f.ids.mint();
+    let mut path = mastik_core::kurbo::BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((200.0, 0.0));
+    let screen = f.screen;
+    apply(
+        f,
+        Transaction(vec![Operation::CreateNode {
+            id: route,
+            parent: screen,
+            index: 0,
+            kind: NodeKind::Path {
+                path,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: Default::default(),
+            },
+            transform: Some(Affine::translate((150.0, 200.0))),
+            name: Some("Route".into()),
+        }]),
+    );
+    route
+}
+
+/// A 20×20 main *Dot* off the screen whose root keys `tracks` on its own
+/// one-second timeline, and its instance on the screen, answered.
+fn instance_keyed(f: &mut F, tracks: Vec<Keyed<Track>>) -> NodeId {
+    let page = f.doc.pages()[0].id;
+    let main = f.ids.mint();
+    apply(
+        f,
+        Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Dot".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks { id: main, tracks },
+        ]),
+    );
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    apply(f, tx);
+    instance
+}
+
+/// The key at `ms` of `id`'s track of `p` on side `by_parent`.
+fn side_key(f: &F, id: NodeId, p: Property, by_parent: bool, ms: u32) -> Option<f64> {
+    let n = f.doc.get(id).unwrap();
+    let t = n
+        .tracks()
+        .iter()
+        .find(|t| t.property == p && t.by_parent == by_parent)?;
+    t.key_at(ms)?.value.number()
+}
+
+/// On a timeline designed at its end, Auto-key's new track takes its first key
+/// at the design time, 1000 ms, and the design keeps its opacity.
+///
+/// flip: `rewrite`'s field branch giving `set_key` 0 for the design time → fails
+/// at "the design's key at the design time".
+#[test]
+fn auto_key_on_a_timeline_designed_at_its_end_keys_the_design_there() {
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let (card, at) = (f.card, cx_designed(&f, 300, true));
+    assert_eq!(at.design_ms, 1000, "fixture: designed at the end");
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetOpacity {
+            id: card,
+            opacity: 0.25,
+        }]),
+        at,
+    );
+    assert_eq!(
+        key(&f, Property::Opacity, 1000),
+        Some(1.0),
+        "the design's key at the design time"
+    );
+    assert_eq!(key(&f, Property::Opacity, 300), Some(0.25));
+    assert_eq!(key(&f, Property::Opacity, 0), None);
+    assert_eq!(f.doc.get(card).unwrap().opacity(), 1.0, "the design stays");
+}
+
+/// On a timeline designed at its end, a move at the playhead keys the keyed x
+/// there and keeps the track zero at 1000 ms; Auto-key's new y track takes its
+/// zero key at 1000 ms too. The design does not move.
+///
+/// flip: `rewrite` normalizing at 0 rather than `cx.design_ms` → fails at "x
+/// keyed at 300"; its transform branch giving `set_key` 0 for the design time
+/// → fails at "y zero at the design time".
+#[test]
+fn a_move_on_a_timeline_designed_at_its_end_keeps_the_tracks_zero_there() {
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let t = numbers(&mut f.ids, Property::X, &[(0, -40.0), (1000, 0.0)]);
+    track(&mut f, t);
+    let before = value_at(&f.doc, f.screen, f.card, Property::X, 300.0)
+        .and_then(|v| v.number())
+        .unwrap();
+    let moved = Affine::translate((10.0, 5.0)) * f.doc.get(f.card).unwrap().transform();
+    let (card, at) = (f.card, cx_designed(&f, 300, true));
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: card,
+            transform: moved,
+        }]),
+        at,
+    );
+    let x = key(&f, Property::X, 300).unwrap();
+    assert!((x - before - 10.0).abs() < 1e-6, "x keyed at 300: {x}");
+    assert!(
+        key(&f, Property::X, 1000).unwrap().abs() < 1e-9,
+        "x zero at the design time"
+    );
+    assert_eq!(
+        key(&f, Property::Y, 1000),
+        Some(0.0),
+        "y zero at the design time"
+    );
+    assert_eq!(key(&f, Property::Y, 300), Some(5.0));
+    let tr = translation(&f);
+    assert!(
+        (tr - Vec2::new(20.0, 30.0)).hypot() < 1e-6,
+        "the design stays: {tr:?}"
+    );
+}
+
+/// On a timeline designed at its end, picking a path puts the card's pivot on
+/// the path's end, where the design time stands on it.
+///
+/// flip: `set_path` reading the distance at 0 rather than `cx.design_ms` →
+/// fails at "on the path's end".
+#[test]
+fn a_path_on_a_timeline_designed_at_its_end_puts_the_pivot_on_its_end() {
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let route = route(&mut f);
+    let (card, c) = (f.card, cx_designed(&f, 0, false));
+    let tx = set_path(&f.doc, &f.res, &mut f.ids, c, card, Some((route, false))).expect("a path");
+    apply(&mut f, tx);
+    let pivot = f.doc.get(card).unwrap().transform() * Point::new(50.0, 25.0);
+    assert!(
+        (pivot - Point::new(350.0, 200.0)).hypot() < 1e-6,
+        "on the path's end: {pivot:?}"
+    );
+}
+
+/// A turn at the playhead keys the rotation past a whole turn when the track
+/// holds one, and a move of that turned layer keys x and leaves the rotation's
+/// key alone, though the drawn angle reads −10°.
+///
+/// flip: `nearest_turn` answering `deg` → fails at "keyed past a whole turn".
+#[test]
+fn a_turn_at_the_playhead_keeps_the_tracks_whole_turns() {
+    let mut f = fixture();
+    let card = f.card;
+    let tracks = vec![
+        numbers(&mut f.ids, Property::Rotation, &[(0, 0.0), (500, 350.0)]),
+        numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 0.0)]),
+    ];
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks { id: card, tracks }]),
+    );
+    let design = f.doc.get(card).unwrap().transform();
+    // The card's pivot, its centre, where the design and the playhead draw it.
+    let centre = design * Point::new(50.0, 25.0);
+    let turned = Affine::rotate_about(20f64.to_radians(), centre) * design;
+    let at = cx(&f, 500, false);
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: card,
+            transform: turned,
+        }]),
+        at,
+    );
+    let r = key(&f, Property::Rotation, 500).unwrap();
+    assert!((r - 370.0).abs() < 1e-6, "keyed past a whole turn: {r}");
+    let tr = f.doc.get(card).unwrap().transform();
+    assert!(
+        tr.as_coeffs()
+            .iter()
+            .zip(design.as_coeffs())
+            .all(|(a, b)| (a - b).abs() < 1e-6),
+        "the design stays: {tr:?}"
+    );
+
+    // Back to 350 at 500, then a move there.
+    let tracks = vec![
+        numbers(&mut f.ids, Property::Rotation, &[(0, 0.0), (500, 350.0)]),
+        numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 0.0)]),
+    ];
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks { id: card, tracks }]),
+    );
+    let at = cx(&f, 500, false);
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: card,
+            transform: Affine::translate((10.0, 0.0)) * design,
+        }]),
+        at,
+    );
+    let r = key(&f, Property::Rotation, 500).unwrap();
+    assert!((r - 350.0).abs() < 1e-6, "the turn stays 350: {r}");
+    let x = key(&f, Property::X, 500).unwrap();
+    assert!((x - 10.0).abs() < 1e-6, "x keyed: {x}");
+}
+
+/// A move at the playhead of a layer whose design is turned 30° and stretched
+/// keys x alone and keeps the design's shape.
+///
+/// flip: `rewrite`'s `rest` with its two factors swapped → fails at "the design
+/// keeps its shape".
+#[test]
+fn a_move_of_a_turned_and_stretched_layer_keeps_its_shape() {
+    let mut f = fixture();
+    let card = f.card;
+    let design = Affine::translate((20.0, 30.0))
+        * Affine::rotate(30f64.to_radians())
+        * Affine::scale_non_uniform(2.0, 1.0);
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: card,
+            transform: design,
+        }]),
+    );
+    let t = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 0.0)]);
+    track(&mut f, t);
+    let at = cx(&f, 500, false);
+    let keyed = edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: card,
+            transform: Affine::translate((10.0, 0.0)) * design,
+        }]),
+        at,
+    );
+    assert_eq!(keyed, vec![(card, Property::X)]);
+    assert!((key(&f, Property::X, 500).unwrap() - 10.0).abs() < 1e-6);
+    let tr = f.doc.get(card).unwrap().transform();
+    assert!(
+        tr.as_coeffs()
+            .iter()
+            .zip(design.as_coeffs())
+            .all(|(a, b)| (a - b).abs() < 1e-9),
+        "the design keeps its shape: {tr:?}"
+    );
+}
+
+/// Clearing one track's key leaves another track's key at the same time.
+///
+/// flip: `clear_keys` matching a key by layer and time alone → fails at "y
+/// keeps its key at 500".
+#[test]
+fn clearing_one_tracks_key_leaves_the_others_at_that_time() {
+    let mut f = fixture();
+    let card = f.card;
+    let x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    let y = numbers(&mut f.ids, Property::Y, &[(0, 0.0), (500, 40.0)]);
+    let xid = x.id;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: card,
+            tracks: vec![x, y],
+        }]),
+    );
+    let pick = [KeyRef {
+        node: card,
+        track: xid,
+        ms: 500,
+    }];
+    let tx = clear_keys(&f.doc, &f.res, &pick, 0);
+    apply(&mut f, tx);
+    assert_eq!(key(&f, Property::X, 500), None, "x's key cleared");
+    assert_eq!(
+        key(&f, Property::Y, 500),
+        Some(40.0),
+        "y keeps its key at 500"
+    );
+}
+
+/// Clearing an instance root's around-side key settles that side against its
+/// own timeline: the key left is re-zeroed and the design takes its offset.
+///
+/// flip: `side_of` answering `false` → fails at "the around side re-zeroed".
+#[test]
+fn clearing_an_instance_roots_around_key_settles_its_own_side() {
+    let mut f = fixture();
+    let instance = instance_keyed(&mut f, Vec::new());
+    let mut around = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    around.value.by_parent = true;
+    let item = around.id;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: instance,
+            tracks: vec![around],
+        }]),
+    );
+    let was = f.doc.get(instance).unwrap().transform().translation();
+    let pick = [KeyRef {
+        node: instance,
+        track: item,
+        ms: 0,
+    }];
+    let tx = clear_keys(&f.doc, &f.res, &pick, 0);
+    apply(&mut f, tx);
+    assert_eq!(
+        side_key(&f, instance, Property::X, true, 500),
+        Some(0.0),
+        "the around side re-zeroed"
+    );
+    let now = f.doc.get(instance).unwrap().transform().translation();
+    assert!((now.x - was.x - 40.0).abs() < 1e-6, "{was:?} → {now:?}");
+}
+
+/// `F6` keys every track of the scope's side at the playhead with the value it
+/// shows there, and nothing on an instance root's main side or on a layer off
+/// the scope.
+///
+/// flip: `key_tracks` sampling at the design time → fails at "x keyed with what
+/// it shows"; dropping its side filter → fails at "the main's side untouched".
+#[test]
+fn f6_keys_the_scopes_tracks_with_what_they_show() {
+    let mut f = fixture();
+    let t = linear(numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]));
+    track(&mut f, t);
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[f.card]);
+    apply(&mut f, tx);
+    let x = key(&f, Property::X, 250);
+    assert!(
+        x.is_some_and(|x| (x - 20.0).abs() < 1e-9),
+        "x keyed with what it shows: {x:?}"
+    );
+
+    let main_x = linear(numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]));
+    let instance = instance_keyed(&mut f, vec![main_x]);
+    let mut tracks = f.doc.get(instance).unwrap().tracks().to_vec();
+    let mut around = linear(numbers(&mut f.ids, Property::Y, &[(0, 0.0), (500, 10.0)]));
+    around.value.by_parent = true;
+    tracks.push(around);
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: instance,
+            tracks,
+        }]),
+    );
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[instance]);
+    apply(&mut f, tx);
+    assert!(
+        side_key(&f, instance, Property::Y, true, 250).is_some(),
+        "the around side keyed"
+    );
+    assert_eq!(
+        side_key(&f, instance, Property::X, false, 250),
+        None,
+        "the main's side untouched"
+    );
+
+    // A layer on another screen keys on a timeline the panel does not show.
+    let page = f.doc.pages()[0].id;
+    let (other, dot) = (f.ids.mint(), f.ids.mint());
+    let frame = |id, parent, at: (f64, f64)| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(20.0, 20.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: None,
+    };
+    let t = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    apply(
+        &mut f,
+        Transaction(vec![
+            frame(other, page, (0.0, 900.0)),
+            frame(dot, other, (0.0, 0.0)),
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![t],
+            },
+        ]),
+    );
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[dot]);
+    assert!(tx.0.is_empty(), "nothing off the scope: {tx:?}");
+}
+
+/// An Alt-drag copies a key: the moved one stays where it was and its copy
+/// lands at the new time with its value.
+///
+/// flip: `shift_keys` ignoring `copy` → fails at "the key stays and a copy
+/// lands".
+#[test]
+fn alt_dragging_a_key_copies_it() {
+    let mut f = fixture();
+    let t = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    let (item, card) = (t.id, f.card);
+    track(&mut f, t);
+    let r = |ms| KeyRef {
+        node: card,
+        track: item,
+        ms,
+    };
+    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(500)], 100, true, 0, 1000);
+    apply(&mut f, tx);
+    let keys: Vec<(u32, f64)> = f.doc.get(card).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| (k.ms, k.value.number().unwrap()))
+        .collect();
+    assert_eq!(
+        keys,
+        vec![(0, 0.0), (500, 40.0), (600, 40.0)],
+        "the key stays and a copy lands"
+    );
+    assert_eq!(moved, vec![r(600)], "the copy is picked");
+}
+
+/// A key moved onto an unpicked key of its track takes its place with its own
+/// value, and leaves its old time.
+///
+/// flip: `shift_keys`' `!copy` arm inverted → fails at "one key at 300, the
+/// moved one's".
+#[test]
+fn a_moved_key_landing_on_another_takes_its_place() {
+    let mut f = fixture();
+    let t = numbers(
+        &mut f.ids,
+        Property::X,
+        &[(0, 0.0), (300, 10.0), (500, 40.0)],
+    );
+    let (item, card) = (t.id, f.card);
+    track(&mut f, t);
+    let pick = [KeyRef {
+        node: card,
+        track: item,
+        ms: 500,
+    }];
+    let (tx, _) = move_keys(&f.doc, &f.res, &pick, -200, false, 0, 1000);
+    apply(&mut f, tx);
+    let keys: Vec<(u32, f64)> = f.doc.get(card).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| (k.ms, k.value.number().unwrap()))
+        .collect();
+    assert_eq!(
+        keys,
+        vec![(0, 0.0), (300, 40.0)],
+        "one key at 300, the moved one's"
+    );
+}
+
+/// A turn at the playhead of a layer on a path (which keys no rotation) is read
+/// about where the path draws it: x keeps its key and the design turns about
+/// its own pivot. (A plain move would not tell: the path's part cancels out of
+/// a translation.)
+///
+/// flip: `rewrite` leaving `along` out of the other pose → fails at "x keeps
+/// its key".
+#[test]
+fn a_turn_on_a_path_is_read_where_the_path_draws_the_layer() {
+    let mut f = fixture();
+    let route = route(&mut f);
+    let (card, c) = (f.card, cx(&f, 0, false));
+    let tx = set_path(&f.doc, &f.res, &mut f.ids, c, card, Some((route, false))).expect("a path");
+    apply(&mut f, tx);
+    let mut tracks = f.doc.get(card).unwrap().tracks().to_vec();
+    tracks.push(numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 0.0)]));
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks { id: card, tracks }]),
+    );
+    let design = f.doc.get(card).unwrap().transform();
+    // The canvas turns the layer about its pivot where the playhead draws it.
+    let drawn = local_at(&f.doc, &f.res, f.screen, card, 500.0).unwrap();
+    let centre = drawn * Point::new(50.0, 25.0);
+    let design_centre = design * Point::new(50.0, 25.0);
+    assert!(
+        (centre - design_centre).hypot() > 10.0,
+        "fixture: the path moves the layer by 500 ms: {centre:?}"
+    );
+    let at = cx(&f, 500, false);
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: card,
+            transform: Affine::rotate_about(20f64.to_radians(), centre) * design,
+        }]),
+        at,
+    );
+    let x = key(&f, Property::X, 500).unwrap();
+    assert!(x.abs() < 1e-6, "x keeps its key: {x}");
+    let now = f.doc.get(card).unwrap().transform();
+    let angle = Orientation::of(now).angle.to_degrees();
+    assert!((angle - 20.0).abs() < 1e-6, "the design turned: {angle}");
+    let pivot = now * Point::new(50.0, 25.0);
+    assert!(
+        (pivot - design_centre).hypot() < 1e-6,
+        "about its own pivot: {pivot:?}"
+    );
+}
+
+/// An instance root whose main fades it to half and scales it twice by the
+/// playhead: an opacity edit there keys the screen's factor of what is drawn, a
+/// resize keys the screen's scale over the main's, and a visibility the main
+/// keys is left to the main.
+///
+/// flip: `rewrite` dropping the opacity factor → fails at "opacity keyed as the
+/// screen's factor"; dropping the divide by `other.scale` → fails at "scale
+/// keyed as the screen's factor"; dropping `theirs` → fails at "the main's
+/// visibility is left to it".
+#[test]
+fn an_edit_of_an_instance_root_keys_the_screens_part_of_what_is_drawn() {
+    let mut f = fixture();
+    let main = vec![
+        linear(numbers(
+            &mut f.ids,
+            Property::Opacity,
+            &[(0, 1.0), (500, 0.5)],
+        )),
+        linear(numbers(
+            &mut f.ids,
+            Property::ScaleX,
+            &[(0, 1.0), (500, 2.0)],
+        )),
+        linear(numbers(
+            &mut f.ids,
+            Property::ScaleY,
+            &[(0, 1.0), (500, 2.0)],
+        )),
+        numbers(&mut f.ids, Property::Visible, &[(0, 1.0), (500, 0.0)]),
+    ];
+    let instance = instance_keyed(&mut f, main);
+    let at = cx(&f, 500, true);
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetOpacity {
+            id: instance,
+            opacity: 0.4,
+        }]),
+        at,
+    );
+    let o = side_key(&f, instance, Property::Opacity, true, 500);
+    assert!(
+        o.is_some_and(|o| (o - 0.8).abs() < 1e-6),
+        "opacity keyed as the screen's factor: {o:?}"
+    );
+
+    let design = f.doc.get(instance).unwrap().transform();
+    let c = design * keying::pivot_of(&f.doc, &f.res, instance);
+    let grown = Affine::translate(c.to_vec2())
+        * Affine::scale(1.5)
+        * Affine::translate(-c.to_vec2())
+        * design;
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: instance,
+            transform: grown,
+        }]),
+        at,
+    );
+    let s = side_key(&f, instance, Property::ScaleX, true, 500);
+    assert!(
+        s.is_some_and(|s| (s - 1.5).abs() < 1e-6),
+        "scale keyed as the screen's factor: {s:?}"
+    );
+
+    // Read before it is applied: the document refuses a property keyed by both
+    // owners, so a rewrite that keyed it would fail to commit rather than land.
+    let tx = Transaction(vec![Operation::SetVisible {
+        id: instance,
+        visible: true,
+    }]);
+    let rw = rewrite(&f.doc, &f.res, &mut f.ids, tx, at);
+    let keys_visible = rw.tx.0.iter().any(|op| match op {
+        Operation::SetTracks { tracks, .. } => tracks
+            .iter()
+            .any(|t| t.by_parent && t.property == Property::Visible),
+        _ => false,
+    });
+    assert!(!keys_visible, "the main's visibility is left to it");
+    assert!(rw.keyed.is_empty());
+}
+
+/// With Auto-key on and the playhead at the design time, an edit changes the
+/// design and makes no track.
+///
+/// flip: `new_tracks_allowed` ignoring the design time → fails at "no track at
+/// the design time".
+#[test]
+fn auto_key_at_the_design_time_makes_no_track() {
+    let mut f = fixture();
+    let (card, at) = (f.card, cx(&f, 0, true));
+    let moved = Affine::translate((10.0, 0.0)) * f.doc.get(card).unwrap().transform();
+    let keyed = edit(
+        &mut f,
+        Transaction(vec![
+            Operation::SetOpacity {
+                id: card,
+                opacity: 0.25,
+            },
+            Operation::SetTransform {
+                id: card,
+                transform: moved,
+            },
+        ]),
+        at,
+    );
+    let n = f.doc.get(card).unwrap();
+    assert_eq!(n.opacity(), 0.25, "the design takes the edit");
+    assert_eq!(n.transform(), moved);
+    assert!(n.tracks().is_empty(), "no track at the design time");
+    assert!(keyed.is_empty());
+}
+
+/// A key edit's step names the layer and its property for one property, the
+/// layer alone for several of its properties, and a count for several layers.
+///
+/// flip: `step_name` counting layers without `dedup` → fails at "one layer's
+/// two properties".
+#[test]
+fn a_key_edits_step_names_one_property_one_layer_or_a_count() {
+    let mut f = fixture();
+    let card = f.card;
+    let design = f.doc.get(card).unwrap().transform();
+    let at = Ctx {
+        resize_scale: false,
+        ..cx(&f, 500, true)
+    };
+    // The left edge's resize: width and x keyed on the card.
+    let keyed = edit(
+        &mut f,
+        Transaction(vec![
+            Operation::SetGeometry {
+                id: card,
+                geometry: GeometryPatch::Size(Size::new(200.0, 50.0)),
+            },
+            Operation::SetTransform {
+                id: card,
+                transform: Affine::translate((-100.0, 0.0)) * design,
+            },
+        ]),
+        at,
+    );
+    assert_eq!(keyed.len(), 2, "fixture: two properties keyed: {keyed:?}");
+    assert_eq!(
+        step_name(&f.doc, &keyed).as_deref(),
+        Some("Key Card"),
+        "one layer's two properties"
+    );
+    assert_eq!(
+        step_name(&f.doc, &[(card, Property::X)]).as_deref(),
+        Some("Key Card x")
+    );
+    assert_eq!(
+        step_name(&f.doc, &[(card, Property::X), (f.screen, Property::X)]).as_deref(),
+        Some("Key 2 layers")
+    );
+    assert_eq!(step_name(&f.doc, &[]), None);
+}
+
+/// A main *Loader* whose *Dot* moves x by 40 over its 500-ms timeline, designed
+/// at its end so the dot's track runs −40 → 0; answers the main.
+fn loader_designed_at_end(f: &mut F) -> NodeId {
+    use mastik_core::motion::Timeline;
+    let page = f.doc.pages()[0].id;
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let frame = |id, parent, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Artboard {
+            size: Size::new(20.0, 20.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let x = linear(numbers(&mut f.ids, Property::X, &[(0, -40.0), (500, 0.0)]));
+    apply(
+        f,
+        Transaction(vec![
+            frame(main, page, (600.0, 0.0), "Loader"),
+            frame(dot, main, (0.0, 0.0), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    length_ms: 500,
+                    design_ms: 500,
+                    ..Timeline::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![x],
+            },
+        ]),
+    );
+    main
+}
+
+/// The x the playhead's layer draws `id` at, at `ms` on the screen's timeline.
+fn drawn_x_at(f: &F, id: NodeId, ms: f64) -> Option<f64> {
+    playhead_ops(&f.doc, &f.res, f.screen, ms)
+        .0
+        .iter()
+        .find_map(|op| match op {
+            Operation::SetTransform { id: i, transform } if *i == id => {
+                Some(transform.translation().x)
+            }
+            _ => None,
+        })
+}
+
+/// A nested instance whose ends show the design draws its design while still in
+/// its delay, not its first key.
+///
+/// flip: `instance_ms` answering 0 before the delay → fails at "the design
+/// during the delay".
+#[test]
+fn a_nested_instance_in_its_delay_draws_its_design() {
+    use mastik_core::motion::{Ends, InstanceClock};
+    let mut f = fixture();
+    let main = loader_designed_at_end(&mut f);
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    apply(&mut f, tx);
+    let copy = f.doc.get(instance).unwrap().children()[0];
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetClock {
+            id: instance,
+            clock: InstanceClock {
+                delay_ms: Some(125),
+                ends: Some(Ends::Design),
+                ..InstanceClock::default()
+            },
+        }]),
+    );
+    assert_eq!(
+        drawn_x_at(&f, copy, 100.0),
+        None,
+        "the design during the delay"
+    );
+    assert_eq!(
+        drawn_x_at(&f, copy, 375.0),
+        Some(-20.0),
+        "fixture: posed after it"
+    );
+}
+
+/// An instance inside an instance plays its own tracks from the outer main's
+/// timeline on the outer instance's clock, which its delay puts behind the
+/// screen's playhead.
+///
+/// flip: `playhead_ops` posing a nested instance root's own tracks at the
+/// screen's `ms` rather than its outer instance's clock → fails at "on the
+/// outer clock".
+#[test]
+fn an_instance_inside_an_instance_plays_on_the_outer_clock() {
+    use mastik_core::motion::{InstanceClock, Timeline};
+    let mut f = fixture();
+    let loader = loader_designed_at_end(&mut f);
+    let page = f.doc.pages()[0].id;
+    let outer = f.ids.mint();
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::CreateNode {
+                id: outer,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((800.0, 0.0))),
+                name: Some("Outer".into()),
+            },
+            Operation::SetComponent {
+                id: outer,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: outer,
+                timeline: Some(Timeline {
+                    length_ms: 500,
+                    ..Timeline::default()
+                }),
+            },
+        ]),
+    );
+    let (tx, inner) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, loader, outer, None).unwrap();
+    apply(&mut f, tx);
+    let mut y = linear(numbers(&mut f.ids, Property::Y, &[(0, 0.0), (500, 100.0)]));
+    y.value.by_parent = true;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: inner,
+            tracks: vec![y],
+        }]),
+    );
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, outer, f.screen, None).unwrap();
+    apply(&mut f, tx);
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetClock {
+            id: use_,
+            clock: InstanceClock {
+                delay_ms: Some(100),
+                ..InstanceClock::default()
+            },
+        }]),
+    );
+    let copy = f.doc.get(use_).unwrap().children()[0];
+    let design_y = f.doc.get(copy).unwrap().transform().translation().y;
+    let y = playhead_ops(&f.doc, &f.res, f.screen, 250.0)
+        .0
+        .iter()
+        .find_map(|op| match op {
+            Operation::SetTransform { id, transform } if *id == copy => {
+                Some(transform.translation().y - design_y)
+            }
+            _ => None,
+        });
+    assert!(
+        y.is_some_and(|y| (y - 30.0).abs() < 1e-6),
+        "on the outer clock, 150 ms in: {y:?}"
+    );
+}
+
+/// A list's rows take the timeline around them late by their stagger on the
+/// canvas, as the player plays them.
+///
+/// flip: `playhead_ops` with `late` always 0 → fails at "row 1 a tenth behind".
+#[test]
+fn the_playhead_staggers_a_lists_rows() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Source};
+    let mut f = fixture();
+    let instance = instance_keyed(&mut f, Vec::new());
+    let mut fade = linear(numbers(
+        &mut f.ids,
+        Property::Opacity,
+        &[(0, 0.0), (500, 1.0)],
+    ));
+    fade.value.by_parent = true;
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::SetOpacity {
+                id: instance,
+                opacity: 0.0,
+            },
+            Operation::SetTracks {
+                id: instance,
+                tracks: vec![fade],
+            },
+        ]),
+    );
+    let set = DataSet {
+        id: f.ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let (tx, list) =
+        mastik_core::list::make(&f.doc, &f.res, &mut f.ids, instance, Source::New(set)).unwrap();
+    apply(&mut f, tx);
+    let staggered = List {
+        stagger_ms: 100,
+        ..f.doc.get(list).unwrap().list().unwrap().clone()
+    };
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetList {
+            id: list,
+            list: Some(Box::new(staggered)),
+        }]),
+    );
+    mastik_core::list::regenerate_outside_history(&mut f.doc, &[list]);
+    f.res = Resolved::settled(&mut f.doc);
+    let rows: Vec<NodeId> = std::iter::once(instance)
+        .chain(f.doc.get(list).unwrap().list().unwrap().copies.clone())
+        .collect();
+    assert_eq!(rows.len(), 3, "fixture: three rows");
+    let ops = playhead_ops(&f.doc, &f.res, f.screen, 250.0);
+    let opacity = |id: NodeId| {
+        ops.0.iter().find_map(|op| match op {
+            Operation::SetOpacity { id: i, opacity } if *i == id => Some(*opacity),
+            _ => None,
+        })
+    };
+    let near = |o: Option<f32>, want: f32| o.is_some_and(|o| (o - want).abs() < 1e-4);
+    assert!(near(opacity(rows[0]), 0.5), "the template on time: {ops:?}");
+    assert!(near(opacity(rows[1]), 0.3), "row 1 a tenth behind: {ops:?}");
 }
