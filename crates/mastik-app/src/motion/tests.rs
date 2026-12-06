@@ -141,7 +141,9 @@ fn an_overshooting_spring_is_read_within_its_range() {
     );
     let width = f.doc.get(card).unwrap().kind().box_size().unwrap().width;
     assert!(width >= 0.0, "the design width held: {width}");
-    let tx = toggle_key(&f.doc, &f.res, &mut f.ids, at(300), card, Property::Width).expect("a key");
+    let tx = toggle_key(&f.doc, &f.res, &mut f.ids, at(300), card, Property::Width)
+        .expect("a key")
+        .expect("settled");
     f.doc.apply(&tx).expect("keyed within its range");
 }
 
@@ -1495,11 +1497,13 @@ fn clearing_an_instance_roots_around_key_settles_its_own_side() {
     assert!((now.x - was.x - 40.0).abs() < 1e-6, "{was:?} → {now:?}");
 }
 
-/// Clearing, moving or retiming a key so a laid-out layer's x is off 0 at the
-/// design time is refused with the layer named, as moving the design time is:
-/// its layout keeps no design offset, so settling would lose the motion.
+/// Clearing, moving, retiming or toggling off a key so a laid-out layer's x is
+/// off 0 at the design time is refused with the layer named, as moving the
+/// design time is: its layout keeps no design offset, so settling would lose
+/// the motion.
 ///
-/// flip: `settle_checked` asking no track → fails at "clear refused".
+/// flip: `settle_checked` asking no track → fails at "clear refused";
+/// `toggle_key` settling with `settle_node` → fails at "toggle refused".
 #[test]
 fn a_key_edit_that_leaves_a_laid_out_offset_is_refused() {
     use mastik_core::container::{Display, Flex, FlexDirection};
@@ -1545,6 +1549,10 @@ fn a_key_edit_that_leaves_a_laid_out_offset_is_refused() {
     assert!(why.contains("“Arrow”"), "{why}");
     move_keys(&f.doc, &f.res, &[r(1000)], -1000, false, 0, 1000).expect_err("move refused");
     set_key_times(&f.doc, &f.res, &[r(1000)], 0, 0).expect_err("time refused");
+    let at_design = cx(&f, 0, false);
+    toggle_key(&f.doc, &f.res, &mut f.ids, at_design, arrow, Property::X)
+        .expect("a toggle")
+        .expect_err("toggle refused");
     assert!(
         clear_keys(&f.doc, &f.res, &[r(1000)], 0).is_ok(),
         "a key off the design time clears"
@@ -1562,7 +1570,7 @@ fn f6_keys_the_scopes_tracks_with_what_they_show() {
     let mut f = fixture();
     let t = linear(numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]));
     track(&mut f, t);
-    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[f.card]);
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[f.card]).unwrap();
     apply(&mut f, tx);
     let x = key(&f, Property::X, 250);
     assert!(
@@ -1583,7 +1591,7 @@ fn f6_keys_the_scopes_tracks_with_what_they_show() {
             tracks,
         }]),
     );
-    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[instance]);
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[instance]).unwrap();
     apply(&mut f, tx);
     assert!(
         side_key(&f, instance, Property::Y, true, 250).is_some(),
@@ -1622,7 +1630,7 @@ fn f6_keys_the_scopes_tracks_with_what_they_show() {
             },
         ]),
     );
-    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[dot]);
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 250, false), &[dot]).unwrap();
     assert!(tx.0.is_empty(), "nothing off the scope: {tx:?}");
 }
 

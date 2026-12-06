@@ -4041,15 +4041,20 @@ impl MastikApp {
                 (now * pct / 100.0).max(0.01)
             };
             let factor = [axis(MotionProperty::ScaleX), axis(MotionProperty::ScaleY)];
-            let tx = crate::motion::scale_keys(
+            match crate::motion::scale_keys(
                 &self.session.doc,
                 &self.session.resolved,
                 &mut self.session.ids,
                 cx,
                 id,
                 factor,
-            );
-            ops.extend(tx.0);
+            ) {
+                Ok(tx) => ops.extend(tx.0),
+                Err(why) => {
+                    self.session.info(why);
+                    return Transaction::default();
+                }
+            }
         }
         Transaction(ops)
     }
@@ -5482,7 +5487,11 @@ impl MastikApp {
                 cx,
                 id,
                 [(pct / 100.0).max(0.01); 2],
-            ),
+            )
+            .unwrap_or_else(|why| {
+                self.session.info(why);
+                Transaction::default()
+            }),
             false => Transaction::default(),
         };
         self.named_valve("Key scale", icon::KEYFRAME, &resp, tx);

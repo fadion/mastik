@@ -1030,7 +1030,8 @@ pub(crate) fn side_of(n: &mastik_core::Node, refs: &[KeyRef]) -> bool {
 /// A key on `property` of `id` at `cx.at`, or none: a click on a field's key. A
 /// property with no track starts one, keyed at the design time and the playhead
 /// with what it shows now; a key at the playhead is removed; otherwise one is
-/// added there with the value the track gives.
+/// added there with the value the track gives. Settled through [`settled`]: the
+/// status line's refusal when that would leave the layer off any design.
 pub(crate) fn toggle_key(
     doc: &Document,
     res: &Resolved,
@@ -1038,7 +1039,7 @@ pub(crate) fn toggle_key(
     cx: Ctx,
     id: NodeId,
     property: Property,
-) -> Option<Transaction> {
+) -> Option<Result<Transaction, String>> {
     keying::keyable(doc, id, property).ok()?;
     let n = doc.get(id)?;
     let bp = keying::by_parent_in(doc, id, cx.owner);
@@ -1074,14 +1075,11 @@ pub(crate) fn toggle_key(
         }
     }
     let side = keying::by_parent_in(doc, id, cx.owner);
-    Some(Transaction(settle_node(
-        doc,
-        res,
-        id,
-        tracks,
-        cx.design_ms,
-        side,
-    )))
+    Some(
+        settled(doc, res, id, tracks, cx.design_ms, side)
+            .map(Transaction)
+            .map_err(|why| format!("That key can't change: {why}")),
+    )
 }
 
 /// The layers `id` may travel along on `scope`'s timeline: every member with
@@ -1427,7 +1425,8 @@ pub(crate) fn set_path(
 }
 
 /// The Transform card's *Scale* in Motion mode: scale x and y keyed together at
-/// the playhead to `factor` (x, y), the linked pair editing as one.
+/// the playhead to `factor` (x, y), the linked pair editing as one; the status
+/// line's refusal when that would leave the layer off any design ([`settled`]).
 pub(crate) fn scale_keys(
     doc: &Document,
     res: &Resolved,
@@ -1435,9 +1434,9 @@ pub(crate) fn scale_keys(
     cx: Ctx,
     id: NodeId,
     factor: [f64; 2],
-) -> Transaction {
+) -> Result<Transaction, String> {
     let Some(n) = doc.get(id) else {
-        return Transaction::default();
+        return Ok(Transaction::default());
     };
     let bp = keying::by_parent_in(doc, id, cx.owner);
     let mut tracks = n.tracks().to_vec();
@@ -1451,12 +1450,20 @@ pub(crate) fn scale_keys(
         );
     }
     let side = keying::by_parent_in(doc, id, cx.owner);
-    Transaction(settle_node(doc, res, id, tracks, cx.design_ms, side))
+    settled(doc, res, id, tracks, cx.design_ms, side)
+        .map(Transaction)
+        .map_err(|why| format!("That scale can't be keyed: {why}"))
 }
 
 /// `F6`: a key at the playhead on every track the layers `ids` have there, with
-/// the value each shows. Empty when they have no track to key.
-pub(crate) fn key_tracks(doc: &Document, res: &Resolved, cx: Ctx, ids: &[NodeId]) -> Transaction {
+/// the value each shows. Empty when they have no track to key; the status line's
+/// refusal when a layer would be left off any design ([`settled`]).
+pub(crate) fn key_tracks(
+    doc: &Document,
+    res: &Resolved,
+    cx: Ctx,
+    ids: &[NodeId],
+) -> Result<Transaction, String> {
     let mut ops = Vec::new();
     for &id in ids {
         if !on_scope(doc, id, cx.owner) {
@@ -1471,9 +1478,12 @@ pub(crate) fn key_tracks(doc: &Document, res: &Resolved, cx: Ctx, ids: &[NodeId]
                 t.value = keying::with_key(&t.value, cx.at, v);
             }
         }
-        ops.extend(settle_node(doc, res, id, tracks, cx.design_ms, bp));
+        ops.extend(
+            settled(doc, res, id, tracks, cx.design_ms, bp)
+                .map_err(|why| format!("Those keys can't be set: {why}"))?,
+        );
     }
-    Transaction(ops)
+    Ok(Transaction(ops))
 }
 
 /// The keys `keys` removed, each layer settled ([`settled`]); the status line's

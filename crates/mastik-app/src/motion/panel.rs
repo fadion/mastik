@@ -498,7 +498,10 @@ impl MastikApp {
             return;
         };
         let ids = self.session.selection.ids().to_vec();
-        let tx = super::key_tracks(&self.session.doc, &self.session.resolved, cx, &ids);
+        let tx = match super::key_tracks(&self.session.doc, &self.session.resolved, cx, &ids) {
+            Ok(tx) => tx,
+            Err(why) => return self.session.info(why),
+        };
         if tx.0.is_empty() {
             self.session
                 .info("Nothing to key: the selection has no tracks — key one of its fields first");
@@ -626,15 +629,17 @@ impl MastikApp {
         };
         let had = super::track_of(&self.session.doc, cx.owner, id, property)
             .is_some_and(|t| t.key_at(cx.at).is_some());
-        let Some(tx) = super::toggle_key(
+        let tx = match super::toggle_key(
             &self.session.doc,
             &self.session.resolved,
             &mut self.session.ids,
             cx,
             id,
             property,
-        ) else {
-            return;
+        ) {
+            Some(Ok(tx)) => tx,
+            Some(Err(why)) => return self.session.info(why),
+            None => return,
         };
         let name = match had {
             true => "Clear keys".to_string(),

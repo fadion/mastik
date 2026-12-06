@@ -1157,7 +1157,8 @@ fn several_layers_scale_off_the_design_time_keys_each() {
         cx,
         f.card,
         [1.5, 2.0],
-    );
+    )
+    .unwrap();
     assert!(f.app.session.commit(tx));
     assert_eq!(
         key_at_250(&f, f.card, Property::ScaleY),
