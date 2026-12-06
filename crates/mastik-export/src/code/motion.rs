@@ -78,8 +78,9 @@ pub(crate) struct Motion {
     pub beside: Option<Box<Motion>>,
     /// What its progress follows: the clock, or a scroll or view timeline.
     pub follows: Follows,
-    /// Layout, not motion: a pin, which reduced motion keeps, so the sheet
-    /// writes it outside the reduced-motion wrap.
+    /// Kept under reduced motion, so the sheet writes it outside the wrap: a
+    /// pin, which is layout, and a scroll effect, which the player plays
+    /// whatever reduced motion says, as it holds only timelines.
     pub layout: bool,
 }
 
@@ -1556,11 +1557,12 @@ pub(crate) fn sheet<'a>(
         }
         let _ = writeln!(out, "{indent}}}");
     };
-    // A pin is layout, which reduced motion keeps: its part of a rule is
+    // What reduced motion keeps (`Motion::layout`): its part of a rule is
     // written alone outside the wrap, before the wrapped whole that overrides it.
     let layout_part = |r: &Rule| -> Option<Rule> {
         let m = r.motion.as_ref()?;
         let part = match (m.layout, &m.beside) {
+            (true, Some(b)) if b.layout => m.clone(),
             (true, _) => Motion {
                 beside: None,
                 ..m.clone()
@@ -1577,7 +1579,7 @@ pub(crate) fn sheet<'a>(
     let only_layout = |r: &Rule| {
         r.motion
             .as_ref()
-            .is_some_and(|m| m.layout && m.beside.is_none())
+            .is_some_and(|m| m.layout && m.beside.as_ref().is_none_or(|b| b.layout))
     };
     let wrapped: Vec<&Rule> = rules.iter().filter(|r| !(wrap && only_layout(r))).collect();
     let wrap = wrap && !wrapped.is_empty();
@@ -1585,6 +1587,32 @@ pub(crate) fn sheet<'a>(
         let pins: Vec<Rule> = rules.iter().filter_map(layout_part).collect();
         if !pins.is_empty() {
             out.push_str("@supports (animation-timeline: scroll()) {\n");
+            // The named timelines these parts follow, in scope outside the wrap.
+            let named: Vec<&String> = pins
+                .iter()
+                .filter_map(|r| r.motion.as_ref())
+                .flat_map(|m| {
+                    std::iter::once(&m.follows).chain(m.beside.iter().map(|b| &b.follows))
+                })
+                .filter_map(|f| match f {
+                    Follows::Scroll { scope: Some(n), .. } => Some(n),
+                    _ => None,
+                })
+                .collect();
+            for (class, names) in &scopes {
+                let names: Vec<&str> = names
+                    .iter()
+                    .filter(|n| named.contains(n))
+                    .map(String::as_str)
+                    .collect();
+                if !names.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "  .{class} {{\n    timeline-scope: {};\n  }}",
+                        names.join(", ")
+                    );
+                }
+            }
             for r in &pins {
                 write_rule(&mut out, r, "  ");
             }

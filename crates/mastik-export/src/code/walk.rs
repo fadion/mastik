@@ -345,11 +345,16 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         })
         .collect();
     walk.report.lead_motion(played);
-    if walk.scroll_driven {
-        walk.report.motion(
+    // Reduced motion holds a timeline, never a scroll effect.
+    match (walk.scroll_driven, walk.scroll_timeline) {
+        (_, true) => walk.report.motion(
             "Browsers without scroll-driven animations, and reduced motion, show the design"
                 .to_string(),
-        );
+        ),
+        (true, false) => walk
+            .report
+            .motion("Browsers without scroll-driven animations show the design".to_string()),
+        _ => {}
     }
     for name in walk.tokens.unfollowed(doc) {
         walk.report.approximate(format!(
@@ -415,6 +420,9 @@ struct Walk<'a> {
     /// Whether a timeline or a scroll effect was written to follow a scroll or
     /// a view, which the report's last motion line notes.
     scroll_driven: bool,
+    /// Whether a timeline was, which reduced motion holds where it keeps a
+    /// scroll effect.
+    scroll_timeline: bool,
     /// The main whose tree is being written as a component: its tracks play
     /// on its own timeline, on the clock its use sets.
     shown: Option<NodeId>,
@@ -514,6 +522,7 @@ impl<'a> Walk<'a> {
             placed: None,
             timelines: Vec::new(),
             scroll_driven: false,
+            scroll_timeline: false,
             shown: None,
             wait_ms: 0,
             parent_clock: None,
@@ -1190,7 +1199,8 @@ impl Walk<'_> {
                 range: format!("{}px {}px", fmt(from), fmt(to)),
                 scope,
             },
-            layout: false,
+            // The player plays a scroll effect under reduced motion too.
+            layout: true,
         };
         match el.motion.as_mut() {
             Some(m) => m.beside = Some(Box::new(effect)),
@@ -1263,6 +1273,7 @@ impl Walk<'_> {
         }
         if matches!(follows, Some(motion::Follows::Scroll { .. })) {
             self.scroll_driven = true;
+            self.scroll_timeline = true;
         }
         if let Drive::Scroll { frame: Some(f), .. } = timeline.drive
             && !main

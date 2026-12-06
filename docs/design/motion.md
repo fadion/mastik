@@ -505,7 +505,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   the box's centre as the player's patch does, and over the layer's opacity as the patch replaces
   it. On a layer that also plays a timeline it joins that rule's lists (`Motion::beside`); when
   the timeline already sets `translate`, `rotate`, `scale` or the origin, a moving effect is left
-  out and reported.
+  out and reported. Reduced motion keeps it, as the player's *Reduce motion* holds timelines
+  only: like a pin it is `Motion::layout`, written outside the wrap.
 - **A pin undoes the scroll on the frame's own timeline** (`Walk::pin`): a *Fixed* or *Sticky*
   child of a scrolling frame animates `translate` from 0 to the content's reach (a bound past the
   furthest the frame scrolls, so one px per px of scroll is exact) on `scroll(nearest block)`
@@ -513,7 +514,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   *Sticky*, as the player's `scroll_shift`. The walk places children absolutely, where `position:
   sticky` does nothing, so the scroll timeline is the one way to write it. A pin is layout, not
   motion (`Motion::layout`): the sheet writes its part of a rule alone in its own `@supports`
-  outside the reduced-motion wrap, before the wrapped whole, so reduced motion keeps it. Reported
+  outside the reduced-motion wrap, before the wrapped whole, so reduced motion keeps it, with the
+  `timeline-scope` of any named timeline it follows. Reported
   and written as scrolling: a frame scrolling both ways, and a child whose timeline or scroll
   effect already sets `translate`.
 - **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
@@ -533,8 +535,9 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   view* (*while each use crosses the view*, *as each use leaves view*, *while each use is fully in
   view*). A frame scrolling both ways that a timeline or effect follows gets *Feed scrolls
   sideways and down; what follows its scroll follows it down*, and the motion list ends with
-  *Browsers without scroll-driven animations, and reduced motion, show the design* whenever
-  anything follows a scroll or a view.
+  *Browsers without scroll-driven animations, and reduced motion, show the design* whenever a
+  timeline follows a scroll or a view, and *Browsers without scroll-driven animations show the
+  design* where only scroll effects do.
 - **Checked in Chrome**: `code_motion_scroll.rs`'s `the_browser_plays_the_scroll_as_the_evaluator_does`
   scrolls a feed to 0, 150 and 300 px and compares the header's opacity with `motion::pose` at
   the matching time, and `the_browser_plays_a_use_entering_view_as_the_evaluator_does` scrolls a
