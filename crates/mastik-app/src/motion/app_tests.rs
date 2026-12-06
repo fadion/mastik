@@ -1068,37 +1068,180 @@ fn typing_a_scale_at_the_playhead_keys_it() {
     assert_eq!(scale, Some(2.0), "the typed 200% keyed");
 }
 
-/// Off the design time, the several-layer card's Scale is disabled: it would
-/// scale every design photographically rather than key, so 200% typed there
-/// changes nothing.
-///
-/// flip: `scale_field` leaving the several-layer field live off the design time
-/// → fails at "the design keeps its size".
-#[test]
-fn several_layers_scale_off_the_design_time_changes_nothing() {
-    use crate::repeat::tests::pass;
+/// The fixture with a 40×40 *Dot* at (200, 200) in the screen, a mask when
+/// `mask`, selected with the card, in Motion mode at 250 ms.
+fn card_and_dot(mask: bool) -> (F, NodeId) {
     let mut f = fixture();
-    let other = f.app.session.ids.mint();
-    assert!(
-        f.app
-            .session
-            .commit(Transaction(vec![Operation::CreateNode {
-                id: other,
-                parent: f.screen,
-                index: 0,
-                kind: NodeKind::Rect {
-                    size: Size::new(40.0, 40.0),
-                    corner_radii: RoundedRectRadii::default(),
-                    corner_smoothing: 0.0,
-                },
-                transform: Some(Affine::translate((200.0, 200.0))),
-                name: Some("Dot".into()),
-            }]))
-    );
+    let dot = f.app.session.ids.mint();
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::CreateNode {
+            id: dot,
+            parent: f.screen,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(40.0, 40.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((200.0, 200.0))),
+            name: Some("Dot".into()),
+        },
+        Operation::SetMask { id: dot, mask },
+    ])));
     f.app.session.selection.set_one(f.card);
-    f.app.session.selection.add(other);
+    f.app.session.selection.add(dot);
     f.app.set_motion_mode(true);
     f.app.motion_seek(250.0);
+    (f, dot)
+}
+
+/// `id`'s key on `p` at 250 ms.
+fn key_at_250(f: &F, id: NodeId, p: Property) -> Option<f64> {
+    f.app
+        .session
+        .doc
+        .get(id)?
+        .tracks()
+        .iter()
+        .find(|t| t.property == p)
+        .and_then(|t| t.key_at(250))
+        .and_then(|k| k.value.number())
+}
+
+/// Off the design time, 200% typed into the several-layer card's Scale keys
+/// each layer's scale at the playhead to twice what it was there, x and y
+/// together, in one *Key scale* step; every design keeps its size.
+///
+/// flip: `scale_field` taking several layers to the design's scale
+/// (`several_scale_keys` answering none) → fails at "the design keeps its size".
+#[test]
+fn several_layers_scale_off_the_design_time_keys_each() {
+    let (mut f, dot) = card_and_dot(false);
+    let cx = super::Ctx::of(&f.app.session.doc, &f.app.session.motion).unwrap();
+    let tx = super::scale_keys(
+        &f.app.session.doc,
+        &f.app.session.resolved,
+        &mut f.app.session.ids,
+        cx,
+        f.card,
+        1.5,
+    );
+    assert!(f.app.session.commit(tx));
+    assert_eq!(
+        key_at_250(&f, f.card, Property::ScaleX),
+        Some(1.5),
+        "fixture"
+    );
+    let steps = f.app.session.history.done().len();
+    type_several_scale(&mut f, "200");
+    let size = f.app.session.resolved.world_bounds(dot).unwrap().size();
+    assert_eq!(size, Size::new(40.0, 40.0), "the design keeps its size");
+    let card = f.app.session.doc.get(f.card).unwrap().kind().box_size();
+    assert_eq!(card, Some(Size::new(100.0, 50.0)));
+    for (id, want) in [(f.card, 3.0), (dot, 2.0)] {
+        for p in [Property::ScaleX, Property::ScaleY] {
+            let got = key_at_250(&f, id, p);
+            assert!(
+                got.is_some_and(|s| (s - want).abs() < 1e-9),
+                "{p:?}: {got:?}"
+            );
+        }
+    }
+    let done = f.app.session.history.done();
+    assert_eq!(done.len(), steps + 1, "one step");
+    assert_eq!(done.last().unwrap().note.label, "Key scale");
+}
+
+/// Off the design time, the several-layer card's Scale is disabled while one
+/// of the layers may not key its scale, saying which and why, and 200% typed
+/// there changes nothing.
+///
+/// flip: `several_scale_keys` skipping a refused layer → fails at the reason.
+#[test]
+fn several_layers_scale_with_a_refused_layer_is_disabled() {
+    let (mut f, dot) = card_and_dot(true);
+    assert_eq!(
+        f.app.several_scale_keys(),
+        Err("Not keyable on Dot: a mask has no element of its own to animate".into())
+    );
+    type_several_scale(&mut f, "200");
+    assert_eq!(key_at_250(&f, f.card, Property::ScaleX), None);
+    assert_eq!(key_at_250(&f, dot, Property::ScaleX), None);
+    let size = f.app.session.resolved.world_bounds(dot).unwrap().size();
+    assert_eq!(size, Size::new(40.0, 40.0), "the design keeps its size");
+}
+
+/// The canvas's Scale tool at the playhead, its resize turned to a scale key:
+/// the stroke weight and radius it scales with the box keep their design
+/// values and take no key, since the scale key draws them scaled.
+///
+/// flip: `rewrite` keeping the ops `scales_with_box` names → fails at "no
+/// stroke weight key".
+#[test]
+fn the_scale_tool_at_the_playhead_keys_scale_alone() {
+    let mut f = fixture();
+    let item = f.app.session.ids.mint_item();
+    let stroke = mastik_core::node::Stroke {
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+        width: 2.0,
+        ..Default::default()
+    };
+    let radii = RoundedRectRadii::from_single_radius(8.0);
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetStrokes {
+            id: f.card,
+            strokes: vec![Keyed::new(item, stroke)],
+        },
+        Operation::SetGeometry {
+            id: f.card,
+            geometry: mastik_core::GeometryPatch::CornerRadii(radii),
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.session.motion.auto_key = true;
+    f.app.session.motion.resize = super::ResizeKeys::Scale;
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    let tx = crate::tools::resize_layer(
+        &f.app.session.doc,
+        &f.app.session.resolved,
+        f.card,
+        crate::preview::Handle::BottomRight,
+        mastik_core::kurbo::Point::new(170.0, 105.0),
+        crate::tools::Resize {
+            keep_ratio: false,
+            symmetric: false,
+            scaling: crate::tools::Scaling::Photographic,
+        },
+    );
+    assert!(
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetStrokes { .. })),
+        "fixture: the resize scales the stroke {tx:?}"
+    );
+    f.app.session.name_step("Scale", crate::theme::icon::RESIZE);
+    assert!(f.app.commit_edit(tx));
+    let n = f.app.session.doc.get(f.card).unwrap();
+    assert_eq!(n.kind().box_size(), Some(Size::new(100.0, 50.0)));
+    assert_eq!(
+        n.paint().strokes[0].width,
+        2.0,
+        "the design keeps its width"
+    );
+    assert_eq!(n.kind().corner_radii(), Some(radii));
+    let scale = key_at_250(&f, f.card, Property::ScaleX);
+    assert!(scale.is_some_and(|s| (s - 1.5).abs() < 1e-6), "{scale:?}");
+    assert_eq!(
+        key_at_250(&f, f.card, Property::StrokeWidth(item)),
+        None,
+        "no stroke weight key"
+    );
+    assert_eq!(key_at_250(&f, f.card, Property::Radius), None);
+}
+
+/// `typed` entered into the several-layer card's Scale.
+fn type_several_scale(f: &mut F, typed: &str) {
+    use crate::repeat::tests::pass;
     let mut out = pass(&f.ctx, &mut f.app, vec![]);
     for _ in 0..3 {
         out = pass(&f.ctx, &mut f.app, vec![]);
@@ -1120,7 +1263,7 @@ fn several_layers_scale_off_the_design_time_changes_nothing() {
     pass(&f.ctx, &mut f.app, vec![click(true)]);
     pass(&f.ctx, &mut f.app, vec![click(false)]);
     pass(&f.ctx, &mut f.app, vec![]);
-    for ch in "200".chars() {
+    for ch in typed.chars() {
         pass(&f.ctx, &mut f.app, vec![egui::Event::Text(ch.to_string())]);
     }
     let enter = egui::Event::Key {
@@ -1132,8 +1275,6 @@ fn several_layers_scale_off_the_design_time_changes_nothing() {
     };
     pass(&f.ctx, &mut f.app, vec![enter]);
     pass(&f.ctx, &mut f.app, vec![]);
-    let size = f.app.session.resolved.world_bounds(other).unwrap().size();
-    assert_eq!(size, Size::new(40.0, 40.0), "the design keeps its size");
 }
 
 /// Scale's key keys x and y together, and takes both off together.

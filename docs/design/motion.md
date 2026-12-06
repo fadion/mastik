@@ -869,7 +869,10 @@ already assumes.
   too (`written_properties`), so the picker's edit of a keyed stop at the playhead keys it. A
   property that does not combine and that the other owner keys is left alone.
 - **A resize keys what the header's resize toggle says.** Under *Scale* it keys scale off the design time,
-  on a layer with a scale track or under *Auto-key*, and the box keeps its design size. Under
+  on a layer with a scale track or under *Auto-key*, and the box keeps its design size; what a
+  photographic resize (the canvas's Scale tool) scales with the box (strokes, effects, the
+  radius, type, layout and guides, `scales_with_box`) keeps its design values and takes no key,
+  since the scale key draws it scaled. Under
   *Size* it keys the width and height it changes, and off the design time the box keeps its design size and
   pivot; a move that holds an edge, or an `Alt` resize about the centre, keys the matching X or Y
   offset. A width or height that already has a track takes a key from any resize not turned to
@@ -1057,8 +1060,11 @@ Each is one step, every layer it touches settled by `settle_node`.
   the scope's timeline, the layer's scale at the playhead, x and y together
   (`motion_scale_field`). At the design time it scales the selection as outside Motion mode,
   since there a layer's scale is its size (`inspector.md`, *Transform*). Over several layers off
-  the design time it is disabled, saying scale keys one layer at a time: scaling there would
-  resize every design photographically rather than key.
+  the design time it stays a percentage back at 100 once applied, and keys each outermost layer's
+  scale at the playhead to its scale there times that percentage, about its own origin, in one
+  *Key scale* step (`several_scale_keys`). It is disabled with the reason while a layer refuses
+  the key (*Not keyable on Dot: …*) or sits off the timeline beside layers on it; with none on
+  the timeline it resizes the designs as outside Motion mode.
 
 ### The Key popover
 

@@ -75,9 +75,11 @@ selection has no union box.
 **In Motion mode, off the design time, for a layer on the scope's timeline** the same slot is
 `motion_scale_field`: the layer's scale track at the playhead, keying scale x and y together
 (`motion::scale_keys`, step *Key scale*) with its key mark, type, strokes and radii growing with it
-as CSS `scale` plays them; disabled with the refusal when the key mark refuses. At the design time,
-off the timeline and on the multi card it is the verb above, since at the design time a layer's
-scale is its size. While engaged (dragged or focused) it holds the typed or scrubbed percentage in
+as CSS `scale` plays them; disabled with the refusal when the key mark refuses. On the multi card
+off the design time the verb above keys instead: each outermost layer's scale at the playhead
+times the percentage (`inspector::several_scale_keys`, `motion.md`, *Keys on fields*). At the
+design time and off the timeline it is the verb above, since at the design time a layer's scale is
+its size. While engaged (dragged or focused) it holds the typed or scrubbed percentage in
 egui temp data (*Traps*). X, Y and rotation read the layer as
 the playhead draws it and key through the commit door; their key sits at the field's far end
 (`motion.md`, *Keys on fields*).

@@ -3994,11 +3994,72 @@ impl MastikApp {
         ))
     }
 
+    /// The outermost selected layers several layers' Scale keys off the design
+    /// time: `Ok` all of them when each is on the scope's timeline and may key
+    /// its scale, `Ok` none when none is on it (the design scales, as for one
+    /// layer off the timeline), else `Err` why the field is disabled.
+    pub(crate) fn several_scale_keys(&self) -> Result<Vec<NodeId>, String> {
+        let doc = &self.session.doc;
+        let name = |id: NodeId| {
+            doc.get(id)
+                .map_or_else(String::new, |n| n.name().to_string())
+        };
+        let mut on = Vec::new();
+        let mut off = None;
+        for id in mastik_core::build::outermost(doc, self.session.selection.ids()) {
+            match self.key_mark(id, MotionProperty::ScaleX) {
+                Some(ui::KeyMark::Refused(why)) => {
+                    return Err(format!("Not keyable on {}: {why}", name(id)));
+                }
+                Some(_) => on.push(id),
+                None => off = off.or(Some(id)),
+            }
+        }
+        match off {
+            Some(id) if !on.is_empty() => Err(format!(
+                "Off the design time, scale keys each layer, and {} is not on this timeline",
+                name(id)
+            )),
+            _ => Ok(on),
+        }
+    }
+
+    /// Each of `ids` keyed at the playhead to its scale there times `pct` per
+    /// cent, about its own origin ([`crate::motion::scale_keys`]), in one edit.
+    fn several_scale_tx(&mut self, ids: &[NodeId], pct: f64) -> Transaction {
+        let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
+            return Transaction::default();
+        };
+        let mut ops = Vec::new();
+        for &id in ids {
+            let now = crate::motion::value_at(
+                &self.session.doc,
+                cx.owner,
+                id,
+                MotionProperty::ScaleX,
+                f64::from(cx.at),
+            )
+            .and_then(|v| v.number())
+            .unwrap_or(1.0);
+            let tx = crate::motion::scale_keys(
+                &self.session.doc,
+                &self.session.resolved,
+                &mut self.session.ids,
+                cx,
+                id,
+                (now * pct / 100.0).max(0.01),
+            );
+            ops.extend(tx.0);
+        }
+        Transaction(ops)
+    }
+
     /// The Transform card's Scale, the third of its angle row: in Motion mode,
     /// off the design time, for a layer on the timeline, `node`'s scale track
-    /// at the playhead ([`Self::motion_scale_field`]); otherwise a percentage
-    /// applied to the selection's union box, photographically (strokes, radii
-    /// and type scale too), back at 100 once applied.
+    /// at the playhead ([`Self::motion_scale_field`]); otherwise a percentage,
+    /// back at 100 once applied, of each layer's scale keyed at the playhead
+    /// over several layers there ([`Self::several_scale_keys`]), else of the
+    /// selection's union box, photographically (strokes, radii and type too).
     fn scale_field(
         &mut self,
         ui: &mut egui::Ui,
@@ -4013,10 +4074,13 @@ impl MastikApp {
         {
             return resp;
         }
-        // Off the design time several layers' Scale would scale every design
-        // photographically, not key: it keys one layer at a time.
-        let several_off = node.is_none() && off_design;
-        let some = self.selection_union().is_some() && !several_off;
+        // Off the design time several layers key their scale, each its own.
+        let several = match node.is_none() && off_design {
+            true => self.several_scale_keys(),
+            false => Ok(Vec::new()),
+        };
+        let keys = several.clone().unwrap_or_default();
+        let some = self.selection_union().is_some() && several.is_ok();
         let mut pct = self.scale_pct;
         let resp = ui::disable_unless(ui, some, |ui| {
             value_field(
@@ -4030,22 +4094,28 @@ impl MastikApp {
             )
         })
         .inner
-        .on_hover_text("Scale the selection — strokes, corner radii and type scale with it");
-        let resp = match several_off {
-            true => resp.on_disabled_hover_text(
-                "Off the design time, scale keys one layer at a time: select it alone",
-            ),
-            false => resp,
+        .on_hover_text(match keys.is_empty() {
+            true => "Scale the selection — strokes, corner radii and type scale with it",
+            false => "Scale each layer at the playhead — type, strokes and radii grow with it",
+        });
+        let resp = match &several {
+            Err(why) => resp.on_disabled_hover_text(why.as_str()),
+            Ok(_) => resp,
         };
         self.scale_pct = pct;
         // At 100 there is nothing to apply, and `scale_tx` walks every descendant:
         // the valve still runs, on an empty edit, so its latch sees every frame.
         let tx = match (pct - 100.0).abs() > 1e-9 {
+            true if !keys.is_empty() => Some(self.several_scale_tx(&keys, pct)),
             true => self.scale_tx(pct),
             false => some.then(Transaction::default),
         };
         if let Some(tx) = tx {
-            self.named_valve("Scale", icon::RESIZE, &resp, tx);
+            let (name, glyph) = match keys.is_empty() {
+                true => ("Scale", icon::RESIZE),
+                false => ("Key scale", icon::KEYFRAME),
+            };
+            self.named_valve(name, glyph, &resp, tx);
         }
         // Back to 100 once the valve has closed (`pct` applies to the committed
         // box every frame), and not while a canvas handle drag writes the readout.

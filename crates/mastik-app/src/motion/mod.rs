@@ -384,7 +384,8 @@ fn resized(doc: &Document, res: &Resolved, id: NodeId, tx: &Transaction) -> Opti
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Handled {
     Transform,
-    /// A resize turned to scale: the box keeps its design size.
+    /// A resize turned to scale: the box keeps its design size, and what a
+    /// photographic resize scales with it its design values (`scales_with_box`).
     Size,
     /// The absolute fields, written again as the design keeps them.
     Fields,
@@ -416,6 +417,28 @@ fn is_size(op: &Operation) -> bool {
             ..
         }
     )
+}
+
+/// Whether `op` is a side edit of `id` a photographic resize writes with its
+/// box (`Scaling::Photographic`): its strokes, effects, radius, type, layout
+/// and guides. A resize turned to a scale key drops them, since the key draws
+/// all of them scaled already.
+fn scales_with_box(doc: &Document, id: NodeId, op: &Operation) -> bool {
+    match op {
+        Operation::SetStrokes { id: i, .. }
+        | Operation::SetEffects { id: i, .. }
+        | Operation::SetGeometry {
+            id: i,
+            geometry: GeometryPatch::CornerRadii(_) | GeometryPatch::CornerRadius(_),
+        }
+        | Operation::SetTextStyle { id: i, .. }
+        | Operation::SetTextSpans { id: i, .. }
+        | Operation::SetParagraphStyle { id: i, .. }
+        | Operation::SetParagraphSpans { id: i, .. }
+        | Operation::SetDisplay { id: i, .. } => *i == id,
+        Operation::SetGuidePosition { id: g, .. } => doc.guides_owned_by(id).any(|x| x.id == *g),
+        _ => false,
+    }
 }
 
 /// Whether `n`'s fields take `op` in: a size needs a box of its own, a radius
@@ -756,7 +779,7 @@ pub(crate) fn rewrite(
         let ops: Vec<Operation> =
             tx.0.iter()
                 .filter(|op| field_op(op) == Some(id))
-                .filter(|op| to_scale.is_none() || !is_size(op))
+                .filter(|op| to_scale.is_none() || !(is_size(op) || scales_with_box(doc, id, op)))
                 .cloned()
                 .collect();
         if !ops.is_empty() {
@@ -836,15 +859,22 @@ pub(crate) fn rewrite(
             }
         }
     }
+    // A resize turned to scale: the box and what scaled with it.
+    let scaled = |op: &Operation| {
+        handled.iter().any(|(id, h)| {
+            *h == Handled::Size
+                && ((is_size(op) && field_op(op) == Some(*id)) || scales_with_box(doc, *id, op))
+        })
+    };
     for op in tx.0 {
-        let dropped = match &op {
-            Operation::SetTransform { id, .. } => handled.contains(&(*id, Handled::Transform)),
-            op => field_op(op).is_some_and(|id| {
-                (handled.contains(&(id, Handled::Fields))
-                    && doc.get(id).is_some_and(|n| folds(n, op)))
-                    || (is_size(op) && handled.contains(&(id, Handled::Size)))
-            }),
-        };
+        let dropped = scaled(&op)
+            || match &op {
+                Operation::SetTransform { id, .. } => handled.contains(&(*id, Handled::Transform)),
+                op => field_op(op).is_some_and(|id| {
+                    handled.contains(&(id, Handled::Fields))
+                        && doc.get(id).is_some_and(|n| folds(n, op))
+                }),
+            };
         if !dropped {
             out.push(op);
         }
