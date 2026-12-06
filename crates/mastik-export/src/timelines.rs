@@ -187,11 +187,27 @@ fn clipped(
     {
         return None;
     }
+    // The keys offset the layer in its parent's space; in the world a turned or
+    // flipped parent sends them along other axes.
+    let linear = doc
+        .get(layer)?
+        .parent()
+        .and_then(|p| res.world_transform(p))
+        .map_or(mastik_core::kurbo::Affine::IDENTITY, |t| {
+            t.with_translation(mastik_core::kurbo::Vec2::ZERO)
+        });
+    let corners = [(x_lo, y_lo), (x_lo, y_hi), (x_hi, y_lo), (x_hi, y_hi)]
+        .map(|(x, y)| linear * mastik_core::kurbo::Point::new(x, y));
+    let (dx_lo, dx_hi, dy_lo, dy_hi) = corners
+        .iter()
+        .fold((0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64), |(a, b, c, d), p| {
+            (a.min(p.x), b.max(p.x), c.min(p.y), d.max(p.y))
+        });
     let past = [
-        clip.x0 - (b.x0 + x_lo),
-        b.x1 + x_hi - clip.x1,
-        clip.y0 - (b.y0 + y_lo),
-        b.y1 + y_hi - clip.y1,
+        clip.x0 - (b.x0 + dx_lo),
+        b.x1 + dx_hi - clip.x1,
+        clip.y0 - (b.y0 + dy_lo),
+        b.y1 + dy_hi - clip.y1,
     ]
     .into_iter()
     .fold(0.0_f64, f64::max);

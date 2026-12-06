@@ -314,3 +314,82 @@ fn an_instances_own_tracks_are_read() {
         "{out}"
     );
 }
+
+/// A layer's keyed offsets move it along its parent's axes: under a parent
+/// turned a quarter, an x key carries it up, out of a short clipping frame,
+/// which the read notes.
+///
+/// flip: `clipped` adding the offsets to the world bounds as they are → fails
+/// at "noted".
+#[test]
+fn a_clip_is_judged_along_the_parents_axes() {
+    let mut ids = IdSource::new(0x7E);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, window, turned, dot] = [(); 4].map(|_| ids.mint());
+    let artboard = |w: f64, h: f64| NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let create = |id, parent, kind, transform, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind,
+        transform: Some(transform),
+        name: Some(name.into()),
+    };
+    doc.apply(&Transaction(vec![
+        create(
+            board,
+            page,
+            artboard(400.0, 200.0),
+            Affine::IDENTITY,
+            "Screen",
+        ),
+        create(
+            window,
+            board,
+            artboard(400.0, 200.0),
+            Affine::IDENTITY,
+            "Window",
+        ),
+        create(
+            turned,
+            window,
+            artboard(50.0, 50.0),
+            Affine::translate((200.0, 150.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+            "Turned",
+        ),
+        create(dot, turned, artboard(20.0, 20.0), Affine::IDENTITY, "Dot"),
+        Operation::SetClip {
+            id: window,
+            clip: true,
+        },
+        Operation::SetClip {
+            id: turned,
+            clip: false,
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, -170.0)])]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = timelines::read(&doc, &res, None, &[]).unwrap();
+    let noted = out["notes"].as_array().is_some_and(|n| {
+        n.iter()
+            .any(|n| n.as_str().unwrap().contains("outside “Window”"))
+    });
+    assert!(noted, "noted: {out}");
+}
