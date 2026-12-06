@@ -29,17 +29,40 @@ pub fn nodes_in_view(res: &Resolved, page: NodeId, view: Rect) -> Vec<NodeId> {
 /// divided by it, so a line is equally grabbable at 25% and at 400%, which no constant in
 /// world units can be. Pass `0.0` for an exact test.
 pub fn hit_test(res: &Resolved, doc: &Document, page: NodeId, p: Point, slop: f64) -> Vec<NodeId> {
+    hit_test_posed(res, doc, page, &[p], slop, &|_| p, &|id| doc.shown(id))
+}
+
+/// [`hit_test`] on a page drawn posed (Motion mode's playhead): each layer, and
+/// each frame clipping it and mask cutting it, is tested at `at(id)`, the world
+/// point carried to where that layer is stored, and shown when `shown(id)`.
+/// `points` are where to look for candidates: the pointer and its carried places.
+pub fn hit_test_posed(
+    res: &Resolved,
+    doc: &Document,
+    page: NodeId,
+    points: &[Point],
+    slop: f64,
+    at: &dyn Fn(NodeId) -> Point,
+    shown: &dyn Fn(NodeId) -> bool,
+) -> Vec<NodeId> {
     // The allowance widens the candidate query too: a horizontal line's cached bounds
     // are zero-height, so a point slightly off it would never reach the exact filter.
     // Every added candidate still has to pass its own geometry.
-    let point_area = Rect::new(p.x - slop, p.y - slop, p.x + slop, p.y + slop);
-    let mut hits: Vec<NodeId> = res
-        .candidates_intersecting(page, point_area)
+    let mut candidates: Vec<NodeId> = points
+        .iter()
+        .flat_map(|p| {
+            let area = Rect::new(p.x - slop, p.y - slop, p.x + slop, p.y + slop);
+            res.candidates_intersecting(page, area)
+        })
+        .collect();
+    candidates.sort();
+    candidates.dedup();
+    let mut hits: Vec<NodeId> = candidates
         .into_iter()
-        .filter(|id| is_effectively_interactable(doc, *id))
-        .filter(|id| !masked_away(doc, res, *id, p))
-        .filter(|id| !clipped_away(doc, res, *id, p))
-        .filter(|id| hits_own_shape(res, doc, *id, p, slop))
+        .filter(|id| is_interactable_by(doc, *id, shown))
+        .filter(|id| !masked_away_at(doc, res, *id, at))
+        .filter(|id| !clipped_away_at(doc, res, *id, at))
+        .filter(|id| hits_own_shape(res, doc, *id, at(*id), slop))
         .map(|id| crate::chart::owner(doc, id).unwrap_or(id))
         .map(|id| crate::list::copy_owner(doc, id).unwrap_or(id))
         .collect();
@@ -581,6 +604,16 @@ pub fn is_within(doc: &Document, id: NodeId, ancestor: NodeId) -> bool {
 /// only inside its mask — outside it, under an inverted one. Every ancestor is
 /// asked, since a mask two levels up clips this layer just as surely.
 fn masked_away(doc: &Document, res: &Resolved, id: NodeId, p: Point) -> bool {
+    masked_away_at(doc, res, id, &|_| p)
+}
+
+/// [`masked_away`] with each mask asked at `at(mask)`.
+fn masked_away_at(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    at: &dyn Fn(NodeId) -> Point,
+) -> bool {
     let mut cursor = id;
     loop {
         let Some(node) = doc.get(cursor) else {
@@ -599,7 +632,8 @@ fn masked_away(doc: &Document, res: &Resolved, id: NodeId, p: Point) -> bool {
         if let Some(mask) = doc.governing_mask(cursor)
             && let Some(pw) = res.world_transform(parent)
             && let Some(path) = res.mask_path(doc, mask)
-            && path.contains(pw.inverse() * p) == doc.get(mask).is_some_and(|m| m.mask_inverted())
+            && path.contains(pw.inverse() * at(mask))
+                == doc.get(mask).is_some_and(|m| m.mask_inverted())
         {
             return true;
         }
@@ -611,12 +645,22 @@ fn masked_away(doc: &Document, res: &Resolved, id: NodeId, p: Point) -> bool {
 /// clipping frame shows its content only inside its own box, so what it cuts away
 /// is never hit. Every ancestor is asked, as [`masked_away`] asks them.
 fn clipped_away(doc: &Document, res: &Resolved, id: NodeId, p: Point) -> bool {
+    clipped_away_at(doc, res, id, &|_| p)
+}
+
+/// [`clipped_away`] with each clipping frame asked at `at(frame)`.
+fn clipped_away_at(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    at: &dyn Fn(NodeId) -> Point,
+) -> bool {
     let mut cursor = doc.get(id).and_then(|n| n.parent());
     while let Some(a) = cursor {
         let Some(node) = doc.get(a) else {
             return false;
         };
-        if node.clip() && node.kind().clips_children() && !hits_own_shape(res, doc, a, p, 0.0) {
+        if node.clip() && node.kind().clips_children() && !hits_own_shape(res, doc, a, at(a), 0.0) {
             return true;
         }
         cursor = node.parent();
@@ -771,6 +815,11 @@ fn seg_hull(seg: &kurbo::PathSeg) -> Rect {
 /// spellings of one rule is how §15 D266 happened, and a weaker lock reading
 /// always looks like it works.
 fn is_effectively_interactable(doc: &Document, id: NodeId) -> bool {
+    is_interactable_by(doc, id, &|c| doc.shown(c))
+}
+
+/// [`is_effectively_interactable`] with each layer shown when `shown(layer)`.
+fn is_interactable_by(doc: &Document, id: NodeId, shown: &dyn Fn(NodeId) -> bool) -> bool {
     if is_effectively_locked(doc, id) {
         return false;
     }
@@ -779,7 +828,7 @@ fn is_effectively_interactable(doc: &Document, id: NodeId) -> bool {
         let Some(node) = doc.get(c) else {
             return false;
         };
-        if !doc.shown(c) {
+        if !shown(c) {
             return false;
         }
         cursor = node.parent();

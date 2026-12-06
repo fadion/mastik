@@ -10325,48 +10325,39 @@ impl MastikApp {
 
     /// Every layer under `world`, topmost first ([`hit_test`]).
     fn hits_at(&self, world: Point) -> Vec<NodeId> {
-        let mut hits = hit_test(
-            &self.session.resolved,
-            &self.session.doc,
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        // In Motion mode a layer is hit where the playhead draws it: each layer,
+        // and each frame clipping it and mask cutting it, is tested with the
+        // pointer carried back by the pose of its nearest moved ancestor (or
+        // itself), and shown as the playhead shows it, so `hit_test`'s rules
+        // hold on the drawn page.
+        let carried: Vec<(NodeId, Point)> = self
+            .session
+            .posed()
+            .into_iter()
+            .filter_map(|p| {
+                let committed = res.world_transform(p)?;
+                let drawn = self.session.preview_world_transform(p)?;
+                Some((p, committed * drawn.inverse() * world))
+            })
+            .collect();
+        let at = |id: NodeId| {
+            std::iter::successors(Some(id), |a| doc.get(*a).and_then(|n| n.parent()))
+                .find_map(|a| carried.iter().find(|(p, _)| *p == a).map(|(_, at)| *at))
+                .unwrap_or(world)
+        };
+        let points: Vec<Point> = std::iter::once(world)
+            .chain(carried.iter().map(|(_, p)| *p))
+            .collect();
+        mastik_core::query::hit_test_posed(
+            res,
+            doc,
             self.session.page,
-            world,
+            &points,
             self.pick_slop(),
-        );
-        // In Motion mode a layer the playhead moves is hit where it is drawn, its
-        // children with it: each posed subtree is hit-tested with the pointer
-        // carried back to its stored place, so `hit_test`'s rules (lock,
-        // visibility, masks, a copy as its list) hold there too, and the hits
-        // merge by paint order. A hit at a posed layer's stored place is dropped.
-        let posed = self.session.posed();
-        if !posed.is_empty() {
-            let (doc, res) = (&self.session.doc, &self.session.resolved);
-            let moved_by = |id: NodeId| {
-                std::iter::successors(Some(id), |a| doc.get(*a).and_then(|n| n.parent()))
-                    .find(|a| posed.contains(a))
-            };
-            hits.retain(|h| moved_by(*h).is_none());
-            for &p in &posed {
-                let (Some(committed), Some(drawn)) = (
-                    res.world_transform(p),
-                    self.session.preview_world_transform(p),
-                ) else {
-                    continue;
-                };
-                let at = committed * drawn.inverse() * world;
-                for h in hit_test(res, doc, self.session.page, at, self.pick_slop()) {
-                    // Its own subtree's hits, and the list or chart a copy or part
-                    // in it answers as.
-                    let owns = moved_by(h) == Some(p)
-                        || mastik_core::list::copy_owner(doc, p) == Some(h)
-                        || mastik_core::chart::owner(doc, p) == Some(h);
-                    if owns && !hits.contains(&h) {
-                        hits.push(h);
-                    }
-                }
-            }
-            hits.sort_by_key(|id| std::cmp::Reverse(mastik_core::query::paint_path(doc, *id)));
-        }
-        hits
+            &at,
+            &|id| self.session.shown_at_playhead(id),
+        )
     }
 
     /// [`Self::pick_leaf`] over hits already taken.

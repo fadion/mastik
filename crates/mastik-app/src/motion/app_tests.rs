@@ -560,6 +560,119 @@ fn a_click_in_motion_mode_follows_the_pose_and_the_rules() {
     );
 }
 
+/// In Motion mode a clipping frame and a visibility track cut picking where
+/// layers are drawn: a card slid into a clipping screen is picked where it is
+/// drawn, one slid out of it is not picked beside the screen, and a layer the
+/// playhead hides takes no click.
+///
+/// flip: `hit_test_posed` testing clipping frames at the leaf's carried point →
+/// fails at "slid out, not picked"; `hits_at` reading the stored visibility →
+/// fails at "a hidden layer takes no click".
+#[test]
+fn a_click_in_motion_mode_follows_the_drawn_clip_and_visibility() {
+    use mastik_core::kurbo::Point;
+    let mut f = fixture();
+    let x_track = |ids: &mut IdSource, to: f64| {
+        Keyed::new(
+            ids.mint_item(),
+            Track {
+                property: Property::X,
+                keys: [(0, 0.0), (500, to)]
+                    .map(|(ms, v)| Key {
+                        ms,
+                        value: Value::Number(v),
+                        ease: Ease::default(),
+                    })
+                    .to_vec(),
+                by_parent: false,
+            },
+        )
+    };
+    let out = x_track(&mut f.app.session.ids, 500.0);
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetClip {
+            id: f.screen,
+            clip: true,
+        },
+        Operation::SetTracks {
+            id: f.card,
+            tracks: vec![out],
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    // Drawn at (520, 30)–(620, 80), outside the clipping screen.
+    assert_ne!(
+        f.app.pick_leaf(Point::new(570.0, 55.0)),
+        Some(f.card),
+        "slid out, not picked beside the screen"
+    );
+
+    let into = x_track(&mut f.app.session.ids, -500.0);
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetTransform {
+            id: f.card,
+            transform: Affine::translate((520.0, 30.0)),
+        },
+        Operation::SetTracks {
+            id: f.card,
+            tracks: vec![into],
+        },
+    ])));
+    f.app.session.refresh_playhead();
+    // Stored at (520, 30), drawn at (20, 30)–(120, 80), inside the screen.
+    assert_eq!(
+        f.app.pick_leaf(Point::new(70.0, 55.0)),
+        Some(f.card),
+        "slid in, picked where drawn"
+    );
+
+    let toast = f.app.session.ids.mint();
+    let hide = Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property: Property::Visible,
+            keys: [(0, 1.0), (400, 0.0)]
+                .map(|(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::default(),
+                })
+                .to_vec(),
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::CreateNode {
+            id: toast,
+            parent: f.screen,
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(400.0, 400.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Toast".into()),
+        },
+        Operation::SetTracks {
+            id: toast,
+            tracks: vec![hide],
+        },
+    ])));
+    f.app.session.refresh_playhead();
+    assert!(
+        f.app.session.doc.shown(toast) && !f.app.session.shown_at_playhead(toast),
+        "fixture: shown in its design, hidden at the playhead"
+    );
+    assert_eq!(
+        f.app.pick_leaf(Point::new(70.0, 55.0)),
+        Some(f.card),
+        "a hidden layer takes no click"
+    );
+}
+
 /// A timeline shortened under the playhead takes the playhead to its new end,
 /// so a key made next lands inside the length.
 ///

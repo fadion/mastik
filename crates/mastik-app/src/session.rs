@@ -1730,6 +1730,20 @@ impl EditorSession {
             .unwrap_or_default()
     }
 
+    /// Whether `id` itself is shown as the playhead's layer draws it: its
+    /// visibility track's value there, else the document's.
+    pub(crate) fn shown_at_playhead(&self, id: NodeId) -> bool {
+        self.playhead
+            .as_ref()
+            .and_then(|tx| {
+                tx.0.iter().rev().find_map(|op| match op {
+                    Operation::SetVisible { id: v, visible } if *v == id => Some(*visible),
+                    _ => None,
+                })
+            })
+            .unwrap_or_else(|| self.doc.shown(id))
+    }
+
     /// `id`'s world bounds as the playhead's layer draws it, any gesture's preview
     /// left out: its committed bounds carried by its nearest posed ancestor's move.
     /// Snapping reads this, as hits read the pose.
