@@ -35,7 +35,7 @@ impl mastik_vm::Host for SessionHost<'_> {
             return Err(A_READ_WRITES_NOTHING.into());
         }
         let s = &mut *self.s;
-        verbs::call(
+        let done = verbs::call(
             &mut Ctx {
                 doc: &s.doc,
                 res: &s.resolved,
@@ -46,7 +46,13 @@ impl mastik_vm::Host for SessionHost<'_> {
             name,
             args,
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+        // The refusal the MCP door and the key marks give: core cannot ask code
+        // export, so every app door that keys a layer asks it here.
+        if name == "set_track" {
+            crate::mcp::writes::refuse_unexported_keys(s, &done.tx)?;
+        }
+        Ok(done)
     }
 
     fn commit(&mut self, tx: Transaction) -> Result<(), String> {

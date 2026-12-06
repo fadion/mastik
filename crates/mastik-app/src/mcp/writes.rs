@@ -1194,6 +1194,86 @@ mod tests {
         assert!(why.contains("not an instance"), "{why}");
     }
 
+    /// Keying a layer code export draws inside one picture (a mask's sibling) is
+    /// refused with export's reason by every door an agent has: `set_track`, a
+    /// `batch` step and `run_script`; nothing is committed.
+    ///
+    /// flip: `write` without its `refuse_unexported_keys` call → fails at
+    /// "set_track refused"; `SessionHost::verb` without it → fails at
+    /// "run_script refused".
+    #[test]
+    fn keying_a_layer_inside_one_picture_is_refused_at_every_door() {
+        use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        use mastik_core::{NodeKind, Operation, Transaction};
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = crate::mcp::tests::screen(&mut engine, &mut docs, 1, "Screen");
+        let screen = NodeId::from_wire(s.as_str()).unwrap();
+        let ids = &mut docs.session.ids;
+        let (holder, mask, dot) = (ids.mint(), ids.mint(), ids.mint());
+        let node = |id, parent, index, w: f64, name: &str| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Rect {
+                size: Size::new(w, w),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((20.0, 20.0))),
+            name: Some(name.into()),
+        };
+        let mut make = vec![
+            Operation::CreateNode {
+                id: holder,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(60.0, 60.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Logo".into()),
+            },
+            node(mask, holder, 0, 40.0, "Mask"),
+            node(dot, holder, 1, 10.0, "Dot"),
+        ];
+        make.push(Operation::SetMask {
+            id: mask,
+            mask: true,
+        });
+        assert!(docs.session.commit(Transaction(make)));
+        let depth = docs.session.history.undo_depth();
+        let dot = dot.to_wire();
+        let keys = json!([{ "ms": 0, "value": 0 }, { "ms": 400, "value": 1 }]);
+        let refused = |engine: &mut Engine, docs: &mut One, tool: &str, args: Value| {
+            let out = call(engine, docs, 1, tool, args);
+            assert!(out.is_error, "{tool} refused: {:?}", out.structured);
+            let why = format!("{:?}", out.content);
+            assert!(why.contains("Not keyable: "), "{tool}: {why}");
+        };
+        let track = json!({ "node": dot, "property": "Opacity", "keys": keys });
+        refused(&mut engine, &mut docs, "set_track", track.clone());
+        let step = json!({ "steps": [{ "tool": "set_track", "args": track }] });
+        refused(&mut engine, &mut docs, "batch", step);
+        let source = format!(
+            "set_track{{node = \"{dot}\", property = \"Opacity\", \
+             keys = {{{{ms = 0, value = 0}}, {{ms = 400, value = 1}}}}}}"
+        );
+        refused(
+            &mut engine,
+            &mut docs,
+            "run_script",
+            json!({ "source": source }),
+        );
+        assert_eq!(
+            docs.session.history.undo_depth(),
+            depth,
+            "nothing committed"
+        );
+    }
+
     /// `get_motion` says each timeline, track and instance clock in words,
     /// samples the tracks at the times asked, notes a key past the length, a
     /// moving main with no instance and a clock a view drive does not read, and

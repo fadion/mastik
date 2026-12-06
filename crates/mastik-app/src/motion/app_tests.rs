@@ -374,6 +374,88 @@ fn a_layer_inside_one_picture_takes_no_key() {
     );
 }
 
+/// A keyed layer that is not selected, once code export draws it inside one
+/// picture, has its track row's key button refused: the scope's keyed layers
+/// are asked, not only the selection.
+///
+/// flip: `motion_tick` asking code export of the selection alone → fails at
+/// "refused".
+#[test]
+fn an_unselected_keyed_layer_inside_one_picture_is_refused() {
+    let mut f = fixture();
+    let ids = &mut f.app.session.ids;
+    let (holder, mask, dot) = (ids.mint(), ids.mint(), ids.mint());
+    let rect = |id, parent, index, w: f64| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind: NodeKind::Rect {
+            size: Size::new(w, w),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((20.0, 20.0))),
+        name: Some("Part".into()),
+    };
+    let fade = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: [(0, 0.0), (500, 1.0)]
+                .map(|(ms, v)| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::default(),
+                })
+                .to_vec(),
+            by_parent: false,
+        },
+    );
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::CreateNode {
+            id: holder,
+            parent: f.screen,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(60.0, 60.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Logo".into()),
+        },
+        rect(mask, holder, 0, 40.0),
+        rect(dot, holder, 1, 10.0),
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![fade],
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.session.selection.set_one(f.card);
+    let none = egui::Modifiers::NONE;
+    held_pass(&mut f, vec![], none);
+    assert!(
+        matches!(
+            f.app.key_mark(dot, Property::Opacity),
+            Some(crate::ui::KeyMark::Keyed { .. })
+        ),
+        "fixture: keyable before the mask"
+    );
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetMask {
+        id: mask,
+        mask: true,
+    }])));
+    held_pass(&mut f, vec![], none);
+    assert!(
+        matches!(
+            f.app.key_mark(dot, Property::Opacity),
+            Some(crate::ui::KeyMark::Refused(_))
+        ),
+        "refused"
+    );
+}
+
 /// Switching a playing timeline to follow the scroll stops playing, as its
 /// disabled Pause says.
 ///
