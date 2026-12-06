@@ -210,13 +210,17 @@ compose both, but for a React or Vue use (*Two owners in code*).
   it too; the inspector names its override *Motion* (`card_of`).
 - **Detaching an instance writes its main's motion on** (`component::detach` through
   `keying::detach_tracks`), and so does any edit that cuts an instance root loose and keeps it, a
-  main deleted or ungrouped (`keying::stranded`, a commit pass after `settle_links`). The main's tracks that played on the instance's clock move onto the
+  main deleted or ungrouped (`keying::stranded`, a commit pass after `settle_links`). A root is
+  cut loose when the last link the edit writes it is none, so a kit update that clears a nested
+  instance's link and points it again once its set is synced keeps it. The main's tracks that played on the instance's clock move onto the
   timeline around it, each key at `delay + ms / speed`; the root's own `by_parent` tracks keep
   their times and stop being by_parent; the clock is cleared. A nested instance's main side is
   untouched, since it still plays its own main's timeline. A main whose timeline follows a scroll
   or the view never read the clock, so its keys keep their times and the drive is what goes. What
-  cannot be carried is named on the status line (*Detached; its motion plays without …*) and in
-  MCP `detach_instance`'s answer (`component::Detached::said`): the drive, its repeat, its
+  cannot be carried is named on the status line (*Detached; its motion plays without …*, and a
+  delete's or ungroup's *… detached, playing without …*) and in the answer of MCP
+  `detach_instance`, `delete_node` and `ungroup` (`component::Detached::said`, and
+  `keying::stranded_dropped` before a delete or ungroup commits): the drive, its repeat, its
   direction, its start, its ends, a negative delay (taken as 0), keys the speed puts at one time
   (merged), keys moved past the end of the timeline around (kept, never played), and a root
   property both owners key, whose main's track goes. Each layer is

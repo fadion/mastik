@@ -155,6 +155,21 @@ impl Done {
             ..Self::ops(ops)
         }
     }
+
+    /// `self`, saying what of their motion the instances its edit cuts loose
+    /// could not take, as `detach_instance` says it.
+    fn saying_stranded(self, doc: &Document) -> Self {
+        let dropped = crate::keying::stranded_dropped(doc, &self.tx);
+        let said = crate::component::Detached {
+            dropped,
+            ..Default::default()
+        }
+        .said();
+        match said {
+            Some(s) => self.saying(s),
+            None => self,
+        }
+    }
 }
 
 /// Why a verb did not answer an edit.
@@ -3157,7 +3172,7 @@ pub static VERBS: &[Verb] = &[
             for id in &ids {
                 node(ctx, *id)?;
             }
-            Ok(Done::edit(build::delete(ctx.doc, &ids)))
+            Ok(Done::edit(build::delete(ctx.doc, &ids)).saying_stranded(ctx.doc))
         },
     },
     Verb {
@@ -3425,11 +3440,10 @@ pub static VERBS: &[Verb] = &[
         doc: "Lift each group's or boolean's children into its parent, where they are drawn",
         params: &[req("nodes", NODES, "the groups to ungroup")],
         run: |ctx, a| {
-            Ok(Done::edit(build::ungroup_all(
-                ctx.doc,
-                ctx.res,
-                &a.nodes("nodes")?,
-            )?))
+            Ok(
+                Done::edit(build::ungroup_all(ctx.doc, ctx.res, &a.nodes("nodes")?)?)
+                    .saying_stranded(ctx.doc),
+            )
         },
     },
     Verb {

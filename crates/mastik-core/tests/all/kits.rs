@@ -1998,6 +1998,100 @@ fn an_update_does_not_depend_on_the_vaults_order() {
     );
 }
 
+/// An update that points a held nested instance at a variant new in its set,
+/// with the set held after the main that nests it, leaves its link empty only
+/// until the set is synced: the instance is not cut loose, so it keeps the clock
+/// the kit published rather than a detach's.
+///
+/// flip: `keying::stranded` taking a root from any `SetLink { link: None }` in
+/// the edit → fails at "the published clock".
+#[test]
+fn a_nested_instance_pointed_late_keeps_its_published_motion() {
+    use mastik_core::motion::{InstanceClock, Timeline};
+    let mut k = kit();
+    let mut kids = IdSource::new(0xAF);
+    let nested = instance(&mut k.doc, &mut kids, k.small, k.card);
+    let (small, set) = (k.small, k.set);
+    let clock = InstanceClock {
+        delay_ms: Some(120),
+        ..InstanceClock::default()
+    };
+    edit_and_publish(
+        &mut k,
+        vec![
+            Operation::SetTimeline {
+                id: small,
+                timeline: Some(Timeline::default()),
+            },
+            Operation::SetClock {
+                id: nested,
+                clock: clock.clone(),
+            },
+        ],
+    );
+    let (mut d, mut ids) = consumer();
+    let card_copy = insert(&mut d, &mut ids, &k, k.card);
+    let (mut e, mut eids) = (
+        Document::new(IdSource::new(0xEA).mint()),
+        IdSource::new(0xEB),
+    );
+    let pasted = paste_across(&d, card_copy, &mut e, &mut eids);
+    let order: Vec<String> = vault_children(&e)
+        .iter()
+        .map(|c| e.get(*c).unwrap().name().to_string())
+        .collect();
+    let at = |name: &str| order.iter().position(|n| n == name);
+    assert!(at("Card") < at("Button"), "the set held late: {order:?}");
+
+    let medium = kids.mint();
+    edit_and_publish(
+        &mut k,
+        vec![
+            create(medium, set, 2, frame(100.0, 35.0), "Medium"),
+            main_on(medium),
+            Operation::SetVariantSet {
+                id: set,
+                set: Some(VariantSet {
+                    props: vec![VariantProp::new(
+                        "Size",
+                        vec!["Large".into(), "Small".into(), "Medium".into()],
+                    )],
+                }),
+            },
+            Operation::SetVariant {
+                id: medium,
+                values: vec!["Medium".into()],
+            },
+        ],
+    );
+    let switch = mastik_core::variant::switch(&k.doc, nested, medium, &mut kids).expect("switch");
+    edit_and_publish(&mut k, switch.0);
+    assert_eq!(
+        k.doc.get(nested).unwrap().clock(),
+        &clock,
+        "the kit's clock"
+    );
+
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let u = kit::update(
+        &e,
+        &mut eids,
+        e.first_page(),
+        L_ID,
+        version,
+        k.doc.published().unwrap(),
+    )
+    .expect("the update builds");
+    let mut tx = u.tx;
+    mastik_core::propagate::owed(&e, &mut tx, &mut eids);
+    e.apply(&tx).expect("the update commits");
+    let card = e.get(pasted).unwrap().link().unwrap();
+    // Appended after the nested *Icon*.
+    let held = e.get(card).unwrap().children()[1];
+    assert!(e.get(held).unwrap().link().is_some(), "still an instance");
+    assert_eq!(e.get(held).unwrap().clock(), &clock, "the published clock");
+}
+
 /// Commit `ops` in the kit through the commit's passes, and publish.
 fn edit_and_publish(k: &mut Kit, ops: Vec<Operation>) {
     let mut kids = IdSource::new(0xAE);

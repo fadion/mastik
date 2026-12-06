@@ -943,6 +943,56 @@ fn deleting_a_main_writes_its_motion_onto_its_instances() {
     }
 }
 
+/// Deleting or ungrouping a main says what of its motion its instances could
+/// not take: the `delete_node` verb's answer, and `stranded_dropped` for an
+/// ungroup, whose cut only the commit's link pass writes.
+///
+/// flip: `stranded` answering no phrases → fails at "the delete names the
+/// repeat"; `stranded_dropped` without `settle_links` → fails at "the ungroup
+/// names the repeat".
+#[test]
+fn deleting_a_main_says_what_its_instances_lost() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let mut f = fixture();
+    let clock = InstanceClock {
+        repeat: Some(Repeat::Forever),
+        ..InstanceClock::default()
+    };
+    let (main, _, _) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let done = mastik_core::verbs::call(
+        &mut mastik_core::verbs::Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "delete_node",
+        &serde_json::json!({ "nodes": [main.to_wire()] }),
+    )
+    .expect("deletes");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("Its motion plays without its repeat"),
+        "the delete names the repeat"
+    );
+    let dot = f.doc.get(main).unwrap().children()[0];
+    let ungroup = Transaction(vec![
+        Operation::Reparent {
+            id: dot,
+            new_parent: f.page,
+            index: 0,
+        },
+        Operation::DeleteNode { id: main },
+    ]);
+    assert_eq!(
+        mastik_core::keying::stranded_dropped(&f.doc, &ungroup),
+        ["its repeat"],
+        "the ungroup names the repeat"
+    );
+}
+
 /// A main's edit of a keyed opacity reaches a copy whose opacity track is its
 /// own by a follow of the field, and the copy's track shifts with it as the
 /// main's does.

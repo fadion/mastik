@@ -1150,9 +1150,11 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
 
 /// The motion `tx` owes the instance roots it cuts loose and keeps — a main
 /// deleted or ungrouped under them — written on as a detach writes it
-/// ([`detach_tracks`]). A root `tx` detaches itself (its `SetDetachedFrom`) has
-/// had it written already.
-pub fn stranded(doc: &Document, tx: &Transaction) -> Vec<Operation> {
+/// ([`detach_tracks`]), with what of it could not be carried, each phrase once.
+/// A root is cut loose when the last link `tx` writes it is none: an update that
+/// clears a link and points it again later keeps it. A root `tx` detaches itself
+/// (its `SetDetachedFrom`) has had it written already.
+pub fn stranded(doc: &Document, tx: &Transaction) -> (Vec<Operation>, Vec<String>) {
     let deleted: Vec<NodeId> =
         tx.0.iter()
             .filter_map(|op| match op {
@@ -1167,11 +1169,18 @@ pub fn stranded(doc: &Document, tx: &Transaction) -> Vec<Operation> {
         tx.0.iter()
             .any(|op| matches!(op, Operation::SetDetachedFrom { id: d, .. } if *d == id))
     };
+    let last_link = |id: NodeId| {
+        tx.0.iter().rev().find_map(|op| match op {
+            Operation::SetLink { id: at, link } if *at == id => Some(*link),
+            _ => None,
+        })
+    };
     let mut roots: Vec<NodeId> = Vec::new();
     for op in &tx.0 {
         if let Operation::SetLink { id, link: None } = *op
             && !gone.contains(&id)
             && !roots.contains(&id)
+            && last_link(id) == Some(None)
             && is_instance_root(doc, id)
             && !detached(id)
         {
@@ -1186,13 +1195,35 @@ pub fn stranded(doc: &Document, tx: &Transaction) -> Vec<Operation> {
                 .any(|id| doc.get(*id).is_some_and(|n| !n.tracks().is_empty()))
     });
     if roots.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
     let res = Resolved::rebuild(doc);
-    roots
-        .into_iter()
-        .flat_map(|r| detach_tracks(doc, &res, r).0)
-        .collect()
+    let (mut ops, mut dropped) = (Vec::new(), Vec::new());
+    for r in roots {
+        let (o, d) = detach_tracks(doc, &res, r);
+        // A member the edit deletes takes nothing.
+        ops.extend(
+            o.into_iter()
+                .filter(|op| op.overwrites().is_none_or(|id| !gone.contains(&id))),
+        );
+        for p in d {
+            if !dropped.contains(&p) {
+                dropped.push(p);
+            }
+        }
+    }
+    (ops, dropped)
+}
+
+/// What of the motion [`stranded`] writes on the edit `tx` would cut loose
+/// could not be carried, before the commit: `tx` with the links it owes
+/// (`component::settle_links`), as the commit's passes see it. For the doors that
+/// delete or ungroup, to say it.
+pub fn stranded_dropped(doc: &Document, tx: &Transaction) -> Vec<String> {
+    let mut tx = tx.clone();
+    let cuts = crate::component::settle_links(doc, &tx);
+    tx.0.extend(cuts);
+    stranded(doc, &tx).1
 }
 
 /// What detaching the instance `root` does to the tracks in it. Its main's
