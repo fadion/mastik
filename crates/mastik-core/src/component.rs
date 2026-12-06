@@ -721,6 +721,45 @@ pub fn relink_for_delete(doc: &Document, deleted: &[NodeId]) -> Vec<Operation> {
 /// swap's nodes, so those are the links cut, and its own link and swap both go. A
 /// swapped copy nested inside it lands by `swap::landed`.
 pub fn detach(doc: &Document, res: &crate::Resolved, root: NodeId) -> Option<Transaction> {
+    detach_reported(doc, res, root).map(|d| d.tx)
+}
+
+/// A detach's edit and what of its motion it could not carry, one phrase each
+/// (`keying::detach_tracks`), for the line that says so.
+#[derive(Debug, Default)]
+pub struct Detached {
+    pub tx: Transaction,
+    pub dropped: Vec<String>,
+}
+
+impl Detached {
+    /// The line naming what was dropped, `None` when nothing was.
+    pub fn said(&self) -> Option<String> {
+        (!self.dropped.is_empty())
+            .then(|| format!("Its motion plays without {}", self.dropped.join(", ")))
+    }
+}
+
+/// Detach every outermost instance root among `roots`, as one edit, with what
+/// of their motion could not be carried, each phrase once.
+pub fn detach_all(doc: &Document, res: &crate::Resolved, roots: &[NodeId]) -> Detached {
+    let mut out = Detached::default();
+    for r in crate::build::outermost(doc, roots) {
+        let Some(d) = detach_reported(doc, res, r) else {
+            continue;
+        };
+        out.tx.0.extend(d.tx.0);
+        for p in d.dropped {
+            if !out.dropped.contains(&p) {
+                out.dropped.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// [`detach`], with what of its motion it could not carry.
+pub fn detach_reported(doc: &Document, res: &crate::Resolved, root: NodeId) -> Option<Detached> {
     let nodes = doc.node_map();
     let r = nodes.get(&root)?;
     if !is_instance_root(nodes, r) {
@@ -782,8 +821,12 @@ pub fn detach(doc: &Document, res: &crate::Resolved, root: NodeId) -> Option<Tra
         ops.extend(crate::swap::land_ops_through(doc, n, to, met));
     }
     // Its main's motion, which played on its clock, is written on.
-    ops.extend(crate::keying::detach_tracks(doc, res, root).0);
-    Some(Transaction(ops))
+    let (motion, dropped) = crate::keying::detach_tracks(doc, res, root);
+    ops.extend(motion);
+    Some(Detached {
+        tx: Transaction(ops),
+        dropped,
+    })
 }
 
 /// The links a transaction's structural edits owe (§5.3d), so that no door that

@@ -1094,32 +1094,47 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
 /// What detaching the instance `root` does to the tracks in it. Its main's
 /// tracks, which played on the instance's clock, are written onto the timeline
 /// around it, each key's time retimed by the clock's delay and speed; the
-/// root's own tracks keep playing there. Answers the operations and what could
-/// not be carried, one phrase each: a repeat or a direction the timeline around
-/// plays its own way, a negative delay, and a root property both owners key,
-/// whose main's track goes. Each layer is settled at the design time of the
-/// timeline around, which its tracks now play on.
+/// root's own tracks keep playing there. A main whose timeline follows a scroll
+/// or the view never read the clock: its keys keep their times, and the drive
+/// is what goes. Answers the operations and what could not be carried, one
+/// phrase each: the drive; a repeat, a direction, a start or ends the timeline
+/// around plays its own way; a negative delay; keys the speed puts at one time;
+/// keys moved past the end of the timeline around; and a root property both
+/// owners key, whose main's track goes. Each layer is settled at the design time
+/// of the timeline around, which its tracks now play on.
 pub fn detach_tracks(
     doc: &Document,
     res: &Resolved,
     root: NodeId,
 ) -> (Vec<Operation>, Vec<String>) {
-    use crate::motion::{Direction, InstanceClock, Repeat};
+    use crate::motion::{Direction, Drive, Ends, InstanceClock, Repeat};
     let mut ops = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
     let (Some(main), Some(r)) = (crate::component::main_of(doc, root), doc.get(root)) else {
         return (ops, dropped);
     };
-    let clock = r.clock().over(&timeline_of(doc, main));
-    let design_ms = match r.parent().and_then(|p| scope_of(doc, p)) {
-        Some(around) => timeline_of(doc, around).design_ms,
-        None => r.timeline().copied().unwrap_or_default().design_ms,
+    let played = timeline_of(doc, main);
+    let mut clock = r.clock().over(&played);
+    let around = r.parent().and_then(|p| scope_of(doc, p));
+    let landing = match around {
+        Some(a) => timeline_of(doc, a),
+        None => r.timeline().copied().unwrap_or_default(),
     };
+    let design_ms = landing.design_ms;
     let mut drop = |what: String| {
         if !dropped.contains(&what) {
             dropped.push(what);
         }
     };
+    match played.drive {
+        Drive::Time => {}
+        Drive::Scroll { .. } => drop("following the scroll".into()),
+        Drive::View(_) => drop("playing in view".into()),
+    }
+    let over_time = played.drive.is_time();
+    if !over_time {
+        clock = InstanceClock::default().over(&Timeline::default());
+    }
     let delay = match clock.delay_ms {
         d if d < 0 => {
             drop("its negative delay".into());
@@ -1127,13 +1142,18 @@ pub fn detach_tracks(
         }
         d => f64::from(d),
     };
-    let retime = |t: &Track| {
+    let (mut merged, mut past) = (false, false);
+    let mut retime = |t: &Track| {
         let mut keys: Vec<Key> = Vec::with_capacity(t.keys.len());
         for k in &t.keys {
             let ms = (delay + f64::from(k.ms) / clock.speed)
                 .round()
                 .clamp(0.0, f64::from(u32::MAX)) as u32;
+            let before = keys.len();
             keys.retain(|o| o.ms != ms);
+            merged |= keys.len() != before;
+            // A key already past the main's length never played.
+            past |= ms > landing.length_ms && k.ms <= played.length_ms;
             keys.push(Key { ms, ..*k });
         }
         Track { keys, ..t.clone() }
@@ -1187,6 +1207,22 @@ pub fn detach_tracks(
         if clock.direction != Direction::Normal {
             drop("its direction".into());
         }
+        if over_time && r.clock().start_over(&played) != landing.start {
+            drop("its start".into());
+        }
+        // The timeline around shows its first key before and its last after.
+        if clock.ends != Ends::Both {
+            drop("what it shows before and after".into());
+        }
+    }
+    if merged {
+        drop("keys its speed put at one time".into());
+    }
+    if past {
+        let owner = around
+            .and_then(|a| doc.get(a))
+            .map_or(String::new(), |a| format!(" of “{}”'s timeline", a.name()));
+        drop(format!("what runs past the end{owner}"));
     }
     if *r.clock() != InstanceClock::default() {
         ops.push(Operation::SetClock {

@@ -560,6 +560,269 @@ fn a_detached_design_is_settled_at_the_new_design_time() {
     assert!((n.opacity() - 1.0).abs() < 1e-6, "the opacity there");
 }
 
+/// A main `name` on the page holding a dot whose X is keyed at `keys`, and an
+/// instance of it on the screen with `clock`: the main, the instance and the
+/// instance's dot.
+fn keyed_use(
+    f: &mut Fixture,
+    name: &str,
+    keys: &[(u32, f64)],
+    clock: mastik_core::motion::InstanceClock,
+) -> (NodeId, NodeId, NodeId) {
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let x = numbers(&mut f.ids, Property::X, keys);
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), name),
+            node(dot, main, rect_kind(), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![x],
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetClock { id: use_, clock }]))
+        .unwrap();
+    let inner = f.doc.get(use_).unwrap().children()[0];
+    (main, use_, inner)
+}
+
+/// The key times of `id`'s first track.
+fn key_times(doc: &Document, id: NodeId) -> Vec<u32> {
+    doc.get(id).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.ms)
+        .collect()
+}
+
+/// A main whose timeline follows the view or a scroll never read the
+/// instance's clock: detaching keeps the keys' times, names the drive it loses,
+/// and names no repeat the clock never played.
+///
+/// flip: `detach_tracks` reading the clock whatever the main's drive → fails at
+/// the drop list, which names the repeat too.
+#[test]
+fn detaching_a_use_of_a_scrolled_main_names_the_drive() {
+    use mastik_core::motion::{Drive, InstanceClock, Repeat, ViewRange};
+    let mut f = fixture();
+    let clock = InstanceClock {
+        delay_ms: Some(200),
+        speed: Some(2.0),
+        repeat: Some(Repeat::Forever),
+        ..InstanceClock::default()
+    };
+    let (main, use_, inner) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    for (drive, word) in [
+        (Drive::View(ViewRange::Enter), "playing in view"),
+        (
+            Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 600.0,
+            },
+            "following the scroll",
+        ),
+    ] {
+        let mut doc = f.doc.clone();
+        doc.apply(&Transaction(vec![Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                drive,
+                ..Timeline::default()
+            }),
+        }]))
+        .unwrap();
+        let res = mastik_core::Resolved::rebuild(&doc);
+        let d = mastik_core::component::detach_reported(&doc, &res, use_).unwrap();
+        assert_eq!(d.dropped, vec![word.to_string()], "{drive:?}");
+        doc.apply(&d.tx).unwrap();
+        assert_eq!(
+            key_times(&doc, inner),
+            vec![0, 500],
+            "the keys keep their times"
+        );
+    }
+}
+
+/// What the retime changes beyond carrying is named: keys its speed puts on one
+/// millisecond, merged, and keys it stretches past the end of the timeline
+/// around, which never play.
+///
+/// flip: `detach_tracks` merging keys without a word → fails at "merged".
+#[test]
+fn detaching_names_merged_keys_and_keys_past_the_end() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = fixture();
+    let fast = InstanceClock {
+        speed: Some(10.0),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Blink", &[(0, 0.0), (4, 10.0), (500, 40.0)], fast);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert_eq!(
+        dropped,
+        vec!["keys its speed put at one time".to_string()],
+        "merged"
+    );
+
+    let slow = InstanceClock {
+        speed: Some(0.5),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Drift", &[(0, 0.0), (800, 40.0)], slow);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert_eq!(
+        dropped,
+        vec!["what runs past the end of “Screen”'s timeline".to_string()],
+        "past the end"
+    );
+}
+
+/// The root's branches: its own `by_parent` track stays at its times as a plain
+/// track, its main's track of the same property goes and is named, a nested
+/// instance's main side keeps its times, and a negative delay and a direction
+/// are named.
+///
+/// flip: `detach_tracks` keeping `by_parent` on the root's own side → fails at
+/// "a plain track now".
+#[test]
+fn detaching_carries_the_roots_own_side_and_a_nested_main_side() {
+    use mastik_core::motion::{Direction, InstanceClock};
+    let mut f = fixture();
+    let (spinner, spin_use, _) = keyed_use(
+        &mut f,
+        "Spinner",
+        &[(0, 0.0), (300, 10.0)],
+        InstanceClock::default(),
+    );
+    // The spinner's root keys its own X, so a use of it carries a main side.
+    let spin_x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (300, 5.0)]);
+    let card = f.ids.mint();
+    let card_x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (400, 20.0)]);
+    let card_fade = numbers(&mut f.ids, Property::Opacity, &[(0, 0.5), (400, 1.0)]);
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::DeleteNode { id: spin_use },
+            Operation::SetTracks {
+                id: spinner,
+                tracks: vec![spin_x.clone()],
+            },
+            node(card, f.page, frame_kind(), "Card"),
+            Operation::SetComponent {
+                id: card,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: card,
+                tracks: vec![card_x, card_fade],
+            },
+        ]))
+        .unwrap();
+    let (tx, nested) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, spinner, card, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, card, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut own = numbers(&mut f.ids, Property::X, &[(100, 0.0), (600, 30.0)]);
+    own.value.by_parent = true;
+    let mut tracks = f.doc.get(use_).unwrap().tracks().to_vec();
+    tracks.push(own.clone());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTracks { id: use_, tracks },
+            Operation::SetClock {
+                id: use_,
+                clock: InstanceClock {
+                    delay_ms: Some(-100),
+                    speed: Some(2.0),
+                    direction: Some(Direction::Reverse),
+                    ..InstanceClock::default()
+                },
+            },
+        ]))
+        .unwrap();
+    let inner = f
+        .doc
+        .get(use_)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| f.doc.get(*c).unwrap().link() == Some(nested))
+        .unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let d = mastik_core::component::detach_reported(&f.doc, &res, use_).unwrap();
+    assert_eq!(
+        d.dropped,
+        vec![
+            "its negative delay".to_string(),
+            "Card's x from its main".to_string(),
+            "its direction".to_string(),
+        ]
+    );
+    f.doc.apply(&d.tx).unwrap();
+    let root = f.doc.get(use_).unwrap().tracks();
+    let xs: Vec<_> = root.iter().filter(|t| t.property == Property::X).collect();
+    assert_eq!(xs.len(), 1, "the main's x went");
+    assert!(!xs[0].by_parent, "a plain track now");
+    assert_eq!(
+        xs[0].keys.iter().map(|k| k.ms).collect::<Vec<_>>(),
+        vec![100, 600],
+        "at its own times"
+    );
+    assert!(
+        !f.doc.get(inner).unwrap().tracks()[0].by_parent,
+        "the nested root's main side"
+    );
+    assert_eq!(key_times(&f.doc, inner), vec![0, 300], "kept as it was");
+}
+
+/// The `detach_instance` verb says what of the motion it could not carry, as
+/// the app's *Detach instance* does.
+///
+/// flip: the verb answering `Done::ops` without `Detached::said` → fails at
+/// "names the repeat".
+#[test]
+fn the_detach_verb_says_what_it_dropped() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let mut f = fixture();
+    let clock = InstanceClock {
+        repeat: Some(Repeat::Forever),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let done = mastik_core::verbs::call(
+        &mut mastik_core::verbs::Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "detach_instance",
+        &serde_json::json!({ "nodes": [use_.to_wire()] }),
+    )
+    .expect("detaches");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("Its motion plays without its repeat"),
+        "names the repeat"
+    );
+}
+
 /// A main's edit of a keyed opacity reaches a copy whose opacity track is its
 /// own by a follow of the field, and the copy's track shifts with it as the
 /// main's does.
