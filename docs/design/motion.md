@@ -832,7 +832,7 @@ Each is one step, every layer it touches settled by `settle_node`.
 | `toggle_key` | a field's key, a track row's key, a colour's or the eye's field menu | No track: one keyed at the design time and the playhead with what shows now. A key at the playhead: removed. Otherwise one added there with the track's value |
 | `key_tracks` | `F6` | A key at the playhead on every track the selection has; with none, the status line says to key a field first |
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
-| `move_keys` | a drag in the lanes, the arrows | Each picked key moved by one delta, kept sorted and at 0 or later; a key landing on another replaces it; `Alt` copies |
+| `move_keys` | a drag in the lanes, the arrows | The picked keys moved as a group by one delta, which stops where the earliest would pass 0 or the latest the length, so the group keeps its spacing; a key landing on an unpicked one replaces it; `Alt` copies |
 | `set_key_times` | the Key popover's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
 | `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there |
 | `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |

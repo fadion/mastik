@@ -759,6 +759,42 @@ fn set_key_times_takes_every_picked_key_to_one_time() {
     );
 }
 
+/// Picked keys moved past either end stop as a group, keeping their spacing:
+/// none is lost by landing on another picked key, none goes past the length.
+///
+/// flip: `move_keys` passing `delta` through unclamped → fails at "both keys
+/// kept".
+#[test]
+fn picked_keys_move_as_a_group_within_the_timeline() {
+    let mut f = fixture();
+    let o = numbers(
+        &mut f.ids,
+        Property::Opacity,
+        &[(100, 0.2), (300, 0.6), (500, 1.0)],
+    );
+    let (oid, card) = (o.id, f.card);
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTracks {
+            id: card,
+            tracks: vec![o],
+        }]),
+    );
+    let r = |ms| KeyRef {
+        node: card,
+        track: oid,
+        ms,
+    };
+    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(100), r(500)], -500, false, 0, 1000);
+    apply(&mut f, tx);
+    assert_eq!(moved, vec![r(0), r(400)], "both keys kept");
+    assert_eq!(key(&f, Property::Opacity, 0), Some(0.2));
+    assert_eq!(key(&f, Property::Opacity, 400), Some(1.0));
+    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(0), r(400)], 900, false, 0, 1000);
+    apply(&mut f, tx);
+    assert_eq!(moved, vec![r(600), r(1000)], "the latest stops at the end");
+}
+
 /// Onion skin takes the nearest two key times each side of the playhead, over
 /// every track, nearest first, and leaves out a key at the playhead; each is
 /// drawn where the timeline poses the layer then.

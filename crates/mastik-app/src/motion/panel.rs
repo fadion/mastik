@@ -518,7 +518,9 @@ impl MastikApp {
         if keys.is_empty() || (delta == 0 && !copy) {
             return;
         }
-        let design_ms = self.motion_timeline().map_or(0, |t| t.design_ms);
+        let (design_ms, length_ms) = self
+            .motion_timeline()
+            .map_or((0, u32::MAX), |t| (t.design_ms, t.length_ms));
         let (tx, moved) = super::move_keys(
             &self.session.doc,
             &self.session.resolved,
@@ -526,6 +528,7 @@ impl MastikApp {
             delta,
             copy,
             design_ms,
+            length_ms,
         );
         let n = keys.len();
         self.session.name_step(

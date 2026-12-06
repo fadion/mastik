@@ -1476,9 +1476,10 @@ pub(crate) fn clear_keys(
     Transaction(ops)
 }
 
-/// The keys `keys` moved by `delta` ms (copied, when `copy`), kept at 0 or
-/// later. A key landing on another takes its place, the moved one winning.
-/// Answers the edit and where the keys now are.
+/// The keys `keys` moved by `delta` ms (copied, when `copy`), as a group: the
+/// delta stops where the earliest would pass 0 or the latest `length_ms`, so
+/// the group keeps its spacing and never lands on itself. A key landing on an
+/// unpicked one takes its place. Answers the edit and where the keys now are.
 pub(crate) fn move_keys(
     doc: &Document,
     res: &Resolved,
@@ -1486,7 +1487,13 @@ pub(crate) fn move_keys(
     delta: i64,
     copy: bool,
     design_ms: u32,
+    length_ms: u32,
 ) -> (Transaction, Vec<KeyRef>) {
+    let first = keys.iter().map(|k| i64::from(k.ms)).min().unwrap_or(0);
+    let last = keys.iter().map(|k| i64::from(k.ms)).max().unwrap_or(0);
+    // A key already past the end may still move left, never further right.
+    let hi = (i64::from(length_ms) - last).max(0);
+    let delta = delta.clamp(-first, hi.max(-first));
     shift_keys(doc, res, keys, copy, design_ms, |ms| i64::from(ms) + delta)
 }
 
