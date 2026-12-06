@@ -534,6 +534,10 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // `component::check` exists.
     let cuts = crate::component::settle_links(doc, tx);
     tx.0.extend(cuts);
+    // An instance root those cuts leave standing is detached, so its main's
+    // motion is written on as *Detach instance* writes it.
+    let stranded = crate::keying::stranded(doc, tx);
+    tx.0.extend(stranded);
     // And what the variant rules owe (§15 D982): a main moved into a set takes
     // values, one moved out drops them, every variant is renamed from its values
     // — before the propagation below, so an instance still carrying a variant's

@@ -198,7 +198,8 @@ compose both, but for a React or Vue use (*Two owners in code*).
   a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
   it too; the inspector names its override *Motion* (`card_of`).
 - **Detaching an instance writes its main's motion on** (`component::detach` through
-  `keying::detach_tracks`). The main's tracks that played on the instance's clock move onto the
+  `keying::detach_tracks`), and so does any edit that cuts an instance root loose and keeps it, a
+  main deleted or ungrouped (`keying::stranded`, a commit pass after `settle_links`). The main's tracks that played on the instance's clock move onto the
   timeline around it, each key at `delay + ms / speed`; the root's own `by_parent` tracks keep
   their times and stop being by_parent; the clock is cleared. A nested instance's main side is
   untouched, since it still plays its own main's timeline. A main whose timeline follows a scroll

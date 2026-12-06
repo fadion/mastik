@@ -823,6 +823,55 @@ fn the_detach_verb_says_what_it_dropped() {
     );
 }
 
+/// Deleting or ungrouping a main detaches its instances as *Detach instance*
+/// does: the main's keys retimed by the clock, the root's own `by_parent` track
+/// made plain, the clock cleared.
+///
+/// flip: `propagate::owed` without `keying::stranded` → fails at "delete: a
+/// plain track now".
+#[test]
+fn deleting_a_main_writes_its_motion_onto_its_instances() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = fixture();
+    let clock = InstanceClock {
+        delay_ms: Some(200),
+        speed: Some(2.0),
+        ..InstanceClock::default()
+    };
+    let (main, use_, inner) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    let mut own = numbers(&mut f.ids, Property::Y, &[(100, 0.0), (600, 30.0)]);
+    own.value.by_parent = true;
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: use_,
+            tracks: vec![own],
+        }]))
+        .unwrap();
+    let dot = f.doc.get(main).unwrap().children()[0];
+    let delete = {
+        let mut ops = vec![Operation::DeleteNode { id: main }];
+        ops.extend(mastik_core::component::relink_for_delete(&f.doc, &[main]));
+        ops
+    };
+    let ungroup = vec![
+        Operation::Reparent {
+            id: dot,
+            new_parent: f.page,
+            index: 0,
+        },
+        Operation::DeleteNode { id: main },
+    ];
+    for (how, ops) in [("delete", delete), ("ungroup", ungroup)] {
+        let mut doc = f.doc.clone();
+        commit(&mut doc, &mut f.ids, Transaction(ops));
+        let root = doc.get(use_).unwrap();
+        assert_eq!(root.link(), None, "{how}: detached");
+        assert!(!root.tracks()[0].by_parent, "{how}: a plain track now");
+        assert_eq!(*root.clock(), InstanceClock::default(), "{how}: no clock");
+        assert_eq!(key_times(&doc, inner), vec![200, 450], "{how}: retimed");
+    }
+}
+
 /// A main's edit of a keyed opacity reaches a copy whose opacity track is its
 /// own by a follow of the field, and the copy's track shifts with it as the
 /// main's does.

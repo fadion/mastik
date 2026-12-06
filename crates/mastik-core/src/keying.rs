@@ -1091,6 +1091,53 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
     out
 }
 
+/// The motion `tx` owes the instance roots it cuts loose and keeps — a main
+/// deleted or ungrouped under them — written on as a detach writes it
+/// ([`detach_tracks`]). A root `tx` detaches itself (its `SetDetachedFrom`) has
+/// had it written already.
+pub fn stranded(doc: &Document, tx: &Transaction) -> Vec<Operation> {
+    let deleted: Vec<NodeId> =
+        tx.0.iter()
+            .filter_map(|op| match op {
+                Operation::DeleteNode { id } => Some(*id),
+                _ => None,
+            })
+            .collect();
+    let gone: rustc_hash::FxHashSet<NodeId> = crate::build::subtree_nodes(doc, &deleted)
+        .into_iter()
+        .collect();
+    let detached = |id: NodeId| {
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetDetachedFrom { id: d, .. } if *d == id))
+    };
+    let mut roots: Vec<NodeId> = Vec::new();
+    for op in &tx.0 {
+        if let Operation::SetLink { id, link: None } = *op
+            && !gone.contains(&id)
+            && !roots.contains(&id)
+            && is_instance_root(doc, id)
+            && !detached(id)
+        {
+            roots.push(id);
+        }
+    }
+    // Only a root with motion to carry is worth a layout.
+    roots.retain(|r| {
+        doc.get(*r).is_some_and(|n| !n.clock().is_empty())
+            || crate::build::subtree_nodes(doc, &[*r])
+                .iter()
+                .any(|id| doc.get(*id).is_some_and(|n| !n.tracks().is_empty()))
+    });
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    let res = Resolved::rebuild(doc);
+    roots
+        .into_iter()
+        .flat_map(|r| detach_tracks(doc, &res, r).0)
+        .collect()
+}
+
 /// What detaching the instance `root` does to the tracks in it. Its main's
 /// tracks, which played on the instance's clock, are written onto the timeline
 /// around it, each key's time retimed by the clock's delay and speed; the
