@@ -893,6 +893,69 @@ fn smart_animate_lands_on_the_poses_at_the_new_screens_scroll() {
     assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the pose at its top");
 }
 
+/// Smart animate from a screen whose own timeline follows the stage's scroll,
+/// scrolled to 400, to a shorter screen starts the morph where the old screen
+/// drew its card at that scroll, not at the offset the new screen opens at.
+///
+/// flip: `show` holding the stage's offset to the new screen before smart
+/// animate measures the old one → fails at "from where it was drawn".
+#[test]
+fn smart_animate_starts_from_the_old_screens_scroll() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 1000.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let card_a = fx.rect(a, "Card", 0.0, 0.0, 20.0, 20.0);
+    let card_b = fx.rect(b, "Card", 100.0, 0.0, 20.0, 20.0);
+    keyed(
+        &mut fx,
+        card_a,
+        vec![(Property::X, vec![key(0, -100.0), key(1000, 0.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: a,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 400.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(400.0, 100.0);
+    let drawn_at = p
+        .scene()
+        .patches
+        .iter()
+        .find(|x| x.node == card_a)
+        .and_then(|x| x.transform)
+        .map_or(Vec2::ZERO, |t| t.translation());
+    assert_eq!(drawn_at, Vec2::ZERO, "fixture: drawn at its scroll");
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(50.0);
+    let at = p
+        .scene()
+        .patches
+        .iter()
+        .find(|x| x.node == card_b)
+        .and_then(|x| x.transform)
+        .map(|t| t.translation());
+    assert_eq!(at, Some(Vec2::new(50.0, 0.0)), "from where it was drawn");
+}
+
 /// An overlay's timeline starts after the overlay's own transition, and a
 /// track on the overlay frame itself patches the frame. Closed under a
 /// transition, it holds its pose while the close draws it.
