@@ -40,8 +40,8 @@ fn rect(w: f64, h: f64) -> NodeKind {
 
 /// A 200-unit screen, black left of its centre and white right of it, holding
 /// a 40-unit layer with `effects` centred on it, turned `turn` degrees in its
-/// design. With `posed`, a timeline scales it 2× and turns it `posed_turn`.
-fn render(effects: &[EffectKind], turn: f64, posed: Option<f64>, scale: f64) -> (Vec<u8>, u32) {
+/// design. With `posed`, a timeline scales it 2× and turns it that many degrees.
+pub(crate) fn player(effects: &[EffectKind], turn: f64, posed: Option<f64>) -> Player {
     let mut ids = IdSource::new(0x7E57);
     let page = ids.mint();
     let mut doc = Document::new(page);
@@ -124,7 +124,11 @@ fn render(effects: &[EffectKind], turn: f64, posed: Option<f64>, scale: f64) -> 
     }
     doc.apply(&Transaction(ops)).expect("the fixture");
     let _: NodeId = layer;
-    let p = Player::new(&doc, Start::Frame(screen), 0x91A7).expect("plays");
+    Player::new(&doc, Start::Frame(screen), 0x91A7).expect("plays")
+}
+
+/// `player`'s screen drawn on the CPU at `scale`: its pixels and width.
+fn render_cpu(p: &Player, scale: f64) -> (Vec<u8>, u32) {
     let (rgba, w, _) = VelloCpuRenderer::new().render_play_to_rgba(
         p.document(),
         p.resolved(),
@@ -136,11 +140,17 @@ fn render(effects: &[EffectKind], turn: f64, posed: Option<f64>, scale: f64) -> 
 }
 
 /// How far apart the posed picture and the zoomed one are over the 120-pixel
-/// square about the layer's centre: the largest channel difference, and how
-/// many pixels differ by more than `tolerance`.
-fn compare(effects: &[EffectKind], turn: f64, tolerance: u8) -> (u8, usize) {
-    let (posed, pw) = render(effects, 0.0, Some(turn), 1.0);
-    let (zoomed, zw) = render(effects, turn, None, 2.0);
+/// square about the layer's centre, each drawn by `render` at a scale: the
+/// largest channel difference, and how many pixels differ by more than
+/// `tolerance`.
+pub(crate) fn compare_with(
+    mut render: impl FnMut(&Player, f64) -> (Vec<u8>, u32),
+    effects: &[EffectKind],
+    turn: f64,
+    tolerance: u8,
+) -> (u8, usize) {
+    let (posed, pw) = render(&player(effects, 0.0, Some(turn)), 1.0);
+    let (zoomed, zw) = render(&player(effects, turn, None), 2.0);
     let shift = CENTRE as u32;
     let (mut worst, mut off) = (0u8, 0usize);
     for y in 40..160u32 {
@@ -165,10 +175,63 @@ fn shadow(offset: (f64, f64), blur: f64, spread: f64) -> Shadow {
     }
 }
 
-/// Asserts every effect case under scale 2 and under scale 2 turned 30°.
-fn holds(name: &str, effects: &[EffectKind]) {
+/// Every effect case the CPU tests below hold, by name, for the GPU's twin.
+pub(crate) fn cases() -> Vec<(&'static str, Vec<EffectKind>)> {
+    vec![
+        (
+            "drop shadow",
+            vec![EffectKind::DropShadow(shadow((6.0, 4.0), 6.0, 2.0))],
+        ),
+        (
+            "inner shadow",
+            vec![EffectKind::InnerShadow(shadow((3.0, 3.0), 4.0, 1.0))],
+        ),
+        (
+            "layer blur",
+            vec![EffectKind::LayerBlur {
+                radius: 5.0,
+                ramp: None,
+            }],
+        ),
+        (
+            "progressive blur",
+            vec![EffectKind::LayerBlur {
+                radius: 0.0,
+                ramp: Some(BlurRamp {
+                    end: 8.0,
+                    from: Point::new(0.0, 0.0),
+                    to: Point::new(1.0, 1.0),
+                    ease: Default::default(),
+                }),
+            }],
+        ),
+        (
+            "background blur",
+            vec![EffectKind::BackgroundBlur {
+                radius: 8.0,
+                ramp: None,
+            }],
+        ),
+        ("noise", vec![EffectKind::Noise(Noise::default())]),
+        ("texture", vec![EffectKind::Texture(Texture::default())]),
+        ("glass", vec![EffectKind::Glass(Glass::default())]),
+    ]
+}
+
+/// The case `name` of `cases`.
+fn case(name: &str) -> Vec<EffectKind> {
+    cases()
+        .into_iter()
+        .find(|(n, _)| *n == name)
+        .expect("a case")
+        .1
+}
+
+/// Asserts the case `name` under scale 2 and under scale 2 turned 30°.
+fn holds(name: &str) {
+    let effects = case(name);
     for turn in [0.0, 30.0] {
-        let (worst, off) = compare(effects, turn, 4);
+        let (worst, off) = compare_with(render_cpu, &effects, turn, 4);
         assert!(
             off <= 4,
             "{name} turned {turn}°: {off} pixels off, worst by {worst}"
@@ -181,58 +244,29 @@ fn holds(name: &str, effects: &[EffectKind]) {
 /// alone → fails at "drop shadow turned 0°".
 #[test]
 fn a_drop_shadow_scales_with_its_layer() {
-    holds(
-        "drop shadow",
-        &[EffectKind::DropShadow(shadow((6.0, 4.0), 6.0, 2.0))],
-    );
+    holds("drop shadow");
 }
 
 /// An inner shadow's offset, blur and spread scale with the layer.
 /// flip: as the drop shadow's → fails at "inner shadow turned 0°".
 #[test]
 fn an_inner_shadow_scales_with_its_layer() {
-    holds(
-        "inner shadow",
-        &[EffectKind::InnerShadow(shadow((3.0, 3.0), 4.0, 1.0))],
-    );
+    holds("inner shadow");
 }
 
 /// A layer blur, even and progressive, blurs by the scaled radius.
 /// flip: as the drop shadow's → fails at "layer blur turned 0°".
 #[test]
 fn a_layer_blur_scales_with_its_layer() {
-    holds(
-        "layer blur",
-        &[EffectKind::LayerBlur {
-            radius: 5.0,
-            ramp: None,
-        }],
-    );
-    holds(
-        "progressive blur",
-        &[EffectKind::LayerBlur {
-            radius: 0.0,
-            ramp: Some(BlurRamp {
-                end: 8.0,
-                from: Point::new(0.0, 0.0),
-                to: Point::new(1.0, 1.0),
-                ease: Default::default(),
-            }),
-        }],
-    );
+    holds("layer blur");
+    holds("progressive blur");
 }
 
 /// A background blur blurs what is behind by the scaled radius.
 /// flip: as the drop shadow's → fails at "background blur turned 0°".
 #[test]
 fn a_background_blur_scales_with_its_layer() {
-    holds(
-        "background blur",
-        &[EffectKind::BackgroundBlur {
-            radius: 8.0,
-            ramp: None,
-        }],
-    );
+    holds("background blur");
 }
 
 /// Grain and texture live in the layer's own space: their cells scale with it.
@@ -240,15 +274,15 @@ fn a_background_blur_scales_with_its_layer() {
 /// transform → fails at "noise turned 0°".
 #[test]
 fn grain_and_texture_scale_with_their_layer() {
-    holds("noise", &[EffectKind::Noise(Noise::default())]);
-    holds("texture", &[EffectKind::Texture(Texture::default())]);
+    holds("noise");
+    holds("texture");
 }
 
 /// Glass bends, blurs and lights its rim by the scaled layer.
 /// flip: as the drop shadow's → fails at "glass turned 0°".
 #[test]
 fn glass_scales_with_its_layer() {
-    holds("glass", &[EffectKind::Glass(Glass::default())]);
+    holds("glass");
 }
 
 /// A layer placed off the screen and scaled into view by its timeline draws:
