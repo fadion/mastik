@@ -131,6 +131,7 @@ pub(crate) fn plan(
         };
         let ctx = Ctx {
             doc,
+            res,
             ids: &ids,
             node,
             current_color,
@@ -185,6 +186,7 @@ pub(crate) fn plan(
 /// What [`Layer::anims`] reads besides the tracks.
 struct Ctx<'a> {
     doc: &'a Document,
+    res: &'a Resolved,
     ids: &'a [NodeId],
     node: &'a Node,
     current_color: bool,
@@ -237,6 +239,11 @@ impl Layer {
             .strokes
             .iter()
             .position(|s| s.visible && s.width > 0.0);
+        // A stroke the file writes as filled ink has no width or dash to animate.
+        let kind = ctx.res.used_kind_of(node);
+        let outlined = |i: usize| {
+            paint.strokes[i].two_caps() || paint.strokes[i].drawn_profile(kind).is_some()
+        };
         let fill_names = cm::fill_props(node, tracks);
         let mut stop_names = STOP_PROPS.iter();
         let mut anims = Vec::new();
@@ -303,7 +310,8 @@ impl Layer {
                     }
                 }
                 Property::StrokeWidth(item) if ctx.strokes == ExportStrokes::Keep => {
-                    match first_stroke.filter(|i| paint.strokes[*i].id == item) {
+                    let first = first_stroke.filter(|i| paint.strokes[*i].id == item);
+                    match first.filter(|i| !outlined(*i)) {
                         Some(i) => {
                             self.width = Some((i, "--m-stroke-width"));
                             self.values
@@ -316,7 +324,10 @@ impl Layer {
                 Property::TrimStart(item) | Property::TrimEnd(item)
                     if ctx.strokes == ExportStrokes::Keep =>
                 {
-                    match first_stroke.filter(|i| paint.strokes[*i].id == item) {
+                    // Code export's rule for a trim written as a dash pattern.
+                    let first = first_stroke.filter(|i| paint.strokes[*i].id == item);
+                    let writable = cm::trim_blocker(ctx.res, node, item).is_none();
+                    match first.filter(|i| writable && !outlined(*i)) {
                         Some(i) => {
                             if !out.trims.contains(&(node.id(), i)) {
                                 out.trims.push((node.id(), i));

@@ -1556,8 +1556,7 @@ impl Walk<'_> {
             let name = values.iter().find(|(p, _)| *p == property).map(|(_, n)| *n);
             let Some(name) = name.filter(|_| self.trims_written.contains(&(node.id(), item)))
             else {
-                let why = self
-                    .trim_blocker(node, item)
+                let why = motion::trim_blocker(self.res, node, item)
                     .unwrap_or("a trim plays only on a layer written as inline SVG");
                 return Err(format!("is left out, since {why}"));
             };
@@ -1674,34 +1673,6 @@ impl Walk<'_> {
         match el.style.iter().any(|(p, _)| *p == name) {
             true => Ok(name),
             false => left_out(drawn),
-        }
-    }
-
-    /// Why the trim of `node`'s stroke `item` cannot be written as a dash
-    /// pattern its keyframes animate, or `None`. CSS restarts a dash pattern on
-    /// every subpath and leaves an SVG marker where it is.
-    fn trim_blocker(&self, node: &Node, item: mastik_core::ItemId) -> Option<&'static str> {
-        let strokes = &node.paint().strokes;
-        let s = strokes.iter().find(|s| s.id == item)?;
-        let first = strokes.iter().find(|s| s.visible && s.width > 0.0);
-        if first.is_none_or(|f| f.id != item) {
-            return Some("code export animates the trim of the first drawn stroke only");
-        }
-        if !s.dashes.is_empty() {
-            return Some("CSS trims a stroke with its dash pattern, and this one is dashed");
-        }
-        let kind = self.res.used_kind_of(node);
-        if !mastik_core::geometry::effective_sides(kind, s).is_all() {
-            return Some("a stroke laid side by side has no one outline to trim");
-        }
-        if !s.markers().is_none() && mastik_core::marker::drawn_on(kind) {
-            return Some("its heads would stay where the design puts them");
-        }
-        let outline = mastik_core::geometry::local_path(kind)
-            .or_else(|| self.res.boolean_path(node.id()).cloned());
-        match outline {
-            Some(p) if mastik_core::geometry::subpaths(&p).len() == 1 => None,
-            _ => Some("CSS trims each of its outline's subpaths on its own"),
         }
     }
 
@@ -4890,7 +4861,7 @@ impl Walk<'_> {
                 | mastik_core::motion::Property::TrimEnd(item) => Some(item),
                 _ => None,
             })
-            .filter(|item| self.trim_blocker(node, *item).is_none())
+            .filter(|item| motion::trim_blocker(self.res, node, *item).is_none())
             .filter_map(|item| {
                 let at = node.paint().strokes.iter().position(|s| s.id == item)?;
                 Some((at, item))

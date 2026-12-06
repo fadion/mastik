@@ -639,6 +639,39 @@ fn css_value(property: Property, value: Value) -> String {
     }
 }
 
+/// Why the trim of `node`'s stroke `item` cannot be written as a dash pattern
+/// its keyframes animate, or `None`: code export's and an animated SVG's rule.
+/// CSS restarts a dash pattern on every subpath and leaves an SVG marker where
+/// it is.
+pub(crate) fn trim_blocker(
+    res: &mastik_core::Resolved,
+    node: &Node,
+    item: ItemId,
+) -> Option<&'static str> {
+    let strokes = &node.paint().strokes;
+    let s = strokes.iter().find(|s| s.id == item)?;
+    let first = strokes.iter().find(|s| s.visible && s.width > 0.0);
+    if first.is_none_or(|f| f.id != item) {
+        return Some("code export animates the trim of the first drawn stroke only");
+    }
+    if !s.dashes.is_empty() {
+        return Some("CSS trims a stroke with its dash pattern, and this one is dashed");
+    }
+    let kind = res.used_kind_of(node);
+    if !mastik_core::geometry::effective_sides(kind, s).is_all() {
+        return Some("a stroke laid side by side has no one outline to trim");
+    }
+    if !s.markers().is_none() && mastik_core::marker::drawn_on(kind) {
+        return Some("its heads would stay where the design puts them");
+    }
+    let outline =
+        mastik_core::geometry::local_path(kind).or_else(|| res.boolean_path(node.id()).cloned());
+    match outline {
+        Some(p) if mastik_core::geometry::subpaths(&p).len() == 1 => None,
+        _ => Some("CSS trims each of its outline's subpaths on its own"),
+    }
+}
+
 /// A path's distance, 0–1, as `offset-distance` takes it.
 pub(super) fn percent(v: f64) -> String {
     format!("{}%", num(v * 100.0, 4))

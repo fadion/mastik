@@ -421,7 +421,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   stroke-dashoffset: calc(var(--m-trim-start, S) * -1)`, the design values as fallbacks; the
   picture's element sets the design values and animates the two.
   `code_motion.rs`'s `a_trimmed_ring_at_rest_is_the_design` checks it in Chrome. Only the first
-  drawn stroke's trim plays; `Walk::trim_blocker` leaves out and reports a trim on any other
+  drawn stroke's trim plays; `motion::trim_blocker` leaves out and reports a trim on any other
   stroke, a dashed one, one laid per side, one wearing heads (they would stay where the design
   puts them) and one on an outline of several subpaths (CSS restarts a dash pattern on each), and
   a trim on a layer written as a PNG.
@@ -591,7 +591,9 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   ramp written stop for stop plays (sRGB mixing, not a sweep).
 - **Held at the design**, each in `svg::Export::held` as `Layer: property`: size, radius,
   shadows, blurs and paths; a colour under `currentColor`; a width or trim under outlined
-  strokes; a fill that is not a visible solid; a stroke past the first; a layer whose keys play
+  strokes, or on a stroke the file writes as filled ink (two caps, a width profile); a trim
+  code export would not write as a dash pattern (`motion::trim_blocker`: heads, several
+  subpaths, dashes, per-side strokes); a fill that is not a visible solid; a stroke past the first; a layer whose keys play
   on no timeline, or on one that follows a scroll or a view, since a picture has no scroll.
   Nothing inside a pattern's tiles moves.
 - **Browsers.** Checked in Chrome, Safari and Firefox, as `<img>` and inline: at a frozen moment

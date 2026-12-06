@@ -320,3 +320,101 @@ fn a_keyed_child_of_a_hidden_menu_is_hidden_at_rest() {
         "hidden with its menu: {group}"
     );
 }
+
+/// A trim a dash pattern cannot draw is held and named, as code export
+/// refuses it: an arrowed line's, whose head would stand at the full end, and
+/// a stroke with two caps', which the file writes as filled ink, its width too.
+///
+/// flip: `Layer::anims` admitting any first stroke's trim → fails at "the
+/// arrow's trim is held".
+#[test]
+fn a_trim_a_dash_cannot_draw_is_held() {
+    use mastik_core::kurbo::Cap;
+    use mastik_core::marker::Marker;
+    use mastik_core::{ItemId, Stroke};
+    let mut ids = IdSource::new(0x7F);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, arrow, capped] = [(); 3].map(|_| ids.mint());
+    let line = |id, y: f64, name: &str| Operation::CreateNode {
+        id,
+        parent: board,
+        index: 0,
+        kind: NodeKind::Line {
+            end: Point::new(100.0, 0.0),
+        },
+        transform: Some(Affine::translate((20.0, y))),
+        name: Some(name.into()),
+    };
+    let stroke = |s: Stroke| Stroke {
+        brush: Brush::Solid(Color::BLACK).into(),
+        width: 4.0,
+        ..s
+    };
+    let item = ItemId::positional(0);
+    let n = Value::Number;
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(200.0, 100.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Board".into()),
+        },
+        line(arrow, 20.0, "Arrow"),
+        line(capped, 60.0, "Capped"),
+        Operation::SetStrokes {
+            id: arrow,
+            strokes: keyed_by_position([stroke(Stroke {
+                end: Marker::Arrow,
+                ..Stroke::default()
+            })]),
+        },
+        Operation::SetStrokes {
+            id: capped,
+            strokes: keyed_by_position([stroke(Stroke {
+                cap: Cap::Butt,
+                end_cap: Some(Cap::Round),
+                ..Stroke::default()
+            })]),
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: arrow,
+            tracks: keyed_by_position([track(
+                Property::TrimEnd(item),
+                &[(0, n(0.0)), (800, n(1.0))],
+            )]),
+        },
+        Operation::SetTracks {
+            id: capped,
+            tracks: keyed_by_position([
+                track(Property::TrimEnd(item), &[(0, n(0.0)), (800, n(1.0))]),
+                track(Property::StrokeWidth(item), &[(0, n(4.0)), (800, n(8.0))]),
+            ]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated));
+    let held = |name: &str| out.held.iter().filter(|h| h.starts_with(name)).count();
+    assert_eq!(
+        held("Arrow:"),
+        1,
+        "the arrow's trim is held: {:?}",
+        out.held
+    );
+    assert_eq!(held("Capped:"), 2, "trim and width: {:?}", out.held);
+}
