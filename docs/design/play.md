@@ -124,8 +124,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   with it (`Player::hits`, so a click in the corner of the square around a diamond misses), any
   other by its bounds, each moved by the scrolling frames above it and by how far it and the layers
   above it were dragged (`child_offset`), then taken back through a scroll effect's move, turn
-  and scale (`walk`, from the box's centre as drawn) and a timeline's pose (`motion_delta`, about
-  the pivot). A group is hit only through its
+  and scale (`walk`, from the box's centre as drawn, the pose's move included) and a timeline's
+  pose (`motion_delta`, about the pivot), and tested against the size the pose gives the box. A
+  group is hit only through its
   children. A clipping or scrolling frame cuts off what is outside it. A click on the box that
   holds an input text focuses it, since an empty text has no width.
 - **Overlays are modal.** A press outside the top overlay closes it when its *close when clicking

@@ -400,6 +400,17 @@ impl Player {
         Some(pose)
     }
 
+    /// The box size `id`'s width and height tracks give it now, as the scene
+    /// draws it; `None` when it keeps its laid-out size.
+    pub(crate) fn size_now(&self, id: NodeId) -> Option<Size> {
+        let pose = self.pose_now(id)?;
+        let sized = |p: &Property| matches!(p, Property::Width | Property::Height);
+        if !pose.values.iter().any(|(p, _)| sized(p)) {
+            return None;
+        }
+        self.posed(id, &pose).size
+    }
+
     /// Whether `id`'s visibility track shows it now; `None` when it has none
     /// playing, so it is shown as designed.
     pub(crate) fn shown_now(&self, id: NodeId) -> Option<bool> {

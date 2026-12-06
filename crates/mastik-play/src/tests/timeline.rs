@@ -519,6 +519,171 @@ fn a_layer_its_track_shows_is_hit() {
     assert_eq!(p.screen(), b, "hit once shown");
 }
 
+/// A layer its visibility track hides is not hit.
+///
+/// flip: `Player::walk` taking the design's visibility when the track hides
+/// the layer → fails at "hidden by its track".
+#[test]
+fn a_layer_its_track_hides_is_not_hit() {
+    let (mut fx, a, _, button) = two_screens(Transition::INSTANT);
+    keyed(
+        &mut fx,
+        button,
+        vec![(Property::Visible, vec![key(0, 0.0)])],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), a, "hidden by its track");
+}
+
+/// A layer whose width track grows it is hit over the grown part, and one it
+/// shrinks is missed where it no longer draws.
+///
+/// flip: `Player::hits` reading the laid-out size → fails at "hit where it
+/// grew".
+#[test]
+fn a_layer_is_hit_at_the_size_its_tracks_give_it() {
+    for (width, at, hit) in [
+        (150.0, 120.0, "hit where it grew"),
+        (10.0, 40.0, "missed where it shrank from"),
+    ] {
+        let (mut fx, a, b, button) = two_screens(Transition::INSTANT);
+        keyed(
+            &mut fx,
+            button,
+            vec![(Property::Width, vec![key(0, width)])],
+        );
+        let mut p = fx.play(a);
+        assert_eq!(
+            p.scene()
+                .patches
+                .iter()
+                .find(|x| x.node == button)
+                .and_then(|x| x.size)
+                .map(|s| s.width),
+            Some(width),
+            "fixture: drawn {width} wide"
+        );
+        click(&mut p, at, 20.0);
+        let to = if width > 50.0 { b } else { a };
+        assert_eq!(p.screen(), to, "{hit}");
+    }
+}
+
+/// A layer scaled twice its size by its timeline, inside a scrolled frame on a
+/// screen away from the page's origin, is hit where it is drawn and missed
+/// just past it.
+///
+/// flip: `Player::motion_delta` leaving the scroll out of the world it
+/// conjugates by → fails at "hit in the scaled box".
+#[test]
+fn a_scaled_layer_in_a_scrolled_frame_is_hit_where_it_is_drawn() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 500.0, 200.0, 100.0);
+    let b = fx.frame("B", 900.0, 200.0, 100.0);
+    let list = fx.node(a, "List", frame_kind(200.0, 100.0), (0.0, 0.0));
+    fx.rect(list, "Long", 0.0, 0.0, 10.0, 400.0);
+    fx.play_settings(
+        list,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let button = fx.rect(list, "Button", 50.0, 80.0, 40.0, 20.0);
+    fx.on(
+        button,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    keyed(
+        &mut fx,
+        button,
+        vec![
+            (Property::ScaleX, vec![key(0, 2.0)]),
+            (Property::ScaleY, vec![key(0, 2.0)]),
+        ],
+    );
+    let mut p = fx.play(a);
+    p.input(Input::Wheel {
+        at: Point::new(100.0, 50.0),
+        delta: Vec2::new(0.0, 40.0),
+    });
+    assert_eq!(
+        p.scroll_offset(list),
+        Vec2::new(0.0, 40.0),
+        "fixture: scrolled"
+    );
+    // Placed at 50,40–90,60, drawn twice that about its centre: 30,30–110,70.
+    click(&mut p, 115.0, 50.0);
+    assert_eq!(p.screen(), a, "missed past the scaled box");
+    click(&mut p, 104.0, 66.0);
+    assert_eq!(p.screen(), b, "hit in the scaled box");
+}
+
+/// A layer moved by its timeline and scaled by a scroll effect is hit where
+/// both draw it: the effect about the posed centre.
+///
+/// flip: `Player::walk` taking the effect about the design centre → fails at
+/// "hit at its drawn centre".
+#[test]
+fn a_posed_layer_with_a_scroll_effect_is_hit_where_drawn() {
+    use mastik_core::prototype::{EffectEnds, ScrollEffect, ScrollProp};
+    let (mut fx, a, b, _) = two_screens(Transition::INSTANT);
+    fx.rect(a, "Long", 0.0, 0.0, 10.0, 500.0);
+    fx.play_settings(
+        a,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    let card = fx.rect(a, "Card", 0.0, 120.0, 40.0, 40.0);
+    fx.on(
+        card,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    keyed(&mut fx, card, vec![(Property::X, vec![key(0, 100.0)])]);
+    fx.play_settings(
+        card,
+        LayerPlay {
+            scroll_effect: Some(ScrollEffect {
+                frame: None,
+                from: 0.0,
+                to: 100.0,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::Scale,
+                    start: 1.0,
+                    end: 0.5,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    p.input(Input::Wheel {
+        at: Point::new(150.0, 50.0),
+        delta: Vec2::new(0.0, 100.0),
+    });
+    assert_eq!(
+        p.scroll_offset(a),
+        Vec2::new(0.0, 100.0),
+        "fixture: scrolled"
+    );
+    // Placed at 0,20–40,60, moved to 100,20, halved about 120,40: 110,30–130,50.
+    click(&mut p, 125.0, 35.0);
+    assert_eq!(p.screen(), b, "hit at its drawn centre");
+}
+
 /// Smart animate leaving mid-timeline morphs from the pose drawn then, to the
 /// screen it shows.
 ///

@@ -355,11 +355,14 @@ impl Player {
             return false;
         }
         let rect = self.rect(id).map(|r| r + shift);
+        let delta = self.motion_delta(id, shift);
         // A scroll effect moves, scales and turns the layer and what it holds
-        // about its centre as drawn: the point is taken back through it.
+        // about its centre as drawn, the pose's beneath it: the point is taken
+        // back through it.
         let w = match (self.effect_now(id), rect) {
             (Some(e), Some(r)) if e.transforms => {
-                let m = e.affine(r.center());
+                let centre = delta.map_or(r.center(), |d| d * r.center());
+                let m = e.affine(centre);
                 if m.determinant().abs() < 1e-9 {
                     return false;
                 }
@@ -368,7 +371,7 @@ impl Player {
             _ => w,
         };
         // So does a timeline's pose, about the layer's pivot.
-        let w = match self.motion_delta(id, shift) {
+        let w = match delta {
             Some(m) if m.determinant().abs() < 1e-9 => return false,
             Some(m) => m.inverse() * w,
             None => w,

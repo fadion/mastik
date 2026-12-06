@@ -714,8 +714,9 @@ the exported page and a take's video (`play.md`).
 - Keys past the timeline's length are left out before sampling; a track whose item (fill,
   stroke, effect) is gone is skipped.
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
-  scroll effect, and its visibility (`shown_now`): a layer its track shows is hit, one it hides
-  is not.
+  scroll effect (about the centre the pose moved), its size (`size_now`, read by `hits`), and its
+  visibility (`shown_now`): a layer its track shows is hit, one it hides is not, and one a width
+  track grows is hit over the grown part.
 - **Reduced motion** (`Input::ReduceMotion`) holds every timeline at its design: no patches,
   nothing animating, scroll-driven ones too. A take records it at its start and whenever it is
   given, and `restart` keeps it. `Player::has_timelines` answers whether there is anything for it

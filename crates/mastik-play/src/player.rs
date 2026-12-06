@@ -1034,12 +1034,13 @@ impl Player {
     }
 
     /// Whether world point `w` lies in `id` as drawn: in its box, turned with
-    /// it, for a layer with a box; in its bounds otherwise. `None` when the
-    /// layer has neither.
+    /// it and at the size its tracks give it, for a layer with a box; in its
+    /// bounds otherwise. `None` when the layer has neither.
     pub(crate) fn hits(&self, id: NodeId, w: Point) -> Option<bool> {
         let kind = self.res.used_kind(&self.doc, id)?;
         match kind.box_size() {
             Some(size) => {
+                let size = self.size_now(id).unwrap_or(size);
                 let t = self.res.world_transform(id)?;
                 if t.determinant().abs() < 1e-9 {
                     return Some(false);
