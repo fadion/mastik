@@ -19,7 +19,7 @@ use mastik_core::motion::{Ease, Key, Pose, Property, Track, Value};
 use mastik_core::{
     Document, GeometryPatch, ItemId, Keyed, NodeId, Operation, Resolved, Transaction,
 };
-use mastik_play::motion::{pose, sample};
+use mastik_play::motion::{pose, sample_in_range};
 
 /// What a resize at the playhead keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -833,7 +833,7 @@ pub(crate) fn rewrite(
                 let design = tracks
                     .iter()
                     .find(|t| t.property == p && t.by_parent == bp)
-                    .map(|t| sample(t, f64::from(cx.design_ms)))
+                    .map(|t| sample_in_range(t, f64::from(cx.design_ms)))
                     .or(committed)
                     .unwrap_or(v);
                 match (p, design) {
@@ -997,7 +997,7 @@ pub(crate) fn value_at(
         .iter()
         .find(|t| t.property == property && t.by_parent == bp)
     {
-        return Some(sample(t, ms));
+        return Some(sample_in_range(t, ms));
     }
     keying::design_value(n, property)
 }
@@ -1398,7 +1398,7 @@ pub(crate) fn set_path(
     let d = tracks
         .iter()
         .find(|t| t.property == property && t.by_parent == bp)
-        .and_then(|t| sample(t, f64::from(cx.design_ms)).number())?;
+        .and_then(|t| sample_in_range(t, f64::from(cx.design_ms)).number())?;
     let mut ops = settle_node(doc, res, id, tracks, cx.design_ms, bp);
     if was.is_some_and(|(p, _)| p == path) {
         return Some(Transaction(ops));
@@ -1467,7 +1467,7 @@ pub(crate) fn key_tracks(doc: &Document, res: &Resolved, cx: Ctx, ids: &[NodeId]
         let mut tracks = n.tracks().to_vec();
         for t in tracks.iter_mut().filter(|t| t.by_parent == bp) {
             if t.key_at(cx.at).is_none() {
-                let v = sample(t, f64::from(cx.at));
+                let v = sample_in_range(t, f64::from(cx.at));
                 t.value = keying::with_key(&t.value, cx.at, v);
             }
         }
@@ -1476,13 +1476,14 @@ pub(crate) fn key_tracks(doc: &Document, res: &Resolved, cx: Ctx, ids: &[NodeId]
     Transaction(ops)
 }
 
-/// The keys `keys` removed, each layer settled.
+/// The keys `keys` removed, each layer settled ([`settled`]); the status line's
+/// refusal when that would leave a layer off any design.
 pub(crate) fn clear_keys(
     doc: &Document,
     res: &Resolved,
     keys: &[KeyRef],
     design_ms: u32,
-) -> Transaction {
+) -> Result<Transaction, String> {
     let mut ops = Vec::new();
     let mut nodes: Vec<NodeId> = keys.iter().map(|k| k.node).collect();
     nodes.sort();
@@ -1500,22 +1501,20 @@ pub(crate) fn clear_keys(
                 })
             });
         }
-        ops.extend(settle_node(
-            doc,
-            res,
-            id,
-            tracks,
-            design_ms,
-            side_of(n, keys),
-        ));
+        let side = side_of(n, keys);
+        ops.extend(
+            settled(doc, res, id, tracks, design_ms, side)
+                .map_err(|why| format!("Those keys can't be cleared: {why}"))?,
+        );
     }
-    Transaction(ops)
+    Ok(Transaction(ops))
 }
 
 /// The keys `keys` moved by `delta` ms (copied, when `copy`), as a group: the
 /// delta stops where the earliest would pass 0 or the latest `length_ms`, so
 /// the group keeps its spacing and never lands on itself. A key landing on an
-/// unpicked one takes its place. Answers the edit and where the keys now are.
+/// unpicked one takes its place. Answers the edit and where the keys now are, or
+/// the status line's refusal when a layer would be left off any design.
 pub(crate) fn move_keys(
     doc: &Document,
     res: &Resolved,
@@ -1524,7 +1523,7 @@ pub(crate) fn move_keys(
     copy: bool,
     design_ms: u32,
     length_ms: u32,
-) -> (Transaction, Vec<KeyRef>) {
+) -> Result<(Transaction, Vec<KeyRef>), String> {
     let delta = group_delta(keys, delta, length_ms);
     shift_keys(doc, res, keys, copy, design_ms, |ms| i64::from(ms) + delta)
 }
@@ -1548,7 +1547,7 @@ pub(crate) fn set_key_times(
     keys: &[KeyRef],
     to: u32,
     design_ms: u32,
-) -> (Transaction, Vec<KeyRef>) {
+) -> Result<(Transaction, Vec<KeyRef>), String> {
     shift_keys(doc, res, keys, false, design_ms, |_| i64::from(to))
 }
 
@@ -1560,7 +1559,7 @@ fn shift_keys(
     copy: bool,
     design_ms: u32,
     to: impl Fn(u32) -> i64,
-) -> (Transaction, Vec<KeyRef>) {
+) -> Result<(Transaction, Vec<KeyRef>), String> {
     let mut ops = Vec::new();
     let mut moved = Vec::new();
     let mut nodes: Vec<NodeId> = keys.iter().map(|k| k.node).collect();
@@ -1610,16 +1609,13 @@ fn shift_keys(
                 }
             }
         }
-        ops.extend(settle_node(
-            doc,
-            res,
-            id,
-            tracks,
-            design_ms,
-            side_of(n, keys),
-        ));
+        let side = side_of(n, keys);
+        ops.extend(
+            settled(doc, res, id, tracks, design_ms, side)
+                .map_err(|why| format!("The keys can't move there: {why}"))?,
+        );
     }
-    (Transaction(ops), moved)
+    Ok((Transaction(ops), moved))
 }
 
 /// The timeline of `owner` with its design time moved to `design_ms`, every
@@ -1652,65 +1648,28 @@ pub(crate) fn retime_design(
             continue;
         }
         let side = keying::by_parent_in(doc, id, owner);
-        ops.extend(settle_node(
-            doc,
-            res,
-            id,
-            n.tracks().to_vec(),
-            design_ms,
-            side,
-        ));
+        ops.extend(
+            settled(doc, res, id, n.tracks().to_vec(), design_ms, side)
+                .map_err(|why| format!("The design time can't move there: {why}"))?,
+        );
     }
-    ops.extend(carried_to_instances(doc, owner, &ops));
     Ok(Transaction(ops))
 }
 
-/// The instance roots that follow a main root's re-zeroed offset tracks, moved
-/// by what the re-zeroing moved into the main root: the copied tracks reach each
-/// root over its own placement, which never follows, so without this every
-/// instance would play displaced by that offset.
-fn carried_to_instances(doc: &Document, owner: NodeId, ops: &[Operation]) -> Vec<Operation> {
-    let Some(old) = doc.get(owner).map(|n| n.transform()) else {
-        return Vec::new();
-    };
-    let Some(new) = ops.iter().rev().find_map(|op| match op {
-        Operation::SetTransform { id, transform } if *id == owner => Some(*transform),
-        _ => None,
-    }) else {
-        return Vec::new();
-    };
-    let offsets: Vec<ItemId> = doc
-        .get(owner)
-        .map(|n| {
-            n.tracks()
-                .iter()
-                .filter(|t| !t.by_parent && t.property.neutral().is_some())
-                .map(|t| t.id)
-                .collect()
-        })
-        .unwrap_or_default();
-    let [a, b, c, d, _, _] = old.as_coeffs();
-    let [na, nb, nc, nd, _, _] = new.as_coeffs();
-    let same_linear = [a, b, c, d] == [na, nb, nc, nd];
-    mastik_core::component::instances_of(doc, owner)
-        .into_iter()
-        .filter(|inst| {
-            offsets.iter().any(|item| {
-                track_state(doc, *inst, *item) == Some(mastik_core::reset::ItemState::Follows)
-            })
-        })
-        .filter_map(|inst| {
-            let t = doc.get(inst)?.transform();
-            let transform = match same_linear {
-                true => Affine::translate(new.translation() - old.translation()) * t,
-                false => t * old.inverse() * new,
-            };
-            Some(Operation::SetTransform {
-                id: inst,
-                transform,
-            })
-        })
-        .collect()
+/// `id` with its tracks replaced by `tracks`, settled as every key door commits
+/// it (`keying::settle_checked`): a main root's instances carried with it, and
+/// refused, in the status line's words, where a track would leave the layer off
+/// any design at `design_ms`.
+pub(crate) fn settled(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    tracks: Vec<Keyed<Track>>,
+    design_ms: u32,
+    side: bool,
+) -> Result<Vec<Operation>, String> {
+    keying::settle_checked(doc, res, id, tracks, design_ms, side)
+        .map_err(|b| broken_words(doc, b.id, b.property))
 }
 
 /// Why `side`'s `tracks` of `id`, settled at `design_ms`, would leave the layer
@@ -1728,17 +1687,22 @@ pub(crate) fn breaks_design(
         .iter()
         .filter(|t| t.by_parent == side)
         .find(|t| mastik_core::verbs::design_breaks(doc, id, t, design_ms).is_some())?;
+    Some(broken_words(doc, id, t.property))
+}
+
+/// The status line's words for `id`'s `property` track breaking its design.
+fn broken_words(doc: &Document, id: NodeId, property: Property) -> String {
     let name = doc
         .get(id)
         .map(|n| n.name().to_string())
         .unwrap_or_default();
-    let prop = property_name(doc, id, t.property);
-    Some(match t.property {
+    let prop = property_name(doc, id, property);
+    match property {
         Property::X | Property::Y => {
             format!("its layout places “{name}”, so its {prop} must be 0 at the design time")
         }
         _ => format!("“{name}”'s {prop} must be 100% at the design time"),
-    })
+    }
 }
 
 /// Every key time on the scope's timeline, sorted and once each: what `[` and

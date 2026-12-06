@@ -201,19 +201,26 @@ compose both, but for a React or Vue use (*Two owners in code*).
   an instance's track to its main track by track.
 - **An instance root's `by_parent` tracks are its use, not an override**, as its placement is:
   only the main-side tracks compare with the main's (`reset::overrides`), a reset puts the main's
-  back beside them, and a push leaves them on the root (`reset::pushed_side`).
+  back beside them, and a push leaves them on the root (`reset::pushed_side`). A main's track
+  `motion::check` refuses beside them stays off the root and is no override either: the root's
+  own track wins, so a reset leaves the main's off and a push leaves it on the main
+  (`reset::held_beside`).
 - **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
   a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
   it too; the inspector names its override *Motion* (`card_of`).
 - **Detaching an instance writes its main's motion on** (`component::detach` through
   `keying::detach_tracks`), and so does any edit that cuts an instance root loose and keeps it, a
-  main deleted or ungrouped (`keying::stranded`, a commit pass after `settle_links`). The main's tracks that played on the instance's clock move onto the
+  main deleted or ungrouped (`keying::stranded`, a commit pass after `settle_links`). A root is
+  cut loose when the last link the edit writes it is none, so a kit update that clears a nested
+  instance's link and points it again once its set is synced keeps it. The main's tracks that played on the instance's clock move onto the
   timeline around it, each key at `delay + ms / speed`; the root's own `by_parent` tracks keep
   their times and stop being by_parent; the clock is cleared. A nested instance's main side is
   untouched, since it still plays its own main's timeline. A main whose timeline follows a scroll
   or the view never read the clock, so its keys keep their times and the drive is what goes. What
-  cannot be carried is named on the status line (*Detached; its motion plays without …*) and in
-  MCP `detach_instance`'s answer (`component::Detached::said`): the drive, its repeat, its
+  cannot be carried is named on the status line (*Detached; its motion plays without …*, and a
+  delete's or ungroup's *… detached, playing without …*) and in the answer of MCP
+  `detach_instance`, `delete_node` and `ungroup` (`component::Detached::said`, and
+  `keying::stranded_dropped` before a delete or ungroup commits): the drive, its repeat, its
   direction, its start, its ends, a negative delay (taken as 0), keys the speed puts at one time
   (merged), keys moved past the end of the timeline around (kept, never played), and a root
   property both owners key, whose main's track goes. Each layer is
@@ -897,7 +904,16 @@ already assumes.
 
 ### Key edits
 
-Each is one step, every layer it touches settled by `settle_node`.
+Each is one step, every layer it touches settled by `settle_node`. `clear_keys`, `move_keys`,
+`set_key_times`, `retime_design`, the Key popover's *Value* and MCP `set_track` and `set_timeline`
+settle through `keying::settle_checked` (the app's `motion::settled`), which does two things
+beside it. It refuses, by `set_timeline`'s rule (`verbs::design_breaks`), a track the edit
+changes that no design could hold at the design time: a scale off 100%, or an x or y off 0 on a
+layer its layout places. The status line says why and names the layer. And on a main root it
+moves each instance by what the re-zeroing moved into the main root, counting only the offset
+and rotation tracks that instance follows, in its own parent's space and about its own pivot
+(`keying::carried_to_instances`): a root's placement never follows, so every instance plays
+where it did. A nested copy is not moved, since its place follows its source's.
 
 | Edit | Door | What it does |
 | --- | --- | --- |
@@ -906,7 +922,7 @@ Each is one step, every layer it touches settled by `settle_node`.
 | `clear_keys` | `Shift+F6`, `Delete` in the focused panel | The picked keys, or else the selection's keys at the playhead |
 | `move_keys` | a drag in the lanes, the arrows | The picked keys moved as a group by one delta, which stops where the earliest would pass 0 or the latest the length, so the group keeps its spacing; a key landing on an unpicked one replaces it; `Alt` copies |
 | `set_key_times` | the Key popover's *Time* | Every picked key taken to one time; two picked keys of one track land as one, the last winning. Shares `move_keys`' body (`shift_keys`) |
-| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there. On a main, each instance root following the main root's offset tracks moves by what the re-zeroing moved into the main root (`carried_to_instances`), since a root's placement never follows, so every instance plays where it did. Refused on the status line where no design could hold it, by `set_timeline`'s rule (`breaks_design`): a scale off 100%, or an x or y off 0 on a layer its layout places. The Key popover's *Value* is refused by the same rule |
+| `retime_design` | the header's design time | Every keyed value in the scope re-derived in the same step, so the stored design becomes what the timeline shows there, a main's instances carried as above |
 | `scale_keys` | Transform's *Scale* | Scale x and y keyed together at the playhead |
 
 ### The timeline panel

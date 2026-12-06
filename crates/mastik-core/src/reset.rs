@@ -511,25 +511,57 @@ pub fn overrides(doc: &Document, id: NodeId) -> Vec<Override> {
 /// An own-placed root's tracks against its main's, `None` for any other field.
 /// The root's `by_parent` tracks are its use on the timeline around it, as its
 /// placement is: only the main-side tracks compare, and the reset puts the main's
-/// back beside the root's own `by_parent` ones.
+/// back beside the root's own `by_parent` ones. A main's track the root holds off
+/// beside them is not compared.
 fn root_tracks(theirs: &Operation, cur: &Operation) -> Option<Option<Override>> {
     let (Operation::SetTracks { id, tracks: s }, Operation::SetTracks { tracks: c, .. }) =
         (theirs, cur)
     else {
         return None;
     };
-    let (s, mine) = (main_side(s), main_side(c));
+    let screen = screen_side(c);
+    let (s, mine) = (held_beside(main_side(s), &screen), main_side(c));
     let units = item_units(&s, &mine);
-    Some((units > 0).then(|| {
-        let screen = c.iter().filter(|t| t.value.by_parent).cloned();
-        Override {
-            reset: Operation::SetTracks {
-                id: *id,
-                tracks: s.into_iter().chain(screen).collect(),
-            },
-            units,
-        }
+    Some((units > 0).then(|| Override {
+        reset: Operation::SetTracks {
+            id: *id,
+            tracks: s.into_iter().chain(screen).collect(),
+        },
+        units,
     }))
+}
+
+/// The main-side tracks `s` a root keeps beside its own `screen` tracks: each in
+/// turn, left off where `motion::check` refuses it beside those kept so far. The
+/// root's own track wins, as propagation leaves a main's new track off it.
+fn held_beside(
+    s: Vec<Keyed<crate::motion::Track>>,
+    screen: &[Keyed<crate::motion::Track>],
+) -> Vec<Keyed<crate::motion::Track>> {
+    let with = |kept: &[Keyed<crate::motion::Track>]| {
+        let all: Vec<_> = kept.iter().chain(screen).cloned().collect();
+        crate::motion::check(&all).is_ok()
+    };
+    if with(&s) {
+        return s;
+    }
+    let mut kept = Vec::new();
+    for t in s {
+        kept.push(t);
+        if !with(&kept) {
+            kept.pop();
+        }
+    }
+    kept
+}
+
+/// The tracks of `tracks` that belong to the timeline around the layer.
+fn screen_side(tracks: &[Keyed<crate::motion::Track>]) -> Vec<Keyed<crate::motion::Track>> {
+    tracks
+        .iter()
+        .filter(|t| t.value.by_parent)
+        .cloned()
+        .collect()
 }
 
 /// The tracks of `tracks` that belong to the layer's own (its main's) timeline.
@@ -542,13 +574,25 @@ fn main_side(tracks: &[Keyed<crate::motion::Track>]) -> Vec<Keyed<crate::motion:
 }
 
 /// `op` as a push from the copy `id` carries it: an own-placed root's tracks
-/// without its `by_parent` ones, which are its use and never its main's.
+/// without its `by_parent` ones, which are its use and never its main's, and with
+/// each main's track the root holds off beside them, at its place in the main.
 pub(crate) fn pushed_side(doc: &Document, id: NodeId, op: Operation) -> Operation {
     match op {
         Operation::SetTracks { id: at, tracks } if placement_is_own(doc, id) => {
+            let mut mine = main_side(&tracks);
+            let theirs = source_of(doc, id)
+                .and_then(|s| doc.get(s))
+                .map(|n| main_side(n.tracks()))
+                .unwrap_or_default();
+            let kept = held_beside(theirs.clone(), &screen_side(&tracks));
+            for (i, t) in theirs.into_iter().enumerate() {
+                if !kept.iter().any(|k| k.id == t.id) && !mine.iter().any(|m| m.id == t.id) {
+                    mine.insert(i.min(mine.len()), t);
+                }
+            }
             Operation::SetTracks {
                 id: at,
-                tracks: main_side(&tracks),
+                tracks: mine,
             }
         }
         op => op,

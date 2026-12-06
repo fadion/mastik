@@ -262,15 +262,17 @@ impl MastikApp {
             // itself moves nothing.
             let to = ms_of(ms.round()).round().max(0.0) as u32;
             if ms.round() != was && to != first.ms && !rt.dragged() && !rt.has_focus() {
-                let (tx, moved) = motion::set_key_times(
+                let shifted = motion::set_key_times(
                     &self.session.doc,
                     &self.session.resolved,
                     &refs,
                     to,
                     design_ms,
                 );
-                out = Some(Ok(tx));
-                self.session.motion.selected = moved;
+                if let Ok((_, moved)) = &shifted {
+                    self.session.motion.selected = moved.clone();
+                }
+                out = Some(shifted.map(|(tx, _)| tx));
             }
             match (&numbers, values.first()) {
                 (Some(nums), Some((_, p))) => {
@@ -420,19 +422,17 @@ impl MastikApp {
                 }
             }
             let side = motion::side_of(n, refs);
-            if let Some(why) =
-                motion::breaks_design(&self.session.doc, id, &tracks, side, design_ms)
-            {
-                return Err(format!("That key can't take this value: {why}"));
-            }
-            ops.extend(motion::settle_node(
-                &self.session.doc,
-                &self.session.resolved,
-                id,
-                tracks,
-                design_ms,
-                side,
-            ));
+            ops.extend(
+                motion::settled(
+                    &self.session.doc,
+                    &self.session.resolved,
+                    id,
+                    tracks,
+                    design_ms,
+                    side,
+                )
+                .map_err(|why| format!("That key can't take this value: {why}"))?,
+            );
         }
         Ok(Transaction(ops))
     }

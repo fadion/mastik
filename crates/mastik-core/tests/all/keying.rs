@@ -760,6 +760,43 @@ fn detaching_names_merged_keys_and_keys_past_the_end() {
     );
 }
 
+/// Detaching an instance whose clock starts otherwise than the timeline around
+/// and shows the design outside its keys names both; one that shows its keys
+/// before and after, starting as the timeline around does, names neither.
+///
+/// flip: `detach_tracks` without its start check → fails at "its start";
+/// without its `ends` check → fails at "before and after".
+#[test]
+fn detaching_names_a_start_and_ends_the_timeline_around_plays_otherwise() {
+    use mastik_core::motion::{Ends, InstanceClock, Start};
+    let mut f = fixture();
+    let own = InstanceClock {
+        start: Some(Start::WithTransition),
+        ends: Some(Ends::Design),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], own);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert!(
+        dropped.contains(&"its start".to_string()),
+        "its start: {dropped:?}"
+    );
+    assert!(
+        dropped.contains(&"what it shows before and after".to_string()),
+        "before and after: {dropped:?}"
+    );
+
+    let plain = InstanceClock {
+        ends: Some(Ends::Both),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Tile", &[(0, 0.0), (500, 40.0)], plain);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert!(dropped.is_empty(), "nothing to name: {dropped:?}");
+}
+
 /// The root's branches: its own `by_parent` track stays at its times as a plain
 /// track, its main's track of the same property goes and is named, a nested
 /// instance's main side keeps its times, and a negative delay and a direction
@@ -941,6 +978,56 @@ fn deleting_a_main_writes_its_motion_onto_its_instances() {
         assert_eq!(*root.clock(), InstanceClock::default(), "{how}: no clock");
         assert_eq!(key_times(&doc, inner), vec![200, 450], "{how}: retimed");
     }
+}
+
+/// Deleting or ungrouping a main says what of its motion its instances could
+/// not take: the `delete_node` verb's answer, and `stranded_dropped` for an
+/// ungroup, whose cut only the commit's link pass writes.
+///
+/// flip: `stranded` answering no phrases → fails at "the delete names the
+/// repeat"; `stranded_dropped` without `settle_links` → fails at "the ungroup
+/// names the repeat".
+#[test]
+fn deleting_a_main_says_what_its_instances_lost() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let mut f = fixture();
+    let clock = InstanceClock {
+        repeat: Some(Repeat::Forever),
+        ..InstanceClock::default()
+    };
+    let (main, _, _) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let done = mastik_core::verbs::call(
+        &mut mastik_core::verbs::Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "delete_node",
+        &serde_json::json!({ "nodes": [main.to_wire()] }),
+    )
+    .expect("deletes");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("Its motion plays without its repeat"),
+        "the delete names the repeat"
+    );
+    let dot = f.doc.get(main).unwrap().children()[0];
+    let ungroup = Transaction(vec![
+        Operation::Reparent {
+            id: dot,
+            new_parent: f.page,
+            index: 0,
+        },
+        Operation::DeleteNode { id: main },
+    ]);
+    assert_eq!(
+        mastik_core::keying::stranded_dropped(&f.doc, &ungroup),
+        ["its repeat"],
+        "the ungroup names the repeat"
+    );
 }
 
 /// A main's edit of a keyed opacity reaches a copy whose opacity track is its

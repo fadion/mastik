@@ -1998,6 +1998,97 @@ fn an_update_does_not_depend_on_the_vaults_order() {
     );
 }
 
+/// An update that points a held nested instance at a variant new in its set,
+/// with the set held after the main that nests it, leaves its link empty only
+/// until the set is synced: the instance is not cut loose, so it keeps the clock
+/// the kit published rather than a detach's.
+///
+/// flip: `keying::stranded` taking a root from any `SetLink { link: None }` in
+/// the edit → fails at "the published clock".
+#[test]
+fn a_nested_instance_pointed_late_keeps_its_published_motion() {
+    use mastik_core::motion::{InstanceClock, Timeline};
+    let mut k = kit();
+    let mut kids = IdSource::new(0xAF);
+    let nested = instance(&mut k.doc, &mut kids, k.small, k.card);
+    let (small, set) = (k.small, k.set);
+    let clock = InstanceClock {
+        delay_ms: Some(120),
+        ..InstanceClock::default()
+    };
+    edit_and_publish(
+        &mut k,
+        vec![
+            Operation::SetTimeline {
+                id: small,
+                timeline: Some(Timeline::default()),
+            },
+            Operation::SetClock { id: nested, clock },
+        ],
+    );
+    let (mut d, mut ids) = consumer();
+    let card_copy = insert(&mut d, &mut ids, &k, k.card);
+    let (mut e, mut eids) = (
+        Document::new(IdSource::new(0xEA).mint()),
+        IdSource::new(0xEB),
+    );
+    let pasted = paste_across(&d, card_copy, &mut e, &mut eids);
+    let order: Vec<String> = vault_children(&e)
+        .iter()
+        .map(|c| e.get(*c).unwrap().name().to_string())
+        .collect();
+    let at = |name: &str| order.iter().position(|n| n == name);
+    assert!(at("Card") < at("Button"), "the set held late: {order:?}");
+
+    let medium = kids.mint();
+    edit_and_publish(
+        &mut k,
+        vec![
+            create(medium, set, 2, frame(100.0, 35.0), "Medium"),
+            main_on(medium),
+            Operation::SetVariantSet {
+                id: set,
+                set: Some(VariantSet {
+                    props: vec![VariantProp::new(
+                        "Size",
+                        vec!["Large".into(), "Small".into(), "Medium".into()],
+                    )],
+                }),
+            },
+            Operation::SetVariant {
+                id: medium,
+                values: vec!["Medium".into()],
+            },
+        ],
+    );
+    let switch = mastik_core::variant::switch(&k.doc, nested, medium, &mut kids).expect("switch");
+    edit_and_publish(&mut k, switch.0);
+    assert_eq!(
+        k.doc.get(nested).unwrap().clock(),
+        &clock,
+        "the kit's clock"
+    );
+
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let u = kit::update(
+        &e,
+        &mut eids,
+        e.first_page(),
+        L_ID,
+        version,
+        k.doc.published().unwrap(),
+    )
+    .expect("the update builds");
+    let mut tx = u.tx;
+    mastik_core::propagate::owed(&e, &mut tx, &mut eids);
+    e.apply(&tx).expect("the update commits");
+    let card = e.get(pasted).unwrap().link().unwrap();
+    // Appended after the nested *Icon*.
+    let held = e.get(card).unwrap().children()[1];
+    assert!(e.get(held).unwrap().link().is_some(), "still an instance");
+    assert_eq!(e.get(held).unwrap().clock(), &clock, "the published clock");
+}
+
 /// Commit `ops` in the kit through the commit's passes, and publish.
 fn edit_and_publish(k: &mut Kit, ops: Vec<Operation>) {
     let mut kids = IdSource::new(0xAE);
@@ -3438,10 +3529,12 @@ fn a_vendored_set_mode_names_the_consumers_kit_mode() {
 
 /// A vendored main's motion names the vendored layers: a dot's path track the
 /// copy of the outline it travels, and the main's scroll drive the copy of its
-/// scrolling frame.
+/// scrolling frame, also when the update itself brings the outline and the
+/// scroller.
 ///
 /// flip: `Builder::sync` writing the tracks as published → fails at "the
-/// vendored outline, updated".
+/// vendored outline, updated"; `update_in_order` without its late `SetTracks`
+/// and `SetTimeline` → fails at "the new outline's copy".
 #[test]
 fn a_vendored_mains_motion_names_its_vendored_layers() {
     use mastik_core::Keyed;
@@ -3571,4 +3664,64 @@ fn a_vendored_mains_motion_names_its_vendored_layers() {
         "updated"
     );
     check(&d, 700.0, "updated");
+
+    // An update that brings a new outline and a new scroller after the dot.
+    let mut kit_ids = IdSource::new(0xA7);
+    let [feed2, route2] = [(); 2].map(|_| kit_ids.mint());
+    let mut along = doc.get(dot).unwrap().tracks().to_vec();
+    along[0].value.property = Property::Path {
+        layer: route2,
+        turn: false,
+    };
+    doc.apply(&Transaction(vec![
+        create(feed2, loader, 3, frame(100.0, 100.0), "Feed 2"),
+        create(route2, loader, 4, rect(), "Route 2"),
+        Operation::SetTracks {
+            id: dot,
+            tracks: along,
+        },
+        Operation::SetTimeline {
+            id: loader,
+            timeline: Some(Timeline {
+                drive: Drive::Scroll {
+                    frame: Some(feed2),
+                    from: 0.0,
+                    to: 700.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .unwrap();
+    let version = kit::publish(&mut doc, None, 2).expect("a third version");
+    let u = kit::update(&d, &mut ids, page, L_ID, version, doc.published().unwrap()).unwrap();
+    let mut tx = u.tx.clone();
+    mastik_core::propagate::owed(&d, &mut tx, &mut ids);
+    d.apply(&tx).expect("the third update commits");
+    let named = |name: &str| {
+        d.get(copy)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| d.get(*c).unwrap().name() == name)
+            .unwrap()
+    };
+    assert_eq!(
+        d.get(dot_here).unwrap().tracks()[0].property,
+        Property::Path {
+            layer: named("Route 2"),
+            turn: false
+        },
+        "the new outline's copy"
+    );
+    assert_eq!(
+        d.get(copy).unwrap().timeline().unwrap().drive,
+        Drive::Scroll {
+            frame: Some(named("Feed 2")),
+            from: 0.0,
+            to: 700.0,
+        },
+        "the new scroller's copy"
+    );
 }

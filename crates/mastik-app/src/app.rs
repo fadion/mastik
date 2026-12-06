@@ -154,10 +154,21 @@ pub(crate) struct Deleted {
     guides: usize,
     /// Instance roots the delete detached.
     detached: usize,
+    /// What of their motion those instances could not take, one phrase each.
+    lost: Vec<String>,
     /// The one layer's name, when one was deleted.
     name: Option<String>,
     /// Every link the delete took.
     links: Vec<TakenLink>,
+}
+
+/// The status-line clause naming what detached instances' motion lost
+/// (`keying::stranded_dropped`), empty when nothing was.
+fn playing_without(lost: &[String]) -> String {
+    match lost {
+        [] => String::new(),
+        lost => format!(", playing without {}", lost.join(", ")),
+    }
 }
 
 /// What the system clipboard turned out to be holding, when a paste asks.
@@ -5170,6 +5181,7 @@ impl MastikApp {
                 return;
             }
         };
+        let lost = mastik_core::keying::stranded_dropped(&self.session.doc, &tx);
         self.name_step_as(crate::menu::Item::Ungroup);
         if !self.session.commit(tx) {
             return;
@@ -5180,7 +5192,13 @@ impl MastikApp {
             .collect();
         if !freed.is_empty() {
             self.session.selection.set(freed);
-            self.session.info("Ungrouped");
+            self.session.info(match lost.is_empty() {
+                true => "Ungrouped".to_string(),
+                false => format!(
+                    "Ungrouped — its instances detached{}",
+                    playing_without(&lost)
+                ),
+            });
         }
     }
 
@@ -6648,13 +6666,14 @@ impl MastikApp {
                 crate::ui::count(baked, "layer")
             ));
         }
+        let lost = playing_without(&d.lost);
         self.session.info(match (d.guides, d.detached, d.name) {
             (_, n @ 1.., Some(name)) => format!(
-                "Deleted “{name}” — {} detached · Ctrl+Z to undo",
+                "Deleted “{name}” — {} detached{lost} · Ctrl+Z to undo",
                 crate::ui::count(n, "instance")
             ),
             (_, n @ 1.., None) => format!(
-                "Deleted {} — {} detached · Ctrl+Z to undo",
+                "Deleted {} — {} detached{lost} · Ctrl+Z to undo",
                 crate::ui::count(d.count, "layer"),
                 crate::ui::count(n, "instance")
             ),
@@ -6766,6 +6785,7 @@ impl MastikApp {
                     if mastik_core::component::instance_root(&self.session.doc, *id) == Some(*id))
                 })
                 .count();
+        let lost = mastik_core::keying::stranded_dropped(&self.session.doc, &tx);
         // For the message, so as drawn.
         let name = match ids.as_slice() {
             [one] => (self.session.doc.get(*one).is_some())
@@ -6804,6 +6824,7 @@ impl MastikApp {
             count: ids.len(),
             guides,
             detached,
+            lost,
             name,
             links,
         })
@@ -21610,6 +21631,49 @@ mod component_verb_tests {
             app.session.doc.get(i).unwrap().children(),
             kids.as_slice(),
             "with its layers"
+        );
+    }
+
+    /// Deleting a scroll-driven main says the detached instance plays without
+    /// following the scroll, as *Detach instance* would.
+    ///
+    /// flip: `delete_layers` leaving `lost` empty → fails at "names the drive".
+    #[test]
+    fn deleting_a_main_says_what_its_instance_lost() {
+        use mastik_core::motion::{Drive, InstanceClock, Repeat, Timeline};
+        let ctx = crate::theme::test_context();
+        let (mut app, m, i) = main_and_instance(&ctx);
+        app.session
+            .doc
+            .apply(&Transaction(vec![
+                Operation::SetTimeline {
+                    id: m,
+                    timeline: Some(Timeline {
+                        drive: Drive::Scroll {
+                            frame: None,
+                            from: 0.0,
+                            to: 500.0,
+                        },
+                        ..Timeline::default()
+                    }),
+                },
+                Operation::SetClock {
+                    id: i,
+                    clock: InstanceClock {
+                        repeat: Some(Repeat::Forever),
+                        ..InstanceClock::default()
+                    },
+                },
+            ]))
+            .expect("a repeating instance");
+        app.session.selection.set_one(m);
+        app.delete_selection();
+        let said = app.session.status().text.clone();
+        assert!(
+            said.ends_with(
+                "— 1 instance detached, playing without following the scroll · Ctrl+Z to undo"
+            ),
+            "names the drive: {said}"
         );
     }
 

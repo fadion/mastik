@@ -105,6 +105,46 @@ fn edit(f: &mut F, tx: Transaction, cx: Ctx) -> Vec<(NodeId, Property)> {
     rw.keyed
 }
 
+/// A spring's overshoot is read within the width's range: an edit at the
+/// playhead leaves the design's width at 0, not past it, and a key at an
+/// overshooting time takes 0.
+///
+/// flip: `rewrite` reading the design time with `sample` → fails at "the
+/// design width held"; `value_at` reading `sample` → fails at "keyed within
+/// its range".
+#[test]
+fn an_overshooting_spring_is_read_within_its_range() {
+    let mut f = fixture();
+    let (card, screen) = (f.card, f.screen);
+    let mut shrink = numbers(&mut f.ids, Property::Width, &[(0, 10.0), (400, 0.0)]);
+    shrink.value.keys[0].ease = Ease::Spring {
+        mass: 1.0,
+        stiffness: 100.0,
+        damping: 2.0,
+    };
+    let ops = settle_node(&f.doc, &f.res, card, vec![shrink], 300, false);
+    apply(&mut f, Transaction(ops));
+    let at = |ms| Ctx {
+        owner: screen,
+        at: ms,
+        design_ms: 300,
+        auto_key: false,
+        resize_scale: false,
+    };
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetGeometry {
+            id: card,
+            geometry: GeometryPatch::Size(Size::new(20.0, 50.0)),
+        }]),
+        at(0),
+    );
+    let width = f.doc.get(card).unwrap().kind().box_size().unwrap().width;
+    assert!(width >= 0.0, "the design width held: {width}");
+    let tx = toggle_key(&f.doc, &f.res, &mut f.ids, at(300), card, Property::Width).expect("a key");
+    f.doc.apply(&tx).expect("keyed within its range");
+}
+
 /// A move at the playhead keys the keyed axis there and moves the design on
 /// the other, from the layer as drawn.
 ///
@@ -741,14 +781,14 @@ fn set_key_times_takes_every_picked_key_to_one_time() {
         track,
         ms,
     };
-    let (tx, moved) = set_key_times(&f.doc, &f.res, &[r(yid, 400), r(xid, 600)], 800, 0);
+    let (tx, moved) = set_key_times(&f.doc, &f.res, &[r(yid, 400), r(xid, 600)], 800, 0).unwrap();
     apply(&mut f, tx);
     assert_eq!(key(&f, Property::Y, 800), Some(50.0), "y at 800");
     assert_eq!(key(&f, Property::X, 800), Some(10.0), "x at 800");
     assert_eq!(key(&f, Property::X, 600), None, "x left 600");
     assert_eq!(moved, vec![r(yid, 800), r(xid, 800)]);
 
-    let (tx, moved) = set_key_times(&f.doc, &f.res, &[r(yid, 800), r(yid, 1000)], 1000, 0);
+    let (tx, moved) = set_key_times(&f.doc, &f.res, &[r(yid, 800), r(yid, 1000)], 1000, 0).unwrap();
     apply(&mut f, tx);
     assert_eq!(moved, vec![r(yid, 1000)], "one key where two landed");
     assert_eq!(key(&f, Property::Y, 800), None);
@@ -785,12 +825,12 @@ fn picked_keys_move_as_a_group_within_the_timeline() {
         track: oid,
         ms,
     };
-    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(100), r(500)], -500, false, 0, 1000);
+    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(100), r(500)], -500, false, 0, 1000).unwrap();
     apply(&mut f, tx);
     assert_eq!(moved, vec![r(0), r(400)], "both keys kept");
     assert_eq!(key(&f, Property::Opacity, 0), Some(0.2));
     assert_eq!(key(&f, Property::Opacity, 400), Some(1.0));
-    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(0), r(400)], 900, false, 0, 1000);
+    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(0), r(400)], 900, false, 0, 1000).unwrap();
     apply(&mut f, tx);
     assert_eq!(moved, vec![r(600), r(1000)], "the latest stops at the end");
 }
@@ -1410,7 +1450,7 @@ fn clearing_one_tracks_key_leaves_the_others_at_that_time() {
         track: xid,
         ms: 500,
     }];
-    let tx = clear_keys(&f.doc, &f.res, &pick, 0);
+    let tx = clear_keys(&f.doc, &f.res, &pick, 0).unwrap();
     apply(&mut f, tx);
     assert_eq!(key(&f, Property::X, 500), None, "x's key cleared");
     assert_eq!(
@@ -1444,7 +1484,7 @@ fn clearing_an_instance_roots_around_key_settles_its_own_side() {
         track: item,
         ms: 0,
     }];
-    let tx = clear_keys(&f.doc, &f.res, &pick, 0);
+    let tx = clear_keys(&f.doc, &f.res, &pick, 0).unwrap();
     apply(&mut f, tx);
     assert_eq!(
         side_key(&f, instance, Property::X, true, 500),
@@ -1453,6 +1493,62 @@ fn clearing_an_instance_roots_around_key_settles_its_own_side() {
     );
     let now = f.doc.get(instance).unwrap().transform().translation();
     assert!((now.x - was.x - 40.0).abs() < 1e-6, "{was:?} → {now:?}");
+}
+
+/// Clearing, moving or retiming a key so a laid-out layer's x is off 0 at the
+/// design time is refused with the layer named, as moving the design time is:
+/// its layout keeps no design offset, so settling would lose the motion.
+///
+/// flip: `settle_checked` asking no track → fails at "clear refused".
+#[test]
+fn a_key_edit_that_leaves_a_laid_out_offset_is_refused() {
+    use mastik_core::container::{Display, Flex, FlexDirection};
+    let mut f = fixture();
+    let card = f.card;
+    let arrow = f.ids.mint();
+    let x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (1000, 100.0)]);
+    let xid = x.id;
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::CreateNode {
+                id: arrow,
+                parent: card,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Arrow".into()),
+            },
+            Operation::SetDisplay {
+                id: card,
+                display: Some(Display::Flex(Flex {
+                    direction: FlexDirection::Row,
+                    ..Default::default()
+                })),
+            },
+            Operation::SetTracks {
+                id: arrow,
+                tracks: vec![x],
+            },
+        ]),
+    );
+    let r = |ms| KeyRef {
+        node: arrow,
+        track: xid,
+        ms,
+    };
+    let why = clear_keys(&f.doc, &f.res, &[r(0)], 0).expect_err("clear refused");
+    assert!(why.contains("“Arrow”"), "{why}");
+    move_keys(&f.doc, &f.res, &[r(1000)], -1000, false, 0, 1000).expect_err("move refused");
+    set_key_times(&f.doc, &f.res, &[r(1000)], 0, 0).expect_err("time refused");
+    assert!(
+        clear_keys(&f.doc, &f.res, &[r(1000)], 0).is_ok(),
+        "a key off the design time clears"
+    );
 }
 
 /// `F6` keys every track of the scope's side at the playhead with the value it
@@ -1546,7 +1642,7 @@ fn alt_dragging_a_key_copies_it() {
         track: item,
         ms,
     };
-    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(500)], 100, true, 0, 1000);
+    let (tx, moved) = move_keys(&f.doc, &f.res, &[r(500)], 100, true, 0, 1000).unwrap();
     apply(&mut f, tx);
     let keys: Vec<(u32, f64)> = f.doc.get(card).unwrap().tracks()[0]
         .keys
@@ -1581,7 +1677,7 @@ fn a_moved_key_landing_on_another_takes_its_place() {
         track: item,
         ms: 500,
     }];
-    let (tx, _) = move_keys(&f.doc, &f.res, &pick, -200, false, 0, 1000);
+    let (tx, _) = move_keys(&f.doc, &f.res, &pick, -200, false, 0, 1000).unwrap();
     apply(&mut f, tx);
     let keys: Vec<(u32, f64)> = f.doc.get(card).unwrap().tracks()[0]
         .keys

@@ -9540,10 +9540,13 @@ fn set_timeline_writes_an_owners_settings_and_refuses_a_non_owner() {
 /// `set_timeline`'s `drive` takes the short forms — `{"scroll": {…}}`,
 /// `{"view": "entry"}`, `"time"` — and refuses a frame that is no scroller
 /// inside the owner, an empty range and in view on a screen's timeline, which
-/// only a main may follow.
+/// only a main may follow. A drive already written stands once its frame stops
+/// scrolling, so the timeline's other settings still change.
 ///
 /// flip: `set_timeline` without its in-view check → fails at "a screen
-/// follows no view"; without its scroller check → `refused_why` panics.
+/// follows no view"; without its scroller check → `refused_why` panics; its
+/// scroller check asking of a drive already written → fails at "a stale drive
+/// stands".
 #[test]
 fn set_timeline_takes_a_drive_in_its_short_forms() {
     use mastik_core::motion::{Drive, ViewRange};
@@ -9632,6 +9635,34 @@ fn set_timeline_takes_a_drive_in_its_short_forms() {
         json!({ "node": s, "timeline": { "drive": { "scroll": { "from": 50, "to": 50 } } } }),
     );
     assert!(bad.contains("its end past its start"), "{bad}");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_play",
+        json!({ "nodes": [feed.to_wire()], "play": { "scroll": "None" } }),
+    );
+    answer(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 2000 } }),
+    )
+    .expect("a stale drive stands");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "length_ms": 2000 } }),
+    );
+    assert_eq!(
+        drive(&doc, screen),
+        Drive::Scroll {
+            frame: Some(feed),
+            from: 0.0,
+            to: 600.0
+        },
+        "the drive kept"
+    );
 }
 
 /// `set_track` writes one track whole, in the snapshot's shape and the short
@@ -10016,6 +10047,142 @@ fn set_timeline_settles_every_keyed_layer_at_the_new_design_time() {
         json!({ "node": s, "timeline": { "design_ms": 0 } }),
     );
     assert!(why.contains("“Card”") && why.contains("gives 2"), "{why}");
+}
+
+/// `set_track` tells the agent the value it writes: a spring overshooting past
+/// a width's range at the design time is said held at 0, as the design is.
+///
+/// flip: `design_moves` reading `sample` → fails at "says what it wrote".
+#[test]
+fn set_track_says_an_overshoot_held_within_its_range() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, _, _] = motion_page(&mut doc, &mut ids, page);
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "design_ms": 300 } }),
+    );
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "Width", "keys": [
+            { "ms": 0, "value": 10,
+              "ease": { "Spring": { "mass": 1.0, "stiffness": 100.0, "damping": 2.0 } } },
+            { "ms": 400, "value": 0 },
+        ] }),
+    )
+    .expect("keyed");
+    let said = done.said.unwrap_or_default();
+    assert!(
+        said.contains("width is now 0 ") && !said.contains('-'),
+        "says what it wrote: {said}"
+    );
+}
+
+/// `set_timeline` moving a main's design time leaves each instance drawn where
+/// it was at every time: a plain one, one turned against its main, and one that
+/// overrides the main's y.
+///
+/// flip: `settle_checked` without `carried_to_instances` → fails at "plain at
+/// 0 ms"; `carried_to_instances` moving each instance by every re-zeroed track,
+/// followed or not → fails at "overriding y at 0 ms".
+#[test]
+fn moving_a_mains_design_time_leaves_its_instances_drawn_in_place() {
+    use mastik_core::motion::{Timeline, compose, eval::pose};
+    let (mut doc, mut ids, page) = blank();
+    let main = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0, 10.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline::default()),
+        },
+    ]))
+    .unwrap();
+    let places = [
+        ("plain", Affine::translate((300.0, 40.0))),
+        (
+            "turned",
+            Affine::translate((300.0, 300.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+        ),
+        ("overriding y", Affine::translate((600.0, 40.0))),
+    ];
+    let mut insts = Vec::new();
+    for (_, at) in places {
+        let (tx, inst) =
+            mastik_core::build::place_instance(&doc, &mut ids, main, page, None).expect("placed");
+        doc.apply(&tx).unwrap();
+        doc.apply(&Transaction(vec![Operation::SetTransform {
+            id: inst,
+            transform: at,
+        }]))
+        .unwrap();
+        insts.push(inst);
+    }
+    for (property, to) in [("X", 100), ("Y", 50), ("Rotation", 30)] {
+        run(
+            &mut doc,
+            &mut ids,
+            "set_track",
+            json!({ "node": main.to_wire(), "property": property, "keys": [
+                { "ms": 0, "value": 0 }, { "ms": 500, "value": to },
+            ] }),
+        );
+    }
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": insts[2].to_wire(), "property": "Y", "by_parent": false, "keys": [
+            { "ms": 0, "value": 0 }, { "ms": 500, "value": 20 },
+        ] }),
+    );
+    let drawn = |doc: &Document, id: NodeId, ms: f64| {
+        let res = Resolved::rebuild(doc);
+        let n = doc.get(id).unwrap();
+        let pivot = mastik_core::keying::pivot_of(doc, &res, id);
+        compose(n.transform(), pivot, &pose(n.tracks(), false, ms))
+    };
+    let times = [0.0, 250.0, 500.0];
+    let before: Vec<Vec<Affine>> = insts
+        .iter()
+        .map(|i| times.iter().map(|ms| drawn(&doc, *i, *ms)).collect())
+        .collect();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "design_ms": 500 } }),
+    );
+    for ((i, (what, _)), was) in insts.iter().zip(places).zip(before) {
+        for (ms, was) in times.iter().zip(was) {
+            let now = drawn(&doc, *i, *ms);
+            let off = now
+                .as_coeffs()
+                .iter()
+                .zip(was.as_coeffs())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(off < 1e-6, "{what} at {ms} ms: {now:?} vs {was:?}");
+        }
+    }
 }
 
 /// `set_instance_motion` writes an instance's clock in part over its own, a
