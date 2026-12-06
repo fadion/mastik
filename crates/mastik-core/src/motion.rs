@@ -415,9 +415,9 @@ pub enum MotionError {
     BadEase,
     #[error("two tracks on one layer share the id {0:?}")]
     DuplicateTrack(ItemId),
-    #[error("{0:?} is keyed twice by one timeline")]
+    #[error("the {} is keyed twice by one timeline", .0.word())]
     DuplicateProperty(Property),
-    #[error("{0:?} may be keyed by one of the instance's two timelines only")]
+    #[error("the {} may be keyed by one of the instance's two timelines only", .0.word())]
     TwoOwners(Property),
     #[error(
         "a layer moving along a path keys no rotation or scale: CSS turns and scales outside \

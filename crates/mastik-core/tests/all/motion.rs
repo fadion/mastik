@@ -386,6 +386,51 @@ fn a_copy_follows_its_mains_track_whole_until_it_overrides_it() {
     );
 }
 
+/// A main's new track that would leave a copy's list one the door refuses stays
+/// off that copy, which keeps what it had: a copy's own x beside the main's x
+/// keyed again under a new id, and an instance travelling a path on its own
+/// timeline beside the main's new rotation. The main's edit commits.
+///
+/// flip: `follow` merging tracks by `items` alone → the commit fails at
+/// "commits".
+#[test]
+fn a_mains_new_track_the_copy_cannot_hold_stays_off_it() {
+    let mut f = instance();
+    let (main, child, copy, inst) = (f.main, f.child, f.copy, f.instance);
+    let own = track(&mut f.ids, Property::X, &[(0, 5.0), (500, 99.0)]);
+    f.doc.apply(&set(copy, vec![own.clone()])).unwrap();
+    commit(&mut f, set(child, vec![]));
+    assert_eq!(
+        f.doc.get(copy).unwrap().tracks(),
+        std::slice::from_ref(&own),
+        "kept"
+    );
+    let again = track(&mut f.ids, Property::X, &[(0, 0.0), (300, 20.0)]);
+    commit(&mut f, set(child, vec![again.clone()]));
+    assert_eq!(f.doc.get(child).unwrap().tracks(), [again], "the main's");
+    assert_eq!(f.doc.get(copy).unwrap().tracks(), [own], "the copy's own");
+
+    let route = f.doc.get(main).unwrap().children()[0];
+    let mut along = track(
+        &mut f.ids,
+        Property::Path {
+            layer: route,
+            turn: false,
+        },
+        &[(0, 0.0), (500, 1.0)],
+    );
+    along.value.by_parent = true;
+    f.doc.apply(&set(inst, vec![along.clone()])).unwrap();
+    let spin = track(&mut f.ids, Property::Rotation, &[(0, 0.0), (500, 90.0)]);
+    commit(&mut f, set(main, vec![spin.clone()]));
+    assert_eq!(f.doc.get(main).unwrap().tracks(), [spin], "the main spins");
+    assert_eq!(
+        f.doc.get(inst).unwrap().tracks(),
+        [along],
+        "the use travels"
+    );
+}
+
 /// Duplicating a keyed screen carries its timeline and its layers' tracks.
 ///
 /// flip: `remap_subtree` writing no tracks → fails at "tracks carried".

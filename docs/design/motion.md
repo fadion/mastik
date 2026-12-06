@@ -187,7 +187,10 @@ compose both, but for a React or Vue use (*Two owners in code*).
 - **A track is one field under the override rule.** `SetTracks` propagates `Mode::Items`: a copy
   follows its main's track — keys, eases and all — while it still equals the main's old one, and
   editing any key of a track on a copy overrides that whole track. Keys have no identity of their
-  own, so a per-key override would have nothing to match when the main adds or moves a key.
+  own, so a per-key override would have nothing to match when the main adds or moves a key. A
+  main's new track that would leave a copy's list one `motion::check` refuses (the copy's own
+  track of that property, its own path beside a rotation) stays off that copy, which reads as an
+  override (`propagate::track_items`), so a main's key never fails for a use far away.
 - **An overridden track still follows the field it keys**: a main's edit of a keyed field reaches
   the copy by a follow, and the copy's own track shifts with it as the main's did (`keying::settle`
   over the follows, *The design is the timeline at its design time*).
