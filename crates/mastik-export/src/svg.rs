@@ -3461,12 +3461,25 @@ fn box_shape(kind: &NodeKind) -> (&'static str, String) {
                 ),
             )
         }
-        None => {
-            let d = geometry::local_path(kind)
-                .map(|p| path_d(&p))
-                .unwrap_or_default();
-            ("path", format!(r#" d="{d}""#))
-        }
+        None => outline_shape(kind),
+    }
+}
+
+/// A box's outline as the canvas lays it (`local_path`), as a `<path>`.
+fn outline_shape(kind: &NodeKind) -> (&'static str, String) {
+    let d = geometry::local_path(kind)
+        .map(|p| path_d(&p))
+        .unwrap_or_default();
+    ("path", format!(r#" d="{d}""#))
+}
+
+/// [`box_shape`], or the outline as a `<path>` where a keyed trim's dash runs
+/// along it: a `<rect>`'s path starts on its top edge, the canvas's outline a
+/// corner's arc earlier.
+fn trimmed_box_shape(kind: &NodeKind, trimmed: bool) -> (&'static str, String) {
+    match trimmed {
+        true => outline_shape(kind),
+        false => box_shape(kind),
     }
 }
 
@@ -3501,9 +3514,10 @@ fn write_element(
         }
         false => (fill, stroke),
     };
+    let trimmed = joined.contains(r#"pathLength="1""#);
     match kind {
         NodeKind::Rect { .. } => {
-            let (tag, attrs) = box_shape(kind);
+            let (tag, attrs) = trimmed_box_shape(kind, trimmed);
             let _ = writeln!(out, r#"{pad}<{tag}{t}{attrs}{fill}{stroke}{op}/>"#);
         }
         // A rounded one has curves a `<polygon>` cannot carry.
@@ -3659,7 +3673,7 @@ fn write_element(
         }
         // Only a frame's stroke asks for this; `emit_node` writes the background.
         NodeKind::Artboard { .. } => {
-            let (tag, attrs) = box_shape(kind);
+            let (tag, attrs) = trimmed_box_shape(kind, trimmed);
             let _ = writeln!(out, r#"{pad}<{tag}{t}{attrs}{fill}{stroke}{op}/>"#);
         }
         // `emit_node` never reaches here with a slice.

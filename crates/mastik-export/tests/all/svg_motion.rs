@@ -468,3 +468,78 @@ fn a_moving_layers_group_sets_its_neutral_offset() {
         .expect("the dot's group");
     assert!(dot.contains("--m-x:0;"), "its own neutral: {dot}");
 }
+
+/// A keyed trim on a rounded rect runs along the canvas's outline, written as
+/// a `<path>`, where a `<rect>`'s dash would start a corner's arc later.
+///
+/// flip: `write_element` writing the rect as `box_shape` whatever its trim →
+/// fails at "a path".
+#[test]
+fn a_keyed_trim_on_a_rounded_rect_rides_its_outline() {
+    use mastik_core::{ItemId, Stroke};
+    let mut ids = IdSource::new(0x80);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, card] = [(); 2].map(|_| ids.mint());
+    let n = Value::Number;
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(200.0, 200.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Board".into()),
+        },
+        Operation::CreateNode {
+            id: card,
+            parent: board,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(100.0, 100.0),
+                corner_radii: RoundedRectRadii::from_single_radius(20.0),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((20.0, 20.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetStrokes {
+            id: card,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::BLACK).into(),
+                width: 4.0,
+                ..Stroke::default()
+            }]),
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: card,
+            tracks: keyed_by_position([track(
+                Property::TrimEnd(ItemId::positional(0)),
+                &[(0, n(0.0)), (800, n(1.0))],
+            )]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    let trimmed = svg
+        .lines()
+        .find(|l| l.contains(r#"pathLength="1""#))
+        .unwrap_or_else(|| panic!("the trimmed stroke: {svg}"));
+    assert!(
+        trimmed.trim_start().starts_with("<path"),
+        "a path: {trimmed}"
+    );
+}
