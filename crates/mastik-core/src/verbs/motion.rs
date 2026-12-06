@@ -400,8 +400,9 @@ fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> O
 }
 
 /// Why `track` of `id` cannot be settled at `design_ms`: a scale off 1 or a
-/// laid-out layer's offset there, neither of which a design holds.
-fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
+/// laid-out layer's offset there, neither of which a design holds. The one rule
+/// every door that settles a track refuses by, worded for an agent.
+pub fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
     scale_breaks(track, design_ms).or_else(|| layout_breaks(doc, id, track, design_ms))
 }
 

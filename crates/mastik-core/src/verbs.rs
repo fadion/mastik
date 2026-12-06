@@ -33,6 +33,7 @@ mod loose;
 mod motion;
 mod tables;
 
+pub use motion::design_breaks;
 pub use tables::{find_table, moved_onto, readers, readers_words};
 
 /// What a parameter takes, for checking an argument before a verb runs and for

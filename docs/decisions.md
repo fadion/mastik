@@ -65,7 +65,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **D113** A multi-selection can have a key layer (Alt+Shift+click). With none, align uses the union and boolean uses its own base operand.
 - **The playhead is a standing preview under every gesture's**, never committed and never an undo step: every preview is laid over it and clearing one falls back to it (`design/motion.md`, *The playhead*).
 - **In Motion mode an edit at the playhead is read as a change to the committed layer laid on the drawn one**, since the canvas's tools edit the committed layer; one rewrite at the top of the commit door turns it into keys where the property is keyed and a design change where it is not (`design/motion.md`, *The commit-door rewrite*).
-- **A write of tracks moves the design to fit rather than being refused**: the editor's key edits, a design-time move and the MCP verbs all settle the layer (`keying::settle_node`), so the stored design stays what the timeline shows at its design time and an agent's track lands as a person's would. Only a scale off 1 at the design time is refused, since no design holds a scale (`design/motion.md`, `design/mcp.md` *Motion*).
+- **A write of tracks moves the design to fit rather than being refused**: the editor's key edits, a design-time move and the MCP verbs all settle the layer (`keying::settle_node`), so the stored design stays what the timeline shows at its design time and an agent's track lands as a person's would. Only what no design holds is refused at the design time: a scale off 1, and an x or y offset on a layer its parent's layout places (`verbs::design_breaks`; `design/motion.md`, `design/mcp.md` *Motion*).
 
 ## Layout
 
