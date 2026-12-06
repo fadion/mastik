@@ -190,6 +190,9 @@ compose both, but for a React or Vue use (*Two owners in code*).
   over the follows, *The design is the timeline at its design time*).
 - A reset puts back the main's track (`reset::state_ops` writes `SetTracks`), and push carries
   an instance's track to its main track by track.
+- **An instance root's `by_parent` tracks are its use, not an override**, as its placement is:
+  only the main-side tracks compare with the main's (`reset::overrides`), a reset puts the main's
+  back beside them, and a push leaves them on the root (`reset::pushed_side`).
 - **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
   a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
   it too; the inspector names its override *Motion* (`card_of`).

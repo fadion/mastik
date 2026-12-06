@@ -4,6 +4,7 @@
 
 use mastik_core::Brush;
 use mastik_core::kurbo::{RoundedRectRadii, Size};
+use mastik_core::motion;
 use mastik_core::peniko::Color;
 use mastik_core::push::{self, Blocked, Kind, LayerBlocked, Outcome};
 use mastik_core::reset;
@@ -744,4 +745,76 @@ fn a_fields_push_carries_that_field_alone() {
         NodeKind::Rect { size, .. } => assert_eq!((size.width, size.height), (30.0, 10.0)),
         _ => unreachable!(),
     }
+}
+
+/// A track of `property` from 0 to `to` over 400 ms.
+fn track(
+    ids: &mut IdSource,
+    property: motion::Property,
+    to: f64,
+    by_parent: bool,
+) -> Keyed<motion::Track> {
+    let key = |ms, v| motion::Key {
+        ms,
+        value: motion::Value::Number(v),
+        ease: motion::Ease::default(),
+    };
+    Keyed::new(
+        ids.mint_item(),
+        motion::Track {
+            property,
+            keys: vec![key(0, 0.0), key(400, to)],
+            by_parent,
+        },
+    )
+}
+
+/// An instance root's `by_parent` tracks are its use, not a difference from its
+/// main: the drift counts only the main-side track the instance changed, *Reset
+/// all* keeps the screen's track, and *Push all* hands the main only its own
+/// side. Flip: `overrides` comparing the root's whole track list → the drift
+/// reads 2; `field_push` without `pushed_side` → the main takes the screen track.
+#[test]
+fn a_roots_screen_tracks_are_neither_reset_nor_pushed() {
+    let mut f = fixture();
+    let main_x = track(&mut f.ids, motion::Property::X, 40.0, false);
+    f.commit(vec![Operation::SetTracks {
+        id: f.m,
+        tracks: vec![main_x.clone()],
+    }]);
+    assert_eq!(f.doc.get(f.i).unwrap().tracks(), &[main_x.clone()][..]);
+    let mut mine_x = main_x.clone();
+    mine_x.value.keys[1].value = motion::Value::Number(90.0);
+    let screen_y = track(&mut f.ids, motion::Property::Y, 30.0, true);
+    f.edit(vec![Operation::SetTracks {
+        id: f.i,
+        tracks: vec![mine_x.clone(), screen_y.clone()],
+    }]);
+    assert_eq!(reset::drift(&f.doc, f.i).fields, 1, "the X keys alone");
+
+    assert_eq!(
+        reset::reset_fields(&f.doc, &[f.i]),
+        vec![Operation::SetTracks {
+            id: f.i,
+            tracks: vec![main_x.clone(), screen_y.clone()],
+        }],
+        "the main's X back, the screen's Y kept"
+    );
+
+    f.push(Kind::All);
+    assert_eq!(
+        f.doc.get(f.m).unwrap().tracks(),
+        &[mine_x.clone()][..],
+        "the main took i's X and no screen track"
+    );
+    assert_eq!(
+        f.doc.get(f.j).unwrap().tracks(),
+        &[mine_x.clone()][..],
+        "j follows the main and carries none of i's screen keys"
+    );
+    assert_eq!(
+        f.doc.get(f.i).unwrap().tracks(),
+        &[mine_x, screen_y][..],
+        "i keeps its screen track"
+    );
 }
