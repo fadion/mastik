@@ -92,7 +92,7 @@ Before Pass 0, verify in order (these are the project's own gates, in CLAUDE.md'
    optional**: without it rustdoc checks no link on any private item, which here is most of them.
 6. `cargo check --release -p mastik-app` → the one gate not compiled with `debug_assertions`.
 7. **The two suites the workspace run does not reach**, on this machine, once, and recorded:
-   - `cargo test -p mastik-render --release -- --ignored` — the tests behind
+   - `cargo test -p mastik-render --release --test all -- --ignored --test-threads=1` — the tests behind
      `#[ignore = "requires a GPU adapter"]` plus the zoom sweep. Slices S10/S11 lean on these; if
      they are not run, say in the ledger that the on-device path is **unverified** rather than
      quietly proceeding.

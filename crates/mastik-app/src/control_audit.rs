@@ -749,7 +749,7 @@ fn with_auto_layout(ctx: &egui::Context) -> MastikApp {
     app
 }
 
-/// [`with_auto_layout`]'s child selected in prototype mode, holding a click
+/// `with_auto_layout`'s child selected in prototype mode, holding a click
 /// that navigates to its frame; answers where that action is, for its popover.
 fn with_an_interaction(ctx: &egui::Context) -> (MastikApp, crate::panels::prototype::ActionAt) {
     use mastik_core::prototype::{Action, Reaction, Transition, Trigger};
@@ -786,7 +786,7 @@ fn with_an_interaction(ctx: &egui::Context) -> (MastikApp, crate::panels::protot
     (app, at)
 }
 
-/// [`with_an_interaction`] whose click opens its frame as an overlay instead,
+/// `with_an_interaction` whose click opens its frame as an overlay instead,
 /// so its popover shows the overlay's place well.
 fn with_an_overlay(ctx: &egui::Context) -> (MastikApp, crate::panels::prototype::ActionAt) {
     use mastik_core::prototype::{Action, Reaction, Transition, Trigger};
@@ -820,7 +820,7 @@ fn with_an_overlay(ctx: &egui::Context) -> (MastikApp, crate::panels::prototype:
     (app, at)
 }
 
-/// [`with_auto_layout`]'s page in prototype mode with nothing selected and one
+/// `with_auto_layout`'s page in prototype mode with nothing selected and one
 /// flow starting at its frame; answers the flow, for its popover.
 fn with_a_flow(ctx: &egui::Context) -> (MastikApp, mastik_core::item::ItemId) {
     let mut app = with_auto_layout(ctx);

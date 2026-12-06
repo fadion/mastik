@@ -77,7 +77,7 @@ font fetch. This machine has an RTX 4070 Ti; a carried-forward "unverifiable" is
 not evidence:
 
 ```bash
-cargo test -p mastik-render --release -- --ignored
+cargo test -p mastik-render --release --test all -- --ignored --test-threads=1
 ```
 
 ```bash

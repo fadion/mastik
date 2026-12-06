@@ -139,7 +139,7 @@ tree the release will reject:
 6. `cargo check --release -p mastik-app` → the one gate not compiled with `debug_assertions`.
 7. `cargo test --workspace --release` → the only thing that *runs* under the release cfg (§15 D597).
 8. The two gated suites, run once and **recorded**:
-   `cargo test -p mastik-render --release -- --ignored` (GPU — this machine has one, so a
+   `cargo test -p mastik-render --release --test all -- --ignored --test-threads=1` (GPU — this machine has one, so a
    carried-forward "unverifiable here" is a claim to check rather than accept) and
    `cargo test -p mastik-app fonts -- --ignored` (network). If either was not run, the ledger says
    that path is **unverified** rather than quietly proceeding.

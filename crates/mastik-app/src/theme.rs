@@ -1387,8 +1387,9 @@ pub mod icon {
     /// A key on a timeline: key undo steps, *Add key* and the Key popover. A diamond
     /// with a filled one inside, so it never reads as [`DIAMOND`]'s operand.
     pub const KEYFRAME: &str = "\u{f0b1}";
-    /// The timeline's *Loop*: a closed run with its arrowhead. Not
-    /// [`ARROWS_CLOCKWISE`], which reverses.
+    /// The timeline's *Loop*: two square-shouldered arrows chasing round a
+    /// loop, one drawing turned half round. Not [`ARROWS_CLOCKWISE`], whose
+    /// round arcs mean reverse, not repeat.
     pub const LOOP: &str = "\u{f0b2}";
     /// The timeline's *Onion skin*: a ring in front of the two it overlaps, the
     /// selection at the keys before and after the playhead.

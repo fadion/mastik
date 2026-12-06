@@ -225,11 +225,12 @@ impl MastikApp {
         );
         let mut ms = motion::panel::scrub_held(ui, time_held, was);
         let mut out: Option<Result<Transaction, String>> = None;
-        let mut name = if refs.len() == 1 {
-            "Move key"
-        } else {
-            "Move keys"
+        // Named as the timeline's drag and arrows name the same move.
+        let moved = match refs.len() {
+            1 => "Move key".to_string(),
+            n => format!("Move {n} keys"),
         };
+        let mut name = moved.as_str();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let rt = ui::value_field_suffixed(
