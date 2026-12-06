@@ -1088,14 +1088,9 @@ fn a_pinned_child_undoes_the_scroll() {
     );
 }
 
-/// A pinned child whose scroll effect moves it cannot be pinned too: CSS's two
-/// `translate` animations would replace rather than add, so the pin is written
-/// as scrolling and reported, and the effect's move plays.
-///
-/// flip: `Walk::pin` attaching beside a moving scroll effect → fails at "the
-/// pin is left out".
-#[test]
-fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
+/// `pinned`'s sticky bar 100 px down, which also moves 60 px down over the
+/// feed's first 300 px of scroll by its scroll effect.
+fn pinned_and_moved() -> (Document, Resolved, NodeId) {
     let (mut doc, _, screen, bar) = pinned(Pin::Sticky, 100.0, ScrollAxis::Vertical);
     doc.apply(&Transaction(vec![Operation::SetPlay {
         id: bar,
@@ -1106,9 +1101,9 @@ fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
                 from: 0.0,
                 to: 300.0,
                 props: vec![EffectEnds {
-                    prop: ScrollProp::MoveX,
+                    prop: ScrollProp::MoveY,
                     start: 0.0,
-                    end: 120.0,
+                    end: 60.0,
                 }],
             }),
             ..LayerPlay::default()
@@ -1116,17 +1111,33 @@ fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
     }]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
+    (doc, res, screen)
+}
+
+/// A pinned child whose scroll effect moves it plays both in one rule, the
+/// pin last and adding its `translate` to the effect's rather than replacing
+/// it; nothing is reported for the bar.
+///
+/// flip: `all_decls` leaving out `animation-composition` → fails at "the pin
+/// adds".
+#[test]
+fn a_pinned_child_moved_by_its_scroll_effect_adds_the_pin() {
+    let (doc, res, screen) = pinned_and_moved();
     let out = Target::Html.export(&doc, &res, &[screen]);
     let css = file(&out, "styles.css");
-    assert!(!css.contains("bar-pin"), "the pin is left out: {css}");
-    assert!(css.contains("animation-name: bar-scroll;"), "{css}");
     assert!(
-        out.motion.iter().any(|l| l
-            == "frame “Bar”: pinned in Feed as Sticky; its timeline or scroll effect already \
-                moves it, so it is written as scrolling and moves with Feed's content"),
-        "{:?}",
-        out.motion
+        css.contains("animation-name: bar-scroll, bar-pin;"),
+        "both play: {css}"
     );
+    assert!(
+        css.contains("animation-composition: replace, add;"),
+        "the pin adds: {css}"
+    );
+    assert!(
+        css.contains("animation-range: 0px 300px, 100px 1000px;"),
+        "{css}"
+    );
+    assert_eq!(out.motion, [EFFECTS_SHOW_THE_DESIGN], "the title's effect");
 }
 
 /// A frame scrolling sideways is followed along `inline`: its scroll
@@ -1239,6 +1250,36 @@ fn the_browser_holds_pins_as_the_player_does() {
     ] {
         let ink = sample(&doc, &res, screen, &browser, offset, y);
         assert!(ink > 0.98, "{name}: {ink}");
+    }
+}
+
+/// In Chrome, a sticky bar that its scroll effect also moves is drawn where
+/// the player draws it, the pin's shift and the effect's move summed: inside
+/// the effect's range, past it, and past the bar's sticking point, where
+/// either alone would leave the sampled row white.
+///
+/// flip: `all_decls` leaving out `animation-composition` → fails at "at
+/// 150 px".
+#[test]
+fn the_browser_adds_a_pin_to_a_scroll_effect_as_the_player_does() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (doc, res, screen) = pinned_and_moved();
+    for offset in [150.0_f64, 250.0, 450.0] {
+        // The feed's top is 60 down and the bar 100 into it: it scrolls up by
+        // the offset, the pin brings back what passed 100, and the effect
+        // lowers it by its share of 60 px. Sampled at the bar's middle.
+        let pin = (offset - 100.0).max(0.0);
+        let effect = 60.0 * (offset / 300.0).min(1.0);
+        let top = 60.0 + 100.0 - offset + pin + effect;
+        let ink = sample(&doc, &res, screen, &browser, offset, top + 15.0);
+        assert!(ink > 0.98, "at {offset} px: {ink}");
     }
 }
 

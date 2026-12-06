@@ -1005,7 +1005,8 @@ impl Walk<'_> {
     /// the frame's own scroll timeline: `translate` from 0 to a reach past the
     /// furthest the frame scrolls, over that many px of scroll from 0 (fixed)
     /// or from where the child is placed (sticky), so it moves exactly as far
-    /// as the content does. Reported where it cannot be written.
+    /// as the content does, added to a scroll effect's move. Reported where it
+    /// cannot be written.
     fn pin(&mut self, el: &mut Element, node: &Node) {
         use mastik_core::prototype::{Pin, ScrollAxis};
         let doc = self.doc;
@@ -1033,16 +1034,8 @@ impl Walk<'_> {
                 .motion(unwritten(&format!("{} scrolls both ways", p.name())));
             return;
         }
-        // Two animations of `translate` replace rather than add, so a scroll
-        // effect that moves the layer leaves no room for the pin's.
-        let effect_moves = el.motion.as_ref().is_some_and(|m| {
-            m.anims
-                .iter()
-                .any(|a| a.suffix == "scroll" && a.frames.contains("translate:"))
-        });
         if el.style.iter().any(|(q, _)| *q == "translate")
             || el.motion.as_ref().is_some_and(|m| m.beside.is_some())
-            || effect_moves
         {
             self.report
                 .motion(unwritten("its timeline or scroll effect already moves it"));

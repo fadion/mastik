@@ -552,9 +552,12 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   sticky` does nothing, so the scroll timeline is the one way to write it. A pin is layout, not
   motion (`Motion::layout`): the sheet writes its part of a rule alone in its own `@supports`
   outside the reduced-motion wrap, before the wrapped whole, so reduced motion keeps it, with the
-  `timeline-scope` of any named timeline it follows. Reported
-  and written as scrolling: a frame scrolling both ways, and a child whose timeline or scroll
-  effect already sets `translate`.
+  `timeline-scope` of any named timeline it follows. Beside the child's scroll effect the pin
+  is the later animation in the rule and composites by adding (`animation-composition: replace,
+  add`, in `all_decls`), so the effect's move and the pin sum over both ranges as the player's
+  patch adds them; two `translate` animations would otherwise replace. Reported and written as
+  scrolling: a frame scrolling both ways, a child whose timeline already sets `translate`, and
+  one playing both a timeline and a scroll effect (a rule holds two lists at most).
 - **The scroll is the clock** (`clock_decls`): `animation-duration: auto`,
   `animation-timing-function: linear`, `animation-fill-mode: both`, the timeline and the range;
   no delay or repeat. A use of a main whose timeline follows the scroll or the view sets no

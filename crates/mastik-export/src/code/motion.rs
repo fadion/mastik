@@ -1283,14 +1283,26 @@ fn all_decls(m: &Motion) -> Vec<(&'static str, String)> {
             |(_, v)| v.clone(),
         )
     };
-    names
+    let mut decls: Vec<(&'static str, String)> = names
         .into_iter()
         .map(|n| {
             let a = std::iter::repeat_n(value(&mine, n), m.anims.len());
             let b = std::iter::repeat_n(value(&theirs, n), b.anims.len());
             (n, a.chain(b).collect::<Vec<_>>().join(", "))
         })
-        .collect()
+        .collect();
+    // A pin beside a scroll effect undoes the scroll on top of the effect's
+    // move, as the player adds them: a later `translate` animation replaces an
+    // earlier one unless it composites by adding.
+    if b.anims.iter().any(|a| a.suffix == "pin") {
+        let a = std::iter::repeat_n("replace", m.anims.len());
+        let b = std::iter::repeat_n("add", b.anims.len());
+        decls.push((
+            "animation-composition",
+            a.chain(b).collect::<Vec<_>>().join(", "),
+        ));
+    }
+    decls
 }
 
 /// The timing a *Change state* into a variant of `set` animates with: the
