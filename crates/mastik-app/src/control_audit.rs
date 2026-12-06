@@ -1222,6 +1222,130 @@ fn opened(
     after.into_iter().filter(|g| !was(g)).collect()
 }
 
+/// The inspector's grounds, and whether its column shows a card headed `title`
+/// (heads are drawn in capitals).
+fn inspector_card(ctx: &egui::Context, app: &mut MastikApp, title: &str) -> (Vec<Ground>, bool) {
+    let found = inspector(ctx, app);
+    let column = MastikApp::inspector_column(Rect::from_min_size(egui::Pos2::ZERO, SCREEN));
+    let out = settle(ctx, app);
+    let drew = texts(&out)
+        .iter()
+        .any(|t| t.text.eq_ignore_ascii_case(title) && column.contains(t.rect.center()));
+    (found, drew)
+}
+
+/// `with_auto_layout`'s child in Motion mode, set to travel along a second
+/// child, so its *Motion path* card shows its combo and its switch.
+fn with_a_motion_path(ctx: &egui::Context) -> MastikApp {
+    let mut app = with_auto_layout(ctx);
+    let frame = app.session.selection.ids()[0];
+    let child = app.session.doc.get(frame).expect("the frame").children()[0];
+    let route = app.session.ids.mint();
+    app.session
+        .try_commit(Transaction(vec![Operation::CreateNode {
+            id: route,
+            parent: frame,
+            index: 1,
+            kind: NodeKind::Rect {
+                size: Size::new(80.0, 40.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Route".into()),
+        }]))
+        .expect("a second child");
+    app.session.selection.set_one(child);
+    app.set_motion_mode(true);
+    let cx = crate::motion::Ctx::of(&app.session.doc, &app.session.motion).expect("a scope");
+    let tx = crate::motion::set_path(
+        &app.session.doc,
+        &app.session.resolved,
+        &mut app.session.ids,
+        cx,
+        child,
+        Some((route, false)),
+    )
+    .expect("a path to travel");
+    app.session.try_commit(tx).expect("the child on its path");
+    app
+}
+
+/// An instance of a main whose child is keyed, selected in Motion mode, so the
+/// inspector shows the instance's *Motion* card.
+fn with_an_instance_in_motion(ctx: &egui::Context) -> MastikApp {
+    let mut app = MastikApp::headless(ctx);
+    let mut ids = mastik_core::IdSource::new(0xA10);
+    app.session.adopt_document(Document::new(ids.mint()), None);
+    let ids = &mut app.session.ids;
+    let (main, dot, track) = (ids.mint(), ids.mint(), ids.mint_item());
+    let page = app.session.doc.first_page();
+    let key = |ms, v| mastik_core::motion::Key {
+        ms,
+        value: mastik_core::motion::Value::Number(v),
+        ease: Default::default(),
+    };
+    app.session
+        .try_commit(Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(60.0, 60.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((40.0, 40.0))),
+                name: Some("Loader".into()),
+            },
+            Operation::CreateNode {
+                id: dot,
+                parent: main,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Dot".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Default::default()),
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![mastik_core::Keyed::new(
+                    track,
+                    mastik_core::motion::Track {
+                        property: mastik_core::motion::Property::X,
+                        keys: vec![key(0, 0.0), key(500, 40.0)],
+                        by_parent: false,
+                    },
+                )],
+            },
+        ]))
+        .expect("a keyed main");
+    let (tx, instance) = mastik_core::build::place_instance(
+        &app.session.doc,
+        &mut app.session.ids,
+        main,
+        page,
+        None,
+    )
+    .expect("an instance");
+    app.session.try_commit(tx).expect("the instance placed");
+    app.session.selection.set_one(instance);
+    app.set_motion_mode(true);
+    app
+}
+
 /// The fills a control may take under the pointer: the hover ground, or the
 /// next ramp step of a filled state.
 fn hover_fills() -> Vec<Color32> {
@@ -1315,7 +1439,8 @@ fn audit(name: &str, found: &[Ground], dim: f32, faults: &mut Vec<String>) -> us
 /// "corner off the standard" for every field button; `colour_review`'s row
 /// ground 20 tall → a list row's fault for each of its rows; `push_rows`' rows
 /// 22 tall, `ui::tick_row` lit under the pointer, the grid areas' CSS line or
-/// the publish note 30 tall → a fault on that surface.
+/// the publish note 30 tall, `clock_card`'s *Delay* 25 tall → a fault on that
+/// surface.
 #[test]
 fn every_control_ground_is_on_the_standard() {
     sweep(Theme::Dark);
@@ -1456,6 +1581,16 @@ fn sweep_on(theme: Theme) {
         "fixture: the Key popover drew its controls"
     );
     check("motion mode, the Key popover", app, found);
+    // A child of the scope on a path: the *Motion path* card's combo and switch.
+    let mut app = with_a_motion_path(&ctx);
+    let (found, drew) = inspector_card(&ctx, &mut app, "Motion path");
+    assert!(drew, "fixture: the Motion path card drew");
+    check("motion mode, the Motion path card", app, found);
+    // An instance: its *Motion* card's clock fields, combos and segments.
+    let mut app = with_an_instance_in_motion(&ctx);
+    let (found, drew) = inspector_card(&ctx, &mut app, "Motion");
+    assert!(drew, "fixture: the instance's Motion card drew");
+    check("motion mode, an instance's Motion card", app, found);
     // The prototype export card, as an HTML file and as a video.
     for (name, output) in [
         (
