@@ -543,3 +543,194 @@ fn a_keyed_trim_on_a_rounded_rect_rides_its_outline() {
         "a path: {trimmed}"
     );
 }
+
+/// What an SVG cannot play is held and named, each as `Layer: property`: a
+/// shadow's and a blur's numbers, a fill that is no visible solid, a stroke
+/// past the first; and every track of a timeline that follows a scroll.
+///
+/// flip: `Layer::anims` playing the colour of a stroke past the first → fails
+/// at "the held list".
+#[test]
+fn what_an_svg_cannot_play_is_held_and_named() {
+    use mastik_core::effect::{Effect, EffectKind, Shadow};
+    use mastik_core::motion::Drive;
+    use mastik_core::{ItemId, Stroke};
+    let (mut doc, _, board) = fixture(false);
+    let kids = doc.get(board).unwrap().children().to_vec();
+    let (card, ramp) = (kids[2], kids[3]);
+    let item = ItemId::positional;
+    let n = Value::Number;
+    let c = |r, g, b| Value::Color(Color::from_rgba8(r, g, b, 255));
+    let stroke = |r| Stroke {
+        brush: Brush::Solid(Color::from_rgba8(r, 0, 0, 255)).into(),
+        width: 2.0,
+        ..Stroke::default()
+    };
+    doc.apply(&Transaction(vec![
+        Operation::SetEffects {
+            id: card,
+            effects: keyed_by_position([
+                Effect::new(EffectKind::DropShadow(Shadow {
+                    blur: 4.0,
+                    ..Shadow::default()
+                })),
+                Effect::new(EffectKind::LayerBlur {
+                    radius: 2.0,
+                    ramp: None,
+                }),
+            ]),
+        },
+        Operation::SetStrokes {
+            id: card,
+            strokes: keyed_by_position([stroke(10), stroke(200)]),
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: card,
+            tracks: keyed_by_position([
+                track(
+                    Property::ShadowBlur(item(0)),
+                    &[(0, n(4.0)), (1000, n(8.0))],
+                ),
+                track(Property::Blur(item(1)), &[(0, n(2.0)), (1000, n(0.0))]),
+                track(
+                    Property::StrokeColor(item(1)),
+                    &[(0, c(200, 0, 0)), (1000, c(0, 0, 200))],
+                ),
+            ]),
+        },
+        Operation::SetTracks {
+            id: ramp,
+            tracks: keyed_by_position([track(
+                Property::Fill(item(0)),
+                &[(0, c(255, 0, 0)), (1000, c(0, 255, 0))],
+            )]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated));
+    let mut held = out.held.clone();
+    held.sort();
+    assert_eq!(
+        held,
+        [
+            "Card: blur",
+            "Card: shadow blur",
+            "Card: stroke colour",
+            "Ramp: fill colour",
+        ],
+        "the held list"
+    );
+
+    // Following a scroll, which a picture has not, every track holds.
+    let (mut doc, _, board) = fixture(true);
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: board,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 300.0,
+            },
+            ..Timeline::default()
+        }),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated));
+    assert!(!out.svg.contains("@keyframes"), "{}", out.svg);
+    assert!(out.held.iter().any(|h| h == "Dot: x"), "{:?}", out.held);
+}
+
+/// An instance plays its main's timeline on its own clock: the inside's
+/// animation waits the instance's delay.
+///
+/// flip: `plan` taking the main's own clock for an instance's inside → fails
+/// at "the instance's delay".
+#[test]
+fn an_instance_plays_its_mains_timeline_on_its_clock() {
+    use mastik_core::motion::InstanceClock;
+    let mut ids = IdSource::new(0x81);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, main, dot] = [(); 3].map(|_| ids.mint());
+    let frame = |w: f64| NodeKind::Artboard {
+        size: Size::new(w, w),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: 0,
+            kind: frame(200.0),
+            transform: None,
+            name: Some("Board".into()),
+        },
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 1,
+            kind: frame(40.0),
+            transform: Some(Affine::translate((400.0, 0.0))),
+            name: Some("Card".into()),
+        },
+        Operation::CreateNode {
+            id: dot,
+            parent: main,
+            index: 0,
+            kind: rect(10.0, 10.0),
+            transform: None,
+            name: Some("Dot".into()),
+        },
+        Operation::SetFills {
+            id: dot,
+            fills: keyed_by_position([solid(200, 40, 40)]),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: keyed_by_position([track(
+                Property::X,
+                &[(0, Value::Number(0.0)), (1000, Value::Number(20.0))],
+            )]),
+        },
+    ]))
+    .unwrap();
+    let (tx, inst) = mastik_core::build::place_instance(&doc, &mut ids, main, board, None).unwrap();
+    doc.apply(&tx).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetClock {
+        id: inst,
+        clock: InstanceClock {
+            delay_ms: Some(250),
+            ..InstanceClock::default()
+        },
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let svg = svg_spec(&doc, &res, board, &spec(SvgMotion::Animated)).svg;
+    assert!(
+        svg.contains("animation-delay: 250ms"),
+        "the instance's delay: {svg}"
+    );
+}
