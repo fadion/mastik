@@ -551,6 +551,82 @@ fn a_scrolling_mains_uses_follow_the_scroller_above_them() {
     );
 }
 
+/// A scrolling *Reveal* used inside a *Card* main with no timeline, and Card
+/// used in a feed scrolling sideways: in React and Vue the Card use names the
+/// feed for the Reveal inside it, which inherits it, and the feed runs its
+/// timeline inline, as the player plays the reveal on the feed.
+///
+/// flip: `use_scroller` answering only for a main that follows the scroll
+/// itself → fails at "the card's use names the feed".
+#[test]
+fn a_scrolling_main_inside_a_still_main_follows_the_scroller_above() {
+    let (mut doc, _, screen, used) = reveal();
+    let reveal_main = mastik_core::component::main_of(&doc, used).unwrap();
+    let list = doc.get(used).unwrap().parent().unwrap();
+    let feed = doc.get(screen).unwrap().children()[1];
+    let mut ids = IdSource::new(0x60);
+    let card = ids.mint();
+    let page = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::DeleteNode { id: used },
+        Operation::SetTimeline {
+            id: reveal_main,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                drive: Drive::Scroll {
+                    frame: None,
+                    from: 0.0,
+                    to: 200.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+        Operation::CreateNode {
+            id: card,
+            parent: page,
+            index: 2,
+            kind: frame(400.0, 40.0),
+            transform: Some(Affine::translate((1100.0, 0.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetComponent {
+            id: card,
+            component: true,
+        },
+        Operation::SetPlay {
+            id: feed,
+            play: LayerPlay {
+                scroll: ScrollAxis::Horizontal,
+                ..LayerPlay::default()
+            },
+        },
+    ]))
+    .unwrap();
+    let (tx, _) =
+        mastik_core::build::place_instance(&doc, &mut ids, reveal_main, card, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let (tx, _) = mastik_core::build::place_instance(&doc, &mut ids, card, list, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let feed_name = format!("--m-feed-{}", feed.to_wire().replace(':', "-"));
+    for target in [Target::React, Target::Vue] {
+        let out = target.export(&doc, &res, &[screen]);
+        let all: String = out
+            .files
+            .iter()
+            .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+            .collect();
+        assert!(
+            all.contains(&format!("--m-scroll: {feed_name};")),
+            "the card's use names the feed: {all}"
+        );
+        assert!(
+            all.contains(&format!("scroll-timeline: {feed_name} inline;")),
+            "the feed runs its timeline inline: {all}"
+        );
+    }
+}
+
 /// An in-view *Avatar* inside the in-view *Reveal*, its root keyed `by_parent`
 /// to slide as the reveal enters view: the root names its own view timeline,
 /// and its slide follows the reveal's, as the player poses it with the use

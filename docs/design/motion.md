@@ -523,7 +523,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   names on that frame's axis, or `scroll(root block)` for the page. Read from the layers' own
   elements, `scroll(nearest)` would find a scrolling frame inside the main, or a sideways
   carousel's empty block axis. A use nested in a main with no scroller between sets nothing and
-  inherits its enclosing use's.
+  inherits its enclosing use's, so a use of a main holding such a use sets `--m-scroll` too,
+  whether or not its own main follows the scroll.
 
   An in-view main's root names `view-timeline: <its name> block`: an instance root written inline,
   or the main written as its component, so a use sets nothing. Each main names its own, so an

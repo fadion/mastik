@@ -170,19 +170,16 @@ pub(crate) fn view_timeline_name(doc: &Document, main: NodeId) -> String {
 
 /// The scroller an instance root's main timeline follows when that timeline
 /// follows the scroll, as the player picks it: the nearest scrolling frame
-/// above the use, `Some(None)` for the page's own scroll. `None` when the main
-/// follows no scroll, or when a main encloses the use before any scroller
+/// above the use, `Some(None)` for the page's own scroll. `None` when neither
+/// the main nor a use inside it with no scroller between follows the scroll
+/// ([`needs_scroller`]), or when a main encloses the use before any scroller
 /// does, so the use inherits the `--m-scroll` its enclosing use sets.
 pub(crate) fn use_scroller(doc: &Document, root: NodeId) -> Option<Option<NodeId>> {
     if component::instance_root(doc, root) != Some(root) {
         return None;
     }
     let main = component::main_of(doc, root)?;
-    let scrolls = doc
-        .get(main)
-        .and_then(Node::timeline)
-        .is_some_and(|t| matches!(t.drive, Drive::Scroll { .. }));
-    if !scrolls {
+    if !needs_scroller(doc, main, 0) {
         return None;
     }
     let mut at = doc.get(root).and_then(|n| n.parent());
@@ -196,6 +193,37 @@ pub(crate) fn use_scroller(doc: &Document, root: NodeId) -> Option<Option<NodeId
         at = n.parent();
     }
     Some(None)
+}
+
+/// Whether a use of `main` must name a scroller for what it holds: `main`'s
+/// timeline follows the scroll, or a use inside it with no scrolling frame
+/// between holds such a main, since that inner use inherits the name rather
+/// than setting one. `depth` stops a nesting deeper than any real document.
+fn needs_scroller(doc: &Document, main: NodeId, depth: usize) -> bool {
+    let Some(n) = doc.get(main) else {
+        return false;
+    };
+    if n.timeline()
+        .is_some_and(|t| matches!(t.drive, Drive::Scroll { .. }))
+    {
+        return true;
+    }
+    if depth > 32 {
+        return false;
+    }
+    let mut stack: Vec<NodeId> = n.children().to_vec();
+    while let Some(id) = stack.pop() {
+        let Some(c) = doc.get(id) else { continue };
+        if component::instance_root(doc, id) == Some(id)
+            && component::main_of(doc, id).is_some_and(|m| needs_scroller(doc, m, depth + 1))
+        {
+            return true;
+        }
+        if c.play().scroll == mastik_core::prototype::ScrollAxis::None {
+            stack.extend_from_slice(c.children());
+        }
+    }
+    false
 }
 
 /// The name a scrolling frame's scroll timeline takes: `--m-` and the frame's
