@@ -265,18 +265,32 @@ fn owner_json(
         out["at"] = json!(
             at.iter()
                 .map(|&ms| {
-                    let on = on_timeline(&timeline, ms);
+                    let on = on_timeline(&timeline, ms, 0.0);
                     let layers: Vec<Json> = rows
                         .iter()
                         .map(|(row, n, tracks)| {
+                            // A list row plays late by its stagger, as the
+                            // player poses it.
+                            let stagger = |x| mastik_core::list::stagger_of(doc, x);
+                            let late = stagger(owner)
+                                + match row["by_parent"] == true {
+                                    true => stagger(n.id()),
+                                    false => 0.0,
+                                };
+                            let here = on_timeline(&timeline, ms, late);
                             let mut values = serde_json::Map::new();
                             for t in tracks {
                                 values.insert(
                                     keying::track_name(n, t.property),
-                                    json!(value_words(t.property, sampled(t, on))),
+                                    json!(value_words(t.property, sampled(t, here))),
                                 );
                             }
-                            json!({ "id": row["id"], "name": row["name"], "values": values })
+                            let mut layer =
+                                json!({ "id": row["id"], "name": row["name"], "values": values });
+                            if (here - on).abs() > 0.5 {
+                                layer["on_timeline_ms"] = json!(here.round());
+                            }
+                            layer
                         })
                         .collect();
                     let mut sample = json!({ "ms": ms, "layers": layers });
@@ -295,14 +309,15 @@ fn owner_json(
 /// Where on `timeline` it stands `ms` after it starts over time: through its
 /// repeat and direction, as the player plays it, the design once a single pass
 /// has ended without filling. Under a scroll or view drive `ms` is the place on
-/// the timeline itself.
-fn on_timeline(timeline: &Timeline, ms: u32) -> f64 {
+/// the timeline itself. Over time, a layer `late` ms behind (a list row's
+/// stagger) stands that much earlier; a scroll carries no stagger.
+fn on_timeline(timeline: &Timeline, ms: u32, late: f64) -> f64 {
     use mastik_core::motion::eval::{At, timeline_at};
     let ms = f64::from(ms);
     if !timeline.drive.is_time() {
         return ms;
     }
-    match timeline_at(&timeline.clock(), f64::from(timeline.length_ms), ms) {
+    match timeline_at(&timeline.clock(), f64::from(timeline.length_ms), ms - late) {
         At::Ms(t) => t,
         At::Design => f64::from(timeline.design_ms),
     }
@@ -534,6 +549,13 @@ fn instance_json(
             0 => {}
             d if d > 0 => parts.push(format!("{d} ms late")),
             d => parts.push(format!("starting {} ms in", -d)),
+        }
+        let late = mastik_core::list::stagger_of(doc, id);
+        if late > 0.0 {
+            parts.push(format!(
+                "{} ms late, by its place in the list",
+                number(late)
+            ));
         }
         if (clock.speed - 1.0).abs() > f64::EPSILON {
             parts.push(format!("at {}× speed", number(clock.speed)));
