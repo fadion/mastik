@@ -1009,6 +1009,85 @@ fn a_pinned_child_moved_by_its_scroll_effect_is_reported() {
     );
 }
 
+/// A frame scrolling sideways is followed along `inline`: its scroll
+/// container and named timeline, a scroll effect on its nearest scroller, and
+/// a *Fixed* child, which undoes the scroll across, over the content's
+/// 1000 px width.
+///
+/// flip: `Walk::pin` taking every frame to scroll down (`across` false) →
+/// fails at "the pin follows the scroll across".
+#[test]
+fn a_frame_scrolling_sideways_is_followed_inline() {
+    let sideways = |doc: &mut Document, screen: NodeId| {
+        let feed = doc.get(screen).unwrap().children()[1];
+        doc.apply(&Transaction(vec![Operation::SetPlay {
+            id: feed,
+            play: LayerPlay {
+                scroll: ScrollAxis::Horizontal,
+                ..LayerPlay::default()
+            },
+        }]))
+        .unwrap();
+        feed
+    };
+    let rule_of = |css: &str, selector: &str| {
+        let at = css
+            .find(&format!("{selector} {{"))
+            .unwrap_or_else(|| panic!("no {selector}: {css}"));
+        css[at..at + css[at..].find('}').unwrap()].to_string()
+    };
+
+    let (mut doc, _, screen) = landing(|feed| Drive::Scroll {
+        frame: Some(feed),
+        from: 0.0,
+        to: 600.0,
+    });
+    let feed = sideways(&mut doc, screen);
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    let rule = rule_of(&css, ".feed");
+    assert!(rule.contains("overflow: auto hidden;"), "{rule}");
+    let name = feed.to_wire().replace(':', "-");
+    assert!(
+        rule.contains(&format!("scroll-timeline: --m-feed-{name} inline;")),
+        "the feed names its timeline across: {rule}"
+    );
+
+    let (mut doc, _, screen, _, _) = effects(None, Pin::Scrolls);
+    sideways(&mut doc, screen);
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    assert!(
+        css.contains("animation-timeline: scroll(nearest inline);"),
+        "the title's effect follows the scroll across: {css}"
+    );
+
+    let (mut doc, _, screen, _) = pinned(Pin::Fixed, 0.0, ScrollAxis::Horizontal);
+    let feed = doc.get(screen).unwrap().children()[1];
+    doc.apply(&Transaction(vec![Operation::CreateNode {
+        id: IdSource::new(0x60).mint(),
+        parent: feed,
+        index: 2,
+        kind: frame(1000.0, 30.0),
+        transform: Some(Affine::translate((0.0, 100.0))),
+        name: Some("Strip".into()),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    let pin = css.find("animation-name: bar-pin;").expect("the pin");
+    let bar = &css[css[..pin].rfind(".bar {").unwrap()..];
+    assert!(
+        bar.contains("animation-timeline: scroll(nearest inline);"),
+        "the pin follows the scroll across: {css}"
+    );
+    assert!(bar.contains("animation-range: 0px 1000px;"), "{css}");
+    assert!(
+        css.contains("0% { translate: 0 0; }\n  100% { translate: 1000px 0; }"),
+        "{css}"
+    );
+}
+
 /// In Chrome, a fixed bar stays at the feed's top as the feed scrolls, and a
 /// sticky one 100 px down scrolls with the content until it reaches the top,
 /// then stays, as the player's `scroll_shift` draws them.
