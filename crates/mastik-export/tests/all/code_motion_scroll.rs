@@ -178,6 +178,44 @@ fn a_timeline_following_the_screen_plays_on_the_pages_scroll() {
     assert!(!css.contains("timeline-scope"), "nothing named: {css}");
 }
 
+/// The report names reduced motion as showing the design only while the
+/// export wraps its timelines for it.
+///
+/// flip: `export_with` keeping the wrapped line when the wrap is off → fails
+/// at "no reduced motion unwrapped".
+#[test]
+fn the_report_names_reduced_motion_only_when_wrapped() {
+    let (doc, res, screen) = landing(|_| Drive::Scroll {
+        frame: None,
+        from: 0.0,
+        to: 300.0,
+    });
+    for target in Target::ALL {
+        let wrapped = target.export(&doc, &res, &[screen]).motion.join("\n");
+        assert!(
+            wrapped.contains(
+                "Browsers without scroll-driven animations, and reduced motion, show the design"
+            ),
+            "wrapped: {wrapped}"
+        );
+        let options = mastik_export::code::Options {
+            reduced_motion_wrap: false,
+        };
+        let bare = target
+            .export_with(&doc, &res, &[screen], &options)
+            .motion
+            .join("\n");
+        assert!(
+            !bare.contains("reduced motion"),
+            "no reduced motion unwrapped: {bare}"
+        );
+        assert!(
+            bare.contains("Browsers without scroll-driven animations show the design"),
+            "{bare}"
+        );
+    }
+}
+
 /// What the player holds at the design, code export writes still and reports:
 /// a timeline following a frame that no longer scrolls, and a scroll effect
 /// with no scrolling frame to follow. A screen's timeline in view is refused

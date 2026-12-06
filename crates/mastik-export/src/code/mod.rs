@@ -86,6 +86,13 @@ impl Target {
             Target::React => react::react_of_with(doc, res, origins, options),
             Target::Vue => vue::vue_of_with(doc, res, origins, options),
         };
+        if !options.reduced_motion_wrap {
+            for line in &mut out.motion {
+                if line == walk::SCROLL_HELD_WRAPPED {
+                    *line = walk::SCROLL_HELD.to_string();
+                }
+            }
+        }
         self.write_credits(&mut out, doc, origins);
         out
     }

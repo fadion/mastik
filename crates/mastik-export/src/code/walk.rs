@@ -211,6 +211,15 @@ impl Placed {
     }
 }
 
+/// The report's line for a scroll-driven timeline written under the
+/// reduced-motion wrap; `Target::export_with` swaps it for [`SCROLL_HELD`]
+/// when the wrap is off, since the walk never sees the options.
+pub(crate) const SCROLL_HELD_WRAPPED: &str =
+    "Browsers without scroll-driven animations, and reduced motion, show the design";
+
+/// The report's line for scroll-driven motion reduced motion keeps.
+pub(crate) const SCROLL_HELD: &str = "Browsers without scroll-driven animations show the design";
+
 /// `origins` as a page. With `components`, an instance of a main is written as a
 /// use of a component made from the main, where it can be; without, every
 /// instance is written out as its layers.
@@ -347,13 +356,8 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
     walk.report.lead_motion(played);
     // Reduced motion holds a timeline, never a scroll effect.
     match (walk.scroll_driven, walk.scroll_timeline) {
-        (_, true) => walk.report.motion(
-            "Browsers without scroll-driven animations, and reduced motion, show the design"
-                .to_string(),
-        ),
-        (true, false) => walk
-            .report
-            .motion("Browsers without scroll-driven animations show the design".to_string()),
+        (_, true) => walk.report.motion(SCROLL_HELD_WRAPPED.to_string()),
+        (true, false) => walk.report.motion(SCROLL_HELD.to_string()),
         _ => {}
     }
     for name in walk.tokens.unfollowed(doc) {
