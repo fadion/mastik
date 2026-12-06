@@ -1908,7 +1908,24 @@ impl Walk<'_> {
                         O::SetTracks { .. } => id == at && self.plays_mains_tracks(at),
                         // Code export writes none of these, so the use and an
                         // inlined copy would be the same markup.
-                        O::SetReactions { .. } | O::SetPlay { .. } | O::SetExports { .. } => true,
+                        O::SetReactions { .. } | O::SetExports { .. } => true,
+                        // Of a layer's play, code export writes its scroll, pin
+                        // and scroll effect, which the component's file would
+                        // not carry for one use.
+                        O::SetPlay { ref play, .. } => {
+                            let mine = doc.get(id)?.play();
+                            let effect = match (&mine.scroll_effect, &play.scroll_effect) {
+                                (None, None) => true,
+                                (Some(a), Some(b)) => {
+                                    let frame = a.frame == b.frame
+                                        || a.frame.and_then(|f| reset::source_of(doc, f))
+                                            == b.frame;
+                                    frame && a.from == b.from && a.to == b.to && a.props == b.props
+                                }
+                                _ => false,
+                            };
+                            mine.scroll == play.scroll && mine.pin == play.pin && effect
+                        }
                         _ => false,
                     };
                     if !allowed {

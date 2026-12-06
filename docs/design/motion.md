@@ -605,9 +605,11 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   falls back to its own timeline's, and an outer use's value is still shut out. A use's placement
   rule carries the `--m-x` and `--m-y` its root animates in its `translate`.
 - **An instance with only its own clock and `by_parent` tracks stays a component use**:
-  `why_inline` does not count either as an override. Nor does it count a reaction, a layer play
-  or an export setting, which code export never writes, so an instance holding the *Change
-  state* that switches it is still a use.
+  `why_inline` does not count either as an override. Nor does it count a reaction, an export
+  setting or a layer play other than its scroll, pin and scroll effect, which code export never
+  writes, so an instance holding the *Change state* that switches it is still a use. An instance
+  whose own scroll, pin or scroll effect differs from its main's is its layers, as the
+  component's file would leave them out.
 
 ### Variants and states
 
