@@ -178,6 +178,81 @@ fn a_timeline_following_the_screen_plays_on_the_pages_scroll() {
     assert!(!css.contains("timeline-scope"), "nothing named: {css}");
 }
 
+/// What the player holds at the design, code export writes still and reports:
+/// a timeline following a frame that no longer scrolls, and a scroll effect
+/// with no scrolling frame to follow. A screen's timeline in view is refused
+/// by the document, so its arm is reached by no fixture.
+///
+/// flip: `Follows::of` answering a time clock for a frame that no longer
+/// scrolls → fails at "holds the design".
+#[test]
+fn what_follows_no_scroll_holds_the_design() {
+    let held = |out: &CodeExport, line: &str| {
+        let css = file(out, "styles.css");
+        assert!(
+            !css.contains("animation-name: header-op"),
+            "holds the design: {css}"
+        );
+        assert!(
+            out.motion.iter().any(|l| l == line),
+            "{line}: {:?}",
+            out.motion
+        );
+    };
+    let (mut doc, _, screen) = landing(|feed| Drive::Scroll {
+        frame: Some(feed),
+        from: 0.0,
+        to: 600.0,
+    });
+    let feed = doc.get(screen).unwrap().children()[1];
+    doc.apply(&Transaction(vec![Operation::SetPlay {
+        id: feed,
+        play: LayerPlay::default(),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    held(
+        &Target::Html.export(&doc, &res, &[screen]),
+        "frame “Header”: its timeline follows “Feed”, which no longer scrolls, so it holds the \
+         design",
+    );
+
+    let (mut doc, _, screen) = landing(|_| Drive::Time);
+    let header = doc.get(screen).unwrap().children()[0];
+    doc.apply(&Transaction(vec![
+        Operation::SetTracks {
+            id: header,
+            tracks: keyed_by_position([]),
+        },
+        Operation::SetPlay {
+            id: header,
+            play: LayerPlay {
+                scroll_effect: Some(ScrollEffect {
+                    frame: None,
+                    from: 0.0,
+                    to: 100.0,
+                    props: vec![EffectEnds {
+                        prop: ScrollProp::Opacity,
+                        start: 1.0,
+                        end: 0.0,
+                    }],
+                }),
+                ..LayerPlay::default()
+            },
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    assert!(!file(&out, "styles.css").contains("header-scroll"));
+    assert!(
+        out.motion.iter().any(|l| l
+            == "frame “Header”: its scroll effect follows no frame that scrolls, so it is left out"),
+        "{:?}",
+        out.motion
+    );
+}
+
 /// The header's opacity in the browser with the feed scrolled to `offset`,
 /// read from a screenshot: its black over the page's white. A scroll timeline
 /// moves only at a frame, which `--dump-dom` never runs.
