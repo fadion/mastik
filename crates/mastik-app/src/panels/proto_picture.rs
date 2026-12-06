@@ -627,6 +627,25 @@ fn overlay_box(v: egui::Rect, position: OverlayPosition) -> egui::Rect {
     align.align_size_within_rect(size, inner)
 }
 
+/// An action tile's two top corners: where it starts in the faint ink and where
+/// it goes lit, each cut to its half of the tile so two long names never
+/// overprint. A lone name has the whole width. Returns where each was drawn.
+fn corner_labels(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    from: &str,
+    to: &str,
+) -> (egui::Rect, egui::Rect) {
+    let whole = rect.shrink(ui::TILE_INSET).width();
+    let half = (whole - ui::CARD_COL_GAP) / 2.0;
+    let w = |other: &str| if other.is_empty() { whole } else { half };
+    let (left, right) = (egui::Align2::LEFT_TOP, egui::Align2::RIGHT_TOP);
+    (
+        ui::tile_corner_label_ink(p, rect, left, from, theme::text::faint(), w(to)),
+        ui::tile_corner_label_ink(p, rect, right, to, color::accent_300(), w(from)),
+    )
+}
+
 /// Paint an action's tile in `rect` at `t` along its motion (0 to 1; a spring
 /// passes 1). `None` rests: a screen partway, [`REST`], so a move reads as one;
 /// an overlay or a scroll at its end, its arrow saying how it came.
@@ -650,9 +669,7 @@ pub(super) fn paint_action_tile(
     let shift = |k: f32| dv * egui::vec2(SCREEN.x + 6.0, SCREEN.y + 6.0) * k;
     // Where it goes is lit, as the screen shown is.
     let corners = |p: &egui::Painter| {
-        ui::tile_corner_label(p, rect, egui::Align2::LEFT_TOP, &pic.from);
-        let to_ink = color::accent_300();
-        ui::tile_corner_label_ink(p, rect, egui::Align2::RIGHT_TOP, &pic.to, to_ink);
+        corner_labels(p, rect, &pic.from, &pic.to);
     };
     // Drawn twice: whole but faint, then at full strength inside the viewport.
     let twice = |draw: &dyn Fn(&egui::Painter, f32)| {
@@ -1951,5 +1968,28 @@ mod tests {
     fn the_place_well_has_seven_dots() {
         assert_eq!(PLACE_DOTS.iter().filter(|d| d.is_some()).count(), 7);
         assert!(PLACE_DOTS[3].is_none() && PLACE_DOTS[5].is_none());
+    }
+
+    /// Two long corner names on an action tile keep apart and inside the tile;
+    /// a lone long name gets the whole width.
+    /// flip: `corner_labels` giving each name the whole width → fails at "keep apart".
+    #[test]
+    fn long_corner_names_keep_apart() {
+        let ctx = crate::theme::test_context();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let p = ui.painter();
+            let tile = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(236.0, 120.0));
+            let inner = tile.shrink(ui::TILE_INSET);
+            let (from, to) = ("Shopping cart overview", "Order confirmation page");
+            let (l, r) = corner_labels(p, tile, from, to);
+            assert!(l.max.x < r.min.x, "keep apart: {l:?} {r:?}");
+            assert!(l.min.x >= inner.min.x - 0.5 && r.max.x <= inner.max.x + 0.5);
+            let (lone, _) = corner_labels(p, tile, "State=Default, Size=Large", "");
+            assert!(
+                lone.width() > inner.width() / 2.0,
+                "a lone name takes the width"
+            );
+            assert!(lone.max.x <= inner.max.x + 0.5, "and stays in the tile");
+        });
     }
 }

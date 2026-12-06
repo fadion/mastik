@@ -9042,33 +9042,46 @@ pub fn preview_tile(
 }
 
 /// A small faint label in a [`preview_tile`]'s corner (a scale, *Drawn: Card,
-/// 1 of 3*), `TILE_INSET` in from the corner `align` names.
+/// 1 of 3*), `TILE_INSET` in from the corner `align` names, cut with an
+/// ellipsis where it would run past the tile.
 pub fn tile_corner_label(
     painter: &egui::Painter,
     tile: egui::Rect,
     align: egui::Align2,
     text: &str,
 ) {
-    tile_corner_label_ink(painter, tile, align, text, theme::text::faint());
+    let max_w = tile.shrink(TILE_INSET).width();
+    tile_corner_label_ink(painter, tile, align, text, theme::text::faint(), max_w);
 }
 
-/// [`tile_corner_label`] in `ink`: a prototype action's tile lights the name
-/// of where it goes in the accent, as the screen shown is lit.
+/// [`tile_corner_label`] in `ink`, cut with an ellipsis past `max_w`, so two
+/// corners sharing an edge can each keep to their half; returns where it was
+/// drawn. A prototype action's tile lights the name of where it goes in the
+/// accent, as the screen shown is lit.
 pub fn tile_corner_label_ink(
     painter: &egui::Painter,
     tile: egui::Rect,
     align: egui::Align2,
     text: &str,
     ink: egui::Color32,
-) {
+    max_w: f32,
+) -> egui::Rect {
     let inner = tile.shrink(TILE_INSET);
-    painter.text(
-        align.pos_in_rect(&inner),
-        align,
-        text,
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        text.to_owned(),
         egui::FontId::proportional(SMALL_PT),
         ink,
     );
+    job.wrap = egui::text::TextWrapping {
+        max_width: max_w.max(0.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let galley = painter.layout_job(job);
+    let rect = align.anchor_size(align.pos_in_rect(&inner), galley.size());
+    painter.galley(rect.min, galley, ink);
+    rect
 }
 
 /// How far a [`preview_tile`]'s corner overlays sit in from its edge.
