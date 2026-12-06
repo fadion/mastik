@@ -811,6 +811,61 @@ fn smart_animate_morphs_to_where_the_timeline_starts() {
     assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the first key");
 }
 
+/// Smart animate from a screen scrolled far down the stage to one that fits
+/// the room lands on the new screen's poses at the scroll it opens at, its top,
+/// not at the old screen's offset.
+///
+/// flip: `show` keeping the stage's offset → fails at "toward the pose at its
+/// top".
+#[test]
+fn smart_animate_lands_on_the_poses_at_the_new_screens_scroll() {
+    use mastik_core::motion::Drive;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 1000.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    fx.rect(a, "Card", 0.0, 0.0, 20.0, 20.0);
+    let card_b = fx.rect(b, "Card", 100.0, 0.0, 20.0, 20.0);
+    keyed(
+        &mut fx,
+        card_b,
+        vec![(Property::X, vec![key(0, -100.0), key(1000, 0.0)])],
+    );
+    fx.apply(vec![Operation::SetTimeline {
+        id: b,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            drive: Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 400.0,
+            },
+            ..Timeline::default()
+        }),
+    }]);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(400.0, 100.0);
+    click(&mut p, 150.0, 80.0);
+    assert_eq!(p.screen(), b, "fixture: navigated");
+    p.tick(50.0);
+    let s = p.scene();
+    let at = s
+        .patches
+        .iter()
+        .find(|x| x.node == card_b)
+        .and_then(|x| x.transform)
+        .map(|t| t.translation());
+    assert_eq!(at, Some(Vec2::new(0.0, 0.0)), "toward the pose at its top");
+}
+
 /// An overlay's timeline starts after the overlay's own transition, and a
 /// track on the overlay frame itself patches the frame. Closed under a
 /// transition, it holds its pose while the close draws it.

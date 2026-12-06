@@ -688,7 +688,8 @@ the exported page and a take's video (`play.md`).
   the same from its stage's `scrollTop`, passed to `frame` and read against the last frame's
   placement, and its stage's `scroll` event wakes a frame. A take records the stage's scroll as an
   input, so its replay, GIF and MP4 included, draws the same poses (`play.md`, *Takes*). A screen shown again
-  reads the offset it opens at.
+  reads the offset it opens at, held to what it can scroll the moment it is shown (`show`), so
+  smart animate lands on the poses the shell's next frame draws.
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
   setting and no *Play timeline* action, and GIF and video fills keep their own clock. Each owner
