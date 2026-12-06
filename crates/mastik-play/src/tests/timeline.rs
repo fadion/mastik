@@ -770,15 +770,25 @@ fn smart_animate_morphs_to_where_the_timeline_starts() {
 }
 
 /// An overlay's timeline starts after the overlay's own transition, and a
-/// track on the overlay frame itself patches the frame.
+/// track on the overlay frame itself patches the frame. Closed under a
+/// transition, it holds its pose while the close draws it.
 ///
 /// flip: `Player::start_timeline` reading only the screen's transition →
-/// fails at "waits for the overlay's".
+/// fails at "waits for the overlay's"; `drop_left_timelines` dropping a
+/// closing overlay's clock → fails at "held while it closes".
 #[test]
 fn an_overlays_timeline_waits_for_its_transition() {
     let mut fx = Fx::new();
     let a = fx.frame("A", 0.0, 200.0, 100.0);
     let sheet = fx.frame("Sheet", 300.0, 100.0, 50.0);
+    let shut = fx.rect(sheet, "Close", 0.0, 0.0, 100.0, 50.0);
+    fx.on(
+        shut,
+        Trigger::Click,
+        vec![Action::CloseOverlay {
+            transition: linear(TransitionKind::Dissolve, 200),
+        }],
+    );
     let open = fx.rect(a, "Open", 10.0, 10.0, 50.0, 30.0);
     fx.on(
         open,
@@ -801,6 +811,13 @@ fn an_overlays_timeline_waits_for_its_transition() {
     p.tick(250.0);
     let (o, _) = drawn(&p, sheet);
     assert!(close(o, 0.75), "waits for the overlay's: {o:?}");
+
+    // The sheet sits centred, 50,25–150,75.
+    click(&mut p, 100.0, 50.0);
+    assert!(p.overlays().is_empty(), "fixture: closing");
+    p.tick(100.0);
+    let (o, _) = drawn(&p, sheet);
+    assert!(close(o, 0.75), "held while it closes: {o:?}");
 }
 
 /// Hovering an instance shows its Hover variant, whose timeline the instance
@@ -1081,6 +1098,62 @@ fn an_instance_clock_schedules_its_frames() {
     p.tick(250.0);
     assert!(!p.is_moving(), "held, nothing after");
     assert_eq!(p.next_due(), None);
+}
+
+/// An instance root keyed by both of its timelines takes both poses: its
+/// main's scale on its own clock and the screen's move on the screen's.
+///
+/// flip: `pose_now` taking the first owner's pose alone → fails at "scaled
+/// by its main" or "moved by the screen".
+#[test]
+fn an_instance_root_keyed_by_both_timelines_takes_both() {
+    let (mut fx, a, instance, [rest, ..]) = super::button_set();
+    keyed(
+        &mut fx,
+        rest,
+        vec![(Property::ScaleX, vec![key(0, 1.0), key(500, 2.0)])],
+    );
+    timeline(&mut fx, rest, 500, Begin::AfterTransition);
+    // The instance's copy of its main's track, and its own on the screen.
+    let pulse = fx.doc.get(rest).unwrap().tracks()[0].clone();
+    let slide = Keyed::new(
+        fx.ids.mint_item(),
+        Track {
+            property: Property::X,
+            keys: vec![key(0, 0.0), key(500, 100.0)],
+            by_parent: true,
+        },
+    );
+    fx.apply(vec![Operation::SetTracks {
+        id: instance,
+        tracks: vec![pulse, slide],
+    }]);
+    timeline(&mut fx, a, 500, Begin::AfterTransition);
+    let mut p = fx.play(a);
+    assert_eq!(
+        p.timelines.layers.get(&instance).map(Vec::len),
+        Some(2),
+        "fixture: two owners"
+    );
+    p.tick(250.0);
+    let s = p.scene();
+    let t = s
+        .patches
+        .iter()
+        .find(|x| x.node == instance)
+        .and_then(|x| x.transform)
+        .expect("posed");
+    let c = t.as_coeffs();
+    assert!(
+        (c[0] - 1.5).abs() < 1e-9 && (c[3] - 1.0).abs() < 1e-9,
+        "scaled by its main: {c:?}"
+    );
+    // The 80×30 root placed at 10,10, its centre moved 50 right.
+    let centre = t * Point::new(40.0, 15.0);
+    assert!(
+        (centre - Point::new(100.0, 25.0)).hypot() < 1e-9,
+        "moved by the screen: {centre:?}"
+    );
 }
 
 /// A layer on a path plays along the path's shape from where it stands: half
