@@ -534,6 +534,10 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // `component::check` exists.
     let cuts = crate::component::settle_links(doc, tx);
     tx.0.extend(cuts);
+    // An instance root those cuts leave standing is detached, so its main's
+    // motion is written on as *Detach instance* writes it.
+    let stranded = crate::keying::stranded(doc, tx);
+    tx.0.extend(stranded);
     // And what the variant rules owe (§15 D982): a main moved into a set takes
     // values, one moved out drops them, every variant is renamed from its values
     // — before the propagation below, so an instance still carrying a variant's
@@ -1767,7 +1771,7 @@ pub(crate) fn follow(
             O::SetTracks { tracks: n, .. },
             O::SetTracks { tracks: o, .. },
             O::SetTracks { tracks: c, .. },
-        ) => changed(c, items(o, n, c)).map(|tracks| O::SetTracks { id: m, tracks }),
+        ) => changed(c, track_items(o, n, c)).map(|tracks| O::SetTracks { id: m, tracks }),
         (
             O::SetLayoutGrids { grids: n, .. },
             O::SetLayoutGrids { grids: o, .. },
@@ -1972,6 +1976,49 @@ pub(crate) fn variant_changed(
         (None, None) => false,
     };
     external || a.get("type").is_some_and(|t| b.get("type") != Some(t))
+}
+
+/// [`items`] for a copy's tracks, but a track the main added stays off the copy
+/// where it would leave a list the door refuses (`motion::check`): the copy's
+/// own track of that property, or its own path beside a rotation, wins, as an
+/// override does. A list already refused without the added tracks merges as
+/// [`items`] does.
+fn track_items(
+    old: &[Keyed<crate::motion::Track>],
+    new: &[Keyed<crate::motion::Track>],
+    cur: &[Keyed<crate::motion::Track>],
+) -> Vec<Keyed<crate::motion::Track>> {
+    let out = items(old, new, cur);
+    let has = |list: &[Keyed<crate::motion::Track>], id: ItemId| list.iter().any(|k| k.id == id);
+    let added: Vec<ItemId> = new
+        .iter()
+        .map(|n| n.id)
+        .filter(|id| !has(old, *id) && !has(cur, *id))
+        .collect();
+    if added.is_empty() || crate::motion::check(&out).is_ok() {
+        return out;
+    }
+    let mut kept: Vec<ItemId> = out
+        .iter()
+        .map(|k| k.id)
+        .filter(|id| !added.contains(id))
+        .collect();
+    let with = |ids: &[ItemId]| -> Vec<Keyed<crate::motion::Track>> {
+        out.iter()
+            .filter(|k| ids.contains(&k.id))
+            .cloned()
+            .collect()
+    };
+    if crate::motion::check(&with(&kept)).is_err() {
+        return out;
+    }
+    for id in added {
+        kept.push(id);
+        if crate::motion::check(&with(&kept)).is_err() {
+            kept.pop();
+        }
+    }
+    with(&kept)
 }
 
 /// A keyed list's edit `old` → `new`, carried onto `cur` item by item (§15 D980):

@@ -33,6 +33,7 @@ mod loose;
 mod motion;
 mod tables;
 
+pub use motion::design_breaks;
 pub use tables::{find_table, moved_onto, readers, readers_words};
 
 /// What a parameter takes, for checking an argument before a verb runs and for
@@ -4150,15 +4151,16 @@ pub static VERBS: &[Verb] = &[
                 .collect();
             roots.sort();
             roots.dedup();
-            let ops: Vec<Operation> = build::outermost(ctx.doc, &roots)
-                .iter()
-                .filter_map(|r| crate::component::detach(ctx.doc, ctx.res, *r))
-                .flat_map(|tx| tx.0)
-                .collect();
-            if ops.is_empty() {
+            let d = crate::component::detach_all(ctx.doc, ctx.res, &roots);
+            if d.tx.0.is_empty() {
                 return Err(VerbError::Nothing("none of the layers is in an instance"));
             }
-            Ok(Done::ops(ops))
+            let said = d.said();
+            let done = Done::ops(d.tx.0);
+            Ok(match said {
+                Some(s) => done.saying(s),
+                None => done,
+            })
         },
     },
     Verb {

@@ -973,6 +973,86 @@ fn a_switch_carries_a_fill_override_between_variants_made_apart() {
     );
 }
 
+/// A switch between variants made apart carries the copy's tracks as their
+/// fills: a track naming the copy's fill names it under the new variant's id,
+/// and an overridden x meets the new variant's x as one track.
+///
+/// flip: `carry` without `rekey_tracks` → fails at "names the fill it keys".
+#[test]
+fn a_switch_carries_tracks_between_variants_made_apart() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let mut f = fixture();
+    let minted = |ids: &mut IdSource, r: u8| {
+        vec![Keyed::new(
+            ids.mint_item(),
+            Fill {
+                brush: solid(r).into(),
+                visible: true,
+            },
+        )]
+    };
+    let track = |ids: &mut IdSource, property, to: Value| {
+        let key = |ms| Key {
+            ms,
+            value: to,
+            ease: Ease::default(),
+        };
+        Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: vec![key(0), key(400)],
+                by_parent: false,
+            },
+        )
+    };
+    let (small_fill, large_fill) = (minted(&mut f.ids, 10), minted(&mut f.ids, 200));
+    let small_x = track(&mut f.ids, Property::X, Value::Number(0.0));
+    let large_x = track(&mut f.ids, Property::X, Value::Number(0.0));
+    f.commit(vec![
+        Operation::SetFills {
+            id: f.bg,
+            fills: small_fill.clone(),
+        },
+        Operation::SetFills {
+            id: f.lbg,
+            fills: large_fill.clone(),
+        },
+        Operation::SetTracks {
+            id: f.bg,
+            tracks: vec![small_x],
+        },
+        Operation::SetTracks {
+            id: f.lbg,
+            tracks: vec![large_x],
+        },
+    ]);
+    let ibg = f.kids(f.i)[0];
+    let mut own = f.doc.get(ibg).unwrap().tracks().to_vec();
+    own[0].value.keys[1].ms = 700;
+    let own_keys = own[0].value.keys.clone();
+    own.push(track(
+        &mut f.ids,
+        Property::Fill(small_fill[0].id),
+        Value::Color(mastik_core::peniko::Color::from_rgb8(10, 0, 0)),
+    ));
+    f.commit(vec![Operation::SetTracks {
+        id: ibg,
+        tracks: own,
+    }]);
+    let tx = variant::switch(&f.doc, f.i, f.large, &mut f.ids).unwrap();
+    f.commit(tx.0);
+    let n = f.doc.get(ibg).unwrap();
+    let props: Vec<Property> = n.tracks().iter().map(|t| t.property).collect();
+    assert_eq!(n.paint().fills[0].id, large_fill[0].id, "the fill rekeyed");
+    assert_eq!(
+        props,
+        vec![Property::X, Property::Fill(large_fill[0].id)],
+        "names the fill it keys"
+    );
+    assert_eq!(n.tracks()[0].keys, own_keys, "the override carries");
+}
+
 /// A counterpart with no match in the new variant that the instance changed is
 /// kept as the instance's own layer, its edit with it.
 #[test]

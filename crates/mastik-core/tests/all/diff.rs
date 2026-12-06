@@ -874,6 +874,53 @@ fn motion_is_reported_per_layer_in_its_own_words() {
     );
 }
 
+/// A track whose property changes under the same id and keys — a path turned
+/// to turn with it, or moved to another layer — reads as a change of what it
+/// keys.
+///
+/// flip: `motion_changes` comparing only the keys and eases → fails at "turn
+/// with path".
+#[test]
+fn a_tracks_property_changed_alone_is_reported() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let f = fixture();
+    let id = mastik_core::IdSource::new(0xD2).mint_item();
+    let along = |layer, turn| Operation::SetTracks {
+        id: f.bg,
+        tracks: vec![mastik_core::Keyed::new(
+            id,
+            Track {
+                property: Property::Path { layer, turn },
+                keys: [(0, 0.0), (500, 1.0)]
+                    .map(|(ms, v)| Key {
+                        ms,
+                        value: Value::Number(v),
+                        ease: Ease::default(),
+                    })
+                    .to_vec(),
+                by_parent: false,
+            },
+        )],
+    };
+    let a = edited(&f, vec![along(f.dot, false)]);
+    let b = edited(&f, vec![along(f.dot, true)]);
+    assert_eq!(
+        layer(&diff(&a, &b), &["Card", "Bg"]).expect("Bg").changes,
+        [change("motion path", "along Dot", "along Dot, turning")],
+        "turn with path"
+    );
+    let c = edited(&f, vec![along(f.card, true)]);
+    assert_eq!(
+        layer(&diff(&b, &c), &["Card", "Bg"]).expect("Bg").changes,
+        [change(
+            "motion path",
+            "along Dot, turning",
+            "along Card, turning"
+        )],
+        "another path"
+    );
+}
+
 /// What a timeline plays reads as *motion plays*, its scroller by name and its
 /// range with it, and a range changed alone as *motion range*.
 ///

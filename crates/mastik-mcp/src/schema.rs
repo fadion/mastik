@@ -1026,6 +1026,10 @@ fn model_type(model: &str) -> Option<&'static str> {
     }
 }
 
+/// The typed models a verb takes `null` for: it clears a timeline, resets a
+/// clock, removes a track or a chart's highlight.
+const NULLABLE: [&str; 4] = ["[Key]", "Timeline", "InstanceClock", "ChartHighlight"];
+
 /// One parameter's JSON Schema.
 fn property(p: &Param) -> Value {
     let mut schema = match p.kind {
@@ -1037,6 +1041,7 @@ fn property(p: &Param) -> Value {
         ParamKind::Text => json!({ "type": "string" }),
         ParamKind::Choice(words) => json!({ "type": "string", "enum": words }),
         ParamKind::Model(model) => match model_type(model) {
+            Some(t) if NULLABLE.contains(&model) => json!({ "type": [t, "string", "null"] }),
             Some(t) => json!({ "type": [t, "string"] }),
             None => json!({}),
         },
@@ -1273,6 +1278,19 @@ mod tests {
             &json!(["object", "string"]),
             "JSON text stays allowed"
         );
+        // A model whose `null` clears, resets or removes takes `null` too.
+        for (verb, param, t) in [
+            ("set_track", "keys", "array"),
+            ("set_timeline", "timeline", "object"),
+            ("set_instance_motion", "clock", "object"),
+        ] {
+            let d = definition(verb).unwrap();
+            assert_eq!(
+                d["inputSchema"]["properties"][param]["type"],
+                json!([t, "string", "null"]),
+                "{verb}'s {param}"
+            );
+        }
         for name in PHASE_1.iter().chain(&PHASE_4) {
             let d = definition(name).unwrap();
             let open = OPEN_WORLD.contains(name);
@@ -1298,7 +1316,7 @@ mod tests {
     #[test]
     fn the_tool_list_stays_within_its_budget() {
         const CORE_BUDGET: usize = 29_000;
-        const ALL_BUDGET: usize = 136_180;
+        const ALL_BUDGET: usize = 136_240;
         let core = listed_bytes(crate::tools::CORE.iter());
         assert!(
             core <= CORE_BUDGET,

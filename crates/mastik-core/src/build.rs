@@ -1081,6 +1081,9 @@ pub fn convert_container(
         }
     }
     ops.extend(carried_settings(node, new, to_frame));
+    if !to_frame {
+        ops.extend(handed_tracks(node, new, backing, border));
+    }
     // The credit stays with the asset: on a frame's picture when it goes onto the
     // background rectangle, else on the new container.
     if let Some(credit) = &node.credit {
@@ -1095,6 +1098,41 @@ pub fn convert_container(
     }
     ops.push(Operation::DeleteNode { id });
     Ok((Transaction(ops), new))
+}
+
+/// A frame's tracks on its way to group `group`, each on the layer that now
+/// holds its field: a fill's on the `backing` rectangle, a stroke's on the
+/// `border`, the radius on both, the rest on the group. A width or a height
+/// goes, as a group has no box to size.
+fn handed_tracks(
+    node: &crate::Node,
+    group: NodeId,
+    backing: Option<NodeId>,
+    border: Option<NodeId>,
+) -> Vec<Operation> {
+    use crate::motion::Property as P;
+    let mut on: Vec<(NodeId, Vec<crate::Keyed<crate::motion::Track>>)> = Vec::new();
+    let mut put = |id: NodeId, t: &crate::Keyed<crate::motion::Track>| match on
+        .iter_mut()
+        .find(|(i, _)| *i == id)
+    {
+        Some((_, list)) => list.push(t.clone()),
+        None => on.push((id, vec![t.clone()])),
+    };
+    for t in node.tracks() {
+        match t.property {
+            P::Fill(_) | P::StopColor { .. } => backing.into_iter().for_each(|b| put(b, t)),
+            P::StrokeColor(_) | P::StrokeWidth(_) | P::TrimStart(_) | P::TrimEnd(_) => {
+                border.into_iter().for_each(|b| put(b, t));
+            }
+            P::Radius => backing.into_iter().chain(border).for_each(|b| put(b, t)),
+            P::Width | P::Height => {}
+            _ => put(group, t),
+        }
+    }
+    on.into_iter()
+        .map(|(id, tracks)| Operation::SetTracks { id, tracks })
+        .collect()
 }
 
 /// The layer settings [`convert_container`] carries from `node` onto its
@@ -1233,7 +1271,7 @@ fn carried_settings(node: &crate::Node, new: NodeId, to_frame: bool) -> Vec<Oper
             play: node.play().clone(),
         });
     }
-    if !node.tracks().is_empty() {
+    if to_frame && !node.tracks().is_empty() {
         ops.push(Operation::SetTracks {
             id: new,
             tracks: node.tracks().to_vec(),
@@ -1287,6 +1325,16 @@ pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static 
         // Only a frame sets a mode, and dropping it would recolour what it holds.
         NodeKind::Artboard { .. } if !n.modes().is_empty() => {
             return Some("A group cannot set a variable mode");
+        }
+        // A screen owns its timeline, and a group on the page owns none.
+        NodeKind::Artboard { .. }
+            if crate::keying::is_owner(doc, id)
+                && (n.timeline().is_some()
+                    || subtree_nodes(doc, &[id])
+                        .iter()
+                        .any(|x| doc.get(*x).is_some_and(|m| !m.tracks().is_empty()))) =>
+        {
+            return Some("A screen whose layers move stays a frame");
         }
         NodeKind::Group | NodeKind::Artboard { .. } => {}
         _ => return Some("Only a group or a frame converts"),

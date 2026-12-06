@@ -8,7 +8,7 @@
 
 use crate::id::NodeId;
 use crate::item::{ItemId, Keyed};
-use crate::motion::eval::sample;
+use crate::motion::eval::{sample, sample_in_range};
 use crate::motion::{Ease, Key, Pose, Property, Timeline, Track, Value};
 use crate::op::{Operation, Transaction};
 use crate::variable::BrushSource;
@@ -56,6 +56,21 @@ pub fn owner(doc: &Document, id: NodeId) -> Option<NodeId> {
 
 fn is_instance_root(doc: &Document, id: NodeId) -> bool {
     crate::component::instance_root(doc, id) == Some(id)
+}
+
+/// The scrolling frames inside `owner`, in layer order: what its timeline's
+/// scroll drive may name.
+pub fn scrolling_frames_in(doc: &Document, owner: NodeId) -> Vec<NodeId> {
+    crate::build::subtree_nodes(doc, &[owner])
+        .into_iter()
+        .filter(|x| *x != owner)
+        .filter(|x| {
+            doc.get(*x).is_some_and(|n| {
+                matches!(n.kind(), crate::NodeKind::Artboard { .. })
+                    && n.play().scroll != crate::prototype::ScrollAxis::None
+            })
+        })
+        .collect()
 }
 
 /// The instance whose inside `id` is: the nearest instance root above it, or
@@ -147,6 +162,8 @@ pub enum Refusal {
     Dashed,
     /// The stroke is laid side by side, with no one outline to trim.
     PerSide,
+    /// The stroke draws a width per side and none of its own width.
+    OwnSides,
     /// The fill is no linear, radial or sweep gradient.
     NoGradient,
     /// The gradient has no stop at that place.
@@ -186,6 +203,9 @@ impl Refusal {
                  keyed"
             }
             Refusal::PerSide => "a stroke laid side by side has no one outline to trim",
+            Refusal::OwnSides => {
+                "the stroke has a width per side; give every side one width to key it"
+            }
             Refusal::NoGradient => "only a gradient fill has stops to key",
             Refusal::NoStop => "the stop is gone",
         }
@@ -248,6 +268,12 @@ fn radius_of(kind: &crate::NodeKind) -> Result<f64, Refusal> {
     }
 }
 
+/// Whether `property`'s field on `n` is bound to a variable, which a track
+/// keyed before the binding must not write over.
+pub fn bound(n: &crate::Node, property: Property) -> bool {
+    field_keyable(n, property) == Err(Refusal::Bound)
+}
+
 /// Whether `property` of `n` itself may carry a track, past where its layer
 /// may: the field is there, of the kind keyed, and bound to no variable.
 fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
@@ -291,6 +317,9 @@ fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
         }
         Property::StrokeWidth(item) => {
             let s = stroke_of(&n.paint().strokes, item).ok_or(Refusal::NoStroke)?;
+            if crate::build::draws_own_sides(n.kind(), s) {
+                return Err(Refusal::OwnSides);
+            }
             unbound(s.width_var)
         }
         Property::TrimStart(item) | Property::TrimEnd(item) => {
@@ -591,7 +620,7 @@ pub fn along(
         return none;
     };
     let design = f64::from(design_ms_of(doc, id, t.by_parent));
-    let Some(d) = sample(t, design).number() else {
+    let Some(d) = sample_in_range(t, design).number() else {
         return none;
     };
     let mut only = Pose {
@@ -980,11 +1009,12 @@ pub fn settle_node(
     let ms = f64::from(design_ms);
     let mut opacity = None;
     let mut values = Vec::new();
-    for t in tracks
-        .iter()
-        .filter(|t| t.by_parent == by_parent && t.property.neutral().is_none())
-    {
-        match (t.property, sample(t, ms)) {
+    // A field bound since it was keyed keeps its binding: the track writes
+    // nothing over it, as `field_keyable` keys nothing over one.
+    for t in tracks.iter().filter(|t| {
+        t.by_parent == by_parent && t.property.neutral().is_none() && !bound(n, t.property)
+    }) {
+        match (t.property, sample_in_range(t, ms)) {
             (Property::Opacity, Value::Number(v)) if (v - f64::from(n.opacity())).abs() > 1e-6 => {
                 opacity = Some(v);
             }
@@ -1042,7 +1072,6 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
         if wrote_timeline(own) {
             continue;
         }
-        let design_ms = timeline_of(doc, own).design_ms;
         let before = Fields::of(n);
         let after = before.clone().with(id, &tx.0);
         let mut tracks = n.tracks().to_vec();
@@ -1073,7 +1102,12 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
                     }
                 }
                 (_, Value::Number(_)) if !t.property.is_held() => {}
-                _ => t.value = with_key(&t.value, design_ms, new),
+                // At the design time of the timeline the track plays on: an
+                // instance root's main side plays its main's.
+                _ => {
+                    let design_ms = design_ms_of(doc, id, t.by_parent);
+                    t.value = with_key(&t.value, design_ms, new);
+                }
             }
         }
         if tracks != n.tracks() {
@@ -1083,35 +1117,97 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
     out
 }
 
+/// The motion `tx` owes the instance roots it cuts loose and keeps — a main
+/// deleted or ungrouped under them — written on as a detach writes it
+/// ([`detach_tracks`]). A root `tx` detaches itself (its `SetDetachedFrom`) has
+/// had it written already.
+pub fn stranded(doc: &Document, tx: &Transaction) -> Vec<Operation> {
+    let deleted: Vec<NodeId> =
+        tx.0.iter()
+            .filter_map(|op| match op {
+                Operation::DeleteNode { id } => Some(*id),
+                _ => None,
+            })
+            .collect();
+    let gone: rustc_hash::FxHashSet<NodeId> = crate::build::subtree_nodes(doc, &deleted)
+        .into_iter()
+        .collect();
+    let detached = |id: NodeId| {
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetDetachedFrom { id: d, .. } if *d == id))
+    };
+    let mut roots: Vec<NodeId> = Vec::new();
+    for op in &tx.0 {
+        if let Operation::SetLink { id, link: None } = *op
+            && !gone.contains(&id)
+            && !roots.contains(&id)
+            && is_instance_root(doc, id)
+            && !detached(id)
+        {
+            roots.push(id);
+        }
+    }
+    // Only a root with motion to carry is worth a layout.
+    roots.retain(|r| {
+        doc.get(*r).is_some_and(|n| !n.clock().is_empty())
+            || crate::build::subtree_nodes(doc, &[*r])
+                .iter()
+                .any(|id| doc.get(*id).is_some_and(|n| !n.tracks().is_empty()))
+    });
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    let res = Resolved::rebuild(doc);
+    roots
+        .into_iter()
+        .flat_map(|r| detach_tracks(doc, &res, r).0)
+        .collect()
+}
+
 /// What detaching the instance `root` does to the tracks in it. Its main's
 /// tracks, which played on the instance's clock, are written onto the timeline
 /// around it, each key's time retimed by the clock's delay and speed; the
-/// root's own tracks keep playing there. Answers the operations and what could
-/// not be carried, one phrase each: a repeat or a direction the timeline around
-/// plays its own way, a negative delay, and a root property both owners key,
-/// whose main's track goes. Each layer is settled at the design time of the
-/// timeline around, which its tracks now play on.
+/// root's own tracks keep playing there. A main whose timeline follows a scroll
+/// or the view never read the clock: its keys keep their times, and the drive
+/// is what goes. Answers the operations and what could not be carried, one
+/// phrase each: the drive; a repeat, a direction, a start or ends the timeline
+/// around plays its own way; a negative delay; keys the speed puts at one time;
+/// keys moved past the end of the timeline around; and a root property both
+/// owners key, whose main's track goes. Each layer is settled at the design time
+/// of the timeline around, which its tracks now play on.
 pub fn detach_tracks(
     doc: &Document,
     res: &Resolved,
     root: NodeId,
 ) -> (Vec<Operation>, Vec<String>) {
-    use crate::motion::{Direction, InstanceClock, Repeat};
+    use crate::motion::{Direction, Drive, Ends, InstanceClock, Repeat};
     let mut ops = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
     let (Some(main), Some(r)) = (crate::component::main_of(doc, root), doc.get(root)) else {
         return (ops, dropped);
     };
-    let clock = r.clock().over(&timeline_of(doc, main));
-    let design_ms = match r.parent().and_then(|p| scope_of(doc, p)) {
-        Some(around) => timeline_of(doc, around).design_ms,
-        None => r.timeline().copied().unwrap_or_default().design_ms,
+    let played = timeline_of(doc, main);
+    let mut clock = r.clock().over(&played);
+    let around = r.parent().and_then(|p| scope_of(doc, p));
+    let landing = match around {
+        Some(a) => timeline_of(doc, a),
+        None => r.timeline().copied().unwrap_or_default(),
     };
+    let design_ms = landing.design_ms;
     let mut drop = |what: String| {
         if !dropped.contains(&what) {
             dropped.push(what);
         }
     };
+    match played.drive {
+        Drive::Time => {}
+        Drive::Scroll { .. } => drop("following the scroll".into()),
+        Drive::View(_) => drop("playing in view".into()),
+    }
+    let over_time = played.drive.is_time();
+    if !over_time {
+        clock = InstanceClock::default().over(&Timeline::default());
+    }
     let delay = match clock.delay_ms {
         d if d < 0 => {
             drop("its negative delay".into());
@@ -1119,13 +1215,18 @@ pub fn detach_tracks(
         }
         d => f64::from(d),
     };
-    let retime = |t: &Track| {
+    let (mut merged, mut past) = (false, false);
+    let mut retime = |t: &Track| {
         let mut keys: Vec<Key> = Vec::with_capacity(t.keys.len());
         for k in &t.keys {
             let ms = (delay + f64::from(k.ms) / clock.speed)
                 .round()
                 .clamp(0.0, f64::from(u32::MAX)) as u32;
+            let before = keys.len();
             keys.retain(|o| o.ms != ms);
+            merged |= keys.len() != before;
+            // A key already past the main's length never played.
+            past |= ms > landing.length_ms && k.ms <= played.length_ms;
             keys.push(Key { ms, ..*k });
         }
         Track { keys, ..t.clone() }
@@ -1179,6 +1280,22 @@ pub fn detach_tracks(
         if clock.direction != Direction::Normal {
             drop("its direction".into());
         }
+        if over_time && r.clock().start_over(&played) != landing.start {
+            drop("its start".into());
+        }
+        // The timeline around shows its first key before and its last after.
+        if clock.ends != Ends::Both {
+            drop("what it shows before and after".into());
+        }
+    }
+    if merged {
+        drop("keys its speed put at one time".into());
+    }
+    if past {
+        let owner = around
+            .and_then(|a| doc.get(a))
+            .map_or(String::new(), |a| format!(" of “{}”'s timeline", a.name()));
+        drop(format!("what runs past the end{owner}"));
     }
     if *r.clock() != InstanceClock::default() {
         ops.push(Operation::SetClock {

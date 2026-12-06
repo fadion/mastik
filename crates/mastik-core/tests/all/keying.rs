@@ -7,7 +7,7 @@ use mastik_core::motion::{Ease, Key, Property, Timeline, Track, Value};
 use mastik_core::node::Fill;
 use mastik_core::peniko::Color;
 use mastik_core::{
-    Brush, Document, IdSource, ItemId, Keyed, NodeId, NodeKind, Operation, Transaction,
+    Brush, Document, IdSource, ItemId, Keyed, NodeId, NodeKind, Operation, Transaction, VarId,
 };
 
 const RED: Color = Color::from_rgb8(0xe0, 0x20, 0x20);
@@ -433,6 +433,77 @@ fn a_fill_edit_sets_the_design_time_key() {
     assert!(keying::settle(&f.doc, &tx).is_empty());
 }
 
+/// An instance root's main-side colour track is keyed at its main's design
+/// time when the instance's fill is edited, not the screen's around it.
+///
+/// flip: `settle` taking the design time of `scope_of` for every track → fails
+/// at "the main's design time took the colour".
+#[test]
+fn an_instance_roots_main_side_settles_at_its_mains_design_time() {
+    let mut f = fixture();
+    let (main, item) = (f.ids.mint(), f.ids.mint_item());
+    let fade = Keyed::new(
+        f.ids.mint_item(),
+        Track {
+            property: Property::Fill(item),
+            keys: vec![
+                Key {
+                    ms: 0,
+                    value: Value::Color(RED),
+                    ease: Ease::default(),
+                },
+                Key {
+                    ms: 600,
+                    value: Value::Color(BLUE),
+                    ease: Ease::default(),
+                },
+            ],
+            by_parent: false,
+        },
+    );
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Card"),
+            Operation::SetFills {
+                id: main,
+                fills: vec![solid(item, BLUE)],
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: main,
+                tracks: vec![fade],
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    design_ms: 600,
+                    ..Timeline::default()
+                }),
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    commit(
+        &mut f.doc,
+        &mut f.ids,
+        Transaction(vec![Operation::SetFills {
+            id: use_,
+            fills: vec![solid(item, GREEN)],
+        }]),
+    );
+    let keys = &f.doc.get(use_).unwrap().tracks()[0].keys;
+    assert_eq!(
+        keys.iter().map(|k| (k.ms, k.value)).collect::<Vec<_>>(),
+        vec![(0, Value::Color(RED)), (600, Value::Color(GREEN))],
+        "the main's design time took the colour"
+    );
+}
+
 /// Detaching an instance writes its main's tracks onto the timeline around it,
 /// each key retimed by the clock's delay and speed, and says it dropped the
 /// clock's repeat.
@@ -558,6 +629,318 @@ fn a_detached_design_is_settled_at_the_new_design_time() {
         "re-zeroed at the design time"
     );
     assert!((n.opacity() - 1.0).abs() < 1e-6, "the opacity there");
+}
+
+/// A main `name` on the page holding a dot whose X is keyed at `keys`, and an
+/// instance of it on the screen with `clock`: the main, the instance and the
+/// instance's dot.
+fn keyed_use(
+    f: &mut Fixture,
+    name: &str,
+    keys: &[(u32, f64)],
+    clock: mastik_core::motion::InstanceClock,
+) -> (NodeId, NodeId, NodeId) {
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let x = numbers(&mut f.ids, Property::X, keys);
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), name),
+            node(dot, main, rect_kind(), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![x],
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetClock { id: use_, clock }]))
+        .unwrap();
+    let inner = f.doc.get(use_).unwrap().children()[0];
+    (main, use_, inner)
+}
+
+/// The key times of `id`'s first track.
+fn key_times(doc: &Document, id: NodeId) -> Vec<u32> {
+    doc.get(id).unwrap().tracks()[0]
+        .keys
+        .iter()
+        .map(|k| k.ms)
+        .collect()
+}
+
+/// A main whose timeline follows the view or a scroll never read the
+/// instance's clock: detaching keeps the keys' times, names the drive it loses,
+/// and names no repeat the clock never played.
+///
+/// flip: `detach_tracks` reading the clock whatever the main's drive → fails at
+/// the drop list, which names the repeat too.
+#[test]
+fn detaching_a_use_of_a_scrolled_main_names_the_drive() {
+    use mastik_core::motion::{Drive, InstanceClock, Repeat, ViewRange};
+    let mut f = fixture();
+    let clock = InstanceClock {
+        delay_ms: Some(200),
+        speed: Some(2.0),
+        repeat: Some(Repeat::Forever),
+        ..InstanceClock::default()
+    };
+    let (main, use_, inner) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    for (drive, word) in [
+        (Drive::View(ViewRange::Enter), "playing in view"),
+        (
+            Drive::Scroll {
+                frame: None,
+                from: 0.0,
+                to: 600.0,
+            },
+            "following the scroll",
+        ),
+    ] {
+        let mut doc = f.doc.clone();
+        doc.apply(&Transaction(vec![Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                drive,
+                ..Timeline::default()
+            }),
+        }]))
+        .unwrap();
+        let res = mastik_core::Resolved::rebuild(&doc);
+        let d = mastik_core::component::detach_reported(&doc, &res, use_).unwrap();
+        assert_eq!(d.dropped, vec![word.to_string()], "{drive:?}");
+        doc.apply(&d.tx).unwrap();
+        assert_eq!(
+            key_times(&doc, inner),
+            vec![0, 500],
+            "the keys keep their times"
+        );
+    }
+}
+
+/// What the retime changes beyond carrying is named: keys its speed puts on one
+/// millisecond, merged, and keys it stretches past the end of the timeline
+/// around, which never play.
+///
+/// flip: `detach_tracks` merging keys without a word → fails at "merged".
+#[test]
+fn detaching_names_merged_keys_and_keys_past_the_end() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = fixture();
+    let fast = InstanceClock {
+        speed: Some(10.0),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Blink", &[(0, 0.0), (4, 10.0), (500, 40.0)], fast);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert_eq!(
+        dropped,
+        vec!["keys its speed put at one time".to_string()],
+        "merged"
+    );
+
+    let slow = InstanceClock {
+        speed: Some(0.5),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Drift", &[(0, 0.0), (800, 40.0)], slow);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = keying::detach_tracks(&f.doc, &res, use_);
+    assert_eq!(
+        dropped,
+        vec!["what runs past the end of “Screen”'s timeline".to_string()],
+        "past the end"
+    );
+}
+
+/// The root's branches: its own `by_parent` track stays at its times as a plain
+/// track, its main's track of the same property goes and is named, a nested
+/// instance's main side keeps its times, and a negative delay and a direction
+/// are named.
+///
+/// flip: `detach_tracks` keeping `by_parent` on the root's own side → fails at
+/// "a plain track now".
+#[test]
+fn detaching_carries_the_roots_own_side_and_a_nested_main_side() {
+    use mastik_core::motion::{Direction, InstanceClock};
+    let mut f = fixture();
+    let (spinner, spin_use, _) = keyed_use(
+        &mut f,
+        "Spinner",
+        &[(0, 0.0), (300, 10.0)],
+        InstanceClock::default(),
+    );
+    // The spinner's root keys its own X, so a use of it carries a main side.
+    let spin_x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (300, 5.0)]);
+    let card = f.ids.mint();
+    let card_x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (400, 20.0)]);
+    let card_fade = numbers(&mut f.ids, Property::Opacity, &[(0, 0.5), (400, 1.0)]);
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::DeleteNode { id: spin_use },
+            Operation::SetTracks {
+                id: spinner,
+                tracks: vec![spin_x.clone()],
+            },
+            node(card, f.page, frame_kind(), "Card"),
+            Operation::SetComponent {
+                id: card,
+                component: true,
+            },
+            Operation::SetTracks {
+                id: card,
+                tracks: vec![card_x, card_fade],
+            },
+        ]))
+        .unwrap();
+    let (tx, nested) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, spinner, card, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, card, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut own = numbers(&mut f.ids, Property::X, &[(100, 0.0), (600, 30.0)]);
+    own.value.by_parent = true;
+    let mut tracks = f.doc.get(use_).unwrap().tracks().to_vec();
+    tracks.push(own.clone());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTracks { id: use_, tracks },
+            Operation::SetClock {
+                id: use_,
+                clock: InstanceClock {
+                    delay_ms: Some(-100),
+                    speed: Some(2.0),
+                    direction: Some(Direction::Reverse),
+                    ..InstanceClock::default()
+                },
+            },
+        ]))
+        .unwrap();
+    let inner = f
+        .doc
+        .get(use_)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| f.doc.get(*c).unwrap().link() == Some(nested))
+        .unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let d = mastik_core::component::detach_reported(&f.doc, &res, use_).unwrap();
+    assert_eq!(
+        d.dropped,
+        vec![
+            "its negative delay".to_string(),
+            "Card's x from its main".to_string(),
+            "its direction".to_string(),
+        ]
+    );
+    f.doc.apply(&d.tx).unwrap();
+    let root = f.doc.get(use_).unwrap().tracks();
+    let xs: Vec<_> = root.iter().filter(|t| t.property == Property::X).collect();
+    assert_eq!(xs.len(), 1, "the main's x went");
+    assert!(!xs[0].by_parent, "a plain track now");
+    assert_eq!(
+        xs[0].keys.iter().map(|k| k.ms).collect::<Vec<_>>(),
+        vec![100, 600],
+        "at its own times"
+    );
+    assert!(
+        !f.doc.get(inner).unwrap().tracks()[0].by_parent,
+        "the nested root's main side"
+    );
+    assert_eq!(key_times(&f.doc, inner), vec![0, 300], "kept as it was");
+}
+
+/// The `detach_instance` verb says what of the motion it could not carry, as
+/// the app's *Detach instance* does.
+///
+/// flip: the verb answering `Done::ops` without `Detached::said` → fails at
+/// "names the repeat".
+#[test]
+fn the_detach_verb_says_what_it_dropped() {
+    use mastik_core::motion::{InstanceClock, Repeat};
+    let mut f = fixture();
+    let clock = InstanceClock {
+        repeat: Some(Repeat::Forever),
+        ..InstanceClock::default()
+    };
+    let (_, use_, _) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let done = mastik_core::verbs::call(
+        &mut mastik_core::verbs::Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "detach_instance",
+        &serde_json::json!({ "nodes": [use_.to_wire()] }),
+    )
+    .expect("detaches");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("Its motion plays without its repeat"),
+        "names the repeat"
+    );
+}
+
+/// Deleting or ungrouping a main detaches its instances as *Detach instance*
+/// does: the main's keys retimed by the clock, the root's own `by_parent` track
+/// made plain, the clock cleared.
+///
+/// flip: `propagate::owed` without `keying::stranded` → fails at "delete: a
+/// plain track now".
+#[test]
+fn deleting_a_main_writes_its_motion_onto_its_instances() {
+    use mastik_core::motion::InstanceClock;
+    let mut f = fixture();
+    let clock = InstanceClock {
+        delay_ms: Some(200),
+        speed: Some(2.0),
+        ..InstanceClock::default()
+    };
+    let (main, use_, inner) = keyed_use(&mut f, "Card", &[(0, 0.0), (500, 40.0)], clock);
+    let mut own = numbers(&mut f.ids, Property::Y, &[(100, 0.0), (600, 30.0)]);
+    own.value.by_parent = true;
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: use_,
+            tracks: vec![own],
+        }]))
+        .unwrap();
+    let dot = f.doc.get(main).unwrap().children()[0];
+    let delete = {
+        let mut ops = vec![Operation::DeleteNode { id: main }];
+        ops.extend(mastik_core::component::relink_for_delete(&f.doc, &[main]));
+        ops
+    };
+    let ungroup = vec![
+        Operation::Reparent {
+            id: dot,
+            new_parent: f.page,
+            index: 0,
+        },
+        Operation::DeleteNode { id: main },
+    ];
+    for (how, ops) in [("delete", delete), ("ungroup", ungroup)] {
+        let mut doc = f.doc.clone();
+        commit(&mut doc, &mut f.ids, Transaction(ops));
+        let root = doc.get(use_).unwrap();
+        assert_eq!(root.link(), None, "{how}: detached");
+        assert!(!root.tracks()[0].by_parent, "{how}: a plain track now");
+        assert_eq!(*root.clock(), InstanceClock::default(), "{how}: no clock");
+        assert_eq!(key_times(&doc, inner), vec![200, 450], "{how}: retimed");
+    }
 }
 
 /// A main's edit of a keyed opacity reaches a copy whose opacity track is its
@@ -844,6 +1227,334 @@ fn a_strokes_trim_is_keyable_until_it_is_dashed() {
         Err(Refusal::Dashed),
         "refused once dashed"
     );
+}
+
+/// A variable holding `cell` in its one mode `mode`, added to `doc`.
+fn variable(
+    doc: &mut Document,
+    ids: &mut IdSource,
+    kind: mastik_core::VarKind,
+    (mode, cell): (mastik_core::ModeId, mastik_core::Cell),
+) -> VarId {
+    let id = ids.mint_var();
+    doc.apply(&Transaction(vec![Operation::AddVariable {
+        var: mastik_core::Variable {
+            id,
+            name: format!("{kind:?}").to_lowercase(),
+            kind,
+            cells: [(mode, cell)].into(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }]))
+    .expect("a variable");
+    id
+}
+
+/// Every bindable field the keyable set reaches takes keys while literal and is
+/// refused `Bound` once bound to a variable, a track hiding the binding.
+///
+/// flip: `field_keyable`'s `unbound` answering `Ok` → fails at the first bound
+/// row, `Opacity`.
+#[test]
+fn a_bound_field_is_refused_a_track() {
+    use mastik_core::effect::EffectKind;
+    use mastik_core::variable::BrushSource;
+    let mut f = fixture();
+    let (s, sh, bl) = dressed(&mut f);
+    let fill = f.ids.mint_item();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: f.card,
+            fills: vec![solid(fill, RED)],
+        }]))
+        .unwrap();
+    let card = f.card;
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    let rows = [
+        Property::Opacity,
+        Property::Fill(fill),
+        Property::StrokeColor(s),
+        Property::StrokeWidth(s),
+        Property::Radius,
+        Property::ShadowX(sh),
+        Property::ShadowY(sh),
+        Property::ShadowBlur(sh),
+        Property::ShadowSpread(sh),
+        Property::Blur(bl),
+        Property::Width,
+        Property::Height,
+        Property::Visible,
+    ];
+    for p in rows {
+        assert_eq!(ok(&f.doc, p), Ok(()), "{p:?} keys while literal");
+    }
+
+    use mastik_core::{Cell, VarKind};
+    let mode = f.ids.mint_mode();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: mastik_core::Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        }]))
+        .unwrap();
+    let num = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Number,
+        (mode, Cell::Number(2.0)),
+    );
+    let col = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Color,
+        (mode, Cell::Color(BLUE)),
+    );
+    let flag = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Boolean,
+        (mode, Cell::Boolean(true)),
+    );
+    let bound = BrushSource::Bound {
+        var: col,
+        alpha: 1.0,
+    };
+    let n = f.doc.get(card).unwrap();
+    let mut fills = n.paint().fills.clone();
+    fills[0].value.brush = bound.clone();
+    let mut strokes = n.paint().strokes.clone();
+    strokes[0].value.brush = bound.clone();
+    strokes[0].value.width = 0.0;
+    strokes[0].value.width_var = Some(num);
+    let mut effects = n.effects().to_vec();
+    for e in &mut effects {
+        match e.kind {
+            EffectKind::DropShadow(_) => e.vars = [Some(num); 4],
+            _ => e.vars[mastik_core::effect::EFFECT_BLUR] = Some(num),
+        }
+    }
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetOpacityVar {
+                id: card,
+                var: Some(num),
+            },
+            Operation::SetFills { id: card, fills },
+            Operation::SetStrokes { id: card, strokes },
+            Operation::SetEffects { id: card, effects },
+            Operation::SetCornerVars {
+                id: card,
+                vars: [Some(num), None, None, None],
+            },
+            Operation::SetSizeVars {
+                id: card,
+                vars: [Some(num), Some(num)],
+            },
+            Operation::SetVisibleVar {
+                id: card,
+                var: Some(flag),
+            },
+        ]))
+        .expect("every field bound");
+    for p in rows {
+        assert_eq!(ok(&f.doc, p), Err(Refusal::Bound), "{p:?} refused bound");
+    }
+    assert_eq!(
+        ok(&f.doc, Property::StopColor { fill, stop: 0 }),
+        Err(Refusal::Bound),
+        "a bound fill has no stops of its own"
+    );
+}
+
+/// A stroke drawn with a width per side keys no width and no trim, one on a
+/// single side keys its width but no trim, and a chart's part and a list's copy
+/// key nothing.
+///
+/// flip: `field_keyable`'s `StrokeWidth` arm skipping `draws_own_sides` → fails
+/// at "custom sides key no width".
+#[test]
+fn per_side_strokes_chart_parts_and_list_copies_are_refused() {
+    use mastik_core::StrokeSides;
+    let mut f = fixture();
+    let (s, _, _) = dressed(&mut f);
+    let card = f.card;
+    let sides = |doc: &mut Document, sides| {
+        let mut strokes = doc.get(card).unwrap().paint().strokes.clone();
+        strokes[0].value.sides = sides;
+        doc.apply(&Transaction(vec![Operation::SetStrokes {
+            id: card,
+            strokes,
+        }]))
+        .unwrap();
+    };
+    let ok = |doc: &Document, p| keying::keyable(doc, card, p).map(|_| ());
+    sides(
+        &mut f.doc,
+        StrokeSides::Custom {
+            top: 4.0,
+            right: 1.0,
+            bottom: 1.0,
+            left: 1.0,
+        },
+    );
+    assert_eq!(
+        ok(&f.doc, Property::StrokeWidth(s)),
+        Err(Refusal::OwnSides),
+        "custom sides key no width"
+    );
+    assert_eq!(ok(&f.doc, Property::TrimEnd(s)), Err(Refusal::PerSide));
+    sides(&mut f.doc, StrokeSides::Top);
+    assert_eq!(
+        ok(&f.doc, Property::StrokeWidth(s)),
+        Ok(()),
+        "one side keys"
+    );
+    assert_eq!(ok(&f.doc, Property::TrimStart(s)), Err(Refusal::PerSide));
+
+    let (chart, bar, list, main) = (f.ids.mint(), f.ids.mint(), f.ids.mint(), f.ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Item"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            node(list, f.screen, frame_kind(), "List"),
+        ]))
+        .unwrap();
+    // The template and one copy, each an instance of the item.
+    let [_, row] = [(); 2].map(|_| {
+        let (tx, at) =
+            mastik_core::build::place_instance(&f.doc, &mut f.ids, main, list, None).unwrap();
+        f.doc.apply(&tx).unwrap();
+        at
+    });
+    f.doc
+        .apply(&Transaction(vec![
+            node(chart, f.screen, frame_kind(), "Chart"),
+            node(bar, chart, rect_kind(), "Bar"),
+            Operation::SetChart {
+                id: chart,
+                chart: Some(Box::new(mastik_core::chart::Chart::sample(
+                    mastik_core::chart::ChartKind::Bar,
+                ))),
+            },
+            Operation::SetList {
+                id: list,
+                list: Some(Box::new(mastik_core::list::List {
+                    data: mastik_core::list::DataSetId(f.ids.mint()),
+                    rows: Default::default(),
+                    fill: Vec::new(),
+                    copies: vec![row],
+                    opened: 0,
+                    filter: Default::default(),
+                    sort: Vec::new(),
+                    stagger_ms: 0,
+                })),
+            },
+        ]))
+        .expect("a chart with a part and a list with a copy");
+    assert_eq!(
+        keying::keyable(&f.doc, bar, Property::X),
+        Err(Refusal::ChartPart)
+    );
+    assert_eq!(
+        keying::keyable(&f.doc, row, Property::X),
+        Err(Refusal::ListCopy)
+    );
+    assert!(
+        keying::keyable(&f.doc, chart, Property::X).is_ok(),
+        "the chart itself keys"
+    );
+}
+
+/// A field bound to a variable after it was keyed keeps its binding when its
+/// layer is settled at another design time: the track writes no value over it.
+///
+/// flip: `settle_node` passing bound fields to `value_ops` → fails at "the
+/// width stays bound".
+#[test]
+fn settling_writes_no_value_over_a_bound_field() {
+    use mastik_core::{Cell, VarKind};
+    let mut f = fixture();
+    let mode = f.ids.mint_mode();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: mastik_core::Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        }]))
+        .unwrap();
+    let num = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Number,
+        (mode, Cell::Number(10.0)),
+    );
+    let wide = numbers(&mut f.ids, Property::Width, &[(0, 10.0), (500, 200.0)]);
+    let fade = numbers(&mut f.ids, Property::Opacity, &[(0, 1.0), (500, 0.2)]);
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: f.card,
+            tracks: vec![wide, fade],
+        }]))
+        .unwrap();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetSizeVars {
+                id: f.card,
+                vars: [Some(num), None],
+            },
+            Operation::SetOpacityVar {
+                id: f.card,
+                var: Some(num),
+            },
+        ]))
+        .unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tracks = f.doc.get(f.card).unwrap().tracks().to_vec();
+    let ops = keying::settle_node(&f.doc, &res, f.card, tracks, 500, false);
+    commit(&mut f.doc, &mut f.ids, Transaction(ops));
+    let n = f.doc.get(f.card).unwrap();
+    assert_eq!(n.size_vars()[0], Some(num), "the width stays bound");
+    assert_eq!(n.opacity_var(), Some(num), "the opacity stays bound");
+}
+
+/// A spring overshooting its range at the design time settles the field at the
+/// range's end, as the player draws it, never at a negative width.
+///
+/// flip: `settle_node` writing the raw sample → fails at "held at 0".
+#[test]
+fn settling_holds_an_overshoot_within_the_range() {
+    let mut f = fixture();
+    let mut shrink = numbers(&mut f.ids, Property::Width, &[(0, 10.0), (400, 0.0)]);
+    shrink.value.keys[0].ease = mastik_core::motion::Ease::Spring {
+        mass: 1.0,
+        stiffness: 100.0,
+        damping: 2.0,
+    };
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let ops = keying::settle_node(&f.doc, &res, f.card, vec![shrink.clone()], 300, false);
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let width = f.doc.get(f.card).unwrap().kind().box_size().unwrap().width;
+    let raw = match mastik_core::motion::eval::sample(&shrink.value, 300.0) {
+        Value::Number(v) => v,
+        Value::Color(_) => unreachable!(),
+    };
+    assert!(raw < 0.0, "the spring overshoots there: {raw}");
+    assert_eq!(width, 0.0, "held at 0");
 }
 
 /// An edit of a keyed number outside Motion mode shifts its track by the change

@@ -775,7 +775,8 @@ copy's own copies survive:
   which a name path loses silently (*Icon copy* after a paste);
 - a matched counterpart is relinked and each field goes through `propagate::follow` as if the old main
   had become the new one — **overrides carry, nothing else does**; keyed list items match by id, else
-  by position;
+  by position, and a track by id, else by property and side, its fill, stroke or effect renamed
+  through the same position match (`variant::rekey_tracks`), so none names an item the copy lost;
 - an unmatched counterpart goes if `propagate::untouched`, else stays as the instance's own;
 - a new layer is copied in at its anchor; order follows where the instance still had the old main's;
   the root's placement is its own.

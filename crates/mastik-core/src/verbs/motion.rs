@@ -193,10 +193,17 @@ fn loosen_ease(ease: &mut Json) {
 /// passes as written: `set_track` reads it as the layer's one such item
 /// ([`sole_item`]), or refuses it with its form.
 pub(super) fn property_in(v: &Json) -> Result<Json, String> {
-    if v.as_str().is_some_and(|w| ITEM_WORDS.contains(&w)) {
-        return Ok(v.clone());
+    if let Some(w) = v.as_str().and_then(item_word) {
+        return Ok(Json::String(w.into()));
     }
     settle::<Property>("TrackProperty", v.clone())
+}
+
+/// `word` as the [`ITEM_WORDS`] entry it names, in any case and with any
+/// separators, as `settle` puts every other property word right.
+fn item_word(word: &str) -> Option<&'static str> {
+    let plain = super::plain(word);
+    ITEM_WORDS.into_iter().find(|w| super::plain(w) == plain)
 }
 
 /// The properties naming an item that [`sole_item`] reads as a word alone.
@@ -400,8 +407,9 @@ fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> O
 }
 
 /// Why `track` of `id` cannot be settled at `design_ms`: a scale off 1 or a
-/// laid-out layer's offset there, neither of which a design holds.
-fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
+/// laid-out layer's offset there, neither of which a design holds. The one rule
+/// every door that settles a track refuses by, worded for an agent.
+pub fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
     scale_breaks(track, design_ms).or_else(|| layout_breaks(doc, id, track, design_ms))
 }
 
@@ -544,6 +552,31 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         if matches!(t.drive, Drive::View(_)) && !main {
             return Err(a.invalid("timeline", crate::motion::MotionError::ViewOnScreen));
         }
+        // A named scroller is one of the owner's, as the editor's menu offers;
+        // a drive already written stands, though its frame stopped scrolling.
+        if let Drive::Scroll { frame: Some(f), .. } = t.drive
+            && own.map(|o| o.drive) != Some(t.drive)
+        {
+            let frames = keying::scrolling_frames_in(ctx.doc, id);
+            if !frames.contains(&f) {
+                let named: Vec<String> = frames
+                    .iter()
+                    .filter_map(|x| ctx.doc.get(*x))
+                    .map(|n| format!("“{}” ({})", n.name(), n.id().to_wire()))
+                    .collect();
+                let offer = match named.is_empty() {
+                    true => "none; omit `frame` to follow the screen's own scroll".to_string(),
+                    false => named.join(", "),
+                };
+                return Err(a.invalid(
+                    "timeline",
+                    format!(
+                        "`frame` names no scrolling frame inside this timeline's owner; \
+                         the ones there: {offer}"
+                    ),
+                ));
+            }
+        }
     }
     let design_ms = next.unwrap_or_default().design_ms;
     let mut ops = vec![Operation::SetTimeline { id, timeline: next }];
@@ -551,6 +584,12 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         .and_then(|_| unplaced(ctx.doc, id))
         .into_iter()
         .collect();
+    said.extend(stops_playing(
+        ctx.doc,
+        id,
+        own.unwrap_or_default(),
+        next.unwrap_or_default(),
+    ));
     if design_ms == own.unwrap_or_default().design_ms {
         return Ok(saying_all(Done::ops(ops), &said));
     }
@@ -582,10 +621,7 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let id = a.layer(doc, "node")?;
     let n = super::node(ctx, id)?;
     // A bare word naming an item is the layer's one item of that kind.
-    let word = a
-        .get("property")
-        .and_then(Json::as_str)
-        .filter(|w| ITEM_WORDS.contains(w));
+    let word = a.get("property").and_then(Json::as_str).and_then(item_word);
     let property: Property = match word {
         Some(w) => sole_item(n, w).ok_or_else(|| {
             a.invalid(
@@ -752,6 +788,40 @@ pub(super) fn set_instance_motion(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Don
                 .to_owned(),
         ),
     })
+}
+
+/// What `owner`'s timeline going from `was` to `now` stops playing, one
+/// sentence each: keys a shorter length leaves past its end, and the instance
+/// clocks a scroll or view drive stops reading.
+fn stops_playing(doc: &Document, owner: NodeId, was: Timeline, now: Timeline) -> Vec<String> {
+    let mut out = Vec::new();
+    let past = keyed_members(doc, owner)
+        .iter()
+        .flat_map(|(_, tracks)| tracks.iter().flat_map(|t| &t.keys))
+        .filter(|k| k.ms > now.length_ms && k.ms <= was.length_ms)
+        .count();
+    if past > 0 {
+        out.push(format!(
+            "{} now past the timeline's length, {} ms, and never {}",
+            super::plural(past, "key lies", "keys lie"),
+            now.length_ms,
+            if past == 1 { "plays" } else { "play" },
+        ));
+    }
+    if was.drive.is_time() && !now.drive.is_time() {
+        let clocked = crate::component::instances_of(doc, owner)
+            .into_iter()
+            .filter(|i| doc.get(*i).is_some_and(|n| !n.clock().is_empty()))
+            .count();
+        if clocked > 0 {
+            out.push(format!(
+                "{} a clock of its own, which a timeline following a scroll or the view does not \
+                 read: its delay, speed and passes do nothing until the timeline plays over time",
+                super::plural(clocked, "instance sets", "instances set"),
+            ));
+        }
+    }
+    out
 }
 
 /// What `track` says of a spring that the next key cuts short: the first key

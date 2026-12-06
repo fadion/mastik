@@ -9538,11 +9538,12 @@ fn set_timeline_writes_an_owners_settings_and_refuses_a_non_owner() {
 }
 
 /// `set_timeline`'s `drive` takes the short forms — `{"scroll": {…}}`,
-/// `{"view": "entry"}`, `"time"` — and refuses an empty range and in view on a
-/// screen's timeline, which only a main may follow.
+/// `{"view": "entry"}`, `"time"` — and refuses a frame that is no scroller
+/// inside the owner, an empty range and in view on a screen's timeline, which
+/// only a main may follow.
 ///
 /// flip: `set_timeline` without its in-view check → fails at "a screen
-/// follows no view".
+/// follows no view"; without its scroller check → `refused_why` panics.
 #[test]
 fn set_timeline_takes_a_drive_in_its_short_forms() {
     use mastik_core::motion::{Drive, ViewRange};
@@ -9550,17 +9551,41 @@ fn set_timeline_takes_a_drive_in_its_short_forms() {
     let [screen, card, main, _] = motion_page(&mut doc, &mut ids, page);
     let s = screen.to_wire();
     let drive = |doc: &Document, id: NodeId| doc.get(id).unwrap().timeline().unwrap().drive;
+    let feed = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": s, "kind": frame(200.0, 200.0), "name": "Feed" }),
+    )[0];
     run(
         &mut doc,
+        &mut ids,
+        "set_play",
+        json!({ "nodes": [feed.to_wire()], "play": { "scroll": "Vertical" } }),
+    );
+    // Only a scrolling frame inside the owner is followed; the refusal names it.
+    let bad = refused_why(
+        &doc,
         &mut ids,
         "set_timeline",
         json!({ "node": s, "timeline": { "drive": { "scroll": {
             "frame": card.to_wire(), "from": 0, "to": 600 } } } }),
     );
+    assert!(
+        bad.contains("“Feed”") && bad.contains(&feed.to_wire()),
+        "a rectangle scrolls nothing: {bad}"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": s, "timeline": { "drive": { "scroll": {
+            "frame": feed.to_wire(), "from": 0, "to": 600 } } } }),
+    );
     assert_eq!(
         drive(&doc, screen),
         Drive::Scroll {
-            frame: Some(card),
+            frame: Some(feed),
             from: 0.0,
             to: 600.0
         }
@@ -10125,6 +10150,92 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         key["fields"].to_string().contains("ease"),
         "a track's key: {key}"
     );
+}
+
+/// `set_timeline` says what its change stops playing: keys a shorter length
+/// leaves past its end, and instance clocks a view drive stops reading.
+///
+/// flip: `set_timeline` without `stops_playing` → fails at "the key past".
+#[test]
+fn set_timeline_says_what_stops_playing() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, main, inst] = motion_page(&mut doc, &mut ids, page);
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "X",
+                "keys": [{ "ms": 0, "value": 0 }, { "ms": 900, "value": 40 }] }),
+    );
+    let said = answer(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": screen.to_wire(), "timeline": { "length_ms": 500 } }),
+    )
+    .expect("shortened")
+    .said
+    .unwrap_or_default();
+    assert!(
+        said.contains("1 key lies now past the timeline's length, 500 ms"),
+        "the key past: {said}"
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_instance_motion",
+        json!({ "node": inst.to_wire(), "clock": { "delay_ms": 200 } }),
+    );
+    let said = answer(
+        &doc,
+        &mut ids,
+        "set_timeline",
+        json!({ "node": main.to_wire(), "timeline": { "drive": { "view": "enter" } } }),
+    )
+    .expect("in view")
+    .said
+    .unwrap_or_default();
+    assert!(
+        said.contains("1 instance sets a clock"),
+        "the clock: {said}"
+    );
+}
+
+/// A bare item word in another case or with separators names the layer's one
+/// item of that kind, as every other property word is put right.
+///
+/// flip: `set_track` matching `ITEM_WORDS` exactly → fails at "lowercase keys
+/// the fill".
+#[test]
+fn a_bare_item_word_in_another_case_names_the_sole_item() {
+    use mastik_core::motion::Property;
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, ..] = motion_page(&mut doc, &mut ids, page);
+    let c = card.to_wire();
+    let fill = doc.get(card).unwrap().paint().fills[0].id;
+    let done = answer(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "fill",
+                "keys": [{ "ms": 0, "value": "#ff0000" }, { "ms": 400, "value": "#0000ff" }] }),
+    );
+    let done = done.expect("lowercase keys the fill");
+    assert!(
+        done.tx
+            .0
+            .iter()
+            .any(|op| matches!(op, Operation::SetTracks { tracks, .. }
+                if tracks.iter().any(|t| t.property == Property::Fill(fill)))),
+        "lowercase keys the fill"
+    );
+    let trim = refused_why(
+        &doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": c, "property": "trim_end", "keys": [{ "ms": 0, "value": 0 }] }),
+    );
+    assert!(trim.contains("{\"TrimEnd\": <a stroke's id>}"), "{trim}");
 }
 
 /// An x or y track off 0 at the design time on a layer its parent's flex places

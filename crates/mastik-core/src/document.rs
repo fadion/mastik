@@ -4598,7 +4598,13 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
             // items, whose ids a copy keeps, or a path layer, never remapped
             // since its shape, not its place, is what the copy travels.
             tracks: n.tracks.clone(),
-            timeline: n.timeline,
+            // A scroller copied along is the copy's; one outside keeps its id.
+            timeline: n.timeline.map(|t| crate::motion::Timeline {
+                drive: t
+                    .drive
+                    .map_layers(&mut |id| map.get(&id).copied().unwrap_or(id)),
+                ..t
+            }),
             clock: n.clock,
             // A copy of a detached layer was detached from the same main.
             detached_from: n.detached_from,

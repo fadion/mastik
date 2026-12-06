@@ -2326,7 +2326,9 @@ fn carry(doc: &Document, c: NodeId, s_old: NodeId, s_new: NodeId, keep: Keep) ->
         let (Some(old), Some(cur)) = (olds.get(&key), curs.get(&key)) else {
             continue;
         };
+        let original = cur;
         let (old, cur) = rekey_lists(&new, old, cur);
+        let (old, cur) = rekey_tracks(on, nn, &new, old, cur);
         let Some(new) = new.retargeted(c) else {
             continue;
         };
@@ -2334,10 +2336,116 @@ fn carry(doc: &Document, c: NodeId, s_old: NodeId, s_new: NodeId, keep: Keep) ->
         // `rewrite` lands it in the copy's once it knows which of the instance's
         // layers copies which.
         use crate::propagate::{op_at, ref_at_source};
+        let renamed = cur.clone();
         let cur = op_at(doc, c, cur, ref_at_source);
-        out.extend(crate::propagate::follow(&new, &old, &cur, c));
+        match crate::propagate::follow(&new, &old, &cur, c) {
+            Some(op) => out.push(op),
+            // Tracks renamed to the new variant's items land even where nothing
+            // else changed, so none names an item the copy no longer holds.
+            None if matches!(renamed, Operation::SetTracks { .. }) && renamed != *original => {
+                out.push(renamed);
+            }
+            None => {}
+        }
     }
     out
+}
+
+/// For tracks, `old`'s and `cur`'s renamed into `new`'s terms: each item a
+/// track keys (a fill, a stroke, an effect) by the position map `rekey_lists`
+/// gives those lists between variants `on` and `nn`, then each track to `new`'s
+/// track of the same property and side where its own id has no match there.
+fn rekey_tracks(
+    on: &Node,
+    nn: &Node,
+    new: &Operation,
+    old: Operation,
+    cur: Operation,
+) -> (Operation, Operation) {
+    use crate::motion::{Property as P, Track};
+    let Operation::SetTracks { tracks: n, .. } = new else {
+        return (old, cur);
+    };
+    let (fills, strokes, effects) = (
+        position_map(&nn.paint().fills, &on.paint().fills),
+        position_map(&nn.paint().strokes, &on.paint().strokes),
+        position_map(nn.effects(), on.effects()),
+    );
+    let item = |m: &FxHashMap<ItemId, ItemId>, i: ItemId| m.get(&i).copied().unwrap_or(i);
+    let property = |p: P| match p {
+        P::Fill(i) => P::Fill(item(&fills, i)),
+        P::StopColor { fill, stop } => P::StopColor {
+            fill: item(&fills, fill),
+            stop,
+        },
+        P::StrokeColor(i) => P::StrokeColor(item(&strokes, i)),
+        P::StrokeWidth(i) => P::StrokeWidth(item(&strokes, i)),
+        P::TrimStart(i) => P::TrimStart(item(&strokes, i)),
+        P::TrimEnd(i) => P::TrimEnd(item(&strokes, i)),
+        P::ShadowX(i) => P::ShadowX(item(&effects, i)),
+        P::ShadowY(i) => P::ShadowY(item(&effects, i)),
+        P::ShadowBlur(i) => P::ShadowBlur(item(&effects, i)),
+        P::ShadowSpread(i) => P::ShadowSpread(item(&effects, i)),
+        P::ShadowColor(i) => P::ShadowColor(item(&effects, i)),
+        P::Blur(i) => P::Blur(item(&effects, i)),
+        p => p,
+    };
+    let renamed = |list: &[Keyed<Track>]| -> Vec<Keyed<Track>> {
+        list.iter()
+            .map(|t| {
+                t.map(|v| Track {
+                    property: property(v.property),
+                    ..v.clone()
+                })
+            })
+            .collect()
+    };
+    let (Operation::SetTracks { id: oi, tracks: o }, Operation::SetTracks { id: ci, tracks: c }) =
+        (&old, &cur)
+    else {
+        return (old, cur);
+    };
+    let (o, c) = (renamed(o), renamed(c));
+    let has = |list: &[Keyed<Track>], id: ItemId| list.iter().any(|k| k.id == id);
+    let ids: FxHashMap<ItemId, ItemId> = o
+        .iter()
+        .filter(|t| !has(n, t.id))
+        .filter_map(|t| {
+            let m = n.iter().find(|m| {
+                !has(&o, m.id)
+                    && m.value.property.slot() == t.value.property.slot()
+                    && m.value.by_parent == t.value.by_parent
+            })?;
+            Some((t.id, m.id))
+        })
+        .collect();
+    let rename = |list: Vec<Keyed<Track>>| -> Vec<Keyed<Track>> {
+        list.into_iter()
+            .map(|k| Keyed::new(item(&ids, k.id), k.value))
+            .collect()
+    };
+    (
+        Operation::SetTracks {
+            id: *oi,
+            tracks: rename(o),
+        },
+        Operation::SetTracks {
+            id: *ci,
+            tracks: rename(c),
+        },
+    )
+}
+
+/// `old`'s item ids that have no match in `new`, each to `new`'s item at the
+/// same place whose own id is not in `old`: two variants made apart share no
+/// item ids, and matching by position is what a switch means.
+fn position_map<T>(new: &[Keyed<T>], old: &[Keyed<T>]) -> FxHashMap<ItemId, ItemId> {
+    let has = |list: &[Keyed<T>], id: ItemId| list.iter().any(|k| k.id == id);
+    old.iter()
+        .enumerate()
+        .filter(|(i, o)| !has(new, o.id) && new.get(*i).is_some_and(|n| !has(old, n.id)))
+        .map(|(i, o)| (o.id, new[i].id))
+        .collect()
 }
 
 /// For a keyed list, `old`'s and `cur`'s items renamed to `new`'s ids **by
@@ -2346,14 +2454,6 @@ fn carry(doc: &Document, c: NodeId, s_old: NodeId, s_new: NodeId, keep: Keep) ->
 /// means. Anything else passes through.
 fn rekey_lists(new: &Operation, old: &Operation, cur: &Operation) -> (Operation, Operation) {
     use Operation as O;
-    fn map_ids<T: Clone>(new: &[Keyed<T>], old: &[Keyed<T>]) -> FxHashMap<ItemId, ItemId> {
-        let has = |list: &[Keyed<T>], id: ItemId| list.iter().any(|k| k.id == id);
-        old.iter()
-            .enumerate()
-            .filter(|(i, o)| !has(new, o.id) && new.get(*i).is_some_and(|n| !has(old, n.id)))
-            .map(|(i, o)| (o.id, new[i].id))
-            .collect()
-    }
     fn apply<T: Clone>(list: &[Keyed<T>], map: &FxHashMap<ItemId, ItemId>) -> Vec<Keyed<T>> {
         list.iter()
             .map(|k| Keyed::new(map.get(&k.id).copied().unwrap_or(k.id), k.value.clone()))
@@ -2363,7 +2463,7 @@ fn rekey_lists(new: &Operation, old: &Operation, cur: &Operation) -> (Operation,
         ($($v:ident { $f:ident }),*) => {
             match (new, old, cur) {
                 $((O::$v { $f: n, .. }, O::$v { id: oi, $f: o }, O::$v { id: ci, $f: c }) => {
-                    let m = map_ids(n, o);
+                    let m = position_map(n, o);
                     (O::$v { id: *oi, $f: apply(o, &m) }, O::$v { id: *ci, $f: apply(c, &m) })
                 })*
                 _ => (old.clone(), cur.clone()),

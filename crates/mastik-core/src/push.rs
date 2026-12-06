@@ -216,7 +216,8 @@ fn field_push(
     // A brush link or a pattern source is pushed in the main's terms: the
     // instance's copy of the main's layer is pushed as the main's layer.
     let at_source = |op| propagate::op_at(doc, c, op, propagate::ref_at_source);
-    let (mine, theirs) = (at_source(of(c)?), of(target)?);
+    let mine = reset::pushed_side(doc, c, at_source(of(c)?));
+    let theirs = of(target)?;
     let (Ok(r), Ok(m), Ok(t)) = (
         serde_json::to_value(at_source(reset.retargeted(c)?)),
         serde_json::to_value(&mine),

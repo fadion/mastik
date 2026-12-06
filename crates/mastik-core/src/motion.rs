@@ -230,6 +230,19 @@ impl Property {
         }
     }
 
+    /// This property with the path layer it names passed through `f`. A copy
+    /// within a document never calls it (the copy travels the same outline);
+    /// vendoring into another does, where the published id names nothing.
+    pub fn map_layers(self, f: &mut impl FnMut(NodeId) -> NodeId) -> Property {
+        match self {
+            Property::Path { layer, turn } => Property::Path {
+                layer: f(layer),
+                turn,
+            },
+            p => p,
+        }
+    }
+
     /// The property with what it may change without becoming another left out:
     /// a path track's layer and turn. One timeline keys each slot once.
     pub fn slot(self) -> Property {
@@ -402,9 +415,9 @@ pub enum MotionError {
     BadEase,
     #[error("two tracks on one layer share the id {0:?}")]
     DuplicateTrack(ItemId),
-    #[error("{0:?} is keyed twice by one timeline")]
+    #[error("the {} is keyed twice by one timeline", .0.word())]
     DuplicateProperty(Property),
-    #[error("{0:?} may be keyed by one of the instance's two timelines only")]
+    #[error("the {} may be keyed by one of the instance's two timelines only", .0.word())]
     TwoOwners(Property),
     #[error(
         "a layer moving along a path keys no rotation or scale: CSS turns and scales outside \
@@ -617,6 +630,22 @@ impl Drive {
     /// Whether the timeline plays over time.
     pub fn is_time(&self) -> bool {
         matches!(self, Drive::Time)
+    }
+
+    /// This drive with the scrolling frame it names passed through `f`.
+    pub fn map_layers(self, f: &mut impl FnMut(NodeId) -> NodeId) -> Drive {
+        match self {
+            Drive::Scroll {
+                frame: Some(fr),
+                from,
+                to,
+            } => Drive::Scroll {
+                frame: Some(f(fr)),
+                from,
+                to,
+            },
+            d => d,
+        }
     }
 }
 

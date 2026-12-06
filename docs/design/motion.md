@@ -112,6 +112,7 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | `Ramp` | the blur is progressive; CSS blurs evenly |
 | `Dashed` | a trim, on a dashed stroke: CSS trims a stroke with its dash pattern |
 | `PerSide` | a trim, on a stroke laid side by side (`geometry::effective_sides`), which has no one outline to trim |
+| `OwnSides` | a stroke's width, on a stroke drawn with a width per side (`build::draws_own_sides`), which draws none of `width` |
 | `NoCorners`, `SplitCorners` | not a frame or rectangle; its corners are not linked |
 | `NoSize` | the kind has no box of its own (`NodeKind::box_size`) |
 | `Turned` | a path, on a layer whose rotation or scale is keyed |
@@ -119,7 +120,9 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | `NoPath` | the path's layer is gone, is the layer itself, or has no outline (`keying::is_route`: `geometry::local_path` is some) |
 
 `Refusal::lets_go` says whether a removal of the track still passes: every field refusal does,
-since the field changed after it was keyed; the layer refusals do not. The scope is the layer's
+since the field changed after it was keyed; the layer refusals do not. A track whose field was
+bound after it was keyed writes nothing over the binding when its layer is settled
+(`keying::bound`, in `settle_node`). The scope is the layer's
 owner, else the instance whose inside it is (`keying::inside_of`), which
 plays its main's timeline: a layer inside an instance keys an override of its main's track. The
 editor
@@ -184,22 +187,33 @@ compose both, but for a React or Vue use (*Two owners in code*).
 - **A track is one field under the override rule.** `SetTracks` propagates `Mode::Items`: a copy
   follows its main's track — keys, eases and all — while it still equals the main's old one, and
   editing any key of a track on a copy overrides that whole track. Keys have no identity of their
-  own, so a per-key override would have nothing to match when the main adds or moves a key.
+  own, so a per-key override would have nothing to match when the main adds or moves a key. A
+  main's new track that would leave a copy's list one `motion::check` refuses (the copy's own
+  track of that property, its own path beside a rotation) stays off that copy, which reads as an
+  override (`propagate::track_items`), so a main's key never fails for a use far away.
 - **An overridden track still follows the field it keys**: a main's edit of a keyed field reaches
   the copy by a follow, and the copy's own track shifts with it as the main's did (`keying::settle`
   over the follows, *The design is the timeline at its design time*).
 - A reset puts back the main's track (`reset::state_ops` writes `SetTracks`), and push carries
   an instance's track to its main track by track.
+- **An instance root's `by_parent` tracks are its use, not an override**, as its placement is:
+  only the main-side tracks compare with the main's (`reset::overrides`), a reset puts the main's
+  back beside them, and a push leaves them on the root (`reset::pushed_side`).
 - **A clock follows field by field**: `SetClock` propagates `Mode::Fields`, as `SetPlay` does, so
   a copy keeps the settings it changed and follows the rest. `reset::state_ops` resets and pushes
   it too; the inspector names its override *Motion* (`card_of`).
 - **Detaching an instance writes its main's motion on** (`component::detach` through
-  `keying::detach_tracks`). The main's tracks that played on the instance's clock move onto the
+  `keying::detach_tracks`), and so does any edit that cuts an instance root loose and keeps it, a
+  main deleted or ungrouped (`keying::stranded`, a commit pass after `settle_links`). The main's tracks that played on the instance's clock move onto the
   timeline around it, each key at `delay + ms / speed`; the root's own `by_parent` tracks keep
   their times and stop being by_parent; the clock is cleared. A nested instance's main side is
-  untouched, since it still plays its own main's timeline. What cannot be carried is named on the
-  status line (*Detached; its motion plays without …*): its repeat, its direction, a negative
-  delay (taken as 0), and a root property both owners key, whose main's track goes. Each layer is
+  untouched, since it still plays its own main's timeline. A main whose timeline follows a scroll
+  or the view never read the clock, so its keys keep their times and the drive is what goes. What
+  cannot be carried is named on the status line (*Detached; its motion plays without …*) and in
+  MCP `detach_instance`'s answer (`component::Detached::said`): the drive, its repeat, its
+  direction, its start, its ends, a negative delay (taken as 0), keys the speed puts at one time
+  (merged), keys moved past the end of the timeline around (kept, never played), and a root
+  property both owners key, whose main's track goes. Each layer is
   then settled (`settle_node`) at the design time of the timeline it lands on, since its main's
   design time no longer applies: an offset re-zeroed there with the design moved by it, an
   absolute field set to its track's value there. A nested root settles its own side only.
@@ -240,7 +254,9 @@ compose both, but for a React or Vue use (*Two owners in code*).
   door nor the loader checks it, and readers skip a path that is gone or has no outline, leaving
   the layer where it stands. A copy keeps the reference, where a reaction's target inside the copied
   layers follows the copy (`remap_subtree`): what is travelled is the shape, not its place, so a duplicate, or an instance
-  following its main's path layer, moves the same.
+  following its main's path layer, moves the same. Vendoring a kit main is the exception, since
+  the published id names nothing in the consumer: `kit::vendor` and `kit::sync` point it at the
+  vendored copy of the outline (`Property::map_layers`).
 - **Every pose folds it in**: `keying::along` gives the path's share of a pose, reading the design
   distance from the track at its own side's design time (`keying::design_ms_of`), and
   `keying::follow` adds it. `keying::pose_ops` (the playhead), the player's `pose_now` and the
@@ -254,7 +270,7 @@ compose both, but for a React or Vue use (*Two owners in code*).
   | `Drive` | Time follows |
   | --- | --- |
   | `Time` (default) | the clock, from when its owner is shown |
-  | `Scroll { frame, from, to }` | a scroller's offset from `from` to `to` px, down, or across for a frame that scrolls only sideways. `frame` is one of the screen's scrolling frames; `None` is the screen's own scroll, or on a main the nearest scrolling frame above each use |
+  | `Scroll { frame, from, to }` | a scroller's offset from `from` to `to` px, down, or across for a frame that scrolls only sideways. `frame` is one of the screen's scrolling frames, and a copy or a vendored main names its own copy of it (`Drive::map_layers`); `None` is the screen's own scroll, or on a main the nearest scrolling frame above each use |
   | `View(ViewRange)` | each use of a main as it crosses its scroller's view; a main's timeline only, each use its own subject |
 
 - **`ViewRange` is CSS's view timeline ranges**: `Enter`, `Cover`, `Exit`, `Contain`, whose
@@ -305,8 +321,10 @@ export's checks call the same functions, so they all agree.
   may.
 - **`timeline_at(clock, length, elapsed)`**: CSS's `animation-*` arithmetic — delay (negative
   starts part-way in), speed, iterations, direction and fill mode (`Ends`: design, first key,
-  last key, both) — answering a time on the timeline or `At::Design`. *Hold* shows the frame its
-  negative delay picks. `Timeline::clock()` gives a screen's clock, `InstanceClock::over` an
+  last key, both) — answering a time on the timeline or `At::Design`. *Hold* is CSS's paused
+  animation at its start: the negative delay is its active time, read through the direction and
+  the ends like any other, so it shows the frame the exported `paused` animation shows.
+  `Timeline::clock()` gives a screen's clock, `InstanceClock::over` an
   instance's.
 - **`pose(tracks, by_parent, ms)`** gathers one owner's tracks into a `Pose`: the offsets, the
   opacity, and every other absolute property in `Pose::values`, each bounded number clamped to its

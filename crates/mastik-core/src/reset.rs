@@ -499,11 +499,60 @@ pub fn overrides(doc: &Document, id: NodeId) -> Vec<Override> {
         };
         // A main's brush or pattern source reads as the instance's own copy of it.
         let theirs = crate::propagate::op_at(doc, id, theirs, crate::propagate::ref_at_copy);
-        if let Some(o) = compare(&theirs, cur) {
-            out.push(o);
-        }
+        let o = match own_place {
+            true => root_tracks(&theirs, cur).unwrap_or_else(|| compare(&theirs, cur)),
+            false => compare(&theirs, cur),
+        };
+        out.extend(o);
     }
     out
+}
+
+/// An own-placed root's tracks against its main's, `None` for any other field.
+/// The root's `by_parent` tracks are its use on the timeline around it, as its
+/// placement is: only the main-side tracks compare, and the reset puts the main's
+/// back beside the root's own `by_parent` ones.
+fn root_tracks(theirs: &Operation, cur: &Operation) -> Option<Option<Override>> {
+    let (Operation::SetTracks { id, tracks: s }, Operation::SetTracks { tracks: c, .. }) =
+        (theirs, cur)
+    else {
+        return None;
+    };
+    let (s, mine) = (main_side(s), main_side(c));
+    let units = item_units(&s, &mine);
+    Some((units > 0).then(|| {
+        let screen = c.iter().filter(|t| t.value.by_parent).cloned();
+        Override {
+            reset: Operation::SetTracks {
+                id: *id,
+                tracks: s.into_iter().chain(screen).collect(),
+            },
+            units,
+        }
+    }))
+}
+
+/// The tracks of `tracks` that belong to the layer's own (its main's) timeline.
+fn main_side(tracks: &[Keyed<crate::motion::Track>]) -> Vec<Keyed<crate::motion::Track>> {
+    tracks
+        .iter()
+        .filter(|t| !t.value.by_parent)
+        .cloned()
+        .collect()
+}
+
+/// `op` as a push from the copy `id` carries it: an own-placed root's tracks
+/// without its `by_parent` ones, which are its use and never its main's.
+pub(crate) fn pushed_side(doc: &Document, id: NodeId, op: Operation) -> Operation {
+    match op {
+        Operation::SetTracks { id: at, tracks } if placement_is_own(doc, id) => {
+            Operation::SetTracks {
+                id: at,
+                tracks: main_side(&tracks),
+            }
+        }
+        op => op,
+    }
 }
 
 /// The field an operation writes, without its subject: the variant, and the patch
