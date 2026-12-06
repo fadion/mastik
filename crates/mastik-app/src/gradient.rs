@@ -867,7 +867,8 @@ impl MastikApp {
             return from.clone();
         };
         let travel = crate::panels::thrown(xf, xf.inverse() * press, world, Vec2::ZERO, shift);
-        let offset = s.offset + travel;
+        // Held to the X and Y fields' range, so repeated drags never pile up past it.
+        let offset = crate::panels::offset_in_reach(s.offset + travel);
         let mut out = from.clone();
         if let mastik_core::EffectKind::DropShadow(s) | mastik_core::EffectKind::InnerShadow(s) =
             &mut out.kind
@@ -1840,8 +1841,8 @@ mod canvas_tests {
     /// off the handle moves the offset by the pointer's travel alone, as one undo
     /// step that leaves the rect where it was.
     ///
-    /// flip: `offset_drag_effect` throwing to the pointer itself (no `held - press`)
-    /// → fails at the offset assertion (102 across, not 90).
+    /// flip: `offset_drag_effect` reading the pointer's place rather than its
+    /// travel since the press → fails at the offset assertion (102 across, not 90).
     #[test]
     fn a_shadows_handle_moves_its_offset_by_the_pointers_travel() {
         let ctx = crate::theme::test_context();
@@ -1918,6 +1919,43 @@ mod canvas_tests {
             app.session.history.undo_depth(),
             depth,
             "a drag brought back makes no step"
+        );
+    }
+
+    /// A drag carrying the offset past the inspector's range stops at it, so
+    /// repeated drags never pile the offset up beyond what the field offers.
+    ///
+    /// flip: `offset_drag_effect` adding the travel unclamped → fails at "held to
+    /// the range".
+    #[test]
+    fn a_shadow_offset_dragged_past_its_range_stops_at_it() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_shadow(&ctx);
+        app.session.commit(Transaction(vec![Operation::SetEffects {
+            id,
+            effects: mastik_core::keyed_by_position([Effect::new(
+                mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+                    offset: Vec2::new(9_995.0, 0.0),
+                    ..Default::default()
+                }),
+            )]),
+        }]));
+        // The box's centre is (100, 50), so the handle sits at (10 095, 50).
+        let handle = Point::new(10_095.0, 50.0);
+        app.session.camera.center = handle;
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        assert!(app.edited_shadow().is_some(), "fixture: the handle is up");
+        drag(
+            &ctx,
+            &mut app,
+            handle,
+            handle + Vec2::new(20.0, 0.0),
+            Default::default(),
+        );
+        assert_eq!(
+            offset(&app, id),
+            Vec2::new(10_000.0, 0.0),
+            "held to the range"
         );
     }
 

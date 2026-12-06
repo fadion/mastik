@@ -1004,7 +1004,7 @@ pub(super) fn popup_rule(ui: &mut egui::Ui) {
 }
 
 mod effect_tile;
-pub(crate) use effect_tile::thrown;
+pub(crate) use effect_tile::{offset_in_reach, thrown};
 
 /// An effect's blend mode combo, `width` wide and [`ui::CONTROL_H`] tall: a
 /// shadow's and a noise's. Pass through is left out, since an effect is no

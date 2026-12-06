@@ -183,6 +183,13 @@ fn carry(xf: Affine, v: Vec2) -> Vec2 {
     Vec2::new(c[0] * v.x + c[2] * v.y, c[1] * v.x + c[3] * v.y)
 }
 
+/// `offset` held to the X and Y fields' range, `±MAX_OFFSET` on each axis; a
+/// fraction within it is kept.
+pub(crate) fn offset_in_reach(offset: Vec2) -> Vec2 {
+    let reach = super::MAX_OFFSET;
+    Vec2::new(offset.x.clamp(-reach, reach), offset.y.clamp(-reach, reach))
+}
+
 /// The offset a throw makes with the pointer at `world`: the shadow's centre put
 /// there, read in the layer's own space (`xf` its world transform, `centre` its
 /// box's centre) and rounded to whole units. Under Shift the axis that moved
