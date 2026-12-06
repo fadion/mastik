@@ -1753,8 +1753,11 @@ fn a_drag_scrolls_the_frame_that_scrolls_its_way() {
 
 /// A drag nothing in the prototype takes is left to the shell, for its stage;
 /// one a scrolling frame takes is not, and neither is a press not yet a drag.
+/// A sideways carousel takes a sideways drag and leaves an upward one.
 ///
-/// flip: `pointer_move` never setting `taken` → fails at "the frame took it".
+/// flip: `pointer_move` never setting `taken` → fails at "the frame took it";
+/// counting any scrolling frame as taking the drag → fails at "across the
+/// carousel".
 #[test]
 fn a_drag_nothing_takes_is_left_to_the_shell() {
     let mut fx = Fx::new();
@@ -1762,14 +1765,31 @@ fn a_drag_nothing_takes_is_left_to_the_shell() {
     fx.rect(a, "Card", 0.0, 0.0, 200.0, 40.0);
     let list = fx.node(a, "List", frame_kind(200.0, 40.0), (0.0, 60.0));
     fx.rect(list, "Rows", 0.0, 0.0, 200.0, 200.0);
-    fx.play_settings(
-        list,
-        LayerPlay {
-            scroll: ScrollAxis::Vertical,
-            ..LayerPlay::default()
-        },
-    );
+    let carousel = fx.node(a, "Carousel", frame_kind(200.0, 20.0), (0.0, 40.0));
+    fx.rect(carousel, "Cards", 0.0, 0.0, 600.0, 20.0);
+    for (id, scroll) in [
+        (list, ScrollAxis::Vertical),
+        (carousel, ScrollAxis::Horizontal),
+    ] {
+        fx.play_settings(
+            id,
+            LayerPlay {
+                scroll,
+                ..LayerPlay::default()
+            },
+        );
+    }
     let mut p = fx.play(a);
+    p.input(Input::PointerDown(Point::new(100.0, 50.0)));
+    p.input(Input::PointerMove(Point::new(100.0, 30.0)));
+    assert!(p.drag_left(), "up across the carousel");
+    p.input(Input::PointerUp(Point::new(100.0, 30.0)));
+    p.input(Input::PointerDown(Point::new(100.0, 50.0)));
+    p.input(Input::PointerMove(Point::new(70.0, 50.0)));
+    assert!(!p.drag_left(), "the carousel took a sideways drag");
+    p.input(Input::PointerUp(Point::new(70.0, 50.0)));
+    assert_eq!(p.scroll_offset(carousel), Vec2::new(30.0, 0.0));
+
     p.input(Input::PointerDown(Point::new(100.0, 20.0)));
     assert!(!p.drag_left(), "a press is no drag");
     p.input(Input::PointerMove(Point::new(100.0, 5.0)));

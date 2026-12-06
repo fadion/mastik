@@ -456,29 +456,31 @@ impl Player {
                     false => self.follower(&press.chain).map(|l| (l, self.moved(l))),
                 };
                 let dragged = !press.swipe && self.fire(&press.chain, &|t| *t == Trigger::Drag);
+                // Whether `f` has room to scroll the way the drag goes.
+                let along = |f: &NodeId| {
+                    let reach = self.clamp_scroll(*f, Vec2::new(f64::MAX, f64::MAX));
+                    match side {
+                        Side::Left | Side::Right => reach.x > 0.0,
+                        Side::Up | Side::Down => reach.y > 0.0,
+                    }
+                };
                 if !press.swipe && !dragged && press.follower.is_none() {
                     // The nearest frame scrolling the way the drag goes, so a
                     // vertical drag on a carousel scrolls the page under it.
-                    let along = match side {
-                        Side::Left | Side::Right => ScrollAxis::Horizontal,
-                        Side::Up | Side::Down => ScrollAxis::Vertical,
-                    };
                     let scrolls = |f: &NodeId| self.scrolls(*f);
-                    press.scroller = press
-                        .chain
-                        .iter()
-                        .copied()
-                        .find(|f| matches!(scrolls(f), ScrollAxis::Both) || scrolls(f) == along)
-                        .or_else(|| {
-                            let mut chain = press.chain.iter().copied();
-                            chain.find(|f| scrolls(f) != ScrollAxis::None)
-                        });
+                    press.scroller = press.chain.iter().copied().find(along).or_else(|| {
+                        let mut chain = press.chain.iter().copied();
+                        chain.find(|f| scrolls(f) != ScrollAxis::None)
+                    });
                     if let Some(f) = press.scroller {
                         press.scroll_start = self.scroll_offset(f);
                     }
                 }
-                press.taken =
-                    press.swipe || dragged || press.follower.is_some() || press.scroller.is_some();
+                // A frame scrolling only across the drag leaves it to the shell.
+                press.taken = press.swipe
+                    || dragged
+                    || press.follower.is_some()
+                    || press.scroller.as_ref().is_some_and(along);
                 used = true;
             }
             if let Some(f) = press.scroller {
