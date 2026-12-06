@@ -253,6 +253,12 @@ fn radius_of(kind: &crate::NodeKind) -> Result<f64, Refusal> {
     }
 }
 
+/// Whether `property`'s field on `n` is bound to a variable, which a track
+/// keyed before the binding must not write over.
+pub fn bound(n: &crate::Node, property: Property) -> bool {
+    field_keyable(n, property) == Err(Refusal::Bound)
+}
+
 /// Whether `property` of `n` itself may carry a track, past where its layer
 /// may: the field is there, of the kind keyed, and bound to no variable.
 fn field_keyable(n: &crate::Node, property: Property) -> Result<(), Refusal> {
@@ -988,10 +994,11 @@ pub fn settle_node(
     let ms = f64::from(design_ms);
     let mut opacity = None;
     let mut values = Vec::new();
-    for t in tracks
-        .iter()
-        .filter(|t| t.by_parent == by_parent && t.property.neutral().is_none())
-    {
+    // A field bound since it was keyed keeps its binding: the track writes
+    // nothing over it, as `field_keyable` keys nothing over one.
+    for t in tracks.iter().filter(|t| {
+        t.by_parent == by_parent && t.property.neutral().is_none() && !bound(n, t.property)
+    }) {
         match (t.property, sample(t, ms)) {
             (Property::Opacity, Value::Number(v)) if (v - f64::from(n.opacity())).abs() > 1e-6 => {
                 opacity = Some(v);

@@ -1476,6 +1476,62 @@ fn per_side_strokes_chart_parts_and_list_copies_are_refused() {
     );
 }
 
+/// A field bound to a variable after it was keyed keeps its binding when its
+/// layer is settled at another design time: the track writes no value over it.
+///
+/// flip: `settle_node` passing bound fields to `value_ops` → fails at "the
+/// width stays bound".
+#[test]
+fn settling_writes_no_value_over_a_bound_field() {
+    use mastik_core::{Cell, VarKind};
+    let mut f = fixture();
+    let mode = f.ids.mint_mode();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: mastik_core::Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        }]))
+        .unwrap();
+    let num = variable(
+        &mut f.doc,
+        &mut f.ids,
+        VarKind::Number,
+        (mode, Cell::Number(10.0)),
+    );
+    let wide = numbers(&mut f.ids, Property::Width, &[(0, 10.0), (500, 200.0)]);
+    let fade = numbers(&mut f.ids, Property::Opacity, &[(0, 1.0), (500, 0.2)]);
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTracks {
+            id: f.card,
+            tracks: vec![wide, fade],
+        }]))
+        .unwrap();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetSizeVars {
+                id: f.card,
+                vars: [Some(num), None],
+            },
+            Operation::SetOpacityVar {
+                id: f.card,
+                var: Some(num),
+            },
+        ]))
+        .unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tracks = f.doc.get(f.card).unwrap().tracks().to_vec();
+    let ops = keying::settle_node(&f.doc, &res, f.card, tracks, 500, false);
+    commit(&mut f.doc, &mut f.ids, Transaction(ops));
+    let n = f.doc.get(f.card).unwrap();
+    assert_eq!(n.size_vars()[0], Some(num), "the width stays bound");
+    assert_eq!(n.opacity_var(), Some(num), "the opacity stays bound");
+}
+
 /// An edit of a keyed number outside Motion mode shifts its track by the change
 /// (a stroke's width, the radius, the width); a colour or visibility edit
 /// becomes the track's key at the design time.

@@ -120,7 +120,9 @@ having no owner, being a mask, a chart part or a list copy (a list staggers its 
 | `NoPath` | the path's layer is gone, is the layer itself, or has no outline (`keying::is_route`: `geometry::local_path` is some) |
 
 `Refusal::lets_go` says whether a removal of the track still passes: every field refusal does,
-since the field changed after it was keyed; the layer refusals do not. The scope is the layer's
+since the field changed after it was keyed; the layer refusals do not. A track whose field was
+bound after it was keyed writes nothing over the binding when its layer is settled
+(`keying::bound`, in `settle_node`). The scope is the layer's
 owner, else the instance whose inside it is (`keying::inside_of`), which
 plays its main's timeline: a layer inside an instance keys an override of its main's track. The
 editor
