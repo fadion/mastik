@@ -5075,7 +5075,17 @@ impl MastikApp {
             return;
         };
         let ops = mastik_core::variant::reset_property(&self.session.doc, &[root], &p);
-        self.session.commit(Transaction(ops));
+        self.past_rewrite(|app| app.session.commit(Transaction(ops)));
+    }
+
+    /// `commit` run past the commit-door rewrite, as every reset and push is: it
+    /// puts stated values back, which in Motion mode are never a key at the
+    /// playhead.
+    pub(crate) fn past_rewrite<R>(&mut self, commit: impl FnOnce(&mut Self) -> R) -> R {
+        self.session.set_past_rewrite(true);
+        let out = commit(self);
+        self.session.set_past_rewrite(false);
+        out
     }
 
     /// *Restore children* from the context menu. Scoped by the row's fold (`row_folded`):
@@ -5099,7 +5109,7 @@ impl MastikApp {
         // As in `reset_tx`, so a restore is never read as the hand's placement or resize.
         let tx = self.placement_stated(Transaction(ops));
         let tx = self.items_stated(tx);
-        if let Err(e) = self.session.try_commit(tx) {
+        if let Err(e) = self.past_rewrite(|app| app.session.try_commit(tx)) {
             self.session.fail(format!("Cannot restore: {e}"));
         }
     }
@@ -5108,7 +5118,7 @@ impl MastikApp {
     /// the scope of its own reset. One transaction. No toast.
     pub(crate) fn reset_selection(&mut self, kind: mastik_core::reset::Kind) {
         if let Some(tx) = self.reset_tx(kind)
-            && let Err(e) = self.session.try_commit(tx)
+            && let Err(e) = self.past_rewrite(|app| app.session.try_commit(tx))
         {
             self.session.fail(format!("Cannot reset: {e}"));
         }

@@ -1523,7 +1523,7 @@ fn a_key_inside_an_instance_overrides_its_track_and_resets() {
 /// back on the copy: it is not keyed at the playhead, and the copy's track
 /// still follows its main's.
 ///
-/// flip: `commit_reset` leaving `set_past_rewrite` off → fails at "the copy is
+/// flip: `commit_reset` committing without `past_rewrite` → fails at "the copy is
 /// back on its main".
 #[test]
 fn a_fields_reset_at_the_playhead_is_not_a_key_edit() {
@@ -1572,6 +1572,59 @@ fn a_fields_reset_at_the_playhead_is_not_a_key_edit() {
     assert_eq!(
         crate::motion::track_state(&f.app.session.doc, copy, item),
         Some(ItemState::Follows)
+    );
+}
+
+/// The context menu's *Reset instance* in Motion mode off the design time puts
+/// the main's values back on the copy, as the card's reset does: no key at the
+/// playhead.
+///
+/// flip: `reset_selection` committing without `past_rewrite` → fails at "the
+/// copy is back on its main".
+#[test]
+fn reset_instance_at_the_playhead_is_not_a_key_edit() {
+    use mastik_core::reset::ItemState;
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetComponent {
+                id: f.screen,
+                component: true,
+            }]))
+    );
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        f.screen,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    let copy = f.app.session.doc.get(instance).unwrap().children()[0];
+    let item = f.app.session.doc.get(copy).unwrap().tracks()[0].id;
+    let design = f.app.session.doc.get(copy).unwrap().transform();
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTransform {
+                id: copy,
+                transform: Affine::translate((7.0, 0.0)) * design,
+            }]))
+    );
+    f.app.session.selection.set_one(copy);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.reset_selection(mastik_core::reset::Kind::All);
+    let n = f.app.session.doc.get(copy).unwrap();
+    assert_eq!(n.transform(), design, "the copy is back on its main");
+    assert_eq!(
+        crate::motion::track_state(&f.app.session.doc, copy, item),
+        Some(ItemState::Follows),
+        "its track follows"
     );
 }
 

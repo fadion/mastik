@@ -6720,10 +6720,11 @@ impl MastikApp {
                 });
             } else if let (Some(_), Some(src)) = (restore, source.as_deref()) {
                 // A ghost row's restore is the whole list back as the main has it.
-                app.write_fill_list(scope, src.to_vec());
+                app.past_rewrite(|app| app.write_fill_list(scope, src.to_vec()));
             } else if let (Some(item), Some(src)) = (reset.map(|i| fills[i].id), source.as_deref())
             {
-                app.write_fill_list(scope, mastik_core::reset::reset_item(src, fills, item));
+                let list = mastik_core::reset::reset_item(src, fills, item);
+                app.past_rewrite(|app| app.write_fill_list(scope, list));
             } else if let Some(i) = toggle {
                 let mut next = fills.to_vec();
                 next[i].visible = !next[i].visible;
@@ -6901,11 +6902,12 @@ impl MastikApp {
                         paint::reordered_index(n, from, to, i)
                     });
                 } else if let (Some(_), Some(src)) = (restore, source.as_deref()) {
-                    app.write_strokes(scope, src.to_vec());
+                    app.past_rewrite(|app| app.write_strokes(scope, src.to_vec()));
                 } else if let (Some(item), Some(src)) =
                     (reset.map(|i| strokes[i].id), source.as_deref())
                 {
-                    app.write_strokes(scope, mastik_core::reset::reset_item(src, strokes, item));
+                    let list = mastik_core::reset::reset_item(src, strokes, item);
+                    app.past_rewrite(|app| app.write_strokes(scope, list));
                 } else if let Some(i) = toggle {
                     let mut next = strokes.to_vec();
                     next[i].visible = !next[i].visible;
@@ -11549,10 +11551,11 @@ impl MastikApp {
         if let (Some(list), [one]) = (list, subjects) {
             self.session
                 .name_step("Effects", effects_step_glyph(&effects, &list));
-            self.commit_edit(Transaction(vec![Operation::SetEffects {
+            let tx = Transaction(vec![Operation::SetEffects {
                 id: *one,
                 effects: list,
-            }]));
+            }]);
+            self.past_rewrite(|app| app.commit_edit(tx));
             return;
         }
         let Some(index) = acted else { return };

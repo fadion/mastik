@@ -872,8 +872,10 @@ transforms or resizes, or whose absolute fields it writes (opacity, visibility, 
 effects, size, corners), if they have tracks or *Auto-key* is on. An agent's edit
 over MCP (`Origin::Mcp`, or any commit made while an MCP call is answered, `run_script`'s
 included) is never rewritten: it names its keys itself (`set_track`), and the person's playhead
-is not its. Nor is a reset or a push (`Session::set_past_rewrite`), which puts stated values
-back. Nor is a layer whose tracks the transaction writes, or any layer when it writes the scope's
+is not its. Nor is a reset or a push, which puts stated values back: every door that commits one
+goes through `MastikApp::past_rewrite` (the Component card's reset, the context menu's *Reset
+instance*, *Reset <property>* and *Restore children*, a fill's, stroke's or effect's ↺ and ghost
+row, and *Push to main*). Nor is a layer whose tracks the transaction writes, or any layer when it writes the scope's
 timeline: that is the panel's own key edit or re-derivation (a key drag, *Clear keys*, *Move
 design time*, a track reset), which states the tracks and the design both, as `keying::settle`
 already assumes.
