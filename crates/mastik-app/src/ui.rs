@@ -12040,21 +12040,7 @@ pub fn paint_ease_thumb(
     let vals: Vec<f64> = (0..=STEPS)
         .map(|i| mastik_core::motion::eval::ease(curve, i as f64 / STEPS as f64))
         .collect();
-    let (lo, hi) = vals
-        .iter()
-        .fold((0.0_f64, 1.0_f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
-    let box_ = rect.shrink(1.5);
-    let line = vals
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            egui::pos2(
-                box_.left() + i as f32 / STEPS as f32 * box_.width(),
-                box_.bottom() - ((v - lo) / (hi - lo)) as f32 * box_.height(),
-            )
-        })
-        .collect();
-    p.add(egui::Shape::line(line, egui::Stroke::new(1.5, ink)));
+    paint_value_thumb(p, rect, &vals, ink);
 }
 
 /// A spring's thumbnail in `rect`, as [`paint_ease_thumb`] draws a curve's: its
@@ -12072,16 +12058,24 @@ pub fn paint_spring_thumb(
     let vals: Vec<f64> = (0..=STEPS)
         .map(|i| segment_progress(&spring, total * i as f64 / STEPS as f64, total))
         .collect();
+    paint_value_thumb(p, rect, &vals, ink);
+}
+
+/// The line both motion thumbnails draw: `vals`, evenly spaced from the left
+/// of `rect` to its right, 0 at the bottom and 1 at the top, the whole squeezed
+/// to fit whatever passes either.
+fn paint_value_thumb(p: &egui::Painter, rect: egui::Rect, vals: &[f64], ink: egui::Color32) {
     let (lo, hi) = vals
         .iter()
         .fold((0.0_f64, 1.0_f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
     let box_ = rect.shrink(1.5);
+    let last = vals.len().saturating_sub(1).max(1) as f32;
     let line = vals
         .iter()
         .enumerate()
         .map(|(i, v)| {
             egui::pos2(
-                box_.left() + i as f32 / STEPS as f32 * box_.width(),
+                box_.left() + i as f32 / last * box_.width(),
                 box_.bottom() - ((v - lo) / (hi - lo)) as f32 * box_.height(),
             )
         })
