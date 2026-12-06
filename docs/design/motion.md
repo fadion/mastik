@@ -677,7 +677,8 @@ the exported page and a take's video (`play.md`).
   moves nothing.
 - **A scroll-driven owner's time is its scroller's** (*Scroll-driven timelines*): `length ×
   clamp((offset − from) / (to − from), 0, 1)` (`Player::scrolled_share`), in view
-  `ViewRange::progress` of the use's drawn root, its world bounds, against its scroller's view
+  `ViewRange::progress` of the use's drawn root, its box in world space with strokes left out
+  (CSS's border box), against its scroller's view, measured by its box too
   (`Player::in_view`): the nearest scrolling frame above the use (`scroller_above`), else the
   stage. The clock is not read, though the owner still holds a clock entry to be shown, and a
   list's stagger is ignored. A named frame gone or not scrolling holds the design, as a scroll

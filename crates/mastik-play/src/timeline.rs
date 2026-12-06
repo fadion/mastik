@@ -353,19 +353,19 @@ impl Player {
     }
 
     /// Where the use `root` sits in its scroller's view now, down from the
-    /// view's top, its height, and the view's height, all in world units.
+    /// view's top, its height, and the view's height, all in world units. Each
+    /// is measured by its box (`rect`), strokes left out, as CSS measures a
+    /// view timeline's subject and scroller by their border boxes.
     fn in_view(&self, root: NodeId) -> Option<(f64, f64, f64)> {
-        let drawn = self.res.world_bounds(root)?;
+        let drawn = self.rect(root)?;
         match self.scroller_above(root) {
             Scroller::Frame(f) => {
-                let frame = self.res.world_bounds(f)?;
+                let frame = self.rect(f)?;
                 let top = drawn.min_y() - frame.min_y() - self.scroll_offset(f).y;
                 Some((top, drawn.height(), frame.height()))
             }
             Scroller::Stage => {
-                let screen = self
-                    .top_frame(root)
-                    .and_then(|s| self.res.world_bounds(s))?;
+                let screen = self.top_frame(root).and_then(|s| self.rect(s))?;
                 let (offset, room) = self.timelines.stage;
                 let view = if room > 0.0 { room } else { screen.height() };
                 Some((

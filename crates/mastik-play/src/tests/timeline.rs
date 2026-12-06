@@ -1559,6 +1559,37 @@ fn a_use_in_a_scrolling_frame_enters_that_frames_view() {
     assert!(close(o, 0.5), "half entered the feed: {o:?}");
 }
 
+/// In view measures the use and its scroller by their boxes, as CSS measures
+/// their border boxes: an 8 px outside stroke on either moves nothing.
+///
+/// flip: `in_view` measuring the stroked world bounds → fails at "by the
+/// boxes".
+#[test]
+fn in_view_measures_boxes_not_strokes() {
+    use mastik_core::motion::{Drive, ViewRange};
+    use mastik_core::node::{Stroke, StrokeAlign};
+    let (mut fx, [a, feed, badge]) = badge_in_a_feed(Drive::View(ViewRange::Enter), (10.0, 100.0));
+    for id in [feed, badge] {
+        let item = fx.ids.mint_item();
+        fx.apply(vec![Operation::SetStrokes {
+            id,
+            strokes: vec![Keyed::new(
+                item,
+                Stroke {
+                    brush: Brush::Solid(Color::BLACK).into(),
+                    width: 8.0,
+                    align: StrokeAlign::Outside,
+                    ..Default::default()
+                },
+            )],
+        }]);
+    }
+    let mut p = fx.play(a);
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 15.0), feed);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "by the boxes: {o:?}");
+}
+
 /// A main's timeline naming a scrolling frame inside the main follows each
 /// use's own copy of it.
 ///
