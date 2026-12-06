@@ -423,7 +423,12 @@ fn code(mut doc: Document, page: Option<&str>, index: usize) -> Result<Outcome, 
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let export = mastik_export::code::html::html_of(&doc, &res, &origins);
-    let found = fidelity::check_export(&doc, &res, &origins, &export, &browser, &dir)?;
+    // A refused comparison keeps nothing to look at, so its folder goes too.
+    let found = fidelity::check_export(&doc, &res, &origins, &export, &browser, &dir).inspect_err(
+        |_| {
+            let _ = std::fs::remove_dir_all(&dir);
+        },
+    )?;
     let mut text = String::new();
     let mut drifted = Vec::new();
     for d in &found.drifted {
@@ -710,5 +715,28 @@ mod tests {
             tally(1, 1, 1),
             "3 documents: 1 passed, 1 failed, 1 unreadable"
         );
+    }
+
+    /// A `check code` the comparison refuses (an empty page has no ink) answers
+    /// the error and leaves no temp folder behind. Skipped without a browser,
+    /// which the check looks for first.
+    /// flip: `code` returning the comparison's error before removing its folder
+    /// → fails at "the folder goes".
+    #[test]
+    fn a_refused_code_check_leaves_no_folder() {
+        if mastik_export::code::fidelity::browser().is_none() {
+            eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+            return;
+        }
+        let mut ids = mastik_core::IdSource::new(0xC0);
+        let doc = Document::new(ids.mint());
+        let index = 7_777;
+        let dir =
+            std::env::temp_dir().join(format!("mastik-check-code-{}-{index}", std::process::id()));
+        let Err(why) = code(doc, None, index) else {
+            panic!("an empty page is refused")
+        };
+        assert!(why.contains("no ink"), "{why}");
+        assert!(!dir.exists(), "the folder goes: {}", dir.display());
     }
 }
