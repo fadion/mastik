@@ -2,7 +2,7 @@
 //! sampled as the player plays it.
 
 use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
-use mastik_core::motion::{Ease, Key, Property, Timeline, Track, Value};
+use mastik_core::motion::{Drive, Ease, Key, Property, Repeat, Timeline, Track, Value};
 use mastik_core::prototype::Easing;
 use mastik_core::{
     Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
@@ -392,4 +392,119 @@ fn a_clip_is_judged_along_the_parents_axes() {
             .any(|n| n.as_str().unwrap().contains("outside “Window”"))
     });
     assert!(noted, "noted: {out}");
+}
+
+/// A 400×200 clipping *Screen* on a 1000 ms timeline (`drive`, repeating
+/// forever) holding a 20 px *Dot* at `at` keyed X 0 → `dx`, inside a clipping
+/// 400×200 *Window* when `window`; the screen a main when `main`.
+fn moving_dot(at: (f64, f64), dx: f64, window: bool, main: bool, drive: Drive) -> Document {
+    let mut ids = IdSource::new(0x7F);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [board, frame_id, dot] = [(); 3].map(|_| ids.mint());
+    let parent = if window { frame_id } else { board };
+    let mut ops = vec![frame(board, page, 400.0, (0.0, 0.0), "Screen")];
+    if window {
+        ops.push(frame(frame_id, board, 400.0, (0.0, 0.0), "Window"));
+        ops.push(Operation::SetClip {
+            id: frame_id,
+            clip: true,
+        });
+    }
+    ops.extend([
+        frame(dot, parent, 20.0, at, "Dot"),
+        Operation::SetClip {
+            id: board,
+            clip: true,
+        },
+        Operation::SetComponent {
+            id: board,
+            component: main,
+        },
+        Operation::SetTimeline {
+            id: board,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                repeat: Repeat::Forever,
+                drive,
+                ..Timeline::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: dot,
+            tracks: keyed_by_position([track(Property::X, &[(0, 0.0), (1000, dx)])]),
+        },
+    ]);
+    doc.apply(&Transaction(ops)).unwrap();
+    doc
+}
+
+/// Whether the read of `doc` notes a clip by a frame named `frame`.
+fn clip_noted(doc: &Document, frame: &str) -> bool {
+    let res = Resolved::rebuild(doc);
+    let out = timelines::read(doc, &res, None, &[]).unwrap();
+    out["notes"].as_array().is_some_and(|n| {
+        n.iter()
+            .any(|n| n.as_str().unwrap().contains(&format!("outside “{frame}”")))
+    })
+}
+
+/// A layer designed outside the frame that clips it is not noted for moving
+/// further out: it starts where the clip already hides it.
+///
+/// flip: `clipped` without the return for a layer starting outside → fails at
+/// "starts outside already".
+#[test]
+fn a_layer_starting_outside_its_clip_is_not_noted() {
+    let inside = moving_dot((0.0, 0.0), 500.0, true, false, Drive::Time);
+    assert!(
+        clip_noted(&inside, "Window"),
+        "fixture: moving out is noted"
+    );
+    let outside = moving_dot((500.0, 0.0), 100.0, true, false, Drive::Time);
+    assert!(!clip_noted(&outside, "Window"), "starts outside already");
+}
+
+/// A screen's edge is not a clip the read notes, since an entrance comes from
+/// off-screen; a main's edge is, as each use clips there.
+///
+/// flip: `clipped` counting the owner as clipping whatever it is → fails at
+/// "a screen's edge".
+#[test]
+fn a_screens_edge_is_no_clip_but_a_mains_is() {
+    let screen = moving_dot((0.0, 0.0), 500.0, false, false, Drive::Time);
+    assert!(!clip_noted(&screen, "Screen"), "a screen's edge");
+    let main = moving_dot((0.0, 0.0), 500.0, false, true, Drive::Time);
+    assert!(clip_noted(&main, "Screen"), "a main's edge");
+}
+
+/// Under a scroll drive the time asked for is the place on the timeline
+/// itself, never wrapped through the repeat: no `on_timeline_ms` is said.
+///
+/// flip: `on_timeline` sampling a scroll-driven timeline through its clock →
+/// fails at "the place itself".
+#[test]
+fn a_scroll_driven_read_samples_the_place_itself() {
+    let scroll = Drive::Scroll {
+        frame: None,
+        from: 0.0,
+        to: 600.0,
+    };
+    let read = |drive| {
+        let doc = moving_dot((0.0, 0.0), 100.0, false, false, drive);
+        let res = Resolved::rebuild(&doc);
+        timelines::read(&doc, &res, None, &[1500]).unwrap()["timelines"][0]["at"][0].clone()
+    };
+    let timed = read(Drive::Time);
+    assert_eq!(
+        timed["on_timeline_ms"], 500.0,
+        "fixture: time wraps: {timed}"
+    );
+    let scrolled = read(scroll);
+    assert!(
+        scrolled.get("on_timeline_ms").is_none()
+            && scrolled["layers"][0].get("on_timeline_ms").is_none(),
+        "the place itself: {scrolled}"
+    );
 }
