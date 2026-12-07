@@ -247,8 +247,7 @@ pub(crate) fn utf16_by_bom(bytes: &[u8]) -> Option<String> {
 /// What the watch last saw of the linked files: by path, the stat on disk.
 #[derive(Default)]
 pub(crate) struct ChartWatch {
-    next: f64,
-    focused: bool,
+    cadence: crate::kits::updates::Cadence,
     /// Every linked path and the stat it has on disk now; `None` when it is not
     /// there, or not a file the link may read.
     seen: Vec<(String, Option<(u64, u64)>)>,
@@ -865,8 +864,7 @@ impl MastikApp {
     /// when the window regains focus, as the tokens link is.
     pub(crate) fn watch_chart_links(&mut self, ctx: &egui::Context) {
         let (now, focused) = ctx.input(|i| (i.time, i.viewport().focused.unwrap_or(true)));
-        let regained = focused && !self.chart_watch.focused;
-        self.chart_watch.focused = focused;
+        let regained = self.chart_watch.cadence.regained(focused);
         let mut paths: Vec<String> = charts(&self.session.doc)
             .into_iter()
             .filter_map(|(_, c)| c.source.as_ref().map(|s| s.path.clone()))
@@ -886,13 +884,10 @@ impl MastikApp {
             self.chart_watch.seen.clear();
             return;
         }
-        if now < self.chart_watch.next && !regained && !new_path {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
-                self.chart_watch.next - now,
-            ));
+        if let Some(wait) = self.chart_watch.cadence.wait(now, regained || new_path) {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        self.chart_watch.next = now + crate::kits::updates::WATCH_EVERY;
         self.chart_watch.seen = paths
             .into_iter()
             .map(|p| {
@@ -1495,14 +1490,14 @@ mod tests {
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Current));
         std::fs::write(&path, "Category,Revenue,Units\nQ1,10,3\nQ2,12,4\nQ3,15,6\n").unwrap();
-        app.chart_watch.next = 0.0;
+        app.chart_watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Changed));
         app.update_linked_charts(&link.path);
         app.settle_chart_read();
         let chart = app.session.doc.get(id).and_then(|n| n.chart()).unwrap();
         assert_eq!(chart.table.rows.len(), 3, "the new row read in");
-        app.chart_watch.next = 0.0;
+        app.chart_watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Current));
         app.session.undo();
@@ -1603,7 +1598,7 @@ mod tests {
         };
         assert_eq!(rows(&app), 2, "imported with the first row as data");
         std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\n").unwrap();
-        app.chart_watch.next = 0.0;
+        app.chart_watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Changed));
         let link = app
@@ -1712,7 +1707,7 @@ mod tests {
         };
         assert_eq!((rows(&app, ids[0]), rows(&app, ids[1])), (1, 2), "fixture");
         std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\n").unwrap();
-        app.chart_watch.next = 0.0;
+        app.chart_watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         app.update_linked_charts(&path.to_string_lossy());
         app.settle_chart_read();
@@ -1822,7 +1817,7 @@ mod tests {
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![enter()]);
         assert!(app.chart_import.is_none(), "Enter replaced the data");
-        app.chart_watch.next = 0.0;
+        app.chart_watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(
             app.chart_link_state(id),

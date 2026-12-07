@@ -46,15 +46,48 @@ pub(crate) struct Waiting {
 /// seconds would be nearer the moment a kit publishes, and was ruled too often.
 pub(crate) const WATCH_EVERY: f64 = 45.0;
 
+/// The cadence of a watch of files on disk — the kits, the linked tables and
+/// the tokens link: a look every [`WATCH_EVERY`] seconds, and one the moment
+/// the window regains the focus, as the file has most likely just been saved
+/// in another window.
+#[derive(Default)]
+pub(crate) struct Cadence {
+    /// The input clock's time of the next look; 0 before the first.
+    next: f64,
+    /// Whether the window had the focus last frame.
+    focused: bool,
+}
+
+impl Cadence {
+    /// Note whether the window has the focus now; whether it just regained it.
+    pub(crate) fn regained(&mut self, focused: bool) -> bool {
+        let regained = focused && !self.focused;
+        self.focused = focused;
+        regained
+    }
+
+    /// At clock reading `now`, the wait until the next look; `None` when a look
+    /// is due (`forced` makes it due), the one after then set [`WATCH_EVERY`]
+    /// on.
+    pub(crate) fn wait(&mut self, now: f64, forced: bool) -> Option<f64> {
+        if now < self.next && !forced {
+            return Some(self.next - now);
+        }
+        self.next = now + WATCH_EVERY;
+        None
+    }
+
+    /// Make the next look due at once, as a test's clock needs.
+    #[cfg(test)]
+    pub(crate) fn look_now(&mut self) {
+        self.next = 0.0;
+    }
+}
+
 /// When the kits a document uses were last looked at (§15 D1020).
 #[derive(Default)]
 pub(crate) struct KitWatch {
-    /// The input clock's time of the next look; 0 before the first.
-    next: f64,
-    /// Whether the window had the focus last frame — a look is due the moment it
-    /// comes back, as the kit's author has most likely just published in another
-    /// window.
-    focused: bool,
+    cadence: Cadence,
 }
 
 /// The update popover's review of what to take: components unticked by their
@@ -135,16 +168,14 @@ impl MastikApp {
     /// [`Self::watch_kits`] at the clock reading `now`, answering how long until
     /// the next look — `None` when there is nothing to watch.
     pub(crate) fn watch_kits_at(&mut self, now: f64, focused: bool) -> Option<f64> {
-        let regained = focused && !self.kit_watch.focused;
-        self.kit_watch.focused = focused;
+        let regained = self.kit_watch.cadence.regained(focused);
         let used = self.used_kit_ids();
         if used.is_empty() {
             return None;
         }
-        if now < self.kit_watch.next && !regained {
-            return Some(self.kit_watch.next - now);
+        if let Some(wait) = self.kit_watch.cadence.wait(now, regained) {
+            return Some(wait);
         }
-        self.kit_watch.next = now + WATCH_EVERY;
         let own = self.session.doc.meta().id.clone();
         let library = kits_in(&self.library, own.as_deref());
         let mut stale = false;

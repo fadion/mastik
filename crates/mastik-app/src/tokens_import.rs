@@ -69,8 +69,7 @@ pub(crate) type Stat = Option<(u64, u64)>;
 /// When the linked file was last looked at, and what its look found.
 #[derive(Default)]
 pub(crate) struct TokensWatch {
-    next: f64,
-    focused: bool,
+    cadence: crate::kits::updates::Cadence,
     /// What `changes` was counted for: the link's path, the file's stat, and
     /// the applied copy.
     key: Option<(String, Stat, String)>,
@@ -505,8 +504,7 @@ impl MastikApp {
     /// changed since it was last applied.
     pub(crate) fn watch_tokens(&mut self, ctx: &egui::Context) {
         let (now, focused) = ctx.input(|i| (i.time, i.viewport().focused.unwrap_or(true)));
-        let regained = focused && !self.tokens_watch.focused;
-        self.tokens_watch.focused = focused;
+        let regained = self.tokens_watch.cadence.regained(focused);
         let Some(link) = self.session.doc.tokens_link() else {
             self.tokens_watch.changes = 0;
             self.tokens_watch.key = None;
@@ -517,13 +515,10 @@ impl MastikApp {
             .key
             .as_ref()
             .is_none_or(|(p, _, _)| *p != link.path);
-        if now < self.tokens_watch.next && !regained && !moved {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
-                self.tokens_watch.next - now,
-            ));
+        if let Some(wait) = self.tokens_watch.cadence.wait(now, regained || moved) {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        self.tokens_watch.next = now + WATCH_EVERY;
         let stat = on_disk(Path::new(&link.path));
         let key = (link.path.clone(), stat, link.applied.to_string());
         if self.tokens_watch.key.as_ref() != Some(&key) {
@@ -1236,7 +1231,7 @@ mod tests {
         // The next look, which a stat difference would bring; forced here, since
         // the size did not change and the clock may not have.
         app.tokens_watch.key = None;
-        app.tokens_watch.next = 0.0;
+        app.tokens_watch.cadence.look_now();
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.watch_tokens(ui.ctx()));
         assert_eq!(app.tokens_watch.changes, 1);
         app.open_linked_tokens();
