@@ -359,18 +359,7 @@ fn or_list(names: &[&str]) -> String {
     }
 }
 
-/// A count with thousands marked, *2,184*.
-fn grouped(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
+use mastik_core::words::grouped;
 
 /// *1 icon*, *2,184 photos*.
 fn counted(n: u64, what: &str) -> String {

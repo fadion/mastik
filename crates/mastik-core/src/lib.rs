@@ -106,6 +106,7 @@ pub mod variable;
 pub mod variant;
 pub mod verbs;
 pub mod warp;
+pub mod words;
 
 // Re-export the geometry/paint crates whose types appear in our public API, so
 // downstream crates (and tests) use the exact same versions (§6.3).

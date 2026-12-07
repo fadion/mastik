@@ -221,18 +221,7 @@ pub fn run_script_leashed(
     run::run(host, env, source, source, run::Mode::Script, false, leash)
 }
 
-/// `n` as the bar shows it: a whole number bare, else at most three decimals
-/// with the trailing zeros trimmed. From 1e15 up there are no decimals to trim,
-/// and the rounding would overflow near `f64::MAX`, so such a number is written whole.
-pub(crate) fn format_number(n: f64) -> String {
-    if !n.is_finite() || n.abs() >= 1e15 {
-        return n.to_string();
-    }
-    let r = (n * 1000.0).round() / 1000.0;
-    let s = format!("{r:.3}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" { "0".into() } else { s.to_owned() }
-}
+pub(crate) use mastik_core::words::number as format_number;
 
 /// A Luau integer as 64 bits: mlua's `Integer` is 32 bits on wasm32, where the
 /// exported page runs scripts, and 64 on the desktop.

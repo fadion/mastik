@@ -655,17 +655,7 @@ fn by_wire(inner: &str) -> Option<VarId> {
     NodeId::from_wire(inner.trim()).map(VarId)
 }
 
-/// `n` as a joined string shows it: a whole number bare, else at most three
-/// decimals with the trailing zeros trimmed.
-pub fn format_number(n: f64) -> String {
-    if !n.is_finite() || n.abs() >= 1e15 {
-        return n.to_string();
-    }
-    let r = (n * 1000.0).round() / 1000.0;
-    let s = format!("{r:.3}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" { "0".into() } else { s.to_owned() }
-}
+pub use crate::words::number as format_number;
 
 /// `v` as a joined string shows it; a colour as `#rrggbb`, or `#rrggbbaa` when
 /// not opaque.

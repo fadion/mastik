@@ -344,15 +344,7 @@ fn json_columns(items: &[Ordered]) -> (Vec<String>, usize) {
 /// A count with thousands separators, as the chart's sentences write one
 /// (*Too many marks: 3,400 bars*).
 pub fn grouped(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
+    crate::words::grouped(n as u64)
 }
 
 /// The table from named columns and rows, held to the limits, each cut noted.

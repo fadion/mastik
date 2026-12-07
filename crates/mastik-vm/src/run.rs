@@ -1471,24 +1471,7 @@ fn safe_library(lua: &Lua, name: &str) -> mlua::Result<Table> {
     Ok(safe)
 }
 
-/// The edit distance between `a` and `b`, in characters, ignoring case.
-pub(crate) fn edits(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.to_lowercase().chars().collect();
-    let b: Vec<char> = b.to_lowercase().chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut diagonal = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let above = row[j + 1];
-            row[j + 1] = (diagonal + usize::from(ca != cb))
-                .min(row[j] + 1)
-                .min(above + 1);
-            diagonal = above;
-        }
-    }
-    row[b.len()]
-}
+pub(crate) use mastik_core::naming::edit_distance as edits;
 
 /// The name of `known` that `asked` most likely meant: within two edits, and
 /// fewer than its own length.
