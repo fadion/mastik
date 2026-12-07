@@ -2848,6 +2848,25 @@ mod tests {
         assert_eq!(open, vec!["Checkout", "Checkout"], "shown afterwards");
     }
 
+    /// A take's row writes its time of day zero-padded, as the version history
+    /// does.
+    /// flip: `take_words` writing the hour unpadded → fails at "09:05".
+    #[test]
+    fn a_takes_time_of_day_is_zero_padded() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = fixture(&ctx, true);
+        app.play(&ctx, Place::Over, false);
+        app.player_act(&ctx, BarAct::Record);
+        app.player_act(&ctx, BarAct::Record);
+        let mut take = app.playing.as_ref().expect("playing").takes[0].clone();
+        // 09:05 local on 14 Nov 2023, a day far from any clock change.
+        let utc = 1_699_920_000 + 9 * 3600 + 5 * 60;
+        take.at = (utc - crate::library::clock::local_offset(utc as u64)) as u64;
+        let (when, _) = crate::prototype_export::take_words(&take);
+        // The name is left out: another test turns private mode on meanwhile.
+        assert!(when.ends_with(", 09:05"), "{when}");
+    }
+
     /// An edit committed in the editor reaches the played copy on the next pass;
     /// so does its undo.
     /// flip: `follow_document` not applying the journal → fails at "the move reached the copy".

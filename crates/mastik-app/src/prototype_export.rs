@@ -443,10 +443,8 @@ fn file_safe(name: &str) -> String {
 }
 
 /// A take's row words: what played and when, then its length and clicks.
-fn take_words(t: &crate::player::TakeRec) -> (String, String) {
-    let secs = t.at as i64 + crate::library::clock::local_offset(t.at);
-    let day = secs.rem_euclid(86_400);
-    let when = format!("{}, {}:{:02}", t.name(), day / 3600, (day % 3600) / 60);
+pub(crate) fn take_words(t: &crate::player::TakeRec) -> (String, String) {
+    let when = format!("{}, {}", t.name(), crate::library::clock::time_label(t.at));
     let clicks = match t.clicks() {
         1 => "1 click".to_string(),
         n => format!("{n} clicks"),

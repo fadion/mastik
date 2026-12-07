@@ -75,14 +75,7 @@ pub(crate) fn stamp_of(path: &Path) -> Option<u64> {
 
 /// `"24 Oct 2026, 14:32"` in local time.
 pub(crate) fn when_label(secs: u64) -> String {
-    format!("{}, {}", clock::date_label(secs), hm(secs))
-}
-
-/// `"14:32"` in local time.
-fn hm(secs: u64) -> String {
-    let local = (secs as i64 + clock::local_offset(secs)).max(0) as u64;
-    let (h, m) = ((local % 86_400) / 3_600, (local % 3_600) / 60);
-    format!("{h:02}:{m:02}")
+    format!("{}, {}", clock::date_label(secs), clock::time_label(secs))
 }
 
 use clock::local_day;
@@ -1133,7 +1126,7 @@ impl MastikApp {
             asked: None,
             before: versions
                 .first()
-                .map(|v| v.at.map_or_else(|| "—".into(), hm)),
+                .map(|v| v.at.map_or_else(|| "—".into(), clock::time_label)),
         }];
         for (place, v) in versions.iter().enumerate() {
             let key = Later::Version(v.path.clone());
@@ -1145,7 +1138,7 @@ impl MastikApp {
                 },
                 key,
                 place: Some(place),
-                time: v.at.map_or_else(|| "—".into(), hm),
+                time: v.at.map_or_else(|| "—".into(), clock::time_label),
                 ago: match v.at {
                     Some(at) if local_day(at) == today => clock::relative_label(clock::since(at)),
                     _ => String::new(),
@@ -1156,7 +1149,7 @@ impl MastikApp {
                     .map(|l| crate::private::version(l, place).into_owned()),
                 summary: None,
                 asked: None,
-                before: older.map(|o| o.at.map_or_else(|| "—".into(), hm)),
+                before: older.map(|o| o.at.map_or_else(|| "—".into(), clock::time_label)),
             });
         }
         let pairs: Vec<Pair> = stops.iter().map(|s| s.pair.clone()).collect();
@@ -1810,7 +1803,7 @@ mod tests {
             .map(|(t, _)| t)
             .collect();
         let page = crate::private::page(&app.session.doc, app.session.page).into_owned();
-        let same = hm(versions[2].at.unwrap());
+        let same = clock::time_label(versions[2].at.unwrap());
         assert!(
             drawn.iter().any(|t| t == &format!("{page} +1")),
             "the added layer: {drawn:?}"

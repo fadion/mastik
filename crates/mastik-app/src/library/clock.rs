@@ -179,6 +179,13 @@ pub fn short_date(secs: u64) -> String {
         .map_or(date.clone(), |(s, _)| s.to_string())
 }
 
+/// `"09:05"`: a stamp's time of day in local time, the hour zero-padded.
+pub fn time_label(secs: u64) -> String {
+    let local = (secs as i64 + local_offset(secs)).max(0) as u64;
+    let (h, m) = ((local % 86_400) / 3_600, (local % 3_600) / 60);
+    format!("{h:02}:{m:02}")
+}
+
 /// The local day `secs` falls on, counted from the epoch.
 pub fn local_day(secs: u64) -> i64 {
     (secs as i64 + local_offset(secs)).div_euclid(86_400)
