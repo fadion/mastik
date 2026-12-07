@@ -322,12 +322,10 @@ fn luau_of(line: &str) -> String {
     mastik_vm::desugar(line).luau
 }
 
-/// `v` as the bar writes a number: at most two decimals, no trailing zeros.
+/// `v` as the language writes a number (`words::number`, the VM's spelling),
+/// so a logged line reruns as the step: opacity 0.125 stays 0.125.
 pub(crate) fn number(v: f64) -> String {
-    let r = (v * 100.0).round() / 100.0;
-    let r = if r == 0.0 { 0.0 } else { r };
-    let s = format!("{r:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    mastik_core::words::number(v)
 }
 
 /// The command that would make the step whose inverse is `inverse`, read against
@@ -434,11 +432,14 @@ fn moved_by(doc: &Document, res: &Resolved, id: NodeId, before: Affine) -> Optio
 mod tests {
     use super::*;
 
+    /// A logged number is written as the language writes it, to three places,
+    /// so the line reruns as the step.
+    /// flip: `number` rounding to two places → fails at "0.125".
     #[test]
-    fn numbers_are_written_short() {
+    fn numbers_are_written_as_the_language_writes_them() {
         assert_eq!(number(15.0), "15");
         assert_eq!(number(0.6), "0.6");
-        assert_eq!(number(12.345), "12.35");
-        assert_eq!(number(-0.001), "0");
+        assert_eq!(number(f64::from(0.125_f32)), "0.125");
+        assert_eq!(number(-0.0001), "0");
     }
 }
