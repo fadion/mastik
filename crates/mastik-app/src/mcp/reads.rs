@@ -570,8 +570,8 @@ pub(super) fn named(mut answer: Value, list: &str, args: &Value) -> Value {
 
 /// A colour as the reads write one, `#rrggbbaa`.
 pub(super) fn hex(c: mastik_core::peniko::Color) -> Value {
-    let [r, g, b, a] = c.to_rgba8().to_u8_array();
-    json!(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
+    use mastik_core::words::HexAlpha;
+    json!(mastik_core::words::hex(c, HexAlpha::Always))
 }
 
 /// A resolved value as JSON: a colour as `#rrggbbaa`.

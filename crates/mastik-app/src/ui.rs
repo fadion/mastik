@@ -12569,13 +12569,8 @@ impl Hsv {
 
 /// `RRGGBB` for a colour swatch label.
 pub fn hex_of(c: mastik_core::peniko::Color) -> String {
-    let k = c.components;
-    format!(
-        "{:02X}{:02X}{:02X}",
-        (k[0] * 255.0).round() as u8,
-        (k[1] * 255.0).round() as u8,
-        (k[2] * 255.0).round() as u8,
-    )
+    use mastik_core::words::{HexAlpha, hex};
+    hex(c, HexAlpha::Never)[1..].to_uppercase()
 }
 
 /// `n` and its noun, with an `s` past one: *1 layer*, *3 layers*.

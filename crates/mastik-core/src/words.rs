@@ -28,6 +28,30 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
+/// When [`hex`] writes a colour's alpha byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HexAlpha {
+    /// `#rrggbb`: the alpha is written elsewhere, or the colour is opaque.
+    Never,
+    /// `#rrggbbaa` whatever the alpha.
+    Always,
+    /// `#rrggbbaa` only when the colour is not opaque.
+    WhenTranslucent,
+}
+
+/// A colour as `#` and lowercase hex bytes, each rounded to the nearest; the
+/// caller names when the alpha is written. A surface that shows capitals or no
+/// `#` reshapes this one spelling.
+pub fn hex(c: peniko::Color, alpha: HexAlpha) -> String {
+    let [r, g, b, a] = c.to_rgba8().to_u8_array();
+    match (alpha, a) {
+        (HexAlpha::Always, _) | (HexAlpha::WhenTranslucent, 0..=254) => {
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        }
+        _ => format!("#{r:02x}{g:02x}{b:02x}"),
+    }
+}
+
 /// Hex digits, without their `#`, read as a colour's bytes: `rgb`, `rgba`,
 /// `rrggbb` or `rrggbbaa`, the alpha `None` when the digits give none. A short
 /// digit is doubled, so `F` is `FF` and `FFF` is white. `None` for any other
@@ -50,6 +74,21 @@ pub fn parse_hex(digits: &str) -> Option<([u8; 3], Option<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each alpha policy, and a written colour reads back as itself.
+    #[test]
+    fn a_colour_writes_its_alpha_as_asked() {
+        let half = peniko::Color::from_rgba8(0x12, 0xab, 0xff, 0x80);
+        let solid = peniko::Color::from_rgba8(0x12, 0xab, 0xff, 0xff);
+        assert_eq!(hex(half, HexAlpha::Never), "#12abff");
+        assert_eq!(hex(solid, HexAlpha::Always), "#12abffff");
+        assert_eq!(hex(half, HexAlpha::WhenTranslucent), "#12abff80");
+        assert_eq!(hex(solid, HexAlpha::WhenTranslucent), "#12abff");
+        assert_eq!(
+            parse_hex(&hex(half, HexAlpha::Always)[1..]),
+            Some(([0x12, 0xab, 0xff], Some(0x80)))
+        );
+    }
 
     /// The four lengths, the doubled short digit, and the refusals.
     #[test]

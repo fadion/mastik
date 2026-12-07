@@ -2734,9 +2734,8 @@ impl Shower<'_> {
 }
 
 fn hex(c: Color) -> String {
-    let rgba = c.to_rgba8();
-    let mut s = format!("#{:02X}{:02X}{:02X}", rgba.r, rgba.g, rgba.b);
-    if rgba.a < 255 {
+    let mut s = mastik_core::words::hex(c, mastik_core::words::HexAlpha::Never).to_uppercase();
+    if c.to_rgba8().a < 255 {
         s.push_str(&format!(
             " \u{b7} {}%",
             (f64::from(c.components[3]) * 100.0).round()

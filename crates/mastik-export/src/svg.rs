@@ -1859,8 +1859,7 @@ fn emit_failed_boolean(
 
 /// `#rrggbb` for a colour that is always opaque — the placeholder's two.
 fn hex(c: Color) -> String {
-    let rgba = c.to_rgba8();
-    format!("#{:02x}{:02x}{:02x}", rgba.r, rgba.g, rgba.b)
+    mastik_core::words::hex(c, mastik_core::words::HexAlpha::Never)
 }
 
 /// Emit `body` inside the letterbox clip `framing` asked for, or plainly. Mirrors

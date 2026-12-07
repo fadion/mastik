@@ -880,6 +880,5 @@ fn counted(n: usize, one: &str, many: &str) -> Vec<String> {
 }
 
 fn hex(c: peniko::Color) -> String {
-    let [r, g, b, _] = c.to_rgba8().to_u8_array();
-    format!("#{r:02X}{g:02X}{b:02X}")
+    crate::words::hex(c, crate::words::HexAlpha::Never).to_uppercase()
 }

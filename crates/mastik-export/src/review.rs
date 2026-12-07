@@ -182,11 +182,7 @@ fn num(v: f64) -> String {
 
 /// A colour as `#rrggbb`, or `#rrggbbaa` when it is not opaque.
 fn hex(c: Color) -> String {
-    let [r, g, b, a] = c.to_rgba8().to_u8_array();
-    match a {
-        255 => format!("#{r:02x}{g:02x}{b:02x}"),
-        _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
-    }
+    mastik_core::words::hex(c, mastik_core::words::HexAlpha::WhenTranslucent)
 }
 
 /// Whether `id` is drawn unturned and unskewed, so its box is its outline.

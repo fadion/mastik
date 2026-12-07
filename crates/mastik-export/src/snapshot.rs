@@ -1800,15 +1800,13 @@ fn text_runs<A: Clone>(content: &str, spans: &[mastik_core::Span<A>]) -> Vec<Tex
 
 /// `c` as `#rrggbbaa`, the spelling `review_colours` and `merge_colours` use.
 fn hex8(c: mastik_core::peniko::Color) -> String {
-    let rgba = c.to_rgba8();
-    format!("#{:02x}{:02x}{:02x}{:02x}", rgba.r, rgba.g, rgba.b, rgba.a)
+    mastik_core::words::hex(c, mastik_core::words::HexAlpha::Always)
 }
 
 fn hex(c: mastik_core::peniko::Color) -> (String, f32) {
-    let rgba = c.to_rgba8();
     (
-        format!("#{:02x}{:02x}{:02x}", rgba.r, rgba.g, rgba.b),
-        rgba.a as f32 / 255.0,
+        mastik_core::words::hex(c, mastik_core::words::HexAlpha::Never),
+        c.to_rgba8().a as f32 / 255.0,
     )
 }
 
