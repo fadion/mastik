@@ -1380,22 +1380,5 @@ fn asset_name(v: &Value) -> String {
 }
 
 fn blend_mode(s: &str) -> BlendMode {
-    match s {
-        "darken" => BlendMode::Darken,
-        "multiply" => BlendMode::Multiply,
-        "color-burn" => BlendMode::ColorBurn,
-        "lighten" => BlendMode::Lighten,
-        "screen" => BlendMode::Screen,
-        "color-dodge" => BlendMode::ColorDodge,
-        "overlay" => BlendMode::Overlay,
-        "soft-light" => BlendMode::SoftLight,
-        "hard-light" => BlendMode::HardLight,
-        "difference" => BlendMode::Difference,
-        "exclusion" => BlendMode::Exclusion,
-        "hue" => BlendMode::Hue,
-        "saturation" => BlendMode::Saturation,
-        "color" => BlendMode::Color,
-        "luminosity" => BlendMode::Luminosity,
-        _ => BlendMode::Normal,
-    }
+    BlendMode::from_css(s).unwrap_or(BlendMode::Normal)
 }
