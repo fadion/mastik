@@ -582,23 +582,8 @@ pub(crate) fn read(path: &std::path::Path) -> (Load, Option<u32>) {
 /// Every font family `doc`'s text names, lowercased — the question a font's
 /// arrival is asked against (`fonts::FontPoll::touches`).
 fn families_of(doc: &mastik_core::Document) -> std::collections::HashSet<String> {
-    let mut families = std::collections::HashSet::new();
     // The vault too: a third kit's main the kit nests is drawn in its tiles.
-    let mut stack: Vec<NodeId> = doc.page_ids().chain(doc.vault()).collect();
-    while let Some(id) = stack.pop() {
-        let Some(node) = doc.get(id) else { continue };
-        if let mastik_core::NodeKind::Text { style, spans, .. } = node.kind() {
-            families.insert(style.font_family.to_lowercase());
-            for span in spans.as_slice() {
-                if let mastik_core::CharAttr::Family(name) = &span.attr {
-                    families.insert(name.to_lowercase());
-                }
-            }
-        }
-        crate::app::bound_families(doc, node, &mut families);
-        stack.extend(node.children().iter().copied());
-    }
-    families
+    mastik_core::families::named_in(doc, doc.page_ids().chain(doc.vault()))
 }
 
 /// What a tile for `top` shows: a set's default variant, anything else itself.

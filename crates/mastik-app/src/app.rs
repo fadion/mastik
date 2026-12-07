@@ -8277,30 +8277,12 @@ impl MastikApp {
         parts
     }
 
-    /// Every family the document's text nodes name, lowercased, for
-    /// [`Self::ensure_document_fonts`] and the font-poll gate in `MastikApp::ui`. Reads
-    /// the character spans and bound families too: a partial-range family lives only in
-    /// a `CharAttr::Family` span.
+    /// Every family the document's pages may draw, lowercased, for
+    /// [`Self::ensure_document_fonts`] and the font-poll gate in `MastikApp::ui`.
+    /// Every page, so switching to one does not wait for its fonts.
     fn document_families(&self) -> std::collections::HashSet<String> {
-        let mut families = std::collections::HashSet::new();
-        // Every page: switching to one must not wait for its fonts.
-        let mut stack: Vec<NodeId> = self.session.doc.page_ids().collect();
-        while let Some(id) = stack.pop() {
-            let Some(node) = self.session.doc.get(id) else {
-                continue;
-            };
-            if let NodeKind::Text { style, spans, .. } = node.kind() {
-                families.insert(style.font_family.to_lowercase());
-                for span in spans.as_slice() {
-                    if let mastik_core::CharAttr::Family(name) = &span.attr {
-                        families.insert(name.to_lowercase());
-                    }
-                }
-            }
-            bound_families(&self.session.doc, node, &mut families);
-            stack.extend(node.children().iter().copied());
-        }
-        families
+        let doc = &self.session.doc;
+        mastik_core::families::named_in(doc, doc.page_ids())
     }
 }
 
@@ -8323,22 +8305,6 @@ fn add_ui_fallbacks(ctx: &egui::Context, faces: &[(String, Vec<u8>)]) {
                 lowest(egui::FontFamily::Monospace),
             ],
         ));
-    }
-}
-
-/// The families a text's bound family can draw — its string variable's value in
-/// every mode, lowercased, into `families`, so a mode switch finds the font loading.
-pub(crate) fn bound_families(
-    doc: &mastik_core::Document,
-    node: &mastik_core::Node,
-    families: &mut std::collections::HashSet<String>,
-) {
-    if let Some(var) = node.text_vars()[1] {
-        for v in doc.variables().every_value(var) {
-            if let Some(s) = v.as_str() {
-                families.insert(s.to_lowercase());
-            }
-        }
     }
 }
 

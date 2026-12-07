@@ -3,6 +3,7 @@
 //!
 //! Family names match without case, as font lookup does. The vault is left out of
 //! both: a kit's mains are rewritten by its next update, not by the document.
+//! Font loading asks [`named_in`] instead, a superset over roots the caller picks.
 
 use crate::node::{CharSpans, NodeKind};
 use crate::style::StyleValue;
@@ -64,6 +65,43 @@ pub fn families_in_use(doc: &Document) -> FamilyUses {
         }
     }
     by_key.into_values().collect()
+}
+
+/// Every family the layers under `roots` may draw, lowercased — what font
+/// loading waits for, so a wider set than [`families_in_use`]'s: a text's own
+/// family **and** its bound variable's value in every mode (a mode switch then
+/// finds the font loaded), its runs', a chart's, and a chart's parts' too. The
+/// caller picks the roots: the pages, or the pages and the vault, whose kit
+/// mains draw in tiles.
+pub fn named_in(
+    doc: &Document,
+    roots: impl IntoIterator<Item = NodeId>,
+) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let mut stack: Vec<NodeId> = roots.into_iter().collect();
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get(id) else { continue };
+        if let Some(c) = node.chart() {
+            out.insert(chart_family(c).to_lowercase());
+        }
+        if let NodeKind::Text { style, spans, .. } = node.kind() {
+            out.insert(style.font_family.to_lowercase());
+            for span in spans.as_slice() {
+                if let CharAttr::Family(name) = &span.attr {
+                    out.insert(name.to_lowercase());
+                }
+            }
+        }
+        if let Some(var) = node.text_vars()[1] {
+            for v in doc.variables().every_value(var) {
+                if let Some(s) = v.as_str() {
+                    out.insert(s.to_lowercase());
+                }
+            }
+        }
+        stack.extend(node.children().iter().copied());
+    }
+    out
 }
 
 /// Write `to` wherever the document names `from`, as one transaction.
@@ -319,7 +357,8 @@ mod tests {
     }
 
     /// A family bound through an alias is replaced in the variable that holds
-    /// it, the alias left standing.
+    /// it, the alias left standing; font loading's [`named_in`] wants the value
+    /// reached through the alias.
     ///
     /// flip: `replace_family` rewriting only the bound variable's own cells →
     /// fails at "the held cell is rewritten".
@@ -373,6 +412,11 @@ mod tests {
         assert!(
             families_in_use(&doc).iter().any(|(n, _)| n == "Gone Sans"),
             "the fixture lists the aliased family"
+        );
+        let loading = named_in(&doc, doc.page_ids());
+        assert!(
+            loading.contains("gone sans"),
+            "font loading wants the value bound through the alias: {loading:?}"
         );
 
         doc.apply(&replace_family(&doc, "Gone Sans", "Inter"))
