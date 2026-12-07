@@ -27,6 +27,7 @@ pub mod build;
 pub mod centroid;
 pub mod chart;
 pub mod clean_up;
+pub mod color_matrix;
 pub mod color_review;
 pub mod component;
 pub mod container;

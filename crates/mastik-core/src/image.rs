@@ -1338,75 +1338,8 @@ impl ImageAdjust {
     }
 }
 
-/// A 4×5 colour matrix that scales each channel and touches nothing else.
-fn diagonal(r: f32, g: f32, b: f32) -> [f32; 20] {
-    let mut m = [0.0f32; 20];
-    for (i, k) in [r, g, b, 1.0].into_iter().enumerate() {
-        m[i * 5 + i] = k;
-    }
-    m
-}
-
-/// SVG's own luminance coefficients, not Rec.601's: the ones `feColorMatrix`'s
-/// `saturate` and `hueRotate` are written with.
-pub const LUMINANCE: [f32; 3] = [0.213, 0.715, 0.072];
-
-/// `feColorMatrix type="saturate"` at `k`: `0` is grey, `1` the identity.
-fn saturate(k: f32) -> [f32; 20] {
-    let mut m = diagonal(1.0, 1.0, 1.0);
-    for row in 0..3 {
-        for (col, l) in LUMINANCE.into_iter().enumerate() {
-            let own = if row == col { 1.0 } else { 0.0 };
-            m[row * 5 + col] = l + k * (own - l);
-        }
-    }
-    m
-}
-
-/// `feColorMatrix type="hueRotate"` by `turn` radians, to the spec's coefficients.
-fn hue_rotate(turn: f32) -> [f32; 20] {
-    if turn == 0.0 {
-        return diagonal(1.0, 1.0, 1.0);
-    }
-    let (sin, cos) = turn.sin_cos();
-    let [lr, lg, lb] = LUMINANCE;
-    let mut m = diagonal(1.0, 1.0, 1.0);
-    let rows = [
-        [
-            lr + cos * (1.0 - lr) - sin * lr,
-            lg - cos * lg - sin * lg,
-            lb - cos * lb + sin * (1.0 - lb),
-        ],
-        [
-            lr - cos * lr + sin * 0.143,
-            lg + cos * (1.0 - lg) + sin * 0.140,
-            lb - cos * lb - sin * 0.283,
-        ],
-        [
-            lr - cos * lr - sin * (1.0 - lr),
-            lg - cos * lg + sin * lg,
-            lb + cos * (1.0 - lb) + sin * lb,
-        ],
-    ];
-    for (row, coeffs) in rows.into_iter().enumerate() {
-        m[row * 5..row * 5 + 3].copy_from_slice(&coeffs);
-    }
-    m
-}
-
-/// `a` applied to the result of `b` — one 4×5 colour matrix doing the work of
-/// two, with the fifth column carried through as the offset it is.
-fn compose(a: &[f32; 20], b: &[f32; 20]) -> [f32; 20] {
-    let mut out = [0.0f32; 20];
-    for row in 0..4 {
-        for col in 0..4 {
-            out[row * 5 + col] = (0..4).map(|k| a[row * 5 + k] * b[k * 5 + col]).sum();
-        }
-        out[row * 5 + 4] =
-            (0..4).map(|k| a[row * 5 + k] * b[k * 5 + 4]).sum::<f32>() + a[row * 5 + 4];
-    }
-    out
-}
+pub use crate::color_matrix::LUMINANCE;
+use crate::color_matrix::{compose, diagonal, hue_rotate, saturate};
 
 /// What [`ImageAdjust`] resolves to: the per-pixel function, in the one shape all
 /// three writers can say (§15 D179).

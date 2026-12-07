@@ -45,118 +45,20 @@ impl Surface<'_> {
 /// composition does not commute, so the canvas, raster export and SVG file must
 /// all pick this order.
 pub fn filter_matrix(f: &Filters) -> [f32; 20] {
-    let mut m = IDENTITY;
+    use mastik_core::color_matrix::{IDENTITY, compose, diagonal, hue_rotate, saturate};
     let b = f.brightness as f32;
-    m = compose(
-        &[
-            b, 0.0, 0.0, 0.0, 0.0, //
-            0.0, b, 0.0, 0.0, 0.0, //
-            0.0, 0.0, b, 0.0, 0.0, //
-            0.0, 0.0, 0.0, 1.0, 0.0,
-        ],
-        &m,
-    );
+    let mut m = compose(&diagonal(b, b, b), &IDENTITY);
     let c = f.contrast as f32;
     // The offset that keeps 0.5 fixed: `c * x + (0.5 - 0.5 * c)`.
-    let o = 0.5 - 0.5 * c;
-    m = compose(
-        &[
-            c, 0.0, 0.0, 0.0, o, //
-            0.0, c, 0.0, 0.0, o, //
-            0.0, 0.0, c, 0.0, o, //
-            0.0, 0.0, 0.0, 1.0, 0.0,
-        ],
-        &m,
-    );
-    // The luminance weights are the spec's sRGB ones, not NTSC 0.299/0.587/0.114.
-    let s = f.saturation as f32;
-    m = compose(&saturate(s), &m);
-    m = compose(&hue_rotate(f.hue as f32), &m);
-    m
-}
-
-const IDENTITY: [f32; 20] = [
-    1.0, 0.0, 0.0, 0.0, 0.0, //
-    0.0, 1.0, 0.0, 0.0, 0.0, //
-    0.0, 0.0, 1.0, 0.0, 0.0, //
-    0.0, 0.0, 0.0, 1.0, 0.0,
-];
-
-/// sRGB luminance weights, per the Filter Effects spec.
-const LUMA: [f32; 3] = [0.213, 0.715, 0.072];
-
-fn saturate(s: f32) -> [f32; 20] {
-    let [lr, lg, lb] = LUMA;
-    [
-        lr + (1.0 - lr) * s,
-        lg * (1.0 - s),
-        lb * (1.0 - s),
-        0.0,
-        0.0,
-        lr * (1.0 - s),
-        lg + (1.0 - lg) * s,
-        lb * (1.0 - s),
-        0.0,
-        0.0,
-        lr * (1.0 - s),
-        lg * (1.0 - s),
-        lb + (1.0 - lb) * s,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-    ]
-}
-
-fn hue_rotate(degrees: f32) -> [f32; 20] {
-    let (s, c) = degrees.to_radians().sin_cos();
-    let [lr, lg, lb] = LUMA;
-    // Luminance weights are named so this and `saturate` cannot drift apart.
-    [
-        lr + c * (1.0 - lr) + s * -lr,
-        lg + c * -lg + s * -lg,
-        lb + c * -lb + s * (1.0 - lb),
-        0.0,
-        0.0,
-        lr + c * -lr + s * 0.143,
-        lg + c * (1.0 - lg) + s * 0.140,
-        lb + c * -lb + s * -0.283,
-        0.0,
-        0.0,
-        lr + c * -lr + s * -(1.0 - lr),
-        lg + c * -lg + s * lg,
-        lb + c * (1.0 - lb) + s * lb,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-    ]
-}
-
-/// `b` applied after `a`, i.e. the matrix for "do `a`, then do `b`".
-fn compose(b: &[f32; 20], a: &[f32; 20]) -> [f32; 20] {
-    let mut out = [0.0f32; 20];
-    for row in 0..4 {
-        for col in 0..4 {
-            let mut v = 0.0;
-            for k in 0..4 {
-                v += b[row * 5 + k] * a[k * 5 + col];
-            }
-            out[row * 5 + col] = v;
-        }
-        let mut t = b[row * 5 + 4];
-        for k in 0..4 {
-            t += b[row * 5 + k] * a[k * 5 + 4];
-        }
-        out[row * 5 + 4] = t;
+    let mut contrast = diagonal(c, c, c);
+    for row in 0..3 {
+        contrast[row * 5 + 4] = 0.5 - 0.5 * c;
     }
-    out
+    m = compose(&contrast, &m);
+    // The luminance weights are the spec's sRGB ones, not NTSC 0.299/0.587/0.114.
+    m = compose(&saturate(f.saturation as f32), &m);
+    m = compose(&hue_rotate((f.hue as f32).to_radians()), &m);
+    m
 }
 
 /// Apply a colour matrix in place.
@@ -1893,7 +1795,8 @@ mod tests {
     #[test]
     fn a_neutral_filters_row_is_the_identity_matrix() {
         let m = filter_matrix(&Filters::default());
-        for (i, (got, want)) in m.iter().zip(IDENTITY.iter()).enumerate() {
+        let identity = mastik_core::color_matrix::IDENTITY;
+        for (i, (got, want)) in m.iter().zip(identity.iter()).enumerate() {
             assert!(
                 (got - want).abs() < 1e-5,
                 "coefficient {i}: {got} should be {want}\nwhole matrix: {m:?}"
