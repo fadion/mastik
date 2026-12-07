@@ -74,8 +74,9 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
   (`canvas::move_destination`), area deciding past that. Before it: a frame inside the item's own
   container covering most of the moved box takes it. After it: an item pressed on its overflowing part
   stays while its moved box still meets the container's box (`MastikApp::box_meets`).
-- Creation: `canvas::draw_target` gives a new layer (or frame) the topmost frame containing the press,
-  else the current page's root.
+- Creation: `canvas::draw_target` gives a new layer (or frame) the topmost frame containing the press
+  by its true rectangle (a rotated frame's bounding-box corners are not inside it), else the current
+  page's root.
 
 ## Reorder inside a layout
 

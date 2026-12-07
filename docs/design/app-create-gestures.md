@@ -61,7 +61,9 @@ An exhaustive `match` over `Tool`, no wildcard; `canvas::normal_mode_input` has 
 
 ### Parent of a new layer
 
-`canvas::draw_target`: the topmost frame that **contains** the press, else the current page's root. A new
+`canvas::draw_target`: the topmost frame that **contains** the press, else the current page's root. A
+rotated frame contains it by its true rectangle, as guides take it (`rulers::frame_at_world`), so a
+press in a corner of its bounds outside the rectangle lands on the page. A new
 frame lands the same way (frames nest).
 
 ### An armed pan outranks every tool

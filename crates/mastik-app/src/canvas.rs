@@ -5848,18 +5848,12 @@ impl MastikApp {
         })
     }
 
-    /// The topmost frame **containing** the point, if any. No fallback — see
-    /// [`Self::draw_target`], which is what creation goes through.
+    /// The innermost frame **containing** the point, by its true rectangle as
+    /// guides take it ([`Self::frame_at_world`]), so a rotated frame's corners
+    /// outside it are open canvas. No fallback — see [`Self::draw_target`],
+    /// which is what creation goes through.
     fn target_artboard(&self, world: Point) -> Option<(NodeId, Affine)> {
-        // Reversed: `artboards()` is in z-order, so the last hit is the topmost.
-        let id = self.artboards().into_iter().rev().find(|id| {
-            !crate::app::is_chart(&self.session.doc, *id)
-                && self
-                    .session
-                    .resolved
-                    .world_bounds(*id)
-                    .is_some_and(|b| b.contains(world))
-        })?;
+        let id = self.frame_at_world(world)?;
         Some((id, self.session.resolved.world_transform(id)?))
     }
 
@@ -20985,6 +20979,40 @@ mod paste_placement_tests {
             centre,
             app.viewport_centre(),
             "a paste with no pointer and no frame lands in the middle of the view"
+        );
+    }
+
+    /// A rotated frame takes a layer drawn inside its true rectangle, and a
+    /// corner of its axis-aligned bounds outside that rectangle is open canvas.
+    ///
+    /// flip: `target_artboard` testing `world_bounds` → fails at "the corner
+    /// outside the rectangle".
+    #[test]
+    fn creation_in_a_rotated_frames_corner_lands_on_the_page() {
+        let ctx = crate::theme::test_context();
+        let (mut app, frame, _) = app_with_a_frame(&ctx);
+        let turned = Affine::translate((200.0, 175.0))
+            * Affine::rotate(std::f64::consts::FRAC_PI_4)
+            * Affine::translate((-100.0, -75.0));
+        assert!(app.commit_edit(Transaction(vec![Operation::SetTransform {
+            id: frame,
+            transform: turned,
+        }])));
+        let bounds = app.session.resolved.world_bounds(frame).expect("bounds");
+        let corner = Point::new(bounds.x0 + 2.0, bounds.y0 + 2.0);
+        assert!(
+            bounds.contains(corner),
+            "the fixture's corner is in the bounds"
+        );
+        assert_eq!(
+            app.draw_target(Point::new(200.0, 175.0)).0,
+            frame,
+            "the frame's centre is inside it"
+        );
+        assert_eq!(
+            app.draw_target(corner).0,
+            app.session.page,
+            "the corner outside the rectangle"
         );
     }
 }
