@@ -939,16 +939,11 @@ impl Writer<'_> {
                 self.approximate("Linked or missing pictures, left out");
                 None
             }
+            // A video never reaches here: `picture` writes it as its poster.
             Some((entry, bytes)) => {
-                let (mtype, ext) = match entry.format {
-                    ImageFormat::Png => ("image/png", "png"),
-                    ImageFormat::Jpeg => ("image/jpeg", "jpg"),
-                    ImageFormat::Webp => ("image/webp", "webp"),
-                    ImageFormat::Gif => ("image/gif", "gif"),
-                    ImageFormat::Mp4 => ("video/mp4", "mp4"),
-                };
+                let kind = (entry.format.mime(), entry.format.extension());
                 let size = (entry.width, entry.height);
-                Some(self.put_media(&image.0, (mtype, ext), bytes.to_vec(), size))
+                Some(self.put_media(&image.0, kind, bytes.to_vec(), size))
             }
         };
         self.media.insert(image.0.clone(), made.clone());

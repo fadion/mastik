@@ -1337,14 +1337,11 @@ impl Writer<'_> {
             // A video goes through `picture`, as its poster.
             Some((entry, _)) if entry.format.is_video() => None,
             Some((entry, bytes)) => {
-                let ext = match entry.format {
-                    ImageFormat::Png => "png",
-                    ImageFormat::Jpeg => "jpg",
-                    ImageFormat::Webp => "webp",
-                    ImageFormat::Gif => "gif",
-                    ImageFormat::Mp4 => "mp4",
-                };
-                let name = format!("images/{}.{ext}", uuid(&["image", &image.0]).to_lowercase());
+                let name = format!(
+                    "images/{}.{}",
+                    uuid(&["image", &image.0]).to_lowercase(),
+                    entry.format.extension()
+                );
                 self.entries.push((name.clone(), bytes.to_vec()));
                 Some(name)
             }
