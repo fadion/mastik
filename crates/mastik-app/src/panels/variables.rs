@@ -8110,8 +8110,8 @@ mod tests {
         let main_row = row(&mut app, card);
         assert!(main_row.iter().any(|t| t == "· by width"), "{main_row:?}");
         assert!(
-            main_row.iter().any(|t| t == "WIDTHS"),
-            "the fold: {main_row:?}"
+            main_row.iter().any(|t| t == "Widths"),
+            "the fold, a card's fold_rule: {main_row:?}"
         );
         let i_row = row(&mut app, instance);
         assert!(
