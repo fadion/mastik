@@ -102,17 +102,20 @@ Dependency graph (acyclic):
 
 ```
 mastik-core   ← (no internal deps)
-mastik-render ← mastik-core
-mastik-export ← mastik-core, mastik-render
-mastik-mcp    ← mastik-core
-mastik-ai     ← (no internal deps)
 mastik-vm     ← mastik-core
 mastik-play   ← mastik-core, mastik-vm (behind `scripts`)
-mastik-web    ← mastik-core, mastik-render (its own workspace)
-mastik-app    ← mastik-core, mastik-render, mastik-export, mastik-mcp, mastik-ai, mastik-vm
+mastik-render ← mastik-core, mastik-play (no default features)
+mastik-export ← mastik-core, mastik-render, mastik-play
+mastik-mcp    ← mastik-core
+mastik-ai     ← (no internal deps)
+mastik-web    ← mastik-core, mastik-render, mastik-play (no default features; its own workspace)
+mastik-app    ← mastik-core, mastik-render, mastik-export, mastik-mcp, mastik-ai, mastik-vm, mastik-play
 ```
 
-- `mastik-export` needs `mastik-render` because the SVG writer calls `mastik_render::effects` (`filter_matrix`, `any_ink`) so there is one implementation of the effect arithmetic (§6.4), and PNG/JPEG use the CPU renderer plus `image` (JPEG encoder) and `zip`. Consequence: an SVG-only build still pulls in `mastik-render`, `vello`, `vello_cpu` and `wgpu`. Moving those two helpers into core would make SVG core-only but would separate the colour-matrix order from the shaders it specifies; this was declined (§15 D783).
+`deps_forbidden.rs`'s `GRAPH` holds a copy of this graph and fails when a manifest differs from it.
+
+- `mastik-render` needs `mastik-play` only for the played frame it draws (`Scene`, `Patch`, `Layer`); play stays headless and below the renderer, so its patches become overrides without play knowing the renderer (`play.md`).
+- `mastik-export` needs `mastik-render` for the CPU renderer behind PNG/JPEG/WebP and video, image decoding, the mesh and pattern stand-ins, the video codec, and `mastik_render::effects` (`filter_matrix`, `any_ink`), so there is one implementation of the effect arithmetic (§6.4). Consequence: an SVG-only build still pulls in `mastik-render`, `vello`, `vello_cpu` and `wgpu`. Moving the two effect helpers into core would separate the colour-matrix order from the shaders it specifies; this was declined (§15 D783). It needs `mastik-play` for the prototype video (`Replay`, `Take`).
 - `mastik-mcp` declares no `mastik-export` dependency; it contains no rendering or UI dependency.
 
 ### Allowed-dependency rules

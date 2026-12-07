@@ -17,26 +17,10 @@ repository = "https://github.com/fadion/mastik"
 # that crate's manifest, with its reasoning on it. Versions were taken from the
 # current registry at scaffold time, not guessed (§2).
 #
-# ⚠️ **This used to read "all external versions are pinned here" and five are
-# not** (§15 D703, `[A2-L3-06]`'s sibling `[S22-L3-05]`): `base64`, `roxmltree`
-# and `flo_curves` in `mastik-core`, `ring` in `mastik-app`, and `pollster` as a
-# dev-dependency of `mastik-render`. Each carries its own justification paragraph,
-# so the second home is deliberate — the opening sentence simply did not admit it
-# existed, in the block whose whole subject is this project's pinning story.
-#
-# 🚨 **`flo_curves` is worth a maintainer's minute and is deliberately left
-# alone.** It is declared `"0.8.0"` — a caret range — and `Cargo.lock` has
-# already moved to **0.8.1**. That is the crate whose non-transitive comparator
-# makes `boolean::evaluate` panic, i.e. the library the `panic = "abort"` note at
-# the foot of this file and §15 D239's `catch_unwind` guard are written about, so
-# it bumps patch-to-patch with no manifest change and nothing to review while
-# `vello`, `vello_cpu`, `wgpu` and the four egui crates are all `=`-pinned. An
-# `=` pin at the already-resolved 0.8.1 would cost nothing and change no build;
-# it is a dependency-policy call rather than a repair, which is why it is
-# recorded here instead of taken.
-#
-# Everything else in this block was re-verified against `Cargo.lock` at the same
-# time and holds — see D703 for the list, so a later pass need not re-derive it.
+# Five external versions live in one crate's manifest instead, each with its
+# reason there: `base64`, `roxmltree` and `flo_curves` (`=0.8.1`, the boolean
+# solver the `panic = "abort"` note below is about) in `mastik-core`, `ring` in
+# `mastik-app`, and `pollster` as a dev-dependency of `mastik-render`.
 #
 # INTEROP PINS (do not bump independently):
 #   * wgpu is pinned to exactly what vello 0.12 AND egui-wgpu 0.38 both require

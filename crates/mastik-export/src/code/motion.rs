@@ -10,18 +10,18 @@
 //! their own keys and nothing collides with the static styles the walk writes.
 //! The animation's timing is `linear`; each segment's ease sits on the keyframe
 //! it starts from, a spring as a sampled `linear()`. Values come from
-//! `mastik_play::motion`, the evaluator the canvas and the player share.
+//! `mastik_core::motion::eval`, the evaluator the canvas and the player share.
 
 use super::css::{self, px};
 use super::dom::{Alt, Child, Classes, Element, When};
 use crate::svg::fmt;
 use mastik_core::kurbo::{Affine, Point, Vec2};
+use mastik_core::motion::eval::{sample, segment_progress, settle_ms};
 use mastik_core::motion::{
     Clock, Direction, Drive, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
 };
 use mastik_core::prototype::{Action, Easing, Timing, Transition, TransitionKind};
 use mastik_core::{Document, ItemId, Keyed, Node, NodeId, component};
-use mastik_play::motion::{sample, segment_progress, settle_ms};
 use std::fmt::Write as _;
 
 /// One frame at 60 fps, the grid keys snap to and the step a sampled stretch

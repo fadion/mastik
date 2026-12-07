@@ -363,3 +363,73 @@ fn only_mastik_render_declares_vello() {
         "§3: only `mastik-render` may declare vello/vello_cpu"
     );
 }
+
+/// §3's internal graph: each member and the `mastik-*` crates it declares, the
+/// optional and feature-gated edges included. Kept equal to the graph in
+/// `docs/design/foundations.md` §3.
+const GRAPH: &[(&str, &[&str])] = &[
+    ("mastik-ai", &[]),
+    (
+        "mastik-app",
+        &[
+            "mastik-ai",
+            "mastik-core",
+            "mastik-export",
+            "mastik-mcp",
+            "mastik-play",
+            "mastik-render",
+            "mastik-vm",
+        ],
+    ),
+    ("mastik-core", &[]),
+    (
+        "mastik-export",
+        &["mastik-core", "mastik-play", "mastik-render"],
+    ),
+    ("mastik-mcp", &["mastik-core"]),
+    ("mastik-play", &["mastik-core", "mastik-vm"]),
+    ("mastik-render", &["mastik-core", "mastik-play"]),
+    ("mastik-vm", &["mastik-core"]),
+    (
+        "mastik-web",
+        &["mastik-core", "mastik-play", "mastik-render"],
+    ),
+];
+
+/// Every member manifest declares exactly the internal edges `GRAPH` gives it,
+/// so the documented graph cannot fall behind the manifests unseen.
+///
+/// flip: adding `mastik-export` to `crates/mastik-mcp/Cargo.toml` → fails at
+/// the `assert_eq!` on `mastik-mcp`'s row.
+#[test]
+fn the_internal_graph_is_the_documented_one() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/mastik-core has a parent")
+        .to_path_buf();
+    let mut seen: Vec<(String, Vec<String>)> = Vec::new();
+    for entry in std::fs::read_dir(&crates).expect("crates/ is readable") {
+        let dir = entry.expect("readable entry").path();
+        let manifest = dir.join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let member = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("a crate directory has a UTF-8 name")
+            .to_string();
+        let text = std::fs::read_to_string(&manifest).expect("manifest is readable");
+        let internal = declared(&text)
+            .into_iter()
+            .filter(|n| n.starts_with("mastik-"))
+            .collect();
+        seen.push((member, internal));
+    }
+    seen.sort();
+    let want: Vec<(String, Vec<String>)> = GRAPH
+        .iter()
+        .map(|(m, deps)| (m.to_string(), deps.iter().map(|d| d.to_string()).collect()))
+        .collect();
+    assert_eq!(seen, want, "§3's graph against the manifests");
+}
