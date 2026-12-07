@@ -22,7 +22,7 @@ mastik-core/src/
 ├─ naming.rs       # the names the app generates for layers, and their numbering (§5.7b)
 ├─ history.rs      # History (undo/redo stacks of noted steps)
 ├─ resolve.rs      # Resolved: world transforms, bounds, text layout cache, rstar index
-├─ query.rs        # hit_test, nodes_in_view, bounds, group_chain, pivot_world
+├─ query.rs        # hit_test, nodes_in_view, bounds, group_chain, pivot_world, enclosure
 ├─ geometry.rs     # local bounds per NodeKind; exact hit-testing (point-in-path, stroke distance);
 │                  #   pivot_point / pivot_for — the one place a Pivot is resolved and chosen (§5.3)
 ├─ typography.rs   # the text attribute model (§5.4): Length, TextStyle, ParagraphStyle, BlockStyle,

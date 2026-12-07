@@ -419,20 +419,13 @@ fn accept(s: &mut EditorSession, lib: &Library, call: &Call) -> Result<Answer, S
 /// The vault top a vendored main is reached by: `id` itself or an ancestor in
 /// the vault, or for a layer in an instance the top of the main it shows.
 fn vault_top(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let vault = doc.vault()?;
-    let mut at = match doc.in_vault(id) {
+    let at = match doc.in_vault(id) {
         true => id,
         false => {
             mastik_core::component::main_of(doc, mastik_core::component::instance_root(doc, id)?)?
         }
     };
-    loop {
-        let parent = doc.get(at)?.parent()?;
-        if parent == vault {
-            return Some(at);
-        }
-        at = parent;
-    }
+    mastik_core::kit::vault_top(doc, at)
 }
 
 /// Make kit components the document's own mains, stacked beside the content.
@@ -1032,7 +1025,7 @@ mod tests {
     /// A verb on the kit component an instance's `component.main` names is
     /// refused, the vault left as it was.
     ///
-    /// flip: `write` without `refuse_kit_vault` → fails at the refusal: the
+    /// flip: `write` without `kit::refuse_vault` → fails at the refusal: the
     /// rename lands on the vendored main.
     #[test]
     fn a_verb_on_a_kit_component_is_refused() {

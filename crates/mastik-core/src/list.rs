@@ -835,6 +835,71 @@ pub fn copy_owner(doc: &Document, id: NodeId) -> Option<NodeId> {
     None
 }
 
+/// The column that fills `target` on `root` when `root` is a list's template,
+/// with the column's and the data set's names: row 1 is filled from the table
+/// like every row, so an edit there would be lost at the next regeneration.
+/// `None` over a table that draws no row, where the template keeps its own
+/// values.
+pub fn filled_by(doc: &Document, root: NodeId, target: &Target) -> Option<(String, String)> {
+    let frame = doc.get(root)?.parent()?;
+    let list = doc.get(frame)?.list()?;
+    (template(doc, frame)? == root).then_some(())?;
+    let fill = list.fill.iter().find(|f| f.target == *target)?;
+    let set = doc.data_set(list.data)?;
+    (!shown(doc, frame).is_empty()).then_some(())?;
+    Some((
+        set.table.column(fill.column)?.name.clone(),
+        set.name.clone(),
+    ))
+}
+
+/// What a filled field says under the pointer, and why a door refuses an edit
+/// to it.
+pub fn filled_words(column: &str, set: &str) -> String {
+    format!("Filled from {column} in {set}, as every row is: edit it in the table")
+}
+
+/// Why layer `id`'s field of `kind` cannot be edited: it is a layer of a list's
+/// template that a filled property drives, so the next regeneration would write
+/// the row's cell back over the edit.
+pub fn filled_layer(doc: &Document, id: NodeId, kind: PropKind) -> Option<String> {
+    let mut at = doc.get(id)?.parent();
+    while let Some(root) = at {
+        let frame = doc.get(root)?.parent();
+        if frame.is_some_and(|f| template(doc, f) == Some(root)) {
+            return crate::variant::instance_properties(doc, root)
+                .iter()
+                .filter(|p| p.kind == kind)
+                .filter(|p| crate::variant::counterparts(doc, root, p).contains(&id))
+                .find_map(|p| filled_by(doc, root, &Target::Prop(p.id)))
+                .map(|(col, set)| filled_words(&col, &set));
+        }
+        at = frame;
+    }
+    None
+}
+
+/// Why `op` cannot be committed: it hides, shows, retypes or refills a layer
+/// [`filled_layer`] guards, which the next regeneration would write back.
+pub fn filled_op(doc: &Document, op: &Operation) -> Option<String> {
+    match op {
+        Operation::SetVisible { id, .. } => filled_layer(doc, *id, PropKind::Boolean),
+        Operation::SetText { id, .. } => filled_layer(doc, *id, PropKind::Text),
+        Operation::SetFills { id, .. } => filled_layer(doc, *id, PropKind::Image),
+        _ => None,
+    }
+}
+
+/// Refuse, in words, a transaction any of whose operations [`filled_op`]
+/// refuses: the MCP's and Command Mode's commit doors ask it; the panels ask
+/// [`filled_op`] of each operation.
+pub fn refuse_filled(doc: &Document, tx: &Transaction) -> Result<(), String> {
+    match tx.0.iter().find_map(|op| filled_op(doc, op)) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
 /// Refuse, in words, a write landing on `id` when it is in a list's copy: the
 /// copies are made again from the template whenever the list regenerates, so
 /// the edit would land and then be lost without a word. Every door an agent

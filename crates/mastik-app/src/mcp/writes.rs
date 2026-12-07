@@ -2,7 +2,7 @@
 //! which runs several as one that lands whole or not at all.
 
 use super::set::set;
-use super::{Answer, Connection, node, nodes, revisions::stale};
+use super::{Answer, Connection, node, revisions::stale};
 use crate::session::EditorSession;
 use mastik_core::NodeId;
 use serde_json::{Map, Value, json};
@@ -18,7 +18,6 @@ pub(super) fn write(
     args: &Value,
 ) -> Result<Answer, String> {
     let verb = mastik_core::verbs::find(tool).ok_or_else(|| format!("no tool `{tool}`"))?;
-    refuse_kit_vault(s, args)?;
     let mut args = args.clone();
     let base = args
         .as_object_mut()
@@ -36,6 +35,7 @@ pub(super) fn write(
         };
         mastik_core::verbs::call(&mut ctx, verb.name, &args).map_err(|e| e.to_string())?
     };
+    mastik_core::kit::refuse_vault(&s.doc, &done.tx)?;
     if verb.name == "set_track" {
         refuse_unexported_keys(s, &done.tx)?;
     }
@@ -427,26 +427,6 @@ fn batch_step(
     Ok((answer, s.history.undo_depth().saturating_sub(depth)))
 }
 
-/// Refuse a verb that would edit a kit's vendored component, which a kit
-/// instance's `component.main` names: the person can never select one, and an
-/// edit there would change every instance until the kit's next update undid it.
-/// `main` and `from` only read their layer, so they may name one.
-pub(super) fn refuse_kit_vault(s: &EditorSession, args: &Value) -> Result<(), String> {
-    let mut ids = Vec::new();
-    for key in ["node", "other", "parent"] {
-        ids.extend(node(args, key).ok().flatten());
-    }
-    ids.extend(nodes(args, "nodes").ok().flatten().unwrap_or_default());
-    match ids.into_iter().find(|id| s.doc.in_vault(*id)) {
-        Some(id) => Err(format!(
-            "`{}` is a kit's component, which changes only when the kit does: edit it in the \
-             kit's own document and publish, or `make_local` the instance first",
-            id.to_wire()
-        )),
-        None => Ok(()),
-    }
-}
-
 /// Commit an agent's `tx` as one undo step named by `tool`, or by the app's
 /// name for a table or motion verb's act, with the style browser's *Edit* set aside: an
 /// agent's edit means the same whatever is open.
@@ -469,6 +449,9 @@ pub(super) fn commit_named(
     s: &mut EditorSession,
     tx: mastik_core::Transaction,
 ) -> Result<(), String> {
+    // A list template's filled layer is written back at the next regeneration,
+    // an agent's edit as surely as a person's, so the panels' refusal holds here.
+    mastik_core::list::refuse_filled(&s.doc, &tx)?;
     let held = s.style_edit.take();
     let applied = s.try_commit(tx);
     s.style_edit = held;

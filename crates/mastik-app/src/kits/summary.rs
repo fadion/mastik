@@ -225,19 +225,7 @@ fn detached(doc: &Document, users: Vec<NodeId>, reads: impl Fn(NodeId) -> bool) 
         .count()
 }
 
-/// The vault top `id` sits under, itself included; `None` outside the vault.
-fn vault_top(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let vault = doc.vault()?;
-    let mut at = id;
-    for _ in 0..=doc.len() {
-        let p = doc.get(at)?.parent()?;
-        if p == vault {
-            return Some(at);
-        }
-        at = p;
-    }
-    None
-}
+use mastik_core::kit::vault_top;
 
 /// The instances of `mains` outside the vault, and how many of them carry
 /// overrides.

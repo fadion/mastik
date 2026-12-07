@@ -921,15 +921,19 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   shows and the thumbnail is ready, else the `IMAGE` glyph (`ui::face_swatch`, *Shared rules*
   in `app-chrome.md`). **On a list's template** (`lists.md`), alone or among the selected roots,
   a property a column fills is read-only while the table draws a row, since row 1 is filled from
-  the table and an edit there would be lost at the next regeneration (`variants::filled_column`;
+  the table and an edit there would be lost at the next regeneration (core's `list::filled_by`,
+  asked of each root by `variants::filled_column`;
   over an empty table the template keeps its own values and stays editable), and the context
   menu offers no *Reset ‹property›* for it: a component property's row shows
   its label and the column's name as a `binding::chip` with no ×, a variant dropdown is
   disabled and its label offers no override reset, both with the tooltip *Filled from title in rows.csv, as every row is: edit it in
-  the table*. The layers the property drives refuse the same edit with those words and no step
-  (`variants::filled_layer` / `filled_op`): every panel door through `MastikApp::commit_edit`
-  (the inspector's eye, *Back into flow*, the Fill card's image swap), the canvas text session,
-  the Text card's content, the layers eye and *Hide*. *Fill with content* leaves such a layer out
+  the table* (`list::filled_words`). The layers the property drives refuse the same edit with
+  those words and no step, every door asking core (`list::filled_layer` / `filled_op`): each panel
+  door through `MastikApp::commit_edit` (the inspector's eye, *Back into flow*, the Fill card's
+  image swap), the canvas text session, the Text card's content, the layers eye and *Hide*, and
+  the MCP's `writes::commit_named` and Command Mode's `SessionHost::commit` (both
+  `list::refuse_filled`), since the regeneration writes the cell back over an agent's or a
+  script's edit as well. *Fill with content* leaves such a layer out
   whole, its credit and picture with it, and counts it as *skipped … a list fills*. The interaction
   state's label hovers *In code the browser sets <property>. Pick one here to draw it, and to force it
   in the export; <rest> leaves it to the browser*. Several

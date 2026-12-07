@@ -2350,6 +2350,28 @@ mod tests {
         assert!(!app.session.has_step_name(), "the name is not left waiting");
     }
 
+    /// A script hiding a template layer a filled column drives is refused at
+    /// Command Mode's commit door, as the panels and the MCP refuse it.
+    /// flip: `SessionHost::commit` without `list::refuse_filled` → fails at
+    /// "refused".
+    #[test]
+    fn a_script_cannot_hide_a_layer_a_column_shows() {
+        let ctx = crate::theme::test_context();
+        let (mut app, label) = listed_with_a_shown_column(&ctx);
+        let labels = Default::default();
+        let env = mastik_vm::Env {
+            selection: &[label],
+            labels: &labels,
+            params: Default::default(),
+        };
+        let ran = crate::command::host::run_as_step(&mut app.session, "Edit", "", |h| {
+            mastik_vm::run_script(h, &env, "sel.visible = false")
+        });
+        let why = ran.err().map(|e| e.message).expect("refused");
+        assert!(why.contains("on_sale"), "said: {why}");
+        assert!(app.session.doc.get(label).unwrap().visible(), "still shown");
+    }
+
     /// *Fill with content* over a template whose picture a filled column drives
     /// fills the free text, leaves that layer whole (its fills and credit) and
     /// adds no picture for it, and says how many layers it skipped.

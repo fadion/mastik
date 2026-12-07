@@ -680,31 +680,16 @@ pub(crate) fn filled_column(
     roots: &[NodeId],
     target: &mastik_core::list::Target,
 ) -> Option<(String, String)> {
-    roots.iter().find_map(|r| filled_column_of(doc, *r, target))
+    roots
+        .iter()
+        .find_map(|r| mastik_core::list::filled_by(doc, *r, target))
 }
 
-/// [`filled_column`] for one root.
-fn filled_column_of(
-    doc: &mastik_core::Document,
-    root: NodeId,
-    target: &mastik_core::list::Target,
-) -> Option<(String, String)> {
-    let frame = doc.get(root)?.parent()?;
-    let list = doc.get(frame)?.list()?;
-    (mastik_core::list::template(doc, frame)? == root).then_some(())?;
-    let fill = list.fill.iter().find(|f| f.target == *target)?;
-    let set = doc.data_set(list.data)?;
-    (!mastik_core::list::shown(doc, frame).is_empty()).then_some(())?;
-    Some((
-        set.table.column(fill.column)?.name.clone(),
-        set.name.clone(),
-    ))
-}
-
-/// What a filled property's row says under the pointer.
-fn filled_tip(column: &str, set: &str) -> String {
-    format!("Filled from {column} in {set}, as every row is: edit it in the table")
-}
+use mastik_core::list::filled_words as filled_tip;
+// The rule lives in core so every door asks it; the canvas text session, the
+// Text card's content, the layers eye, *Hide* and *Fill with content* reach it
+// here.
+pub(crate) use mastik_core::list::{filled_layer, filled_op};
 
 /// Where an image property's *Replace…* lands: the one layer it drives on the
 /// one instance selected, and the index of that layer's image fill. `None`
@@ -720,52 +705,6 @@ pub(crate) fn image_replace_target(
     };
     let (i, _) = doc.get(layer).and_then(variant::image_of)?;
     Some((layer, i))
-}
-
-/// Why layer `id`'s field of `kind` cannot be edited: it is a layer of a list's
-/// template that a filled property drives, so the next regeneration would write
-/// the row's cell back over the edit. The canvas text session, the Text card's
-/// content and the layers eye refuse with it, as the instance card does.
-pub(crate) fn filled_layer(
-    doc: &mastik_core::Document,
-    id: NodeId,
-    kind: PropKind,
-) -> Option<String> {
-    let mut at = doc.get(id)?.parent();
-    while let Some(root) = at {
-        let frame = doc.get(root)?.parent();
-        let is_template = frame.is_some_and(|f| mastik_core::list::template(doc, f) == Some(root));
-        if is_template {
-            return mastik_core::variant::instance_properties(doc, root)
-                .iter()
-                .filter(|p| p.kind == kind)
-                .filter(|p| mastik_core::variant::counterparts(doc, root, p).contains(&id))
-                .find_map(|p| {
-                    let target = mastik_core::list::Target::Prop(p.id);
-                    filled_column_of(doc, root, &target)
-                })
-                .map(|(col, set)| filled_tip(&col, &set));
-        }
-        at = frame;
-    }
-    None
-}
-
-/// Why `op` cannot be committed: it hides, shows, retypes or refills a layer
-/// [`filled_layer`] guards, which the next regeneration would write back.
-/// `MastikApp::commit_edit`, *Hide*, the layers eye and *Fill with content* ask
-/// this of each operation.
-pub(crate) fn filled_op(
-    doc: &mastik_core::Document,
-    op: &mastik_core::Operation,
-) -> Option<String> {
-    use mastik_core::Operation as Op;
-    match op {
-        Op::SetVisible { id, .. } => filled_layer(doc, *id, PropKind::Boolean),
-        Op::SetText { id, .. } => filled_layer(doc, *id, PropKind::Text),
-        Op::SetFills { id, .. } => filled_layer(doc, *id, PropKind::Image),
-        _ => None,
-    }
 }
 
 /// A row's label in the label column, **right-aligned against its control**

@@ -1023,6 +1023,67 @@ pub enum KitError {
     Modes(String),
 }
 
+/// The vault top `id` sits under, itself included: a vendored main as the
+/// vault holds it. `None` outside the vault, and for the vault itself.
+pub fn vault_top(doc: &Document, id: NodeId) -> Option<NodeId> {
+    let vault = doc.vault()?;
+    let mut below = None;
+    for at in doc.self_and_ancestors(id) {
+        if at == vault {
+            return below;
+        }
+        below = Some(at);
+    }
+    None
+}
+
+/// The first layer in `doc`'s kit vault that `tx` would change, or would put a
+/// layer under: its subjects, and the parents its creates, inserts and moves
+/// name. Reading a vendored main, as an instance does, is not a change to it.
+pub fn vault_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
+    doc.vault()?;
+    let parents = tx.0.iter().filter_map(|op| match op {
+        Operation::CreateNode { parent, .. } | Operation::InsertSubtree { parent, .. } => {
+            Some(*parent)
+        }
+        Operation::Reparent { new_parent, .. } => Some(*new_parent),
+        _ => None,
+    });
+    tx.subjects()
+        .into_iter()
+        .chain(parents)
+        .find(|id| doc.in_vault(*id))
+}
+
+/// Refuse, in words, a transaction that changes a kit's vendored component:
+/// the person can never select one, and an edit there would change every
+/// instance until the kit's next update undid it. An agent's verbs and a
+/// script's writes ask this; a kit update and *Make local* write the vault by
+/// ops of their own.
+pub fn refuse_vault(doc: &Document, tx: &Transaction) -> Result<(), String> {
+    match vault_touched(doc, tx) {
+        Some(id) => Err(vault_words(id)),
+        None => Ok(()),
+    }
+}
+
+/// [`refuse_vault`] for a door that names its target before it has a
+/// transaction: a placement's parent, say.
+pub fn refuse_in_vault(doc: &Document, id: NodeId) -> Result<(), String> {
+    match doc.in_vault(id) {
+        true => Err(vault_words(id)),
+        false => Ok(()),
+    }
+}
+
+fn vault_words(id: NodeId) -> String {
+    format!(
+        "`{}` is a kit's component, which changes only when the kit does: edit it in the \
+         kit's own document and publish, or `make_local` the instance first",
+        id.to_wire()
+    )
+}
+
 /// The main `id` sits in, or `id` itself when it is one — what a
 /// [`KitError::Circular`] names.
 fn main_holding(doc: &Document, id: NodeId) -> NodeId {

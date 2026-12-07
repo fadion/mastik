@@ -71,6 +71,9 @@ impl mastik_vm::Host for SessionHost<'_> {
                     .unwrap_or_default()
             ));
         }
+        // A list template's filled layer is written back at the next
+        // regeneration, a script's edit as surely as a person's.
+        mastik_core::list::refuse_filled(&self.s.doc, &tx)?;
         // The style browser's *Edit* is set aside, as for an agent: a script's
         // edit of a style's users means the same whatever panel is open.
         let held = self.s.style_edit.take();
@@ -189,22 +192,7 @@ pub(crate) fn counts(inverse: &Transaction) -> Counts {
     }
 }
 
-/// The first layer in `doc`'s kit vault that `tx` would change, or would put a
-/// layer under: its subjects, and the parents its creates, inserts and moves name.
-/// Reading a vendored main, as an instance does, is not a change to it.
-fn vault_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
-    use mastik_core::Operation as Op;
-    doc.vault()?;
-    let parents = tx.0.iter().filter_map(|op| match op {
-        Op::CreateNode { parent, .. } | Op::InsertSubtree { parent, .. } => Some(*parent),
-        Op::Reparent { new_parent, .. } => Some(*new_parent),
-        _ => None,
-    });
-    tx.subjects()
-        .into_iter()
-        .chain(parents)
-        .find(|id| doc.in_vault(*id))
-}
+use mastik_core::kit::vault_touched;
 
 /// Run `f` against the session as one undo step named `label` with `glyph`: every
 /// write it commits is joined into one step, and on an error every one is taken

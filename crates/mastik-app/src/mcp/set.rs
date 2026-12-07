@@ -1,7 +1,7 @@
 //! `set`: several properties of several layers in one call, through each
 //! property's own setter, with the spellings agents guess for them.
 
-use super::writes::{batch, commit, refuse_kit_vault};
+use super::writes::{batch, commit};
 use super::{Answer, Connection, nodes, revisions::stale};
 use crate::session::EditorSession;
 use mastik_core::NodeId;
@@ -264,7 +264,7 @@ pub(super) fn set(
                     continue;
                 };
                 mastik_core::list::refuse_copy(&s.doc, *id)?;
-                refuse_kit_vault(s, &json!({ "node": id.to_wire() }))?;
+                mastik_core::kit::refuse_vault(&s.doc, &tx)?;
                 if let Some(base) = base {
                     stale(conn, s, base, &tx)?;
                 }
@@ -629,6 +629,63 @@ mod tests {
             panic!("no text")
         };
         assert!(why.contains(&inst), "names the template: {why}");
+    }
+
+    /// An agent's edit to a list template's layer that a filled column drives
+    /// is refused at the MCP's commit door, as the panels refuse it: the next
+    /// regeneration would write the cell back.
+    /// flip: `commit_named` without `list::refuse_filled` → fails at "refused".
+    #[test]
+    fn an_agent_cannot_hide_a_layer_a_column_shows() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let kind = json!({ "Artboard": { "size": { "width": 200, "height": 40 } } });
+        let args = json!({ "parent": page, "kind": kind, "name": "Row" });
+        let out = call(&mut engine, &mut docs, 1, "create_node", args);
+        let row = ok(&out)["created"][0].as_str().unwrap().to_owned();
+        let args = json!({ "parent": row, "text": "Sale" });
+        let out = call(&mut engine, &mut docs, 1, "create_text", args);
+        let text = ok(&out)["created"][0].as_str().unwrap().to_owned();
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "make_component",
+            json!({ "nodes": [row] }),
+        );
+        let main = ok(&out)["created"][0].as_str().map_or(row, str::to_owned);
+        let args = json!({ "node": text, "kind": "boolean", "name": "on_sale" });
+        ok(&call(&mut engine, &mut docs, 1, "define_property", args));
+        let args = json!({ "main": main, "parent": page, "x": 300, "y": 0 });
+        let out = call(&mut engine, &mut docs, 1, "create_instance", args);
+        let inst = ok(&out)["created"][0].as_str().unwrap().to_owned();
+        let args = json!({
+            "name": "Stock",
+            "columns": ["on_sale"],
+            "rows": [["true"], ["false"]],
+        });
+        ok(&call(&mut engine, &mut docs, 1, "add_table", args));
+        let args = json!({ "node": inst, "table": "Stock" });
+        ok(&call(&mut engine, &mut docs, 1, "make_list", args));
+        let inst = NodeId::from_wire(&inst).unwrap();
+        let label = docs.session.doc.get(inst).unwrap().children()[0];
+        assert!(
+            mastik_core::list::filled_layer(
+                &docs.session.doc,
+                label,
+                mastik_core::variant::PropKind::Boolean
+            )
+            .is_some(),
+            "fixture: a column fills the template's label"
+        );
+        let set = json!({ "nodes": [label.to_wire()], "props": { "visible": false } });
+        let out = call(&mut engine, &mut docs, 1, "set", set);
+        assert!(out.is_error, "refused");
+        let mastik_mcp::wire::Content::Text(why) = &out.content[0] else {
+            panic!("no text")
+        };
+        assert!(why.contains("on_sale"), "names the column: {why}");
     }
 
     /// `get_node` reads a list's rows, filter and sort back in the shapes

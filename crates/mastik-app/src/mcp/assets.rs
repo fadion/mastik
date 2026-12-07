@@ -546,8 +546,8 @@ fn refuse_vault(s: &crate::session::EditorSession, args: &Value) -> Result<(), S
     for id in &ids {
         mastik_core::list::refuse_copy(&s.doc, *id)?;
     }
-    let ids: Vec<String> = ids.iter().map(|id| id.to_wire()).collect();
-    super::writes::refuse_kit_vault(s, &json!({ "nodes": ids }))
+    ids.iter()
+        .try_for_each(|id| mastik_core::kit::refuse_in_vault(&s.doc, *id))
 }
 
 /// A number argument, refused when it is no positive number.
