@@ -669,15 +669,9 @@ pub const INSIDE: &str = "Can't trace inside a boolean, a component or an instan
 /// Why a trace of `picture` cannot be placed where it stands: in a boolean, where
 /// the group would be one more operand, or in a main or an instance.
 pub fn refusal(doc: &crate::Document, picture: crate::NodeId) -> Option<&'static str> {
-    let mut up = Some(picture);
-    while let Some(n) = up.and_then(|id| doc.get(id)) {
-        let boolean = matches!(n.kind(), crate::NodeKind::Boolean { .. }) && n.id() != picture;
-        if boolean || n.component() || n.link().is_some() {
-            return Some(INSIDE);
-        }
-        up = n.parent();
-    }
-    None
+    let n = doc.get(picture)?;
+    let e = crate::query::enclosure(doc, picture);
+    (e.boolean || e.main || e.instance || n.component() || n.link().is_some()).then_some(INSIDE)
 }
 
 /// The edit that puts `traced` above the picture `picture`: a *Trace* group in

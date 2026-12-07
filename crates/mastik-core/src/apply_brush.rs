@@ -267,14 +267,8 @@ pub fn path_refusal(doc: &Document, res: &Resolved, path: NodeId, bake: bool) ->
     if crate::is_effectively_locked(doc, path) {
         return Some(Refusal::Locked);
     }
-    let mut up = node.parent();
-    while let Some(p) = up.and_then(|p| doc.get(p)) {
-        if matches!(p.kind(), NodeKind::Boolean { .. }) || p.component() || p.link().is_some() {
-            return Some(Refusal::Inside);
-        }
-        up = p.parent();
-    }
-    if node.link().is_some() {
+    let e = crate::query::enclosure(doc, path);
+    if e.boolean || e.main || e.instance || node.link().is_some() {
         return Some(Refusal::Inside);
     }
     if bake && node.mask() {

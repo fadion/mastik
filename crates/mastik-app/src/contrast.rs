@@ -1236,10 +1236,7 @@ fn walk(doc: &Document, page: NodeId, mut each: impl FnMut(NodeId)) {
     }
 }
 
-/// Whether two boxes touch, a degenerate (line) box included.
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
-}
+use mastik_core::geometry::closed_overlap as overlaps;
 
 /// The page's top-level layer at or above `id`.
 pub(crate) fn top_level(doc: &Document, page: NodeId, id: NodeId) -> NodeId {

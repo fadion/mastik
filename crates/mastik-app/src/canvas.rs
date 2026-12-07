@@ -14348,12 +14348,7 @@ fn frame_covering(bounds: KRect, frames: &[(NodeId, KRect)]) -> Option<NodeId> {
     chosen
 }
 
-fn overlaps(a: KRect, b: KRect) -> bool {
-    a.min_x() <= b.max_x()
-        && a.max_x() >= b.min_x()
-        && a.min_y() <= b.max_y()
-        && a.max_y() >= b.min_y()
-}
+use mastik_core::geometry::closed_overlap as overlaps;
 
 /// The character and paragraph span lists `tx` states for `id`, each `None` where
 /// the transaction says nothing about that scope.

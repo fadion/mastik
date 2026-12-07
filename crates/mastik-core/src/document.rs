@@ -126,6 +126,23 @@ impl PartialEq for LaidWidths {
     }
 }
 
+/// The walk up a layer's parents ([`Document::ancestors`]).
+pub struct Ancestors<'a> {
+    doc: &'a Document,
+    next: Option<NodeId>,
+    left: usize,
+}
+
+impl Iterator for Ancestors<'_> {
+    type Item = NodeId;
+    fn next(&mut self) -> Option<NodeId> {
+        let at = self.next?;
+        self.left = self.left.checked_sub(1)?;
+        self.next = self.doc.nodes.get(&at).and_then(|n| n.parent);
+        Some(at)
+    }
+}
+
 impl Document {
     /// Create a document with one empty page, `Page 1`, whose root is `root_id`.
     pub fn new(root_id: NodeId) -> Self {
@@ -1415,6 +1432,27 @@ impl Document {
     /// The vault's root, when this document has vendored a kit main (§15 D1012).
     pub fn vault(&self) -> Option<NodeId> {
         self.vault
+    }
+
+    /// `id`'s parent, its parent's, and on up to the root, nearest first.
+    /// Bounded by the node count, so a parent cycle in a file the loader has not
+    /// yet certified ends the walk rather than the program.
+    pub fn ancestors(&self, id: NodeId) -> Ancestors<'_> {
+        Ancestors {
+            doc: self,
+            next: self.nodes.get(&id).and_then(|n| n.parent),
+            left: self.nodes.len(),
+        }
+    }
+
+    /// `id` itself, then [`Document::ancestors`]. `id` comes first even when the
+    /// document does not hold it.
+    pub fn self_and_ancestors(&self, id: NodeId) -> Ancestors<'_> {
+        Ancestors {
+            doc: self,
+            next: Some(id),
+            left: self.nodes.len() + 1,
+        }
     }
 
     /// Whether `id` is the vault or under it — a vendored kit node, never drawn,
@@ -4852,6 +4890,29 @@ mod tests {
         }]))
         .expect("seed");
         (doc, root, ab)
+    }
+
+    /// `ancestors` walks nearest first, and a parent cycle in uncertified
+    /// stored nodes ends the walk at the node count.
+    ///
+    /// flip: `Ancestors::next` without its `left` count → the cycle never ends
+    /// and the `take` bound reads more than "bounded".
+    #[test]
+    fn ancestors_walk_up_nearest_first_and_stop_on_a_cycle() {
+        let (mut doc, root, ab) = base();
+        assert_eq!(doc.ancestors(ab).collect::<Vec<_>>(), vec![root]);
+        assert_eq!(
+            doc.self_and_ancestors(ab).collect::<Vec<_>>(),
+            vec![ab, root]
+        );
+        let mut ids = IdSource::new(0xC1);
+        let (a, b) = (ids.mint(), ids.mint());
+        doc.nodes
+            .insert(a, node(a, Some(b), vec![b], NodeKind::Group));
+        doc.nodes
+            .insert(b, node(b, Some(a), vec![a], NodeKind::Group));
+        let n = doc.nodes.len();
+        assert_eq!(doc.ancestors(a).take(n + 10).count(), n, "bounded");
     }
 
     fn node(id: NodeId, parent: Option<NodeId>, children: Vec<NodeId>, kind: NodeKind) -> Node {

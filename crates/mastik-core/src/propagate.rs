@@ -1255,14 +1255,7 @@ pub(crate) fn only_new(
 
 /// The main a node sits in (the nearest main at or above it), if any.
 fn main_of_node(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = doc.get(id);
-    while let Some(n) = at {
-        if n.component {
-            return Some(n.id);
-        }
-        at = n.parent.and_then(|p| doc.get(p));
-    }
-    None
+    crate::component::main_at_or_above(doc, id)
 }
 
 /// The node of the instance rooted at `root` that is linked to `src` — `root`

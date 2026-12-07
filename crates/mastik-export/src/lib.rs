@@ -109,15 +109,8 @@ pub fn drawn_origins(doc: &mastik_core::Document, origins: &[NodeId]) -> Vec<Nod
 /// constraints are each layer's own, so such a layer is written as scaling on
 /// both axes; its own insets are inert there.
 pub(crate) fn scales_with_group(doc: &mastik_core::Document, id: NodeId) -> bool {
-    let mut at = doc.get(id).and_then(|n| n.parent());
-    while let Some(p) = at.and_then(|p| doc.get(p)) {
-        if !mastik_core::container::placed_by_contents(p.kind(), p.display()) {
-            return false;
-        }
-        if p.insets().is_authored() {
-            return true;
-        }
-        at = p.parent();
-    }
-    false
+    doc.ancestors(id)
+        .map_while(|a| doc.get(a))
+        .take_while(|p| mastik_core::container::placed_by_contents(p.kind(), p.display()))
+        .any(|p| p.insets().is_authored())
 }

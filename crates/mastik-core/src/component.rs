@@ -569,6 +569,13 @@ pub fn can_hold_instance_of(doc: &Document, parent: NodeId, main: NodeId) -> boo
     true
 }
 
+/// The main component `id` is, or the nearest one above it; `None` outside
+/// every main.
+pub fn main_at_or_above(doc: &Document, id: NodeId) -> Option<NodeId> {
+    doc.self_and_ancestors(id)
+        .find(|a| doc.get(*a).is_some_and(|n| n.component))
+}
+
 /// The instance root `id` belongs to — itself, if it is one, else the nearest one
 /// above it — or `None` outside every instance. A local addition inside an
 /// instance belongs to it too: this is about where a node sits, not whether it is

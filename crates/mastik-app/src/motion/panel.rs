@@ -76,18 +76,11 @@ pub(crate) const NO_SCROLLER: &str = "No frame above it scrolls";
 /// holding it running past its page's device, as the player's in-view use
 /// finds its scroller.
 fn scrolls_above(doc: &mastik_core::Document, id: NodeId) -> bool {
-    let mut at = doc.get(id).and_then(|n| n.parent());
-    while let Some(p) = at {
-        let n = doc.get(p);
-        if n.is_some_and(|n| n.play().scroll != mastik_core::prototype::ScrollAxis::None) {
-            return true;
-        }
-        if mastik_core::query::is_page_frame(doc, p) {
-            return screen_overflow(doc, p) > 0.0;
-        }
-        at = n.and_then(|n| n.parent());
-    }
-    false
+    mastik_core::prototype::scroller_above(doc, id).is_some()
+        || doc
+            .ancestors(id)
+            .find(|a| mastik_core::query::is_page_frame(doc, *a))
+            .is_some_and(|screen| screen_overflow(doc, screen) > 0.0)
 }
 
 /// Indent per level of the rows' nesting, as the layers pane's.

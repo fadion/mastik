@@ -552,9 +552,7 @@ fn ancestors<'d>(
     now: &'d Document,
 ) -> impl Iterator<Item = NodeId> + 'd {
     let doc = if now.contains(id) { now } else { then };
-    std::iter::successors(doc.get(id).and_then(|n| n.parent()), move |p| {
-        doc.get(*p).and_then(|n| n.parent())
-    })
+    doc.ancestors(id)
 }
 
 /// Whether `action` may run while a compare is open: what moves the view, saves

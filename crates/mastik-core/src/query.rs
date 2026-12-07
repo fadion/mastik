@@ -570,31 +570,36 @@ pub(crate) fn steps_into(kind: &crate::node::NodeKind) -> bool {
 /// `ToggleLocked` writes the node's own flag, so a row reading this would offer
 /// *Unlock* on a layer whose own flag is clear and appear to do nothing.
 pub fn is_effectively_locked(doc: &Document, id: NodeId) -> bool {
-    let mut cursor = Some(id);
-    while let Some(c) = cursor {
-        let Some(node) = doc.get(c) else {
-            // A node not in the document cannot be edited either; `false` would
-            // be a licence, not a refusal.
-            return true;
-        };
-        if node.locked() {
-            return true;
-        }
-        cursor = node.parent();
-    }
-    false
+    // A node not in the document cannot be edited either; `false` would be a
+    // licence, not a refusal.
+    doc.self_and_ancestors(id)
+        .any(|c| doc.get(c).is_none_or(|n| n.locked()))
 }
 
 /// Whether `ancestor` is on `id`'s parent chain (or is `id` itself).
 pub fn is_within(doc: &Document, id: NodeId, ancestor: NodeId) -> bool {
-    let mut cursor = Some(id);
-    while let Some(c) = cursor {
-        if c == ancestor {
-            return true;
-        }
-        cursor = doc.get(c).and_then(|n| n.parent());
+    doc.self_and_ancestors(id).any(|c| c == ancestor)
+}
+
+/// What encloses a layer above it: a boolean, a main component, an instance
+/// (an ancestor linked to a main). The tools that add, move or bake layers
+/// refuse inside some of these, each stating its own policy over this one walk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Enclosure {
+    pub boolean: bool,
+    pub main: bool,
+    pub instance: bool,
+}
+
+/// What encloses `id` among its ancestors (itself not included).
+pub fn enclosure(doc: &Document, id: NodeId) -> Enclosure {
+    let mut e = Enclosure::default();
+    for n in doc.ancestors(id).filter_map(|a| doc.get(a)) {
+        e.boolean |= matches!(n.kind(), crate::NodeKind::Boolean { .. });
+        e.main |= n.component();
+        e.instance |= n.link().is_some();
     }
-    false
+    e
 }
 
 /// Whether a click at `p` (world) falls outside what masking leaves of `id`.

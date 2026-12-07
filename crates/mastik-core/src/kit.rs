@@ -1026,18 +1026,7 @@ pub enum KitError {
 /// The main `id` sits in, or `id` itself when it is one — what a
 /// [`KitError::Circular`] names.
 fn main_holding(doc: &Document, id: NodeId) -> NodeId {
-    let mut at = id;
-    for _ in 0..=doc.node_map().len() {
-        let Some(n) = doc.get(at) else { break };
-        if n.component {
-            return at;
-        }
-        match n.parent {
-            Some(p) => at = p,
-            None => break,
-        }
-    }
-    id
+    crate::component::main_at_or_above(doc, id).unwrap_or(id)
 }
 
 /// The identity of a node of `src` — a kit's published document — as a vendored

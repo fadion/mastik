@@ -1327,6 +1327,17 @@ fn check_list(
     Ok(())
 }
 
+/// The nearest frame above `id` that scrolls in play, `None` for the screen's
+/// own scroll: the scroller an in-view use on `id` follows.
+pub fn scroller_above(doc: &Document, id: NodeId) -> Option<NodeId> {
+    doc.ancestors(id).find(|a| {
+        doc.get(*a).is_some_and(|n| {
+            matches!(n.kind(), crate::NodeKind::Artboard { .. })
+                && n.play().scroll != ScrollAxis::None
+        })
+    })
+}
+
 /// Every item id in `reactions`: the reactions' own and their actions', nested
 /// ones included — for `reserve_existing_ids`.
 pub fn item_ids(reactions: &[Keyed<Reaction>]) -> impl Iterator<Item = ItemId> + '_ {

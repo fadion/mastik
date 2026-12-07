@@ -853,11 +853,7 @@ fn seg_bounds(seg: PathSeg) -> Rect {
     }
 }
 
-/// Whether two closed boxes share a point; a flat box (a straight segment along an
-/// axis) still overlaps, where `Rect::intersect` would call it empty.
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
-}
+use mastik_core::geometry::closed_overlap as overlaps;
 
 /// The points on a curved `seg` where a line from `from` touches it: the roots of
 /// `(B(t) − from) × B′(t)`. A straight segment has none: a line from a point on
@@ -1182,21 +1178,11 @@ pub fn beyond(
     out
 }
 
-fn ancestors(doc: &Document, id: NodeId) -> Vec<NodeId> {
-    let mut out = Vec::new();
-    let mut cursor = doc.get(id).and_then(|n| n.parent());
-    while let Some(p) = cursor {
-        out.push(p);
-        cursor = doc.get(p).and_then(|n| n.parent());
-    }
-    out
-}
-
 /// Whether `id` sits under any of `moving` — the ancestry half of excluding
 /// everything being transformed from the snap targets. `pub(crate)` because
 /// `canvas::baseline_lines` asks the same question.
 pub(crate) fn is_inside_any(doc: &Document, id: NodeId, moving: &[NodeId]) -> bool {
-    ancestors(doc, id).iter().any(|a| moving.contains(a))
+    doc.ancestors(id).any(|a| moving.contains(&a))
 }
 
 #[cfg(test)]

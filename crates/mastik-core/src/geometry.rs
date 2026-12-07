@@ -16,6 +16,15 @@ use kurbo::{
 /// Flattening tolerance for the curve→path conversions below.
 const TOLERANCE: f64 = 0.1;
 
+/// Whether two closed boxes share a point. A flat box (a line along an axis)
+/// still overlaps, where `Rect::intersect` would call it empty.
+pub fn closed_overlap(a: Rect, b: Rect) -> bool {
+    a.min_x() <= b.max_x()
+        && b.min_x() <= a.max_x()
+        && a.min_y() <= b.max_y()
+        && b.min_y() <= a.max_y()
+}
+
 /// `arc`'s cubics, at a tolerance that grows with its radius past 10⁸ units:
 /// kurbo picks its subdivision count from `radius / tolerance`, so a huge radius
 /// typed or loaded as an exponent would otherwise ask for an unbounded path.

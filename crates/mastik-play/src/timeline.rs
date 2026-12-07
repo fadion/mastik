@@ -327,14 +327,8 @@ impl Player {
 
     /// The nearest scrolling frame above `id`, else the screen's own scroll.
     fn scroller_above(&self, id: NodeId) -> Scroller {
-        let mut at = self.doc.get(id).and_then(|n| n.parent());
-        while let Some(f) = at {
-            if self.scrolls(f) != ScrollAxis::None {
-                return Scroller::Frame(f);
-            }
-            at = self.doc.get(f).and_then(|n| n.parent());
-        }
-        Scroller::Stage
+        mastik_core::prototype::scroller_above(&self.doc, id)
+            .map_or(Scroller::Stage, Scroller::Frame)
     }
 
     /// The offset `scroller` has scrolled along its axis: down, or across for

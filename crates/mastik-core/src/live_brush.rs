@@ -90,14 +90,8 @@ pub(crate) fn link_at_source(doc: &Document, copy: NodeId, link: BrushLink) -> B
 
 /// Whether `id` or one of its ancestors is part of an instance.
 fn in_instance(doc: &Document, id: NodeId) -> bool {
-    let mut at = doc.get(id);
-    while let Some(n) = at {
-        if n.link().is_some() {
-            return true;
-        }
-        at = n.parent().and_then(|p| doc.get(p));
-    }
-    false
+    doc.get(id)
+        .is_some_and(|n| n.link().is_some() || crate::query::enclosure(doc, id).instance)
 }
 
 /// Whether `brush`, or a layer inside it, is drawn through a chain of links by a

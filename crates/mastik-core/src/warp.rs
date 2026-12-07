@@ -509,12 +509,10 @@ pub fn subjects(doc: &Document, selection: &[NodeId]) -> Result<Vec<NodeId>, Ref
         if crate::is_effectively_locked(doc, id) {
             return Err(Refusal::Locked);
         }
-        let mut up = doc.get(id).and_then(|n| n.parent());
-        while let Some(p) = up.and_then(|p| doc.get(p)) {
-            if p.component() || p.link().is_some() {
-                return Err(Refusal::Inside);
-            }
-            up = p.parent();
+        // Not a boolean: Warp opens booleans on purpose.
+        let e = crate::query::enclosure(doc, id);
+        if e.main || e.instance {
+            return Err(Refusal::Inside);
         }
         collect(doc, id, &mut leaves)?;
     }

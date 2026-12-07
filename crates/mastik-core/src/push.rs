@@ -96,14 +96,8 @@ fn slot_home(doc: &Document, root: NodeId) -> Option<NodeId> {
 }
 
 /// The component at or above `at`.
-fn main_holding(doc: &Document, mut at: Option<NodeId>) -> Option<NodeId> {
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.component {
-            return Some(n.id);
-        }
-        at = n.parent;
-    }
-    None
+fn main_holding(doc: &Document, at: Option<NodeId>) -> Option<NodeId> {
+    crate::component::main_at_or_above(doc, at?)
 }
 
 /// Why nothing can be pushed into `main`.

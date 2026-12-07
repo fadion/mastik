@@ -84,12 +84,8 @@ fn part(doc: &Document, id: NodeId) -> Part {
     {
         return Part::Out;
     }
-    let mut up = node.parent();
-    while let Some(p) = up.and_then(|p| doc.get(p)) {
-        if matches!(p.kind(), NodeKind::Boolean { .. }) {
-            return Part::Out;
-        }
-        up = p.parent();
+    if crate::query::enclosure(doc, id).boolean {
+        return Part::Out;
     }
     match node.kind() {
         NodeKind::Rect { .. }

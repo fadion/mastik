@@ -326,14 +326,8 @@ pub fn owner_of_main(doc: &Document, main: NodeId) -> Option<NodeId> {
 /// nearest main strictly above it, or that main's set. `None` outside every main
 /// and for a main's own root.
 pub fn owner_above(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = doc.get(id)?.parent;
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.component {
-            return owner_of_main(doc, n.id);
-        }
-        at = n.parent;
-    }
-    None
+    let parent = doc.get(id)?.parent?;
+    owner_of_main(doc, crate::component::main_at_or_above(doc, parent)?)
 }
 
 // ── The rules (`component::check` calls this) ─────────────────────────────────
@@ -2840,14 +2834,7 @@ fn at_name_path(doc: &Document, top: NodeId, path: &[(String, usize)]) -> Option
 
 /// The main at or above `id`: the variant a slot sits in.
 fn main_above(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.component {
-            return Some(n.id);
-        }
-        at = n.parent;
-    }
-    None
+    crate::component::main_at_or_above(doc, id)
 }
 
 /// Whether `id` sits in a variant of a set that shows a slot: a rename there can
