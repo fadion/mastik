@@ -2148,6 +2148,9 @@ impl mastik_core::svg_in::ImageSink for Decoded {
         bytes: Vec<u8>,
         format: mastik_core::ImageFormat,
     ) -> Option<(mastik_core::ImageId, mastik_core::ImageEntry)> {
+        // The bytes decide the format, as `app::read_picture` does for `Pictures`:
+        // the file's declared one answers only when the magic number says nothing.
+        let format = crate::app::image_format_of(Some(format.extension()), &bytes)?;
         let id = crate::app::content_hash(&bytes);
         // The decode both proves the file drawable and supplies its size.
         let (w, h) = match self.0.iter().find(|(held, ..)| *held == id) {

@@ -1787,6 +1787,24 @@ mod tests {
         assert_eq!(frames, Some(2), "frames from the worker");
     }
 
+    /// A PNG inside an imported file that declares itself a JPEG is stored as a
+    /// PNG by both sinks: the bytes decide the format.
+    /// flip: `Decoded::place` keeping the declared format → fails at "Decoded".
+    #[test]
+    fn a_misdeclared_picture_is_stored_as_its_bytes_say_by_both_sinks() {
+        use mastik_core::ImageFormat;
+        use mastik_core::svg_in::ImageSink;
+        let png = mastik_export::png::encode_rgba8(&[255; 16], 2, 2);
+        let (_, decoded) = Decoded::default()
+            .place(png.clone(), ImageFormat::Jpeg)
+            .expect("placed");
+        assert_eq!(decoded.format, ImageFormat::Png, "Decoded");
+        let (_, pictures) = crate::panels::import_files::Pictures
+            .place(png, ImageFormat::Jpeg)
+            .expect("placed");
+        assert_eq!(pictures.format, ImageFormat::Png, "Pictures");
+    }
+
     /// A video file past the size cap is refused from its length on disk,
     /// before it is read whole; the same length of anything else is read.
     ///
