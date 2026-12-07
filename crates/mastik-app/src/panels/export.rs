@@ -2352,29 +2352,12 @@ impl MastikApp {
         };
         let mut out = None;
         ui::labelled(ui, part.label(), |ui| {
-            // `ui::text_field` has no leading glyph, so its numbers are kept here.
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-            )]
-            let resp = ui::field_row(ui, egui::vec2(POP_INNER, POP_CELL), |ui| {
-                ui.spacing_mut().item_spacing.x = 7.0;
-                ui.label(theme::icon_text(
-                    icon::TEXT_T,
-                    ui::CONTROL_GLYPH_PT,
-                    theme::text::faint(),
-                ));
-                let font = egui::FontId::proportional(ui::CONTROL_PT);
-                let pad = ui::edit_frame(ui, &font, POP_CELL - ui::FIELD_BORDER_H, 0.0);
-                pad.add(
-                    ui,
-                    f32::INFINITY,
-                    egui::TextEdit::singleline(&mut text)
-                        .id(egui::Id::unique((part.id_salt(), index)))
-                        .hint_text(egui::RichText::new(hint).size(ui::CONTROL_PT))
-                        .font(font),
-                )
-            });
+            let field = ui::GlyphField {
+                id: Some(egui::Id::unique((part.id_salt(), index))),
+                ..ui::GlyphField::new(icon::TEXT_T, hint)
+            };
+            let size = egui::vec2(POP_INNER, POP_CELL);
+            let (resp, _) = ui::text_field_glyph(ui, size, &mut text, field);
             if resp.gained_focus() || resp.changed() {
                 *match part {
                     NamePart::Prefix => &mut self.export_prefix_text,

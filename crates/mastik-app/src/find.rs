@@ -8,7 +8,7 @@
 //! the zoom kept — and never selects it.
 
 use crate::app::MastikApp;
-use crate::batch_rename::{field_ground, scope_segments, toggles};
+use crate::batch_rename::scope_segments;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, FieldButton};
 use eframe::egui;
@@ -38,10 +38,8 @@ const CARET_W: f32 = 20.0;
 const GAP_X: f32 = 6.0;
 /// The indent under the caret, so the second rows line up with Find.
 const INDENT: f32 = CARET_W + GAP_X;
-/// Find's three switches inside its field, [`toggles`]' 4 apart.
-const SWITCHES_W: f32 = ui::FIELD_TOGGLE.x * 3.0 + 4.0 * 2.0;
-/// Between a field's leading glyph and its text.
-const GLYPH_GAP: f32 = 7.0;
+/// Find's three switches inside its field.
+const SWITCHES_W: f32 = ui::FIELD_TOGGLE.x * 3.0 + ui::FIELD_TOGGLE_GAP * 2.0;
 /// The ids of the two fields, which the keys ask about.
 const FIND_ID: &str = "find-box-find";
 const WITH_ID: &str = "find-box-with";
@@ -691,19 +689,16 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
         };
         // Warm when nothing was found; after *All* emptied the list it is news.
         let warm = n == 0 && !f.find.is_empty() && f.done.is_none();
-        let (resp, rect) = field(
-            ui,
-            FIND_ID,
-            &mut f.find,
-            "Find in text",
-            icon::MAGNIFYING_GLASS,
-            w,
-            &count,
+        let look = ui::NoteField {
+            glyph: icon::MAGNIFYING_GLASS,
+            hint: "Find in text",
+            note: &count,
             warm,
-            SWITCHES_W,
-        );
+            toggles_w: SWITCHES_W,
+        };
+        let (resp, rect) = ui::note_field(ui, FIND_ID, &mut f.find, w, look);
         // Inside the field, as Batch rename's are.
-        let mut child = toggles(ui, rect, SWITCHES_W);
+        let mut child = ui::field_toggles_ui(ui, rect, SWITCHES_W);
         ui::field_toggle(&mut child, "Aa", "Match case", &mut f.match_case, false);
         ui::field_toggle(&mut child, "ab", "Whole words", &mut f.whole_words, false);
         ui::field_toggle(&mut child, ".*", "Regular expression", &mut f.pattern, true);
@@ -744,18 +739,15 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
         let (replace_w, all_w) = (button_w(ui, "Replace"), button_w(ui, "All"));
         let w = ui.available_width() - replace_w - all_w - GAP_X * 2.0;
         let keep_case_w = ui::FIELD_TOGGLE.x;
-        let (_, rect) = field(
-            ui,
-            WITH_ID,
-            &mut f.with,
-            "Replace with",
-            icon::SWAP,
-            w,
-            "",
-            false,
-            keep_case_w,
-        );
-        let mut child = toggles(ui, rect, keep_case_w);
+        let look = ui::NoteField {
+            glyph: icon::SWAP,
+            hint: "Replace with",
+            note: "",
+            warm: false,
+            toggles_w: keep_case_w,
+        };
+        let (_, rect) = ui::note_field(ui, WITH_ID, &mut f.with, w, look);
+        let mut child = ui::field_toggles_ui(ui, rect, keep_case_w);
         ui::field_toggle(
             &mut child,
             "Ab",
@@ -1070,90 +1062,6 @@ fn footer(ui: &mut egui::Ui, f: &FindBox) {
                     .color(theme::text::faint()),
             );
         });
-}
-
-/// A field with a glyph before it and an optional note at its end, `w` wide,
-/// `toggles_w` left free at its right for [`toggles`]; with the rect it fills.
-/// The script editor's find uses it too, so the two finds read alike.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn field(
-    ui: &mut egui::Ui,
-    id: &str,
-    text: &mut String,
-    hint: &str,
-    glyph: &str,
-    w: f32,
-    note: &str,
-    warm: bool,
-    toggles_w: f32,
-) -> (egui::Response, egui::Rect) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w.max(60.0), FIELD_H), egui::Sense::hover());
-    let id = egui::Id::unique(id);
-    field_ground(ui, rect, ui.memory(|m| m.has_focus(id)));
-    let p = ui.painter();
-    p.text(
-        rect.left_center() + egui::vec2(ui::FIELD_PAD_X + ui::CONTROL_GLYPH_PT / 2.0, 0.0),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        theme::icon_font(ui::CONTROL_GLYPH_PT),
-        theme::text::faint(),
-    );
-    let end = if toggles_w > 0.0 {
-        rect.right() - 8.0 - toggles_w
-    } else {
-        rect.right() - ui::FIELD_PAD_X
-    };
-    let note_w = if note.is_empty() {
-        0.0
-    } else {
-        let ink = if warm {
-            color::warn()
-        } else {
-            theme::text::dim()
-        };
-        let g = ui.fonts_mut(|f| {
-            f.layout_no_wrap(
-                note.to_string(),
-                egui::FontId::proportional(ui::SMALL_PT),
-                ink,
-            )
-        });
-        let w = g.size().x;
-        p.galley(
-            egui::pos2(end - w, rect.center().y - g.size().y / 2.0),
-            g,
-            ink,
-        );
-        w + 8.0
-    };
-    // From the field's left edge, the glyph's band in the edit's padding, so a
-    // press anywhere left of the note focuses it.
-    let lead = ui::FIELD_PAD_X + ui::CONTROL_GLYPH_PT + GLYPH_GAP;
-    let inner = egui::Rect::from_min_max(rect.min, egui::pos2(end - note_w, rect.bottom()));
-    let font = egui::FontId::proportional(ui::CONTROL_PT);
-    let frame = ui::edit_frame(ui, &font, rect.height(), 0.0).left(lead);
-    // `place`, not `put`: in a row, `put` leaves the cursor at the text's end,
-    // short of the note, and the buttons after the field land on it.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-    )]
-    let resp = ui.place(
-        inner,
-        frame
-            .on(egui::TextEdit::singleline(text))
-            .id(id)
-            .desired_width(inner.width() - lead)
-            .return_key(None)
-            .font(font)
-            .text_color(color::text())
-            .hint_text(
-                egui::RichText::new(hint)
-                    .size(ui::CONTROL_PT)
-                    .color(theme::text::faint()),
-            ),
-    );
-    (resp, rect)
 }
 
 #[cfg(test)]

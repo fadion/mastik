@@ -2662,17 +2662,14 @@ fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let Some(find) = s.find.as_mut() else { return };
-                    let (resp, _) = crate::find::field(
-                        ui,
-                        FIND_FIELD,
-                        find,
-                        "Find in script",
-                        icon::MAGNIFYING_GLASS,
-                        FIND_W,
-                        &count,
-                        n == 0 && !find.is_empty(),
-                        0.0,
-                    );
+                    let look = ui::NoteField {
+                        glyph: icon::MAGNIFYING_GLASS,
+                        hint: "Find in script",
+                        note: &count,
+                        warm: n == 0 && !find.is_empty(),
+                        toggles_w: 0.0,
+                    };
+                    let (resp, _) = ui::note_field(ui, FIND_FIELD, find, FIND_W, look);
                     // Asked until it holds: a new area's first frame only sizes
                     // itself, and a field there cannot take the keyboard.
                     if s.find_focus {

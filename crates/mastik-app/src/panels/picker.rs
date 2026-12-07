@@ -1572,22 +1572,10 @@ impl MastikApp {
         // Hex leaves room for the *was* label; standing in for three fields, the
         // field takes their room.
         let width = match format {
-            Format::Hex => 60.0,
+            Format::Hex => ui::HEX_FIELD_W,
             _ => ui.available_width() - pct_w - ROW_GAP,
         };
-        let font = egui::FontId::proportional(ui::CONTROL_PT);
-        let pad = ui::edit_frame(ui, &font, ROW_H - ui::FIELD_BORDER_H, 0.0);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-        )]
-        let resp = pad.add(
-            ui,
-            width,
-            egui::TextEdit::singleline(&mut text)
-                .char_limit(ui::COLOUR_CHAR_LIMIT)
-                .font(font),
-        );
+        let resp = ui::hex_edit(ui, width, ROW_H, &mut text);
         if let Some(was) = was.filter(|_| format == Format::Hex) {
             ui.label(
                 egui::RichText::new(format!("was {was}"))

@@ -3700,6 +3700,155 @@ const FIELD_BUTTON_INSET: f32 = 3.0;
 /// The glyph on a [`FIELD_BUTTON`]-sized button.
 pub const FIELD_BUTTON_GLYPH_PT: f32 = 13.0;
 
+/// A composed field's ground: [`field_frame`]'s, wearing [`typing_edge`] while
+/// `focused`. For a field row laid by hand around its edit and toggles (Find,
+/// Batch rename); a plain field is [`text_field`].
+pub fn composed_field_ground(ui: &egui::Ui, rect: egui::Rect, focused: bool) {
+    let p = ui.painter();
+    let r = egui::CornerRadius::same(BUTTON_R);
+    p.rect_filled(rect, r, color::field());
+    p.rect_stroke(
+        rect,
+        r,
+        egui::Stroke::new(1.0, color::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    if focused {
+        typing_edge(ui, rect);
+    }
+}
+
+/// A frameless edit laid at `rect` inside a [`composed_field_ground`], `right`
+/// short of the field's end for the toggles there: its padding makes the whole
+/// height and the field's left inset part of the edit, so a press anywhere there
+/// focuses it. Answers the box to place it over, and the edit.
+pub fn composed_field_edit<'t>(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    right: f32,
+    text: &'t mut dyn egui::TextBuffer,
+) -> (egui::Rect, egui::TextEdit<'t>) {
+    let font = egui::FontId::proportional(CONTROL_PT);
+    let frame = edit_frame(ui, &font, rect.height(), FIELD_PAD_X).right(0.0);
+    let at = egui::Rect::from_min_max(
+        rect.min,
+        egui::pos2(rect.right() - FIELD_TOGGLE_INSET - right, rect.bottom()),
+    );
+    let edit = frame
+        .single_line(text)
+        .desired_width(at.width() - FIELD_PAD_X)
+        .font(font);
+    (at, edit)
+}
+
+/// The row a composed field's [`field_toggle`]s go in, `w` wide at the field's
+/// right end, [`FIELD_TOGGLE_INSET`] in from it.
+pub fn field_toggles_ui(ui: &mut egui::Ui, rect: egui::Rect, w: f32) -> egui::Ui {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_max(
+                egui::pos2(rect.right() - FIELD_TOGGLE_INSET - w, rect.top()),
+                egui::pos2(rect.right() - FIELD_TOGGLE_INSET, rect.bottom()),
+            ))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = FIELD_TOGGLE_GAP;
+    child
+}
+
+/// How far a composed field's toggles sit in from its right end.
+pub const FIELD_TOGGLE_INSET: f32 = 4.0;
+/// The gap between a composed field's toggles.
+pub const FIELD_TOGGLE_GAP: f32 = 4.0;
+/// Two [`field_toggle`]s and the gap between them.
+pub const TWO_TOGGLES_W: f32 = FIELD_TOGGLE.x * 2.0 + FIELD_TOGGLE_GAP;
+
+/// A [`note_field`]'s look.
+pub struct NoteField<'a> {
+    pub glyph: &'a str,
+    pub hint: &'a str,
+    /// A short note at the field's end, `SMALL_PT`: a match count.
+    pub note: &'a str,
+    /// The note in the warn ink: nothing matched.
+    pub warm: bool,
+    /// Room left free at the right for [`field_toggles_ui`]; 0 for none.
+    pub toggles_w: f32,
+}
+
+/// A composed field `w` wide, led by a faint glyph as [`text_field_glyph`] is,
+/// with a note at its end and room for toggles after it: Find's fields and the
+/// script editor's find, so the two finds read alike. Enter does not leave it
+/// (the caller steps through matches on it). Answers the edit and the field's rect.
+pub fn note_field(
+    ui: &mut egui::Ui,
+    id: &str,
+    text: &mut String,
+    w: f32,
+    f: NoteField<'_>,
+) -> (egui::Response, egui::Rect) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(w.max(NOTE_FIELD_MIN_W), CONTROL_H),
+        egui::Sense::hover(),
+    );
+    let id = egui::Id::unique(id);
+    composed_field_ground(ui, rect, ui.memory(|m| m.has_focus(id)));
+    let p = ui.painter();
+    p.text(
+        rect.left_center() + egui::vec2(FIELD_PAD_X + CONTROL_GLYPH_PT / 2.0, 0.0),
+        egui::Align2::CENTER_CENTER,
+        f.glyph,
+        theme::icon_font(CONTROL_GLYPH_PT),
+        theme::text::faint(),
+    );
+    let end = match f.toggles_w > 0.0 {
+        true => rect.right() - NOTE_FIELD_GAP - f.toggles_w,
+        false => rect.right() - FIELD_PAD_X,
+    };
+    let note_w = match f.note.is_empty() {
+        true => 0.0,
+        false => {
+            let ink = match f.warm {
+                true => color::warn(),
+                false => theme::text::dim(),
+            };
+            let font = egui::FontId::proportional(SMALL_PT);
+            let g = p.layout_no_wrap(f.note.to_owned(), font, ink);
+            let w = g.size().x;
+            p.galley(egui::pos2(end - w, rect.center().y - g.size().y / 2.0), g, ink);
+            w + NOTE_FIELD_GAP
+        }
+    };
+    // From the field's left edge, the glyph's band in the edit's padding, so a
+    // press anywhere left of the note focuses it.
+    let lead = FIELD_PAD_X + CONTROL_GLYPH_PT + GLYPH_TEXT_GAP;
+    let inner = egui::Rect::from_min_max(rect.min, egui::pos2(end - note_w, rect.bottom()));
+    let font = egui::FontId::proportional(CONTROL_PT);
+    let frame = edit_frame(ui, &font, rect.height(), 0.0).left(lead);
+    // `place`, not `put`: in a row, `put` leaves the cursor at the text's end,
+    // short of the note, and the buttons after the field land on it.
+    let resp = ui.place(
+        inner,
+        frame
+            .single_line(text)
+            .id(id)
+            .desired_width(inner.width() - lead)
+            .return_key(None)
+            .font(font)
+            .text_color(color::text())
+            .hint_text(
+                egui::RichText::new(f.hint)
+                    .size(CONTROL_PT)
+                    .color(theme::text::faint()),
+            ),
+    );
+    (resp, rect)
+}
+
+/// The narrowest a [`note_field`] gets.
+const NOTE_FIELD_MIN_W: f32 = 60.0;
+/// The gap before a [`note_field`]'s note and its toggles.
+const NOTE_FIELD_GAP: f32 = 8.0;
+
 /// A single-line text field led by a faint glyph standing in for its label: a
 /// main's documentation link, a link layer's address. Answers the edit's
 /// response and whether its button was clicked.
@@ -5174,6 +5323,18 @@ impl EditFrame {
         edit.frame(self.frame).align(egui::Align2::LEFT_CENTER)
     }
 
+    /// A one-line edit of `text` in this frame: the entry a composed field row
+    /// lays inside the ground and typing edge it paints itself (a hex entry, a
+    /// glyph-led field, a field with toggles at its end).
+    pub fn single_line<'t>(self, text: &'t mut dyn egui::TextBuffer) -> egui::TextEdit<'t> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the entry of a composed field row, whose caller paints the ground and typing edge"
+        )]
+        let edit = egui::TextEdit::singleline(text);
+        self.on(edit)
+    }
+
     /// `edit` in this frame, laid in `ui` over a box `w` wide (at most what is
     /// left) and the row's height.
     pub fn show(
@@ -5194,6 +5355,15 @@ impl EditFrame {
     pub fn add(self, ui: &mut egui::Ui, w: f32, edit: egui::TextEdit<'_>) -> egui::Response {
         self.show(ui, w, edit).response.response
     }
+}
+
+/// A colour's typed entry inside a paint row the caller grounds: `w` wide
+/// ([`HEX_FIELD_W`] for a hex), the row `h` tall, cut at [`COLOUR_CHAR_LIMIT`].
+pub fn hex_edit(ui: &mut egui::Ui, w: f32, h: f32, text: &mut String) -> egui::Response {
+    let font = egui::FontId::proportional(CONTROL_PT);
+    let pad = edit_frame(ui, &font, h - FIELD_BORDER_H, 0.0);
+    let edit = pad.single_line(text).char_limit(COLOUR_CHAR_LIMIT).font(font);
+    pad.add(ui, w, edit)
 }
 
 /// How far a value field's number travels per point of pointer movement,

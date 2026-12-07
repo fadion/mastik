@@ -1166,16 +1166,12 @@ impl MastikApp {
             }
             let font = egui::FontId::proportional(ui::CONTROL_PT);
             let pad = ui::edit_frame(ui, &font, ROW_H - ui::FIELD_BORDER_H, 0.0);
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-            )]
             let out = ui
                 .add_enabled_ui(!read_only, |ui| {
                     pad.add(
                         ui,
                         f32::INFINITY,
-                        egui::TextEdit::singleline(&mut text).id(edit_id).font(font),
+                        pad.single_line(&mut text).id(edit_id).font(font),
                     )
                 })
                 .inner;
@@ -2626,19 +2622,7 @@ impl MastikApp {
                         Some((s, buf)) if *s == slot => buf.clone(),
                         _ => ui::hex_of(shown),
                     };
-                    let font = egui::FontId::proportional(ui::CONTROL_PT);
-                    let pad = ui::edit_frame(ui, &font, CELL - ui::FIELD_BORDER_H, 0.0);
-                    #[expect(
-                        clippy::disallowed_methods,
-                        reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-                    )]
-                    let resp = pad.add(
-                        ui,
-                        ui::HEX_FIELD_W,
-                        egui::TextEdit::singleline(&mut text)
-                            .char_limit(ui::COLOUR_CHAR_LIMIT)
-                            .font(font),
-                    );
+                    let resp = ui::hex_edit(ui, ui::HEX_FIELD_W, CELL, &mut text);
                     ui::select_all_on_focus(ui, &resp, &text);
                     if resp.gained_focus() || resp.changed() {
                         self.char_hex = Some((slot, text.clone()));

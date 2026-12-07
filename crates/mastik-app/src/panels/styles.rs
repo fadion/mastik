@@ -737,13 +737,9 @@ impl MastikApp {
         );
         let id = ui.scope_id().with(("style-naming-field", style.id));
         let pad = ui::edit_frame(ui, &font, field.height(), 0.0);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-        )]
         let edit = ui.place(
             field,
-            pad.on(egui::TextEdit::singleline(&mut n.text))
+            pad.single_line(&mut n.text)
                 .id(id)
                 .font(font)
                 .text_color(theme::text::strong()),

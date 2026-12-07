@@ -1797,14 +1797,11 @@ impl MastikApp {
                 let at = refused(table, key.kind(), buf.as_str()).map(|r| r.1);
                 refusal_galley(ui, buf.as_str(), at, &font)
             };
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-            )]
-            let out = ui::edit_frame(ui, &font, ui::CONTROL_H - ui::FIELD_BORDER_H, 0.0).show(
+            let pad = ui::edit_frame(ui, &font, ui::CONTROL_H - ui::FIELD_BORDER_H, 0.0);
+            let out = pad.show(
                 ui,
                 f32::INFINITY,
-                egui::TextEdit::singleline(&mut rt.text)
+                pad.single_line(&mut rt.text)
                     .id(edit_id)
                     .font(font.clone())
                     .layouter(&mut layouter),

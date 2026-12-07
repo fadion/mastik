@@ -456,7 +456,7 @@ room and a long name is cut instead, shown whole in the row's tooltip
 `ui::empty_state`. The body is laid out in fixed rects, so the window keeps the size it is given.
 `Ctrl+Enter` runs, or puts the caret on the syntax error that holds the run. The loupe in the head
 toggles find (`FieldButton::On` while it is open), as `Ctrl+F` from the code pane opens it. **Find
-reads as the canvas Find, smaller**: its field (`find::field`) with *3 of 12* at its end (a warm
+reads as the canvas Find, smaller**: its field (`ui::note_field`) with *3 of 12* at its end (a warm
 *0* for none), the previous and next arrows and ✕ beside it. Matches ignore case; each is washed in
 the accent in the code and the current one ringed and scrolled into view. A new text starts at the
 first match at or after the caret; `Enter` steps on and `Shift+Enter` back, wrapping, with the

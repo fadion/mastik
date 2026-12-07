@@ -5082,17 +5082,13 @@ fn edit_field(
         let at = (refused == Some(buf.as_str()) && !buf.as_str().is_empty()).then_some(0);
         super::binding::refusal_galley(ui, buf.as_str(), at, &font)
     };
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-    )]
     let mut edit = ui::edit_frame(
         ui,
         &egui::FontId::proportional(pt),
         r.height(),
         ui::INLINE_EDIT_PAD_X,
     )
-    .on(egui::TextEdit::singleline(text))
+    .single_line(text)
     .id(id)
     .font(egui::FontId::proportional(pt))
     .layouter(&mut layouter);

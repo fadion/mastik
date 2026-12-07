@@ -11244,14 +11244,11 @@ impl MastikApp {
             .max_rect()
             .height()
             .min(ui::CONTROL_H - ui::FIELD_BORDER_H);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-        )]
-        let out = ui::edit_frame(ui, &font, row_h, 0.0).show(
+        let pad = ui::edit_frame(ui, &font, row_h, 0.0);
+        let out = pad.show(
             ui,
             ui::HEX_FIELD_W,
-            egui::TextEdit::singleline(&mut text)
+            pad.single_line(&mut text)
                 .id(edit_id)
                 .char_limit(limit)
                 .font(font.clone())

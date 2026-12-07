@@ -1293,67 +1293,8 @@ fn scope_row(ui: &mut egui::Ui, s: &mut Settings, selected: usize) {
     });
 }
 
-/// A hand-laid field's ground, [`ui::field_frame`]'s, wearing [`ui::typing_edge`]
-/// while `focused`; Find's fields too.
-pub(crate) fn field_ground(ui: &egui::Ui, rect: egui::Rect, focused: bool) {
-    let p = ui.painter();
-    let r = egui::CornerRadius::same(ui::BUTTON_R);
-    p.rect_filled(rect, r, color::field());
-    p.rect_stroke(
-        rect,
-        r,
-        egui::Stroke::new(1.0, color::field_border()),
-        egui::StrokeKind::Inside,
-    );
-    if focused {
-        ui::typing_edge(ui, rect);
-    }
-}
-
-/// A frameless edit laid at `rect` inside a hand-laid field, `right` short of the
-/// field's end for the toggles there: its padding makes the whole height and the
-/// field's left inset part of the edit, so a press anywhere there focuses it.
-pub(crate) fn field_edit<'t>(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    right: f32,
-    text: &'t mut dyn egui::TextBuffer,
-) -> (egui::Rect, egui::TextEdit<'t>) {
-    let font = egui::FontId::proportional(ui::CONTROL_PT);
-    let frame = ui::edit_frame(ui, &font, rect.height(), ui::FIELD_PAD_X).right(0.0);
-    let at = egui::Rect::from_min_max(
-        rect.min,
-        egui::pos2(rect.right() - 4.0 - right, rect.bottom()),
-    );
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-    )]
-    let edit = frame
-        .on(egui::TextEdit::singleline(text))
-        .desired_width(at.width() - ui::FIELD_PAD_X)
-        .font(font);
-    (at, edit)
-}
-
-/// Two [`ui::field_toggle`]s and the 4 between them ([`toggles`]' spacing).
-const TWO_TOGGLES_W: f32 = ui::FIELD_TOGGLE.x * 2.0 + 4.0;
 const FIND_ID: &str = "batch-rename-find";
 const TEMPLATE_ID: &str = "batch-rename-template";
-
-/// The toggles at a field's right end, `w` wide.
-pub(crate) fn toggles(ui: &mut egui::Ui, rect: egui::Rect, w: f32) -> egui::Ui {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(egui::Rect::from_min_max(
-                egui::pos2(rect.right() - 4.0 - w, rect.top()),
-                egui::pos2(rect.right() - 4.0, rect.bottom()),
-            ))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    child.spacing_mut().item_spacing.x = 4.0;
-    child
-}
 
 fn find_row(ui: &mut egui::Ui, s: &mut Settings, error: Option<&str>) {
     row(ui, "Find", FIELD_H, |ui| {
@@ -1362,8 +1303,8 @@ fn find_row(ui: &mut egui::Ui, s: &mut Settings, error: Option<&str>) {
             let w = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, FIELD_H), egui::Sense::hover());
             let id = egui::Id::unique(FIND_ID);
-            field_ground(ui, rect, ui.memory(|m| m.has_focus(id)));
-            let (at, edit) = field_edit(ui, rect, TWO_TOGGLES_W, &mut s.find);
+            ui::composed_field_ground(ui, rect, ui.memory(|m| m.has_focus(id)));
+            let (at, edit) = ui::composed_field_edit(ui, rect, ui::TWO_TOGGLES_W, &mut s.find);
             ui.put(
                 at,
                 edit.id(id).text_color(color::text()).hint_text(
@@ -1372,7 +1313,7 @@ fn find_row(ui: &mut egui::Ui, s: &mut Settings, error: Option<&str>) {
                         .color(theme::text::faint()),
                 ),
             );
-            let mut child = toggles(ui, rect, TWO_TOGGLES_W);
+            let mut child = ui::field_toggles_ui(ui, rect, ui::TWO_TOGGLES_W);
             ui::field_toggle(&mut child, "Aa", "Match case", &mut s.match_case, false);
             ui::field_toggle(&mut child, ".*", "Regular expression", &mut s.pattern, true);
             if let Some(e) = error {
@@ -1397,7 +1338,7 @@ fn template_row(ui: &mut egui::Ui, b: &mut BatchRename) {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, FIELD_H), egui::Sense::hover());
             let id = egui::Id::unique(TEMPLATE_ID);
             let focused = ui.memory(|m| m.has_focus(id));
-            field_ground(ui, rect, focused);
+            ui::composed_field_ground(ui, rect, focused);
 
             // Backspace and Delete take a pill out whole: read before the field,
             // which would take one bracket.
@@ -1412,7 +1353,8 @@ fn template_row(ui: &mut egui::Ui, b: &mut BatchRename) {
             };
             // `put` into the field's whole height, as Find is: shown in a child Ui,
             // the edit takes one line's height and its text rides at the top.
-            let (at, edit) = field_edit(ui, rect, ui::FIELD_TOGGLE.x, &mut b.s.template);
+            let (at, edit) =
+                ui::composed_field_edit(ui, rect, ui::FIELD_TOGGLE.x, &mut b.s.template);
             let resp = ui.put(at, edit.id(id).layouter(&mut layouter));
             let cursor =
                 egui::TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
@@ -1449,7 +1391,7 @@ fn template_row(ui: &mut egui::Ui, b: &mut BatchRename) {
                 state.store(ui.ctx(), id);
                 ui.memory_mut(|m| m.request_focus(id));
             }
-            let mut child = toggles(ui, rect, ui::FIELD_TOGGLE.x);
+            let mut child = ui::field_toggles_ui(ui, rect, ui::FIELD_TOGGLE.x);
             ui::field_toggle(
                 &mut child,
                 "Ab",
