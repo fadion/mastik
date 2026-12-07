@@ -3366,6 +3366,28 @@ pub fn crumb(
     pt: f32,
     ink: egui::Color32,
 ) -> egui::Response {
+    let mut job = crumb_job(parts, tail, pt, ink, ink);
+    let whole = job.clone();
+    job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width().max(0.0));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    let cut = galley.elided;
+    ui.painter().galley(rect.min, galley, ink);
+    match cut {
+        true => resp.on_hover_text(whole),
+        false => resp,
+    }
+}
+
+/// A [`crumb`]'s line: `parts` in `ink`, the last in `last`, carets between in
+/// `text::dim()`, and `tail` after a dot.
+fn crumb_job(
+    parts: &[&str],
+    tail: Option<&str>,
+    pt: f32,
+    ink: egui::Color32,
+    last: egui::Color32,
+) -> egui::text::LayoutJob {
     let format = |font: egui::FontId, color| egui::TextFormat {
         font_id: font,
         color,
@@ -3382,7 +3404,8 @@ pub fn crumb(
             );
         }
         let lead = if i > 0 { CRUMB_GAP } else { 0.0 };
-        job.append(part, lead, format(egui::FontId::proportional(pt), ink));
+        let color = if i + 1 == parts.len() { last } else { ink };
+        job.append(part, lead, format(egui::FontId::proportional(pt), color));
     }
     if let Some(tail) = tail {
         job.append(
@@ -3391,16 +3414,30 @@ pub fn crumb(
             format(egui::FontId::proportional(pt), theme::text::dim()),
         );
     }
-    let whole = job.clone();
-    job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width().max(0.0));
-    let galley = ui.fonts_mut(|f| f.layout_job(job));
-    let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-    let cut = galley.elided;
-    ui.painter().galley(rect.min, galley, ink);
-    match cut {
-        true => resp.on_hover_text(whole),
-        false => resp,
-    }
+    job
+}
+
+/// [`crumb`] painted at `left_center` and cut at `width`, for a head laid out by
+/// painter (the command bar's), its last step in `last` (where it stands).
+/// Answers its rect and the whole path when it was cut, for the caller's
+/// tooltip.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_crumb(
+    p: &egui::Painter,
+    left_center: egui::Pos2,
+    width: f32,
+    parts: &[&str],
+    pt: f32,
+    ink: egui::Color32,
+    last: egui::Color32,
+) -> (egui::Rect, Option<String>) {
+    let mut job = crumb_job(parts, None, pt, ink, last);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
+    let galley = p.layout_job(job);
+    let rect = egui::Align2::LEFT_CENTER.anchor_size(left_center, galley.size());
+    let cut = galley.elided.then(|| parts.join(" › "));
+    p.galley(rect.min, galley, ink);
+    (rect, cut)
 }
 
 /// The air either side of a [`crumb`]'s caret.
@@ -9096,6 +9133,48 @@ pub fn label_row<R>(
 const ACTION_GAP: f32 = GLYPH_TEXT_GAP;
 /// An [`action_button`]'s leading glyph.
 const ACTION_GLYPH_PT: f32 = CONTROL_GLYPH_PT;
+
+/// A row's own label that is also its door (a paint row's kind opens its
+/// editor, a main's name goes to it, a missing font selects its layers): `text`
+/// in the ink its caller gave, cut to the room as `cut` says, on
+/// [`color::hover`] under the pointer as a list row is, so it shows it acts.
+/// No pointing hand, as nothing in the app wears one. The caller hangs the
+/// tooltip that says what the press does.
+pub fn label_act(
+    ui: &mut egui::Ui,
+    text: impl Into<egui::WidgetText>,
+    cut: LabelCut,
+) -> egui::Response {
+    let ground = ui.painter().add(egui::Shape::Noop);
+    let label = egui::Label::new(text).sense(egui::Sense::click());
+    let label = match cut {
+        LabelCut::Whole => label,
+        LabelCut::Tipped => label.truncate(),
+        LabelCut::Quiet => label.truncate().show_tooltip_when_elided(false),
+    };
+    let resp = ui.add(label);
+    if resp.hovered() {
+        let r = resp.rect.expand2(egui::vec2(LABEL_ACT_OUTSET, 1.0));
+        let shape = egui::Shape::rect_filled(r, LIST_ROW_RADIUS, color::hover());
+        ui.painter().set(ground, shape);
+    }
+    resp
+}
+
+/// Whether a [`label_act`] is cut to its room, and who says the whole of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LabelCut {
+    /// Laid out whole.
+    Whole,
+    /// Cut with an ellipsis, the whole text its tooltip when cut.
+    Tipped,
+    /// Cut, the caller's own tooltip leading with the whole name.
+    Quiet,
+}
+
+/// How far a [`label_act`]'s hover ground reaches past its text at either end.
+const LABEL_ACT_OUTSET: f32 = 3.0;
+
 /// A bare word that acts, at `SMALL_PT` in the flow of `ui`: the accent's 300
 /// step, lit to 200 under the pointer, or with `quiet` dim, lit to strong — the
 /// status line's *Cancel*, the variables browser's offer to bind other uses.
@@ -9108,13 +9187,13 @@ pub fn word_link(ui: &mut egui::Ui, label: &str, quiet: bool) -> egui::Response 
 /// in the assistant's reply. Its box is one line of that prose, so in a row of
 /// lines that tall it sits on their baseline.
 pub fn word_link_pt(ui: &mut egui::Ui, label: &str, quiet: bool, pt: f32) -> egui::Response {
-    word_link_in(ui, label, quiet, pt, true)
+    word_link_in(ui, label, quiet, pt, true, false)
 }
 
 /// [`word_link`] that may not apply: not `live`, it is drawn in the disabled
 /// ink and only senses the pointer, for its tip to say why.
 pub fn word_link_live(ui: &mut egui::Ui, label: &str, live: bool) -> egui::Response {
-    word_link_in(ui, label, false, SMALL_PT, live)
+    word_link_in(ui, label, false, SMALL_PT, live, false)
 }
 
 fn word_link_in(
@@ -9123,6 +9202,7 @@ fn word_link_in(
     quiet: bool,
     pt: f32,
     live: bool,
+    underline: bool,
 ) -> egui::Response {
     let word = ui.fonts_mut(|f| {
         f.layout_no_wrap(
@@ -9144,7 +9224,19 @@ fn word_link_in(
         (true, true, true) => theme::text::strong(),
     };
     ui.painter().galley(rect.min, word, ink);
+    if underline {
+        let y = rect.bottom() - 1.0;
+        ui.painter()
+            .hline(rect.x_range(), y, egui::Stroke::new(1.0, ink));
+    }
     resp
+}
+
+/// A quiet [`word_link_pt`] underlined, for a link that stands where a label
+/// would and so needs the underline to read as one: a component face's
+/// *4 instances*, which selects them.
+pub fn word_link_underlined(ui: &mut egui::Ui, label: &str, pt: f32) -> egui::Response {
+    word_link_in(ui, label, true, pt, true, true)
 }
 
 /// What an [`action_button`]'s pair keeps clear of its own corners, so an elided

@@ -30,7 +30,7 @@ use crate::input::NudgeStep;
 use crate::panels::dashboard::LibrarySettings;
 use crate::panels::paint::{PaintSlot, PrefColour};
 use crate::prefs::{CanvasPrefs, Prefs, ThemePref};
-use crate::theme::{self, color, icon};
+use crate::theme::{self, icon};
 use crate::ui::{
     self, CANVAS_CARD_FOOT_H, CANVAS_CARD_HEAD_H, CANVAS_CARD_PAD, CARD_COL_GAP, CARD_EDGE,
     CARD_ROW_GAP, Decision, FOOTER_GAP, FieldButton, Prefix, Scrub, Suffix, TITLE_GAP, caption,
@@ -1031,27 +1031,14 @@ impl MastikApp {
     /// Returns the family picked, for the draft. A family that can never be had
     /// wears its glyph in `warn()`, as in the panel.
     fn default_font_row(&mut self, ui: &mut egui::Ui, current: &str) -> Option<String> {
-        let missing = self.fonts.family_status(current) == crate::fonts::FamilyStatus::Missing;
-        let head = if missing {
-            ui::glyph_and_text_tinted(icon::TEXT_AA, current, color::warn())
-        } else {
-            ui::glyph_and_text(icon::TEXT_AA, current)
-        };
         labelled_row(ui, "Default font", |ui| {
-            let (picked, combo) = self.family_dropdown(
+            self.family_dropdown(
                 ui,
                 "settings-default-font",
                 egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
-                head,
                 current,
-            );
-            if missing {
-                combo.on_hover_text(
-                    "This font is not installed and cannot be downloaded — \
-                     new text starts in Inter",
-                );
-            }
-            picked
+                "new text starts in Inter",
+            )
         })
     }
 }

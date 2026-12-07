@@ -2659,15 +2659,10 @@ impl MastikApp {
                                 .color(theme::text::muted()),
                         );
                         let name = crate::private::layer(doc, *slot).into_owned();
-                        let name_resp = ui
-                            .add(
-                                egui::Label::new(
-                                    egui::RichText::new(&name)
-                                        .size(ui::CONTROL_PT)
-                                        .color(theme::text::strong()),
-                                )
-                                .sense(egui::Sense::click()),
-                            )
+                        let word = egui::RichText::new(&name)
+                            .size(ui::CONTROL_PT)
+                            .color(theme::text::strong());
+                        let name_resp = ui::label_act(ui, word, ui::LabelCut::Whole)
                             .on_hover_text("Select it in the main");
                         if name_resp.clicked() {
                             select = Some(*slot);

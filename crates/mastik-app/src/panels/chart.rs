@@ -5710,25 +5710,13 @@ impl MastikApp {
             "" => mastik_core::typography::TextStyle::default().font_family,
             f => f.to_string(),
         };
-        let missing = self.fonts.family_status(&shown) == crate::fonts::FamilyStatus::Missing;
-        let head = if missing {
-            ui::glyph_and_text_tinted(icon::TEXT_AA, &shown, color::warn())
-        } else {
-            ui::glyph_and_text(icon::TEXT_AA, &shown)
-        };
-        let (picked, combo) = self.family_dropdown(
+        let picked = self.family_dropdown(
             ui,
             ("chart-family", id),
             egui::vec2(ui.available_width(), ui::CONTROL_H),
-            head,
             &shown,
+            super::typography::FALLBACK_DRAWN,
         );
-        if missing {
-            combo.on_hover_text(
-                "This font is not installed and cannot be downloaded — \
-                 the text is drawn in the fallback face",
-            );
-        }
         // The family shown picked again still brings the other charts to it.
         // A chart drawn in it already, by name or as the default, keeps its own.
         if let Some(family) = picked {

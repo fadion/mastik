@@ -28,6 +28,7 @@ disallowed-methods = [
     { path = "egui::Ui::hyperlink_to", reason = "a link is ui::word_link or ui::word_link_pt; the caller opens the address" },
     { path = "egui::Ui::menu_button", reason = "a menu opens from ui::field_button or ui::menu_frame, placed by ui::menu_place / ui::dropdown_place" },
     { path = "egui::Ui::collapsing", reason = "a fold is ui::fold_head (a pane) or ui::fold_rule (inside a card)" },
+    { path = "egui::Label::sense", reason = "a label that acts is ui::label_act, which shows the hover ground; a word in prose is ui::word_link" },
 ]
 # A widget with more than one way to build it (`Spinner` has `new` and `Default`) is refused by
 # its type, which covers every constructor.

@@ -1849,32 +1849,21 @@ fn head(
         ),
         egui::pos2(right - HEAD_GAP, rect.bottom()),
     );
-    let clipped = p.with_clip_rect(room.intersect(p.clip_rect()));
-    let mut x = room.left();
-    for (i, name) in path.iter().enumerate() {
-        if i > 0 {
-            let r = clipped.text(
-                egui::pos2(x, y),
-                egui::Align2::LEFT_CENTER,
-                icon::CARET_RIGHT,
-                theme::icon_font(crate::ui::SMALL_PT),
-                theme::text::faint(),
-            );
-            x = r.right() + 4.0;
-        }
-        let last = i + 1 == path.len();
-        let ink = match last {
-            true => theme::text::strong(),
-            false => theme::text::faint(),
-        };
-        let r = clipped.text(
-            egui::pos2(x, y),
-            egui::Align2::LEFT_CENTER,
-            name,
-            font.clone(),
-            ink,
-        );
-        x = r.right() + 4.0;
+    // A path of names is a crumb: cut with an ellipsis, whole on hover, where
+    // the selection sits in the strong ink.
+    let parts: Vec<&str> = path.iter().map(String::as_str).collect();
+    let (at, cut) = crate::ui::paint_crumb(
+        &p,
+        egui::pos2(room.left(), y),
+        room.width(),
+        &parts,
+        crate::ui::SMALL_PT,
+        theme::text::faint(),
+        theme::text::strong(),
+    );
+    if let Some(whole) = cut {
+        ui.interact(at, ui.scope_id().with("command-path"), egui::Sense::hover())
+            .on_hover_text(whole);
     }
     clicked
 }

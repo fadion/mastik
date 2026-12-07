@@ -1688,28 +1688,24 @@ fn heading(
                         let name = ui
                             .scope(|ui| {
                                 ui.set_max_width(name_room);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(name)
-                                            .size(ui::HEAD_PT)
-                                            .underline()
-                                            .color(theme::text::strong()),
-                                    )
-                                    .truncate()
-                                    // Named in the row's own tooltip below, one
-                                    // tooltip rather than two stacked.
-                                    .show_tooltip_when_elided(false)
-                                    .sense(egui::Sense::click()),
+                                // Named in the row's own tooltip below, one
+                                // tooltip rather than two stacked.
+                                ui::label_act(
+                                    ui,
+                                    egui::RichText::new(name)
+                                        .size(ui::HEAD_PT)
+                                        .underline()
+                                        .color(theme::text::strong()),
+                                    ui::LabelCut::Quiet,
                                 )
                             })
                             .inner;
-                        let arrow = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(icon::ARROW_UP_RIGHT)
-                                    .font(theme::icon_font(12.0))
-                                    .color(theme::text::dim()),
-                            )
-                            .sense(egui::Sense::click()),
+                        let arrow = ui::label_act(
+                            ui,
+                            egui::RichText::new(icon::ARROW_UP_RIGHT)
+                                .font(theme::icon_font(12.0))
+                                .color(theme::text::dim()),
+                            ui::LabelCut::Whole,
                         );
                         name | arrow
                     })
@@ -2100,10 +2096,9 @@ fn description_note(doc: &mastik_core::Document, main: NodeId, ui: &mut egui::Ui
 /// The air between a face's name and its count.
 const COUNT_GAP: f32 = 6.0;
 
-/// *4 instances* after a face's name: the name's size, dimmer, **underlined as a
-/// link**, brightening under the pointer, and a click selects them all. At zero
-/// there is nothing to select: plain, dimmer still, no underline and no tooltip.
-/// Answers whether it was clicked.
+/// *4 instances* after a face's name: [`ui::word_link_underlined`] at the name's
+/// size, and a click selects them all. At zero there is nothing to select:
+/// plain and dim, no underline and no tooltip. Answers whether it was clicked.
 fn count_link(ui: &mut egui::Ui, instances: usize) -> bool {
     let text = ui::count(instances, "instance");
     if instances == 0 {
@@ -2114,29 +2109,9 @@ fn count_link(ui: &mut egui::Ui, instances: usize) -> bool {
         );
         return false;
     }
-    let font = egui::FontId::proportional(NAME_PT);
-    let size = ui
-        .painter()
-        .layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
-        .size();
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    let color = if resp.hovered() {
-        theme::text::strong()
-    } else {
-        theme::text::muted()
-    };
-    let job = egui::text::LayoutJob::single_section(
-        text,
-        egui::TextFormat {
-            font_id: font,
-            color,
-            underline: egui::Stroke::new(1.0, color),
-            ..Default::default()
-        },
-    );
-    let galley = ui.painter().layout_job(job);
-    ui.painter().galley(rect.min, galley, color);
-    resp.on_hover_text("Select all instances").clicked()
+    ui::word_link_underlined(ui, &text, NAME_PT)
+        .on_hover_text("Select all instances")
+        .clicked()
 }
 
 /// *Duplicate*, which a variant's face shares. Shortened from *Duplicate as

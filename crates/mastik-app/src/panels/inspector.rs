@@ -1491,12 +1491,7 @@ impl MastikApp {
                                         name,
                                         color::warn(),
                                     );
-                                    let resp = ui
-                                        .add(
-                                            egui::Label::new(label)
-                                                .sense(egui::Sense::click())
-                                                .truncate(),
-                                        )
+                                    let resp = ui::label_act(ui, label, ui::LabelCut::Tipped)
                                         .on_hover_text("Select the layers set in it");
                                     if resp.clicked() {
                                         select = Some(layers.clone());
@@ -1515,7 +1510,7 @@ impl MastikApp {
                     }
                     // Opens on the stand-in, the likeliest replacement.
                     let current = drawn_in.as_deref().unwrap_or("");
-                    let (to, _) = app.family_dropdown(
+                    let (to, _) = app.family_dropdown_faced(
                         ui,
                         ("replace-font", name.as_str()),
                         egui::vec2(ui.available_width(), ui::CONTROL_H),
@@ -2228,24 +2223,21 @@ impl MastikApp {
                     false => theme::text::strong(),
                 };
                 ui.label(theme::icon_text(glyph, ui::CONTROL_GLYPH_PT, ink));
-                let label = ui
-                    .add(
-                        egui::Label::new(
-                            egui::RichText::new(format!("Brush · {name}"))
-                                .size(ui::CONTROL_PT)
-                                .color(ink),
-                        )
-                        .sense(egui::Sense::click())
-                        .truncate(),
-                    )
-                    .on_hover_text(match (lost, broken) {
-                        (Some(why), _) => why.to_owned(),
-                        (None, Some(mastik_core::apply_brush::Refusal::Flat)) => {
-                            format!("{name} has no length to lay along the path")
-                        }
-                        (None, Some(r)) => r.says().to_owned(),
-                        (None, None) => "Edit brush".to_owned(),
-                    });
+                let label = ui::label_act(
+                    ui,
+                    egui::RichText::new(format!("Brush · {name}"))
+                        .size(ui::CONTROL_PT)
+                        .color(ink),
+                    ui::LabelCut::Tipped,
+                )
+                .on_hover_text(match (lost, broken) {
+                    (Some(why), _) => why.to_owned(),
+                    (None, Some(mastik_core::apply_brush::Refusal::Flat)) => {
+                        format!("{name} has no length to lay along the path")
+                    }
+                    (None, Some(r)) => r.says().to_owned(),
+                    (None, None) => "Edit brush".to_owned(),
+                });
                 open = label.clicked();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icon_button_as(ui, icon::X, IconButton::RowAct, false, true)
@@ -9958,18 +9950,13 @@ impl MastikApp {
                         }
                         // A clickable label, no hex, stepping into image editing.
                         PaintKind::Image => {
-                            let label = ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(match video {
-                                            true => "Video".to_string(),
-                                            false => paint::label_of(brush),
-                                        })
-                                        .size(ui::CONTROL_PT)
-                                        .color(theme::text::strong()),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                )
+                            let word = egui::RichText::new(match video {
+                                true => "Video".to_string(),
+                                false => paint::label_of(brush),
+                            })
+                            .size(ui::CONTROL_PT)
+                            .color(theme::text::strong());
+                            let label = ui::label_act(ui, word, ui::LabelCut::Whole)
                                 .on_hover_text(if door {
                                     edit_tip
                                 } else if locked_layer {
@@ -9994,15 +9981,10 @@ impl MastikApp {
                                 true => color::warn(),
                                 false => theme::text::strong(),
                             };
-                            let label = ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(paint::label_of(brush))
-                                            .size(ui::CONTROL_PT)
-                                            .color(ink),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                )
+                            let word = egui::RichText::new(paint::label_of(brush))
+                                .size(ui::CONTROL_PT)
+                                .color(ink);
+                            let label = ui::label_act(ui, word, ui::LabelCut::Whole)
                                 .on_hover_text(match gone {
                                     true => "The source was deleted. Pick another to draw again",
                                     false => "Edit this pattern",
@@ -10012,15 +9994,10 @@ impl MastikApp {
                             }
                         }
                         _ => {
-                            let label = ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(paint::label_of(brush))
-                                            .size(ui::CONTROL_PT)
-                                            .color(theme::text::strong()),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                )
+                            let word = egui::RichText::new(paint::label_of(brush))
+                                .size(ui::CONTROL_PT)
+                                .color(theme::text::strong());
+                            let label = ui::label_act(ui, word, ui::LabelCut::Whole)
                                 .on_hover_text("Edit this gradient");
                             if label.clicked() {
                                 open = true;

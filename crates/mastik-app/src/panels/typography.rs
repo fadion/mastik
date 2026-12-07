@@ -496,6 +496,25 @@ const FAMILY_LIST_H: f32 = 320.0;
 /// `family_list` passes it as its `height`.
 pub(crate) const FAMILY_POPUP_H: f32 = FAMILY_LIST_H + 80.0;
 
+/// A family dropdown's closed face: `label` led by `TEXT_AA`, the glyph alone in
+/// `warn()` when the family is `missing` (a dim name would read as the pick not
+/// taking).
+fn family_face(label: &str, missing: bool) -> egui::WidgetText {
+    match missing {
+        true => ui::glyph_and_text_tinted(icon::TEXT_AA, label, theme::color::warn()),
+        false => ui::glyph_and_text(icon::TEXT_AA, label),
+    }
+}
+
+/// A text layer's or a chart's missing family: what is drawn in its place.
+pub(crate) const FALLBACK_DRAWN: &str = "the text is drawn in the fallback face";
+
+/// What a missing family's dropdown says on hover, then `fallback`: what is
+/// drawn in its place.
+fn missing_font_tip(fallback: &str) -> String {
+    format!("This font is not installed and cannot be downloaded — {fallback}")
+}
+
 /// Room a family row keeps at its right edge for the loading dot, reserved on every
 /// row so the name does not reflow when its face arrives.
 const LOADING_DOT_SLOT: f32 = 14.0;
@@ -1138,6 +1157,10 @@ impl MastikApp {
             match mark {
                 None => {
                     // Clicked for its right-click alone, and no tab stop.
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the field's own key glyph, sensed without a tab stop; ui::label_act would add one"
+                    )]
                     let badge = ui.add(
                         egui::Label::new(theme::icon_text(key.badge(), 14.0, theme::text::faint()))
                             .sense(egui::Sense::CLICK),
@@ -1150,6 +1173,10 @@ impl MastikApp {
                     } else {
                         key.badge()
                     };
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the field's key glyph turned ↺ under the pointer; its hover is the swapped glyph, not a ground"
+                    )]
                     let badge = ui.add(
                         egui::Label::new(theme::icon_text(glyph, 14.0, theme::text::strong()))
                             .sense(egui::Sense::click()),
@@ -1295,13 +1322,8 @@ impl MastikApp {
         } else {
             shown
         };
-        // Only the glyph is tinted: a dim name would read as the pick not taking.
-        let head = match status {
-            Some(crate::fonts::FamilyStatus::Missing) => {
-                ui::glyph_and_text_tinted(icon::TEXT_AA, &label, theme::color::warn())
-            }
-            _ => ui::glyph_and_text(icon::TEXT_AA, &label),
-        };
+        let missing = status == Some(crate::fonts::FamilyStatus::Missing);
+        let head = family_face(&label, missing);
         let mut chosen: Option<String> = None;
         let mut reset = false;
         let mut menu_at: Option<(egui::Pos2, egui::Rect)> = None;
@@ -1340,11 +1362,8 @@ impl MastikApp {
                 menu_at = Some((at, combo.rect));
             }
             // The tooltip must hang off the combo's response; the `ui.scope`'s never fires.
-            if status == Some(crate::fonts::FamilyStatus::Missing) {
-                combo.on_hover_text(
-                    "This font is not installed and cannot be downloaded — \
-                     the text is drawn in the fallback face",
-                );
+            if missing {
+                combo.on_hover_text(missing_font_tip(FALLBACK_DRAWN));
             }
         });
         if let Some((at, rect)) = menu_at
@@ -1374,11 +1393,32 @@ impl MastikApp {
         }
     }
 
-    /// A family dropdown `width` wide and `height` tall: `head` closed, and
-    /// [`Self::family_list`] open on `current`. Returns the family picked and
-    /// the combo's response, for its tooltip. The Type card's own row adds its
-    /// reset and binding doors around the same pieces.
+    /// A family dropdown `size`: `current`'s name closed, as [`family_face`]
+    /// draws it, and [`Self::family_list`] open on it. A family that can never
+    /// be had says so on hover, then `fallback` (what is drawn instead). Returns
+    /// the family picked. The Type card's own row adds its reset and binding
+    /// doors around the same pieces.
     pub(crate) fn family_dropdown(
+        &mut self,
+        ui: &mut egui::Ui,
+        salt: impl std::hash::Hash + std::fmt::Debug,
+        size: egui::Vec2,
+        current: &str,
+        fallback: &str,
+    ) -> Option<String> {
+        let missing = self.fonts.family_status(current) == crate::fonts::FamilyStatus::Missing;
+        let head = family_face(current, missing);
+        let (chosen, resp) = self.family_dropdown_faced(ui, salt, size, head, current);
+        if missing {
+            resp.on_hover_text(missing_font_tip(fallback));
+        }
+        chosen
+    }
+
+    /// [`Self::family_dropdown`] closed on `head` rather than the family's name
+    /// (the missing-fonts list's *Replace with…*). Returns the family picked and
+    /// the combo's response, for its tooltip.
+    pub(crate) fn family_dropdown_faced(
         &mut self,
         ui: &mut egui::Ui,
         salt: impl std::hash::Hash + std::fmt::Debug,
@@ -6305,60 +6345,6 @@ mod tests {
         }
     }
 
-    /// The reveal label shows an arrow, not an I-beam, under `selectable(false)`.
-    #[test]
-    fn the_features_reveal_asks_for_an_arrow_and_a_bare_label_asks_for_an_i_beam() {
-        let hovered = |selectable: bool, hover_cursor: bool| {
-            let ctx = crate::theme::test_context();
-            crate::theme::install(&ctx);
-            let _ = ctx.run_ui(Default::default(), |_| {});
-            let mut icon = egui::CursorIcon::Default;
-            let mut at = egui::Pos2::ZERO;
-            for _ in 0..5 {
-                let input = egui::RawInput {
-                    events: vec![egui::Event::PointerMoved(at)],
-                    ..Default::default()
-                };
-                let out = ctx.run_ui(input, |ui| {
-                    let resp = ui.add(
-                        egui::Label::new(
-                            egui::RichText::new("Show all features (7 more)")
-                                .size(ui::SEGMENT_LABEL_PT),
-                        )
-                        .sense(egui::Sense::click())
-                        .selectable(selectable),
-                    );
-                    at = resp.rect.center();
-                    if hover_cursor {
-                        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    }
-                });
-                icon = out.platform_output.cursor_icon;
-            }
-            icon
-        };
-        assert_eq!(
-            hovered(true, false),
-            egui::CursorIcon::Text,
-            "the reported symptom: a selectable label claims the I-beam"
-        );
-        assert_eq!(
-            hovered(false, false),
-            egui::CursorIcon::Default,
-            "and `selectable(false)` alone is the arrow the row now ships — this \
-             is the production configuration"
-        );
-        for selectable in [true, false] {
-            assert_eq!(
-                hovered(selectable, true),
-                egui::CursorIcon::PointingHand,
-                "a hover cursor outranks the label's own (selectable={selectable}) \
-                 — which is why removing it, rather than adding `selectable(false)` \
-                 on top of it, is what changed the row"
-            );
-        }
-    }
-
     fn face_feature(tag: &str) -> FaceFeature {
         FaceFeature {
             tag: Tag::parse(tag).unwrap(),
@@ -10067,7 +10053,7 @@ mod family_list_scroll_tests {
             };
             let _ = ctx.run_ui(input, |ui| {
                 combo = app
-                    .family_dropdown(ui, "probe-family", egui::vec2(200.0, 26.0), "Inter", "")
+                    .family_dropdown_faced(ui, "probe-family", egui::vec2(200.0, 26.0), "Inter", "")
                     .1
                     .rect;
             });
