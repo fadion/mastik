@@ -1555,24 +1555,12 @@ pub(crate) fn mix(ground: peniko::Color, top: peniko::Color, k: f32) -> peniko::
     ])
 }
 
-/// WCAG relative luminance.
-fn luminance(c: peniko::Color) -> f64 {
-    let lin = |v: f32| {
-        let v = f64::from(v.clamp(0.0, 1.0));
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let [r, g, b, _] = c.components;
-    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
-
-/// The WCAG contrast ratio between two colours, 1 to 21.
+/// The WCAG contrast ratio between two colours, 1 to 21: [`crate::contrast::ratio`]
+/// with each channel clamped into sRGB first, since a chart's colours may be
+/// wide-gamut and its answer must stay in that range.
 pub(crate) fn contrast(a: peniko::Color, b: peniko::Color) -> f64 {
-    let (la, lb) = (luminance(a), luminance(b));
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    let srgb = |c| crate::contrast::rgb(c).map(|v| v.clamp(0.0, 1.0));
+    crate::contrast::ratio(srgb(a), srgb(b))
 }
 
 /// Whether *Auto* draws dark on `ground`: the dark theme's ink contrasts more
