@@ -685,7 +685,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
   final total *Net*; a line chart's legend on the *Line* swatch), the *Clean* preset and the *Mastik*
   palette. The data window stays closed: drawing is not the moment to edit the table, and
   double-click or the card's *Edit data…* opens it. Undo step *Insert chart*. A press where the chart would land inside a main component, an instance or a
-  mask makes nothing and says *A chart can't go inside a component, an instance or a mask*
+  mask makes nothing and says *A chart cannot go inside a component, an instance or a mask*
   (tried on a copy of the document, so the placement rule stays the core's).
 - **Other doors**: the palette's *Insert chart* (aliases *chart*, *graph*, *plot*, *waterfall*,
   *bridge*, *lollipop*, *dumbbell*, *radar*, *spider*), which arms the tool on the rail's current kind,
@@ -753,7 +753,7 @@ preset cells and a tab strip — and the open tab's rows follow it, then **Flatt
   variants as drawn square cells (`ui::segmented_square_w`), each named in its tooltip. A
   switch to or from a Sankey re-reads the mapping off the table's columns (`Chart::with_kind`,
   which the verb uses too). Undo step *Chart type*. While a column or bar chart draws
-  lollipops, the stacking cells are disabled with *Lollipops don't stack*.
+  lollipops, the stacking cells are disabled with *Lollipops do not stack*.
 - **The picture** (`chart_head`, `chart_picture::anatomy::draw`) — the chart's own description,
   its bindings resolved (`ChartCardCache::drawn`), its table cut to a few rows (8; a scatter's
   80, a Sankey's 40) so the marks read at this size and a long table costs nothing. It is
@@ -893,7 +893,7 @@ on the card, disabled with its reason.
 - **Marks** — the kind's rows, then a *Stroke* block and a *Ground* block. Number fields sit two
   to a line.
   - *Bars* (columns, bars, waterfalls): the shape (*Bars* / *Lollipops*, drawn, step *Bar
-    shape*; *Lollipops* disabled with *Lollipops don't stack* while stacked; none on a
+    shape*; *Lollipops* disabled with *Lollipops do not stack* while stacked; none on a
     waterfall) and the fade (*Flat* / *Fade*, drawn, step *Fade*; none on lollipops) share a
     line. Then *Group gap* / *Bar gap* (*Bar gap* disabled with *A waterfall draws one bar a
     step*, or *Connected heads share one place* on a dumbbell). Lollipops then show *Stem* /
@@ -960,7 +960,7 @@ on the card, disabled with its reason.
     the gridline colour row while they show. On a band category axis every cell is disabled
     with *Only a scatter's X axis and a radar's spokes draw category gridlines*, which also
     stands under it. A radar's category gridlines are its spokes, switched by Marks' *Spokes*:
-    *None* is disabled with *The spokes are turned off in Marks*, and the other cells set only
+    *None* is disabled with *The spokes are on: turn them off in Marks*, and the other cells set only
     the dash; while *Spokes* is off every cell is disabled with *The spokes are off: turn them
     on in Marks*, with no colour row. The block stays while the category axis is hidden, since
     the spokes still draw. Both widths run 0.5 to 8 and are not snapped to halves: a slow scrub's tenth would

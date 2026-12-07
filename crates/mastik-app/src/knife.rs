@@ -158,7 +158,7 @@ impl MastikApp {
         );
         let (tx, cut) = match made {
             Ok(made) => made,
-            Err(e) => return self.session.fail(format!("Could not cut: {e}")),
+            Err(e) => return self.session.fail(format!("Cannot cut: {e}")),
         };
         if tx.0.is_empty() {
             return self.session.info(match cut.instances {

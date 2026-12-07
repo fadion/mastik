@@ -348,7 +348,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
 - View and Snap rows are `ui::menu_check`, a checkable `ui::menu_row` with no glyph, `ui::MENU_ROW_H`
   (24) tall, in `ui::menu_frame`. The accent tick sits in the glyph column and keeps it when off;
   "off" also dims the label. View and Snap are 160pt or their widest row; Tools is its widest row
-  (`ui::menu_check_accel_width`: the label column `ui::MENU_LABEL_X`, or a bare row's 8pt inset
+  (`ui::menu_card_width`: the label column `ui::MENU_LABEL_X`, or a bare row's 8pt inset
   for Tools, the label and any chord, then 8pt). Each opens with its left edge 8pt out from its
   icon's, or, where that would reach the window's edge, its right edge 8pt out from the icon's
   (`ui::dropdown_place`), never nearer the window's edge than `ui::SCREEN_MARGIN`.
@@ -415,7 +415,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
   value; Enter applies `MastikApp::apply_typed_zoom` (`150`, `150%`, `37.5 %`; about the canvas
   centre, clamped like every zoom; anything else says *"Type a zoom percentage, like 150"*) and
   closes the menu — an untouched value applies nothing, since it reads the rounded zoom. Below it
-  *Zoom in*, *Zoom out*, *Actual size*, *Zoom to fit*, *Fit selection*. `MastikApp::zoom_entry`
+  *Zoom in*, *Zoom out*, *Zoom to 100%*, *Zoom to fit*, *Zoom to selection*. `MastikApp::zoom_entry`
   holds the typed text while the field has focus, `None` otherwise.
 - View and Snap render rows from `input::ViewSwitch`, the enum chords name, so label, order and state come from
   one place; the *Panels ▸* flyout alone drops the "Show" its labels need elsewhere. `input::BINDINGS` has no chord for *Snap to baselines*, *Show layout grid*, *Outline mode*,
@@ -472,7 +472,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
   | --- | --- |
   | **General** | **Layers** (*Show tree guides*, *Collapse groups on open*), **Appearance** (the theme track, *Show resource meter*; the library's Settings shares the theme row only), **Code export** (*Respect reduced motion*, on: a screen's timeline plays only for visitors who have not asked for reduced motion, `motion.md` *Export*) |
   | **Library** | the library's Settings card below its theme row, drawn by the same `MastikApp::library_rows`: **Storage** (*Base folder*, the migrate switch and the stranded report, *Autosave* in sec, *Trash* in days, *Keep version history*, *Undo history* in steps, a 0 in any of the three named in a warning caption under it), **Library** (default page, view and sort), **Launch** (*Reopen the last file on launch*). A right-click puts a scrubbed number back: through `settings::Scrubbed` here, and on the dashboard's card, where the editor's cancel does not run, through `InFlight::library_scrub`, which the card answers itself; `Escape` with the button held does the same through `cancel_gesture`, whose live-gesture rung runs behind the dashboard. Save hands the draft to `apply_library_settings` only when this tab was edited, so a base folder moves the library the same way from either screen; the General tab's theme is the one written |
-  | **Canvas** | **Mouse** (*Zoom with the scroll wheel* and its caption, *Invert zoom direction*, *Right click to pan*; `tools.md` *The wheel* and *The right button cancels a gesture*), **Nudge** (*Step*, *Shift*), **Snapping** (*Snap distance*, px, `app-snapping.md`), **Paste** (*Paste offset*, px, `app-frames-and-copies.md`), **New layers** (*Frame fill*, default white, and *Shape fill*, default `CanvasPrefs::SHAPE_FILL` #D9D9D9, each a colour row with its reset, `PrefColour::FrameFill` / `ShapeFill`: what the frame tool and the rectangle, ellipse, polygon and star tools fill with; a chart starts white, or unfilled on a painted frame), **Guides and grid** (*Ruler guides colour* and *thickness*, *Adaptive pixel grid*, *Pixel grid colour*, dimmed with *Turn off Adaptive pixel grid to pick a colour* while adaptive is on; `app-rulers-guides.md`, `prefs::CanvasPrefs`) |
+  | **Canvas** | **Mouse** (*Zoom with the scroll wheel* and its caption, *Invert zoom direction*, *Right-click to pan*; `tools.md` *The wheel* and *The right button cancels a gesture*), **Nudge** (*Step*, *Shift*), **Snapping** (*Snap distance*, px, `app-snapping.md`), **Paste** (*Paste offset*, px, `app-frames-and-copies.md`), **New layers** (*Frame fill*, default white, and *Shape fill*, default `CanvasPrefs::SHAPE_FILL` #D9D9D9, each a colour row with its reset, `PrefColour::FrameFill` / `ShapeFill`: what the frame tool and the rectangle, ellipse, polygon and star tools fill with; a chart starts white, or unfilled on a painted frame), **Guides and grid** (*Ruler guides colour* and *thickness*, *Adaptive pixel grid*, *Pixel grid colour*, dimmed with *Turn off Adaptive pixel grid to pick a colour* while adaptive is on; `app-rulers-guides.md`, `prefs::CanvasPrefs`) |
   | **Text** | no eyebrow, which would repeat the tab's name: *Default font* (the typography panel's family dropdown, its glyph `warn()` with a tooltip when the family is `Missing`, §5.4a), *Default size* (px, `text.md`), *Check spelling*; then **Web fonts** (the switch, the cache row) |
   | **Assets** | *Assets browser*, below |
   | **Assistant** | `assistant.md` §5 |

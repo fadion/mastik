@@ -106,22 +106,8 @@ impl MastikApp {
             return;
         };
         let name = crate::private::document(&name, 0);
-        // Hand-painted so the text can light under the pointer: the cursor stays
-        // the arrow, so the ink is the only hover cue.
-        let galley = ui.painter().layout_no_wrap(
-            format!("← {name}"),
-            egui::FontId::proportional(crate::ui::SMALL_PT),
-            theme::text::muted(),
-        );
-        let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
-        let ink = if resp.hovered() {
-            theme::color::text()
-        } else {
-            theme::text::muted()
-        };
-        ui.painter()
-            .galley_with_override_text_color(rect.min, galley, ink);
-        let resp = resp.on_hover_text(format!("Back to “{name}”"));
+        let resp = crate::ui::word_link(ui, &format!("← {name}"), true)
+            .on_hover_text(format!("Back to “{name}”"));
         if resp.clicked() {
             self.open_path(&path);
         }

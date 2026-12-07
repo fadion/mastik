@@ -71,7 +71,7 @@ pub(crate) fn moves(entry: &ImageEntry) -> bool {
 
 /// The reason every door that rewrites a picture's pixels is shut on one that
 /// moves.
-pub(crate) const MOVING: &str = "A moving picture's frames can't be rewritten in the file";
+pub(crate) const MOVING: &str = "A moving picture's frames cannot be rewritten in the file";
 
 /// The reason a rewrite, or a retouch that would make one, waits: one runs at
 /// a time.
@@ -549,7 +549,7 @@ impl MastikApp {
                 ui::card_rule(ui);
                 let ready = card.done().is_some();
                 let why_not = match (card.unreadable, ready) {
-                    (true, _) => Some("This picture can't be read to reduce"),
+                    (true, _) => Some("This picture cannot be read to reduce"),
                     (false, false) => Some("Still measuring the result"),
                     _ => None,
                 };
@@ -921,7 +921,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
             e.width,
             e.height
         ),
-        None if card.unreadable => "After: can't be measured".to_string(),
+        None if card.unreadable => "After: cannot be measured".to_string(),
         None => format!("After: measuring… · {} × {}", asked.width, asked.height),
     };
     ui.vertical(|ui| {

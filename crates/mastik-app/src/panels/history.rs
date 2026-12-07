@@ -367,9 +367,10 @@ impl MastikApp {
             false => c,
         };
         let p = ui.painter();
-        let r5 = egui::CornerRadius::same(5);
+        // The current step lights as Layers' selected row does, one pane apart.
         if current {
-            p.rect_filled(rect, r5, color::accent().gamma_multiply(0.22));
+            let r = egui::CornerRadius::same(crate::ui::LIST_ROW_RADIUS);
+            p.rect_filled(rect, r, color::SELECT_ROW);
         } else {
             crate::ui::list_row_ground(p, rect, false, hovered);
         }
@@ -380,7 +381,7 @@ impl MastikApp {
             egui::pos2(x + 7.0, cy),
             egui::Align2::CENTER_CENTER,
             &row.glyph,
-            theme::icon_font(14.0),
+            theme::icon_font(crate::ui::CONTROL_GLYPH_PT),
             dim(if current {
                 color::accent()
             } else {

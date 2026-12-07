@@ -49,6 +49,10 @@ pub(crate) const DECLINE_SEARCH: &str = "Leave private mode to search names";
 pub(crate) const DECLINE_COMBINE: &str =
     "Leave private mode to combine: variants take their mains' names";
 
+/// What the assistant's doors say while they decline: a question sends the
+/// document's names off the machine.
+pub(crate) const DECLINE_ASK: &str = "Leave private mode to ask the assistant";
+
 /// A failed write as the status line says it: without the file's path while
 /// names are masked, since a document's path holds its name and its project's.
 pub(crate) fn io_error(e: &std::io::Error) -> String {

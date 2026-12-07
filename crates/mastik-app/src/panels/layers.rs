@@ -485,8 +485,8 @@ fn cover_row_end(p: &egui::Painter, row: egui::Rect, from: f32, ground: egui::Co
     p.rect_filled(
         solid,
         egui::CornerRadius {
-            ne: 5,
-            se: 5,
+            ne: crate::ui::LIST_ROW_RADIUS,
+            se: crate::ui::LIST_ROW_RADIUS,
             ..Default::default()
         },
         ground,
@@ -2067,9 +2067,9 @@ impl MastikApp {
             egui::Rect::from_x_y_ranges(band.x_range(), clip.y_range()).intersect(clip),
         );
         let p = &clipped;
-        let r5 = egui::CornerRadius::same(5);
+        let r4 = egui::CornerRadius::same(crate::ui::LIST_ROW_RADIUS);
         if let Some(tint) = row_tint(being_dragged, selected, hovered) {
-            p.rect_filled(band, r5, tint);
+            p.rect_filled(band, r4, tint);
         }
         let cy = rect.center().y;
         let left = rect.left();
@@ -2800,7 +2800,7 @@ impl MastikApp {
             DropSpot::Into(i) => {
                 painter.rect_stroke(
                     band(rows[i].rect),
-                    egui::CornerRadius::same(5),
+                    egui::CornerRadius::same(crate::ui::LIST_ROW_RADIUS),
                     egui::Stroke::new(1.0, color::SELECT),
                     egui::StrokeKind::Inside,
                 );

@@ -440,8 +440,49 @@ const ALL_PROJECTS: &str = "All projects";
 const FILTER_W: f32 = 132.0;
 /// The filter's dropdown, wider than the button.
 const FILTER_MENU_W: f32 = 190.0;
-/// A project's colour chip, in the filter and its menu: 7×7.
-const DOT: f32 = 7.0;
+/// A project's colour mark's diameter: one round dot wherever a project shows
+/// (the sidebar, search, the filter and its menu, a project card and header,
+/// *Move to project*), drawn by [`project_dot`].
+const DOT: f32 = 8.0;
+
+/// A project's colour mark, centred on `at`.
+fn project_dot(p: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
+    p.circle_filled(at, DOT / 2.0, ink);
+}
+
+/// *New project*'s and *Edit project*'s row of colours to pick from, the
+/// picked one (`chosen`, an index into `PROJECT_COLORS`) ringed as any chip
+/// picked among several is (`ui::paint_chip_ring`), a hovered one lifted by a
+/// faint ring. The index clicked, if any.
+fn project_colours(ui: &mut egui::Ui, chosen: Option<usize>) -> Option<usize> {
+    const SIDE: f32 = 20.0;
+    const SWATCH_R: f32 = 8.0;
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (i, hex) in project::PROJECT_COLORS.iter().enumerate() {
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::Vec2::splat(SIDE), egui::Sense::click());
+            let p = ui.painter();
+            let chip =
+                egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(SWATCH_R * 2.0));
+            p.circle_filled(chip.center(), SWATCH_R, swatch(hex));
+            if chosen == Some(i) {
+                ui::paint_chip_ring(p, chip, SWATCH_R);
+            } else if resp.hovered() {
+                p.circle_stroke(
+                    chip.center(),
+                    SWATCH_R + 0.75,
+                    egui::Stroke::new(1.5, color::hover()),
+                );
+            }
+            if resp.on_hover_text(hex.to_uppercase()).clicked() {
+                out = Some(i);
+            }
+        }
+    });
+    out
+}
 
 /// A library menu's keyboard state: the highlighted row and the key read with the
 /// frame's keys (`MastikApp::dashboard_keys`), for [`anchored_menu`] to act on.
@@ -1293,13 +1334,9 @@ impl MastikApp {
         if self.dash.search.is_none() {
             let mut idle = String::new();
             let (edit, _) = field(ui, &mut idle);
-            ui.painter().text(
-                egui::pos2(rect.right() - ui::FIELD_PAD_X, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                crate::input::keys("Ctrl+K").replace('+', " + "),
-                egui::FontId::proportional(ui::CAPTION_PT),
-                theme::text::faint(),
-            );
+            // The chord as the dropdown under the field shows its keys: a keycap.
+            let right = rect.right() - ui::FIELD_PAD_X;
+            crate::palette::chip(ui, right, rect.center().y, "Ctrl+K", true);
             // A click or a Tab into the field opens the overlay; focus left over from
             // a close, or taken while a menu was up, is handed back.
             if (edit.gained_focus() || edit.clicked()) && !self.dash.menu_was_up {
@@ -1535,7 +1572,7 @@ impl MastikApp {
                 ui::list_row_ground(p, r, i == sel, resp.hovered());
                 // No glyph is a project, which wears its colour dot as the sidebar does.
                 if glyph.is_empty() {
-                    p.circle_filled(egui::pos2(r.left() + 16.5, r.center().y), 4.0, ink);
+                    project_dot(p, egui::pos2(r.left() + 16.5, r.center().y), ink);
                 } else {
                     p.text(
                         egui::pos2(r.left() + 10.0, r.center().y),
@@ -2038,9 +2075,9 @@ impl MastikApp {
         };
         let painter = ui.painter();
         ui::list_row_ground(painter, rect, selected, lit);
-        painter.circle_filled(
+        project_dot(
+            painter,
             egui::pos2(rect.left() + 18.0, rect.center().y),
-            4.0,
             // An archived project's dot at 45% opacity.
             if archived {
                 swatch(&p.color).gamma_multiply(0.45)
@@ -2060,7 +2097,7 @@ impl MastikApp {
                 egui::pos2(rect.right() - UNARCHIVE_X, rect.center().y),
                 egui::Align2::CENTER_CENTER,
                 icon::ARROW_COUNTER_CLOCKWISE,
-                theme::icon_font(13.0),
+                theme::icon_font(ui::CONTROL_GLYPH_PT),
                 if undo.as_ref().is_some_and(egui::Response::hovered) {
                     color::text()
                 } else {
@@ -2413,9 +2450,8 @@ impl MastikApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (rect, _) =
-                        ui.allocate_exact_size(egui::Vec2::splat(DOT + 2.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(2), dot);
+                        ui.allocate_exact_size(egui::Vec2::splat(DOT), egui::Sense::hover());
+                    project_dot(ui.painter(), rect.center(), dot);
                     ui.label(
                         egui::RichText::new(self.library.shown_project(p))
                             .size(ui::HEADING_PT)
@@ -2569,12 +2605,9 @@ impl MastikApp {
             },
         );
         let p = ui.painter();
-        p.rect_filled(
-            egui::Rect::from_center_size(
-                egui::pos2(rect.left() + FILTER_PAD_X + DOT / 2.0, rect.center().y),
-                egui::vec2(DOT, DOT),
-            ),
-            egui::CornerRadius::same(2),
+        project_dot(
+            p,
+            egui::pos2(rect.left() + FILTER_PAD_X + DOT / 2.0, rect.center().y),
             dot,
         );
         p.text(
@@ -2757,12 +2790,9 @@ impl MastikApp {
             &mut self.dash.menu_keys,
             |p, i, row, lit| {
                 let (_, name, dot) = &rows[i];
-                p.rect_filled(
-                    egui::Rect::from_center_size(
-                        egui::pos2(row.left() + 8.0 + DOT / 2.0, row.center().y),
-                        egui::vec2(DOT, DOT),
-                    ),
-                    egui::CornerRadius::same(2),
+                project_dot(
+                    p,
+                    egui::pos2(row.left() + 8.0 + DOT / 2.0, row.center().y),
                     *dot,
                 );
                 p.text(
@@ -2853,49 +2883,48 @@ impl MastikApp {
 
     fn empty_state(&mut self, ui: &mut egui::Ui) {
         ui.add_space(60.0);
-        ui.vertical_centered(|ui| {
-            // A missing folder (`library::state::Library::root_unavailable`) answers
-            // every nav, first: the other sentences would lie.
-            let unavailable = self.library.root_unavailable;
-            let page = self.dash.search_page.is_some();
-            let (glyph, line) = match &self.dash.nav {
-                _ if unavailable => (
-                    icon::FOLDER_SIMPLE,
-                    "This library's folder isn't available. Check the base folder in Settings.",
-                ),
-                _ if page && crate::private::on() => {
-                    (icon::MAGNIFYING_GLASS, crate::private::DECLINE_SEARCH)
-                }
-                _ if page => (icon::MAGNIFYING_GLASS, "No files match"),
-                Nav::Recent => (
-                    icon::CLOCK_COUNTER_CLOCKWISE,
-                    "Nothing opened on this computer yet.",
-                ),
-                Nav::Starred => (icon::STAR, "Star a file and it will show up here."),
-                Nav::Kits => (
-                    icon::PACKAGE,
-                    "No kits yet. Make a file a kit from its menu to share its components.",
-                ),
-                Nav::Trash => (icon::TRASH_SIMPLE, "The trash is empty."),
-                _ => (icon::FILES, "No files here yet."),
-            };
-            ui.label(
-                egui::RichText::new(glyph)
-                    .font(theme::icon_font(28.0))
-                    .color(if unavailable {
-                        color::warn()
-                    } else {
-                        theme::text::faint()
-                    }),
-            );
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(line)
-                    .size(ui::CONTROL_PT)
-                    .color(theme::text::dim()),
-            );
+        // A missing folder (`library::state::Library::root_unavailable`) answers
+        // every nav, first: the other sentences would lie.
+        let unavailable = self.library.root_unavailable;
+        let page = self.dash.search_page.is_some();
+        let (glyph, head, sub) = match &self.dash.nav {
             // No path under the sentence: the base folder lives in Settings.
-        });
+            _ if unavailable => (
+                icon::FOLDER_SIMPLE,
+                "The library's folder is not available",
+                "Check the base folder in Settings",
+            ),
+            _ if page && crate::private::on() => {
+                (icon::MAGNIFYING_GLASS, crate::private::DECLINE_SEARCH, "")
+            }
+            _ if page => (icon::MAGNIFYING_GLASS, "No files match", "Try other words"),
+            Nav::Recent => (
+                icon::CLOCK_COUNTER_CLOCKWISE,
+                "Nothing opened yet",
+                "Files you open on this computer show up here",
+            ),
+            Nav::Starred => (
+                icon::STAR,
+                "No starred files",
+                "Star a file and it shows up here",
+            ),
+            Nav::Kits => (
+                icon::PACKAGE,
+                "No kits yet",
+                "Make a file a kit from its menu to share its components",
+            ),
+            Nav::Trash => (
+                icon::TRASH_SIMPLE,
+                "The trash is empty",
+                "Files you delete wait here",
+            ),
+            _ => (icon::FILES, "No files here yet", "Make a new file to start"),
+        };
+        let ink = match unavailable {
+            true => color::warn(),
+            false => theme::text::dim(),
+        };
+        ui::empty_state_ink(ui, Some(glyph), ink, head, sub, |_| ());
     }
 
     /// The document *Recent*'s continue card offers: the one last opened here,
@@ -3139,12 +3168,9 @@ impl MastikApp {
 
         let name_y = mosaic.bottom() + PROJECT_ROW_GAP + 8.0;
         let painter = ui.painter();
-        painter.rect_filled(
-            egui::Rect::from_center_size(
-                egui::pos2(rect.left() + PROJECT_PAD + DOT / 2.0, name_y),
-                egui::Vec2::splat(DOT),
-            ),
-            egui::CornerRadius::same(2),
+        project_dot(
+            painter,
+            egui::pos2(rect.left() + PROJECT_PAD + DOT / 2.0, name_y),
             dot,
         );
         painter.text(
@@ -3998,7 +4024,11 @@ impl MastikApp {
         };
         let p = ui.painter();
         if lit {
-            p.rect_filled(rect, egui::CornerRadius::same(6), color::hover());
+            p.rect_filled(
+                rect,
+                egui::CornerRadius::same(ui::LIST_ROW_RADIUS),
+                color::hover(),
+            );
         }
         // The 20pt plate under the glyph keeps the left edge in line with the names.
         let badge = egui::Rect::from_center_size(
@@ -4045,7 +4075,7 @@ impl MastikApp {
         if picked || lit {
             ui.painter().rect_filled(
                 rect,
-                egui::CornerRadius::same(6),
+                egui::CornerRadius::same(ui::LIST_ROW_RADIUS),
                 if picked {
                     color::accent_900()
                 } else {
@@ -4262,7 +4292,7 @@ impl MastikApp {
             centre,
             egui::Align2::CENTER_CENTER,
             icon::DOTS_THREE_VERTICAL,
-            theme::icon_font(15.0),
+            theme::icon_font(ui::CONTROL_GLYPH_PT),
             if open || resp.hovered() {
                 color::text()
             } else {
@@ -4793,7 +4823,7 @@ impl MastikApp {
             return true;
         }
         self.session
-            .fail("The library folder isn't available. Check the base folder in Settings.");
+            .fail("The library's folder is not available. Check the base folder in Settings.");
         false
     }
 
@@ -5064,24 +5094,9 @@ impl MastikApp {
 
             ui.add_space(settings::ROW_GAP);
             field_label(ui, "Colour");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for (i, hex) in project::PROJECT_COLORS.iter().enumerate() {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
-                    ui.painter().circle_filled(rect.center(), 8.0, swatch(hex));
-                    if np.color == i {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            10.0,
-                            egui::Stroke::new(2.0, theme::color::text_a(140)),
-                        );
-                    }
-                    if resp.clicked() {
-                        np.color = i;
-                    }
-                }
-            });
+            if let Some(i) = project_colours(ui, Some(np.color)) {
+                np.color = i;
+            }
 
             ui.add_space(settings::ROW_GAP);
             if ui::switch_row(
@@ -5189,25 +5204,13 @@ impl MastikApp {
 
             ui.add_space(settings::ROW_GAP);
             field_label(ui, "Colour");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for hex in project::PROJECT_COLORS {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
-                    ui.painter().circle_filled(rect.center(), 8.0, swatch(hex));
-                    // Matched on the value, not an index (see [`EditProject::color`]).
-                    if ep.color.eq_ignore_ascii_case(hex) {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            10.0,
-                            egui::Stroke::new(2.0, theme::color::text_a(140)),
-                        );
-                    }
-                    if resp.clicked() {
-                        ep.color = hex.to_string();
-                    }
-                }
-            });
+            // Matched on the value, not an index (see [`EditProject::color`]).
+            let at = project::PROJECT_COLORS
+                .iter()
+                .position(|hex| ep.color.eq_ignore_ascii_case(hex));
+            if let Some(i) = project_colours(ui, at) {
+                ep.color = project::PROJECT_COLORS[i].to_string();
+            }
 
             ui.add_space(settings::ROW_GAP);
             if ui::switch_row(ui, "Archive project", ep.archived, settings::SWITCH_H).clicked() {
@@ -5283,7 +5286,7 @@ impl MastikApp {
             }
             settings::title_gap(ui);
             ui.label(
-                egui::RichText::new(format!("“{shown}” can't be brought back."))
+                egui::RichText::new(format!("“{shown}” cannot be brought back."))
                     .size(ui::CONTROL_PT)
                     .color(theme::text::muted()),
             );
@@ -5413,11 +5416,8 @@ impl MastikApp {
                             let p = ui.painter();
                             ui::list_row_ground(p, rect, selected, resp.hovered());
                             if let Some(hex) = dot {
-                                p.circle_filled(
-                                    egui::pos2(rect.left() + 14.0, rect.center().y),
-                                    4.0,
-                                    swatch(hex),
-                                );
+                                let at = egui::pos2(rect.left() + 14.0, rect.center().y);
+                                project_dot(p, at, swatch(hex));
                             }
                             let check = egui::pos2(rect.right() - 12.0, rect.center().y);
                             let check_w = ui::CONTROL_GLYPH_PT;
@@ -5635,7 +5635,7 @@ impl MastikApp {
                 if let Some(rest) = report.failed.len().checked_sub(STRANDED_ROWS)
                     && rest > 0
                 {
-                    settings::caption(ui, &format!("…and {rest} more"));
+                    settings::caption(ui, &format!("and {rest} more"));
                 }
                 ui.add_space(settings::ROW_GAP);
                 ui.horizontal(|ui| {
@@ -6362,11 +6362,7 @@ fn mark_chip(ui: &egui::Ui, at: egui::Pos2, align: egui::Align2, mark: Mark) -> 
     let color = theme::color::on_scrim(|| mark.color());
     let p = ui.painter();
     // The black pass first: over arbitrary artwork a translucent tint alone could vanish.
-    p.rect_filled(
-        rect,
-        egui::CornerRadius::same(4),
-        egui::Color32::from_black_alpha(150),
-    );
+    p.rect_filled(rect, egui::CornerRadius::same(4), theme::color::SCRIM);
     p.rect_filled(
         rect,
         egui::CornerRadius::same(4),
@@ -6429,7 +6425,7 @@ fn kit_chip(ui: &egui::Ui, at: egui::Pos2) -> egui::Rect {
     let rect = egui::Align2::LEFT_BOTTOM.anchor_size(at, egui::vec2(w, H));
     let p = ui.painter();
     let r = egui::CornerRadius::same(5);
-    p.rect_filled(rect, r, egui::Color32::from_black_alpha(150));
+    p.rect_filled(rect, r, theme::color::SCRIM);
     p.rect_filled(rect, r, theme::color::on_scrim(|| theme::color::text_a(20)));
     p.text(
         egui::pos2(rect.left() + PAD + GLYPH / 2.0, rect.center().y),
@@ -8024,7 +8020,7 @@ mod tests {
             !text(&format!("stranded-{}.mastik", STRANDED_ROWS + 1)),
             "the seventh is not drawn"
         );
-        assert!(text("…and 2 more"), "and the rest are counted");
+        assert!(text("and 2 more"), "and the rest are counted");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -8780,7 +8776,7 @@ mod tests {
             .map(|(_, _, t)| t)
             .collect::<Vec<_>>();
         assert!(
-            text.iter().any(|t| t.contains("isn't available")),
+            text.iter().any(|t| t.contains("is not available")),
             "the empty state names the fault: {text:?}"
         );
         assert!(
@@ -8800,7 +8796,7 @@ mod tests {
             .map(|(_, _, t)| t)
             .collect::<Vec<_>>();
         assert!(
-            text.iter().any(|t| t.contains("isn't available")),
+            text.iter().any(|t| t.contains("is not available")),
             "out loud, rather than by doing nothing: {text:?}"
         );
     }
@@ -9765,7 +9761,7 @@ mod tests {
             "an empty project is a place to make the first file, not a dead end"
         );
         assert!(
-            !runs.iter().any(|(_, _, t)| t == "No files here yet."),
+            !runs.iter().any(|(_, _, t)| t == "No files here yet"),
             "so the library's empty state does not also appear"
         );
 
@@ -9776,7 +9772,7 @@ mod tests {
             "a project that cannot be looked up is not a destination"
         );
         assert!(
-            runs.iter().any(|(_, _, t)| t == "No files here yet."),
+            runs.iter().any(|(_, _, t)| t == "No files here yet"),
             "and the empty state is what is left"
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -11277,7 +11273,7 @@ mod tests {
             app.dash.nav = nav.clone();
             let runs = galleys(&mut app, &ctx);
             assert!(
-                runs.iter().any(|(_, _, t)| t == "No files here yet."),
+                runs.iter().any(|(_, _, t)| t == "No files here yet"),
                 "{nav:?} still says the list is empty"
             );
             assert!(

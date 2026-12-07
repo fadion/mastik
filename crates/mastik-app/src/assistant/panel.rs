@@ -25,7 +25,10 @@ const SEND_W: f32 = 26.0;
 /// being asked about.
 const TOP_AIR: f32 = 50.0;
 /// Above an empty thread's empty state: its rail siblings' air.
-const EMPTY_AIR: f32 = 40.0;
+const EMPTY_AIR: f32 = ui::EMPTY_AIR;
+/// The width of a proposal's *Apply* and, once applied, *Undo* in its place:
+/// one width, so the button keeps its size as its word changes.
+const PROPOSAL_ACT_W: f32 = 72.0;
 /// Why *Ask again* is dimmed: a reply is still being written.
 const WAIT_FOR_REPLY: &str = "Wait for the reply to finish";
 
@@ -59,7 +62,7 @@ impl MastikApp {
     /// The rail button's tooltip: what the marks on it mean.
     pub(crate) fn assistant_tip(&self) -> String {
         if self.prefs.private {
-            return "Not available in private mode".into();
+            return crate::private::DECLINE_ASK.into();
         }
         let base = "Assistant (Ctrl+Shift+A)";
         if self.assistant.running() && !self.assistant.open {
@@ -423,6 +426,8 @@ impl MastikApp {
             egui::Frame::NONE
                 .fill(color::field())
                 .stroke(egui::Stroke::new(1.0, color::field_border()))
+                // Rounder than a field: a bubble of the person's words, not a
+                // control, so it is not read as one to type in.
                 .corner_radius(egui::CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
@@ -538,7 +543,7 @@ impl MastikApp {
         }
         if gone {
             out.resp
-                .on_hover_text(format!("{name} was deleted. Questions are not scoped."));
+                .on_hover_text(format!("{name} was deleted. Questions are not scoped"));
             return;
         }
         if out.hovered {
@@ -546,7 +551,7 @@ impl MastikApp {
         }
         let resp = out
             .resp
-            .on_hover_text(format!("The assistant works in {name}. Click to go to it."));
+            .on_hover_text(format!("Go to {name}, where the assistant works"));
         if resp.clicked() {
             acts.push(Act::Select(scope.id.clone()));
         }
@@ -688,7 +693,7 @@ impl MastikApp {
         if let Some(why) = blocked.filter(|w| !matches!(w, Why::Looking(_))) {
             egui::Frame::NONE
                 .stroke(egui::Stroke::new(1.0, color::field_border()))
-                .corner_radius(egui::CornerRadius::same(6))
+                .corner_radius(egui::CornerRadius::same(ui::BUTTON_R))
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -856,7 +861,7 @@ impl MastikApp {
         egui::Frame::NONE
             .fill(color::panel())
             .stroke(egui::Stroke::new(1.0, color::card_border()))
-            .corner_radius(egui::CornerRadius::same(6))
+            .corner_radius(egui::CornerRadius::same(ui::BUTTON_R))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -872,12 +877,12 @@ impl MastikApp {
                                     .color(color::accent_300()),
                             );
                             let count = egui::RichText::new(ui::count(p.changes.len(), "change"))
-                                .size(ui::SMALL_PT - 0.5)
+                                .size(ui::CAPTION_PT)
                                 .color(theme::text::faint());
                             let count_w = ui.fonts_mut(|f| {
                                 f.layout_no_wrap(
                                     count.text().to_owned(),
-                                    egui::FontId::proportional(ui::SMALL_PT - 0.5),
+                                    egui::FontId::proportional(ui::CAPTION_PT),
                                     egui::Color32::PLACEHOLDER,
                                 )
                                 .size()
@@ -941,7 +946,7 @@ impl MastikApp {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             let faint = |t: &str| {
                                 egui::RichText::new(t)
-                                    .size(ui::SMALL_PT - 0.5)
+                                    .size(ui::CAPTION_PT)
                                     .color(theme::text::faint())
                             };
                             match (applied, &stale, here) {
@@ -958,7 +963,7 @@ impl MastikApp {
                                                 if ui::label_button(
                                                     ui,
                                                     "Undo",
-                                                    egui::vec2(64.0, ui::CONTROL_H - 4.0),
+                                                    egui::vec2(PROPOSAL_ACT_W, ui::CONTROL_H),
                                                     ui::FieldButton::Off,
                                                 )
                                                 .clicked()
@@ -983,7 +988,7 @@ impl MastikApp {
                                             egui::RichText::new(format!(
                                                 "{name} changed after this was proposed"
                                             ))
-                                            .size(ui::SMALL_PT - 0.5)
+                                            .size(ui::SMALL_PT)
                                             .color(color::warn()),
                                         )
                                         .truncate(),
@@ -1003,7 +1008,7 @@ impl MastikApp {
                                             if ui::label_button(
                                                 ui,
                                                 "Apply",
-                                                egui::vec2(72.0, ui::CONTROL_H - 4.0),
+                                                egui::vec2(PROPOSAL_ACT_W, ui::CONTROL_H),
                                                 ui::FieldButton::On,
                                             )
                                             .on_hover_text("Make these changes as one undo step")
@@ -1127,7 +1132,7 @@ fn speaker_row(ui: &mut egui::Ui, speaker: &str) {
         );
         ui.label(ui::bold(
             egui::RichText::new(speaker)
-                .size(ui::SMALL_PT - 0.5)
+                .size(ui::CAPTION_PT)
                 .color(theme::text::muted()),
         ));
     });
@@ -1197,7 +1202,7 @@ fn tool_row(ui: &mut egui::Ui, t: &ToolRow) {
     };
     let name = p.layout_no_wrap(
         t.name.clone(),
-        egui::FontId::monospace(ui::SMALL_PT - 0.5),
+        egui::FontId::monospace(ui::SMALL_PT),
         name_ink,
     );
     let name_x = rect.left() + 8.0 + 6.0 + 8.0;
@@ -1226,7 +1231,7 @@ fn tool_row(ui: &mut egui::Ui, t: &ToolRow) {
             wrap: egui::text::TextWrapping::truncate_at_width(room),
             ..egui::text::LayoutJob::simple_singleline(
                 t.arg.clone(),
-                egui::FontId::proportional(ui::SMALL_PT - 0.5),
+                egui::FontId::proportional(ui::SMALL_PT),
                 theme::text::faint(),
             )
         };
@@ -1240,9 +1245,9 @@ fn tool_row(ui: &mut egui::Ui, t: &ToolRow) {
     let _ = result_w;
 }
 
-/// *+N calls*, the folded rows' stand-in; a click opens them.
+/// *N more calls*, the folded rows' stand-in; a click opens them.
 fn fold_row(ui: &mut egui::Ui, more: usize) -> egui::Response {
-    ui::more_row(ui, TOOL_H, &format!("+{}", ui::count(more, "call")))
+    ui::more_row(ui, TOOL_H, &ui::count(more, "more call"))
 }
 
 /// Under a finished turn: its time and tokens, *Copy*, and on the last turn
@@ -1294,7 +1299,7 @@ fn turn_foot(
         );
         match blocked {
             Some(why) => {
-                b.on_hover_text(why.sentence());
+                b.on_hover_text(why.sentence().trim_end_matches('.'));
             }
             None => {
                 if b.on_hover_text("Regenerate").clicked() {

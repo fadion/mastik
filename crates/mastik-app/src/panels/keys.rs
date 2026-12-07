@@ -431,7 +431,7 @@ impl MastikApp {
                     design_ms,
                     side,
                 )
-                .map_err(|why| format!("That key can't take this value: {why}"))?,
+                .map_err(|why| format!("That key cannot take this value: {why}"))?,
             );
         }
         Ok(Transaction(ops))
@@ -616,7 +616,7 @@ impl MastikApp {
                 motion::side_of(n, refs),
             ) {
                 Ok(settled) => ops.extend(settled),
-                Err(why) => return self.session.info(format!("That ease can't be set: {why}")),
+                Err(why) => return self.session.info(format!("That ease cannot be set: {why}")),
             }
         }
         self.session.name_step("Change ease", icon::KEYFRAME);

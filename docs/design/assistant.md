@@ -449,8 +449,8 @@ against an eager model, not a boundary against a hostile one. The seal's sentenc
 - **The composer leads its chip row with the scope** as a pill (`ui::layer_chip` with `scope`),
   parted from the chips by a `ui::rule`; `aside` names the frame's page, faint, when it is not
   the one in front. Hovering it outlines the frame; clicking it selects the frame and zooms to it
-  (*The assistant works in ‹name›. Click to go to it.*); its × removes the scope. A deleted
-  frame's pill is struck through and faint (*‹name› was deleted. Questions are not scoped.*) and
+  (*Go to ‹name›, where the assistant works*); its × removes the scope. A deleted
+  frame's pill is struck through and faint (*‹name› was deleted. Questions are not scoped*) and
   is not sent. Chips leave with a question; the scope stays. The hint reads *Ask about ‹name›*,
   then *Ask a follow-up in ‹name›*.
 - **Each question records its scope** (`Msg::Person::scope`, left out of the saved thread when
@@ -532,7 +532,7 @@ layers being asked about, and is one more kind of surface.
   `Escape` never stops a turn; a document switch, a settings change, turning the assistant off and
   private mode end the session, each with a note.
 - **Private mode turns the assistant off** while it is on. The panel closes and the session ends;
-  the rail button and the context menu's row are disabled with *Not available in private mode*;
+  the rail button and the context menu's row are disabled with *Leave private mode to ask the assistant* (`private::DECLINE_ASK`);
   `Ctrl+Shift+A` answers on the status line; the ask buttons, the outlines and the scope's mark are
   not drawn. The thread, its chips and the scope are kept.
 - **The head**: the harness's label, the seal's grade beside a lock, then the Access dropdown and
@@ -557,7 +557,7 @@ layers being asked about, and is one more kind of surface.
 - **An ` ```options ` block renders as a stack of `ui::field_button`s**; a click sends its line as
   the next question, with the same chips and scope. Only the last turn's options are live.
 - **A tool call is a row**, 22 tall: its name in mono, its argument, a status dot and its result
-  cut short. After a turn's third call the rest fold into *+N calls*.
+  cut short. After a turn's third call the rest fold into *N more calls*.
 - **Under each finished turn:** its time and tokens, then the share read back from the prompt
   cache where the harness reports it (`14 s · 3.1k tokens · 92% cached`; `850`, `3.1k`, `1.0M`; the
   tokens are summed over the turn's model steps, each of which reads the conversation again; cached

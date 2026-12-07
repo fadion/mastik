@@ -884,6 +884,7 @@ impl MastikApp {
                 ui::Scrub::whole(0.5).range(0.0..=360.0),
                 |d| d.suffix("°").max_decimals(0),
             );
+            let resp = resp.on_hover_text("The gradient's angle");
             let next = paint::with_linear_angle(brush, deg % 360.0, box_size);
             self.valve_slot(&resp, node, slot, next);
             if ui::field_button(ui, icon::FLIP_HORIZONTAL, unit, ui::FieldButton::Off)
@@ -963,7 +964,9 @@ impl MastikApp {
                         .enabled(has_ends);
                     let r = ui::menu_row(ui, row, ui::MENU_ROW_H);
                     if !has_ends {
-                        r.on_hover_text("A sweep goes all the way round, so it has no ends");
+                        r.on_hover_text(
+                            "An angular gradient goes all the way round, so it has no ends",
+                        );
                     } else if r.clicked() {
                         picked_ends = Some(extend);
                     }
@@ -974,7 +977,7 @@ impl MastikApp {
                 if ui::menu_check_response(ui, SMOOTH, smooth, ui::MENU_ROW_H)
                     .on_hover_text(
                         "Mixes the colours as the eye sees them, so a ramp between two hues \
-                         stays bright through the middle. CSS, Figma and Sketch mix in sRGB.",
+                         stays bright through the middle. CSS, Figma and Sketch mix in sRGB",
                     )
                     .clicked()
                 {
@@ -1012,7 +1015,7 @@ impl MastikApp {
                 ui::Scrub::whole(0.5).range(0.0..=360.0),
                 |d| d.suffix("°").max_decimals(0),
             );
-            let resp = resp.on_hover_text("Where the sweep starts");
+            let resp = resp.on_hover_text("Where the angular gradient starts");
             let next = paint::with_sweep_geom(brush, centre, deg % 360.0);
             self.valve_slot(&resp, node, slot, next);
             if ui::field_button(ui, icon::ARROWS_CLOCKWISE, unit, ui::FieldButton::Off)
@@ -1055,7 +1058,11 @@ impl MastikApp {
                     &mut pct,
                     ui::Scrub::whole(0.5).range(0.0..=100.0),
                     |d| d.suffix("%").max_decimals(0),
-                );
+                )
+                .on_hover_text(match is_x {
+                    true => "Where the centre sits across the layer",
+                    false => "Where the centre sits down the layer",
+                });
                 // ⚠️ Not clamped to `0..=1` here: `valve_slot` commits `next` when
                 // the valve lets go, whether anything moved or not, so a clamp
                 // would move a stored off-shape centre on a bare click.
@@ -1098,8 +1105,14 @@ impl MastikApp {
         // grabs the handle rather than dropping a new stop underneath it.
         let bar_resp = ui::refuse_tip(
             ui,
-            ui.interact(bar, ui.scope_id().with("stop-bar"), egui::Sense::click()),
+            ui.interact(bar, ui.scope_id().with("stop-bar"), egui::Sense::click())
+                .on_hover_text("Click to add a stop"),
         );
+        // Two stops are the least a gradient holds, so the last two cannot go.
+        let handle_tip = match stops.len() > 2 {
+            true => "Drag to move · Right-click or Delete to remove",
+            false => "Drag to move",
+        };
         let mut hit_handle = false;
         let mut add_stop: Option<f32> = None;
         let mut remove: Option<usize> = None;
@@ -1113,7 +1126,8 @@ impl MastikApp {
                     h.expand(2.0),
                     ui.scope_id().with(("stop", i)),
                     egui::Sense::click_and_drag(),
-                ),
+                )
+                .on_hover_text(handle_tip),
             );
             if resp.hovered() || resp.dragged() {
                 hit_handle = true;

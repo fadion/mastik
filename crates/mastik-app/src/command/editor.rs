@@ -667,7 +667,7 @@ impl MastikApp {
                 self.scripts.on_disk = Some(self.scripts.buffer.clone());
                 self.scripts.library = library::list();
             }
-            Err(e) => self.session.fail(format!("Couldn't save {name}: {e}")),
+            Err(e) => self.session.fail(format!("Could not save {name}: {e}")),
         }
         true
     }
@@ -1573,7 +1573,7 @@ impl MastikApp {
                         self.pick_script(saved);
                         self.scripts.focus_code = true;
                     }
-                    Err(e) => self.session.fail(format!("Couldn't save {name}: {e}")),
+                    Err(e) => self.session.fail(format!("Could not save {name}: {e}")),
                 }
             }
             Act::CopyToDocument => {
@@ -1596,7 +1596,9 @@ impl MastikApp {
                             self.scripts.library = library::list();
                             self.pick_script(Which::Library(copy));
                         }
-                        Err(e) => self.session.fail(format!("Couldn't duplicate {name}: {e}")),
+                        Err(e) => self
+                            .session
+                            .fail(format!("Could not duplicate {name}: {e}")),
                     },
                     Which::Unsaved(_) => self.add_unsaved(source),
                     Which::Document(_) | Which::Kit { .. } => {
@@ -1635,7 +1637,7 @@ impl MastikApp {
                                 self.scripts.library = library::list();
                                 self.scripts.current = Some(Which::Library(new));
                             }
-                            Err(e) => self.session.fail(format!("Couldn't rename {old}: {e}")),
+                            Err(e) => self.session.fail(format!("Could not rename {old}: {e}")),
                         }
                     }
                     Which::Unsaved(serial) => {
@@ -1710,7 +1712,7 @@ impl MastikApp {
         if delete {
             self.scripts.deleting = None;
             if let Err(e) = library::delete(&name) {
-                self.session.fail(format!("Couldn't delete {name}: {e}"));
+                self.session.fail(format!("Could not delete {name}: {e}"));
             }
             self.scripts.library = library::list();
             if self.scripts.current == Some(Which::Library(name)) {
@@ -1762,7 +1764,7 @@ impl MastikApp {
         let source = match library::read(name) {
             Ok(s) => s,
             Err(e) => {
-                self.session.fail(format!("Couldn't read {name}: {e}"));
+                self.session.fail(format!("Could not read {name}: {e}"));
                 return None;
             }
         };
@@ -2556,7 +2558,7 @@ fn script_head(
                 settings::text_button(ui, "Run", FieldButton::Disabled).on_hover_text(why)
             }
             (None, None) => settings::text_button(ui, "Run", FieldButton::Primary)
-                .on_hover_text(crate::input::keys("Run the script · Ctrl+Enter")),
+                .on_hover_text(crate::input::keys("Run the script (Ctrl+Enter)")),
         };
         if run.clicked() && held.is_none() && running.is_none() {
             *act = Some(Act::Run);
@@ -2590,7 +2592,7 @@ fn script_head(
             ui::CONTROL_H,
             FieldButton::on_if(s.find.is_some()),
         )
-        .on_hover_text(crate::input::keys("Find · Ctrl+F"))
+        .on_hover_text(crate::input::keys("Find (Ctrl+F)"))
         .clicked()
         {
             match s.find {

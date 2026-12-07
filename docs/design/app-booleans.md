@@ -286,7 +286,7 @@ Builder slot, with the knife, above the eyedropper; it stays armed after each ed
   The merged path and every source still there are selected afterwards.
 - Escape or a right-click drops the drag (`cancel_gesture`) and records nothing; a second Escape
   returns to Select.
-- **Status line**: on arming *Drag across regions to merge them · Alt-drag to remove*, or the
+- **Status line**: on arming *Drag across regions to merge them · Alt+drag to remove*, or the
   refusal *Select overlapping shapes, or a shape and a line across it, then drag across them* (`shape_builder::NEEDS`,
   also said by a press with nothing to build), or *The shapes could not be cut into regions*;
   during a drag *Release to merge N regions · Esc to cancel*, *remove* while Alt is held; after it
@@ -460,7 +460,7 @@ here* row says *Blend shapes needs two shapes, and a path to follow if you like*
   `Escape` cancels, the rung after the Repeat card. The card closes when another document comes to
   the front and when the selection stops being blendable.
 - **Commit**: one undo step, *Blend shapes*; the *Blend* group is selected and the status line
-  says *Blended in 5 steps*, or *Blended in 5 steps along ‹name›*.
+  says *Blended in 5 steps*, or *Blended in 5 steps along “‹name›”*.
 
 ## Apply brush
 
@@ -545,8 +545,8 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   takes the twin (`live_brush::fitted`, `MastikApp::clip_here`), one into the same document keeps
   the link, remapped when the brush came along. `fitted` answers the names of the brushes it baked
   (read off the *Brushed · ‹brush›* groups the twins hold and their originals do not), and the paste
-  doors and *Replace with clipboard* append to their sentence *· ‹brush› isn't in this document, so
-  its brush was baked* (*· N brushes aren't in this document, so they were baked*). A kit publish
+  doors and *Replace with clipboard* append to their sentence *· ‹brush› is not in this document, so
+  its brush was baked* (*· N brushes are not in this document, so they were baked*). A kit publish
   bakes, in the published copy only, every brushed path in a published main whose brush lies
   outside that main, in another published main too, since a consumer vendors a main without the
   others (`kit::freeze` through `baked_outside`, its ids minted from a fixed actor so a second
@@ -611,9 +611,9 @@ a layer drawn with a brush*.
 - **Keys.** `Enter` applies while the card is open; `Escape` calls off the wait for a shape, then
   closes the card, the two rungs after Blend shapes'.
 - **Commit**: one undo step, *Apply brush*. Live, the path stays selected and the status says
-  *Brushed ‹path› with ‹brush›* (Art) or *Scattered ‹brush› along ‹path›* (Scatter). Baked, the
-  group is selected and the status says *Brushed with ‹brush›*, or *Scattered 9 copies of
-  ‹brush›*.
+  *Brushed “‹path›” with “‹brush›”* (Art) or *Scattered “‹brush›” along “‹path›”* (Scatter). Baked,
+  the group is selected and the status says *Brushed with “‹brush›”*, or *Scattered 9 copies of
+  “‹brush›”*.
 - **Edit brush** is the same card on the selected brushed layers, headed *Edit brush* and filled
   from the first one's link; *Done* (`Enter`) writes the card's options to every one of them as
   one *Edit brush* step, each keeping its own brush (unless *Pick a shape…* named another,

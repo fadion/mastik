@@ -348,6 +348,14 @@ pub mod color {
         }
     }
 
+    /// The black wash under words laid over a document's pixels: a library
+    /// card's chips, Compare's *Then* and *Now* tags. Dark in either theme, so
+    /// its ink is [`on_scrim`]'s.
+    pub const SCRIM: Color32 = Color32::from_black_alpha(150);
+    /// [`SCRIM`] deepened for words read across a whole screen: present mode's
+    /// counter and page chip.
+    pub const SCRIM_STRONG: Color32 = Color32::from_black_alpha(180);
+
     /// `ink` as the dark theme paints it, for ink on a fixed black wash — present
     /// mode's counter, a library card's chips. The wash stays dark in either
     /// theme, so the ink on it must stay light.
@@ -724,7 +732,7 @@ pub mod icon {
     /// The Library: its grid-view toggle (against `ROWS` for the list) and Ctrl+K's
     /// *Go to the library*.
     pub const SQUARES_FOUR: &str = "\u{e464}";
-    /// The Pencil tool, its cursor and *Draw path*; the dashboard's *Edit
+    /// The Pencil tool, its cursor and its *Add path* / *Edit path*; the dashboard's *Edit
     /// project*; a History step with no glyph of its own.
     pub const PENCIL_SIMPLE: &str = "\u{e3b4}";
     /// A slice's glyph.
@@ -871,7 +879,7 @@ pub mod icon {
     pub const GLOBE: &str = "\u{f035}";
     pub const MAGNET: &str = "\u{e680}"; // the Snap menu
     /// The transform origin, in two states. `CROSSHAIR_SIMPLE` is the read-only
-    /// marker, the Transform panel's toggle, *Move pivot* and *Reset origin*; `CROSSHAIR`, the same reticle with
+    /// marker, the Transform panel's toggle, *Move origin* and *Reset origin*; `CROSSHAIR`, the same reticle with
     /// a filled centre, is the marker while it can be dragged. One glyph in the
     /// panel and on the canvas, so the button names the thing it arms rather than
     /// describing it, and the fill says whether it is live.
@@ -2529,20 +2537,32 @@ mod tests {
                 assert!(c >= 4.5, "{theme:?}: {name} is {c:.2}, under 4.5");
             }
             // Ink on its fixed black wash, over the lightest and darkest artwork:
-            // present mode's pills (180), a library card's chips (150). A mark's
-            // hue on a wash over white is a short chip word, so its floor is low.
+            // present mode's pills (`SCRIM_STRONG`), a library card's chips
+            // (`SCRIM`). A mark's hue on a wash over white is a short chip word, so
+            // its floor is low.
             for (name, ink, wash, floor) in [
-                ("strong", color::on_scrim(text::strong), 180, 4.5),
-                ("kit", color::on_scrim(|| color::text_a(179)), 150, 3.0),
-                ("danger", color::on_scrim(color::danger), 150, 1.5),
-                ("warn", color::on_scrim(color::warn), 150, 1.5),
+                (
+                    "strong",
+                    color::on_scrim(text::strong),
+                    color::SCRIM_STRONG,
+                    4.5,
+                ),
+                (
+                    "kit",
+                    color::on_scrim(|| color::text_a(179)),
+                    color::SCRIM,
+                    3.0,
+                ),
+                ("danger", color::on_scrim(color::danger), color::SCRIM, 1.5),
+                ("warn", color::on_scrim(color::warn), color::SCRIM, 1.5),
             ] {
                 for art in [egui::Color32::WHITE, egui::Color32::BLACK] {
-                    let ground = over(egui::Color32::from_black_alpha(wash), art);
+                    let ground = over(wash, art);
                     let c = contrast(ink, ground);
                     assert!(
                         c >= floor,
-                        "{theme:?}: {name} on a {wash} wash over {art:?} is {c:.2}"
+                        "{theme:?}: {name} on a {} wash over {art:?} is {c:.2}",
+                        wash.a()
                     );
                 }
             }

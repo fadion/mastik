@@ -127,7 +127,7 @@ impl Member {
             Self::Pen => "Pen (P)",
             Self::Pencil => "Pencil (Shift+P)",
             Self::ShapeBuilder => {
-                "Shape builder — drag across overlaps to merge, Alt to remove (Shift+M)"
+                "Shape builder — drag across overlaps to merge, Alt+drag to remove (Shift+M)"
             }
             Self::Knife => "Knife — drag through shapes to cut them",
             Self::Chart(kind) => match kind {

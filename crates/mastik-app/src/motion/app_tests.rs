@@ -374,7 +374,7 @@ fn the_motion_path_card_disables_what_does_not_apply() {
     let card = f.app.path_card(f.card).expect("a card");
     assert_eq!(
         card.switch_off(),
-        Some("Its path is gone: pick another, or None"),
+        Some("Its path is gone: pick another, or undo the delete"),
         "a gone path's switch is off"
     );
 }
@@ -4039,7 +4039,7 @@ fn a_key_value_off_the_design_is_refused() {
     let got = f.app.key_value_tx(&[key], Value::Number(0.5), design_ms);
     assert!(
         got.as_ref()
-            .is_err_and(|e| e.starts_with("That key can't take this value")),
+            .is_err_and(|e| e.starts_with("That key cannot take this value")),
         "refused: {got:?}"
     );
     let mid = super::KeyRef { ms: 500, ..key };

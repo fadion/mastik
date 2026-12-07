@@ -692,7 +692,7 @@ impl MastikApp {
                         lock(ui);
                         body(app, ui);
                     });
-                    footer(ui, icon::LOCK_SIMPLE, "Read-only — Detach to edit");
+                    footer(ui, icon::LOCK_SIMPLE, "From the style · Detach to edit");
                 }
             }
             StyleShown::Mixed(list) => mixed_capsule(ui, &app.session.doc, list),
@@ -704,7 +704,7 @@ impl MastikApp {
                     lock(ui);
                     body(app, ui);
                 });
-                footer(ui, icon::LOCK_SIMPLE, "Read-only — Detach to edit");
+                footer(ui, icon::LOCK_SIMPLE, "From the style · Detach to edit");
             }
             StyleShown::Plain => body(app, ui),
         }
@@ -779,7 +779,7 @@ impl MastikApp {
             );
         } else {
             ui.label(
-                egui::RichText::new("↵ create   Esc cancel")
+                egui::RichText::new(crate::input::keys("Enter to create · Esc to cancel"))
                     .size(ui::CAPTION_PT)
                     .color(theme::text::dim()),
             );
@@ -1761,7 +1761,7 @@ mod tests {
         assert!(drawn(&shapes, "Inter · 40"), "its summary");
         app.style_open.insert(StyleSlot::Text);
         let shapes = tall_frame(&ctx, &mut app);
-        assert!(drawn(&shapes, "Read-only — Detach to edit"));
+        assert!(drawn(&shapes, "From the style · Detach to edit"));
 
         app.begin_edit_text(Some(a), None);
         app.text
@@ -1774,7 +1774,7 @@ mod tests {
             drawn(&shapes, "Styles the selection — the style stays"),
             "live over a selection"
         );
-        assert!(!drawn(&shapes, "Read-only — Detach to edit"));
+        assert!(!drawn(&shapes, "From the style · Detach to edit"));
     }
 
     /// **A styled Type card leaves live what its style does not hold** (§15
@@ -1802,7 +1802,7 @@ mod tests {
         );
         app.type_menu = Some(crate::app::TypeTab::Character);
         let shapes = tall_frame(&ctx, &mut app);
-        let note = "The text style holds the greyed rows. Detach to edit";
+        let note = "From the style · Detach to edit";
         assert!(drawn(&shapes, note), "the Character tab is the style's");
 
         app.begin_edit_text(Some(a), None);

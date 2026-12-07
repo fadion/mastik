@@ -1099,7 +1099,7 @@ impl MastikApp {
                     ui::field_button(ui, icon::X, ui::CONTROL_H, state).on_hover_text(if last {
                         "A set needs at least one property"
                     } else {
-                        "Delete this property"
+                        "Remove this property"
                     });
                 if resp.clicked() && !last {
                     let drawn = p.name.clone();
@@ -1111,7 +1111,7 @@ impl MastikApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(ui::CARD_COL_GAP);
                 for (vi, v) in p.values.iter().enumerate() {
                     // Holding ties, each value names its state: rest, its
                     // selector, or nothing for a plain value.
@@ -2050,7 +2050,7 @@ impl MastikApp {
                         )
                         .on_hover_text(format!(
                             "In code the browser sets {}. Pick one here to draw it, and \
-                                 to force it in the export; {rest} leaves it to the browser.",
+                                 to force it in the export; {rest} leaves it to the browser",
                             p.name
                         ));
                     }
@@ -3015,7 +3015,7 @@ fn property_row(
             }));
         }
         if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
-            .on_hover_text("Delete this property — its layers keep their values")
+            .on_hover_text("Remove this property — its layers keep their values")
             .clicked()
         {
             edits.push(defer(move |cx| {
@@ -3157,7 +3157,7 @@ fn preferred_rows(
                     .truncate(),
             );
             if ui::field_button(ui, icon::X, ui::CONTROL_H, ui::FieldButton::Off)
-                .on_hover_text("No longer preferred")
+                .on_hover_text("Remove this preferred component")
                 .clicked()
             {
                 let mut next = p.preferred.clone();

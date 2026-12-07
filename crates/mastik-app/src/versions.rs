@@ -566,8 +566,8 @@ fn stop_row(ui: &mut egui::Ui, s: &Stop, look: Look) -> RowOut {
                 color::warn(),
             );
             let words = match this {
-                true => "Couldn’t compare: this version could not be read",
-                false => "Couldn’t compare: the version before it could not be read",
+                true => "Cannot compare: this version could not be read",
+                false => "Cannot compare: the version before it could not be read",
             };
             let faint = theme::text::faint();
             let g = compare::one_line(

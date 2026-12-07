@@ -701,11 +701,7 @@ fn filters(ui: &mut egui::Ui, r: &Review, filter: &mut Option<Change>) {
             "Removed".to_string(),
             count(Change::Removed),
         ),
-        (
-            Some(Change::Kit),
-            "Kit\u{2019}s".to_string(),
-            count(Change::Kit),
-        ),
+        (Some(Change::Kit), "Kit's".to_string(), count(Change::Kit)),
     ];
     let mut x = rect.left() + PAD;
     let y = rect.top() + 2.0;
@@ -1005,9 +1001,7 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, on: &mut bool, cw: f32, cols_x: f32) -> 
     if let Some(tip) = tip {
         resp.on_hover_text_at_pointer(tip);
     } else if kit {
-        resp.on_hover_text(
-            "A kit\u{2019}s variable or style changes through the kit\u{2019}s own update",
-        );
+        resp.on_hover_text("A kit's variable or style changes through the kit's own update");
     }
     clicked
 }

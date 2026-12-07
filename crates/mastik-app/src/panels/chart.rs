@@ -1575,7 +1575,7 @@ impl MastikApp {
                 (chart::BarShape::Lollipops, Glyph::Lollipops, "Lollipops"),
             ],
             chart.options.bars.shape,
-            |i| (i == 1 && stacked).then_some("Lollipops don't stack"),
+            |i| (i == 1 && stacked).then_some("Lollipops do not stack"),
             |c, v| c.options.bars.shape = v,
         );
     }
@@ -2180,7 +2180,7 @@ impl MastikApp {
                     if styled(i) {
                         "From the style · Detach to edit"
                     } else if lollipops && i > 0 {
-                        "Lollipops don't stack"
+                        "Lollipops do not stack"
                     } else {
                         names[i]
                     }
@@ -4997,7 +4997,7 @@ impl MastikApp {
             let off = |i: usize| match grid {
                 Err(why) => Some(why),
                 Ok(()) if spokes_off => Some("The spokes are off: turn them on in Marks"),
-                Ok(()) if spokes && i == 0 => Some("The spokes are turned off in Marks"),
+                Ok(()) if spokes && i == 0 => Some("The spokes are on: turn them off in Marks"),
                 Ok(()) => None,
             };
             let full = ui.available_width();

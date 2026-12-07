@@ -17,7 +17,8 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
   instance inside another frame, a group, a main or an instance wears none, and picks as a group
   does; the size badge marks a selected untagged main or instance instead (`app-canvas-chrome.md`).
 - The tag sits above the top-left corner, outside the box: 5px in from the left edge, 5px between
-  text bottom and the frame's top edge, 11pt, at the dark theme's `text::muted()` alpha in either theme, in the page's ink (`canvas::ground_text`), or `color::SELECT` when selected. Drawn
+  text bottom and the frame's top edge, `ui::SMALL_PT` (11.5), cut with an ellipsis at the frame's top
+  edge so a long name never runs over the next frame's tag, at the dark theme's `text::muted()` alpha in either theme, in the page's ink (`canvas::ground_text`), or `color::SELECT` when selected. Drawn
   under every overlay but the pixel grid. A frame whose tag cannot reach the canvas has none, so
   neither the drawing nor a pick lays out the tags of frames out of view.
 - **A tag sits in its frame's stacking.** The part of it under any visible page-level layer stacked

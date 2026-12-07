@@ -1053,7 +1053,7 @@ impl MastikApp {
     /// state resolves in one click. Appending would never leave this state.
     fn export_mixed_row(&mut self, ui: &mut egui::Ui) {
         ui.label(
-            egui::RichText::new("Mixed exports. Add to override.")
+            egui::RichText::new("These layers have different exports — add one to override them")
                 .size(ui::SMALL_PT)
                 .color(theme::text::faint()),
         );

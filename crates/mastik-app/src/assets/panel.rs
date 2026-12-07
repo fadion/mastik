@@ -55,8 +55,8 @@ const SIZE_W: f32 = 58.0;
 const TYPE_PAUSE: f64 = 0.4;
 /// The search field's id, read to know whether it holds the keyboard.
 const SEARCH_ID: &str = "assets-search";
-/// The air above an empty state: the styles and variables browser's.
-const EMPTY_AIR: f32 = 40.0;
+/// The air above an empty state.
+const EMPTY_AIR: f32 = ui::EMPTY_AIR;
 /// What an icon's `currentColor` becomes: the ink a new text layer draws in,
 /// which has no fill of its own and reads as black.
 pub(crate) const ICON_INK: &str = "#000000";
@@ -424,7 +424,7 @@ fn photo_error_words(err: &PhotoError, service: &str) -> (String, String) {
             "Try again in an hour.".into(),
         ),
         PhotoError::Unreachable => (
-            format!("Can't reach {service}"),
+            format!("Cannot reach {service}"),
             "Check the connection. Icon sets already downloaded still work.".into(),
         ),
     }
@@ -877,7 +877,8 @@ impl MastikApp {
                 Item::Icon(Hit::Set { .. }) => size,
             };
             let r = egui::Rect::from_center_size(at, size);
-            painter.image(t.id(), r, crate::thumbs::FULL_UV, tint.gamma_multiply(0.7));
+            let tint = tint.gamma_multiply(ui::DRAG_GHOST_ALPHA);
+            painter.image(t.id(), r, crate::thumbs::FULL_UV, tint);
         }
     }
 
@@ -1228,7 +1229,7 @@ fn photo_controls(
     });
 }
 
-/// *Click fills Hero image* · *Alt-click places*, in the accent wash.
+/// *Click fills Hero image* · *Alt+click places*, in the accent wash.
 fn fill_strip(ui: &mut egui::Ui, text: &str) {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), STRIP_H),
@@ -1277,12 +1278,7 @@ fn progress_row(ui: &mut egui::Ui, name: &str, done: u64, total: Option<u64>) {
 /// A line over the grid saying what is still on its way: a set downloading, a
 /// kit being read.
 fn caption_row(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        egui::RichText::new(text)
-            .size(ui::CAPTION_PT)
-            .color(theme::text::dim()),
-    );
-    ui.add_space(4.0);
+    ui::pending_line(ui, text);
 }
 
 /// An empty state with one button, its press answering `then`.
@@ -1371,7 +1367,7 @@ fn icons_body(
         icon_grid(ui, panel, &hits, list_h, out);
     } else if !view.failed.is_empty() && !waiting && view.ready == 0 {
         let names: Vec<&str> = view.failed.iter().map(String::as_str).collect();
-        let head = format!("Can't reach {}", or_list(&names));
+        let head = format!("Cannot reach {}", or_list(&names));
         let words = (
             head.as_str(),
             "Check the connection. Sets already downloaded still work.",
@@ -1387,7 +1383,7 @@ fn icons_body(
     } else if !waiting {
         match panel.query.trim() {
             "" => note(ui, "No icons published yet"),
-            q => note(ui, &format!("No icons match “{q}”")),
+            _ => note(ui, "No icons match"),
         }
     }
     let left = match view.set {
@@ -1471,10 +1467,7 @@ fn photos_body(
                 empty(ui, glyph, (&head, &line), button, out, then);
             }
             Some(Ok(page)) if page.photos.is_empty() => {
-                note(
-                    ui,
-                    &format!("No photos match “{}” on {}", panel.query.trim(), svc.name),
-                );
+                note(ui, &format!("No photos on {} match", svc.name));
             }
             Some(Ok(page)) => {
                 total = Some(page.total);
@@ -1834,10 +1827,10 @@ fn hover_card(
                 line(ui, &format!("Comes in at {at} · {}", p.licence));
                 line(
                     ui,
-                    match fills {
-                        true => "Click to fill · Alt-click to place · drag to drop",
+                    &crate::input::keys(match fills {
+                        true => "Click to fill · Alt+click to place · drag to drop",
                         false => "Click to place · drag to drop",
-                    },
+                    }),
                 );
             }
         }

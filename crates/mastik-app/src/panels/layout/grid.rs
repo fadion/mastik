@@ -362,7 +362,7 @@ fn breadth_field(
         word.is_none().then_some(Suffix {
             text: kind.word(),
             clickable: true,
-            tooltip: "What this size is",
+            tooltip: "How this size is set",
         }),
         &mut v,
         match kind {

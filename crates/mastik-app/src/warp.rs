@@ -132,7 +132,7 @@ impl MastikApp {
             built: None,
         });
         self.session.info(
-            "Warping: drag a corner, or pick a shape on the bar; Enter to finish, Escape to cancel",
+            "Warping: drag a corner, or pick a shape on the bar · Enter to finish · Esc to cancel",
         );
     }
 
@@ -236,7 +236,7 @@ impl MastikApp {
         } else if preset.is_some() {
             // A preset has one handle, not the corners the opening line named.
             self.session
-                .info("Warping: drag the handle to bend it; Enter to finish, Escape to cancel");
+                .info("Warping: drag the handle to bend it · Enter to finish · Esc to cancel");
         }
         self.refresh_warp_preview();
     }

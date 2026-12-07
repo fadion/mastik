@@ -9,7 +9,7 @@
 
 use crate::app::MastikApp;
 use crate::job::Job;
-use crate::theme::{self, color, icon};
+use crate::theme::{self, icon};
 use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};
 use eframe::egui;
 use mastik_core::NodeId;
@@ -409,8 +409,8 @@ pub(crate) fn shoot(
 fn preview(ui: &mut egui::Ui, card: &mut TraceCard, w: f32, cancelled: bool) {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, PREVIEW_H), egui::Sense::drag());
     let painter = ui.painter_at(rect);
-    // A field's ground and corner: the picture sits in a well.
-    painter.rect_filled(rect, egui::CornerRadius::same(ui::BUTTON_R), color::field());
+    // The picture sits in a well.
+    ui::well_ground(&painter, rect);
     let Some(shot) = &card.shot else {
         painter.text(
             rect.center(),
@@ -575,7 +575,7 @@ fn settings(ui: &mut egui::Ui, card: &mut TraceCard) -> bool {
 /// unable to.
 fn unread(card: &TraceCard) -> &'static str {
     match card.unreadable {
-        true => "This picture can't be read to trace",
+        true => "This picture cannot be read to trace",
         false => "Still reading the picture",
     }
 }

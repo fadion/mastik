@@ -347,7 +347,7 @@ impl MastikApp {
                     });
                     let note = match points {
                         0 => "Acts on the whole path. Select points to distort only between \
-                              them."
+                              them"
                             .to_owned(),
                         k => format!("Acts between the {k} selected points"),
                     };

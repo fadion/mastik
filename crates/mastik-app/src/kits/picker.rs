@@ -376,7 +376,7 @@ enum Act {
 struct Shown {
     id: String,
     name: String,
-    /// The right side of its header — *v8 · 24*, *not published*, *Unavailable*.
+    /// The right side of its header — *v8 · 24*, *Not published*, *Unavailable*.
     status: String,
     used: bool,
     /// Its components, grouped by the top-level frame they sat in, in order.
@@ -1342,7 +1342,7 @@ fn draw_ghost(
                 texture.id(),
                 rect,
                 crate::thumbs::FULL_UV,
-                egui::Color32::WHITE.gamma_multiply(0.85),
+                egui::Color32::WHITE.gamma_multiply(ui::DRAG_GHOST_ALPHA),
             );
         }
         _ => {
@@ -1352,7 +1352,8 @@ fn draw_ghost(
                     let size = t.resolution_vec2();
                     let k = (well.width() / size.x).min(well.height() / size.y);
                     let shown = egui::Rect::from_center_size(well.center(), size * k);
-                    painter.image(t.id(), shown, crate::thumbs::FULL_UV, egui::Color32::WHITE);
+                    let tint = egui::Color32::WHITE.gamma_multiply(ui::DRAG_GHOST_ALPHA);
+                    painter.image(t.id(), shown, crate::thumbs::FULL_UV, tint);
                 }
                 None => {
                     painter.rect_filled(well, egui::CornerRadius::same(5), color::text_a(26));
@@ -1500,11 +1501,7 @@ fn browse(
             );
         }
         if s.groups.is_empty() && s.note.is_none() {
-            ui.label(
-                egui::RichText::new("Loading…")
-                    .size(ui::SMALL_PT)
-                    .color(theme::text::faint()),
-            );
+            ui::pending_line(ui, "Loading…");
         }
         for (group, items) in &s.groups {
             if !group.is_empty() {
@@ -1872,7 +1869,7 @@ fn section_row(ui: &mut egui::Ui, label: &str, count: &str) {
 /// library* — the dashboard's *Kits* filter, where any file can be made one
 /// from its card. Answers whether *Open library* was clicked.
 fn empty_note(ui: &mut egui::Ui) -> bool {
-    ui.add_space(10.0);
+    ui.add_space(ui::EMPTY_AIR);
     ui::empty_state(
         ui,
         Some(icon::PACKAGE),
@@ -1881,11 +1878,7 @@ fn empty_note(ui: &mut egui::Ui) -> bool {
          document menu.",
         |ui| {
             ui.add_space(2.0);
-            let open =
-                crate::settings::text_button(ui, "Open library", crate::ui::FieldButton::Off)
-                    .clicked();
-            ui.add_space(4.0);
-            open
+            crate::settings::text_button(ui, "Open library", crate::ui::FieldButton::Off).clicked()
         },
     )
 }

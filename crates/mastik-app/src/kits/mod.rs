@@ -284,7 +284,7 @@ impl MastikApp {
             .filter(|r| pages || *r != DocExport::FramesAllPages)
             .collect();
         let labels: Vec<(&str, Option<&str>)> = rows.iter().map(|r| (r.label(), None)).collect();
-        let w = crate::ui::menu_check_accel_width(ctx, &labels, false, crate::ui::MENU_PAD, 160.0);
+        let w = crate::ui::menu_card_width(ctx, &labels, false, crate::ui::MENU_PAD, 160.0);
         let seps = rows.iter().filter(|r| r.after_sep()).count();
         let mut picked = None;
         crate::ui::flyout(Self::flyout_id(DOC_MENU), row, w)

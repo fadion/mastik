@@ -1317,7 +1317,7 @@ fn bar(ui: &mut egui::Ui, c: &Compare, private: bool, act: &mut Option<Act>) {
         *act = Some(Act::Step(1));
     }
     if crate::ui::icon_button_as(ui, icon::X, crate::ui::IconButton::Toolbar, false, true)
-        .on_hover_text("Leave the compare (Esc)")
+        .on_hover_text("Stop comparing")
         .clicked()
     {
         *act = Some(Act::Done);
@@ -1333,7 +1333,7 @@ fn card_head(ui: &mut egui::Ui, c: &Compare) {
         crate::ui::count(c.groups.len(), "page"),
     ];
     if !c.off_canvas.is_empty() {
-        sum.push(format!("{} more", c.off_canvas.len()));
+        sum.push(format!("and {} more", c.off_canvas.len()));
     }
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
@@ -1943,7 +1943,7 @@ fn paint_handle(painter: &egui::Painter, rect: egui::Rect, x: f32) {
             egui::Color32::WHITE,
         );
         let pill = align.anchor_size(at, galley.size() + egui::vec2(12.0, 6.0));
-        painter.rect_filled(pill, 3.0, egui::Color32::from_black_alpha(153));
+        painter.rect_filled(pill, 3.0, crate::theme::color::SCRIM);
         painter.galley(
             pill.min + egui::vec2(6.0, 3.0),
             galley,

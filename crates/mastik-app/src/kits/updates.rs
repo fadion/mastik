@@ -539,7 +539,7 @@ impl MastikApp {
         self.component_menu(&ctx);
     }
 
-    /// A review row's menu (right-click on a component): *Select instances*,
+    /// A review row's menu (right-click on a component): *Select all instances*,
     /// which closes the popover for the canvas, and *Go to main in ‹kit›*.
     fn component_menu(&mut self, ctx: &egui::Context) {
         let Some((top, at)) = self.kit_review.menu else {
@@ -585,7 +585,7 @@ impl MastikApp {
                 ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
                     ui.set_width(ui::menu_inner_w(w, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    let r = ui::MenuRow::new(icon::SELECTION_ALL, "Select instances")
+                    let r = ui::MenuRow::new(icon::SELECTION_ALL, "Select all instances")
                         .accel(Some(count.as_str()))
                         .enabled(!instances.is_empty());
                     if ui::menu_row(ui, r, ui::MENU_ROW_H).clicked() {

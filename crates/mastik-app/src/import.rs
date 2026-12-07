@@ -668,7 +668,7 @@ impl MastikApp {
                         images,
                     },
                     Err(SvgImport::TooDeep) => Read::Refused(
-                        "That SVG is nested too deeply to read — nothing was pasted.".to_string(),
+                        "That SVG is nested too deeply to read — nothing was pasted".to_string(),
                     ),
                     Err(_) => Read::Text(text),
                 },
@@ -1675,7 +1675,7 @@ mod tests {
         app.settle_imports();
         assert_eq!(
             app.session.status().text,
-            "“clip.mov” isn't H.264 in MP4, the one kind of video Mastik reads for now"
+            "“clip.mov” is not H.264 in MP4, the one kind of video Mastik reads for now"
         );
     }
 

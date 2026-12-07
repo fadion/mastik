@@ -612,11 +612,13 @@ impl MastikApp {
             seen.push((id, r));
             let mut hovered = false;
             if kind == Kind::Fail {
-                let resp = ui.interact(
-                    r,
-                    ui.scope_id().with(("contrast-badge", id)),
-                    egui::Sense::click(),
-                );
+                let resp = ui
+                    .interact(
+                        r,
+                        ui.scope_id().with(("contrast-badge", id)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text("Show fixes");
                 hovered = resp.hovered();
                 if resp.clicked() {
                     clicked = Some((id, r.right_top() + egui::vec2(6.0, 0.0)));

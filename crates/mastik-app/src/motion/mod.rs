@@ -1078,7 +1078,7 @@ pub(crate) fn toggle_key(
     Some(
         settled(doc, res, id, tracks, cx.design_ms, side)
             .map(Transaction)
-            .map_err(|why| format!("That key can't change: {why}")),
+            .map_err(|why| format!("That key cannot change: {why}")),
     )
 }
 
@@ -1460,7 +1460,7 @@ pub(crate) fn scale_keys(
     let side = keying::by_parent_in(doc, id, cx.owner);
     settled(doc, res, id, tracks, cx.design_ms, side)
         .map(Transaction)
-        .map_err(|why| format!("That scale can't be keyed: {why}"))
+        .map_err(|why| format!("That scale cannot be keyed: {why}"))
 }
 
 /// `F6`: a key at the playhead on every track the layers `ids` have there, with
@@ -1488,7 +1488,7 @@ pub(crate) fn key_tracks(
         }
         ops.extend(
             settled(doc, res, id, tracks, cx.design_ms, bp)
-                .map_err(|why| format!("Those keys can't be set: {why}"))?,
+                .map_err(|why| format!("Those keys cannot be set: {why}"))?,
         );
     }
     Ok(Transaction(ops))
@@ -1522,7 +1522,7 @@ pub(crate) fn clear_keys(
         let side = side_of(n, keys);
         ops.extend(
             settled(doc, res, id, tracks, design_ms, side)
-                .map_err(|why| format!("Those keys can't be cleared: {why}"))?,
+                .map_err(|why| format!("Those keys cannot be cleared: {why}"))?,
         );
     }
     Ok(Transaction(ops))
@@ -1630,7 +1630,7 @@ fn shift_keys(
         let side = side_of(n, keys);
         ops.extend(
             settled(doc, res, id, tracks, design_ms, side)
-                .map_err(|why| format!("The keys can't move there: {why}"))?,
+                .map_err(|why| format!("The keys cannot move there: {why}"))?,
         );
     }
     Ok((Transaction(ops), moved))
@@ -1650,7 +1650,7 @@ pub(crate) fn retime_design(
         let side = keying::by_parent_in(doc, id, owner);
         breaks_design(doc, id, n.tracks(), side, design_ms)
     }) {
-        return Err(format!("The design time can't move there: {why}"));
+        return Err(format!("The design time cannot move there: {why}"));
     }
     let timeline = mastik_core::motion::Timeline {
         design_ms,
@@ -1668,7 +1668,7 @@ pub(crate) fn retime_design(
         let side = keying::by_parent_in(doc, id, owner);
         ops.extend(
             settled(doc, res, id, n.tracks().to_vec(), design_ms, side)
-                .map_err(|why| format!("The design time can't move there: {why}"))?,
+                .map_err(|why| format!("The design time cannot move there: {why}"))?,
         );
     }
     Ok(Transaction(ops))

@@ -365,8 +365,8 @@ on — an instance still equal to the main's old value takes the new one, one wi
   (`changes_ink` is false), is not propagated, travels with a copy (`remap_subtree`) and is cleared
   when the layer becomes an instance again (`Node::make_copy_of`). Saved from v19 (`io.md`).
 - **Create component** `Ctrl+Alt+K`, in place or wrapping the selection in a frame (toast only when
-  wrapping). On an instance root: *"An instance can't become a component — detach it first
-  (Ctrl+Alt+B)."* **Detach instance** `Ctrl+Alt+B`; also *Duplicate as component*, *Select all
+  wrapping). On an instance root: *"An instance cannot become a component — detach it first
+  (Ctrl+Alt+B)"* **Detach instance** `Ctrl+Alt+B`; also *Duplicate as component*, *Select all
   instances*, *Go to main component*, *Reset all*, *Reset <name>* on a linked child.
 
 **A copy of a main is an instance**: copy/paste, duplicate and Alt-drag of a main make an instance;
@@ -434,7 +434,7 @@ state). Refused as `OpError::BadLink(NodeId, LinkRule)`:
 **The doors ask ahead, so nothing offers what the commit refuses**:
 
 - `component::why_not_main` → `NotMain::{Kind, Already, Inside, Instance, Holds, SetKind, List}`
-  (`List`: the layer is or holds a list frame, *A list can't be part of a component — detach it
+  (`List`: the layer is or holds a list frame, *A list cannot be part of a component — detach it
   first*);
   `can_be_main` is it with no reason. `why_not_wrap` answers for *Create component*'s wrap, where the
   members' parent must not be or sit in a main or instance.
@@ -545,7 +545,7 @@ Canvas:
 - An instance on its page, frame or group, wears a tag: outline hexagon and name in `COMPONENT`, its main's name trailing in
   `COMPONENT_DIM` when they differ — drawn **only while the instance is selected or entered**. The
   entered instance (`canvas::entered_instance`) is tagged wherever it sits, nested included
-  (`canvas::canvas_tags`), and reads *Editing Name* with *· Esc to exit* in `COMPONENT_DIM`: the
+  (`canvas::canvas_tags`), and reads *Editing Name* with *· Esc to leave* in `COMPONENT_DIM`: the
   top-left tag is the one place no other chrome, the size badge included, competes for.
 - Neither label ever takes `color::SELECT`; nor does a set's tab. A main's or instance root's
   selection/hover outlines are `COMPONENT` (`canvas::chrome_hue`), and so are handles and the size
@@ -613,7 +613,7 @@ Inspector:
   N*, *Push local layers to main N*, *Push order to main*, and under a second rule *Push removals to
   main N*, the one push that deletes. Text rows, disabled at zero (*Nothing here differs from the main
   component*; order *The order matches the main*) or with the kit or lock reason. A hovered row
-  predicts its effect: *Write this instance's fields into Card — 9 other instances follow, 2 keep
+  predicts its effect: *Push this instance's fields into Card — 9 other instances follow, 2 keep
   their own*; *Delete Footer from Card — 9 instances lose it, 2 with edits keep it, unlinked*.
 - A local layer, and an instance dropped into another instance (which shows the *Local to this
   instance* line too), gets a full-width `ui::action_button` *Push to ‹main›* under that line,
@@ -639,8 +639,8 @@ Inspector:
   `selection_push_refusal`) before drawing any card, and `ui::reset_push_menu` reads it. Only a
   push writing one field twice is left to be refused when picked, since it depends on the field.
 - A push is one undo step, *Push to main* (`icon::PUSH_TO_MAIN`), with no confirmation; its toast says
-  what followed: *Pushed 3 fields into Card · 9 instances follow · 2 keep their own · Ctrl+Z to undo*,
-  *Pushed “Badge” into Card · 11 other instances now have it*, *Deleted “Footer” from Card · 9
+  what followed: *Pushed 3 fields into “Card” · 9 instances follow · 2 keep their own · Ctrl+Z to undo*,
+  *Pushed “Badge” into “Card” · 11 other instances now have it*, *Deleted “Footer” from “Card” · 9
   instances lost it · 2 with edits keep it, unlinked*.
 - **Override look**: a 4px neutral dot and full-brightness label, swapped for ↺ on hover with the main's
   value in a tooltip (*Reset to main*). Card headers carry the dot and a unit count, and on an open
@@ -932,7 +932,7 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   the Text card's content, the layers eye and *Hide*. *Fill with content* leaves such a layer out
   whole, its credit and picture with it, and counts it as *skipped … a list fills*. The interaction
   state's label hovers *In code the browser sets <property>. Pick one here to draw it, and to force it
-  in the export; <rest> leaves it to the browser.* Several
+  in the export; <rest> leaves it to the browser*. Several
   instances get the rows when they share one owner. Label cut with `…` and a tooltip only when cut
   (`component::fitted_label` asks `Galley::elided`; `component::label_mark_in`, `MARK_ROOM`); a boolean
   row is `variants::toggle_row`. Bound to boolean variables the switch sits in a variable's capsule; a

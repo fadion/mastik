@@ -2233,7 +2233,7 @@ impl MastikApp {
                                         if char_locked {
                                             ui.label(
                                                 egui::RichText::new(
-                                                    "The text style holds the greyed rows. Detach to edit",
+                                                    "From the style · Detach to edit",
                                                 )
                                                 .size(ui::CAPTION_PT)
                                                 .color(theme::text::muted()),
@@ -3098,7 +3098,7 @@ impl MastikApp {
                         let row = if mixed {
                             row.on_hover_text(format!(
                                 "{}\n\nMixed — some of the selection has this on. \
-                                 Click to turn it on for all of it.",
+                                 Click to turn it on for all of it",
                                 label.hover.as_str()
                             ))
                         } else {

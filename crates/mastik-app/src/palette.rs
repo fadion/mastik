@@ -713,9 +713,7 @@ impl MastikApp {
             &mut out,
             Cmd::verb(
                 Item::Assistant,
-                self.prefs
-                    .private
-                    .then_some("Not available in private mode"),
+                self.prefs.private.then_some(crate::private::DECLINE_ASK),
             ),
         );
         for item in [

@@ -1473,7 +1473,7 @@ impl MastikApp {
             };
             close_resp.clone().on_hover_text(tip);
         } else if info.dirty {
-            p.circle_filled(close.center(), 3.5, color::text());
+            crate::ui::unsaved_dot(&p, close.center());
         }
 
         if !act {
@@ -1547,7 +1547,6 @@ impl MastikApp {
         infos: &[TabInfo],
         front: Option<TabId>,
     ) {
-        use crate::theme::color;
         use crate::ui::MENU_PAD;
         let anchor = egui::pos2(
             head.rect.right() - OVERFLOW_W,
@@ -1570,10 +1569,9 @@ impl MastikApp {
                             .accel(info.dirty.then_some("\u{2003}"));
                         let resp = crate::ui::menu_row(ui, row, crate::ui::MENU_ROW_H);
                         if info.dirty {
-                            ui.painter().circle_filled(
+                            crate::ui::unsaved_dot(
+                                ui.painter(),
                                 egui::pos2(resp.rect.right() - 11.0, resp.rect.center().y),
-                                3.0,
-                                color::text(),
                             );
                         }
                         if resp.clicked() {

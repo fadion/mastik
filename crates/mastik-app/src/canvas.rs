@@ -1120,7 +1120,7 @@ const SET_TAB_PAD: egui::Vec2 = egui::vec2(6.0, 3.0);
 /// A frame tag's point size.
 const LABEL_PT: f32 = crate::ui::SMALL_PT;
 
-/// The padding inside a main's chip: its tag on a neutral ground.
+/// The padding inside a main's chip: its tag on the `COMPONENT` ground.
 const CHIP_PAD: egui::Vec2 = egui::vec2(4.0, 2.0);
 
 /// The radius of a selected set's `+` disc on its bottom edge, in points.
@@ -4237,7 +4237,8 @@ impl MastikApp {
             } => {
                 let pivot = self.pivot_at(id, world);
                 if self.session.doc.get(id).is_some_and(|n| n.pivot() != pivot) {
-                    self.session.name_step("Move pivot", icon::CROSSHAIR_SIMPLE);
+                    self.session
+                        .name_step("Move origin", icon::CROSSHAIR_SIMPLE);
                     self.session
                         .commit(Transaction(vec![Operation::SetPivot { id, pivot }]));
                 }
@@ -5611,7 +5612,7 @@ impl MastikApp {
         if shape == Tool::Chart && self.chart_barred_here(world) {
             self.drag = Drag::None;
             self.session
-                .fail("A chart can't go inside a component, an instance or a mask");
+                .fail("A chart cannot go inside a component, an instance or a mask");
         }
     }
 
@@ -8880,8 +8881,8 @@ impl MastikApp {
             .is_some_and(|b| b.contains(local))
     }
 
-    /// Whether this is a right-button drag that pans, under Settings' *Right click
-    /// to pan*. A right click that does not move is no drag, so it still opens the
+    /// Whether this is a right-button drag that pans, under Settings' *Right-click
+    /// to pan*. A right-click that does not move is no drag, so it still opens the
     /// context menu; a right press during another gesture cancels that gesture and
     /// sits out to its release (`gesture_cancelled`, asked here as well because a
     /// text session's input does not), so it never pans.
@@ -10671,7 +10672,7 @@ impl MastikApp {
                     4.0,
                     egui::Color32::PLACEHOLDER,
                 );
-                words(&mut job, "· Esc to exit", 4.0, color::COMPONENT_DIM);
+                words(&mut job, "· Esc to leave", 4.0, color::COMPONENT_DIM);
             } else {
                 words(&mut job, &shown, 4.0, egui::Color32::PLACEHOLDER);
                 mode_word(&mut job, color::COMPONENT_DIM);
@@ -12866,7 +12867,7 @@ impl MastikApp {
         let kind = self.session.display_node(id).map(|n| n.kind().clone())?;
         let pivot = origin_pivot(&kind, box_, x_pct, y_pct);
         self.named_valve(
-            "Move pivot",
+            "Move origin",
             icon::CROSSHAIR_SIMPLE,
             &resp,
             Transaction(vec![Operation::SetPivot { id, pivot }]),
@@ -14719,7 +14720,7 @@ mod tests {
         assert!(main_node.children().is_empty(), "nothing made");
         assert_eq!(
             app.session.status().text,
-            "A chart can't go inside a component, an instance or a mask",
+            "A chart cannot go inside a component, an instance or a mask",
             "the tool's words"
         );
     }
@@ -21795,7 +21796,7 @@ mod frame_menu_door_tests {
         let text = tag(&app, inst);
         assert!(
             text.contains("Editing Mine")
-                && text.ends_with("Esc to exit")
+                && text.ends_with("Esc to leave")
                 && !text.contains("Board"),
             "entered, how to leave: {text:?}"
         );

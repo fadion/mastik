@@ -26,7 +26,7 @@ pub const UNAVAILABLE: &str =
     "Shape builder needs overlapping shapes, or a shape and a line across it";
 
 /// What the status line says while the tool is armed over faces it can build.
-const HINT: &str = "Drag across regions to merge them · Alt-drag to remove";
+const HINT: &str = "Drag across regions to merge them · Alt+drag to remove";
 
 /// The furthest apart, in screen pt, two points of the trail are tested for the
 /// face under them, so a fast drag does not jump a thin face.

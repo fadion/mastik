@@ -1146,8 +1146,8 @@ fn wheel_rows(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) {
         canvas.invert_zoom = !canvas.invert_zoom;
     }
     ui.add_space(ROW_GAP);
-    if ui::switch_row(ui, "Right click to pan", canvas.right_pan, SWITCH_H)
-        .on_hover_text("Drag with the right button to pan; a right click still opens the menu")
+    if ui::switch_row(ui, "Right-click to pan", canvas.right_pan, SWITCH_H)
+        .on_hover_text("Drag with the right button to pan; a right-click still opens the menu")
         .clicked()
     {
         canvas.right_pan = !canvas.right_pan;

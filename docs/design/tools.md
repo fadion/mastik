@@ -16,7 +16,7 @@ resize, drop outlines, the transform origin (pivot), *Transform again*, *Repeat*
 - **Pencil** (`Shift+P`, `Path`): a freehand trail fitted to curves on release (`app-pen-and-nodes.md`).
 - **Spiral** (`Shift+L`) and **Arc** (no key) draw a `Spiral` and an `Arc` node (`core-model.md`) with the line's stroke and no fill. A spiral is dragged from its centre: the drag's length is the outer radius and its angle is where the spiral ends, and it starts at 3.5 turns. `edit::create_spiral` gives the node the true spiral's box at that radius, so the stretch that fills the box is uniform, and turns the node so the end lands on the drag. An arc is dragged from end to end, bulging to the left of the drag, and starts at 90°; `edit::create_arc` places it as `create_line` places a line, the sweep negated under a mirroring parent so the bulge stays where it was drawn. `↑`/`↓` step the turns by halves (½ to 20) or walk the arc's signed ladder (`edit::arc_sweep`): 15° steps up to 345° either way, and below 15° to 5°, then across to −5° and on down the other side, so one drag reaches both bulges. The pill beside the pointer gives the value (`tools::drawn_count_label`: `3.5 turns`, `90°`, `-5°`), placed by `spacing::paint_label` as every pointer readout is. Shift steps the direction by 45° as Line does; Alt mirrors an arc's chord through the press, and a spiral ignores it. An arc is its own kind rather than an ellipse with its sweep set, because an ellipse's stroke follows the wedge's radii too.
 - **Slice** (`Shift+F`, `Slice`): a box dragged out over the page to export the region under it (below).
-- **Shape builder** (`Shift+M`): drag across the faces overlapping shapes cut each other into, open paths and lines cutting them further, to merge them, Alt-drag to remove them (`app-booleans.md`).
+- **Shape builder** (`Shift+M`): drag across the faces overlapping shapes cut each other into, open paths and lines cutting them further, to merge them, Alt+drag to remove them (`app-booleans.md`).
 - **Knife** (no key; `C` is held for comments): drag a line through closed shapes to cut each into the pieces it parts (`app-booleans.md`, *The knife*).
 - **Group/ungroup** and **frame selection** (`build::frame`, a new frame sized to the selection's union; a second builder beside `group`, not a flag on it).
 - **Align** to each other, to the container (one layer selected), or to a **key layer** (`Alt`+`Shift`+click). **Distribute** (equal gaps, 3+ layers) and a **named gap** (2+ layers, packed outwards from the key). **Tidy up** (2+ layers, `Alt+Shift+T`) lays the selection out as the grid it is roughly in (`build::tidy_moves`):
@@ -212,7 +212,7 @@ menu on the press would take the release as a row pick):
 - `edit_valve` spends its engagement transition on the frame it bails, so a cancelled edit cannot commit a frame later.
 - `MastikApp::secondary_press` records the press position (egui delivers `secondary_clicked` on the release, when it is gone), so jitter cannot shift the menu.
 
-Settings' *Right click to pan* (`CanvasPrefs::right_pan`, off by default) makes a right-button
+Settings' *Right-click to pan* (`CanvasPrefs::right_pan`, off by default) makes a right-button
 *drag* pan the canvas (`MastikApp::right_pan`): it joins `panning_armed` in normal mode and the
 middle-button pan in a text session. The two uses of the button stay apart by how they end: a right
 click that does not move is no drag, so its release still opens the menu, and a drag is never a
@@ -437,8 +437,10 @@ hooks sit beside the gradient's in `canvas.rs` (claim, press, click, right-click
   (`context-menus.md` §6.13): *Remove row*, *Remove column*. The menu leaves the picker open.
 - **Keys** (`shortcuts.md`): Escape unpicks the points before it closes the picker; arrows nudge
   the picked points; Delete removes nothing and says why.
-- **Undo**: every canvas edit is one *Gradient* step (`icon::PAINT_BUCKET`), through the picker's
-  slot verbs as a gradient drag is; a colour edit from the picker is the picker's *Fill* or *Stroke*
+- **Undo**: a drag is one *Gradient* step (`icon::PAINT_BUCKET`); adding a line is *Add mesh row* /
+  *Add mesh column* (`icon::PLUS`) and removing one *Remove mesh row* / *Remove mesh column*
+  (`icon::ROWS` / `icon::COLUMNS`), as the gradient's own are *Add stop* / *Remove stop*. Each goes
+  through the picker's slot verbs as a gradient drag does; a colour edit from the picker is the picker's *Fill* or *Stroke*
   step. A locked layer draws the marks and arms none of them.
 
 ### Width handles (`width_handles.rs`)
@@ -465,7 +467,8 @@ so the selection chrome steps aside as for a gradient.
 - **The press** is the rung after the gradient's in `begin_select_drag` (`begin_width_drag`), and
   `chrome_claims` asks `width_claims`, as does the popover's click-away so it stays open.
   `Drag::WidthPoint { id, index, grab, from }` re-derives from the stroke at the press each frame,
-  previews, and commits one *Stroke* step. A pill (`paint_label`) reads *Width N*, the point's whole
+  previews, and commits one *Stroke* step; a click's point is *Add width point* (`icon::PLUS`) and a
+  right-click's *Remove width point* (`icon::X`). A pill (`paint_label`) reads *Width N*, the point's whole
   width, while dragging. Cursor and lock as for gradient handles.
 
 ### Shape handles (`shape_handles.rs`)
@@ -882,9 +885,9 @@ centre.
   folds the shape*. Picking *Arc* over text says *Put the text on a path to keep it editable*. A
   right-click mid-drag puts the corner or bend back (`cancel_warp_grab`, from `cancel_gesture`), and
   a right-click mid-scrub of the card's *Bend* restores it (`InFlight::warp_scrub`).
-- **Status.** On opening *Warping: drag a corner, or pick a shape on the bar; Enter to finish,
-  Escape to cancel*; on picking a preset *Warping: drag the handle to bend it; Enter to finish,
-  Escape to cancel*.
+- **Status.** On opening *Warping: drag a corner, or pick a shape on the bar · Enter to finish ·
+  Esc to cancel*; on picking a preset *Warping: drag the handle to bend it · Enter to finish · Esc
+  to cancel*.
 - **The warp bar** takes the path bar's place (`path_bar::warp_bar`, `app-pen-and-nodes.md`): *Free
   distort* and the eight presets in `Preset::ALL`'s order, *Arc*, *Flag*, *Bulge*, *Wave*, *Rise*,
   *Squeeze*, *Fisheye*, *Twist*, as one choice with no rule between them, each tooltip its name

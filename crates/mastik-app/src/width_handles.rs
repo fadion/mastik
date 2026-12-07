@@ -375,7 +375,7 @@ impl MastikApp {
             profile: Some(WidthProfile { points }),
             ..m.stroke.clone()
         };
-        self.commit_width(m.id, m.index, next);
+        self.commit_width(m.id, m.index, next, ("Add width point", icon::PLUS));
         true
     }
 
@@ -410,7 +410,7 @@ impl MastikApp {
                 profile: Some(WidthProfile { points }),
                 ..m.stroke.clone()
             };
-            self.commit_width(m.id, m.index, next);
+            self.commit_width(m.id, m.index, next, ("Remove width point", icon::X));
         }
         true
     }
@@ -523,9 +523,16 @@ impl MastikApp {
         mastik_core::Transaction(vec![mastik_core::Operation::SetStrokes { id, strokes }])
     }
 
-    fn commit_width(&mut self, id: NodeId, index: usize, stroke: Stroke) {
+    /// Commit stroke `index` of `id` as `stroke`, one step named `step`.
+    fn commit_width(
+        &mut self,
+        id: NodeId,
+        index: usize,
+        stroke: Stroke,
+        step: (&str, &'static str),
+    ) {
         let tx = self.width_tx(id, index, stroke);
-        self.session.name_step("Stroke", icon::STROKE);
+        self.session.name_step(step.0, step.1);
         self.session.commit(tx);
     }
 
@@ -590,7 +597,7 @@ impl MastikApp {
             self.session.clear_preview();
             return;
         }
-        self.commit_width(id, index, next);
+        self.commit_width(id, index, next, ("Stroke", icon::STROKE));
     }
 
     /// The profile's dots and diamonds, the ghost dot where a click would add a

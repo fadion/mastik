@@ -2116,12 +2116,12 @@ pub(crate) fn create_refusal(why: mastik_core::component::NotMain) -> &'static s
         NotMain::Kind => "Only a frame or a group can become a component",
         NotMain::Already => "Already a component",
         NotMain::Inside => "A component cannot sit inside a component or an instance",
-        NotMain::Instance => "An instance can't become a component — detach it first (Ctrl+Alt+B).",
+        NotMain::Instance => "An instance cannot become a component — detach it first (Ctrl+Alt+B)",
         NotMain::Holds => "A component cannot hold another component or a component set",
         NotMain::SetKind => {
             "A component set holds one kind of layer — its variants are another kind"
         }
-        NotMain::List => "A list can't be part of a component — detach it first",
+        NotMain::List => "A list cannot be part of a component — detach it first",
     }
 }
 
@@ -2885,8 +2885,7 @@ fn layer_menu(cx: &Context<'_>) -> Vec<Row> {
     // it on never sees either.
     if cx.assistant_on {
         rows.push(
-            Row::new(Item::AskAssistant)
-                .dim_if(crate::private::on(), "Not available in private mode"),
+            Row::new(Item::AskAssistant).dim_if(crate::private::on(), crate::private::DECLINE_ASK),
         );
         if let Some(scope) = cx.scope_row {
             let row = Row::new(Item::ScopeAssistant);
@@ -2894,7 +2893,7 @@ fn layer_menu(cx: &Context<'_>) -> Vec<Row> {
                 ScopeRow::Offer => row,
                 ScopeRow::Remove => row.label("Remove the scope"),
             };
-            rows.push(row.dim_if(crate::private::on(), "Not available in private mode"));
+            rows.push(row.dim_if(crate::private::on(), crate::private::DECLINE_ASK));
         }
     }
 

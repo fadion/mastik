@@ -357,7 +357,11 @@ impl MastikApp {
             Line::Column => m.mesh.with_row(spot.r, spot.t),
         };
         if let Some(next) = next {
-            self.session.name_step("Gradient", icon::PAINT_BUCKET);
+            let step = match spot.line {
+                Line::Row => "Add mesh column",
+                Line::Column => "Add mesh row",
+            };
+            self.session.name_step(step, icon::PLUS);
             self.write_slot(m.id, m.slot, Brush::Mesh(next));
             self.clear_mesh_points();
         }
@@ -399,7 +403,7 @@ impl MastikApp {
     }
 
     /// Remove the row (`row`) or the column through point `point` of the mesh in
-    /// `slot` of `id`, as one *Gradient* step. Refused at two lines, with the
+    /// `slot` of `id`, as one *Remove mesh row* / *Remove mesh column* step. Refused at two lines, with the
     /// menu row's reason.
     pub(crate) fn remove_mesh_line(
         &mut self,
@@ -419,7 +423,11 @@ impl MastikApp {
             self.session.info(MESH_LINES_REFUSED);
             return;
         };
-        self.session.name_step("Gradient", icon::PAINT_BUCKET);
+        let (step, glyph) = match row {
+            true => ("Remove mesh row", icon::ROWS),
+            false => ("Remove mesh column", icon::COLUMNS),
+        };
+        self.session.name_step(step, glyph);
         self.write_slot(id, slot, Brush::Mesh(next));
         self.clear_mesh_points();
     }
@@ -1089,7 +1097,12 @@ mod canvas_tests {
         app.dispatch(&ctx, crate::input::Action::Delete);
         assert_eq!(mesh_of(&app, id), before, "nothing removed");
         assert!(app.session.doc.get(id).is_some(), "nor the layer");
-        assert!(app.session.status().text.contains("can't be removed alone"));
+        assert!(
+            app.session
+                .status()
+                .text
+                .contains("cannot be removed alone")
+        );
         app.escape(&ctx);
         assert!(picked(&app).is_empty(), "the points went");
         assert!(app.picker.is_some(), "still open");

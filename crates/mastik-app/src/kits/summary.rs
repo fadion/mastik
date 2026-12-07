@@ -521,12 +521,9 @@ fn value_text(v: &Value) -> Option<String> {
 pub(crate) fn draw(ui: &mut egui::Ui, k: &KitSummary, review: &Review<'_>) -> Option<ReviewAct> {
     use crate::theme::{self, icon};
     use crate::ui::{RowMark, RowTail};
-    let section = |ui: &mut egui::Ui, title: &str| {
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            ui.label(crate::ui::eyebrow(title));
-        });
+    // *Changed · 2*, as the publish popover's groups are.
+    let section = |ui: &mut egui::Ui, title: &str, n: usize| {
+        crate::ui::menu_eyebrow(ui, &format!("{title} · {n}"));
     };
     let chip = |c: &mastik_core::peniko::Color| crate::ui::color_to_egui(*c);
     let token = |t: &Token| -> (RowMark, RowTail) {
@@ -608,7 +605,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, k: &KitSummary, review: &Review<'_>) -> Op
         if rows.is_empty() {
             continue;
         }
-        section(ui, title);
+        section(ui, title, rows.len());
         for c in rows {
             component(ui, c);
         }
@@ -616,7 +613,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, k: &KitSummary, review: &Review<'_>) -> Op
     // The variables and styles: fixed on, as the kit applies them whole.
     let tokens: Vec<&Token> = k.changed.iter().chain(&k.added).chain(&k.removed).collect();
     if !tokens.is_empty() {
-        section(ui, "With any of these");
+        section(ui, "With any of these", tokens.len());
         let more = tokens.len().saturating_sub(MAX_ROWS);
         for t in tokens.into_iter().take(MAX_ROWS) {
             let (mark, tail) = token(t);

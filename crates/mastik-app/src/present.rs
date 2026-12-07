@@ -491,7 +491,7 @@ fn counter(painter: &egui::Painter, screen: egui::Rect, text: &str, alpha: f32) 
     painter.rect_filled(
         pill,
         egui::CornerRadius::same((size.y / 2.0) as u8),
-        egui::Color32::from_black_alpha((180.0 * alpha) as u8),
+        crate::theme::color::SCRIM_STRONG.gamma_multiply(alpha),
     );
     painter.galley(
         pill.min + egui::vec2(COUNTER_PAD_X, COUNTER_PAD_Y),
@@ -522,7 +522,7 @@ fn page_chip(painter: &egui::Painter, screen: egui::Rect, text: &str, alpha: f32
     painter.rect_filled(
         chip,
         egui::CornerRadius::same(6),
-        egui::Color32::from_black_alpha((180.0 * alpha) as u8),
+        crate::theme::color::SCRIM_STRONG.gamma_multiply(alpha),
     );
     painter.galley(
         chip.min + egui::vec2(COUNTER_PAD_X, COUNTER_PAD_Y),

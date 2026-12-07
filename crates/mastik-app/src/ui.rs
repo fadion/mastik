@@ -102,7 +102,7 @@ pub fn menu_frame(pad: f32) -> egui::Frame {
             theme::color::text_on(color::card(), 15),
         ))
         .shadow(MENU_SHADOW)
-        .corner_radius(egui::CornerRadius::same(5))
+        .corner_radius(egui::CornerRadius::same(BUTTON_R))
         .inner_margin(egui::Margin::same(pad as i8))
 }
 
@@ -131,6 +131,7 @@ pub fn hover_card_frame() -> egui::Frame {
 pub const RAIL_CARD_DELAY: f64 = 0.5;
 /// A rail panel's hover card's width, and its gap from the panel's edge.
 pub const RAIL_CARD_W: f32 = 260.0;
+/// The gap between a rail panel's edge and its hover card.
 pub const RAIL_CARD_GAP: f32 = 8.0;
 
 /// What a rail panel's pointer rests on, and since when (`ctx` time): the timer
@@ -339,6 +340,16 @@ pub fn close_button(ui: &mut egui::Ui) -> egui::Response {
     row_act(ui, icon::X, "Close")
 }
 
+/// The radius of [`unsaved_dot`].
+pub const UNSAVED_DOT_R: f32 = 3.5;
+
+/// The mark of a document whose work is not in its file: one dot in
+/// [`theme::color::unsaved`] wherever the state shows (the top bar's save dot
+/// while unsaved, a tab, the tab list, the *Unsaved changes* card's list).
+pub fn unsaved_dot(p: &egui::Painter, at: egui::Pos2) {
+    p.circle_filled(at, UNSAVED_DOT_R, color::unsaved());
+}
+
 /// A [`close_button`]'s look painted on `rect`, for a × that senses through a
 /// widget of its caller's (a document tab's, which shares its place with the
 /// unsaved dot).
@@ -526,10 +537,24 @@ pub fn empty_state<R>(
     sub: &str,
     below: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    empty_state_ink(ui, glyph, theme::text::dim(), head, sub, below)
+}
+
+/// [`empty_state`] whose glyph wears `ink`: [`theme::color::warn`] for a surface
+/// empty because something is wrong rather than because nothing is there yet
+/// (the library's missing folder).
+pub fn empty_state_ink<R>(
+    ui: &mut egui::Ui,
+    glyph: Option<&str>,
+    ink: egui::Color32,
+    head: &str,
+    sub: &str,
+    below: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = EMPTY_GAP;
         if let Some(g) = glyph {
-            ui.label(theme::icon_text(g, EMPTY_GLYPH_PT, theme::text::dim()));
+            ui.label(theme::icon_text(g, EMPTY_GLYPH_PT, ink));
         }
         ui.label(
             egui::RichText::new(head)
@@ -552,6 +577,26 @@ pub fn empty_state<R>(
 
 /// An [`empty_state`]'s glyph: larger than a row's, since it stands alone.
 pub const EMPTY_GLYPH_PT: f32 = 18.0;
+
+/// How opaque a picture dragged out of a panel is under the pointer (a kit
+/// component's, an asset's), so the canvas shows through where it will land.
+pub const DRAG_GHOST_ALPHA: f32 = 0.8;
+
+/// The air a panel leaves above its [`empty_state`] (the rail panels', the
+/// assistant's, the variables browser's).
+pub const EMPTY_AIR: f32 = 40.0;
+
+/// A line saying what a panel is still waiting for (*Reading Phosphor…*), at
+/// the caption size in the dim ink, with a little air under it before what
+/// arrives.
+pub fn pending_line(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .size(CAPTION_PT)
+            .color(theme::text::dim()),
+    );
+    ui.add_space(4.0);
+}
 
 /// The gap between an [`empty_state`]'s lines: the styles and variables
 /// browser's item spacing, which the heading pulls 4pt closer to its line.
@@ -784,9 +829,10 @@ pub fn float_button(
     resp
 }
 
-/// The shadow under every floating card: [`menu_frame`]'s, and egui's own popups
-/// (a `ComboBox`'s list, a tooltip), which `theme::install` gives it so a
-/// dropdown's list and a menu cast the same shadow.
+/// The shadow under a menu: [`menu_frame`]'s, and egui's own popups (a
+/// `ComboBox`'s list, a tooltip), which `theme::install` gives it so a dropdown's
+/// list and a menu cast the same shadow. A dialog's card ([`card_frame`]) casts a
+/// deeper one of its own.
 pub const MENU_SHADOW: egui::epaint::Shadow = egui::epaint::Shadow {
     offset: [0, 10],
     blur: 24,
@@ -813,8 +859,9 @@ pub(crate) fn pulse_alpha(t: f32) -> f32 {
     }
 }
 
-/// [`pulse_alpha`]'s fade and its rest, in seconds.
+/// [`pulse_alpha`]'s fade, in seconds.
 pub(crate) const PULSE_RAMP: f32 = 0.3;
+/// [`pulse_alpha`]'s rest between fades, in seconds.
 pub(crate) const PULSE_HOLD: f32 = 0.2;
 
 /// One row of a dropdown menu: an icon, a label, and a hover ground across the
@@ -938,7 +985,11 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
     if lit {
         menu_selected_ground(ui, p, rect);
     } else if hovered {
-        p.rect_filled(rect, egui::CornerRadius::same(4), color::hover());
+        p.rect_filled(
+            rect,
+            egui::CornerRadius::same(LIST_ROW_RADIUS),
+            color::hover(),
+        );
     }
     // Three tiers: disabled, resting, on or hovered.
     let (glyph_col, label_col, accel_col) = match () {
@@ -1070,7 +1121,7 @@ pub const MENU_LABEL_X: f32 = MENU_ROW_INSET + 15.0 + 9.0;
 /// as wide as its longest row and no wider (`glyph` keeps their glyph column).
 /// Hand it to `set_width`, since a row takes the available width, which in a
 /// popup's `Area` runs to the screen's edge. A card of its own padding and
-/// border is [`menu_check_accel_width`]'s.
+/// border is [`menu_card_width`]'s.
 pub fn menu_width<'a>(
     ctx: &egui::Context,
     labels: impl IntoIterator<Item = &'a str>,
@@ -1747,7 +1798,11 @@ pub fn menu_head_min(
     // A disabled head still hovers, for its tooltip, but never lights.
     let lit = open || (resp.hovered() && ui.is_enabled());
     if lit {
-        p.rect_filled(rect, egui::CornerRadius::same(5), theme::color::hover());
+        p.rect_filled(
+            rect,
+            egui::CornerRadius::same(BUTTON_R),
+            theme::color::hover(),
+        );
     }
     let ink_of = |g: &std::sync::Arc<egui::Galley>, pos: egui::Pos2| {
         if lit {
@@ -1798,21 +1853,22 @@ fn menu_check_held(
 /// label fits — `floor` or more, the row's inset on the right as on the left.
 pub fn menu_check_width(ctx: &egui::Context, labels: &[&str], pad: f32, floor: f32) -> f32 {
     let rows: Vec<(&str, Option<&str>)> = labels.iter().map(|l| (*l, None)).collect();
-    menu_check_accel_width(ctx, &rows, true, pad, floor)
+    menu_card_width(ctx, &rows, true, pad, floor)
 }
 
-/// [`menu_check_width`] for rows that may carry an accelerator, `(label, accel)`,
-/// measured as [`menu_row`] lays the pair: the label, the gap, the spelled chord.
-/// `ticks` keeps the tick column before the labels; without it a row is bare, its
-/// label at the row's own inset, for a menu with nothing to tick.
-pub fn menu_check_accel_width(
+/// The painted width of a menu card (its `pad` and border included, where
+/// [`menu_width`] answers the inner `Ui`'s) whose rows, `(label, accel)`, may
+/// carry an accelerator, measured as [`menu_row`] lays the pair: the label, the
+/// gap, the spelled chord. `glyph` keeps the glyph (or tick) column before the
+/// labels; without it a row is bare, its label at the row's own inset.
+pub fn menu_card_width(
     ctx: &egui::Context,
     rows: &[(&str, Option<&str>)],
-    ticks: bool,
+    glyph: bool,
     pad: f32,
     floor: f32,
 ) -> f32 {
-    let row = menu_rows_width(ctx, rows, ticks);
+    let row = menu_rows_width(ctx, rows, glyph);
     (row + 2.0 * pad + 2.0 * MENU_BORDER).ceil().max(floor)
 }
 
@@ -1865,9 +1921,12 @@ pub const FOLD_CARET_LIFT: f32 = 2.0;
 /// The gap between a fold head's caret and its eyebrow.
 const FOLD_WORD_GAP: f32 = 6.0;
 
-/// A fold head's caret, open or shut, and its eyebrow, laid out in
-/// `PLACEHOLDER` so the painter's colour is the one drawn: [`fold_head`]'s and
-/// [`fold_rule`]'s, which differ only in placement.
+/// A pane fold head's caret, beside an eyebrow: a point above [`FOLD_CARET_PT`],
+/// which sits beside a name, since the eyebrow's capitals stand taller.
+pub const EYEBROW_CARET_PT: f32 = 12.0;
+
+/// [`fold_head`]'s caret, open or shut, and its eyebrow, laid out in
+/// `PLACEHOLDER` so the painter's colour is the one drawn.
 fn fold_galleys(
     ui: &egui::Ui,
     label: &str,
@@ -1883,7 +1942,7 @@ fn fold_galleys(
             .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER)
     };
     (
-        lay(caret.into(), theme::icon_font(12.0)),
+        lay(caret.into(), theme::icon_font(EYEBROW_CARET_PT)),
         lay(label.to_uppercase(), egui::FontId::proportional(EYEBROW_PT)),
     )
 }
@@ -2108,9 +2167,10 @@ pub fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     card_at(ui, add).0
 }
 
-/// The horizontal inner margin of a [`card`], and the width of the action icon a
-/// [`section_head`] can carry.
+/// The horizontal inner margin of a [`card`].
 pub const CARD_MARGIN_X: f32 = 14.0;
+/// The box of the action icon a [`section_head`] can carry
+/// ([`IconButton::Head`]'s).
 pub const HEAD_ACTION_W: f32 = 20.0;
 /// The glyph size of a head's action icon on its [`HEAD_ACTION_W`] box.
 pub const HEAD_ACTION_GLYPH_PT: f32 = 15.0;
@@ -2247,7 +2307,7 @@ pub fn card_at<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> (R
             theme::color::text_on(color::card(), 15),
         ))
         .shadow(CARD_SHADOW)
-        .corner_radius(egui::CornerRadius::same(5))
+        .corner_radius(egui::CornerRadius::same(BUTTON_R))
         .inner_margin(egui::Margin::symmetric(CARD_MARGIN_X as i8, 12))
         .show(ui, |ui| {
             // A `Frame` shrink-wraps, so every card is told to span the column.
@@ -2411,16 +2471,16 @@ pub fn section_head_full(
     let mut chip: Option<egui::Rect> = None;
     let row = ui
         .horizontal(|ui| {
-            // Scoped so the 6px pitch stops before the action icon.
+            // Scoped so the fold's pitch stops before the action icon.
             ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().item_spacing.x = FOLD_WORD_GAP;
                 ui.label(theme::icon_text(
                     if open {
                         icon::CARET_DOWN
                     } else {
                         icon::CARET_RIGHT
                     },
-                    12.0,
+                    EYEBROW_CARET_PT,
                     theme::text::faint(),
                 ));
                 ui.label(eyebrow(label));
@@ -2889,7 +2949,7 @@ pub fn field_frame() -> egui::Frame {
     egui::Frame::NONE
         .fill(color::field())
         .stroke(egui::Stroke::new(1.0, color::field_border()))
-        .corner_radius(egui::CornerRadius::same(5))
+        .corner_radius(egui::CornerRadius::same(BUTTON_R))
         .inner_margin(egui::Margin::symmetric(FIELD_PAD_X as i8, 0))
 }
 
@@ -3146,8 +3206,13 @@ pub fn colour_text_field(
 /// A [`colour_text_field`]'s chip, the size the type card's colour row draws.
 pub const COLOUR_CHIP: f32 = 14.0;
 
+/// The air between a control's leading glyph (a field's prefix, a search box's
+/// magnifier, a colour chip, an action button's glyph) and its text, so the text
+/// of fields stacked in a card starts on one column.
+pub const GLYPH_TEXT_GAP: f32 = 7.0;
+
 /// Between a [`colour_text_field`]'s chip and its text, and a colour row's.
-pub const COLOUR_CHIP_GAP: f32 = 7.0;
+pub const COLOUR_CHIP_GAP: f32 = GLYPH_TEXT_GAP;
 
 /// The ink each run of a [`code_editor`]'s text takes, by byte range; the rest
 /// is `color::text()`.
@@ -3457,7 +3522,7 @@ pub fn text_field_glyph(
         frame = frame.stroke(refused_stroke());
     }
     framed_row(ui, size, frame, !field.refused, |ui| {
-        let gap = 7.0;
+        let gap = GLYPH_TEXT_GAP;
         ui.spacing_mut().item_spacing.x = gap;
         ui.label(theme::icon_text(
             field.glyph,
@@ -4260,7 +4325,7 @@ const SEARCH_CLEAR_INSET: f32 = 4.0;
 /// The air between a [`search_box`]'s magnifier and its text: the theme's
 /// `item_spacing.x`, set by the box itself so it is the same in every caller,
 /// whatever spacing the caller's `Ui` holds.
-const SEARCH_GLYPH_GAP: f32 = 7.0;
+const SEARCH_GLYPH_GAP: f32 = GLYPH_TEXT_GAP;
 
 /// The one search field, in a panel, a dialog or at the head of a dropdown's
 /// list: [`text_field`]'s ground and [`typing_edge`], a faint magnifier before
@@ -4373,7 +4438,7 @@ pub fn scope_chip(
     let p = ui.painter();
     p.rect(
         rect,
-        egui::CornerRadius::same(5),
+        egui::CornerRadius::same(BUTTON_R),
         color::accent_a(56),
         egui::Stroke::new(1.0, color::accent_a(128)),
         egui::StrokeKind::Inside,
@@ -5174,7 +5239,7 @@ const PREFIX_PT: f32 = 13.0;
 /// Type size of a [`Prefix::Icon`].
 const PREFIX_ICON_PT: f32 = 15.0;
 /// Space between a prefix and the number it labels.
-const PREFIX_GAP: f32 = 7.0;
+const PREFIX_GAP: f32 = GLYPH_TEXT_GAP;
 /// How far past its own text a clickable [`Suffix`]'s hit box reaches on each side.
 const SUFFIX_HIT_PAD: f32 = 4.0;
 /// Type size of the unit itself, smaller than [`PREFIX_PT`] on purpose: it sits
@@ -5436,7 +5501,7 @@ pub fn popup_rows(ui: &mut egui::Ui) {
     let w = &mut ui.visuals_mut().widgets;
     for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
         state.bg_stroke = egui::Stroke::NONE;
-        state.corner_radius = egui::CornerRadius::same(4);
+        state.corner_radius = egui::CornerRadius::same(LIST_ROW_RADIUS);
     }
 }
 
@@ -5902,8 +5967,8 @@ pub fn value_field<N: egui::emath::Numeric>(
 #[derive(Clone, Copy)]
 pub struct Suffix<'a> {
     pub text: &'a str,
-    /// Whether clicking it means something. A clickable suffix gets the pointing
-    /// hand and a hover tooltip; an inert one is a label.
+    /// Whether clicking it means something. A clickable suffix gets a hover
+    /// tooltip and lights under the pointer; an inert one is a label.
     pub clickable: bool,
     pub tooltip: &'a str,
 }
@@ -6184,7 +6249,7 @@ pub fn meter_readout(
     const PERCENT_W: f32 = 34.0;
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, CONTROL_H), egui::Sense::click());
     let p = ui.painter();
-    let round = egui::CornerRadius::same(5);
+    let round = egui::CornerRadius::same(BUTTON_R);
     let ground = match resp.hovered() {
         true => color::hover(),
         false => color::field(),
@@ -6988,7 +7053,7 @@ fn icon_button_face(
 /// The icon buttons' ground: the accent fill and ring while `active`, the
 /// hover ground while hovered, nothing at rest.
 fn icon_button_ground(p: &egui::Painter, rect: egui::Rect, active: bool, hovered: bool) {
-    let r5 = egui::CornerRadius::same(5);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
     if active {
         p.rect_filled(rect, r5, color::accent_800());
         p.rect_stroke(
@@ -8005,7 +8070,7 @@ pub fn button_face(
 }
 
 /// What a word on a [`label_button`] sized to it keeps clear of the button's
-/// corners, per side: `settings::text_button`'s, and [`split_button`]'s word.
+/// corners, per side: a dialog's word buttons, and [`split_button`]'s word.
 pub const LABEL_BUTTON_PAD_X: f32 = 14.0;
 
 /// The caret end of a [`split_button`]: its width.
@@ -8061,7 +8126,7 @@ pub fn split_button(ui: &mut egui::Ui, text: &str, h: f32, enabled: bool) -> Spl
         caret_rect.center(),
         egui::Align2::CENTER_CENTER,
         icon::CARET_DOWN,
-        theme::icon_font(12.0),
+        theme::icon_font(COMBO_CHEVRON_PT),
         ink,
     );
     let alt_down = list_key(ui, &resp);
@@ -8259,9 +8324,8 @@ pub fn label_row<R>(
     .inner
 }
 
-/// Between an [`action_button`]'s glyph and its word, the field gap the value
-/// fields use at both ends of their number.
-const ACTION_GAP: f32 = 7.0;
+/// Between an [`action_button`]'s glyph and its word.
+const ACTION_GAP: f32 = GLYPH_TEXT_GAP;
 /// An [`action_button`]'s leading glyph.
 const ACTION_GLYPH_PT: f32 = CONTROL_GLYPH_PT;
 /// A bare word that acts, at `SMALL_PT` in the flow of `ui`: the accent's 300
@@ -8411,9 +8475,10 @@ fn toggle_row_ticked(
     ticked: bool,
     size: egui::Vec2,
 ) -> egui::Response {
-    /// The inset, and the gap after the leading glyph.
-    const PAD_X: f32 = 8.0;
-    const GAP: f32 = 8.0;
+    // A field's inset and glyph gap, so a toggle row's glyph and word line up
+    // with the value fields stacked above and below it.
+    const PAD_X: f32 = FIELD_PAD_X;
+    const GAP: f32 = GLYPH_TEXT_GAP;
     let scale = Scale::of(size.y);
     let glyph_pt = scale.glyph_pt();
     let (rect, resp, fg) = button_face(ui, size, state);
@@ -8546,7 +8611,7 @@ pub fn rule(ui: &mut egui::Ui, row_h: f32) {
             egui::pos2(x, rect.center().y - half),
             egui::pos2(x, rect.center().y + half),
         ],
-        egui::Stroke::new(1.0, theme::color::text_a(26)),
+        egui::Stroke::new(1.0, sep_ink()),
     );
 }
 
@@ -8992,7 +9057,7 @@ fn segment_track(
     const GAP: f32 = SEGMENT_TRACK_GAP;
     let (track, _) =
         ui.allocate_exact_size(egui::vec2(width, cell_h + PAD * 2.0), egui::Sense::empty());
-    let r5 = egui::CornerRadius::same(5);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
     let p = ui.painter();
     // The ground every control has: a track beside a field reads as one family.
     p.rect_filled(track, r5, color::field());

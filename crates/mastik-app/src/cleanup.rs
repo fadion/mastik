@@ -456,7 +456,7 @@ impl MastikApp {
                             .inner;
                         let b = match card.redundant {
                             0 => b.on_hover_text("Every point shapes the path"),
-                            _ => b.on_hover_text("Take out the points the shape doesn't need"),
+                            _ => b.on_hover_text("Take out the points the shape does not need"),
                         };
                         row(Row::Remove, None, b);
                     });

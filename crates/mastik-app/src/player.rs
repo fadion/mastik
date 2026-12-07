@@ -306,12 +306,12 @@ pub(crate) fn notice_text(n: &Notice) -> String {
     use mastik_play::Fallback;
     match n {
         Notice::Missing { .. } => "An action names something not there; it was skipped".into(),
-        Notice::Expression { error, .. } => format!("An expression doesn't read: {error}"),
+        Notice::Expression { error, .. } => format!("An expression does not read: {error}"),
         Notice::Script { name, message } => format!("{name} failed: {message}"),
         Notice::ScriptNeedsInput { name } => {
-            format!("{name} asks for input, which play can't give")
+            format!("{name} asks for input, which play cannot give")
         }
-        Notice::ScriptsOff => "Scripts don't run in this player".into(),
+        Notice::ScriptsOff => "Scripts do not run in this player".into(),
         Notice::Fallback(Fallback::Screen) => {
             "The frame playing was deleted; back to the start".into()
         }
@@ -1507,7 +1507,7 @@ impl crate::app::MastikApp {
                 p
             }
             Err(e) => {
-                self.session.fail(format!("Can't play: {e}"));
+                self.session.fail(format!("Cannot play: {e}"));
                 return;
             }
         };
@@ -2167,7 +2167,7 @@ impl crate::app::MastikApp {
                 p.draft = None;
                 p.touch = false;
             }
-            Err(e) => self.session.fail(format!("Can't play: {e}")),
+            Err(e) => self.session.fail(format!("Cannot play: {e}")),
         }
     }
 

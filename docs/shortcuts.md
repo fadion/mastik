@@ -189,7 +189,7 @@ step named *Blend · <Mode>*; the status line names the mode, with *· N layers*
 
 `ZoomSelection` exists because `ZoomFit` used to fall back to the selection, making "fit
 everything" unreachable while anything was selected. `document_bounds` and `selection_bounds` are
-separate; the zoom dropdown has a *Fit selection* row; `reveal_selection` reads
+separate; the zoom dropdown has a *Zoom to selection* row; `reveal_selection` reads
 `selection_bounds`. `Ctrl+=` is a `BINDINGS` row, Shift up; `Ctrl` `+` is a shifted-character
 arm in code that takes Shift either way, since `Plus` cannot be made without it.
 
@@ -453,7 +453,7 @@ plain and `Ctrl`/`Alt` wheel swap under Settings' *Zoom with the scroll wheel*, 
 around under *Invert zoom direction*) · trackpad or touchscreen pinch zoom (a touchscreen pinch also pans the canvas) · `Shift`+wheel horizontal scroll · `Shift` pen constrain · `Ctrl` pen/node curvature · `Alt` hover
 measure (`measure.rs`; the overlay is in `canvas.rs`) · middle-mouse pan in **both** modes (Space
 is not the alias in a text session, where it is a character) · right-button drag pan in both modes
-under Settings' *Right click to pan* (a right click still opens the menu) · `Alt`+click eyedropper onto the
+under Settings' *Right-click to pan* (a right-click still opens the menu) · `Alt`+click eyedropper onto the
 top stroke · `Shift`+click eyedropper stays armed · `Ctrl`+click eyedropper takes the raw pixel,
 not the document colour it would snap to · `Ctrl`+drag draws a marquee over layers instead of
 moving them · `Shift`+marquee toggles what it covers ·

@@ -1372,7 +1372,7 @@ fn find_row(ui: &mut egui::Ui, s: &mut Settings, error: Option<&str>) {
             );
             let mut child = toggles(ui, rect, TWO_TOGGLES_W);
             ui::field_toggle(&mut child, "Aa", "Match case", &mut s.match_case, false);
-            ui::field_toggle(&mut child, ".*", "Find as a pattern", &mut s.pattern, true);
+            ui::field_toggle(&mut child, ".*", "Regular expression", &mut s.pattern, true);
             if let Some(e) = error {
                 ui.label(
                     egui::RichText::new(e)
@@ -1451,7 +1451,7 @@ fn template_row(ui: &mut egui::Ui, b: &mut BatchRename) {
             ui::field_toggle(
                 &mut child,
                 "Ab",
-                "Keep each match’s case",
+                "Keep each match's case",
                 &mut b.s.keep_case,
                 false,
             );
@@ -1794,7 +1794,7 @@ fn foot(ui: &mut egui::Ui, changes: usize, why_not: Option<&str>) -> Option<Act>
         Some(_) => FieldButton::Disabled,
     };
     let buttons = [("Cancel", FieldButton::Off), (go.as_str(), state)];
-    let note = "Enter rename · Esc cancel";
+    let note = "Enter to rename · Esc to cancel";
     match crate::settings::card_foot(ui, W, note, &buttons, why_not) {
         Some(0) => Some(Act::Cancel),
         Some(_) => Some(Act::Rename),

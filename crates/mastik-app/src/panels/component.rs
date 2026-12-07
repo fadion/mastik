@@ -840,11 +840,15 @@ impl MastikApp {
         // The open button sits inside the field's right inset, so the field is as
         // wide with it as without.
         let open = !inherited.is_empty() && edit.is_none() && !focused;
+        let open_tip = match private {
+            true => "Open documentation".to_string(),
+            false => format!("Open documentation: {}", mastik_core::link_host(&inherited)),
+        };
         let field = ui::GlyphField {
             refused: refused.is_some(),
             id: Some(field_id),
             locked: private,
-            button: open.then_some((icon::ARROW_SQUARE_OUT, "Open in browser")),
+            button: open.then_some((icon::ARROW_SQUARE_OUT, open_tip.as_str())),
             ..ui::GlyphField::new(icon::GLOBE, &hint)
         };
         let size = egui::vec2(ui.available_width(), ui::CONTROL_H);
@@ -1817,7 +1821,10 @@ fn reset_row(
             FieldButton::Off,
             egui::vec2(half, h),
         )
-        .on_hover_text(crate::input::keys("Detach instance · Ctrl+Alt+B"))
+        .on_hover_text(crate::input::tip(
+            "Detach instance",
+            crate::input::Action::DetachInstance,
+        ))
         .clicked()
         {
             *act = Some(Act::Detach);
@@ -2121,7 +2128,7 @@ fn count_link(ui: &mut egui::Ui, instances: usize) -> bool {
     );
     let galley = ui.painter().layout_job(job);
     ui.painter().galley(rect.min, galley, color);
-    resp.on_hover_text("Click to select all").clicked()
+    resp.on_hover_text("Select all instances").clicked()
 }
 
 /// *Duplicate*, which a variant's face shares. Shortened from *Duplicate as
@@ -7756,7 +7763,7 @@ mod tests {
         assert_eq!(step.note.label, "Push to main");
         assert_eq!(
             f.app.session.status().text,
-            "Pushed 1 field into Button · 1 instance follows · Ctrl+Z to undo"
+            "Pushed 1 field into “Button” · 1 instance follows · Ctrl+Z to undo"
         );
         assert!(f.app.session.undo());
         assert_eq!(f.app.session.doc.get(mr).unwrap().opacity(), 1.0);
@@ -7843,7 +7850,7 @@ mod tests {
                 .session
                 .status()
                 .text
-                .starts_with("Pushed 1 property into Button"),
+                .starts_with("Pushed 1 property into “Button”"),
             "{}",
             f.app.session.status().text
         );
@@ -7881,7 +7888,7 @@ mod tests {
         assert_eq!(doc.get(f.i).unwrap().children().len(), 2, "not twice");
         assert_eq!(
             f.app.session.status().text,
-            "Pushed “Badge” into Button · 1 other instance now has it · Ctrl+Z to undo"
+            "Pushed “Badge” into “Button” · 1 other instance now has it · Ctrl+Z to undo"
         );
     }
 
@@ -7966,7 +7973,7 @@ mod tests {
         );
         assert_eq!(
             app.session.status().text,
-            "Pushed 1 property into Button · 1 instance follows · Ctrl+Z to undo"
+            "Pushed 1 property into “Button” · 1 instance follows · Ctrl+Z to undo"
         );
     }
 }

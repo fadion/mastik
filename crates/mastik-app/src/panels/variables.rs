@@ -1084,7 +1084,7 @@ impl MastikApp {
                                 ui::MenuRow::new(icon::TARGET, "Scope…").enabled(!boolean),
                             );
                             let scope = match boolean {
-                                true => scope.on_hover_text("A boolean binds visibility only."),
+                                true => scope.on_hover_text("A boolean binds visibility only"),
                                 false => scope,
                             };
                             // Not `close`: the popover takes the menu's place.
@@ -1141,9 +1141,9 @@ impl MastikApp {
                             let why_not = match (v.kind, v.origin.is_some()) {
                                 (VarKind::Color, false) => None,
                                 (VarKind::Color, true) => {
-                                    Some("A kit's variable is read-only here.")
+                                    Some("A kit's variable is read-only here")
                                 }
-                                _ => Some("A scale is made from a colour."),
+                                _ => Some("A scale is made from a colour"),
                             };
                             let scale = item(
                                 ui,
@@ -3806,7 +3806,9 @@ fn unused_line(ui: &mut egui::Ui, n: usize, noun: (&str, &str)) -> bool {
             let resp = crate::settings::text_button(ui, "Delete unused", state);
             let resp = match n {
                 0 => resp.on_disabled_hover_text(format!("No {} here is unused", noun.0)),
-                _ => resp.on_hover_text("Delete them in one step; Ctrl+Z brings them back"),
+                _ => resp.on_hover_text(crate::input::keys(
+                    "Delete them in one step; Ctrl+Z brings them back",
+                )),
             };
             n > 0 && resp.clicked()
         })
@@ -4543,7 +4545,7 @@ fn var_row(
             text,
             id.with("name"),
             ui::SMALL_PT,
-            Some("name, / to group"),
+            Some("Name, / to group"),
             refused.as_deref(),
         );
         if b.edit_focus {
@@ -4763,8 +4765,8 @@ fn var_row(
             && let Some(t) = table.get(target)
         {
             let what = match c {
-                Cell::Not(_) => "the opposite of",
-                _ => "uses",
+                Cell::Not(_) => "The opposite of",
+                _ => "Uses",
             };
             cell_resp.on_hover_text(format!("{what} {}", t.name));
         }

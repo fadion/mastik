@@ -128,11 +128,7 @@ impl MastikApp {
             }
             crate::settings::title_gap(ui);
             if used.is_empty() {
-                ui.label(
-                    egui::RichText::new("This document uses no kit.")
-                        .size(crate::ui::CONTROL_PT)
-                        .color(theme::text::dim()),
-                );
+                crate::ui::empty_note(ui, "This document uses no kit");
             }
             for u in &used {
                 ui.horizontal(|ui| {

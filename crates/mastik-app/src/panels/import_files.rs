@@ -103,34 +103,34 @@ impl Kind {
                 frames: ("artboard", "artboards"),
                 components: "Symbols as components",
                 styles: "Shared styles",
-                styles_off: "Off: each use keeps the values it shows.",
+                styles_off: "Off: each use keeps the values it shows",
                 variables: "Colour variables",
-                variables_off: "Off: each use keeps its colour as a raw value.",
+                variables_off: "Off: each use keeps its colour as a raw value",
             },
             // Penpot's own names, with what each becomes.
             Self::Penpot => Words {
                 frames: ("board", "boards"),
                 components: "Components",
                 styles: "Typographies",
-                styles_off: "As text styles. Off: each text keeps its own type.",
+                styles_off: "As text styles. Off: each text keeps its own type",
                 variables: "Colours",
-                variables_off: "As colour variables. Off: each use keeps its colour.",
+                variables_off: "As colour variables. Off: each use keeps its colour",
             },
             Self::Figma => Words {
                 frames: ("frame", "frames"),
                 components: "Components and variants",
                 styles: "Styles",
-                styles_off: "Off: each use keeps the values it shows.",
+                styles_off: "Off: each use keeps the values it shows",
                 variables: "Variables",
-                variables_off: "Figma's API gives them to Enterprise plans only; the values they show come in.",
+                variables_off: "Figma's API gives them to Enterprise plans only; the values they show come in",
             },
             _ => Words {
                 frames: ("frame", "frames"),
                 components: "Components",
                 styles: "Styles",
-                styles_off: "Off: each use keeps the values it shows.",
+                styles_off: "Off: each use keeps the values it shows",
                 variables: "Variables",
-                variables_off: "Off: bound values become raw values in the current mode.",
+                variables_off: "Off: bound values become raw values in the current mode",
             },
         }
     }
@@ -1725,7 +1725,7 @@ fn form(
                 ui,
                 "Leave out their pictures",
                 "",
-                "Image fills stay, drawn as missing until a picture is placed in them.",
+                "Image fills stay, drawn as missing until a picture is placed in them",
                 card.options.leave_pictures,
                 true,
             ) {
@@ -1915,7 +1915,7 @@ fn fig_notice(ui: &mut egui::Ui, act: &mut Option<CardAct>) {
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(
-                                "Mastik doesn't read .fig files. It reads the file through Figma's \
+                                "Mastik does not read .fig files. It reads the file through Figma's \
                                  API instead. In Figma, use Share › Copy link and paste the link here.",
                             )
                             .size(ui::SMALL_PT)
@@ -2179,7 +2179,7 @@ fn bring_over(ui: &mut egui::Ui, census: &Census, words: Words, o: &mut Options)
         ui,
         words.components,
         &census.components.to_string(),
-        "Off: instances become plain layers.",
+        "Off: instances become plain layers",
         o.components,
         census.components > 0,
     ) {
@@ -2225,7 +2225,7 @@ fn pictures(ui: &mut egui::Ui, count: usize, bytes: u64, o: &mut Options) {
         ui,
         "Leave out its pictures",
         &meta,
-        "Image fills stay, drawn as missing until a picture is placed in them.",
+        "Image fills stay, drawn as missing until a picture is placed in them",
         o.leave_pictures,
         count > 0,
     ) {

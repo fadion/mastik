@@ -1331,18 +1331,7 @@ fn note_row(ui: &mut egui::Ui, note: &str) {
         .inner_margin(egui::Margin::symmetric(PAD as i8, 9))
         .show(ui, |ui| {
             ui.set_width(W - 2.0 * PAD);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 7.0;
-                ui.label(theme::icon_text(icon::INFO, 13.0, theme::text::dim()));
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(note)
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::dim()),
-                    )
-                    .wrap(),
-                );
-            });
+            ui::note_line(ui, icon::INFO, theme::text::dim(), note, None);
         });
 }
 

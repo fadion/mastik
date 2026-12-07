@@ -369,7 +369,7 @@ impl MastikApp {
                     Grab::ArcEnd => {
                         let raw = snapped((theta - arc.start).rem_euclid(360.0), shift);
                         (next.sweep, unwrapped) = stopped(raw.rem_euclid(360.0), last);
-                        format!("{}°", crate::ui::number(0)(next.sweep, 0..=0))
+                        format!("Sweep {}°", crate::ui::number(0)(next.sweep, 0..=0))
                     }
                     Grab::ArcStart => {
                         // The end holds; a stopped sweep holds the start with it.

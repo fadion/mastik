@@ -5294,7 +5294,7 @@ impl MastikApp {
                             false,
                             true,
                         )
-                        .on_hover_text("Remove")
+                        .on_hover_text("Remove this action")
                         .clicked()
                         {
                             out.remove = true;

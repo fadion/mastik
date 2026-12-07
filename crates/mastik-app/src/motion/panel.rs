@@ -817,7 +817,7 @@ impl MastikApp {
         let scope = self.session.motion.scope;
         let t = self.motion_timeline().unwrap_or_default();
         let parts: Vec<String> = match scope.and_then(|s| doc.get(s)) {
-            None => vec!["Select a layer in a frame or a main component".to_string()],
+            None => vec!["No scope".to_string()],
             Some(owner) => {
                 let picked = self
                     .session

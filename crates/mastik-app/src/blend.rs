@@ -242,7 +242,7 @@ impl MastikApp {
         let steps = ui::count_as(b.steps, "step", "steps");
         self.session.info(match b.spine {
             Some(s) => format!(
-                "Blended in {steps} along {}",
+                "Blended in {steps} along “{}”",
                 crate::private::layer(&self.session.doc, s)
             ),
             None => format!("Blended in {steps}"),
@@ -622,7 +622,10 @@ mod tests {
         assert_eq!(app.blend.spine, Some(spine), "the spine is chosen");
         app.commit_blend();
         let group = app.session.selection.single().expect("the group");
-        assert_eq!(app.session.status().text, "Blended in 5 steps along Spine");
+        assert_eq!(
+            app.session.status().text,
+            "Blended in 5 steps along “Spine”"
+        );
         let page = app.session.doc.first_page();
         assert_eq!(
             app.session.doc.get(page).unwrap().children(),

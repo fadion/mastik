@@ -93,7 +93,7 @@ Part of §9.4.
   goes out", each its own undo step, none asking for confirmation (undo brings back every byte;
   the tooltips state the cost). They run from here, *Retouch picture…* also from the layer menu.
   All dim with *The picture's pixels are missing — replace it first*, then, on a moving picture,
-  *A moving picture's frames can't be rewritten in the file* (`pictures::MOVING`; `open_reduce`,
+  *A moving picture's frames cannot be rewritten in the file* (`pictures::MOVING`; `open_reduce`,
   `apply_crop` and `begin_retouch` refuse it too). Each commits through `MastikApp::rewrite_tx`: the new entry is
   added, and the old one is removed in the same step once nothing names it (`io::unused_images`
   on the document as it would stand), so the file gets lighter at once. One rewrite runs on a

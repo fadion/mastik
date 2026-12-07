@@ -134,19 +134,19 @@ impl Row {
     fn hint(self) -> &'static str {
         match self {
             Row::RawMatch => {
-                "Values that match a variable or style exactly but are written raw. Binding them changes nothing on the canvas."
+                "Values that match a variable or style exactly but are written raw. Binding them changes nothing on the canvas"
             }
             Row::NearDuplicates => {
-                "Colours close enough to read as one, as Colour review groups them. Review opens it on the selection, or on every page."
+                "Colours close enough to read as one, as Colour review groups them. Review opens it on the selection, or on every page"
             }
             Row::OffScale => "Gaps, padding and corner radii not on a multiple of the scale's step",
             Row::Detached => "Counts layers detached since this was recorded",
             Row::Dangling => {
-                "Reactions, scroll effects and inputs naming a layer, variable, script, mode or table that was deleted. Play skips them."
+                "Reactions, scroll effects and inputs naming a layer, variable, script, mode or table that was deleted. Play skips them"
             }
             Row::UnusedComponents => "Main components no instance shows, here or on any page",
             Row::HeavyPictures => {
-                "The file's pictures come to more than 50 MB, which slows every save and open. The layers showing the heaviest come first. Reduce picture shrinks a still one."
+                "The file's pictures come to more than 50 MB, which slows every save and open. The layers showing the heaviest come first. Reduce picture shrinks a still one"
             }
             Row::UnusedVariables => "This document's variables no layer, style or alias reads",
             Row::UnusedStyles => "This document's styles no layer uses",

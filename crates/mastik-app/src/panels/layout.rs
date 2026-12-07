@@ -1703,11 +1703,11 @@ impl MastikApp {
             };
             if ui::field_button(ui, icon::SIDES_SEPARATE, side, state)
                 .on_hover_text(if uneven {
-                    "Padding per side — the sides differ, so they stay open"
+                    "The sides differ, so they stay open"
                 } else if open {
-                    "Padding per side"
+                    "One value for all sides"
                 } else {
-                    "Set padding per side"
+                    "Set each side"
                 })
                 .clicked()
                 && !uneven

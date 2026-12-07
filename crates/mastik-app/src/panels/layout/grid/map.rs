@@ -981,7 +981,7 @@ impl MastikApp {
                     ui.allocate_ui(egui::vec2(full, side), |ui| {
                         ui::selection_note(
                             ui,
-                            "These grids' tracks differ — edit them under As CSS",
+                            "These grids have different tracks — edit them under As CSS",
                         );
                     });
                 }

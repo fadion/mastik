@@ -757,7 +757,7 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
         ui::field_toggle(
             &mut child,
             "Ab",
-            "Keep each match’s case",
+            "Keep each match's case",
             &mut f.keep_case,
             false,
         );

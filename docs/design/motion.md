@@ -964,8 +964,8 @@ where it did. A nested copy is not moved, since its place follows its source's.
   (`HEADER_H`), with no item spacing down to the rule under it, so the row has 6 pt above and
   below. Left to right:
   - *The crumb*, in the names column at the names' own inset (`CARD_MARGIN_X` + `NAME_LEAD`): a
-    `ui::crumb` of the owner and the selected layer in `text::muted()`, or *Select a layer in a
-    frame or a main component* with no scope.
+    `ui::crumb` of the owner and the selected layer in `text::muted()`, or *No scope* with no scope,
+    the body's empty note saying what to select.
   - *The controls*: play / pause, *Loop* (the timeline's repeat, once or forever), the playhead's
     place, the length menu, a `ui::rule`, then three toggles: *Auto-key* (`ui::field_button` with
     `icon::RECORD`, the Danger face while on), *Onion skin* (`icon::ONION_SKIN`, On while on) and

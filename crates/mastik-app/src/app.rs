@@ -3382,7 +3382,7 @@ impl MastikApp {
             // A mesh point cannot go alone; its row or its column can.
             Action::Delete if self.mesh_points_up() => self
                 .session
-                .info("A mesh point can't be removed alone: remove its row or column"),
+                .info("A mesh point cannot be removed alone: remove its row or column"),
             // An action's open popover is what Delete means, not its layer.
             Action::Delete if self.remove_open_action() => {}
             Action::Delete => self.delete_selection(),
@@ -8500,7 +8500,7 @@ fn video_refusal(e: &mastik_export::clip::ClipError, name: &str) -> String {
     use mastik_export::clip::{ClipError, MAX_SECONDS, MAX_SOURCE_BYTES};
     match e {
         ClipError::NotH264Mp4 => {
-            format!("“{name}” isn't H.264 in MP4, the one kind of video Mastik reads for now")
+            format!("“{name}” is not H.264 in MP4, the one kind of video Mastik reads for now")
         }
         ClipError::TooLarge { bytes } => format!(
             "“{name}” is {}; the largest video Mastik takes is {}",
@@ -8831,9 +8831,10 @@ fn unsaved_list(ui: &mut egui::Ui, tabs: &[crate::tabs::TabInfo]) {
             for tab in tabs {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
+                    let side = crate::ui::UNSAVED_DOT_R * 2.0;
                     let (dot, _) =
-                        ui.allocate_exact_size(egui::vec2(6.0, 14.0), egui::Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 3.0, color::text());
+                        ui.allocate_exact_size(egui::vec2(side, 14.0), egui::Sense::hover());
+                    crate::ui::unsaved_dot(ui.painter(), dot.center());
                     ui.label(
                         egui::RichText::new(&tab.name)
                             .size(crate::ui::CONTROL_PT)
@@ -8986,10 +8987,10 @@ fn baked_note(brushes: &[String]) -> Option<String> {
     match brushes {
         [] => None,
         [one] => Some(format!(
-            "{one} isn't in this document, so its brush was baked"
+            "{one} is not in this document, so its brush was baked"
         )),
         many => Some(format!(
-            "{} aren't in this document, so they were baked",
+            "{} are not in this document, so they were baked",
             crate::ui::count_as(many.len(), "brush", "brushes")
         )),
     }
@@ -9257,14 +9258,14 @@ impl MastikApp {
                 ),
                 (
                     icon::NUMBER_SQUARE_ONE,
-                    "Actual size",
+                    "Zoom to 100%",
                     crate::input::Action::ZoomReset,
                 ),
                 (icon::ZOOM_FIT, "Zoom to fit", crate::input::Action::ZoomFit),
                 // `SELECTION`, not `CORNERS_IN`, which is *Fit frame to content*.
                 (
                     icon::SELECTION,
-                    "Fit selection",
+                    "Zoom to selection",
                     crate::input::Action::ZoomSelection,
                 ),
             ] {
@@ -9461,8 +9462,7 @@ impl MastikApp {
             // Tools ticks nothing, so its rows are bare and it sizes to them alone.
             let tools = which == TopMenu::Tools;
             let floor = if tools { 0.0 } else { MENU_W };
-            let width =
-                crate::ui::menu_check_accel_width(&ctx, &rows, !tools, crate::ui::MENU_PAD, floor);
+            let width = crate::ui::menu_card_width(&ctx, &rows, !tools, crate::ui::MENU_PAD, floor);
             // Left edges together, 8 out from the icon, or right edges where the
             // menu would reach the window's edge; `SCREEN_MARGIN` in from it either
             // way. Only the width matters: the bar is at the top.
@@ -9946,19 +9946,18 @@ impl MastikApp {
     /// [`save_label`]. The dot sits at the left edge of a larger hover target, so the gap
     /// to the name stays the row's 8pt.
     fn save_dot(&self, ui: &mut egui::Ui) {
-        const DOT: f32 = 7.0;
         const HIT: f32 = 14.0;
 
         let ago = self.session.saved_ago();
         let (rect, resp) = ui.allocate_exact_size(egui::vec2(HIT, HIT), egui::Sense::hover());
-        ui.painter().circle_filled(
-            egui::pos2(rect.left() + DOT * 0.5, rect.center().y),
-            DOT * 0.5,
-            match ago {
-                None => color::unsaved(),
-                Some(_) => color::saved(),
-            },
-        );
+        let r = crate::ui::UNSAVED_DOT_R;
+        let at = egui::pos2(rect.left() + r, rect.center().y);
+        match ago {
+            None => crate::ui::unsaved_dot(ui.painter(), at),
+            Some(_) => {
+                ui.painter().circle_filled(at, r, color::saved());
+            }
+        }
         // Formatted only while hovered.
         if resp.hovered() {
             resp.on_hover_text(save_label(self.session.is_saving(), ago));
@@ -18974,7 +18973,7 @@ mod context_menu_rule_tests {
         );
     }
 
-    /// Under *Right click to pan* a right-button drag pans the canvas and opens no
+    /// Under *Right-click to pan* a right-button drag pans the canvas and opens no
     /// menu; with the setting off the same drag leaves the camera where it was.
     ///
     /// flip: `right_pan` ignoring `CanvasPrefs::right_pan` → fails at "off, a right
@@ -20169,7 +20168,7 @@ mod clipboard_crossing_tests {
         );
         assert_eq!(
             target.session.status().text,
-            "Pasted 1 layer · Leaf isn't in this document, so its brush was baked",
+            "Pasted 1 layer · Leaf is not in this document, so its brush was baked",
             "names the brush"
         );
     }
@@ -22936,7 +22935,7 @@ mod component_verb_tests {
         refused(&mut app, vec![i], NotMain::Instance, "an instance root");
         assert_eq!(
             app.session.status().text,
-            "An instance can't become a component — detach it first (Ctrl+Alt+B).",
+            "An instance cannot become a component — detach it first (Ctrl+Alt+B)",
             "§15 D1003 (12)'s sentence, word for word"
         );
 

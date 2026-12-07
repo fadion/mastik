@@ -1842,7 +1842,7 @@ impl MastikApp {
                         icon_button_as(ui, icon::LOCK_SIMPLE_OPEN, IconButton::Head, false, false)
                             .on_hover_text("Lock — not while editing points");
                     let _ = icon_button_as(ui, icon::EYE, IconButton::Head, false, false)
-                        .on_hover_text("Toggle visibility — not while editing points");
+                        .on_hover_text("Hide — not while editing points");
                 });
             });
             // The live row, inert, so it cannot drift from it.
@@ -2111,6 +2111,7 @@ impl MastikApp {
                         }]));
                     }
                     let eye = if visible0 { icon::EYE } else { icon::EYE_SLASH };
+                    let eye_tip = if visible0 { "Hide" } else { "Show" };
                     // Bound to a boolean variable, the eye sits in the chip's capsule;
                     // a click toggles and so detaches.
                     let key = super::binding::FieldKey::Visible { id };
@@ -2136,9 +2137,9 @@ impl MastikApp {
                         None => icon_button_as(ui, eye, IconButton::Head, false, true)
                             .on_hover_text(match self.key_mark(id, MotionProperty::Visible) {
                                 Some(ui::KeyMark::Refused(why)) => {
-                                    format!("Toggle visibility\nNot keyable: {why}")
+                                    format!("{eye_tip}\nNot keyable: {why}")
                                 }
-                                _ => "Toggle visibility".to_string(),
+                                _ => eye_tip.to_string(),
                             }),
                     };
                     if resp.clicked() {
@@ -2625,6 +2626,10 @@ impl MastikApp {
                             let row = ui::glyph_and_text(op_glyph(op), op.label());
                             if ui
                                 .selectable_label(op == shown && existing.is_some(), row)
+                                .on_hover_text(crate::input::tip(
+                                    op.label(),
+                                    crate::input::Action::Boolean(op),
+                                ))
                                 .clicked()
                             {
                                 pick = Some(op);
@@ -2636,8 +2641,8 @@ impl MastikApp {
                             divide = ui
                                 .selectable_label(false, row)
                                 .on_hover_text(
-                                    "Cut the selection where it overlaps. \
-                                     Each piece becomes its own path.",
+                                    "Cut the selection where it overlaps: \
+                                     each piece becomes its own path",
                                 )
                                 .on_disabled_hover_text(crate::menu::DIVIDE_NEEDS)
                                 .clicked();
@@ -2645,10 +2650,11 @@ impl MastikApp {
                         let row = ui::glyph_and_text(icon::STACK_SIMPLE, "Flatten");
                         flatten = ui
                             .selectable_label(false, row)
-                            .on_hover_text(
-                                "Replace the selection with one path. \
-                                 The layers that made it are discarded.",
-                            )
+                            .on_hover_text(crate::input::tip(
+                                "Replace the selection with one path, \
+                                 discarding the layers that made it",
+                                crate::input::Action::Flatten,
+                            ))
                             .clicked();
                     })
                     .response
@@ -3421,14 +3427,17 @@ impl MastikApp {
                             };
                             if button
                                 .on_hover_text(match (can_align, on_points) {
-                                    (true, _) => tip,
-                                    (false, true) => "Select two or more points",
-                                    (false, false) => {
-                                        "Nothing to align to — this comes down to one \
-                                         top-level layer, with no container and \
-                                         nothing beside it. Select another layer, or \
-                                         put this one in a frame"
-                                    }
+                                    (true, _) => crate::input::tip(
+                                        tip,
+                                        crate::input::Action::Align(axis, at),
+                                    ),
+                                    (false, true) => "Select two or more points".to_string(),
+                                    (false, false) => "Nothing to align to — this comes down \
+                                                       to one top-level layer, with no \
+                                                       container and nothing beside it. \
+                                                       Select another layer, or put this \
+                                                       one in a frame"
+                                        .to_string(),
                                 })
                                 .clicked()
                                 && can_align
@@ -3450,7 +3459,10 @@ impl MastikApp {
                                 false,
                                 can_distribute,
                             )
-                            .on_hover_text(tip)
+                            .on_hover_text(crate::input::tip(
+                                tip,
+                                crate::input::Action::Distribute(axis),
+                            ))
                             .clicked()
                                 && can_distribute
                             {
@@ -3710,6 +3722,8 @@ impl MastikApp {
                         })
                     },
                 );
+                let ro =
+                    tip_unless_marked(ro, &opacity_mark, "Opacity of every layer in the selection");
                 app.reset_marked(hit, &opacity_mark);
                 if interacting(&ro) {
                     let doc = &app.session.doc;
@@ -4221,14 +4235,16 @@ impl MastikApp {
                     MultiField::Rotation,
                     Prefix::Icon(icon::ROTATION),
                     rotation.map(shown_degrees),
-                );
+                )
+                .on_hover_text("Rotate every layer about its origin");
                 app.multi_number(
                     ui,
                     third,
                     MultiField::Skew,
                     Prefix::Icon(icon::SKEW),
                     skew.map(shown_degrees),
-                );
+                )
+                .on_hover_text("Lean every layer sideways");
                 app.scale_field(ui, third, None);
             });
             Self::quarters_row(app, ui, TurnScope::Selection);
@@ -4314,7 +4330,10 @@ impl MastikApp {
             .enumerate()
             {
                 if ui::field_button_sized(ui, glyph, bw, ui::FieldButton::Off)
-                    .on_hover_text(turn_tips[i])
+                    .on_hover_text(crate::input::tip(
+                        turn_tips[i],
+                        crate::input::Action::RotateQuarter(turn > 0.0),
+                    ))
                     .clicked()
                 {
                     app.name_action(crate::input::Action::RotateQuarter(turn > 0.0));
@@ -4332,7 +4351,10 @@ impl MastikApp {
             .enumerate()
             {
                 if ui::field_button_sized(ui, glyph, bw, ui::FieldButton::Off)
-                    .on_hover_text(flip_tips[i])
+                    .on_hover_text(crate::input::tip(
+                        flip_tips[i],
+                        crate::input::Action::Flip(axis),
+                    ))
                     .clicked()
                 {
                     app.name_action(crate::input::Action::Flip(axis));
@@ -5961,7 +5983,7 @@ impl MastikApp {
                 .collect();
             let rows: Vec<(&str, Option<&str>)> =
                 chords.iter().map(|(l, c)| (*l, c.as_deref())).collect();
-            let w = ui::menu_check_accel_width(ui.ctx(), &rows, false, ui::MENU_PAD, 0.0);
+            let w = ui::menu_card_width(ui.ctx(), &rows, false, ui::MENU_PAD, 0.0);
             egui::Popup::new(blend_menu_id(), ui.ctx().clone(), anchor, ui.layer_id())
                 .kind(egui::PopupKind::Menu)
                 .layout(egui::Layout::top_down_justified(egui::Align::Min))
@@ -6104,6 +6126,10 @@ impl MastikApp {
                         Scrub::whole(0.5).range(0.0..=f64::MAX),
                         |d| d.custom_formatter(ui::number(2)),
                     );
+                    let rr = match app.key_mark(id, MotionProperty::Radius) {
+                        None => tip_unless_marked(rr, &marks.radius, "Corner radius"),
+                        Some(_) => rr,
+                    };
                     app.reset_marked(act.reset, &marks.radius);
                     app.motion_field_act(id, MotionProperty::Radius, act);
                     // Seeded from one corner of a disagreeing set, it may not write
@@ -6127,7 +6153,10 @@ impl MastikApp {
                     28.0,
                     ui::FieldButton::on_if(per_corner),
                 )
-                .on_hover_text("Set each corner separately")
+                .on_hover_text(match per_corner {
+                    true => "One value for all corners",
+                    false => "Set each corner",
+                })
                 .clicked()
                 {
                     app.toggle_corner_disclosure(id, false);
@@ -6267,7 +6296,7 @@ impl MastikApp {
     /// The button beside a radius that opens the corner smoothing field.
     fn smoothing_toggle(&mut self, ui: &mut egui::Ui, id: NodeId, open: bool) {
         if ui::field_button(ui, icon::SQUIRCLE, 28.0, ui::FieldButton::on_if(open))
-            .on_hover_text("Corner smoothing")
+            .on_hover_text("Smooth the corners")
             .clicked()
         {
             self.toggle_corner_disclosure(id, true);
@@ -6622,7 +6651,7 @@ impl MastikApp {
         let action = Some(if shown.is_mixed() {
             ui::HeadAction::inert(
                 icon::PLUS,
-                "These layers are filled differently: no list to add to",
+                "These layers have different fills — no list to add to",
             )
         } else {
             ui::HeadAction::new(icon::PLUS, "Add a fill")
@@ -6770,7 +6799,7 @@ impl MastikApp {
         let action = Some(if shown.is_mixed() {
             ui::HeadAction::inert(
                 icon::PLUS,
-                "These layers are stroked differently: no list to add to",
+                "These layers have different strokes — no list to add to",
             )
         } else {
             ui::HeadAction::new(icon::PLUS, "Add a stroke")
@@ -7072,7 +7101,7 @@ impl MastikApp {
                 28.0,
                 ui::FieldButton::Disabled,
             )
-            .on_hover_text("One stroke at a time: dash, cap and join");
+            .on_hover_text("One stroke at a time: dash, cap, join and ends");
             ui::field_button(ui, icon::SIDES_SEPARATE, 28.0, ui::FieldButton::Disabled)
                 .on_hover_text("One stroke at a time: which sides the stroke is on");
         });
@@ -7175,7 +7204,7 @@ impl MastikApp {
                 if ui::field_button(ui, icon::SIDES_SEPARATE, 28.0, state)
                     .on_hover_text(match state {
                         ui::FieldButton::Disabled => "Only a rectangle has four sides".into(),
-                        ui::FieldButton::On => "Hide the sides selector".to_string(),
+                        ui::FieldButton::On => "One value for all sides".to_string(),
                         ui::FieldButton::Set => format!("Stroke on: {}", sides_label(stroke.sides)),
                         // `Danger` and `Primary` are unreachable; the arm keeps the
                         // match exhaustive.
@@ -7834,8 +7863,8 @@ impl MastikApp {
                     // --- which kind of pattern ---------------------------------
                     let style = s.dash_style();
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                        let tabs = inner - ui::CLOSE_BUTTON_W - ui::CARD_COL_GAP;
+                        ui.spacing_mut().item_spacing.x = ui::TABS_CLOSE_GAP;
+                        let tabs = inner - ui::CLOSE_BUTTON_W - ui::TABS_CLOSE_GAP;
                         let current = DashStyle::ALL.iter().position(|d| *d == style).unwrap_or(0);
                         // Each tab draws a pattern of its kind; the readout names the stroke's own.
                         const TAB_DASHES: [&[f64]; 4] =
@@ -8474,7 +8503,10 @@ impl MastikApp {
         let mut next: Option<Vec<Keyed<LayoutGrid>>> = None;
         let add = self.panel(ui, "Layout grid", action, |app, ui| {
             let Some(grids) = shared.clone() else {
-                ui::selection_note(ui, "Mixed layout grids; add one to override them");
+                ui::selection_note(
+                    ui,
+                    "These layers have different layout grids — add one to override them",
+                );
                 return;
             };
             let source = match subjects.as_slice() {
@@ -8617,7 +8649,8 @@ impl MastikApp {
         self.panel_badged(ui, "Position", None, badge, |app, ui| {
             let note = match &inert {
                 Some(why) => Some(why.as_str()),
-                None => mixed.then_some("Pinned differently. A pin applies to every layer."),
+                None => mixed
+                    .then_some("These layers have different pins — a pin applies to every layer"),
             };
             if let Some(note) = note {
                 ui.label(
@@ -9869,7 +9902,7 @@ impl MastikApp {
                         false => "Edit this picture — crop it, move it, scale it",
                     };
                     let chip = chip.on_hover_text(if unknown {
-                        "These layers are painted differently — pick one colour for all of them"
+                        "These layers have different paints — pick one colour for all of them"
                     } else if picture && locked_layer {
                         "This layer is locked — unlock it to edit the picture"
                     } else if door {
@@ -9967,7 +10000,7 @@ impl MastikApp {
                                     .sense(egui::Sense::click()),
                                 )
                                 .on_hover_text(match gone {
-                                    true => "The source was deleted. Pick another to draw again.",
+                                    true => "The source was deleted. Pick another to draw again",
                                     false => "Edit this pattern",
                                 });
                             if label.clicked() {
@@ -10008,7 +10041,7 @@ impl MastikApp {
                             out.reset = super::component::item_slot(ui, state, hot);
                         }
                         if icon_button_as(ui, icon::X, IconButton::RowAct, false, true)
-                            .on_hover_text("Remove")
+                            .on_hover_text("Remove this paint")
                             .clicked()
                         {
                             out.remove = true;
@@ -11902,7 +11935,7 @@ impl MastikApp {
                                         false,
                                         true,
                                     )
-                                    .on_hover_text("Remove")
+                                    .on_hover_text("Remove this effect")
                                     .clicked()
                                     {
                                         out.remove = true;
@@ -23203,8 +23236,9 @@ mod rhythm_tests {
         let (said, collapsed) = grid_panel_pass(&ctx, &mut app, false);
         assert!(!collapsed, "a disagreement must be visible to be explained");
         assert!(
-            said.iter()
-                .any(|t| t == "Mixed layout grids; add one to override them"),
+            said.iter().any(|t| {
+                t == "These layers have different layout grids — add one to override them"
+            }),
             "the mixed card said {said:?}"
         );
         let (_, collapsed) = grid_panel_pass(&ctx, &mut app, true);

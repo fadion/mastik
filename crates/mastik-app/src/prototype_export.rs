@@ -768,7 +768,7 @@ impl MastikApp {
                     let name = crate::private::layer(doc, h.layer);
                     let text = match &h.why {
                         HoldWhy::Missing => format!("{name} acts on a layer that is gone"),
-                        HoldWhy::Expression(e) => format!("{name}'s expression doesn't read: {e}"),
+                        HoldWhy::Expression(e) => format!("{name}'s expression does not read: {e}"),
                     };
                     ui::note_line(ui, icon::WARNING, color::danger(), &text, None);
                 }
@@ -788,7 +788,7 @@ impl MastikApp {
         }
         for h in heavy {
             let text = format!(
-                "{}'s picture is {} at {} × {} and drawn at {} wide.",
+                "{}'s picture is {} at {} × {} and drawn at {} wide",
                 h.layer,
                 settings::human_bytes(h.bytes),
                 h.size.0,
@@ -808,7 +808,7 @@ impl MastikApp {
         let mut kept = None;
         for (i, (_, (w, h))) in card.downscale.iter().enumerate() {
             let text = format!(
-                "A picture is downscaled to {w} × {h} in this file; the document keeps the original."
+                "A picture is downscaled to {w} × {h} in this file; the document keeps the original"
             );
             if ui::note_line(
                 ui,

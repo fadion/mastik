@@ -81,7 +81,7 @@ pub(crate) fn toast(what: &PushWhat, main: &str, out: Outcome) -> String {
     let mut parts: Vec<String> = Vec::new();
     match what {
         PushWhat::Layers(names) => {
-            parts.push(format!("Pushed {} into {main}", named(names, "layer")));
+            parts.push(format!("Pushed {} into “{main}”", named(names, "layer")));
             let n = out.follow + out.kept;
             parts.push(match n {
                 1 => "1 other instance now has it".to_string(),
@@ -89,7 +89,7 @@ pub(crate) fn toast(what: &PushWhat, main: &str, out: Outcome) -> String {
             });
         }
         PushWhat::Removals(names) => {
-            parts.push(format!("Deleted {} from {main}", named(names, "layer")));
+            parts.push(format!("Deleted {} from “{main}”", named(names, "layer")));
             parts.push(match out.follow {
                 1 => "1 instance lost it".to_string(),
                 n => format!("{n} instances lost it"),
@@ -101,13 +101,13 @@ pub(crate) fn toast(what: &PushWhat, main: &str, out: Outcome) -> String {
         _ => {
             parts.push(match what {
                 PushWhat::Properties(n) => {
-                    format!("Pushed {} into {main}", crate::ui::count(*n, "property"))
+                    format!("Pushed {} into “{main}”", crate::ui::count(*n, "property"))
                 }
                 PushWhat::Fields(n) => {
-                    format!("Pushed {} into {main}", crate::ui::count(*n, "field"))
+                    format!("Pushed {} into “{main}”", crate::ui::count(*n, "field"))
                 }
-                PushWhat::Order => format!("Pushed the order into {main}"),
-                _ => format!("Pushed this instance into {main}"),
+                PushWhat::Order => format!("Pushed the order into “{main}”"),
+                _ => format!("Pushed this instance into “{main}”"),
             });
             parts.push(follow(out.follow));
             if out.kept > 0 {
@@ -115,7 +115,7 @@ pub(crate) fn toast(what: &PushWhat, main: &str, out: Outcome) -> String {
             }
         }
     }
-    parts.push("Ctrl+Z to undo".into());
+    parts.push(crate::input::keys("Ctrl+Z to undo").into_owned());
     parts.join(" · ")
 }
 
@@ -213,7 +213,7 @@ impl MastikApp {
                 )
             }
             _ => format!(
-                "Write this instance's {what} into {main} — {}{kept}",
+                "Push this instance's {what} into {main} — {}{kept}",
                 others(out.follow)
             ),
         };
@@ -251,12 +251,12 @@ impl MastikApp {
         match push::blocked(doc, root)? {
             Blocked::Kit => Some(match self.kit_line(main) {
                 Some(k) => format!(
-                    "{name} comes from the {} kit — change it in the kit",
+                    "“{name}” comes from the {} kit — change it in the kit",
                     k.kit_name
                 ),
-                None => format!("{name} comes from a kit — change it in the kit"),
+                None => format!("“{name}” comes from a kit — change it in the kit"),
             }),
-            Blocked::Locked => Some(format!("{name} is locked — unlock it to push into it")),
+            Blocked::Locked => Some(format!("“{name}” is locked — unlock it to push into it")),
         }
     }
 

@@ -98,8 +98,8 @@ row, taking its width from the angle or centre fields, so the face keeps its hei
 its menu is open and Set while the gradient repeats, reflects or mixes in Oklab. The menu has the
 eyebrow *Beyond the ends* over three ticked rows, *Pad*, *Repeat*, *Reflect*, then a separator and
 the check *Smooth (Oklab)* (§5.5a, *Gradient ends and mixing*); it stays open after a pick so the
-canvas shows each one. On a sweep the three ends rows are disabled, *A sweep goes all the way
-round, so it has no ends*. A mesh has no ends: its menu holds *Smooth (Oklab)* alone, the button's
+canvas shows each one. On an angular gradient the three ends rows are disabled, *An angular
+gradient goes all the way round, so it has no ends*. A mesh has no ends: its menu holds *Smooth (Oklab)* alone, the button's
 tooltip is *Mixing*, and it is Set while smooth is off (a mesh mixes in Oklab by default). The undo
 steps are *Gradient ends* and *Gradient mixing*.
 

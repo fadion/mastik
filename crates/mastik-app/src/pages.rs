@@ -524,7 +524,7 @@ impl MastikApp {
             {
                 Ok(tx) => ops.extend(tx.0),
                 Err(e) => {
-                    self.session.fail(format!("Could not move the layers: {e}"));
+                    self.session.fail(format!("Cannot move the layers: {e}"));
                     return;
                 }
             }

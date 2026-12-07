@@ -1411,9 +1411,13 @@ impl MastikApp {
                     if let Some(m) = &mode {
                         ui.add_space(2.0);
                         ui.label(
-                            egui::RichText::new(format!("{} · ↑↓ preview · ↵ bind", m.name))
-                                .size(ui::CAPTION_PT)
-                                .color(theme::text::faint()),
+                            egui::RichText::new(format!(
+                                "{} · {}",
+                                m.name,
+                                crate::input::keys("↑↓ to preview · Enter to bind")
+                            ))
+                            .size(ui::CAPTION_PT)
+                            .color(theme::text::faint()),
                         );
                     }
                 });

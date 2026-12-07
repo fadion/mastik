@@ -103,7 +103,7 @@ impl Nav {
             Nav::StepOut => "Step out",
             Nav::Matching => "The same layer in each repeat",
             Nav::Fit => "Zoom to fit",
-            Nav::Zoom => "Zoom to the selection",
+            Nav::Zoom => "Zoom to selection",
             Nav::Repeat => "Repeat the last line",
             Nav::Type => "Back to typing",
         }
