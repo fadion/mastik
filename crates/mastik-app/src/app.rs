@@ -8146,7 +8146,7 @@ impl MastikApp {
         let mut made = Vec::new();
         for (i, image) in loaded.iter().enumerate() {
             let step = DROP_CASCADE * i as f64;
-            let (tx, node) = self.image_tx(Some(&advanced), image, p + Vec2::new(step, step));
+            let (tx, node) = self.image_tx(Some(&advanced), image, p + Vec2::new(step, step), None);
             if advanced.apply(&tx).is_ok() {
                 ops.extend(tx.0);
                 made.push(node);

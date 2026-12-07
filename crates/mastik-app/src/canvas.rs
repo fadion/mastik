@@ -5864,6 +5864,20 @@ impl MastikApp {
             .unwrap_or((self.session.page, Affine::IDENTITY))
     }
 
+    /// `into` with its world transform where a caller chose the parent (a side
+    /// panel drop, `drop_container_at`), else [`Self::draw_target`]'s answer.
+    fn parent_or_target(&self, into: Option<NodeId>, world: Point) -> (NodeId, Affine) {
+        match into {
+            Some(p) => (
+                p,
+                self.session
+                    .preview_world_transform(p)
+                    .unwrap_or(Affine::IDENTITY),
+            ),
+            None => self.draw_target(world),
+        }
+    }
+
     // --- pen --------------------------------------------------------------
 
     /// The pen's whole gesture loop. Press plants an anchor; dragging pulls its
@@ -8446,7 +8460,7 @@ impl MastikApp {
     /// image, not `pending_images`, so a drop never touches the Image tool's queue
     /// (that stays with [`Self::place_image_at`]).
     pub(crate) fn create_image_at(&mut self, image: &LoadedImage, world: Point) -> bool {
-        let (tx, node) = self.image_tx(None, image, world);
+        let (tx, node) = self.image_tx(None, image, world, None);
         if !self.session.has_step_name() {
             self.session.name_step(place_step(image), icon::IMAGE);
         }
@@ -8461,11 +8475,13 @@ impl MastikApp {
     /// `CreateNode`, and its id. Split out so a multi-file drop is one undo step
     /// (`commit_run` cannot merge `CreateNode`s). `over` is the document to read
     /// structure from: a batch passes one advanced by the placements built so far.
+    /// `into` names the parent a drop chose; `None` takes the frame under `world`.
     pub(crate) fn image_tx(
         &mut self,
         over: Option<&Document>,
         image: &LoadedImage,
         world: Point,
+        into: Option<NodeId>,
     ) -> (Transaction, NodeId) {
         let (id, entry, intrinsic, name) = (
             image.id.clone(),
@@ -8473,7 +8489,7 @@ impl MastikApp {
             image.intrinsic,
             image.name.clone(),
         );
-        let (parent, parent_world) = self.draw_target(world);
+        let (parent, parent_world) = self.parent_or_target(into, world);
         let frame = self.placing_frame(parent);
         let over = over.unwrap_or(&self.session.doc);
         let index = over.get(parent).map_or(0, |n| n.children().len());
@@ -8583,17 +8599,21 @@ impl MastikApp {
         }
     }
 
-    /// Commit layers [`read_svg`] built as one undo step, under the parent
-    /// [`Self::paste_placement`] picks for `at` and centred where it puts it, and
-    /// select them. Placed by laying the import out alone, on a scratch page that
+    /// Commit layers [`read_svg`] built as one undo step, under `into` or else the
+    /// parent [`Self::paste_placement`] picks for `at`, centred where it puts it,
+    /// and select them. Placed by laying the import out alone, on a scratch page that
     /// stands in for the parent, and correcting the root's transform by its bounds'
     /// centre. The status is the caller's to write.
     pub(crate) fn place_svg(
         &mut self,
         mut out: mastik_core::svg_in::Import,
         at: Option<Point>,
+        into: Option<NodeId>,
     ) -> SvgImport {
-        let (centre, parent, parent_world) = self.paste_placement(at);
+        let (centre, mut parent, mut parent_world) = self.paste_placement(at);
+        if into.is_some() {
+            (parent, parent_world) = self.parent_or_target(into, centre);
+        }
         let index = self.child_count(parent);
 
         // The import alone, not a copy of the whole document: its box in the

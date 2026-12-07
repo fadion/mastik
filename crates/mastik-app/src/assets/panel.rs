@@ -891,8 +891,13 @@ impl MastikApp {
             credit: Some(Box::new(icon_credit(spec, &today()))),
         });
         self.session.name_step("Insert icon", icon::ASSETS);
+        // A drop lands by the side panel's one rule, as a kit's icon does.
+        let into = at.map(|w| {
+            self.drop_container_at(w, false)
+                .unwrap_or(self.session.page)
+        });
         let at = at.unwrap_or_else(|| self.viewport_centre());
-        match self.place_svg(out, Some(at)) {
+        match self.place_svg(out, Some(at), into) {
             crate::canvas::SvgImport::Placed(_) => self
                 .session
                 .info(format!("Placed {} · Ctrl+Z to undo", icon.name)),
@@ -942,8 +947,12 @@ impl MastikApp {
                 else {
                     return;
                 };
+                let into = at.map(|w| {
+                    self.drop_container_at(w, false)
+                        .unwrap_or(self.session.page)
+                });
                 let world = at.unwrap_or_else(|| self.viewport_centre());
-                let (mut tx, node) = self.image_tx(None, image, world);
+                let (mut tx, node) = self.image_tx(None, image, world, into);
                 tx.0.push(Operation::SetCredit {
                     id: node,
                     credit: Some(Box::new(photo.credit(&today))),
@@ -2132,6 +2141,84 @@ mod tests {
         let part = app.session.doc.get(group).unwrap().children()[0];
         app.session.selection.set_one(part);
         assert!(app.photo_targets().is_empty());
+    }
+
+    /// An icon dropped on a group with a layout lands inside it, and one dropped
+    /// on a main's frame lands in the main, as the side panel's one drop rule
+    /// says; one dropped on open canvas lands on the page.
+    /// flip: `insert_icon` passing no drop parent → fails at "the flex group".
+    #[test]
+    fn a_dropped_icon_lands_by_the_side_panels_rule() {
+        use mastik_core::kurbo::{Affine, Size};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let icon = sets::Icon {
+            name: "bell".into(),
+            variant: 0,
+            body: r#"<path fill="currentColor" d="M0 0h32v32H0z"/>"#.into(),
+            view: [0.0, 0.0, 32.0, 32.0],
+            aliases: Vec::new(),
+        };
+        let spec = SetSpec::by_key("font-awesome").unwrap();
+        let page = app.session.doc.first_page();
+        let (group, item, main) = (
+            app.session.ids.mint(),
+            app.session.ids.mint(),
+            app.session.ids.mint(),
+        );
+        let rect = |id, parent| Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind: mastik_core::NodeKind::Rect {
+                size: Size::new(200.0, 200.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: group,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Group,
+                transform: Some(Affine::translate((3000.0, 3000.0))),
+                name: None,
+            },
+            rect(item, group),
+            Operation::SetDisplay {
+                id: group,
+                display: Some(mastik_core::container::Display::Flex(Default::default())),
+            },
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: Size::new(300.0, 300.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((6000.0, 6000.0))),
+                name: None,
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ])));
+        let parent = |app: &MastikApp| {
+            let id = app.session.selection.ids()[0];
+            app.session.doc.get(id).unwrap().parent()
+        };
+        app.insert_icon(spec, &icon, 24.0, Some(Point::new(3100.0, 3100.0)));
+        assert_eq!(parent(&app), Some(group), "the flex group");
+        app.insert_icon(spec, &icon, 24.0, Some(Point::new(6100.0, 6100.0)));
+        assert_eq!(parent(&app), Some(main), "the main's frame");
+        app.insert_icon(spec, &icon, 24.0, Some(Point::new(-9000.0, -9000.0)));
+        assert_eq!(parent(&app), Some(page), "open canvas");
     }
 
     /// One failed download among three fills the other two targets and says how

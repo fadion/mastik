@@ -829,19 +829,22 @@ impl MastikApp {
         }
     }
 
-    /// The container a tile let go at `world` lands in: the topmost unlocked frame
-    /// or group with a layout that shows under the point (its ancestors' eyes and
-    /// clips included), `None` for the canvas. One that
-    /// is or sits in a component is passed over, since the component rules may refuse
-    /// an instance there, and so is one inside a boolean.
-    fn drop_container_at(&self, world: mastik_core::kurbo::Point) -> Option<NodeId> {
+    /// The container anything dragged from the side panel and let go at `world`
+    /// lands in — a kit tile, an icon, a photo: the topmost unlocked frame or
+    /// group with a layout that shows under the point (its ancestors' eyes and
+    /// clips included), `None` for the canvas. One inside a boolean is passed
+    /// over, and for an `instance` so is one that is or sits in a component,
+    /// since the component rules may refuse an instance there.
+    pub(crate) fn drop_container_at(
+        &self,
+        world: mastik_core::kurbo::Point,
+        instance: bool,
+    ) -> Option<NodeId> {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         // A boolean's operands are geometry, not places to put things.
         let refused = |f: NodeId| {
             std::iter::successors(doc.get(f), |n| n.parent().and_then(|p| doc.get(p))).any(|n| {
-                n.component()
-                    || n.link().is_some()
-                    || n.set().is_some()
+                (instance && (n.component() || n.link().is_some() || n.set().is_some()))
                     || matches!(n.kind(), mastik_core::NodeKind::Boolean { .. })
             })
         };
@@ -917,7 +920,7 @@ impl MastikApp {
         size: Option<f64>,
     ) {
         let parent = dropped
-            .then(|| self.drop_container_at(centre))
+            .then(|| self.drop_container_at(centre, true))
             .flatten()
             .unwrap_or(self.session.page);
         let doc = self.session.doc.clone();

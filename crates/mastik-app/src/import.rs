@@ -1105,7 +1105,7 @@ impl MastikApp {
                 }
                 for (_, file) in vector {
                     if let Vector::Svg(out) = file
-                        && let SvgImport::Placed(said) = self.place_svg(out, at)
+                        && let SvgImport::Placed(said) = self.place_svg(out, at, None)
                     {
                         self.session.info(format!("Pasted SVG — {said}"));
                     }
@@ -1154,7 +1154,7 @@ impl MastikApp {
             let step = crate::app::DROP_CASCADE * i as f64;
             let at = at.map(|p| p + Vec2::new(step, step));
             let (kind, outcome) = match file {
-                Vector::Svg(out) => ("SVG", self.place_svg(out, at)),
+                Vector::Svg(out) => ("SVG", self.place_svg(out, at, None)),
                 Vector::Pdf(read) => ("PDF", self.place_pdf(read, at)),
             };
             match outcome {

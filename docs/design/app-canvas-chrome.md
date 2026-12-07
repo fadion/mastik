@@ -1118,8 +1118,11 @@ Open-source icons and stock photos, inserted with their credit (`Node::credit`, 
     *Try again*); the first three offer *Open settings*. They sit 40pt under the tabs, the styles
     and variables browser's air.
 - **Inserting.** A click places at the view's centre and selects it; a drag drops at the pointer.
-  The parent is the frame under that point (`draw_target`, through `place_svg` for an icon and
-  `image_tx` for a photo); a flex frame's gap is not chosen. An icon is the SVG importer's group
+  A click's parent is the frame under the view's centre (`draw_target`, through `place_svg` for an
+  icon and `image_tx` for a photo). A drop lands by the side panel's one rule, the kit picker's
+  `drop_container_at`: the topmost unlocked frame or group with a layout that shows under the point,
+  not inside a boolean; unlike a kit instance, a main's frame takes it. A flex frame's gap is not
+  chosen. An icon is the SVG importer's group
   named after the icon, `size` points across, its `currentColor` written black, the ink of a new
   text layer. A photo is fetched at Settings' *Photo size* (Openverse serves only the original) and
   embedded. With unlocked shapes or frames selected (not text, a line, a spiral or an arc, nor a
