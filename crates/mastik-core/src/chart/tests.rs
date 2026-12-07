@@ -930,6 +930,29 @@ fn a_column_id_at_the_top_still_leaves_room() {
     assert_eq!(next.validate(), Ok(()), "{:?}", next.table.columns);
 }
 
+/// Deleting a column takes it out of every mapping slot and the series styles,
+/// and the chart still validates.
+/// flip: `Mapping::retain` skipping the series list → fails at "series".
+#[test]
+fn deleting_a_mapped_column_drops_it_from_the_mapping() {
+    let mut c = Chart::sample(ChartKind::Column);
+    let gone = c.mapping.series[0];
+    c.series.push(SeriesStyle {
+        column: gone,
+        fill: None,
+        visible: true,
+        dash: Default::default(),
+        point: None,
+    });
+    let at = c.table.index_of(gone).expect("the fixture's series column");
+    let next = c.without_column(at);
+    assert!(!next.mapping.series.contains(&gone), "series");
+    assert!(next.mapping.columns().all(|id| id != gone), "every slot");
+    assert!(next.series.iter().all(|s| s.column != gone), "styles");
+    assert!(next.table.index_of(gone).is_none(), "the table");
+    assert_eq!(next.validate(), Ok(()));
+}
+
 /// `kind`'s sample chart on `rows`, each a category and then one cell per
 /// series column.
 fn on_rows(kind: ChartKind, rows: &[&[&str]]) -> Chart {

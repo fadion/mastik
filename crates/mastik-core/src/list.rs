@@ -1693,6 +1693,18 @@ pub fn charts_over(doc: &Document, set: DataSetId) -> Vec<NodeId> {
     out
 }
 
+/// The lists reading data set `set`, in id order.
+pub fn lists_over(doc: &Document, set: DataSetId) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = doc
+        .node_map()
+        .values()
+        .filter(|n| n.list().is_some_and(|l| l.data == set))
+        .map(|n| n.id)
+        .collect();
+    out.sort();
+    out
+}
+
 /// The `SetChart`s that bring every chart an applied transaction `tx` left
 /// behind its data set back onto that set's table ([`crate::chart::Chart::reading`]):
 /// the charts it moved onto a set, those over a set it wrote, and any chart in

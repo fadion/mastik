@@ -486,36 +486,6 @@ fn add_column(t: &mut chart::Table, at: usize) {
     }
 }
 
-/// `chart` with column `col` gone, and gone from the mapping and the series.
-fn without_column(chart: &Chart, col: usize) -> Chart {
-    let mut next = chart.clone();
-    let Some(id) = next.table.columns.get(col).map(|c| c.id) else {
-        return next;
-    };
-    next.table.columns.remove(col);
-    for row in &mut next.table.rows {
-        if col < row.len() {
-            row.remove(col);
-        }
-    }
-    let m = &mut next.mapping;
-    for slot in [
-        &mut m.category,
-        &mut m.size,
-        &mut m.group,
-        &mut m.from,
-        &mut m.to,
-        &mut m.value,
-    ] {
-        if *slot == Some(id) {
-            *slot = None;
-        }
-    }
-    m.series.retain(|c| *c != id);
-    next.series.retain(|s| s.column != id);
-    next
-}
-
 /// A *Row* list's first cell on row `n` (from 1) of `before`, when the edit to
 /// `after` deleted rows and left another record there; a list held past the
 /// end shows the last row, so that row is what is compared.
@@ -670,7 +640,7 @@ impl MastikApp {
         // One slot: the selected list's note wins over another's.
         let mut note = None;
         let shown = self.session.selection.single();
-        for l in self.lists_over(set) {
+        for l in mastik_core::list::lists_over(&self.session.doc, set) {
             let Some(x) = self.session.doc.get(l).and_then(|n| n.list()).cloned() else {
                 continue;
             };
@@ -2378,7 +2348,7 @@ fn menus(
                                 table: with_typed(t, s),
                                 ..chart.clone()
                             };
-                            act.push(Act::Chart(Box::new(without_column(&typed, c))));
+                            act.push(Act::Chart(Box::new(typed.without_column(c))));
                             s.menu = None;
                         }
                     }
@@ -2605,7 +2575,7 @@ mod tests {
         let chart = Chart::sample(ChartKind::Column);
         let second = chart.mapping.series[0];
         let at = chart.table.index_of(second).unwrap();
-        let next = without_column(&chart, at);
+        let next = chart.without_column(at);
         assert!(!next.mapping.series.contains(&second));
         assert_eq!(next.table.columns.len(), chart.table.columns.len() - 1);
         assert!(

@@ -152,15 +152,7 @@ fn table_of<'d>(
 
 /// The lists and the charts reading table `set`, each in id order.
 pub fn readers(doc: &Document, set: DataSetId) -> (Vec<NodeId>, Vec<NodeId>) {
-    let lists = list::lists(doc)
-        .into_iter()
-        .filter(|l| {
-            doc.get(*l)
-                .and_then(|n| n.list())
-                .is_some_and(|x| x.data == set)
-        })
-        .collect();
-    (lists, list::charts_over(doc, set))
+    (list::lists_over(doc, set), list::charts_over(doc, set))
 }
 
 /// A table's readers in words, as *Data tables* says them: *2 lists and 1 chart*.

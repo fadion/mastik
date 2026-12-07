@@ -874,26 +874,33 @@ impl MastikApp {
         if let Some(p) = &spec.per_row
             && let Some(set) = doc.data_set(p.table)
             && let Some(link) = &set.source
-            && let Some(unmapped) = unmapped_rows(doc, set, Some(row))
+            && let unmapped = crate::list_data::unmapped_rows(doc, set, &[row])
+            && !unmapped.rows.iter().flatten().all(|c| c.trim().is_empty())
         {
             // Read once per row and link: a revision that leaves both as they
             // were reads nothing from disk again.
             let key = (p.table, link.clone(), unmapped.rows.clone());
             let memo = &mut self.export_row_read;
             if memo.as_ref().is_none_or(|(k, _)| *k != key) {
-                let read = read_unmapped(doc, set, &unmapped).unwrap_or_default();
+                let dir = std::path::Path::new(&link.path).parent();
+                let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
+                let read = crate::list_data::read_pictures_in(doc, dir, &unmapped, &columns, &[0]);
                 *memo = Some((key, read));
             }
-            if let Some((_, (ops, pairs))) = memo.as_ref() {
-                let ops = ops
+            if let Some((_, (ops, pairs))) = memo.as_ref()
+                && let Some(next) = crate::list_data::grown_by(set, pairs.clone())
+            {
+                let mut ops: Vec<Operation> = ops
                     .iter()
                     .filter(|op| !matches!(op, Operation::AddImage { id, .. } if doc.has_image(id)))
                     .cloned()
                     .collect();
-                if let Some(tx) = pictures_tx(set, ops, pairs.clone()) {
-                    let mut copy = doc.clone();
-                    pictured = copy.apply(&tx).is_ok().then_some(copy);
-                }
+                ops.push(Operation::SetDataSet {
+                    id: set.id,
+                    set: Some(Box::new(next)),
+                });
+                let mut copy = doc.clone();
+                pictured = copy.apply(&Transaction(ops)).is_ok().then_some(copy);
             }
         }
         mastik_export::plan::filled_copy(pictured.as_ref().unwrap_or(doc), node, spec, row)
@@ -4063,69 +4070,14 @@ fn row_pictures(
     only: Option<usize>,
 ) -> Option<Transaction> {
     let set = doc.data_set(id)?;
-    let unmapped = unmapped_rows(doc, set, only)?;
-    let (ops, pairs) = read_unmapped(doc, set, &unmapped)?;
-    pictures_tx(set, ops, pairs)
-}
-
-/// The rows of `set` [`row_pictures`] reads (row `only`, or every row), each
-/// cell the table already maps blanked; `None` when no cell is left.
-fn unmapped_rows(
-    doc: &mastik_core::Document,
-    set: &mastik_core::list::DataSet,
-    only: Option<usize>,
-) -> Option<mastik_core::chart::Table> {
-    let rows = match only {
-        None => set.table.rows.as_slice(),
-        Some(row) => set.table.rows.get(row..=row).unwrap_or_default(),
+    let rows: Vec<usize> = match only {
+        None => (0..set.table.rows.len()).collect(),
+        Some(row) => vec![row],
     };
-    // Mapped cells blanked, which `read_pictures_in` skips.
-    let unmapped = mastik_core::chart::Table {
-        columns: set.table.columns.clone(),
-        rows: rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match set.picture(doc, cell.trim()) {
-                        Some(_) => String::new(),
-                        None => cell.clone(),
-                    })
-                    .collect()
-            })
-            .collect(),
-    };
-    (!unmapped.rows.iter().flatten().all(|c| c.trim().is_empty())).then_some(unmapped)
-}
-
-/// The pictures `unmapped`'s cells name beside `set`'s linked file, read from
-/// disk: each new picture's `AddImage` and the (cell, picture) pairs.
-fn read_unmapped(
-    doc: &mastik_core::Document,
-    set: &mastik_core::list::DataSet,
-    unmapped: &mastik_core::chart::Table,
-) -> Option<RowPictures> {
-    let dir = std::path::Path::new(&set.source.as_ref()?.path).parent();
     let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
-    let every: Vec<usize> = (0..unmapped.rows.len()).collect();
-    Some(crate::list_data::read_pictures_in(
-        doc, dir, unmapped, &columns, &every,
-    ))
-}
-
-/// The step adding `ops`' pictures and mapping `pairs` on `set`; `None` when
-/// nothing was found.
-fn pictures_tx(
-    set: &mastik_core::list::DataSet,
-    mut ops: Vec<Operation>,
-    pairs: Vec<(String, mastik_core::ImageId)>,
-) -> Option<Transaction> {
-    if pairs.is_empty() {
-        return None;
-    }
-    let mut next = set.clone();
-    next.pictures.extend(pairs);
+    let (mut ops, next) = crate::list_data::set_pictures(doc, set, &columns, &rows)?;
     ops.push(Operation::SetDataSet {
-        id: set.id,
+        id,
         set: Some(Box::new(next)),
     });
     Some(Transaction(ops))

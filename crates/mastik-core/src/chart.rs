@@ -580,6 +580,23 @@ impl Mapping {
             .chain(self.to)
             .chain(self.value)
     }
+
+    /// The mapping with every column `keep` refuses dropped from its slots.
+    pub fn retain(&mut self, keep: impl Fn(ColumnId) -> bool) {
+        for slot in [
+            &mut self.category,
+            &mut self.size,
+            &mut self.group,
+            &mut self.from,
+            &mut self.to,
+            &mut self.value,
+        ] {
+            if slot.is_some_and(|c| !keep(c)) {
+                *slot = None;
+            }
+        }
+        self.series.retain(|c| keep(*c));
+    }
 }
 
 /// How one series is drawn.
@@ -2253,22 +2270,8 @@ impl Chart {
     /// were, for the caller to say.
     pub fn with_table(&self, mut table: Table) -> Chart {
         let kept = table.take_ids_by_name(&self.table);
-        let keep = |c: &Option<ColumnId>| c.filter(|id| kept.contains(id));
-        let m = &self.mapping;
-        let mut mapping = Mapping {
-            category: keep(&m.category),
-            series: m
-                .series
-                .iter()
-                .copied()
-                .filter(|c| kept.contains(c))
-                .collect(),
-            size: keep(&m.size),
-            group: keep(&m.group),
-            from: keep(&m.from),
-            to: keep(&m.to),
-            value: keep(&m.value),
-        };
+        let mut mapping = self.mapping.clone();
+        mapping.retain(|c| kept.contains(&c));
         if mapping.columns().next().is_none() {
             mapping = Mapping::guess(self.kind, &table);
         }
@@ -2283,6 +2286,24 @@ impl Chart {
             table,
             ..self.clone()
         }
+    }
+
+    /// This chart with its table's column at index `col` deleted, and gone from
+    /// the mapping and the series styles; unchanged when there is no such column.
+    pub fn without_column(&self, col: usize) -> Chart {
+        let mut next = self.clone();
+        let Some(id) = next.table.columns.get(col).map(|c| c.id) else {
+            return next;
+        };
+        next.table.columns.remove(col);
+        for row in &mut next.table.rows {
+            if col < row.len() {
+                row.remove(col);
+            }
+        }
+        next.mapping.retain(|c| c != id);
+        next.series.retain(|s| s.column != id);
+        next
     }
 
     /// This chart reading data set `data`, whose table is `table`: the table

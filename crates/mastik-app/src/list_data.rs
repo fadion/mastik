@@ -242,9 +242,8 @@ pub(crate) fn drawn_rows(
 ) -> Vec<usize> {
     let mut lists: Vec<(NodeId, &List)> = also.into_iter().collect();
     if let Some(set) = set {
-        for id in list::lists(doc) {
+        for id in list::lists_over(doc, set) {
             if let Some(l) = doc.get(id).and_then(|n| n.list())
-                && l.data == set
                 && also.is_none_or(|(a, _)| a != id)
             {
                 lists.push((id, l));
@@ -277,20 +276,70 @@ pub(crate) fn read_set_pictures(
     columns: &[mastik_core::chart::ColumnId],
     also: Option<(NodeId, &List)>,
 ) -> Option<(Vec<Operation>, DataSet)> {
+    set.source.as_ref()?;
+    let rows = drawn_rows(doc, Some(set.id), &set.table, also);
+    set_pictures(doc, set, columns, &rows)
+}
+
+/// [`read_pictures_in`] for linked data set `set`'s rows `rows`, beside its
+/// file: the `AddImage`s of the pictures `columns` name, with `set`'s map grown
+/// by them. A cell `set` already maps is never read from disk. `None` when it
+/// is not linked or nothing new is found. Lists and per-row export both read
+/// a set's pictures through this.
+pub(crate) fn set_pictures(
+    doc: &mastik_core::Document,
+    set: &DataSet,
+    columns: &[mastik_core::chart::ColumnId],
+    rows: &[usize],
+) -> Option<(Vec<Operation>, DataSet)> {
     let link = set.source.as_ref()?;
     if columns.is_empty() {
         return None;
     }
+    let unmapped = unmapped_rows(doc, set, rows);
+    let every: Vec<usize> = (0..unmapped.rows.len()).collect();
     let dir = Path::new(&link.path).parent();
-    let rows = drawn_rows(doc, Some(set.id), &set.table, also);
-    let (images, pairs) = read_pictures_in(doc, dir, &set.table, columns, &rows);
+    let (images, pairs) = read_pictures_in(doc, dir, &unmapped, columns, &every);
+    Some((images, grown_by(set, pairs)?))
+}
+
+/// Data set `set`'s rows `rows`, in that order, each cell `set` already maps
+/// blanked, which [`read_pictures_in`] skips.
+pub(crate) fn unmapped_rows(
+    doc: &mastik_core::Document,
+    set: &DataSet,
+    rows: &[usize],
+) -> mastik_core::chart::Table {
+    mastik_core::chart::Table {
+        columns: set.table.columns.clone(),
+        rows: rows
+            .iter()
+            .filter_map(|r| set.table.rows.get(*r))
+            .map(|row| {
+                row.iter()
+                    .map(|cell| match set.picture(doc, cell.trim()) {
+                        Some(_) => String::new(),
+                        None => cell.clone(),
+                    })
+                    .collect()
+            })
+            .collect(),
+    }
+}
+
+/// Data set `set` with `pairs` mapped, a cell it maps already kept as it is;
+/// `None` when nothing new is mapped.
+pub(crate) fn grown_by(
+    set: &DataSet,
+    pairs: Vec<(String, mastik_core::ImageId)>,
+) -> Option<DataSet> {
     let mut next = set.clone();
     for (cell, picture) in pairs {
-        if set.picture(doc, &cell).is_none() && !next.pictures.iter().any(|(c, _)| *c == cell) {
+        if !next.pictures.iter().any(|(c, _)| *c == cell) {
             next.pictures.push((cell, picture));
         }
     }
-    (next.pictures.len() > set.pictures.len()).then_some((images, next))
+    (next.pictures.len() > set.pictures.len()).then_some(next)
 }
 
 /// The operations that put list `id` (as `next`) over data set `set`, ahead of
@@ -1101,25 +1150,10 @@ impl MastikApp {
         self.start_chart_read(&name, Source::File(path), format, vec![header], then);
     }
 
-    /// The lists reading data set `set`, in id order.
-    pub(crate) fn lists_over(&self, set: DataSetId) -> Vec<NodeId> {
-        let doc = &self.session.doc;
-        list::lists(doc)
-            .into_iter()
-            .filter(|l| {
-                doc.get(*l)
-                    .and_then(|n| n.list())
-                    .is_some_and(|x| x.data == set)
-            })
-            .collect()
-    }
-
     /// How many lists and charts read data set `set`.
     pub(crate) fn readers_of(&self, set: DataSetId) -> (usize, usize) {
-        (
-            self.lists_over(set).len(),
-            list::charts_over(&self.session.doc, set).len(),
-        )
+        let (lists, charts) = mastik_core::verbs::readers(&self.session.doc, set);
+        (lists.len(), charts.len())
     }
 
     /// Data set `set`'s readers in words: *2 lists, 1 chart*, *1 list*; empty
@@ -1165,7 +1199,7 @@ impl MastikApp {
         let mut ops = Vec::new();
         let mut lost = 0;
         let mut columns = Vec::new();
-        let over = self.lists_over(set);
+        let over = list::lists_over(&self.session.doc, set);
         for l in &over {
             let Some(was) = self.session.doc.get(*l).and_then(|n| n.list()).cloned() else {
                 continue;
