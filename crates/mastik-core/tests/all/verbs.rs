@@ -5902,6 +5902,48 @@ fn apply_brush_links_a_live_brush() {
     assert!(doc.get(a).and_then(|n| n.brush()).is_none());
 }
 
+/// A live-brushed path read with `get_tree` inserts back, drawn by the copy of
+/// its brush, with its options.
+///
+/// flip: `tree_ops` skipping `tree.brush` → fails at "linked to the new brush".
+#[test]
+fn a_live_brushed_tree_inserts_back() {
+    let (mut doc, mut ids, page) = blank();
+    let board = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(400.0, 200.0), "name": "Board" }),
+    )[0];
+    let (a, b) = two_rects(&mut doc, &mut ids, board, 200.0, 0.0);
+    run(
+        &mut doc,
+        &mut ids,
+        "apply_brush",
+        json!({ "path": a.to_wire(), "brush": b.to_wire(), "mode": "scatter", "seed": 4 }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_brush",
+        json!({ "node": a.to_wire(), "brush": b.to_wire(), "mode": "scatter", "seed": 4, "visible": false }),
+    );
+    let link = doc.get(a).and_then(|n| n.brush()).expect("fixture: linked");
+    let read = verbs::tree(&doc, board).expect("the board");
+    let copy = run(
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(), "tree": read }),
+    )[0];
+    let kids = doc.get(copy).unwrap().children().to_vec();
+    let back = doc.get(kids[0]).and_then(|n| n.brush());
+    assert_eq!(back.map(|l| l.of), Some(kids[1]), "linked to the new brush");
+    let back = back.unwrap();
+    assert_eq!(back.mode, link.mode, "its options");
+    assert!(!back.visible, "still hidden");
+}
+
 /// `tidy_up` evens the gaps of a row, then answers that the row is tidy.
 ///
 /// flip: `tidy_up` answering an empty edit as done → fails at "already tidy".

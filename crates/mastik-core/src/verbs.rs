@@ -9144,6 +9144,9 @@ pub struct Tree {
     pub reactions: Option<Value>,
     /// The layer's prototype settings, as `set_play` takes them.
     pub play: Option<Value>,
+    /// The path's live brush as [`brush_value`] writes it (`of`, `mode` and the
+    /// mode's options, `visible`); an `of` the tree holds is remapped.
+    pub brush: Option<Value>,
     /// A list frame's description; its copies are made from the template once
     /// the tree is in, so any it names are dropped.
     pub list: Option<crate::list::List>,
@@ -9530,6 +9533,12 @@ fn tree_ops(
         let reactions = tree_reactions(ctx, a, written, minted)?;
         late.push(Operation::SetReactions { id, reactions });
     }
+    if let Some(written) = &tree.brush {
+        late.push(Operation::SetBrush {
+            id,
+            brush: Some(tree_brush(a, written, minted)?),
+        });
+    }
     if let Some(list) = &tree.list {
         let mut list = list.clone();
         list.copies.clear();
@@ -9544,6 +9553,37 @@ fn tree_ops(
         tree_ops(ctx, a, child, id, i, ids, minted, done, late)?;
     }
     Ok(())
+}
+
+/// A tree layer's `brush`, read through `set_brush`'s parameters, its `of`
+/// remapped to the tree's new layer when the tree holds it.
+fn tree_brush(
+    a: &Args<'_>,
+    written: &Value,
+    minted: &Minted,
+) -> Result<crate::live_brush::BrushLink, VerbError> {
+    let refused = |why: String| a.invalid("tree", format!("at `brush`: {why}"));
+    let Value::Object(map) = written else {
+        return Err(refused("expected an object, as get_tree writes it".into()));
+    };
+    let mut map = map.clone();
+    let of = map
+        .remove("of")
+        .ok_or_else(|| refused("`of` names the brush".into()))?;
+    let wire = of
+        .as_str()
+        .ok_or_else(|| refused("`of` is a layer id".into()))?
+        .to_owned();
+    map.insert("node".into(), of.clone());
+    map.insert("brush".into(), of);
+    let as_set = Value::Object(map);
+    let verb = find("set_brush").expect("set_brush is a verb");
+    let args = Args::check(verb, &as_set).map_err(|e| refused(e.to_string()))?;
+    Ok(crate::live_brush::BrushLink {
+        of: tree_ref(a, minted, &wire)?,
+        mode: brush_mode(&args).map_err(|e| refused(e.to_string()))?,
+        visible: args.bool("visible").unwrap_or(true),
+    })
 }
 
 /// A tree layer's `reactions`, read as `set_reactions` reads them (a transition
@@ -10269,7 +10309,7 @@ fn unlink_members(doc: &Document, outer: NodeId, v: &mut Value) {
 }
 
 /// Every layer id a layer of `v` refers to: its link, its swap, its lineage
-/// key, and its properties' bound layers and preferred mains; and a layer
+/// key, its live brush, and its properties' bound layers and preferred mains; and a layer
 /// holding properties itself, whose read id `insert_subtree` moves a list's
 /// fills by.
 fn referenced(v: &Value, out: &mut std::collections::HashSet<String>) {
@@ -10283,6 +10323,9 @@ fn referenced(v: &Value, out: &mut std::collections::HashSet<String>) {
         if let Some(Value::String(s)) = map.get(key) {
             out.insert(s.clone());
         }
+    }
+    if let Some(Value::String(s)) = map.get("brush").and_then(|b| b.get("of")) {
+        out.insert(s.clone());
     }
     for p in map
         .get("props")
