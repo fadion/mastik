@@ -5112,35 +5112,6 @@ pub(crate) fn swatch(p: &egui::Painter, rect: egui::Rect, c: Color) {
     ui::paint_colour_chip(&painter, rect, ui::color_to_egui(c));
 }
 
-/// The mode of collection `c` frame `id` inherits when it sets none of it — the
-/// nearest ancestor frame's that sets one, picks one by its width or has its
-/// contents pick one by a width query, and that frame, else the collection's
-/// default. What `id` would pick by its own width is [`width_inherits`]'s.
-pub(crate) fn inherited_mode(
-    doc: &Document,
-    id: NodeId,
-    c: CollectionId,
-) -> Option<(ModeId, Option<NodeId>)> {
-    let col = doc.variables().collection(c)?;
-    let mut at = doc.get(id)?.parent();
-    while let Some(p) = at {
-        let n = doc.get(p)?;
-        let queried = n.queries().iter().filter_map(|q| doc.query_pick(p, q));
-        if let Some(m) = n
-            .modes()
-            .iter()
-            .copied()
-            .chain(queried)
-            .chain(doc.width_pick(p))
-            .find(|m| col.has(*m))
-        {
-            return Some((m, Some(p)));
-        }
-        at = n.parent();
-    }
-    Some((col.default_mode()?, None))
-}
-
 /// Whether *Inherit* on `id`'s row for collection `c` means *By width*: `c` is
 /// picked by width and `id` is a page, or a top-level frame whose page sets no
 /// mode of `c`. A page has no width, so on it the choice leaves each top-level
@@ -5255,7 +5226,7 @@ impl MastikApp {
                 (m.name.clone(), Some("· by width".to_string()), false)
             }
             None => {
-                let Some((m, from)) = inherited_mode(doc, id, c) else {
+                let Some((m, from)) = doc.inherited_mode(id, c) else {
                     return;
                 };
                 let name = table.mode(m).map(|m| m.name.clone()).unwrap_or_default();
@@ -5552,7 +5523,7 @@ impl MastikApp {
         let by_width = width_inherits(doc, id, c);
         let inherits = match by_width {
             true => doc.width_mode(id),
-            false => inherited_mode(doc, id, c).map(|(m, _)| m),
+            false => doc.inherited_mode(id, c).map(|(m, _)| m),
         }
         .and_then(|m| table.mode(m))
         .map(|m| m.name.clone());
@@ -6301,7 +6272,7 @@ mod tests {
         let doc = &app.session.doc;
         let first = mastik_core::variable::CollectionId::FIRST;
         assert_eq!(
-            inherited_mode(doc, inner, first),
+            doc.inherited_mode(inner, first),
             Some((modes[0], None)),
             "the default"
         );
@@ -6311,7 +6282,7 @@ mod tests {
         }])));
         let doc = &app.session.doc;
         assert_eq!(
-            inherited_mode(doc, inner, first),
+            doc.inherited_mode(inner, first),
             Some((modes[1], Some(outer)))
         );
         assert_eq!(doc.mode_at(inner, first), Some(modes[1]));
@@ -7860,8 +7831,8 @@ mod tests {
     /// *By width* naming its pick, a nested frame inherits it from the top-level
     /// one, and unticking leaves the frame set to the mode it drew.
     ///
-    /// flip: `inherited_mode` without `width_pick` in its walk → fails at "from
-    /// the top-level frame".
+    /// flip: `Document::sourced_modes_in` without `width_pick_in` → fails at
+    /// "from the top-level frame".
     #[test]
     fn a_collection_picked_by_width_through_the_browser_and_the_mode_row() {
         let (ctx, mut app) = app();
@@ -7923,7 +7894,7 @@ mod tests {
         );
         assert!(!width_inherits(doc, card, c));
         assert_eq!(
-            inherited_mode(doc, card, c),
+            doc.inherited_mode(card, c),
             Some((modes[1], Some(home))),
             "from the top-level frame"
         );

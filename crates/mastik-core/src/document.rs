@@ -559,8 +559,54 @@ impl Document {
         t: &crate::variable::Variables,
         id: NodeId,
     ) -> Vec<crate::variable::ModeId> {
-        let mut out: Vec<crate::variable::ModeId> = Vec::new();
+        self.sourced_modes_in(t, id, false)
+            .into_iter()
+            .map(|(m, _)| m)
+            .collect()
+    }
+
+    /// The mode of collection `c` frame `id` inherits when it sets none of its
+    /// own, and the frame or page that supplies it — `None` for the
+    /// collection's default. The same walk as [`Self::mode_at`], begun at the
+    /// parent, so the mode row's *from …* names the frame whose mode resolves.
+    pub fn inherited_mode(
+        &self,
+        id: NodeId,
+        c: crate::variable::CollectionId,
+    ) -> Option<(crate::variable::ModeId, Option<NodeId>)> {
+        let col = self.variables.collection(c)?;
+        match self
+            .sourced_modes_in(&self.variables, id, true)
+            .into_iter()
+            .find(|(m, _)| col.has(*m))
+        {
+            Some((m, from)) => Some((m, Some(from))),
+            None => Some((col.default_mode()?, None)),
+        }
+    }
+
+    /// [`Self::modes_at`]'s walk, each mode with the frame that set or picked
+    /// it; `skip_self` begins at `id`'s parent, `id` still the frame whose own
+    /// width queries do not answer for it.
+    fn sourced_modes_in(
+        &self,
+        t: &crate::variable::Variables,
+        id: NodeId,
+        skip_self: bool,
+    ) -> Vec<(crate::variable::ModeId, NodeId)> {
+        let mut out: Vec<(crate::variable::ModeId, NodeId)> = Vec::new();
+        let mut push = |m: crate::variable::ModeId, from: NodeId| {
+            if !out
+                .iter()
+                .any(|(x, _)| crate::variable::same_collection(t, *x, m))
+            {
+                out.push((m, from));
+            }
+        };
         let mut at = self.nodes.get(&id);
+        if skip_self {
+            at = at.and_then(|n| n.parent).and_then(|p| self.nodes.get(&p));
+        }
         while let Some(n) = at {
             // One frame's kit modes before its document modes, so a kit main's
             // own mode answers for its kit before the mapping does, whatever
@@ -571,12 +617,7 @@ impl Document {
                 .copied()
                 .partition(|m| t.kit_mode_of(*m).is_some());
             for m in kits.into_iter().chain(ours) {
-                if !out
-                    .iter()
-                    .any(|x| crate::variable::same_collection(t, *x, m))
-                {
-                    out.push(m);
-                }
+                push(m, n.id);
             }
             // A frame's width queries answer for what is inside it, after its own
             // pins and before anything around it; never for the frame itself.
@@ -588,21 +629,13 @@ impl Document {
                     .iter()
                     .partition(|q| q.keys().any(|m| t.kit_mode_of(*m).is_some()));
                 for q in kits.into_iter().chain(ours) {
-                    if let Some(m) = self.query_pick_in(t, n.id, q)
-                        && !out
-                            .iter()
-                            .any(|x| crate::variable::same_collection(t, *x, m))
-                    {
-                        out.push(m);
+                    if let Some(m) = self.query_pick_in(t, n.id, q) {
+                        push(m, n.id);
                     }
                 }
             }
-            if let Some(m) = self.width_pick_in(t, n.id)
-                && !out
-                    .iter()
-                    .any(|x| crate::variable::same_collection(t, *x, m))
-            {
-                out.push(m);
+            if let Some(m) = self.width_pick_in(t, n.id) {
+                push(m, n.id);
             }
             at = n.parent.and_then(|p| self.nodes.get(&p));
         }
