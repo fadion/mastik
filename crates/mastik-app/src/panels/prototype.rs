@@ -478,14 +478,8 @@ fn drawn_point(doc: &Document, holder: NodeId) -> String {
         .to_owned()
 }
 
-/// A swipe's side in a block head's words.
 fn side_word(side: Side) -> &'static str {
-    match side {
-        Side::Left => "left",
-        Side::Right => "right",
-        Side::Up => "up",
-        Side::Down => "down",
-    }
+    side.word()
 }
 
 /// Whether `frame` scrolls sideways only, so a scroll trigger on it reads
@@ -521,14 +515,7 @@ fn scrolling_frames(doc: &Document, id: NodeId) -> Vec<NodeId> {
     out
 }
 
-/// `2 s` for whole seconds, `300 ms` otherwise.
-fn duration_words(ms: u32) -> String {
-    match ms {
-        0 => "0 ms".into(),
-        ms if ms % 1000 == 0 => format!("{} s", ms / 1000),
-        ms => format!("{ms} ms"),
-    }
-}
+use mastik_core::prototype::duration_words;
 
 /// The triggers the head's menu offers, grouped: the pointer's, then the rest.
 /// `Key` is offered as *Key…*, which waits for the key.

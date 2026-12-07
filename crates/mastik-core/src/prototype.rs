@@ -190,6 +190,28 @@ pub enum Side {
     Down,
 }
 
+impl Side {
+    /// The side in a trigger's words: *On swipe left*.
+    pub fn word(self) -> &'static str {
+        match self {
+            Side::Left => "left",
+            Side::Right => "right",
+            Side::Up => "up",
+            Side::Down => "down",
+        }
+    }
+}
+
+/// A delay in a trigger's words: whole seconds as *2 s*, the rest in
+/// milliseconds. The Prototype card and the flow map both say it so.
+pub fn duration_words(ms: u32) -> String {
+    match ms {
+        0 => "0 ms".into(),
+        ms if ms % 1000 == 0 => format!("{} s", ms / 1000),
+        ms => format!("{ms} ms"),
+    }
+}
+
 /// Which way a scroll must cross a scroll trigger's point. On a frame that
 /// scrolls sideways, *forward* is rightward.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -224,7 +224,7 @@ fn a_flow_reaches_its_frames_and_writes_each_interaction() {
             "On click: go to “Help” on the page “Support” (instantly)",
             "On click: if {count} > 0, open “Sheet” as an overlay (dissolve, 200 ms ease out); \
              otherwise, increase “count” by 1",
-            "On the key Escape: go back",
+            "Key Escape: go back",
         ]
     );
     let numbers: Vec<usize> = plan.written.iter().map(|w| w.number).collect();

@@ -369,7 +369,7 @@ fn trigger_words(doc: &Document, t: &Trigger) -> String {
         Trigger::HoverLeave => "On leave".into(),
         Trigger::DoubleClick => "On double click".into(),
         Trigger::Press => "On press".into(),
-        Trigger::PressWhile => "While pressed".into(),
+        Trigger::PressWhile => "While pressing".into(),
         Trigger::LongPress { .. } => "On long press".into(),
         Trigger::Drag => "On drag".into(),
         Trigger::Swipe { side } => format!("On swipe {}", side_word(*side)),
@@ -378,11 +378,13 @@ fn trigger_words(doc: &Document, t: &Trigger) -> String {
             let name = doc.get(*frame).map_or("a missing frame", |n| n.name());
             format!("When {name} scrolls past {at}")
         }
+        // The Prototype card's words; the map leaves out only what it cannot
+        // show, a drop's point and a scroll's direction.
         Trigger::Key { key, shift } => match shift {
-            true => format!("On the key Shift+{key}"),
-            false => format!("On the key {key}"),
+            true => format!("Key Shift+{key}"),
+            false => format!("Key {key}"),
         },
-        Trigger::After { ms } => format!("After {ms} ms"),
+        Trigger::After { ms } => format!("After {}", mastik_core::prototype::duration_words(*ms)),
         Trigger::VariableChanges { var } => format!("When {} changes", var_name(doc, *var)),
         Trigger::FrameOpens => "When the frame opens".into(),
         Trigger::TableChanges { table } => format!("When {} changes", table_name(doc, *table)),
@@ -439,13 +441,7 @@ fn row_words(
 }
 
 fn side_word(side: mastik_core::prototype::Side) -> &'static str {
-    use mastik_core::prototype::Side;
-    match side {
-        Side::Left => "left",
-        Side::Right => "right",
-        Side::Up => "up",
-        Side::Down => "down",
-    }
+    side.word()
 }
 
 fn actions_words(doc: &Document, holder: NodeId, list: &[Keyed<Action>]) -> String {
