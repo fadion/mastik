@@ -1050,6 +1050,15 @@ pub(crate) fn accel(action: Action) -> Option<&'static str> {
     chords(action).next()
 }
 
+/// A tooltip naming `act` and, when `action` is bound, its chord: "Act (Chord)",
+/// spelled for this host through [`keys`].
+pub(crate) fn tip(act: &str, action: Action) -> String {
+    match accel(action) {
+        Some(chord) => keys(&format!("{act} ({chord})")).into_owned(),
+        None => act.to_string(),
+    }
+}
+
 /// Push the action of every [`BINDINGS`] chord this frame pressed in `mode`.
 fn table_chords(i: &egui::InputState, mode: Mode, out: &mut Vec<Action>) {
     out.extend(

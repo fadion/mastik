@@ -7231,8 +7231,8 @@ impl MastikApp {
                 );
             }
             let buttons = [
-                ("Discard", crate::ui::FieldButton::Off),
-                ("Recover", crate::ui::FieldButton::Set),
+                ("Discard", crate::ui::FieldButton::Danger),
+                ("Recover", crate::ui::FieldButton::Primary),
             ];
             match crate::settings::footer_buttons(ui, &buttons) {
                 Some(0) => decision = Some(RecoverChoice::Discard),

@@ -641,7 +641,9 @@ a layer drawn with a brush*.
 
 ## The identity card's boolean row
 
-Four controls: the op dropdown plus three 28×28 icon buttons, `ACTION_GLYPH` 16.
+Four controls: the op dropdown plus three 28×28 `ui::field_button`s (Mask, Group, Ungroup), the
+field ground of the *Resize to fit* button on the kind row below; Mask lights through
+`FieldButton::on_if(masked)`, and each tooltip carries its chord.
 
 - **Dropdown**: four ops, then under a hairline two actions, not states: *Divide* (dimmed with
   `DIVIDE_NEEDS` where `can_arrange` refuses) and *Flatten* (`stack-simple` glyph, as in the

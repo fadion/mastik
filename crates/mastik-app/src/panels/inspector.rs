@@ -969,10 +969,8 @@ const IDENTITY_ROW_H: f32 = 24.0;
 /// The identity card's second row: a 46pt dropdown then **three** 28×28 action
 /// cells, everything 28pt tall.
 const BOOL_COMBO_W: f32 = 46.0;
-const BOOL_ROW_H: f32 = 28.0;
+const BOOL_ROW_H: f32 = ui::CONTROL_H;
 const BOOL_ROW_GAP: f32 = ui::CARD_COL_GAP;
-/// Glyph size inside the identity row's 28×28 actions.
-const ACTION_GLYPH: f32 = 16.0;
 /// How far the typing edge stands off a card head's name while it is edited, so
 /// the hairline clears the heading's glyphs.
 const HEAD_NAME_EDGE: egui::Vec2 = egui::vec2(5.0, 3.0);
@@ -1324,17 +1322,16 @@ impl MastikApp {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
             ui.spacing_mut().interact_size.y = BOOL_ROW_H;
             ui.spacing_mut().button_padding.y = 0.0;
-            remove = ui::icon_button(ui, icon::TRASH, BOOL_ROW_H, ACTION_GLYPH, false, true)
+            remove = ui::field_button(ui, icon::TRASH, BOOL_ROW_H, ui::FieldButton::Off)
                 .on_hover_text(match guides.len() {
                     0 | 1 => "Remove this guide".to_string(),
                     n => format!("Remove these {n} guides"),
                 })
                 .clicked();
             // Live even when every guide is selected, where it equals Remove.
-            remove_all =
-                ui::icon_button(ui, icon::TRASH_ALL, BOOL_ROW_H, ACTION_GLYPH, false, true)
-                    .on_hover_text(format!("Remove all {total} guides on this page"))
-                    .clicked();
+            remove_all = ui::field_button(ui, icon::TRASH_ALL, BOOL_ROW_H, ui::FieldButton::Off)
+                .on_hover_text(format!("Remove all {total} guides on this page"))
+                .clicked();
         });
         // After the row, so the borrow of `guides` is over first.
         if remove_all {
@@ -2682,21 +2679,25 @@ impl MastikApp {
             // Two layers or more get wrapped, so the tooltip says so.
             let wraps = matches!(&mask, Ok(MaskAction::Make { members, .. }) if members.len() > 1);
             if ui::disable_unless(ui, mask.is_ok(), |ui| {
-                ui::icon_button(
+                ui::field_button(
                     ui,
                     icon::MASK,
                     BOOL_ROW_H,
-                    ACTION_GLYPH,
-                    masked,
-                    mask.is_ok(),
+                    match (mask.is_ok(), masked) {
+                        (false, _) => ui::FieldButton::Disabled,
+                        (true, on) => ui::FieldButton::on_if(on),
+                    },
                 )
-                .on_hover_text(crate::input::keys(if masked {
-                    "Release mask — the layer draws again  (Ctrl+Alt+M)"
-                } else if wraps {
-                    "Use as mask — groups them, and the lowest clips the rest  (Ctrl+Alt+M)"
-                } else {
-                    "Use as mask — the layer clips the siblings above it  (Ctrl+Alt+M)"
-                }))
+                .on_hover_text(crate::input::tip(
+                    if masked {
+                        "Release mask — the layer draws again"
+                    } else if wraps {
+                        "Use as mask — groups them, and the lowest clips the rest"
+                    } else {
+                        "Use as mask — the layer clips the siblings above it"
+                    },
+                    crate::input::Action::Mask,
+                ))
                 .on_disabled_hover_text(mask.err().unwrap_or_default())
             })
             .inner
@@ -2708,15 +2709,16 @@ impl MastikApp {
 
             let (can_group, can_ungroup) = self.group_actions();
             if ui::disable_unless(ui, can_group, |ui| {
-                ui::icon_button(
+                ui::field_button(
                     ui,
                     icon::SELECTION_PLUS,
                     BOOL_ROW_H,
-                    ACTION_GLYPH,
-                    false,
-                    can_group,
+                    ui::FieldButton::enabled_if(can_group),
                 )
-                .on_hover_text("Group selection")
+                .on_hover_text(crate::input::tip(
+                    "Group selection",
+                    crate::input::Action::Group,
+                ))
                 .on_disabled_hover_text("Already a group — nothing to wrap it in")
             })
             .inner
@@ -2726,15 +2728,13 @@ impl MastikApp {
                 self.group_selection();
             }
             if ui::disable_unless(ui, can_ungroup, |ui| {
-                ui::icon_button(
+                ui::field_button(
                     ui,
                     icon::SELECTION_SLASH,
                     BOOL_ROW_H,
-                    ACTION_GLYPH,
-                    false,
-                    can_ungroup,
+                    ui::FieldButton::enabled_if(can_ungroup),
                 )
-                .on_hover_text("Ungroup")
+                .on_hover_text(crate::input::tip("Ungroup", crate::input::Action::Ungroup))
                 .on_disabled_hover_text("Nothing in the selection is a group")
             })
             .inner

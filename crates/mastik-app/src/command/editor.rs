@@ -3234,16 +3234,20 @@ fn input_field(ui: &mut egui::Ui, w: f32, input: &mastik_vm::Input, value: &mut 
                 }
             } else {
                 let mut picked = at;
-                egui::ComboBox::from_id_salt(("script-input", &input.name))
-                    .width(w)
-                    .icon(ui::combo_chevron)
-                    .selected_text(ui::upper_first(&words[at]))
-                    .show_ui(ui, |ui| {
+                let face = ui::upper_first(&words[at]);
+                ui::fitted_combo(
+                    ui,
+                    ("script-input", &input.name),
+                    w,
+                    face.clone(),
+                    &face,
+                    |ui| {
                         ui::menu_rows(ui);
                         for (i, word) in words.iter().enumerate() {
                             ui.selectable_value(&mut picked, i, ui::upper_first(word));
                         }
-                    });
+                    },
+                );
                 *value = Value::String(words[picked].clone());
             }
         }
