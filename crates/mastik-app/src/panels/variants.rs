@@ -1773,13 +1773,7 @@ impl MastikApp {
             1 => format!("{} appears on every {owner_name}", names[0]),
             _ => format!("{} appear on every {owner_name}", names.join(", ")),
         };
-        let resp = ui::switch_row(
-            ui,
-            "Show properties on instances",
-            on,
-            crate::settings::SWITCH_H,
-        )
-        .on_hover_text(
+        let resp = ui::switch_row(ui, "Show properties on instances", on).on_hover_text(
             "Show this instance's own properties on the card of every instance of its main",
         );
         ui.label(

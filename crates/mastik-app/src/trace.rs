@@ -565,7 +565,7 @@ fn settings(ui: &mut egui::Ui, card: &mut TraceCard) -> bool {
         scrubbing |= resp.dragged();
         resp.on_hover_text("Spots and holes smaller than this are left out")
     });
-    if ui::switch_row(ui, "Keep the picture", card.keep, crate::settings::SWITCH_H).clicked() {
+    if ui::switch_row(ui, "Keep the picture", card.keep).clicked() {
         card.keep = !card.keep;
     }
     scrubbing

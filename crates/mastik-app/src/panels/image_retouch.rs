@@ -77,7 +77,7 @@ impl MastikApp {
                         r.hardness = (hard / 100.0) as f32;
                     });
                     if r.brush == Brush::Clone
-                        && ui::switch_row(ui, "Aligned", r.aligned, crate::settings::SWITCH_H)
+                        && ui::switch_row(ui, "Aligned", r.aligned)
                             .on_hover_text("Keep the source the same distance from the brush from one dab to the next")
                             .clicked()
                     {

@@ -140,7 +140,7 @@ impl MastikApp {
             if let Some((path, turn)) = now {
                 let off = card.switch_off();
                 let clicked = ui::disable_unless(ui, off.is_none(), |ui| {
-                    ui::switch_row(ui, "Turn with the path", turn, crate::settings::SWITCH_H)
+                    ui::switch_row(ui, "Turn with the path", turn)
                         .on_hover_text("Turn the layer as the path turns, from how it is designed")
                         .on_disabled_hover_text(off.unwrap_or_default())
                         .clicked()

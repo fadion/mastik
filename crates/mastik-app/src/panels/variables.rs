@@ -2552,8 +2552,7 @@ fn popover_title(ui: &mut egui::Ui, title: &str) {
 /// flush with its rect. Every switch list's height, so two stack at the pitch
 /// Settings and the Appearance card keep.
 fn popover_switch(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
-    let h = crate::settings::SWITCH_H;
-    popover_inset(ui, |ui| ui::switch_row(ui, label, on, h))
+    popover_inset(ui, |ui| ui::switch_row(ui, label, on))
 }
 
 /// Where a ticked row's label starts: a menu row's label column.
@@ -2881,7 +2880,7 @@ impl MastikApp {
         let drop = popover_inset(ui, |ui| {
             // The switch rows' height and label, as the two under it.
             let (row, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), crate::settings::SWITCH_H),
+                egui::vec2(ui.available_width(), ui::SWITCH_ROW_H),
                 egui::Sense::hover(),
             );
             ui::paint_switch_row_label(ui.painter(), row, "Source lands on", true);
@@ -2906,12 +2905,7 @@ impl MastikApp {
         popover_inset(ui, |ui| scale_ramp(ui, &ramp, lit));
         let exact_row = popover_inset(ui, |ui| {
             ui.add_enabled_ui(pinned.is_none(), |ui| {
-                ui::switch_row(
-                    ui,
-                    "Keep the source exact",
-                    exact,
-                    crate::settings::SWITCH_H,
-                )
+                ui::switch_row(ui, "Keep the source exact", exact)
             })
             .inner
         });
@@ -5044,29 +5038,11 @@ fn draw_cell(p: &egui::Painter, table: &mastik_core::Variables, cell: egui::Rect
         // A boolean (§15 D1059): a 12-point box where the colour cell has its
         // swatch, checked when true, then the word.
         Cell::Boolean(b) => {
-            let bx = egui::Rect::from_center_size(
-                egui::pos2(cell.left() + 6.0 + 6.0, y),
-                egui::vec2(12.0, 12.0),
-            );
-            if *b {
-                p.rect_filled(bx, 3, color::text_a(200));
-                p.text(
-                    bx.center(),
-                    egui::Align2::CENTER_CENTER,
-                    icon::CHECK,
-                    theme::icon_font(10.0),
-                    color::card(),
-                );
-            } else {
-                p.rect_stroke(
-                    bx,
-                    3,
-                    egui::Stroke::new(1.0, theme::color::text_a(102)),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            // The app's tick box, as a ticked row's; the cell's own hover is its row's.
+            let at = egui::pos2(cell.left() + 6.0 + ui::TICK_BOX / 2.0, y);
+            ui::paint_tick_box(p, at, *b, false);
             p.text(
-                egui::pos2(bx.right() + 6.0, y + 0.5),
+                egui::pos2(at.x + ui::TICK_BOX / 2.0 + 6.0, y + 0.5),
                 egui::Align2::LEFT_CENTER,
                 super::binding::bool_word(*b),
                 font,

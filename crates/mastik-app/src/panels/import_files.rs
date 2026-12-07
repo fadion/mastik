@@ -2032,18 +2032,11 @@ fn badge_chip(ui: &mut egui::Ui, text: &str, tint: egui::Color32) {
     );
 }
 
-/// The line under the field: a glyph and a sentence, wrapped to the card.
+/// The line under the field: a [`ui::note_line_inked`], glyph and sentence in
+/// `col`.
 fn message(ui: &mut egui::Ui, glyph: &str, text: &str, col: egui::Color32) {
-    // The sentence rides 1 px above the glyph, which centres its ink on it.
     ui.add_space(5.0);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.vertical(|ui| {
-            ui.add_space(1.0);
-            ui.label(theme::icon_text(glyph, 12.0, col));
-        });
-        ui.add(egui::Label::new(egui::RichText::new(text).size(ui::SMALL_PT).color(col)).wrap());
-    });
+    ui::note_line_inked(ui, glyph, col, col, text);
 }
 
 /// The hairline between the field and the options.

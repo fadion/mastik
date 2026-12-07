@@ -731,14 +731,13 @@ impl MastikApp {
             );
         });
         ui::labelled(ui, "Player", |ui| {
-            let h = settings::SWITCH_H;
-            if ui::switch_row(ui, "Device frame", s.device_frame, h).clicked() {
+            if ui::switch_row(ui, "Device frame", s.device_frame).clicked() {
                 s.device_frame = !s.device_frame;
             }
-            if ui::switch_row(ui, "Player bar", s.player_bar, h).clicked() {
+            if ui::switch_row(ui, "Player bar", s.player_bar).clicked() {
                 s.player_bar = !s.player_bar;
             }
-            if ui::switch_row(ui, "Hotspots", s.hotspot_hints, h).clicked() {
+            if ui::switch_row(ui, "Hotspots", s.hotspot_hints).clicked() {
                 s.hotspot_hints = !s.hotspot_hints;
             }
         });
@@ -1099,10 +1098,10 @@ fn video_body(
             });
         });
     });
-    if ui::switch_row(ui, "Show clicks", v.clicks, settings::SWITCH_H).clicked() {
+    if ui::switch_row(ui, "Show clicks", v.clicks).clicked() {
         v.clicks = !v.clicks;
     }
-    if ui::switch_row(ui, "Device frame", v.device, settings::SWITCH_H).clicked() {
+    if ui::switch_row(ui, "Device frame", v.device).clicked() {
         v.device = !v.device;
     }
     let w = ui.available_width();

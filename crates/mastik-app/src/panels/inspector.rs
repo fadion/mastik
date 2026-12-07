@@ -1134,7 +1134,7 @@ impl MastikApp {
                 });
             });
             self.frame_mode_row(ui, id);
-            if ui::switch_row(ui, "Draft", draft, ui::CONTROL_H)
+            if ui::switch_row_h(ui, "Draft", draft, ui::CONTROL_H)
                 .on_hover_text("Left out of kit publishing, Export all, exporting frames from all pages, the library thumbnail and presenting on past it")
                 .clicked()
             {
@@ -6264,7 +6264,7 @@ impl MastikApp {
             // A frame's "clip content", as a switch at every switch list's height.
             // An overridden clip is reset by the toggle itself, so its tooltip
             // names the main's value.
-            let switch_h = crate::settings::SWITCH_H;
+            let switch_h = ui::SWITCH_ROW_H;
             if let Some(clip) = clip0
                 && ui::switch_row_marked(ui, "Clip content", clip, switch_h, marks.clip.is_some())
                     .on_hover_text(match &marks.clip {
@@ -6693,11 +6693,7 @@ impl MastikApp {
                 PaintScope::Selection => None,
             };
             if fills.is_empty() && source.as_ref().is_none_or(Vec::is_empty) {
-                ui.label(
-                    egui::RichText::new("No fill")
-                        .size(ui::SMALL_PT)
-                        .color(theme::text::faint()),
-                );
+                ui::empty_note(ui, "No fill");
                 return;
             }
             let anchor = scope.anchor(app);
@@ -6864,11 +6860,7 @@ impl MastikApp {
                     if brushed {
                         return;
                     }
-                    ui.label(
-                        egui::RichText::new("No stroke")
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::faint()),
-                    );
+                    ui::empty_note(ui, "No stroke");
                     return;
                 }
                 let anchor = scope.anchor(app);
@@ -8544,11 +8536,7 @@ impl MastikApp {
                 _ => None,
             };
             if grids.is_empty() && source.as_ref().is_none_or(Vec::is_empty) {
-                ui.label(
-                    egui::RichText::new("No layout grid")
-                        .size(ui::SMALL_PT)
-                        .color(theme::text::faint()),
-                );
+                ui::empty_note(ui, "No layout grid");
                 return;
             }
             let states = source
@@ -8683,11 +8671,7 @@ impl MastikApp {
                     .then_some("These layers have different pins — a pin applies to every layer"),
             };
             if let Some(note) = note {
-                ui.label(
-                    egui::RichText::new(note)
-                        .size(ui::SMALL_PT)
-                        .color(theme::text::faint()),
-                );
+                ui::selection_note(ui, note);
             }
             ui::disable_unless(ui, live, |ui| {
                 app.inset_controls(ui, &subjects, &insets, place.as_ref(), held)
@@ -11429,11 +11413,7 @@ impl MastikApp {
                 }
                 // An instance that removed every effect still has its ghost rows.
                 if effects.is_empty() && source.as_ref().is_none_or(Vec::is_empty) {
-                    ui.label(
-                        egui::RichText::new("No effects")
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::faint()),
-                    );
+                    ui::empty_note(ui, "No effects");
                     return;
                 }
                 let mut head = None;
@@ -12459,7 +12439,7 @@ impl MastikApp {
                             ) {
                                 shadow_blend = Some(mode);
                             }
-                            let toggled = ui::switch_row(ui, "Multicolour", n.multi, CELL)
+                            let toggled = ui::switch_row_h(ui, "Multicolour", n.multi, CELL)
                                 .on_hover_text("Noise in colours of its own rather than two");
                             if toggled.clicked() {
                                 noise_multi = Some(!n.multi);

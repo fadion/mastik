@@ -1831,7 +1831,7 @@ impl MastikApp {
                             // A switch carries its label, as Settings' do.
                             if input.ty == mastik_vm::InputType::Boolean {
                                 let on = value.as_bool().unwrap_or(false);
-                                if ui::switch_row(ui, &label, on, settings::SWITCH_H).clicked() {
+                                if ui::switch_row(ui, &label, on).clicked() {
                                     *value = Value::Bool(!on);
                                 }
                                 continue;

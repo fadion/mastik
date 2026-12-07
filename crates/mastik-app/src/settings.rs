@@ -61,9 +61,6 @@ pub(crate) const TITLE_GAP: f32 = PAD;
 pub(crate) const FOOTER_GAP: f32 = 12.0;
 /// Between two rows inside one section: the inspector's row pitch.
 pub(crate) const ROW_GAP: f32 = ui::CARD_ROW_GAP;
-/// A switch row. [`crate::panels`]' feature lists use the same height, and these
-/// are the same control in a column.
-pub(crate) const SWITCH_H: f32 = 22.0;
 /// A value field, and so also the buttons beside one — the app's control height.
 pub(crate) const FIELD_H: f32 = ui::CONTROL_H;
 /// The footer's buttons, and the *Clear* button in the web-fonts section: the field
@@ -562,7 +559,7 @@ impl MastikApp {
         match tab {
             SettingsTab::General => {
                 section(ui, "Layers");
-                if ui::switch_row(ui, "Show tree guides", draft.tree_guides, SWITCH_H)
+                if ui::switch_row(ui, "Show tree guides", draft.tree_guides)
                     .on_hover_text(
                         "Dashed lines from a frame or group down to the layers inside it",
                     )
@@ -571,38 +568,28 @@ impl MastikApp {
                     draft.tree_guides = !draft.tree_guides;
                 }
                 ui.add_space(ROW_GAP);
-                if ui::switch_row(
-                    ui,
-                    "Collapse groups on open",
-                    draft.collapse_groups_on_open,
-                    SWITCH_H,
-                )
-                .on_hover_text("Opening a document folds every group and frame in the tree")
-                .clicked()
+                if ui::switch_row(ui, "Collapse groups on open", draft.collapse_groups_on_open)
+                    .on_hover_text("Opening a document folds every group and frame in the tree")
+                    .clicked()
                 {
                     draft.collapse_groups_on_open = !draft.collapse_groups_on_open;
                 }
                 // After Layers, so its track never sits under the tab strip's.
                 theme_section(ui, &mut draft.theme);
                 ui.add_space(ROW_GAP);
-                if ui::switch_row(ui, "Show resource meter", draft.resource_meter, SWITCH_H)
+                if ui::switch_row(ui, "Show resource meter", draft.resource_meter)
                     .on_hover_text("CPU and memory in the top bar")
                     .clicked()
                 {
                     draft.resource_meter = !draft.resource_meter;
                 }
                 section(ui, "Code export");
-                if ui::switch_row(
-                    ui,
-                    "Respect reduced motion",
-                    draft.code_motion_wrap,
-                    SWITCH_H,
-                )
-                .on_hover_text(
-                    "Play a screen's timeline only for visitors who have not asked their \
+                if ui::switch_row(ui, "Respect reduced motion", draft.code_motion_wrap)
+                    .on_hover_text(
+                        "Play a screen's timeline only for visitors who have not asked their \
                          system for reduced motion; they see the design at rest",
-                )
-                .clicked()
+                    )
+                    .clicked()
                 {
                     draft.code_motion_wrap = !draft.code_motion_wrap;
                 }
@@ -664,7 +651,7 @@ impl MastikApp {
                     0.5,
                 );
                 ui.add_space(ROW_GAP);
-                if ui::switch_row(ui, "Check spelling", draft.spell_check, SWITCH_H)
+                if ui::switch_row(ui, "Check spelling", draft.spell_check)
                     .on_hover_text(
                         "Underline misspelled words while editing text, in each run's language",
                     )
@@ -673,7 +660,7 @@ impl MastikApp {
                     draft.spell_check = !draft.spell_check;
                 }
                 section(ui, "Web fonts");
-                if ui::switch_row(ui, "Load web fonts", draft.web_fonts, SWITCH_H).clicked() {
+                if ui::switch_row(ui, "Load web fonts", draft.web_fonts).clicked() {
                     draft.web_fonts = !draft.web_fonts;
                 }
                 ui.add_space(ROW_GAP);
@@ -719,7 +706,7 @@ impl MastikApp {
         );
         canvas.guide_thickness = thickness as u8;
         ui.add_space(ROW_GAP);
-        if ui::switch_row(ui, "Adaptive pixel grid", canvas.grid_adaptive, SWITCH_H)
+        if ui::switch_row(ui, "Adaptive pixel grid", canvas.grid_adaptive)
             .on_hover_text("Shade the grid from the pixels under it")
             .clicked()
         {
@@ -876,7 +863,7 @@ impl MastikApp {
                 ui.add_space(ROW_GAP);
             }
             let on = draft.icon_sets.iter().any(|k| k == spec.key);
-            if ui::switch_row_noted(ui, spec.name, &spec.note(), on, SWITCH_H).clicked() {
+            if ui::switch_row_noted(ui, spec.name, &spec.note(), on).clicked() {
                 toggle_key(&mut draft.icon_sets, spec.key);
             }
         }
@@ -887,7 +874,7 @@ impl MastikApp {
             let key = crate::assets::sets::pack_key(&kit.id);
             let on = draft.icon_sets.contains(&key);
             let note = format!("Kit in your library · v{}", kit.version);
-            if ui::switch_row_noted(ui, &kit.name, &note, on, SWITCH_H).clicked() {
+            if ui::switch_row_noted(ui, &kit.name, &note, on).clicked() {
                 toggle_key(&mut draft.icon_sets, &key);
             }
         }
@@ -901,7 +888,7 @@ impl MastikApp {
                 ui.add_space(ROW_GAP);
             }
             let on = draft.photo_services.iter().any(|k| k == svc.key);
-            if ui::switch_row_noted(ui, svc.name, svc.note, on, SWITCH_H).clicked() {
+            if ui::switch_row_noted(ui, svc.name, svc.note, on).clicked() {
                 toggle_key(&mut draft.photo_services, svc.key);
             }
             let Some(label) = svc.key_label.filter(|_| on) else {
@@ -1119,14 +1106,9 @@ fn cache_row(bytes: Option<u64>) -> (String, bool) {
 /// The *Mouse* rows: the wheel-zoom switch and its caption, the zoom direction,
 /// and right-button panning.
 fn wheel_rows(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) {
-    if ui::switch_row(
-        ui,
-        "Zoom with the scroll wheel",
-        canvas.wheel_zooms,
-        SWITCH_H,
-    )
-    .on_hover_text("A mouse wheel zooms at the cursor; Ctrl or Alt with it pans")
-    .clicked()
+    if ui::switch_row(ui, "Zoom with the scroll wheel", canvas.wheel_zooms)
+        .on_hover_text("A mouse wheel zooms at the cursor; Ctrl or Alt with it pans")
+        .clicked()
     {
         canvas.wheel_zooms = !canvas.wheel_zooms;
     }
@@ -1136,7 +1118,7 @@ fn wheel_rows(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) {
          still pans.",
     );
     ui.add_space(ROW_GAP);
-    if ui::switch_row(ui, "Invert zoom direction", canvas.invert_zoom, SWITCH_H)
+    if ui::switch_row(ui, "Invert zoom direction", canvas.invert_zoom)
         .on_hover_text(
             "Wheel up zooms out and wheel down zooms in, on the canvas, the minimap \
              and in present mode",
@@ -1146,7 +1128,7 @@ fn wheel_rows(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) {
         canvas.invert_zoom = !canvas.invert_zoom;
     }
     ui.add_space(ROW_GAP);
-    if ui::switch_row(ui, "Right-click to pan", canvas.right_pan, SWITCH_H)
+    if ui::switch_row(ui, "Right-click to pan", canvas.right_pan)
         .on_hover_text("Drag with the right button to pan; a right-click still opens the menu")
         .clicked()
     {

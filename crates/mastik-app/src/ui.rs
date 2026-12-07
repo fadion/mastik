@@ -473,6 +473,31 @@ pub fn note_line_acts(
     text: &str,
     acts: &[&str],
 ) -> Option<usize> {
+    note_line_full(ui, glyph, ink, theme::text::muted(), text, acts)
+}
+
+/// A [`note_line`] whose words wear `words` too, not the muted ink: a line that
+/// is itself the warning (an import field's refusal in [`theme::color::warn`]),
+/// or itself quiet (*Reading…* in the faint ink).
+pub fn note_line_inked(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    ink: egui::Color32,
+    words: egui::Color32,
+    text: &str,
+) {
+    note_line_full(ui, glyph, ink, words, text, &[]);
+}
+
+/// The one painter behind [`note_line_acts`] and [`note_line_inked`].
+fn note_line_full(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    ink: egui::Color32,
+    words: egui::Color32,
+    text: &str,
+    acts: &[&str],
+) -> Option<usize> {
     /// Between the glyph and the words.
     const GAP: f32 = 6.0;
     /// Between the words and the acts under them.
@@ -485,14 +510,7 @@ pub fn note_line_acts(
         ui.label(theme::icon_text(glyph, NOTE_GLYPH_PT, ink));
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = ACT_GAP;
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(text)
-                        .size(SMALL_PT)
-                        .color(theme::text::muted()),
-                )
-                .wrap(),
-            );
+            ui.add(egui::Label::new(egui::RichText::new(text).size(SMALL_PT).color(words)).wrap());
             if !acts.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ACTS_GAP;
@@ -10229,6 +10247,9 @@ const SWITCH_PAD: f32 = 2.0;
 const SWITCH_ROW_BLEED: f32 = 4.0;
 /// The least air between a [`switch_row_noted`]'s note and its switch.
 const SWITCH_NOTE_GAP: f32 = 12.0;
+/// The height of a switch row in a card, a popover or a dialog, so a column of
+/// switches (Settings, the type popover's feature list) reads as one control.
+pub const SWITCH_ROW_H: f32 = 22.0;
 
 /// A two-state toggle: a track with a knob at one end.
 ///
@@ -10307,20 +10328,21 @@ pub fn paint_switch_row_label_cut(
 /// attaches to the row itself. The row is the target, not the switch (see
 /// [`icon_button_padded`]). The label dims when the feature is off, as
 /// [`menu_check`]'s does.
-pub fn switch_row(ui: &mut egui::Ui, label: &str, on: bool, height: f32) -> egui::Response {
+pub fn switch_row(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
+    switch_row_inner(ui, label, Some(on), SWITCH_ROW_H, false, None, 0.0)
+}
+
+/// A [`switch_row`] at a field's height rather than [`SWITCH_ROW_H`], for a
+/// switch standing among value fields (the page card's *Draft*, the paint's
+/// *Multicolour*, the player's rows).
+pub fn switch_row_h(ui: &mut egui::Ui, label: &str, on: bool, height: f32) -> egui::Response {
     switch_row_inner(ui, label, Some(on), height, false, None, 0.0)
 }
 
 /// A [`switch_row`] with a faint `note` after its label — a count of what the
 /// switch would act on, kept while it is off so the reader sees what is left.
-pub fn switch_row_noted(
-    ui: &mut egui::Ui,
-    label: &str,
-    note: &str,
-    on: bool,
-    height: f32,
-) -> egui::Response {
-    switch_row_inner(ui, label, Some(on), height, false, Some(note), 0.0)
+pub fn switch_row_noted(ui: &mut egui::Ui, label: &str, note: &str, on: bool) -> egui::Response {
+    switch_row_inner(ui, label, Some(on), SWITCH_ROW_H, false, Some(note), 0.0)
 }
 
 /// A [`switch_row`] whose value an instance overrides: the dot after the label.
@@ -10341,8 +10363,8 @@ pub fn switch_row_marked(
 /// The word rather than a third knob state: a knob painted at the first run's
 /// value would read as a claim the next click makes true. The row stays live:
 /// clicking is how a mixed range is resolved.
-pub fn switch_row_mixed(ui: &mut egui::Ui, label: &str, height: f32) -> egui::Response {
-    switch_row_inner(ui, label, None, height, false, None, 0.0)
+pub fn switch_row_mixed(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    switch_row_inner(ui, label, None, SWITCH_ROW_H, false, None, 0.0)
 }
 
 /// The one implementation behind [`switch_row`] and [`switch_row_mixed`].
@@ -15149,7 +15171,7 @@ mod tests {
         for _ in 0..2 {
             out = Some(ctx.run_ui(Default::default(), |ui| {
                 ui.set_width(220.0);
-                row = switch_row_noted(ui, "Font Awesome Free", note, false, 22.0).rect;
+                row = switch_row_noted(ui, "Font Awesome Free", note, false).rect;
             }));
         }
         let (pos, size) = out

@@ -364,26 +364,14 @@ impl MastikApp {
                 });
                 let along = spine_name.is_some();
                 let turn = ui::disable_unless(ui, along, |ui| {
-                    ui::switch_row(
-                        ui,
-                        "Turn the steps with the path",
-                        card.turn && along,
-                        crate::settings::SWITCH_H,
-                    )
+                    ui::switch_row(ui, "Turn the steps with the path", card.turn && along)
                 })
                 .inner
                 .on_disabled_hover_text(STRAIGHT_TURNS_NOTHING);
                 if turn.clicked() {
                     act = Some(Act::Turn);
                 }
-                if ui::switch_row(
-                    ui,
-                    "Blend paint and opacity",
-                    card.paint,
-                    crate::settings::SWITCH_H,
-                )
-                .clicked()
-                {
+                if ui::switch_row(ui, "Blend paint and opacity", card.paint).clicked() {
                     act = Some(Act::Paint);
                 }
                 ui::labelled(ui, "Match points from", |ui| {
@@ -407,14 +395,9 @@ impl MastikApp {
                         }
                     });
                 });
-                if ui::switch_row(
-                    ui,
-                    "Reverse the second shape",
-                    card.reverse,
-                    crate::settings::SWITCH_H,
-                )
-                .on_hover_text("Run the second outline the other way, for a blend that twists")
-                .clicked()
+                if ui::switch_row(ui, "Reverse the second shape", card.reverse)
+                    .on_hover_text("Run the second outline the other way, for a blend that twists")
+                    .clicked()
                 {
                     act = Some(Act::Reverse);
                 }

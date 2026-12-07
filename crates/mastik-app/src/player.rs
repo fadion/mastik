@@ -1112,7 +1112,7 @@ fn state_rows(ui: &mut egui::Ui, p: &mut Playing) {
         let ink = ui::switch_row_ink(row.played);
         match (&row.value, row.kind) {
             (Value::Boolean(b), VarKind::Boolean) => {
-                if ui::switch_row(ui, &row.name, *b, ui::CONTROL_H).clicked() {
+                if ui::switch_row_h(ui, &row.name, *b, ui::CONTROL_H).clicked() {
                     let _ = p.player.set_value(row.var, Value::Boolean(!b));
                 }
             }

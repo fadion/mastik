@@ -5099,14 +5099,7 @@ impl MastikApp {
             }
 
             ui.add_space(settings::ROW_GAP);
-            if ui::switch_row(
-                ui,
-                "Add a matching folder on disk",
-                np.folder,
-                settings::SWITCH_H,
-            )
-            .clicked()
-            {
+            if ui::switch_row(ui, "Add a matching folder on disk", np.folder).clicked() {
                 np.folder = !np.folder;
             }
             settings::caption(
@@ -5213,7 +5206,7 @@ impl MastikApp {
             }
 
             ui.add_space(settings::ROW_GAP);
-            if ui::switch_row(ui, "Archive project", ep.archived, settings::SWITCH_H).clicked() {
+            if ui::switch_row(ui, "Archive project", ep.archived).clicked() {
                 ep.archived = !ep.archived;
             }
             settings::caption(
@@ -5302,7 +5295,6 @@ impl MastikApp {
                     ui,
                     &format!("Delete its {} too", ui::count(count, "file")),
                     !dp.keep_files,
-                    settings::SWITCH_H,
                 )
                 .clicked()
                 {
@@ -5590,14 +5582,7 @@ impl MastikApp {
             // changes with it so *off* is stated.
             if d.base_folder.trim() != resolved_now && !d.base_folder.trim().is_empty() {
                 ui.add_space(settings::ROW_GAP);
-                if ui::switch_row(
-                    ui,
-                    "Move my existing files there",
-                    d.migrate,
-                    settings::SWITCH_H,
-                )
-                .clicked()
-                {
+                if ui::switch_row(ui, "Move my existing files there", d.migrate).clicked() {
                     d.migrate = !d.migrate;
                 }
                 settings::caption(
@@ -5675,16 +5660,11 @@ impl MastikApp {
             }
 
             ui.add_space(settings::ROW_GAP);
-            if ui::switch_row(
-                ui,
-                "Keep version history",
-                d.version_history,
-                settings::SWITCH_H,
-            )
-            .on_hover_text(crate::input::keys(
-                "Ctrl+S pins a version you can go back to",
-            ))
-            .clicked()
+            if ui::switch_row(ui, "Keep version history", d.version_history)
+                .on_hover_text(crate::input::keys(
+                    "Ctrl+S pins a version you can go back to",
+                ))
+                .clicked()
             {
                 d.version_history = !d.version_history;
             }
@@ -5746,14 +5726,7 @@ impl MastikApp {
             // Not *General*: in the editor this sits on the *Library* tab, beside a
             // *General* tab.
             settings::section(ui, "Launch");
-            if ui::switch_row(
-                ui,
-                "Reopen the last file on launch",
-                d.reopen_last,
-                settings::SWITCH_H,
-            )
-            .clicked()
-            {
+            if ui::switch_row(ui, "Reopen the last file on launch", d.reopen_last).clicked() {
                 d.reopen_last = !d.reopen_last;
             }
         }

@@ -2041,7 +2041,7 @@ impl MastikApp {
         on: bool,
         set: impl Fn(&mut Chart, bool),
     ) {
-        if ui::switch_row(ui, label, on, crate::settings::SWITCH_H).clicked() {
+        if ui::switch_row(ui, label, on).clicked() {
             self.chart_each(id, chart, label, |c| set(c, !on));
         }
     }
@@ -2058,10 +2058,7 @@ impl MastikApp {
         on: bool,
         set: impl Fn(&mut Chart, bool),
     ) {
-        let resp = ui::disable_unless(ui, live.is_ok(), |ui| {
-            ui::switch_row(ui, label, on, crate::settings::SWITCH_H)
-        })
-        .inner;
+        let resp = ui::disable_unless(ui, live.is_ok(), |ui| ui::switch_row(ui, label, on)).inner;
         match live {
             Err(why) => {
                 resp.on_disabled_hover_text(why);
@@ -5262,7 +5259,7 @@ impl MastikApp {
             {
                 let auto_range = axis.range.is_none();
                 let label = if value { "Auto range" } else { "Auto X range" };
-                if ui::switch_row(ui, label, auto_range, crate::settings::SWITCH_H).clicked() {
+                if ui::switch_row(ui, label, auto_range).clicked() {
                     // Turned off, each chart starts at the extent it draws now.
                     let doc = &self.session.doc;
                     let mut ops = Vec::new();

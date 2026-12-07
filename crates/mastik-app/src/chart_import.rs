@@ -775,13 +775,7 @@ impl MastikApp {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         preview(ui, &t.read.table);
                         if t.format != table_io::Format::Json
-                            && ui::switch_row(
-                                ui,
-                                "First row is the header",
-                                t.header,
-                                crate::settings::SWITCH_H,
-                            )
-                            .clicked()
+                            && ui::switch_row(ui, "First row is the header", t.header).clicked()
                         {
                             t.header = !t.header;
                             reread = true;

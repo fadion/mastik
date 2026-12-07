@@ -515,17 +515,10 @@ fn mixed_capsule(ui: &mut egui::Ui, doc: &Document, styles: &[StyleId]) {
     resp.on_hover_text(names.join("\n"));
 }
 
-/// The footer under a read-only card, and under one being edited.
+/// The footer under a read-only card, and under one being edited: a plain
+/// notice.
 fn footer(ui: &mut egui::Ui, glyph: &str, text: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 5.0;
-        ui.label(theme::icon_text(glyph, 10.0, theme::text::faint()));
-        ui.label(
-            egui::RichText::new(text)
-                .size(ui::CAPTION_PT)
-                .color(theme::text::faint()),
-        );
-    });
+    ui::note_line(ui, glyph, theme::text::dim(), text, None);
 }
 
 impl MastikApp {
@@ -1087,11 +1080,7 @@ impl MastikApp {
                         } else {
                             "No styles match".to_string()
                         };
-                        let note = ui.label(
-                            egui::RichText::new(text)
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::faint()),
-                        );
+                        let note = ui::empty_note(ui, &text);
                         // The list's room, so the next search's rows fit.
                         let gap = ui.spacing().item_spacing.y;
                         ui.add_space((STYLE_LIST_H - note.rect.height() - gap).max(0.0));

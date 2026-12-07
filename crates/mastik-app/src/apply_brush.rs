@@ -958,15 +958,8 @@ impl MastikApp {
                             }
                         });
                         let flip = match mixed.flip {
-                            true => {
-                                ui::switch_row_mixed(ui, "Flip across", crate::settings::SWITCH_H)
-                            }
-                            false => ui::switch_row(
-                                ui,
-                                "Flip across",
-                                card.flip,
-                                crate::settings::SWITCH_H,
-                            ),
+                            true => ui::switch_row_mixed(ui, "Flip across"),
+                            false => ui::switch_row(ui, "Flip across", card.flip),
                         };
                         if flip
                             .on_hover_text("Mirror the shape over the path")
@@ -1041,19 +1034,14 @@ impl MastikApp {
                 });
                 // Baking is an act in *Edit brush*, a row, not an option.
                 if !editing {
-                    if ui::switch_row(ui, "Bake into paths", card.bake, crate::settings::SWITCH_H)
+                    if ui::switch_row(ui, "Bake into paths", card.bake)
                         .on_hover_text("Bake the brush into plain paths instead of linking it")
                         .clicked()
                     {
                         act = Some(Act::Bake);
                     }
                     let keep = ui::disable_unless(ui, card.bake, |ui| {
-                        ui::switch_row(
-                            ui,
-                            "Keep the path",
-                            card.keep_path && card.bake,
-                            crate::settings::SWITCH_H,
-                        )
+                        ui::switch_row(ui, "Keep the path", card.keep_path && card.bake)
                     })
                     .inner;
                     if keep.clicked() {

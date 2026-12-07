@@ -741,7 +741,7 @@ one `SetChart` of the whole description; a scrubbed number previews through
 chart's own (`RenderOverrides::replace_chart`: the children hidden by the child-order patch, the
 new parts as ghosts) and remembers the description (`EditorSession::chart_drawn`) for the card
 and the picker. Its rows follow the card rules: dropdowns `CONTROL_H` tall (`ui::combo_height`),
-switch rows `settings::SWITCH_H` as Settings', and each colour row one `ui::field_row_pressable`
+switch rows `ui::SWITCH_ROW_H` as Settings', and each colour row one `ui::field_row_pressable`
 whose whole width opens the picker, lit while the picker serves it.
 
 Nothing on the card folds. A head stays put — the type, a picture of the chart, its readout, the

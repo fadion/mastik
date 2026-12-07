@@ -534,8 +534,6 @@ const LIST_MAX_H: f32 = 104.0;
 /// The numeric field on an axis row. Wide enough for the tag prefix and four
 /// digits, which covers every registered axis's range.
 const AXIS_FIELD_W: f32 = 74.0;
-/// One row of the OpenType feature list.
-const FEATURE_ROW_H: f32 = crate::settings::SWITCH_H;
 /// The slot before a feature row's switch that holds its before → after sample.
 const FEATURE_SAMPLE_W: f32 = 64.0;
 /// The px a feature row's sample is set at: a control's text size.
@@ -1439,6 +1437,7 @@ impl MastikApp {
             search.request_focus();
         }
         let total = self.fonts.match_count(&self.font_filter);
+        let none = total == 0 && !self.font_filter.trim().is_empty();
         // One height whatever the search matches: egui's popup can shrink but
         // never grows back, so a list that once matched little would stay short.
         let mut area = egui::ScrollArea::vertical()
@@ -1450,6 +1449,10 @@ impl MastikApp {
             area = area.vertical_scroll_offset(centred_row_offset(i, pitch));
         }
         area.show_rows(ui, FAMILY_ROW_H, total, |ui, rows| {
+            // Inside the list's room, so saying so keeps the list one height.
+            if none {
+                ui::empty_note(ui, "No fonts match");
+            }
             let names = self.fonts.matched_names(&self.font_filter, rows);
             for name in names {
                 if self.family_row(ui, &name, current) {
@@ -1471,15 +1474,16 @@ impl MastikApp {
             egui::Sense::click(),
         );
         let selected = family == current;
-        ui::list_row_ground(ui.painter(), rect, selected, resp.hovered());
-
+        // A dropdown's list: the chosen row lit as every dropdown lights its value.
         let ink = if selected {
-            theme::color::text()
+            ui::menu_selected_ground(ui, ui.painter(), rect);
+            ui::menu_selected_ink(ui)
         } else {
+            ui::list_row_ground(ui.painter(), rect, false, resp.hovered());
             theme::text::strong()
         };
         let text = rect
-            .shrink2(egui::vec2(7.0, 0.0))
+            .shrink2(egui::vec2(ui::MENU_ROW_INSET, 0.0))
             .with_max_x(rect.right() - LOADING_DOT_SLOT);
         // Also the LRU touch that keeps an on-screen family from being evicted.
         self.fonts.touch(family);
@@ -1490,7 +1494,7 @@ impl MastikApp {
                 egui::Align2::LEFT_CENTER,
                 family,
                 egui::FontId::proportional(ui::CONTROL_PT),
-                theme::text::muted(),
+                ink,
             );
         }
         // Asked after `ensure_preview`, which is what puts the face in flight.
@@ -2228,12 +2232,12 @@ impl MastikApp {
                                 match tab {
                                     TypeTab::Character => {
                                         if char_locked {
-                                            ui.label(
-                                                egui::RichText::new(
-                                                    "From the style · Detach to edit",
-                                                )
-                                                .size(ui::CAPTION_PT)
-                                                .color(theme::text::muted()),
+                                            ui::note_line(
+                                                ui,
+                                                icon::LOCK_SIMPLE,
+                                                theme::text::dim(),
+                                                "From the style · Detach to edit",
+                                                None,
                                             );
                                         }
                                         self.type_character_tab(ui, subject, char_locked);
@@ -3055,6 +3059,12 @@ impl MastikApp {
                 .iter()
                 .filter(|(t, l)| !shown(t, l) && matches(t, l))
                 .count();
+            let listed = ordered
+                .iter()
+                .any(|(t, l)| (self.show_all_features || shown(t, l)) && matches(t, l));
+            if !listed && !needle.is_empty() {
+                ui::empty_note(ui, "No features match");
+            }
             egui::ScrollArea::vertical()
                 .id_salt("type-features")
                 .max_height(LIST_MAX_H)
@@ -3080,7 +3090,7 @@ impl MastikApp {
                             ui,
                             &label.name,
                             (!mixed).then_some(value > 0),
-                            FEATURE_ROW_H,
+                            ui::SWITCH_ROW_H,
                             FEATURE_SAMPLE_W,
                         );
                         specimen::Memory::drew(
@@ -5716,7 +5726,7 @@ fn feature_choice_row(
         ui.spacing_mut().item_spacing.y = 0.0;
         // Painted, to share the switch rows' baseline and left edge.
         let (rect, resp) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), FEATURE_ROW_H),
+            egui::vec2(ui.available_width(), ui::SWITCH_ROW_H),
             egui::Sense::empty(),
         );
         ui::paint_switch_row_label(ui.painter(), rect, &label.name, value > 0);
@@ -6564,7 +6574,7 @@ mod tests {
                 |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0);
-                    ui::switch_row(ui, "Small caps", false, FEATURE_ROW_H);
+                    ui::switch_row(ui, "Small caps", false);
                 },
             );
         });
@@ -6616,7 +6626,7 @@ mod tests {
                         .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 400.0))),
                     |ui| {
                         feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0);
-                        ui::switch_row(ui, "Small caps", false, FEATURE_ROW_H);
+                        ui::switch_row(ui, "Small caps", false);
                     },
                 )
                 .response
