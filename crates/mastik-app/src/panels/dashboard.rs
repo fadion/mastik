@@ -1336,7 +1336,7 @@ impl MastikApp {
             let (edit, _) = field(ui, &mut idle);
             // The chord as the dropdown under the field shows its keys: a keycap.
             let right = rect.right() - ui::FIELD_PAD_X;
-            crate::palette::chip(ui, right, rect.center().y, "Ctrl+K", true);
+            ui::chord_caps(ui.painter(), right, rect.center().y, "Ctrl+K", true);
             // A click or a Tab into the field opens the overlay; focus left over from
             // a close, or taken while a menu was up, is handed back.
             if (edit.gained_focus() || edit.clicked()) && !self.dash.menu_was_up {
@@ -1621,7 +1621,7 @@ impl MastikApp {
                 let none = Meta::Plain("");
                 let (hit, cy) = row(ui, i, icon::MAGNIFYING_GLASS, ink, &label, &[], none, false);
                 open_page = hit;
-                crate::palette::chip(ui, rect.right() - 8.0, cy, "Enter", true);
+                ui::chord_caps(ui.painter(), rect.right() - 8.0, cy, "Enter", true);
                 i += 1;
             }
             if scope.is_some() {
@@ -1630,7 +1630,7 @@ impl MastikApp {
                 let none = Meta::Plain("");
                 let (hit, cy) = row(ui, i, icon::FILES, ink, label, &[], none, false);
                 widen = hit;
-                crate::palette::chip(ui, rect.right() - 8.0, cy, "Backspace", true);
+                ui::chord_caps(ui.painter(), rect.right() - 8.0, cy, "Backspace", true);
             }
             if reading {
                 let cy = rect.bottom() - ui::MENU_ROW_H / 2.0;

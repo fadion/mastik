@@ -685,8 +685,11 @@ fn row_ui(
         egui::vec2(ui.available_width(), ROW_H),
         egui::Sense::empty(),
     );
-    let p = ui.painter();
-    let fade = |c: egui::Color32| if bright { c } else { c.gamma_multiply(0.28) };
+    // A row the held modifiers rule out fades whole.
+    let mut p = ui.painter().clone();
+    if !bright {
+        p.multiply_opacity(0.28);
+    }
     let font = egui::FontId::proportional(crate::ui::CAPTION_PT);
     let mut right = rect.right();
     // Laid right to left, so the last alternative's last key is at the margin.
@@ -697,65 +700,42 @@ fn row_ui(
             let lit_query = query
                 .iter()
                 .any(|q| key.to_lowercase().starts_with(q.as_str()));
-            let (fg, bg) = match () {
-                _ if lit_held => (color::accent_100(), color::accent().gamma_multiply_u8(77)),
-                _ if lit_query => (color::accent_300(), theme::color::text_a(20)),
-                _ => (theme::color::text_a(184), theme::color::text_a(20)), // text-ink: on the keycap's ground
-            };
-            let word = key == "drag";
-            let g = p.layout_no_wrap(
-                crate::input::key_name(key).to_owned(),
-                font.clone(),
-                fade(fg),
-            );
-            if word {
+            if key == "drag" {
+                let g = p.layout_no_wrap(key.to_owned(), font.clone(), theme::text::faint());
                 let x = right - g.size().x - 2.0;
                 p.galley(
                     egui::pos2(x, rect.center().y - g.size().y / 2.0),
                     g,
-                    fade(theme::text::faint()),
+                    theme::text::faint(),
                 );
-                right = x - 3.0;
+                right = x - crate::ui::KEYCAP_GAP;
                 continue;
             }
-            let size = egui::vec2((g.size().x + 10.0).max(18.0), 18.0);
-            let cap = egui::Rect::from_min_size(
-                egui::pos2(right - size.x, rect.center().y - size.y / 2.0),
-                size,
-            );
-            p.rect_filled(cap, egui::CornerRadius::same(4), fade(bg));
-            // The keycap's lower lip.
-            p.hline(
-                (cap.left() + 2.0)..=(cap.right() - 2.0),
-                cap.bottom() - 0.5,
-                egui::Stroke::new(1.0, fade(egui::Color32::from_black_alpha(90))),
-            );
-            p.galley(
-                egui::pos2(
-                    cap.center().x - g.size().x / 2.0,
-                    cap.center().y - g.size().y / 2.0,
-                ),
-                g,
-                fade(fg),
-            );
-            right = cap.left() - 3.0;
+            let cap = match () {
+                _ if lit_held => crate::ui::Cap::Held,
+                _ if lit_query => crate::ui::Cap::Found,
+                _ => crate::ui::Cap::Plain,
+            };
+            let name = crate::input::key_name(key);
+            let w = crate::ui::keycap(&p, right, rect.center().y, name, cap);
+            right -= w + crate::ui::KEYCAP_GAP;
         }
         if n > 0 {
-            let g = p.layout_no_wrap("or".into(), font.clone(), fade(theme::text::faint()));
+            let g = p.layout_no_wrap("or".into(), font.clone(), theme::text::faint());
             let x = right - g.size().x - 2.0;
             p.galley(
                 egui::pos2(x, rect.center().y - g.size().y / 2.0),
                 g,
-                fade(theme::text::faint()),
+                theme::text::faint(),
             );
             right = x - 5.0;
         }
     }
-    let base = fade(theme::text::strong());
+    let base = theme::text::strong();
     let mut job = egui::text::LayoutJob::default();
     let label_font = egui::FontId::proportional(crate::ui::SMALL_PT);
     let plain = egui::TextFormat::simple(label_font.clone(), base);
-    let lit = egui::TextFormat::simple(label_font, fade(color::accent_300()));
+    let lit = egui::TextFormat::simple(label_font, color::accent_300());
     // Light each label word a query word starts.
     let mut at = 0;
     let label = &row.label;

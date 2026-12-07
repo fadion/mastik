@@ -1297,6 +1297,73 @@ pub fn menu_note(ui: &mut egui::Ui, text: &str) {
         });
 }
 
+/// How a [`keycap`] is lit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cap {
+    Plain,
+    /// The key a search names (the cheatsheet's query).
+    Found,
+    /// A modifier the person is holding down.
+    Held,
+    /// The chord of a command not available here.
+    Dead,
+}
+
+/// One key as a keycap, its right edge at `right` and centred on `y`: `label` (a
+/// key as [`crate::input::key_name`] spells it) on a [`KEYCAP_H`] cap at least as
+/// wide as it is tall, with a lower lip. Answers its width. A chord is
+/// [`chord_caps`].
+pub fn keycap(p: &egui::Painter, right: f32, y: f32, label: &str, cap: Cap) -> f32 {
+    let (fg, bg) = match cap {
+        Cap::Held => (color::accent_100(), color::accent().gamma_multiply_u8(77)),
+        Cap::Found => (color::accent_300(), color::text_a(20)),
+        Cap::Plain => (color::text_a(184), color::text_a(20)), // text-ink: on the keycap's ground
+        Cap::Dead => (color::text_a(70), color::text_a(10)), // text-ink: a dead keycap
+    };
+    let g = p.layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(CAPTION_PT),
+        fg,
+    );
+    let size = egui::vec2(
+        (g.size().x + 2.0 * KEYCAP_PAD_X).max(KEYCAP_H),
+        KEYCAP_H,
+    );
+    let rect = egui::Rect::from_min_size(egui::pos2(right - size.x, y - size.y / 2.0), size);
+    p.rect_filled(rect, egui::CornerRadius::same(LIST_ROW_RADIUS), bg);
+    p.hline(
+        (rect.left() + 2.0)..=(rect.right() - 2.0),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1.0, color::KEYCAP_LIP),
+    );
+    p.galley(rect.center() - g.size() / 2.0, g, fg);
+    size.x
+}
+
+/// A chord (`Ctrl+K`) as its keys' [`keycap`]s, [`KEYCAP_GAP`] apart, the last
+/// one's right edge at `right`; on macOS its modifiers in the order the Mac menus
+/// write them. Answers the run's width.
+pub fn chord_caps(p: &egui::Painter, right: f32, y: f32, accel: &str, live: bool) -> f32 {
+    let mut keys: Vec<&str> = accel.split('+').collect();
+    if crate::input::on_mac() {
+        const ORDER: [&str; 4] = ["Control", "Alt", "Shift", "Ctrl"];
+        keys.sort_by_key(|k| ORDER.iter().position(|m| m == k).unwrap_or(ORDER.len()));
+    }
+    let cap = if live { Cap::Plain } else { Cap::Dead };
+    let mut x = right;
+    for key in keys.iter().rev() {
+        x -= keycap(p, x, y, crate::input::key_name(key), cap) + KEYCAP_GAP;
+    }
+    right - x - KEYCAP_GAP
+}
+
+/// A [`keycap`]'s height, and its narrowest.
+pub const KEYCAP_H: f32 = 18.0;
+/// A [`keycap`]'s label inset.
+const KEYCAP_PAD_X: f32 = 5.0;
+/// Between the keycaps of one chord.
+pub const KEYCAP_GAP: f32 = 3.0;
+
 /// A section's [`eyebrow`] inside a menu card, inset as [`menu_note`] is so it
 /// lines up with the rows' text rather than touching the card's edge.
 pub fn menu_eyebrow(ui: &mut egui::Ui, label: &str) {
@@ -4987,7 +5054,7 @@ pub fn paint_tick_box(p: &egui::Painter, at: egui::Pos2, on: bool, hovered: bool
 pub fn tick_box(ui: &mut egui::Ui, label: &str, note: &str, on: &mut bool) -> egui::Response {
     /// The box, and the gaps after it and after the label.
     const BOX: f32 = TICK_BOX;
-    const GAP: f32 = 7.0;
+    const GAP: f32 = TICK_LABEL_X - TICK_BOX;
     const NOTE_GAP: f32 = 5.0;
     let font = egui::FontId::proportional(CONTROL_PT);
     let galley = ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), color::text()));
@@ -5021,6 +5088,49 @@ pub fn tick_box(ui: &mut egui::Ui, label: &str, note: &str, on: &mut bool) -> eg
         *on = !*on;
     }
     resp
+}
+
+/// Where a [`tick_box`]'s label starts from the box's left edge: the box and the
+/// gap after it.
+pub const TICK_LABEL_X: f32 = TICK_BOX + 7.0;
+
+/// A [`tick_box`] across a card's list (the import card's options): `count` faint
+/// at the right end and, when given, `sub` wrapped faint under the label, lined up
+/// with it. Answers the box's response; the caller flips `on` through it.
+pub fn tick_box_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    count: &str,
+    sub: &str,
+    on: &mut bool,
+) -> egui::Response {
+    let w = ui.available_width();
+    let row = ui.allocate_ui_with_layout(
+        egui::vec2(w, MENU_ROW_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| tick_box(ui, label, "", on),
+    );
+    ui.painter().text(
+        egui::pos2(row.response.rect.left() + w, row.response.rect.center().y),
+        egui::Align2::RIGHT_CENTER,
+        count,
+        egui::FontId::proportional(SMALL_PT),
+        theme::text::faint(),
+    );
+    if !sub.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(TICK_LABEL_X);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(sub)
+                        .size(CAPTION_PT)
+                        .color(theme::text::faint()),
+                )
+                .wrap(),
+            );
+        });
+    }
+    row.inner
 }
 
 /// What a [`tick_row`]'s box says.

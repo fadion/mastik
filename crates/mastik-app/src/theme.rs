@@ -355,6 +355,8 @@ pub mod color {
     /// [`SCRIM`] deepened for words read across a whole screen: present mode's
     /// counter and page chip.
     pub const SCRIM_STRONG: Color32 = Color32::from_black_alpha(180);
+    /// A keycap's lower lip (`ui::keycap`), the shadow of a key's edge.
+    pub const KEYCAP_LIP: Color32 = Color32::from_black_alpha(90);
 
     /// `ink` as the dark theme paints it, for ink on a fixed black wash — present
     /// mode's counter, a library card's chips. The wash stays dark in either

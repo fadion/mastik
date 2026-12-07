@@ -24,9 +24,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The card's width, border and padding included: room for a page name and its
 /// count on one line.
 const CARD_W: f32 = 480.0;
-/// Where a [`ui::tick_box`]'s label starts from its left edge: its 14pt box and 7pt
-/// gap, so a sentence under the label lines up with it.
-const TICK_TEXT_X: f32 = 14.0 + 7.0;
 /// The tallest the page list grows before it scrolls.
 const PAGES_MAX_H: f32 = 150.0;
 /// The tallest the report's rows grow before they scroll, so a big document's
@@ -2226,8 +2223,7 @@ fn pictures(ui: &mut egui::Ui, count: usize, bytes: u64, o: &mut Options) {
     }
 }
 
-/// A [`ui::tick_box`], a count against the right margin and, when given, a
-/// sentence under the label. Answers whether it was clicked; a row that is not
+/// A [`ui::tick_box_row`]. Answers whether it was clicked; a row that is not
 /// `enabled` is dimmed and never is.
 fn check_row(
     ui: &mut egui::Ui,
@@ -2240,35 +2236,7 @@ fn check_row(
     let clicked = ui::disable_unless(ui, enabled, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut ticked = on;
-        let w = ui.available_width();
-        let row = ui.allocate_ui_with_layout(
-            egui::vec2(w, ui::MENU_ROW_H),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| ui::tick_box(ui, label, "", &mut ticked).clicked(),
-        );
-        let clicked = row.inner;
-        ui.painter().text(
-            egui::pos2(row.response.rect.left() + w, row.response.rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            meta,
-            egui::FontId::proportional(ui::SMALL_PT),
-            theme::text::faint(),
-        );
-        if !sub.is_empty() {
-            ui.horizontal(|ui| {
-                // Under the label: the tick box's side and its gap.
-                ui.add_space(TICK_TEXT_X);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(sub)
-                            .size(settings::CAPTION_PT)
-                            .color(theme::text::faint()),
-                    )
-                    .wrap(),
-                );
-            });
-        }
-        clicked
+        ui::tick_box_row(ui, label, meta, sub, &mut ticked).clicked()
     })
     .inner;
     enabled && clicked
