@@ -1,6 +1,7 @@
 //! What each pinned version changed, as *Version history* says it under the
-//! version's name: the diff (`mastik_core::diff`) of the version against the one
-//! pinned before it, folded as the compare folds it (`compare::topmost`): a count is
+//! version's name: the diff of the version against the one pinned before it, read
+//! as the compare reads it (`compare::read`, charts whole) and folded as it folds it
+//! (`compare::topmost`): a count is
 //! of topmost changed layers, a page's own change counts once, and a page that came
 //! or went counts the layers inside it.
 //!
@@ -11,7 +12,7 @@
 //! pair is worked on at a time, the card's order deciding which ([`Diffs::want`]).
 
 use crate::job::Job;
-use mastik_core::diff::{self, Change, Status};
+use mastik_core::diff::{Change, Status};
 use mastik_core::{Document, NodeId};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -232,7 +233,7 @@ pub(crate) fn summarize(older: Option<&Document>, newer: &Document) -> Summary {
             layers: layer_count(newer),
         };
     };
-    let d = diff::diff(older, newer);
+    let d = crate::compare::read(older, newer);
     if d.is_empty() {
         return Summary::Same;
     }
@@ -599,6 +600,60 @@ mod tests {
         );
         assert!(line("Badge").is_some_and(|l| l.status == Status::Changed));
         assert!(line("Price").is_none(), "folded into the card");
+    }
+
+    /// A chart whose data changed counts once, as the Compare card shows it,
+    /// though its regeneration rewrote its parts.
+    ///
+    /// flip: `summarize` on the raw `diff::diff` → fails at "one chart, no
+    /// parts" (the line read *chart, 45 layers inside*).
+    #[test]
+    fn a_chart_edit_counts_the_chart_once() {
+        use mastik_core::chart::{Chart, ChartKind};
+        use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        use mastik_core::{NodeKind, Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let (page, frame) = (app.session.page, app.session.ids.mint());
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(480.0, 280.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: Some("Sales".into()),
+            },
+            Operation::SetChart {
+                id: frame,
+                chart: Some(Box::new(Chart::sample(ChartKind::Column))),
+            },
+        ])));
+        let then = app.session.doc.clone();
+        let mut c = then.get(frame).unwrap().chart().unwrap().clone();
+        c.table.rows[0][1] = "90".into();
+        assert!(app.session.commit(Transaction(vec![Operation::SetChart {
+            id: frame,
+            chart: Some(Box::new(c)),
+        }])));
+        let Summary::Changed(brief) = summarize(Some(&then), &app.session.doc) else {
+            panic!("a change");
+        };
+        let counts = &brief.pages[0].counts;
+        assert_eq!((counts.changed, counts.added, counts.removed), (1, 0, 0));
+        let what: Vec<&str> = brief.pages[0]
+            .lines
+            .iter()
+            .map(|l| l.what.as_str())
+            .collect();
+        assert!(
+            what.iter().all(|w| !w.contains("inside")),
+            "one chart, no parts: {what:?}"
+        );
     }
 
     /// A stop keeps the pair in hand, so a reopened card asking for it again runs

@@ -277,8 +277,7 @@ pub(crate) fn rows(
     then_res: &Resolved,
     now_res: &Resolved,
 ) -> (Vec<Group>, Vec<Row>, Vec<Change>) {
-    let mut d = diff::diff(then, now);
-    charts_whole(&mut d, then, now);
+    let d = read(then, now);
     let mut groups = Vec::new();
     let mut rows: Vec<Row> = Vec::new();
     for page in &d.pages {
@@ -357,6 +356,15 @@ pub(crate) fn rows(
         }
     }
     (groups, rows, d.document)
+}
+
+/// The diff from `then` to `now` as people read it: a chart's regenerated parts
+/// fold into the chart, shown whole. The Compare card and Version history both
+/// read it, so a chart edit counts once in each.
+pub(crate) fn read(then: &Document, now: &Document) -> diff::Diff {
+    let mut d = diff::diff(then, now);
+    charts_whole(&mut d, then, now);
+    d
 }
 
 /// `d` with every chart taken whole: its parts are what its regeneration made of
