@@ -1826,16 +1826,7 @@ fn note(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
 }
 
-fn color32(c: Color) -> egui::Color32 {
-    let [r, g, b, a] = c.to_rgba8().to_u8_array();
-    egui::Color32::from_rgba_unmultiplied(r, g, b, a)
-}
-
-/// `RRGGBB`, as the card names a colour.
-fn hex(c: Color) -> String {
-    let [r, g, b, _] = c.to_rgba8().to_u8_array();
-    format!("{r:02X}{g:02X}{b:02X}")
-}
+use crate::ui::{color_to_egui as color32, hex_of as hex};
 
 #[cfg(test)]
 mod tests {

@@ -316,16 +316,9 @@ pub(crate) fn fidelity_clauses(approximated: &[String], round_trip: &[String]) -
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
-/// `84 KB`, `1.2 MB` — what a file size is worth saying to a designer.
-///
-/// 1024, not 1000: file browsers use binary units under these labels.
+/// An export's size as every byte count reads (`settings::human_bytes`).
 fn human_bytes(n: usize) -> String {
-    const KB: usize = 1024;
-    match n {
-        n if n < KB => format!("{n} B"),
-        n if n < KB * KB => format!("{} KB", n.div_ceil(KB)),
-        n => format!("{:.1} MB", n as f64 / (KB * KB) as f64),
-    }
+    crate::settings::human_bytes(n as u64)
 }
 
 /// Every layer in `doc` set up to export, in document order: what *Export all*
@@ -5168,14 +5161,14 @@ mod tests {
         }
     }
 
-    /// The units a file browser uses, because that is what the number will be
-    /// compared against.
+    /// An export's size reads as every byte count in the app does, past a
+    /// gigabyte included.
     #[test]
-    fn a_file_size_reads_the_way_explorer_reads_it() {
+    fn a_file_size_reads_as_every_byte_count_does() {
         assert_eq!(human_bytes(512), "512 B");
-        assert_eq!(human_bytes(1024), "1 KB");
-        assert_eq!(human_bytes(1025), "2 KB", "rounded up, never to 1");
+        assert_eq!(human_bytes(1024), "1.0 KB");
         assert_eq!(human_bytes(1024 * 1024), "1.0 MB");
+        assert_eq!(human_bytes(2 * 1024 * 1024 * 1024), "2.0 GB");
     }
 
     /// A raster wider than the card keeps the inset on its sides as on its top

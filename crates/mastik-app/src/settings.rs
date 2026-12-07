@@ -1509,9 +1509,8 @@ fn nudge_field(ui: &mut egui::Ui, size: egui::Vec2, label: &'static str, value: 
 /// length as it fills. Binary units, matching the budget it reports against
 /// (`fonts::FONT_CACHE_BYTES`): decimal MB would read a full cache as 268.
 ///
-/// `pub(crate)` because the dashboard's *Size* column reads it. `panels::export`
-/// has a different `human_bytes` that rounds up, since it estimates a file not yet
-/// written; this one reports what is on disk, rounded to nearest.
+/// The one byte-count spelling: Settings, the library, export sizes and the
+/// performance meter all read it.
 pub(crate) fn human_bytes(n: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = KB * 1024;

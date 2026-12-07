@@ -170,14 +170,9 @@ fn cpu_label(share: f32) -> String {
     format!("{}%", share.round() as u32)
 }
 
-/// `412 MB` under a gigabyte, `2.4 GB` from one.
+/// `412 MB` under a gigabyte, `2.4 GB` from one, as every byte count reads.
 fn memory_label(bytes: u64) -> String {
-    let mb = bytes as f64 / MIB;
-    if mb < 1024.0 {
-        format!("{} MB", mb.round() as u64)
-    } else {
-        format!("{:.1} GB", mb / 1024.0)
-    }
+    crate::settings::human_bytes(bytes)
 }
 
 /// The share of every core that `cpu` of process time over `wall` makes,
