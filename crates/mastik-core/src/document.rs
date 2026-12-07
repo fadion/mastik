@@ -1574,7 +1574,7 @@ impl Document {
             self.check_guide_owner(guide.owner)?;
         }
 
-        // Item ids unique within each of a node's five lists (§15 D980), over the
+        // Item ids unique within each of a node's keyed lists, over the
         // nodes this transaction wrote: a duplicate would match two of an
         // instance's items to one of its main's. After the last op, for the guide
         // owners' reason; `dirty` covers every node an op wrote.
@@ -4401,19 +4401,7 @@ pub fn minted_ids(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
     // Item ids are minted from the same stream (`IdSource::mint_item`); the
     // positional ids a migration writes are actor 0, and `session::random_actor`
     // is an unguarded hash, so a session could draw 0.
-    let items = doc.nodes.values().flat_map(|n| {
-        let p = &n.paint;
-        p.fills
-            .iter()
-            .map(|k| k.id.0)
-            .chain(p.strokes.iter().map(|k| k.id.0))
-            .chain(n.effects.iter().map(|k| k.id.0))
-            .chain(n.exports.iter().map(|k| k.id.0))
-            .chain(n.grids.iter().map(|k| k.id.0))
-            // The component properties' too, and the reactions' below.
-            .chain(n.props.iter().map(|k| k.id.0))
-            .chain(crate::prototype::item_ids(&n.reactions).map(|i| i.0))
-    });
+    let items = doc.nodes.values().flat_map(|n| n.item_ids().map(|i| i.0));
     let flows = doc
         .pages
         .iter()

@@ -20,6 +20,21 @@ pub use crate::typography::{
     TextStyle, VerticalAlign, WordBreak, WrapMode,
 };
 
+/// One of a node's keyed lists, whatever it holds (`Node::keyed_lists`).
+trait KeyedList {
+    fn ids(&self) -> Box<dyn Iterator<Item = crate::item::ItemId> + '_>;
+    fn first_duplicate(&self) -> Option<crate::item::ItemId>;
+}
+
+impl<T> KeyedList for Vec<Keyed<T>> {
+    fn ids(&self) -> Box<dyn Iterator<Item = crate::item::ItemId> + '_> {
+        Box::new(self.iter().map(|k| k.id))
+    }
+    fn first_duplicate(&self) -> Option<crate::item::ItemId> {
+        crate::item::first_duplicate(self)
+    }
+}
+
 /// A single node in the document tree.
 ///
 /// **Constructed by struct literal, inside this crate only** — the fields are
@@ -430,19 +445,38 @@ impl Node {
     /// check. Across lists and nodes an id may repeat. Files saved with a repeat
     /// are re-keyed on load (`item::rekey_repeats`).
     pub(crate) fn check_item_ids(&self) -> Result<(), crate::op::OpError> {
-        use crate::item::first_duplicate;
-        let dup = first_duplicate(&self.paint.fills)
-            .or_else(|| first_duplicate(&self.paint.strokes))
-            .or_else(|| first_duplicate(&self.effects))
-            .or_else(|| first_duplicate(&self.exports))
-            .or_else(|| first_duplicate(&self.grids))
-            .or_else(|| first_duplicate(&self.props))
-            .or_else(|| first_duplicate(&self.reactions))
-            .or_else(|| first_duplicate(&self.tracks));
-        match dup {
+        match self.first_duplicate_item() {
             Some(item) => Err(crate::op::OpError::DuplicateItemId(self.id, item)),
             None => Ok(()),
         }
+    }
+    /// The node's keyed lists — the one list of them, so a new
+    /// `Vec<Keyed<_>>` on `Node` is added here and both readers below see it.
+    fn keyed_lists(&self) -> [&dyn KeyedList; 8] {
+        [
+            &self.paint.fills,
+            &self.paint.strokes,
+            &self.effects,
+            &self.exports,
+            &self.grids,
+            &self.props,
+            &self.reactions,
+            &self.tracks,
+        ]
+    }
+    /// The first item id repeated within one of the node's keyed lists.
+    pub(crate) fn first_duplicate_item(&self) -> Option<crate::item::ItemId> {
+        self.keyed_lists()
+            .into_iter()
+            .find_map(KeyedList::first_duplicate)
+    }
+    /// Every item id the node holds, a reaction's nested actions' included —
+    /// all minted from the session's stream (`IdSource::mint_item`).
+    pub(crate) fn item_ids(&self) -> impl Iterator<Item = crate::item::ItemId> + '_ {
+        self.keyed_lists()
+            .into_iter()
+            .flat_map(KeyedList::ids)
+            .chain(crate::prototype::item_ids(&self.reactions))
     }
     pub fn parent(&self) -> Option<NodeId> {
         self.parent

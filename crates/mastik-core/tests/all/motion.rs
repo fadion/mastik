@@ -664,3 +664,25 @@ fn a_nested_instances_clock_follows_setting_by_setting() {
         "the delay followed, the repeat kept"
     );
 }
+
+/// A reopened file's track ids are reserved: a session on the same actor never
+/// re-mints one.
+///
+/// flip: `Node::keyed_lists` without `tracks` → fails at "past the track".
+#[test]
+fn a_loaded_track_id_is_never_minted_again() {
+    let (mut doc, mut ids, _, card) = screen();
+    let tracks = vec![track(&mut ids, Property::X, &[(0, 0.0), (400, 10.0)])];
+    let last = tracks[0].id;
+    doc.apply(&set(card, tracks)).expect("taken");
+    assert_eq!(
+        ids.next_seq(),
+        last.0.seq + 1,
+        "fixture: the track is the last id minted"
+    );
+    let loaded = round_trip(&doc);
+
+    let mut fresh = IdSource::new(0x7E);
+    mastik_core::reserve_existing_ids(&loaded, &mut fresh);
+    assert!(fresh.next_seq() > last.0.seq, "past the track");
+}
