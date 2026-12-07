@@ -48,7 +48,7 @@ impl MastikApp {
         let stroke = egui::Stroke::new(1.0, color::SELECT);
         painter.add(egui::Shape::line(pts.clone(), stroke));
         if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
-            painter.extend(egui::Shape::dashed_line(&[*last, *first], stroke, 3.0, 3.0));
+            crate::ui::dashed_poly(painter, &[*last, *first], stroke, crate::ui::Dash::Trace);
         }
     }
 }

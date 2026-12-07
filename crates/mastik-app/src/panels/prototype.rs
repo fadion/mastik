@@ -2571,8 +2571,9 @@ fn paint_link(
                 painter.add(egui::Shape::line(pts, stroke));
             }
             LinkLine::Dashed => {
-                for run in MastikApp::polyline_in_view(&pts, view, 6.0 + 4.0) {
-                    painter.extend(egui::Shape::dashed_line(&run, stroke, 6.0, 4.0));
+                let (on, off) = ui::Dash::Axis.on_off();
+                for run in MastikApp::polyline_in_view(&pts, view, on + off) {
+                    ui::dashed_poly(painter, &run, stroke, ui::Dash::Axis);
                 }
             }
             // Round dots the line's width across, a dash's length apart.
@@ -3449,9 +3450,6 @@ const PLACING_ALPHA: f32 = 0.5;
 /// How far either side of a scroll trigger's line a press takes it, in screen
 /// points: the line is a hairline, so it needs a band to be grabbed.
 const PAST_REACH: f32 = 4.0;
-/// The dash of prototype mode's marks: lines that stand for a place, not ink.
-const MARK_DASH: f32 = 4.0;
-const MARK_GAP: f32 = 3.0;
 
 impl MastikApp {
     /// `id`'s box in world space, bounding its quad.
@@ -3642,10 +3640,12 @@ impl MastikApp {
             Drag::ProtoMark { mark, .. } => Some(mark),
             _ => None,
         };
-        // Cut to the view: each dash is a shape of its own.
+        // Cut to the view: each dash is a shape of its own. Outlines, as the
+        // marks stand for a place, not ink.
         let dashed = |pts: &[egui::Pos2], stroke| {
-            for run in Self::polyline_in_view(pts, rect, MARK_DASH + MARK_GAP) {
-                painter.extend(egui::Shape::dashed_line(&run, stroke, MARK_DASH, MARK_GAP));
+            let (on, off) = ui::Dash::Outline.on_off();
+            for run in Self::polyline_in_view(pts, rect, on + off) {
+                ui::dashed_poly(painter, &run, stroke, ui::Dash::Outline);
             }
         };
         for [a, b] in self.snap_edges() {

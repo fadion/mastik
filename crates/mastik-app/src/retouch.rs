@@ -896,7 +896,7 @@ impl MastikApp {
             })
             .collect();
         for stroke in [under, over] {
-            painter.extend(egui::Shape::dashed_line(&ring, stroke, 4.0, 3.0));
+            crate::ui::dashed_poly(painter, &ring, stroke, crate::ui::Dash::Outline);
             let arm = (radius * 0.4).clamp(3.0, 8.0);
             painter.line_segment(
                 [at - egui::vec2(arm, 0.0), at + egui::vec2(arm, 0.0)],

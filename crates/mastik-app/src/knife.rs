@@ -19,9 +19,6 @@ pub const HINT: &str = "Drag through shapes to cut them · Shift for a straight 
 /// enough to keep a slow drag's line short, little enough to follow a curve.
 const STEP_PT: f64 = 2.0;
 
-/// The dashed line's dash and gap, in screen pt.
-const DASH_PT: f32 = 5.0;
-const GAP_PT: f32 = 4.0;
 
 /// How far the count's pill sits right of and above the line's end, in screen pt.
 const PILL_GAP: f32 = 10.0;
@@ -195,7 +192,7 @@ impl MastikApp {
             .map(|p| self.to_screen(*p, rect, ppp))
             .collect();
         let ink = egui::Stroke::new(1.5, color::MEASURE);
-        painter.extend(egui::Shape::dashed_line(&line, ink, DASH_PT, GAP_PT));
+        crate::ui::dashed_poly(painter, &line, ink, crate::ui::Dash::Trace);
         // Each crossing becomes an anchor of the pieces, so it wears an anchor's marker.
         for p in &drag.dots {
             crate::canvas::paint_anchor(painter, self.to_screen(*p, rect, ppp), color::POINT);

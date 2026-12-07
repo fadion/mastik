@@ -29,10 +29,6 @@ pub(crate) const LABELS_MAX: usize = HOME_ROW.len() * HOME_ROW.len();
 /// How far each outline stands off its layer's bounds, in points.
 const OUTSET: f32 = 3.0;
 
-/// A group's or frame's dashed outline: the entered instance's dash, so the two
-/// dashed boundaries on the canvas read alike.
-const DASH: f32 = 4.0;
-const GAP: f32 = 3.0;
 
 /// The air in a label: a main's chip's, tighter than a badge's, since a view can
 /// carry eighty of them.
@@ -1297,7 +1293,7 @@ fn outline(painter: &egui::Painter, b: egui::Rect, dashed: bool, hue: egui::Colo
         ];
         if dashed {
             let closed = [corners[0], corners[1], corners[2], corners[3], corners[0]];
-            painter.extend(egui::Shape::dashed_line(&closed, stroke, DASH, GAP));
+            crate::ui::dashed_poly(painter, &closed, stroke, crate::ui::Dash::Outline);
         } else {
             painter.add(egui::Shape::closed_line(corners.to_vec(), stroke));
         }

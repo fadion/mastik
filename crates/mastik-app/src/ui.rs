@@ -774,7 +774,40 @@ pub fn dashed_rect(painter: &egui::Painter, r: egui::Rect, stroke: egui::Stroke)
         r.left_bottom(),
         r.left_top(),
     ];
-    painter.extend(egui::Shape::dashed_line(&pts, stroke, 5.0, 3.0));
+    dashed_poly(painter, &pts, stroke, Dash::Outline);
+}
+
+/// The dash rhythms the canvas draws with, in screen points; a dashed line over
+/// the canvas takes one of these by what it is, never its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dash {
+    /// 4 on, 3 off: an outline — a group's or entered instance's boundary, a
+    /// slice, Clone's source ring, a dashed rect.
+    Outline,
+    /// 3 on, 3 off: a run a gesture has not committed — the lasso's closing run,
+    /// the knife's cut, a text's guide extension.
+    Trace,
+    /// 6 on, 4 off: a long reference line across the canvas — a mirror axis, a
+    /// prototype connection's run.
+    Axis,
+}
+
+impl Dash {
+    /// The dash and the gap after it.
+    pub const fn on_off(self) -> (f32, f32) {
+        match self {
+            Self::Outline => (4.0, 3.0),
+            Self::Trace => (3.0, 3.0),
+            Self::Axis => (6.0, 4.0),
+        }
+    }
+}
+
+/// The polyline `pts` dashed in `dash`'s rhythm; a closed outline repeats its
+/// first point at the end.
+pub fn dashed_poly(painter: &egui::Painter, pts: &[egui::Pos2], stroke: egui::Stroke, dash: Dash) {
+    let (on, off) = dash.on_off();
+    painter.extend(egui::Shape::dashed_line(pts, stroke, on, off));
 }
 
 /// The size a [`canvas_pill`] saying `text` takes, for a caller that places it

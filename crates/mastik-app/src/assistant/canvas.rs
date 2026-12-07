@@ -326,7 +326,7 @@ impl MastikApp {
                 [r.right_bottom(), r.left_bottom()],
                 [r.left_bottom(), r.left_top()],
             ] {
-                p.extend(egui::Shape::dashed_line(&side, stroke, 5.0, 3.0));
+                crate::ui::dashed_poly(&p, &side, stroke, crate::ui::Dash::Outline);
             }
         }
         // A layer on another page has no place here to outline.

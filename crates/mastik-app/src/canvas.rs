@@ -26,7 +26,7 @@ use crate::session::{EditInk, EditorSession, InkLog};
 use crate::snap;
 use crate::theme::{self, color, icon};
 use crate::tools::{self, ClickCreate, Tool};
-use crate::ui::{Frame2, color_to_egui};
+use crate::ui::{self, Frame2, color_to_egui};
 use crate::view::Camera;
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
@@ -7990,12 +7990,7 @@ impl MastikApp {
         }
         let reach = along.normalized() * (along.length() + HANDLE_STEP_OVERHANG_PX);
         let ink = egui::Stroke::new(1.0, color::MEASURE);
-        painter.extend(egui::Shape::dashed_line(
-            &[a - reach, a + reach],
-            ink,
-            4.0,
-            4.0,
-        ));
+        ui::dashed_poly(painter, &[a - reach, a + reach], ink, ui::Dash::Trace);
         // As [`segment_readout`] and the Rotation field count: clockwise from
         // the right, since y grows down, −180…180. `+ 0.0` turns a `-0` into `0`.
         let degrees = f64::from(along.y)
@@ -9958,10 +9953,6 @@ impl MastikApp {
         ppp: f32,
         offset: egui::Vec2,
     ) {
-        /// The guide extension's dash.
-        const DASH: f32 = 3.0;
-        const GAP: f32 = 3.0;
-
         let stroke = egui::Stroke::new(1.0, color::SELECT_DIM);
         for id in self.session.selection.ids() {
             let Some(layout) = self.session.preview_text_layout(*id) else {
@@ -9978,9 +9969,7 @@ impl MastikApp {
             // `Shape::dashed_line` takes a polyline, so repeat the first corner.
             let mut closed: Vec<egui::Pos2> = quad.iter().map(|p| *p + offset).collect();
             closed.push(closed[0]);
-            for shape in egui::Shape::dashed_line(&closed, stroke, DASH, GAP) {
-                painter.add(shape);
-            }
+            ui::dashed_poly(painter, &closed, stroke, ui::Dash::Trace);
         }
     }
 
@@ -10845,12 +10834,8 @@ impl MastikApp {
             return;
         };
         let edge = egui::Stroke::new(1.0, color::COMPONENT);
-        painter.extend(egui::Shape::dashed_line(
-            &[q[0], q[1], q[2], q[3], q[0]],
-            edge,
-            4.0,
-            3.0,
-        ));
+        let closed = [q[0], q[1], q[2], q[3], q[0]];
+        ui::dashed_poly(painter, &closed, edge, ui::Dash::Outline);
     }
 
     /// Every frame's name, drawn under the selection chrome.
@@ -11203,12 +11188,8 @@ impl MastikApp {
                 Point::new(bx.x0, bx.y0),
             ]
             .map(|c| self.to_screen(*world * c, rect, ppp));
-            painter.extend(egui::Shape::dashed_line(
-                &corners,
-                egui::Stroke::new(1.5, color::SELECT),
-                4.0,
-                3.0,
-            ));
+            let stroke = egui::Stroke::new(1.5, color::SELECT);
+            ui::dashed_poly(painter, &corners, stroke, ui::Dash::Outline);
         }
     }
 
@@ -11341,7 +11322,12 @@ impl MastikApp {
             let stroke = egui::Stroke::new(1.0, color::SELECT_DIM);
             for (a, b, explicit) in lines.lines {
                 let [a, b] = [a, b].map(|p| self.to_screen(world * p, rect, ppp) + offset);
-                let (dash, gap) = if explicit { (4.0, 3.0) } else { (1.5, 2.5) };
+                // An implicit track's line is dotted, finer than any dash, so it
+                // reads as less than the lines the person wrote.
+                let (dash, gap) = match explicit {
+                    true => ui::Dash::Outline.on_off(),
+                    false => (1.5, 2.5),
+                };
                 if let Some(ends) = Self::dashed_in_view(a, b, rect, dash + gap) {
                     painter.extend(egui::Shape::dashed_line(&ends, stroke, dash, gap));
                 }
