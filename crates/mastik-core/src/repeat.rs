@@ -205,6 +205,57 @@ pub fn flow_parent(doc: &Document, members: &[NodeId]) -> Option<NodeId> {
         .then_some(parent)
 }
 
+/// Why the editor's Repeat refuses a selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// A layer to repeat is locked.
+    Locked,
+    /// A group holding a layer to repeat is locked.
+    LockedGroup,
+    /// The layers do not share one parent, which [`repeat`] takes as given.
+    Parents,
+    /// An auto layout would move or misplace the copies ([`layout_refusal`]).
+    Layout(&'static str),
+}
+
+impl Refusal {
+    /// The sentence the card and the menus show.
+    pub fn says(self) -> &'static str {
+        match self {
+            Refusal::Locked => "This layer is locked",
+            Refusal::LockedGroup => "A group containing this layer is locked",
+            Refusal::Parents => "Repeat takes layers that share one parent",
+            Refusal::Layout(why) => why,
+        }
+    }
+}
+
+/// Why `way` cannot repeat the outermost selected layers `roots`, or `None`;
+/// an empty selection is the caller's to refuse, in its own words.
+pub fn refusal(doc: &Document, roots: &[NodeId], way: Way) -> Option<Refusal> {
+    let first = roots.first()?;
+    if roots
+        .iter()
+        .any(|id| doc.get(*id).is_some_and(|n| n.locked()))
+    {
+        return Some(Refusal::Locked);
+    }
+    if roots
+        .iter()
+        .any(|id| crate::is_effectively_locked(doc, *id))
+    {
+        return Some(Refusal::LockedGroup);
+    }
+    let parent = doc.get(*first).and_then(|n| n.parent());
+    if roots
+        .iter()
+        .any(|id| doc.get(*id).and_then(|n| n.parent()) != parent)
+    {
+        return Some(Refusal::Parents);
+    }
+    layout_refusal(doc, roots, way).map(Refusal::Layout)
+}
+
 /// Why `way` cannot repeat `members` where they stand, or `None`. A ring is
 /// refused anywhere an auto layout would move it ([`in_layout`]); a line in a
 /// layout's own items lets the layout space the copies, and so does a grid in a

@@ -290,29 +290,10 @@ impl MastikApp {
     pub(crate) fn repeat_refusal_for(&self, way: Way) -> Option<&'static str> {
         let doc = &self.session.doc;
         let roots = build::outermost(doc, self.session.selection.ids());
-        let Some(first) = roots.first() else {
+        if roots.is_empty() {
             return Some(crate::menu::NEEDS_SELECTION);
-        };
-        if roots
-            .iter()
-            .any(|id| doc.get(*id).is_some_and(|n| n.locked()))
-        {
-            return Some("This layer is locked");
         }
-        if roots
-            .iter()
-            .any(|id| mastik_core::is_effectively_locked(doc, *id))
-        {
-            return Some("A group containing this layer is locked");
-        }
-        let parent = doc.get(*first).and_then(|n| n.parent());
-        if roots
-            .iter()
-            .any(|id| doc.get(*id).and_then(|n| n.parent()) != parent)
-        {
-            return Some("Repeat takes layers that share one parent");
-        }
-        repeat::layout_refusal(doc, &roots, way)
+        repeat::refusal(doc, &roots, way).map(repeat::Refusal::says)
     }
 
     /// The point the ring turns about: one layer's transform origin, or a
