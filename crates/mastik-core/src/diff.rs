@@ -741,7 +741,9 @@ impl<'d> Differ<'d> {
                     }
                 }
             }
-            (Value::Array(x), Value::Array(y)) if keyed(x) && keyed(y) => {
+            (Value::Array(x), Value::Array(y))
+                if crate::io::keyed_by_id(x) && crate::io::keyed_by_id(y) =>
+            {
                 self.compare_keyed(path, key, x, y, out);
             }
             _ => out.push(self.whole(path, key, a, b)),
@@ -1453,13 +1455,6 @@ impl Differ<'_> {
             _ => None,
         }
     }
-}
-
-/// Whether a list's items are matched by id: every one an object carrying one.
-fn keyed(items: &[Value]) -> bool {
-    items
-        .iter()
-        .all(|v| v.get("id").is_some_and(Value::is_string))
 }
 
 fn without_id(v: &Value) -> Value {

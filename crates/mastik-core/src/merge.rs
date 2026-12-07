@@ -251,16 +251,7 @@ fn label(path: &str) -> &str {
     path.strip_prefix('.').unwrap_or(path)
 }
 
-/// Whether every element is an object with a string `id`, all different. An empty
-/// list qualifies, so a list one side emptied still merges by record.
-fn keyed(list: &[Value]) -> bool {
-    let mut seen = std::collections::HashSet::new();
-    list.iter().all(|v| {
-        v.get("id")
-            .and_then(Value::as_str)
-            .is_some_and(|id| seen.insert(id.to_string()))
-    })
-}
+use crate::io::keyed_by_id as keyed;
 
 /// Whether every element is a string, all different.
 fn distinct_strings(list: &[Value]) -> bool {

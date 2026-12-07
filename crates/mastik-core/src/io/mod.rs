@@ -62,6 +62,19 @@ pub enum IoError {
     Integrity(String),
 }
 
+/// Whether a saved list's items are matched by id, as `diff` and `merge` read
+/// one: every element an object with a string `id`, all different. An empty
+/// list qualifies, so a list one side emptied still pairs by record; a repeated
+/// id falls back to position, since two items would pair to one.
+pub(crate) fn keyed_by_id(list: &[serde_json::Value]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    list.iter().all(|v| {
+        v.get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| seen.insert(id))
+    })
+}
+
 /// Serialize to native JSON bytes.
 ///
 /// Deterministic (invariant 9): nodes are emitted sorted by id and every field
