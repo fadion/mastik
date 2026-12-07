@@ -286,6 +286,44 @@ fn repoint_image_leaves_a_kits_style_alone() {
     assert_eq!(restyled, vec![own]);
 }
 
+/// A table's picture column follows the picture too, so a reduced picture's
+/// original leaves the file and a list refill draws the new one.
+/// flip: `repoint_image` without its data-set loop → fails at "the column".
+#[test]
+fn repoint_image_moves_a_tables_picture_column() {
+    let mut ids = crate::IdSource::new(0x2EB);
+    let mut doc = Document::new(ids.mint());
+    let (old, new) = (crate::ImageId("old".into()), crate::ImageId("new".into()));
+    let set = crate::list::DataSet {
+        id: ids.mint_data_set(),
+        name: "rows.csv".into(),
+        table: Default::default(),
+        source: None,
+        pictures: vec![
+            ("a.png".into(), old.clone()),
+            ("b.png".into(), crate::ImageId("other".into())),
+        ],
+    };
+    doc.apply(&Transaction(vec![Operation::InsertDataSet {
+        set: Box::new(set),
+        index: 0,
+    }]))
+    .expect("a table");
+    let ops = repoint_image(&doc, &old, &new, 1.0);
+    let Some(Operation::SetDataSet {
+        set: Some(next), ..
+    }) = ops.first()
+    else {
+        panic!("the column: {ops:?}");
+    };
+    assert_eq!(next.pictures[0].1, new);
+    assert_eq!(
+        next.pictures[1].1,
+        crate::ImageId("other".into()),
+        "the rest kept"
+    );
+}
+
 /// Picking a shape takes the largest box of it inside the window and the picture,
 /// about the window's centre.
 #[test]

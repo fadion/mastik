@@ -243,22 +243,9 @@ pub(crate) fn downscale(doc: &mut Document, list: &[Downscale]) {
             });
         }
         let scale = f64::from(entry.width) / f64::from(e.width.max(1));
+        // A table's picture column follows too: its rows draw when a list
+        // refills in play.
         ops.extend(mastik_core::edit::repoint_image(doc, id, &new, scale));
-        // A table's rows draw their pictures when a list refills in play.
-        for set in doc.data_sets() {
-            if set.pictures.iter().any(|(_, p)| p == id) {
-                let mut next = set.clone();
-                for (_, p) in &mut next.pictures {
-                    if p == id {
-                        *p = new.clone();
-                    }
-                }
-                ops.push(Operation::SetDataSet {
-                    id: set.id,
-                    set: Some(Box::new(next)),
-                });
-            }
-        }
         if doc.apply(&Transaction(ops)).is_err() {
             continue;
         }

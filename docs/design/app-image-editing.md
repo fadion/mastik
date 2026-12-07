@@ -108,7 +108,8 @@ Part of §9.4.
     with transparency holds PNG, the dropdown dimmed with that reason); **Quality** (`icon::GAUGE`, 85) dimmed with its reason for
     PNG. *Now* and *After, about* sizes; the after figure is **measured**, encoded on a worker as
     the settings move, one encode at a time, and *Reduce* waits for it. It acts on the picture, not
-    the layer: every layer and style showing it moves onto the smaller one (`edit::repoint_image`),
+    the layer: every layer, style and table picture column showing it moves onto the smaller one
+    (`edit::repoint_image`),
     since a reduce leaving the original for the others would not shrink the file. A vendored main
     in the kit vault keeps the original, since only a kit verb edits it: an instance's new picture
     then stands as an override a kit update keeps. Crops,

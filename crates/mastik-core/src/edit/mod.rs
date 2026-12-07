@@ -2206,8 +2206,9 @@ pub fn reshape_box(doc: &Document, res: &Resolved, id: NodeId, to: Rect) -> Tran
 /// matches what [`resize_layer`] writes.
 const MIN_CROP: f64 = 1.0;
 
-/// The writes that make every layer and style showing the picture `from` show
-/// `to` instead, framing and adjustments kept: what *Reduce picture…* commits,
+/// The writes that make every layer, style and table picture column showing the
+/// picture `from` show `to` instead, framing and adjustments kept: what *Reduce
+/// picture…*, *Retouch* and *Apply crop* commit, and the prototype export's downscale,
 /// since a reduce that left the other layers on the original would not make
 /// the file any smaller. A vendored main in the kit vault and a kit's style keep
 /// `from`: only a kit verb edits them, and an instance's new picture then stands
@@ -2271,6 +2272,22 @@ pub fn repoint_image(
             ops.push(Operation::SetStyleValue {
                 id: style.id,
                 value,
+            });
+        }
+    }
+    // A table's picture column too: its rows draw the picture when a list
+    // refills, and naming the old one would keep it in the file.
+    for set in doc.data_sets() {
+        if set.pictures.iter().any(|(_, p)| p == from) {
+            let mut next = set.clone();
+            for (_, p) in &mut next.pictures {
+                if p == from {
+                    *p = to.clone();
+                }
+            }
+            ops.push(Operation::SetDataSet {
+                id: set.id,
+                set: Some(Box::new(next)),
             });
         }
     }
