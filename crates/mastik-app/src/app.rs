@@ -2271,6 +2271,7 @@ impl MastikApp {
                 "Preview",
                 "Frame templates",
                 crate::panels::GRID_CSS_FOLD,
+                crate::panels::ITEM_LIMITS_FOLD,
             ]
             .into_iter()
             .chain(crate::panels::IMAGE_FOLDED)

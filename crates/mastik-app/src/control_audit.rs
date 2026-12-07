@@ -2485,7 +2485,7 @@ fn sweep_on(theme: Theme) {
         let frame = app.session.selection.ids()[0];
         let child = app.session.doc.get(frame).unwrap().children()[0];
         app.session.selection.set_one(child);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        app.collapsed_panels.remove(crate::panels::ITEM_LIMITS_FOLD);
         let found = inspector(&ctx, &mut app);
         // The floor counts the whole column, so the card's own reach is shown
         // apart: a limit field swept on the *Min width* row of the open fold.
@@ -2498,7 +2498,6 @@ fn sweep_on(theme: Theme) {
         );
         // Open through the hover pass too, which draws the card again.
         check(name, app, found);
-        ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("flex-item-limits")));
     }
     // The colour picker's Pattern and Mesh faces on a rect's fill.
     for (name, mesh) in [("picker, pattern", false), ("picker, mesh", true)] {

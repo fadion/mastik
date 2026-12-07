@@ -55,6 +55,9 @@ use mastik_core::{NodeId, NodeKind, Operation, Transaction};
 mod grid;
 pub(crate) use grid::CSS_FOLD as GRID_CSS_FOLD;
 
+/// The Item card's *Min / max* fold, in `collapsed_panels`: shut by default.
+pub(crate) const ITEM_LIMITS_FOLD: &str = "Item limits";
+
 /// Flex's alignment as a picture that is its own control — the flow well and the
 /// rows under it — in place of three dropdowns.
 mod flow;
@@ -2423,16 +2426,13 @@ impl MastikApp {
             [i.min_width, i.max_width, i.min_height, i.max_height].map(|d| d != Dimension::Auto)
         };
         let set = shared(items, pattern).map(|p| p.iter().filter(|s| **s).count());
-        let key = egui::Id::unique("flex-item-limits");
-        let open = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
         let summary = match set {
             None => ui::MIXED_WORD.to_owned(),
             Some(0) => "All auto".to_owned(),
             Some(n) => format!("{n} set"),
         };
-        if ui::fold_rule_noted(ui, "Min / max", open, 0, Some(&summary)).clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp(key, !open));
-        }
+        // Kept with the app's other folds, shut until opened.
+        let open = self.card_fold_noted(ui, ITEM_LIMITS_FOLD, "Min / max", 0, Some(&summary));
         if !open {
             return;
         }
@@ -4731,7 +4731,9 @@ mod tests {
         draw(&mut s.app, vec![s.a]);
         draw(&mut s.app, vec![s.frame, s.a]);
         // The limits' disclosure open, and uneven padding (opens the side fields).
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        s.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         let tx = s
             .app
             .flex_tx(&[s.frame], |f| f.padding = [4.0, 8.0, 12.0, 16.0]);
@@ -7092,8 +7094,9 @@ mod tests {
         });
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
-        p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        p.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let nows: Vec<(String, bool)> = shapes
@@ -7137,8 +7140,9 @@ mod tests {
         assert!(s.app.field_var(key).is_some(), "the fixture: bound");
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
-        p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        p.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let held = shapes.iter().any(|cs| match &cs.shape {
@@ -7687,8 +7691,9 @@ mod tests {
         assert!(reach <= 284.5, "and while painting: {reach}");
 
         let mut p = Panel::new(p.app, MastikApp::inspector_item);
-        p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        p.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let reach = card_reach(&mut p);
         assert!(reach <= 284.5, "the Item card fits: {reach}");

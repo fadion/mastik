@@ -8174,7 +8174,9 @@ impl MastikApp {
     /// The custom dash list: comma-separated lengths read as on, off, on, off…
     ///
     /// Buffered and applied on defocus, or each keystroke would be an undo step.
-    /// An unparseable list leaves the model alone rather than turning the stroke solid.
+    /// An unparseable list leaves the model alone rather than turning the stroke
+    /// solid, and stays in the field ringed, its reason under it, until it is
+    /// fixed or `Escape` drops it, as every field that refuses what was typed.
     fn dash_list_field(
         &mut self,
         ui: &mut egui::Ui,
@@ -8189,48 +8191,42 @@ impl MastikApp {
             _ => dash_list_text(&s.dashes),
         };
         let mut out = None;
-        // `ui::text_field` has no leading glyph, so its numbers are kept here.
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-        )]
-        let resp = ui::field_row(ui, egui::vec2(width, cell), |ui| {
-            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            ui.label(theme::icon_text(
-                icon::LIST_DASHES,
-                ui::CONTROL_GLYPH_PT,
-                theme::text::faint(),
-            ));
-            let font = egui::FontId::proportional(ui::CONTROL_PT);
-            let pad = ui::edit_frame(ui, &font, cell - ui::FIELD_BORDER_H, 0.0);
-            pad.add(
-                ui,
-                f32::INFINITY,
-                egui::TextEdit::singleline(&mut text)
-                    .id(egui::Id::unique(("stroke-dash-list", index)))
-                    .hint_text(egui::RichText::new("5, 10").size(ui::CONTROL_PT))
-                    .font(font),
-            )
-        });
+        let id = egui::Id::unique(("stroke-dash-list", index));
+        let focused = ui.ctx().memory(|m| m.has_focus(id));
+        let refused = editing && !focused && parse_dash_list(&text).is_none();
+        let field = ui::GlyphField {
+            refused,
+            id: Some(id),
+            ..ui::GlyphField::new(icon::LIST_DASHES, "5, 10")
+        };
+        let (resp, _) = ui::text_field_glyph(ui, egui::vec2(width, cell), &mut text, field);
         // valve-gate-not-a-commit: a TextEdit; changed() only stashes, lost_focus() parses.
         if resp.gained_focus() || resp.changed() {
             self.stroke_dash_text = Some((index, text.clone()));
         }
         if editing && resp.lost_focus() {
-            self.stroke_dash_text = None;
-            // Compared against the printed text: the print rounds, so a bare click
-            // would rewrite an imported `5.0000000001` to `5`.
-            if let Some(dashes) = parse_dash_list(&text)
-                && text != dash_list_text(&s.dashes)
-                && ui::defocus_commits(&resp)
-            {
-                out = Some(Stroke {
-                    dashes,
-                    ..s.clone()
-                });
+            let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            match parse_dash_list(&text) {
+                // Kept, ringed, until fixed; `Escape` lets it go.
+                None if !escaped => {}
+                None => self.stroke_dash_text = None,
+                Some(dashes) => {
+                    self.stroke_dash_text = None;
+                    // Compared against the printed text: the print rounds, so a bare
+                    // click would rewrite an imported `5.0000000001` to `5`.
+                    if text != dash_list_text(&s.dashes) && ui::defocus_commits(&resp) {
+                        out = Some(Stroke {
+                            dashes,
+                            ..s.clone()
+                        });
+                    }
+                }
             }
         }
         resp.on_hover_text("Lengths alternating ink and gap, e.g. 5, 10, 15");
+        if refused {
+            ui::field_refusal(ui, "Type lengths separated by commas, like 5, 10");
+        }
         out
     }
     /// Which entry of `list` this panel is currently carrying, if any.
@@ -24509,6 +24505,28 @@ mod dash_list_field_tests {
             "fixture: the field reported lost_focus and cleared its buffer"
         );
         assert_eq!(out, None, "and it wrote nothing back");
+    }
+
+    /// A list that does not parse stays in the field when focus leaves, writing
+    /// nothing, so it can be fixed rather than retyped.
+    /// flip: clear `stroke_dash_text` on every `lost_focus` → fails at "kept".
+    #[test]
+    fn a_refused_dash_list_is_kept_in_the_field() {
+        let ctx = crate::theme::test_context();
+        let (mut app, s) = app_and_stroke(&ctx, vec![4.0, 2.0]);
+        assert_eq!(
+            parse_dash_list("4, x"),
+            None,
+            "fixture: the text is refused"
+        );
+        assert_eq!(frame(&ctx, &mut app, &s, true, Some("4, x")), None);
+        let out = frame(&ctx, &mut app, &s, false, None);
+        assert_eq!(out, None, "nothing written");
+        assert_eq!(
+            app.stroke_dash_text,
+            Some((0, "4, x".to_string())),
+            "kept, ringed, until fixed or dropped"
+        );
     }
 
     /// The focused dash list wears one typing edge, the row's.

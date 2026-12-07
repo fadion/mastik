@@ -5486,8 +5486,8 @@ impl MastikApp {
     ) {
         let key = (id, c);
         let open = !self.widths_folded.contains(&key);
-        let (head, _) = ui::fold_head(ui, "Widths", open);
-        if head.clicked() {
+        // A fold inside a card: `fold_rule`, not a pane's `fold_head`.
+        if ui::fold_rule(ui, "Widths", open, 0).clicked() {
             match open {
                 true => self.widths_folded.insert(key),
                 false => self.widths_folded.remove(&key),

@@ -713,13 +713,13 @@ impl MastikApp {
         let p = ui.painter();
         p.rect_filled(rect, CAPSULE_H / 2.0, color::text_a(26));
         // `ui::typing_edge`'s ink at the capsule's own round corner, which
-        // `typing_edge` (a field's corner) would not follow.
-        p.rect_stroke(
-            rect,
-            CAPSULE_H / 2.0,
-            egui::Stroke::new(1.0, color::accent_700()),
-            egui::StrokeKind::Inside,
-        );
+        // `typing_edge` (a field's corner) would not follow; a refused name rings
+        // it as any refused field is (`ui::refused_stroke`).
+        let edge = match n.refusal {
+            Some(_) => ui::refused_stroke(),
+            None => egui::Stroke::new(1.0, color::accent_700()),
+        };
+        p.rect_stroke(rect, CAPSULE_H / 2.0, edge, egui::StrokeKind::Inside);
         let mid = rect.center().y;
         let sw = egui::Rect::from_min_size(
             egui::pos2(rect.left() + 12.0, mid - 7.0),
@@ -764,11 +764,7 @@ impl MastikApp {
             return;
         }
         if let Some(why) = &n.refusal {
-            ui.label(
-                egui::RichText::new(why)
-                    .size(ui::CAPTION_PT)
-                    .color(theme::text::muted()),
-            );
+            ui::field_refusal(ui, why);
         } else {
             ui.label(
                 egui::RichText::new(crate::input::keys("Enter to create · Esc to cancel"))
