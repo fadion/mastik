@@ -9,6 +9,7 @@
 //! values (a fill list, a transform) in their serde form.
 
 use crate::build::{self, Axis, Edge, ZMove};
+// `n` with the noun that counts it: "1 match", "3 matches".
 use crate::container::{Display, Insets, LayoutItem};
 use crate::document::Document;
 use crate::effect::Effect;
@@ -25,6 +26,7 @@ use crate::style::{StyleId, StyleSlot, StyleValue};
 use crate::svg_in::ImageSink;
 use crate::typography::{CharAttr, Length, ParaAttr};
 use crate::variable::{Cell, CollectionId, ModeId, VarId, VarKind};
+use crate::words::count_as as plural;
 use kurbo::Affine;
 use rustc_hash::FxHashSet;
 use serde_json::{Map, Value};
@@ -1978,11 +1980,6 @@ fn model_key<'a>(model: &str, param: &'a str) -> &'a str {
         "BoundField" => "field",
         _ => param,
     }
-}
-
-/// `n` with the noun that counts it: "1 match", "3 matches".
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// The verb called `name`.

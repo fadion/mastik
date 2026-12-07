@@ -6,6 +6,7 @@
 //! the run exits with the worst document's code: 0 when all passed, 1 when one
 //! failed, 2 when one could not be read or checked.
 
+use mastik_core::words::count;
 use mastik_core::{Document, NodeId};
 use serde_json::{Value, json};
 
@@ -245,11 +246,6 @@ fn name_ids(doc: &Document, list: &mut Value) {
     }
 }
 
-/// "1 finding", "3 findings".
-fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 /// `check layout`: each placement issue on the page with its layers' names, and
 /// whether there were none.
 fn layout(mut doc: Document, page: Option<&str>) -> Result<Outcome, String> {
@@ -275,14 +271,14 @@ fn layout(mut doc: Document, page: Option<&str>) -> Result<Outcome, String> {
     }
     let more = answer["more"].as_u64().unwrap_or(0) as usize;
     if more > 0 {
-        text.push_str(&format!("and {} not listed\n", count(more, "more", "more")));
+        text.push_str(&format!("and {more} more not listed\n"));
     }
     let total = issues.len() + more;
     let checked = answer["checked"].as_u64().unwrap_or(0) as usize;
     text.push_str(&format!(
         "{} on {}\n",
-        count(total, "issue", "issues"),
-        count(checked, "layer", "layers")
+        count(total, "issue"),
+        count(checked, "layer")
     ));
     Ok(Outcome {
         text,
@@ -314,7 +310,7 @@ fn review(doc: &Document, page: Option<&str>) -> Result<Outcome, String> {
     }
     text.push_str(&format!(
         "{} on {} layers\n",
-        count(found.len(), "finding", "findings"),
+        count(found.len(), "finding"),
         scope.layers.len()
     ));
     let mut json = to_json(&scope, &found);

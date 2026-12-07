@@ -24,6 +24,7 @@ use mastik_core::typography::{Length, TextStyle};
 use mastik_core::variable::{
     self, Cell, Collection, CollectionId, Mode, ModeId, VarId, VarKind, Variable,
 };
+use mastik_core::words::count;
 use mastik_core::{
     Brush, BrushSource, Described, Document, Effect, EffectKind, IdSource, Keyed, NodeId,
     Operation, Transaction,
@@ -2541,13 +2542,6 @@ fn group_of(path: &[String]) -> String {
     match path.split_last() {
         Some((_, [])) | None => String::new(),
         Some((_, g)) => g.join(" / "),
-    }
-}
-
-fn count(n: usize, what: &str) -> String {
-    match n {
-        1 => format!("1 {what}"),
-        n => format!("{n} {what}s"),
     }
 }
 
