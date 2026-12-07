@@ -76,6 +76,52 @@ pub enum Fallback {
     Variable,
 }
 
+/// Where a [`Notice`] is said: the app's player, or an exported prototype.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Audience {
+    App,
+    Export,
+}
+
+impl Notice {
+    /// The notice as one sentence, the same words in every player but for where
+    /// scripts are missing.
+    pub fn sentence(&self, at: Audience) -> String {
+        match self {
+            Notice::Missing { .. } => "An action names something not there; it was skipped".into(),
+            Notice::Expression { error, .. } => format!("An expression does not read: {error}"),
+            Notice::Script { name, message } => format!("{name} failed: {message}"),
+            Notice::ScriptNeedsInput { name } => {
+                format!("{name} asks for input, which play cannot give")
+            }
+            Notice::ScriptsOff => match at {
+                Audience::App => "Scripts do not run in this player".into(),
+                Audience::Export => "Scripts do not run in an exported prototype".into(),
+            },
+            Notice::Fallback(Fallback::Screen) => {
+                "The frame playing was deleted; back to the start".into()
+            }
+            Notice::Fallback(Fallback::Overlay) => "The overlay showing was deleted".into(),
+            Notice::Fallback(Fallback::Variable) => "A variable playing was deleted".into(),
+            Notice::Loop => "Reactions set each other off too deep; stopped there".into(),
+            Notice::ScrollFrameGone { .. } => {
+                "A scroll trigger watches a frame that is gone; it never fires".into()
+            }
+            Notice::TableFull { table, .. } => format!(
+                "Skipped Add row: {table} holds {} rows, the most a table can",
+                mastik_core::words::grouped(mastik_core::chart::MAX_ROWS as u64)
+            ),
+        }
+    }
+
+    /// Whether the viewer is shown the notice at `at`, rather than only a
+    /// console: in the app every one; in an exported prototype, which a viewer
+    /// cannot fix, only missing scripts, which change what plays.
+    pub fn shown(&self, at: Audience) -> bool {
+        at == Audience::App || matches!(self, Notice::ScriptsOff)
+    }
+}
+
 /// Something the engine cannot do itself and asks of the shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {

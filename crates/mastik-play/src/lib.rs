@@ -33,7 +33,8 @@ mod tests;
 pub use actions::reversed;
 pub use input::Input;
 pub use player::{
-    Fallback, ModeRow, Notice, OpenedRow, Player, Request, Start, StartError, ValueError, ValueRow,
+    Audience, Fallback, ModeRow, Notice, OpenedRow, Player, Request, Start, StartError, ValueError,
+    ValueRow,
 };
 pub use rows::TableRow;
 pub use scene::{Hotspot, Layer, Patch, Scene};

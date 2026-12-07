@@ -304,33 +304,7 @@ pub(crate) fn to_screen(pos: egui::Pos2, rect: egui::Rect, scale: f32) -> Point 
 
 /// What a notice says, in the app's words.
 pub(crate) fn notice_text(n: &Notice) -> String {
-    use mastik_play::Fallback;
-    match n {
-        Notice::Missing { .. } => "An action names something not there; it was skipped".into(),
-        Notice::Expression { error, .. } => format!("An expression does not read: {error}"),
-        Notice::Script { name, message } => format!("{name} failed: {message}"),
-        Notice::ScriptNeedsInput { name } => {
-            format!("{name} asks for input, which play cannot give")
-        }
-        Notice::ScriptsOff => "Scripts do not run in this player".into(),
-        Notice::Fallback(Fallback::Screen) => {
-            "The frame playing was deleted; back to the start".into()
-        }
-        Notice::Fallback(Fallback::Overlay) => "The overlay showing was deleted".into(),
-        Notice::Fallback(Fallback::Variable) => "A variable playing was deleted".into(),
-        Notice::Loop => "Reactions set each other off too deep; stopped there".into(),
-        Notice::ScrollFrameGone { .. } => {
-            "A scroll trigger watches a frame that is gone; it never fires".into()
-        }
-        Notice::TableFull { table, .. } => {
-            let n = mastik_core::chart::MAX_ROWS;
-            format!(
-                "Skipped Add row: {table} holds {},{:03} rows, the most a table can",
-                n / 1000,
-                n % 1000
-            )
-        }
-    }
+    n.sentence(mastik_play::Audience::App)
 }
 
 /// An egui key as the player names it, for a key trigger: the same name the

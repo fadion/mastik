@@ -6179,3 +6179,23 @@ fn played_rows_survive_a_live_edit_that_leaves_their_table() {
     click(&mut p, 160.0, 310.0);
     assert_eq!(names(&p), ["Z"], "the row opened, row 2, deleted");
 }
+
+/// A notice reads the same in the app and an export but for where scripts are
+/// missing, and an export shows the viewer only that one.
+/// flip: `Notice::shown` answering true for every notice → fails at "a loop
+/// goes to the console".
+#[test]
+fn a_notice_reads_alike_in_both_players() {
+    use crate::Audience::{App, Export};
+    use crate::Fallback;
+    let gone = Notice::Fallback(Fallback::Overlay);
+    assert_eq!(gone.sentence(App), gone.sentence(Export));
+    assert_eq!(gone.sentence(Export), "The overlay showing was deleted");
+    assert_ne!(
+        Notice::ScriptsOff.sentence(App),
+        Notice::ScriptsOff.sentence(Export)
+    );
+    assert!(Notice::ScriptsOff.shown(Export));
+    assert!(!Notice::Loop.shown(Export), "a loop goes to the console");
+    assert!(Notice::Loop.shown(App));
+}

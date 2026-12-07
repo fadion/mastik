@@ -202,28 +202,9 @@ pub fn key_name(key: &str) -> Option<String> {
 /// What play's notice says, a sentence; a first character `!` marks one the
 /// viewer is shown, the rest go to the console.
 pub fn notice_text(n: Notice) -> String {
-    match n {
-        Notice::ScriptsOff => "!Scripts do not run in an exported prototype".into(),
-        Notice::Script { name, message } => format!("Script {name} failed: {message}"),
-        Notice::ScriptNeedsInput { name } => {
-            format!("Script {name} asks for input, which an action cannot give")
-        }
-        Notice::Loop => "Reactions set each other off too deep; the chain was cut".into(),
-        Notice::Missing { .. } => "An action's target is not there; it was skipped".into(),
-        Notice::Expression { error, .. } => format!("An expression failed: {error}"),
-        Notice::Fallback(f) => format!("Play fell back: {f:?}"),
-        Notice::ScrollFrameGone { .. } => {
-            "A scroll trigger watches a frame that is gone; it never fires".into()
-        }
-        Notice::TableFull { table, .. } => {
-            let n = mastik_core::chart::MAX_ROWS;
-            format!(
-                "Skipped Add row: {table} holds {},{:03} rows, the most a table can",
-                n / 1000,
-                n % 1000
-            )
-        }
-    }
+    let at = mastik_play::Audience::Export;
+    let mark = if n.shown(at) { "!" } else { "" };
+    format!("{mark}{}", n.sentence(at))
 }
 
 /// The topmost layer of `frame` (the frame itself under its children) whose box,
