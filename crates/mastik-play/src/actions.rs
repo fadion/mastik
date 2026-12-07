@@ -9,11 +9,6 @@ use mastik_core::prototype::{
     TransitionKind, Trigger, VarChange,
 };
 
-/// A drag on a snapping frame let go within this many milliseconds is thrown…
-const QUICK_MS: f64 = 300.0;
-/// …carrying on at its pace for this long before the nearest rest point is
-/// picked.
-const THROW_MS: f64 = 200.0;
 use mastik_core::variable::{ModeId, Value, VarId};
 use mastik_core::{
     ItemId, Keyed, NodeId, NodeKind, Operation, Transaction, subtree_nodes, variant,
@@ -952,11 +947,7 @@ impl Player {
                 return now;
             }
             let moved = now - s;
-            // A quick release carries on for a while at its pace.
-            let ahead = match ms <= QUICK_MS {
-                true => now + moved / ms.max(1.0) * THROW_MS,
-                false => now,
-            };
+            let ahead = crate::input::thrown(now, moved, ms);
             let near = pts
                 .iter()
                 .copied()

@@ -10,10 +10,6 @@ use mastik_core::prototype::{DropAt, Follow, FollowRange, Release, ScrollAxis, T
 /// Past its range a following layer moves at this share of the pointer's pace,
 /// so the edge is felt.
 const GIVE: f64 = 1.0 / 3.0;
-/// A release within this many milliseconds of the press throws the layer…
-const QUICK_MS: f64 = 300.0;
-/// …carrying on at its pace for this long before the nearest point is picked.
-const THROW_MS: f64 = 200.0;
 
 /// A following layer settling after a release.
 pub(crate) struct MoveAnim {
@@ -116,10 +112,7 @@ impl Player {
             Release::Stays => (held, DropAt::Anywhere),
             Release::Returns => (Vec2::ZERO, DropAt::Anywhere),
             Release::Snaps => {
-                let ahead = match ms <= QUICK_MS {
-                    true => at + held_to(f.axis, d) / ms.max(1.0) * THROW_MS,
-                    false => at,
-                };
+                let ahead = crate::input::thrown(at, held_to(f.axis, d), ms);
                 points(&f)
                     .into_iter()
                     .min_by(|a, b| (a.1 - ahead).hypot().total_cmp(&(b.1 - ahead).hypot()))

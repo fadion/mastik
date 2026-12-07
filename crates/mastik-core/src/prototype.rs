@@ -564,6 +564,13 @@ fn walk<'a>(action: &'a Action, f: &mut impl FnMut(&'a Action)) {
     }
 }
 
+/// `f` on every action in `list`, nested ones included, depth first.
+pub fn each_action<'a>(list: &'a [Keyed<Action>], f: &mut impl FnMut(&'a Action)) {
+    for k in list {
+        walk(&k.value, f);
+    }
+}
+
 /// One `if` / `else if` of a [`Action::Conditional`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Branch {

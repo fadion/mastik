@@ -345,11 +345,7 @@ fn moves(doc: &Document, frame: NodeId) -> Vec<(NodeId, bool, NodeId)> {
 
 /// `f` on every action of `list` and those nested in it.
 fn each(list: &[Keyed<Action>], f: &mut dyn FnMut(&Action)) {
-    for k in list {
-        f(&k.value);
-        let nested: Vec<Keyed<Action>> = k.value.nested().cloned().collect();
-        each(&nested, f);
-    }
+    mastik_core::prototype::each_action(list, &mut |a| f(a));
 }
 
 fn is_frame(doc: &Document, id: NodeId) -> bool {

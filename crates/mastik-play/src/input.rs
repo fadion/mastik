@@ -13,6 +13,25 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// How far, in screen units, a press moves before it is a drag.
 const DRAG_SLOP: f64 = 4.0;
+/// A drag let go within this many milliseconds of the press is thrown…
+const QUICK_MS: f64 = 300.0;
+/// …carrying on at its pace for this long before the nearest rest point is
+/// picked.
+const THROW_MS: f64 = 200.0;
+
+/// Where a release at `at`, having `moved` over `ms` milliseconds, is aimed:
+/// carried on at its pace for a quick one, `at` for the rest. A snapping
+/// frame's release and a following layer's both pick their rest point nearest
+/// this.
+pub(crate) fn thrown<T>(at: T, moved: T, ms: f64) -> T
+where
+    T: std::ops::Add<Output = T> + std::ops::Mul<f64, Output = T> + std::ops::Div<f64, Output = T>,
+{
+    match ms <= QUICK_MS {
+        true => at + moved / ms.max(1.0) * THROW_MS,
+        false => at,
+    }
+}
 /// How long after a click a second one makes a double click, in milliseconds.
 /// A layer with both waits this long before its click runs, so only such a
 /// layer is slowed.

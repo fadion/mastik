@@ -259,22 +259,17 @@ pub(crate) fn has_flows(doc: &Document) -> bool {
 
 /// The document scripts *Run script* names anywhere in `doc`, each once.
 pub(crate) fn scripts_played(doc: &Document) -> Vec<mastik_core::ScriptId> {
-    fn walk(list: &[mastik_core::Keyed<Action>], out: &mut Vec<mastik_core::ScriptId>) {
-        for k in list {
-            if let Action::RunScript { script } = &k.value
-                && !out.contains(script)
-            {
-                out.push(*script);
-            }
-            let nested: Vec<_> = k.value.nested().cloned().collect();
-            walk(&nested, out);
-        }
-    }
     let mut out = Vec::new();
     for id in doc.node_ids() {
         let Some(n) = doc.get(id) else { continue };
         for r in n.reactions() {
-            walk(&r.value.actions, &mut out);
+            mastik_core::prototype::each_action(&r.value.actions, &mut |a| {
+                if let Action::RunScript { script } = a
+                    && !out.contains(script)
+                {
+                    out.push(*script);
+                }
+            });
         }
     }
     out

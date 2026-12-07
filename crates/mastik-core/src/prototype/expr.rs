@@ -1055,12 +1055,7 @@ fn kind_word(k: VarKind) -> &'static str {
 }
 
 fn kind_of_value(v: &Value) -> VarKind {
-    match v {
-        Value::Color(_) => VarKind::Color,
-        Value::Number(_) => VarKind::Number,
-        Value::Boolean(_) => VarKind::Boolean,
-        Value::String(_) => VarKind::String,
-    }
+    v.kind()
 }
 
 /// The kind `op` comes to over `l` and `r`, or why it does not apply. The one

@@ -444,6 +444,16 @@ pub enum Value {
 }
 
 impl Value {
+    /// The kind of variable this is a value of.
+    pub fn kind(&self) -> VarKind {
+        match self {
+            Value::Color(_) => VarKind::Color,
+            Value::Number(_) => VarKind::Number,
+            Value::Boolean(_) => VarKind::Boolean,
+            Value::String(_) => VarKind::String,
+        }
+    }
+
     /// The string, `None` for any other kind.
     pub fn as_str(&self) -> Option<&str> {
         match self {
@@ -1035,15 +1045,10 @@ impl Variables {
     /// table is never saved, and no operation writes or undoes it. A value for a
     /// variable not here, or of another kind, is left out.
     pub fn set_played(&mut self, values: BTreeMap<VarId, Value>) {
+        // A number that is not finite fits nothing.
         let fits = |var: &VarId, value: &Value| {
-            let kind = match value {
-                Value::Color(_) => VarKind::Color,
-                Value::Number(n) if n.is_finite() => VarKind::Number,
-                Value::Number(_) => return false,
-                Value::Boolean(_) => VarKind::Boolean,
-                Value::String(_) => VarKind::String,
-            };
-            self.kind_of(*var) == Some(kind)
+            !matches!(value, Value::Number(n) if !n.is_finite())
+                && self.kind_of(*var) == Some(value.kind())
         };
         let kept = values.into_iter().filter(|(k, v)| fits(k, v)).collect();
         self.played = kept;

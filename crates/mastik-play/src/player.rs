@@ -1344,22 +1344,7 @@ pub(crate) fn readers(doc: &Document, var: VarId) -> Vec<VarId> {
 
 /// The kind of variable `v` is a value of.
 pub(crate) fn kind_of(v: &Value) -> VarKind {
-    match v {
-        Value::Color(_) => VarKind::Color,
-        Value::Number(_) => VarKind::Number,
-        Value::Boolean(_) => VarKind::Boolean,
-        Value::String(_) => VarKind::String,
-    }
+    v.kind()
 }
 
-/// `f` on every action in `list`, nested ones included.
-pub(crate) fn each_action(
-    list: &[mastik_core::Keyed<prototype::Action>],
-    f: &mut impl FnMut(&prototype::Action),
-) {
-    for k in list {
-        f(&k.value);
-        let nested: Vec<_> = k.value.nested().cloned().collect();
-        each_action(&nested, f);
-    }
-}
+pub(crate) use mastik_core::prototype::each_action;
