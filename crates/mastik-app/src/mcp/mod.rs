@@ -20,7 +20,7 @@ pub(crate) mod kits;
 pub(crate) mod propose;
 pub(crate) mod proxy;
 mod reads;
-mod revisions;
+pub(crate) mod revisions;
 pub(crate) mod serve;
 mod set;
 mod short;

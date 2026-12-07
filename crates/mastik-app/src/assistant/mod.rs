@@ -1346,8 +1346,10 @@ impl MastikApp {
         };
         let scope_pictured =
             scope_due && pictured.first().map(|c| &c.id) == scope.as_ref().map(|c| &c.id);
+        let look = prompt::Look::of(rev, &snap, &self.session.doc);
         let pre = prompt::preamble(&prompt::Turn {
             rev,
+            now: &look,
             snap: &snap,
             since: self.assistant.look.as_ref(),
             page: &page,
@@ -1361,7 +1363,6 @@ impl MastikApp {
             scope_pictured,
             images: h.takes_images(),
         });
-        let look = prompt::Look::of(rev, &snap);
         let turn = ai::Turn {
             text: format!("{pre}{}", turn.as_deref().unwrap_or(&text)),
             images,

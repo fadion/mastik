@@ -54,11 +54,19 @@ pub(super) fn tables_of(s: &EditorSession) -> HashMap<String, u64> {
 
 /// A layer as a connection saw it.
 #[derive(Clone, PartialEq)]
-pub(super) struct Layer {
+pub(crate) struct Layer {
     name: String,
     /// `None` on a page's root.
     parent: Option<String>,
     hash: u64,
+}
+
+impl Layer {
+    /// The layer's name and its fingerprint, which the assistant's preamble
+    /// compares turn to turn as `changed` compares them call to call.
+    pub(crate) fn seen(&self) -> (&str, u64) {
+        (&self.name, self.hash)
+    }
 }
 
 /// The most layers one list of a `changed` report names. One deletion of a
@@ -237,7 +245,7 @@ pub(super) fn look_at(conn: &Connection, rev: u64) -> Option<(Option<u64>, u64)>
 /// Every layer's fingerprint: its snapshot entry, hashed with what a registry
 /// verb writes on it that the entry leaves out — its note, and on a page's
 /// root the page's settings (flows, play) — so `base_rev` sees them change.
-fn layers(
+pub(crate) fn layers(
     snapshot: &mastik_export::Snapshot,
     doc: &mastik_core::Document,
 ) -> HashMap<String, Layer> {

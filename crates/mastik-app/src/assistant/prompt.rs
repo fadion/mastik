@@ -196,22 +196,15 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    /// The document as a snapshot shows it now.
-    pub(crate) fn of(rev: u64, snap: &Snapshot) -> Self {
-        use std::hash::{Hash as _, Hasher as _};
-        let layers = snap
-            .nodes
-            .iter()
-            .map(|n| {
-                let mut h = std::hash::DefaultHasher::new();
-                serde_json::to_string(n).unwrap_or_default().hash(&mut h);
-                (
-                    n.id.clone(),
-                    Seen {
-                        name: n.name.clone(),
-                        hash: h.finish(),
-                    },
-                )
+    /// The document as a snapshot shows it now, each layer fingerprinted as the
+    /// MCP's `changed` fingerprints it, its note and a page's settings with it.
+    pub(crate) fn of(rev: u64, snap: &Snapshot, doc: &mastik_core::Document) -> Self {
+        let layers = crate::mcp::revisions::layers(snap, doc)
+            .into_iter()
+            .map(|(id, l)| {
+                let (name, hash) = l.seen();
+                let name = name.to_owned();
+                (id, Seen { name, hash })
             })
             .collect();
         Self { rev, layers }
@@ -224,6 +217,8 @@ pub(crate) struct Turn<'a> {
     pub snap: &'a Snapshot,
     /// The previous turn's look, `None` on a thread's first turn.
     pub since: Option<&'a Look>,
+    /// The document's look now, which this turn's `since` is compared with.
+    pub now: &'a Look,
     pub page: &'a str,
     pub selection: &'a [String],
     pub attached: &'a [Chip],
@@ -310,7 +305,7 @@ pub(crate) fn preamble(t: &Turn<'_>) -> String {
     if let Some(look) = t.since
         && look.rev != t.rev
     {
-        s.push_str(&changes(look, &Look::of(t.rev, t.snap)));
+        s.push_str(&changes(look, t.now));
     }
     // Repeated on every turn, as `style: brief` is, since a rule given once
     // fades over a long thread.
@@ -613,6 +608,33 @@ mod tests {
         assert_eq!(s.lines().count(), 1, "{s}");
     }
 
+    /// A note written since the last turn is a change the preamble reports, as
+    /// the MCP's `changed` reports it.
+    /// flip: `revisions::layers` leaving the note out of the fingerprint → fails
+    /// at "the note".
+    #[test]
+    fn a_note_change_is_reported() {
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let page = app.session.page;
+        let doc = &app.session.doc;
+        let snap = mastik_export::snapshot(doc, &app.session.resolved);
+        let then = Look::of(1, &snap, doc);
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetNote {
+                id: page,
+                text: "Check the copy".into(),
+            }
+        ])));
+        let doc = &app.session.doc;
+        let snap = mastik_export::snapshot(doc, &app.session.resolved);
+        let s = changes(&then, &Look::of(2, &snap, doc));
+        assert!(
+            s.contains(&format!("{} changed", page.to_wire())),
+            "the note: {s}"
+        );
+    }
+
     /// Past the cap the rest are counted, not listed.
     /// flip: dropping the `truncate` → fails at the count of " added".
     #[test]
@@ -739,6 +761,7 @@ mod tests {
             rev: 1,
             snap: &snap,
             since: None,
+            now: &look(&[], 0),
             page: "Page",
             selection: &[],
             attached: &[chip(hero, "Hero")],
@@ -791,10 +814,12 @@ mod tests {
             h: 300.0,
         };
         let pictured = [chip(home, "Home"), chip(hero, "Hero")];
+        let now = look(&[], 0);
         let turn = |images: bool| Turn {
             rev: 1,
             snap: &snap,
             since: None,
+            now: &now,
             page: "Page",
             selection: &[],
             attached: &pictured[1..],
@@ -850,6 +875,7 @@ mod tests {
             rev: 2,
             snap: &snap,
             since: None,
+            now: &look(&[], 0),
             page: "Page",
             selection: &[],
             attached: &[],
