@@ -916,25 +916,20 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, on: &mut bool, cw: f32, cols_x: f32) -> 
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(W - 2.0 * GAP, h), sense);
     let fade = |c: egui::Color32| match (kit, *on) {
-        (true, _) => c.gamma_multiply(0.5),
+        (true, _) => c.gamma_multiply(ui::TICK_DEAD_FADE),
         (false, false) => c.gamma_multiply(ui::UNTICKED_FADE),
         (false, true) => c,
     };
     let p = ui.painter();
     ui::list_row_ground(p, rect, false, resp.hovered() && !kit);
     let y = rect.center().y;
-    // The box; a kit's row has a dead one, which the shared box has no state for.
+    // The box; a kit's row has a dead one, as a `ui::Tick::Dead` row does.
     let at = egui::pos2(rect.left() + ROW_IN + ui::TICK_BOX / 2.0, y);
-    if kit {
-        p.rect_stroke(
-            egui::Rect::from_center_size(at, egui::vec2(ui::TICK_BOX, ui::TICK_BOX)),
-            3.0,
-            egui::Stroke::new(1.0, color::text_a(40)),
-            egui::StrokeKind::Inside,
-        );
-    } else {
-        ui::paint_tick_box(p, at, *on, resp.hovered());
-    }
+    let tick = match kit {
+        true => ui::Tick::Dead,
+        false => ui::Tick::Open(*on),
+    };
+    ui::paint_tick(p, at, tick, resp.hovered());
     // The tag, the name and its second line.
     let x = rect.left() + ROW_IN + BOX_W + GAP;
     let line_y = if row.sub.is_some() {

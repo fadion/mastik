@@ -4728,9 +4728,11 @@ pub enum Tick {
     Dead,
 }
 
-/// A [`tick_row`]'s leading mark: a glyph, or a colour's chip.
+/// A [`tick_row`]'s leading mark: a glyph, or a colour's chip, or none, the
+/// name then taking the mark's column.
 #[derive(Clone, Copy, Debug)]
 pub enum RowMark {
+    None,
     Glyph(&'static str),
     Chip(egui::Color32),
 }
@@ -4742,6 +4744,28 @@ pub enum RowTail {
     None,
     Text(String),
     Chips(egui::Color32, egui::Color32),
+}
+
+/// A [`tick_row`]'s box in state `tick`, centred on `at`: a [`paint_tick_box`],
+/// faded for [`Tick::Fixed`], an empty faint outline for [`Tick::Dead`]. For a
+/// row that lays its own words out but takes the same box.
+pub fn paint_tick(p: &egui::Painter, at: egui::Pos2, tick: Tick, hovered: bool) {
+    match tick {
+        Tick::Open(on) => paint_tick_box(p, at, on, hovered),
+        Tick::Fixed => {
+            let mut faded = p.clone();
+            faded.multiply_opacity(TICK_FIXED_FADE);
+            paint_tick_box(&faded, at, true, false);
+        }
+        Tick::Dead => {
+            p.rect_stroke(
+                egui::Rect::from_center_size(at, egui::vec2(TICK_BOX, TICK_BOX)),
+                3.0,
+                egui::Stroke::new(1.0, color::text_a(40)),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
 }
 
 /// How far a [`Tick::Fixed`] box fades, so it reads as settled rather than as
@@ -4782,23 +4806,7 @@ pub fn tick_row(
     let y = rect.center().y;
     let at = egui::pos2(rect.left() + INSET + TICK_BOX / 2.0, y);
     let mut p = ui.painter().clone();
-    match tick {
-        Tick::Open(on) => paint_tick_box(&p, at, on, hovered),
-        Tick::Fixed => {
-            p.multiply_opacity(TICK_FIXED_FADE);
-            paint_tick_box(&p, at, true, false);
-            p.set_opacity(1.0);
-        }
-        // The dead box tokens import draws for a row it cannot take.
-        Tick::Dead => {
-            p.rect_stroke(
-                egui::Rect::from_center_size(at, egui::vec2(TICK_BOX, TICK_BOX)),
-                3.0,
-                egui::Stroke::new(1.0, color::text_a(40)),
-                egui::StrokeKind::Inside,
-            );
-        }
-    }
+    paint_tick(&p, at, tick, hovered);
     match tick {
         Tick::Open(false) => p.multiply_opacity(UNTICKED_FADE),
         Tick::Dead => p.multiply_opacity(TICK_DEAD_FADE),
@@ -4812,7 +4820,12 @@ pub fn tick_row(
         );
     };
     let mark_x = rect.left() + MENU_LABEL_X;
+    let name_x = match mark {
+        RowMark::None => mark_x,
+        _ => rect.left() + NAME_X,
+    };
     match mark {
+        RowMark::None => {}
         RowMark::Chip(c) => chip(mark_x, c),
         RowMark::Glyph(g) => {
             p.text(
@@ -4855,10 +4868,10 @@ pub fn tick_row(
         name,
         egui::FontId::proportional(SMALL_PT),
         color::text(),
-        tail_left - 8.0 - (rect.left() + NAME_X),
+        tail_left - 8.0 - name_x,
     );
     p.galley(
-        egui::pos2(rect.left() + NAME_X, y - galley.size().y / 2.0),
+        egui::pos2(name_x, y - galley.size().y / 2.0),
         galley,
         color::text(),
     );

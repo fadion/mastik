@@ -1574,7 +1574,7 @@ impl MastikApp {
                     }
                     // Inert: a readout of "none of the above", not a choice.
                     if current.is_none() && !faces_differ {
-                        ui.add_enabled(false, egui::Button::selectable(false, "Custom"));
+                        ui::disable_unless(ui, false, |ui| ui.selectable_label(false, "Custom"));
                     }
                 })
                 .response;

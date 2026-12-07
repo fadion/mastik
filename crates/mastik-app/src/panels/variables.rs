@@ -2555,9 +2555,6 @@ fn popover_switch(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     popover_inset(ui, |ui| ui::switch_row(ui, label, on))
 }
 
-/// Where a ticked row's label starts: a menu row's label column.
-const SCOPE_LABEL_X: f32 = ui::MENU_LABEL_X;
-
 /// The scope popover's height in menu rows for `v`'s kind — fixed per kind,
 /// so it never resizes while boxes are ticked.
 fn scope_rows(v: Option<&Variable>) -> f32 {
@@ -3118,55 +3115,28 @@ fn scope_popover(
         }
         let on = scope.contains(f);
         let who = count(f);
-        let (rect, resp) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), MENU_ROW_H),
-            egui::Sense::click(),
-        );
-        let p = ui.painter();
-        ui::list_row_ground(p, rect, false, resp.hovered() && !every);
-        // `paint_tick_box` centres the box on the point it is handed.
-        ui::paint_tick_box(
-            p,
-            egui::pos2(
-                rect.left() + POPOVER_INSET + ui::TICK_BOX / 2.0,
-                rect.center().y,
-            ),
-            on,
-            resp.hovered(),
-        );
-        let ink = match (every, on) {
-            (true, _) => theme::text::disabled(),
-            (false, true) => color::text(),
-            (false, false) => theme::text::muted(),
+        // A ticked row as *Bind other uses* draws them; while every field is in
+        // scope the boxes are settled, not choices.
+        let tick = match every {
+            true => ui::Tick::Fixed,
+            false => ui::Tick::Open(on),
         };
-        p.text(
-            egui::pos2(rect.left() + SCOPE_LABEL_X, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            field_label(f),
-            egui::FontId::proportional(ui::SMALL_PT),
-            ink,
-        );
+        let tail = match who.is_empty() {
+            true => ui::RowTail::None,
+            false => ui::RowTail::Text(who.len().to_string()),
+        };
+        let w = ui.available_width();
+        let resp = ui::tick_row(ui, w, tick, ui::RowMark::None, field_label(f), tail, None);
+        let rect = resp.rect;
         // The count selects the layers bound there.
         let picked = if who.is_empty() {
             false
         } else {
-            let n = who.len().to_string();
             let r = egui::Rect::from_min_max(
                 egui::pos2(rect.right() - 36.0, rect.top()),
                 rect.right_bottom(),
             );
             let hit = ui.interact(r, resp.id.with("count"), egui::Sense::click());
-            ui.painter().text(
-                egui::pos2(rect.right() - POPOVER_INSET, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                n,
-                egui::FontId::proportional(ui::SMALL_PT),
-                if hit.hovered() {
-                    color::text()
-                } else {
-                    theme::text::faint()
-                },
-            );
             let hit = hit.on_hover_text(layers_label(who.len()));
             if hit.clicked() {
                 acts.push(Act::Select(who.clone()));

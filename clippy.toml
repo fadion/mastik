@@ -21,6 +21,7 @@ disallowed-methods = [
     { path = "egui::Ui::radio", reason = "a choice of a few is ui::segmented" },
     { path = "egui::Ui::toggle_value", reason = "an on/off button is ui::field_button with FieldButton::On, or ui::toggle_row" },
     { path = "egui::Ui::spinner", reason = "the loading spinner is ui::spinner, or ui::paint_spinner on a painter" },
+    { path = "egui::Button::selectable", reason = "a dropdown's value row is Ui::selectable_label inside ui::menu_rows; a menu's row is ui::menu_row" },
     { path = "egui::Link::new", reason = "a link is ui::word_link or ui::word_link_pt, which keep the arrow pointer and the app's link inks" },
     { path = "egui::Ui::link", reason = "a link is ui::word_link or ui::word_link_pt, which keep the arrow pointer and the app's link inks" },
     { path = "egui::Ui::hyperlink", reason = "a link is ui::word_link or ui::word_link_pt; the caller opens the address" },

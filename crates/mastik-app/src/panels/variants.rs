@@ -325,10 +325,10 @@ fn dropdown(
             .show_ui(ui, |ui| {
                 ui::menu_rows(ui);
                 for (i, c) in choices.iter().enumerate() {
-                    let row = ui.add_enabled(
-                        c.refused.is_none(),
-                        egui::Button::selectable(current == Some(i), c.label.as_str()),
-                    );
+                    let row = ui::disable_unless(ui, c.refused.is_none(), |ui| {
+                        ui.selectable_label(current == Some(i), c.label.as_str())
+                    })
+                    .inner;
                     if let Some(why) = &c.refused {
                         row.on_disabled_hover_text(why);
                     } else if row.clicked() {
@@ -435,7 +435,7 @@ fn swap_picker(
                             for (target, name, _) in group {
                                 let on =
                                     matches!(target, SwapTarget::Here(id) if current == Some(id));
-                                let mut row = ui.add(egui::Button::selectable(on, name));
+                                let mut row = ui.selectable_label(on, name.as_str());
                                 let about = target.description(doc);
                                 if !about.is_empty() && !crate::private::on() {
                                     row = row.on_hover_text(about);
