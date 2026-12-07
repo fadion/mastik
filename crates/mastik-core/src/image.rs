@@ -1798,6 +1798,41 @@ impl ImageRef {
         }
     }
 
+    /// Whether every number this reference carries, which are not peniko's, is
+    /// finite.
+    ///
+    /// Crop, tile scale, the poster (never negative), the adjustment sliders, every
+    /// curve's points and colour balance, so checking `peniko::Brush` alone stops
+    /// one level short. The second guard behind `image::usable_span`.
+    pub fn is_finite(&self) -> bool {
+        let a = &self.adjust;
+        [
+            self.crop.x0,
+            self.crop.y0,
+            self.crop.x1,
+            self.crop.y1,
+            self.tile_scale,
+            self.poster,
+        ]
+        .iter()
+        .all(|f| f.is_finite())
+            && self.poster >= 0.0
+            && crate::Adjustment::ALL
+                .iter()
+                .map(|k| k.of(a))
+                .chain(a.duotone_dark.components)
+                .chain(a.duotone_light.components)
+                .chain(a.curve.as_slice().iter().flatten().copied())
+                .chain(
+                    a.curves
+                        .iter()
+                        .flat_map(|c| c.as_slice().iter().flatten().copied()),
+                )
+                .chain(a.levels.iter().flat_map(crate::Levels::amounts))
+                .chain(a.balance.iter().flatten().copied())
+                .all(f32::is_finite)
+    }
+
     /// This reference flipped or turned inside its frame, **with the crop carried
     /// along** (the two must happen together or the picture jumps).
     pub fn reoriented(&self, op: OrientOp) -> Self {
@@ -2093,6 +2128,64 @@ impl From<crate::mesh::MeshGradient> for Brush {
     }
 }
 
+impl Brush {
+    /// Whether every number in the brush is finite (`OpError::NonFinite`).
+    ///
+    /// The paint half of invariant 8: everything `serde_json` would refuse to write.
+    pub fn is_finite(&self) -> bool {
+        fn color_ok(c: peniko::color::AlphaColor<peniko::color::Srgb>) -> bool {
+            c.components.iter().all(|f| f.is_finite())
+        }
+        fn stops_ok(g: &peniko::Gradient) -> bool {
+            g.stops
+                .iter()
+                .all(|s| s.offset.is_finite() && color_ok(s.color.to_alpha_color()))
+        }
+        match self {
+            Brush::Solid(c) => color_ok(*c),
+            Brush::Gradient(g) => {
+                crate::limits::affine_is_finite(g.transform)
+                    && gradient_kind_is_finite(&g.gradient)
+                    && stops_ok(&g.gradient)
+                    // `valid_opacity`, not `is_finite`: a finite out-of-range value
+                    // would distort every stop and survive a round trip.
+                    && crate::limits::valid_opacity(g.opacity)
+            }
+            Brush::Image(i) => i.sampler.alpha.is_finite() && i.image.is_finite(),
+            Brush::Pattern(p) => p.is_valid(),
+            Brush::Mesh(m) => m.is_valid(),
+        }
+    }
+}
+
+/// The coordinates a gradient's own kind carries. Exhaustive with no wildcard, so
+/// a new peniko kind stops the build here.
+fn gradient_kind_is_finite(g: &peniko::Gradient) -> bool {
+    match &g.kind {
+        peniko::GradientKind::Linear(p) => [p.start.x, p.start.y, p.end.x, p.end.y]
+            .iter()
+            .all(|f| f.is_finite()),
+        peniko::GradientKind::Radial(p) => {
+            [
+                p.start_center.x,
+                p.start_center.y,
+                p.end_center.x,
+                p.end_center.y,
+            ]
+            .iter()
+            .all(|f| f.is_finite())
+                && p.start_radius.is_finite()
+                && p.end_radius.is_finite()
+        }
+        peniko::GradientKind::Sweep(p) => {
+            p.center.x.is_finite()
+                && p.center.y.is_finite()
+                && p.start_angle.is_finite()
+                && p.end_angle.is_finite()
+        }
+    }
+}
+
 /// The image half of [`Brush`], for the call sites that build one.
 pub type ImageBrush = peniko::ImageBrush<ImageRef>;
 
@@ -2138,7 +2231,7 @@ pub struct GradientBrush {
     /// saved gradients load unchanged and re-save byte-identical (invariant 9).
     ///
     /// **Clamped by its reader, not trusted from the file** (§15 D713):
-    /// `build::brush_is_finite` carries its range and `paint::alpha_of` clamps.
+    /// `Brush::is_finite` carries its range and `paint::alpha_of` clamps.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub opacity: f32,
 }
@@ -2212,7 +2305,7 @@ pub fn make_stops_monotonic(stops: &mut [peniko::ColorStop]) {
 ///
 /// `hi` is the running maximum and is updated; the return is the offset to use.
 /// `NaN` takes the running maximum (`f32::max` answers the non-NaN operand) so the
-/// ramp stays readable; it should never arrive (`build::brush_is_finite`, §15
+/// ramp stays readable; it should never arrive (`Brush::is_finite`, §15
 /// D451) and both callers are drawing.
 pub fn monotonic_offset(hi: &mut f32, offset: f32) -> f32 {
     *hi = hi.max(offset);
@@ -3241,7 +3334,7 @@ mod tests {
 
     /// A crop whose span overflows never reaches the document: `crop_clamped`
     /// and `crop_panned` stay finite (`usable_span` stops the NaN being made;
-    /// `build::brush_is_finite`, D451, stops one reaching the document).
+    /// `Brush::is_finite`, D451, stops one reaching the document).
     ///
     /// flip: `w <= 0.0 || h <= 0.0` in `crop_clamped` → fails at the first
     /// assertion, while `degenerate_inputs_resolve_to_the_identity_framing` stays

@@ -3547,7 +3547,7 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
         ),
         (
             // The arm a check written by reading the word "distance" leaves out,
-            // and the same argument `brush_is_finite`'s colour clause carries:
+            // and the same argument `Brush::is_finite`'s colour clause carries:
             // the question is what `serde_json` refuses to write.
             "SetEffects (shadow colour)",
             Operation::SetEffects {

@@ -6274,7 +6274,7 @@ pub static VERBS: &[Verb] = &[
         ],
         run: |ctx, a| {
             let opacity = a.number("opacity").unwrap_or(1.0) as f32;
-            if !build::valid_opacity(opacity) {
+            if !crate::limits::valid_opacity(opacity) {
                 return Err(a.invalid("opacity", "expected 0 to 1"));
             }
             each(ctx.doc, a, |id| Operation::SetOpacity { id, opacity })
@@ -7737,10 +7737,10 @@ pub static VERBS: &[Verb] = &[
             let mut size = [480.0, 280.0];
             for (i, p) in ["width", "height"].into_iter().enumerate() {
                 match a.number(p) {
-                    Some(v) if v <= 0.0 || v > build::GEOMETRY_LIMIT => {
+                    Some(v) if v <= 0.0 || v > crate::limits::GEOMETRY_LIMIT => {
                         let why = format!(
                             "a side is more than 0 and at most {}",
-                            build::GEOMETRY_LIMIT
+                            crate::limits::GEOMETRY_LIMIT
                         );
                         return Err(a.invalid(p, why));
                     }
@@ -9310,7 +9310,7 @@ fn tree_ops(
         ops.push(Operation::SetLocked { id, locked });
     }
     if let Some(opacity) = tree.opacity {
-        if !build::valid_opacity(opacity) {
+        if !crate::limits::valid_opacity(opacity) {
             return Err(a.invalid("tree", "an opacity is 0 to 1"));
         }
         ops.push(Operation::SetOpacity { id, opacity });

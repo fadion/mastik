@@ -9,7 +9,7 @@ use crate::{Document, IdSource, NodeKind, Operation, Resolved, Transaction};
 /// 20×20 at x=80.
 ///
 /// The world scale is built from 53 nested groups of `2¹⁹` and the rect's own `2¹⁶`,
-/// each within `build::GEOMETRY_LIMIT`: one stored coefficient cannot reach it, a
+/// each within `limits::GEOMETRY_LIMIT`: one stored coefficient cannot reach it, a
 /// composition can. Powers of two keep every product exact.
 fn a_pathological_member_and_an_ordinary_one() -> (Document, Resolved, NodeId, NodeId) {
     let mut ids = IdSource::new(0x5E1);

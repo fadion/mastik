@@ -3,7 +3,6 @@
 //! The only way to mutate is `apply(Transaction)`. There is no public `&mut`
 //! access to nodes or the tree.
 
-use crate::build::{affine_is_finite, clamp_affine, effect_is_finite};
 use crate::effect::Effect;
 use crate::export::ExportSpec;
 use crate::guide::{Guide, GuideId};
@@ -11,6 +10,7 @@ use crate::id::{IdSource, NodeId};
 use crate::image::{ImageEntry, ImageId};
 use crate::io::{CURRENT_SCHEMA_VERSION, MAX_TREE_DEPTH};
 use crate::item::Keyed;
+use crate::limits::{affine_is_finite, clamp_affine};
 use crate::meta::DocumentMeta;
 use crate::naming::Numbering;
 use crate::node::{
@@ -1051,7 +1051,7 @@ impl Document {
 
     /// `display` with the slots `vars` binds read from table `t`, in the mode in
     /// force at `id` — each a variable's number, never below 0 (the layout
-    /// engine's floor on a literal) nor past [`crate::build::GEOMETRY_LIMIT`], the
+    /// engine's floor on a literal) nor past [`crate::limits::GEOMETRY_LIMIT`], the
     /// other slots as they are — and a flex
     /// layout's bound direction and wrap read too. `vars` is named so a preview
     /// can resolve a binding it has not committed.
@@ -1091,7 +1091,7 @@ impl Document {
             if let Some(v) = var {
                 s[k] = match self.resolve_var_in(t, id, *v) {
                     Some(crate::variable::Value::Number(x)) => {
-                        x.clamp(0.0, crate::build::GEOMETRY_LIMIT)
+                        x.clamp(0.0, crate::limits::GEOMETRY_LIMIT)
                     }
                     _ => 0.0,
                 };
@@ -1125,7 +1125,7 @@ impl Document {
 
     /// `item` with the limits its `limit_vars` binds read from table `t`, in the
     /// mode in force at `id` — each its variable's number in px, never below 0 nor
-    /// past [`crate::build::GEOMETRY_LIMIT`]. The item is passed so a preview can
+    /// past [`crate::limits::GEOMETRY_LIMIT`]. The item is passed so a preview can
     /// resolve one it has not committed.
     pub fn limits_drawn_in(
         &self,
@@ -1160,7 +1160,7 @@ impl Document {
             let Some(v) = var else { continue };
             let x = match self.resolve_var_in(t, id, v) {
                 Some(crate::variable::Value::Number(x)) => {
-                    x.clamp(0.0, crate::build::GEOMETRY_LIMIT)
+                    x.clamp(0.0, crate::limits::GEOMETRY_LIMIT)
                 }
                 _ => 0.0,
             };
@@ -1280,7 +1280,7 @@ impl Document {
 
     /// `kind` with the axes `vars` binds read from table `t`, in the mode in
     /// force at `id` — each its variable's number, never below 0 nor past
-    /// [`crate::build::GEOMETRY_LIMIT`], the other axis
+    /// [`crate::limits::GEOMETRY_LIMIT`], the other axis
     /// as it is; `kind` unchanged when nothing is bound or it has no stored size.
     /// `vars` is named so a preview can resolve a binding it has not committed.
     pub fn size_drawn_in(
@@ -1301,7 +1301,7 @@ impl Document {
             if let Some(v) = var {
                 let x = match self.resolve_var_in(t, id, *v) {
                     Some(crate::variable::Value::Number(x)) => {
-                        x.clamp(0.0, crate::build::GEOMETRY_LIMIT)
+                        x.clamp(0.0, crate::limits::GEOMETRY_LIMIT)
                     }
                     _ => 0.0,
                 };
@@ -2934,7 +2934,7 @@ impl Document {
             if !n.kind.geometry_is_finite()
                 || !affine_is_finite(n.transform)
                 || n.pivot.is_some_and(|p| !p.is_finite())
-                || !n.effects.iter().all(|e| effect_is_finite(e))
+                || !n.effects.iter().all(|e| e.is_finite())
                 || !n.paint.fills.iter().all(|f| f.brush.is_finite())
                 || !n.paint.strokes.iter().all(|s| {
                     s.brush.is_finite()
@@ -3463,7 +3463,7 @@ impl Document {
         // Invariant 8's third family (§15 D641). Checked before the node is looked
         // up so the reported error is the interesting one, as in
         // `op_insert_subtree`.
-        if !effects.iter().all(|e| effect_is_finite(e)) {
+        if !effects.iter().all(|e| e.is_finite()) {
             return Err(OpError::NonFinite);
         }
         // The loader clamps, so a history step should never carry a radius past
@@ -4625,7 +4625,7 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
 /// Whether `node` bars a frame from sitting anywhere beneath it: a boolean or a
 /// mask (§15 D876).
 ///
-/// **An ancestor rule, which is why it is not [`crate::build::can_parent`]'s.**
+/// **An ancestor rule, which is why it is not [`crate::node::can_parent`]'s.**
 /// A frame may sit in a group (§15 D870), which can sit in a boolean or under a
 /// mask at any depth; a boolean's operands are outlines and a frame's box is not
 /// its outline, and a page inside a mask's union would clip other pages. Every
@@ -4647,7 +4647,7 @@ pub(crate) fn check_child_kind(
     parent_kind: &NodeKind,
     child_kind: &NodeKind,
 ) -> Result<(), OpError> {
-    if crate::build::can_parent(parent_kind, child_kind) {
+    if crate::node::can_parent(parent_kind, child_kind) {
         return Ok(());
     }
     // Same rule, two error names, because the two ways of breaking it read
@@ -5171,7 +5171,7 @@ mod tests {
     /// The pivot arm's twin for effects (§15 D641): an infinite blur radius makes
     /// `effect::escaped` report no escape at all, before any file is written.
     ///
-    /// flip: the `effect_is_finite` clause in the field loop → fails at the
+    /// flip: the `Effect::is_finite` clause in the field loop → fails at the
     /// `NonFinite` assertion; `op_set_effects`' own guard does not cover this door.
     #[test]
     fn insert_subtree_refuses_a_non_finite_effect() {
@@ -5258,12 +5258,12 @@ mod tests {
     }
 
     /// A create, a geometry patch, a transform and a pivot past
-    /// `build::GEOMETRY_LIMIT` land at it rather than being refused, and undo puts
+    /// `limits::GEOMETRY_LIMIT` land at it rather than being refused, and undo puts
     /// back what was there.
     /// flip: `op_create` without `clamp_geometry` → fails at "the created size".
     #[test]
     fn oversized_geometry_lands_at_the_limit_through_the_operations() {
-        let lim = crate::build::GEOMETRY_LIMIT;
+        let lim = crate::limits::GEOMETRY_LIMIT;
         let (mut doc, _root, ab) = base();
         let e = IdSource::new(0xC1A).mint();
         doc.apply(&Transaction(vec![Operation::CreateNode {
@@ -5329,7 +5329,7 @@ mod tests {
     /// flip: `op_insert_subtree` without `clamp_geometry` → fails at "the path".
     #[test]
     fn an_inserted_subtree_lands_at_the_limit() {
-        let lim = crate::build::GEOMETRY_LIMIT;
+        let lim = crate::limits::GEOMETRY_LIMIT;
         let (mut doc, _root, ab) = base();
         let p = IdSource::new(0xC1B).mint();
         let mut path = kurbo::BezPath::new();
@@ -5370,7 +5370,7 @@ mod tests {
     /// flip: `normalize_kind` without `clamp_geometry` → fails at "the loaded size".
     #[test]
     fn a_file_past_the_limit_loads_at_the_limit() {
-        let lim = crate::build::GEOMETRY_LIMIT;
+        let lim = crate::limits::GEOMETRY_LIMIT;
         let (mut doc, _root, ab) = base();
         let e = IdSource::new(0xC1C).mint();
         doc.apply(&Transaction(vec![Operation::CreateNode {
@@ -5452,7 +5452,7 @@ mod tests {
     fn oversized_strokes_and_layout_land_at_their_limits_through_the_operations() {
         use crate::container::{Dimension, Insets, LayoutItem, LengthPct};
         use crate::node::MAX_STROKE_WIDTH;
-        let lim = crate::build::GEOMETRY_LIMIT;
+        let lim = crate::limits::GEOMETRY_LIMIT;
         let (mut doc, _root, ab) = base();
         let mut ids = IdSource::new(0xC1D);
         let r = ids.mint();
@@ -5521,7 +5521,7 @@ mod tests {
         insert(&mut doc, vec![stroked_flex(r, 1e50)], ab).expect("clamped, not refused");
         let (width, pad) = stroke_and_padding(&doc, r);
         assert_eq!(width, crate::node::MAX_STROKE_WIDTH, "the stroke width");
-        assert_eq!(pad, crate::build::GEOMETRY_LIMIT, "the padding");
+        assert_eq!(pad, crate::limits::GEOMETRY_LIMIT, "the padding");
     }
 
     /// A file written with a stroke and a padding past their limits opens at them.
@@ -5545,7 +5545,7 @@ mod tests {
             crate::node::MAX_STROKE_WIDTH,
             "the loaded stroke width"
         );
-        assert_eq!(pad, crate::build::GEOMETRY_LIMIT, "the loaded padding");
+        assert_eq!(pad, crate::limits::GEOMETRY_LIMIT, "the loaded padding");
     }
 
     /// A write past the limit onto a layer already at it changes nothing, so a
@@ -5554,7 +5554,7 @@ mod tests {
     /// fails at "a nudge past the limit".
     #[test]
     fn a_write_past_the_limit_onto_a_layer_at_it_changes_nothing() {
-        let lim = crate::build::GEOMETRY_LIMIT;
+        let lim = crate::limits::GEOMETRY_LIMIT;
         let (mut doc, _root, ab) = base();
         let r = IdSource::new(0xC20).mint();
         let mut n = stroked_flex(r, 1e50);
@@ -5785,7 +5785,7 @@ mod tests {
     /// angle".
     #[test]
     fn a_clamped_transform_keeps_its_shape() {
-        use crate::build::{GEOMETRY_LIMIT, clamp_affine};
+        use crate::limits::{GEOMETRY_LIMIT, clamp_affine};
         let turned = Affine::rotate(30f64.to_radians()) * Affine::scale(2e6);
         let [a, b, ..] = clamp_affine(turned).as_coeffs();
         assert!(
@@ -5808,7 +5808,7 @@ mod tests {
     }
 
     /// The pivot arm's twin for **paint** (§15 D831): `op_set_fills` and
-    /// `op_set_strokes` ask `build::brush_is_finite` (§15 D451), and so must this
+    /// `op_set_strokes` ask `Brush::is_finite` (§15 D451), and so must this
     /// door, which a paste reaches.
     ///
     /// Five values, one per clause: a fill's colour, a stroke's brush, a stroke's

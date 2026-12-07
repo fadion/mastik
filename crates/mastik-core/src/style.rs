@@ -209,7 +209,7 @@ fn own_sources<T: Clone>(
 
 impl StyleValue {
     /// A strokes style's lengths held to `node::MAX_STROKE_WIDTH`, a layout
-    /// style's to `build::GEOMETRY_LIMIT` and a text style's font size to
+    /// style's to `limits::GEOMETRY_LIMIT` and a text style's font size to
     /// `typography::MAX_FONT_SIZE`, as the layers that use them are, so the
     /// commit's `settle` never finds a styled layer apart from its style.
     pub fn clamp_lengths(&mut self) {

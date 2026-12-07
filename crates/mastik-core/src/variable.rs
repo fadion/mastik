@@ -1287,7 +1287,7 @@ impl BrushSource {
     /// Whether every number in it is finite (invariant 8, §15 D451).
     pub fn is_finite(&self) -> bool {
         match self {
-            BrushSource::Literal(b) => crate::build::brush_is_finite(b),
+            BrushSource::Literal(b) => b.is_finite(),
             BrushSource::Bound { alpha, .. } => alpha.is_finite(),
         }
     }

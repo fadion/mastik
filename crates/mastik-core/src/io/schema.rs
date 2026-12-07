@@ -731,13 +731,13 @@ impl NodeDto {
             children,
             kind: normalize_kind(self.kind),
             // Held to the geometry limit, not refused, as the operations hold it.
-            transform: crate::build::clamp_affine(Affine::new(self.transform)),
+            transform: crate::limits::clamp_affine(Affine::new(self.transform)),
             name: self.name,
             visible: self.visible,
             locked: self.locked,
             proportions_locked: self.proportions_locked,
             // Clamped, not refused (§5.11): a recoverable file stays openable, and
-            // the range is `crate::build::valid_opacity`'s so the operations and
+            // the range is `crate::limits::valid_opacity`'s so the operations and
             // the loader agree. `f32::clamp` passes `NaN` through, so the finite
             // test stays even though serde refuses `null` for an `f32`.
             opacity: if self.opacity.is_finite() {
@@ -1289,7 +1289,7 @@ impl DocumentDto {
 /// `typography.rs`) through its own `set`/`normalize`, not its shape, so a file is
 /// where a list can arrive unnormalized. Clamping rather than rejecting is
 /// deliberate: an overlong span is a hand-edit, not a corrupt tree. Lengths and
-/// coordinates are held to `build::GEOMETRY_LIMIT` the same way.
+/// coordinates are held to `limits::GEOMETRY_LIMIT` the same way.
 fn normalize_kind(mut kind: NodeKind) -> NodeKind {
     kind.clamp_geometry();
     match kind {

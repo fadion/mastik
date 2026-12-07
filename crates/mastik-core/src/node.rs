@@ -1002,10 +1002,10 @@ impl Pivot {
         }
     }
 
-    /// This pivot with both coordinates held to ±[`crate::build::GEOMETRY_LIMIT`].
+    /// This pivot with both coordinates held to ±[`crate::limits::GEOMETRY_LIMIT`].
     #[must_use]
     pub fn clamped(self) -> Self {
-        use crate::build::clamp_coord as c;
+        use crate::limits::clamp_coord as c;
         match self {
             Self::Normalized(v) => Self::Normalized(Vec2::new(c(v.x), c(v.y))),
             Self::Local(p) => Self::Local(Point::new(c(p.x), c(p.y))),
@@ -1296,13 +1296,13 @@ pub(crate) fn path_is_finite(path: &BezPath) -> bool {
 }
 
 /// Hold every point of `path`, control points included, to
-/// ±[`crate::build::GEOMETRY_LIMIT`]. Whether any point moved.
+/// ±[`crate::limits::GEOMETRY_LIMIT`]. Whether any point moved.
 fn clamp_path(path: &mut BezPath) -> bool {
     let mut moved = false;
     let mut c = |p: &mut Point| {
         let q = Point::new(
-            crate::build::clamp_coord(p.x),
-            crate::build::clamp_coord(p.y),
+            crate::limits::clamp_coord(p.x),
+            crate::limits::clamp_coord(p.y),
         );
         moved |= q != *p;
         *p = q;
@@ -1581,7 +1581,7 @@ impl NodeKind {
     }
 
     /// Hold every length and coordinate in this kind to
-    /// ±[`crate::build::GEOMETRY_LIMIT`]: sizes, corner radii, a line's or arc's
+    /// ±[`crate::limits::GEOMETRY_LIMIT`]: sizes, corner radii, a line's or arc's
     /// end, a text box's width, and every point of a path or a text rail. A text's
     /// font sizes, its style's and its spans', are held to
     /// [`crate::typography::MAX_FONT_SIZE`] instead. Ratios, turns, angles and
@@ -1589,7 +1589,7 @@ impl NodeKind {
     ///
     /// Asked after [`Self::geometry_is_finite`]: a clamp passes `NaN` through.
     pub fn clamp_geometry(&mut self) {
-        use crate::build::clamp_coord;
+        use crate::limits::clamp_coord;
         fn c(v: &mut f64) {
             *v = clamp_coord(*v);
         }
@@ -1761,6 +1761,28 @@ impl NodeKind {
     }
 }
 
+/// Whether a node of `child` may be a direct child of a node of `parent`
+/// (§5.3): a frame hangs off the root, another frame or a group, and nothing may
+/// hold a `Root`.
+///
+/// A frame may sit in any group, so removing a group's layout is never refused;
+/// it still may not sit under a boolean or a mask at any depth, an ancestor
+/// question asked by [`crate::Document::frame_may_sit_under`]. The one statement of the
+/// parent rule: `apply`, the loader and the layer tree all call it.
+pub fn can_parent(parent: &NodeKind, child: &NodeKind) -> bool {
+    match child {
+        // There is exactly one root and it is nobody's child.
+        NodeKind::Root => false,
+        NodeKind::Artboard { .. } => {
+            matches!(
+                parent,
+                NodeKind::Root | NodeKind::Artboard { .. } | NodeKind::Group
+            )
+        }
+        _ => true,
+    }
+}
+
 /// Fills + strokes, as many of each as the layer carries, painted in list
 /// order: every visible fill, then every visible stroke, so the last element of
 /// each list is on top (§5.3).
@@ -1803,7 +1825,7 @@ pub struct Fill {
 /// A stroke draws its outline offset by half its width, so a 1e50 stroke on a
 /// small shape is a 1e50 shape and the GPU renderer draws nothing. The
 /// operations and the loader clamp to it, as they clamp geometry to
-/// `build::GEOMETRY_LIMIT`, and the app's stroke fields stop at it.
+/// `limits::GEOMETRY_LIMIT`, and the app's stroke fields stop at it.
 pub const MAX_STROKE_WIDTH: f64 = 10_000.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

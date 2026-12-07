@@ -52,8 +52,8 @@
 //! a pinned icon's art follows its frame with its strokes kept, a boolean's
 //! outline drawn from its stretched operands.
 
-use crate::build::clamp_coord;
 use crate::geometry;
+use crate::limits::clamp_coord;
 use crate::node::{NodeKind, TextSizing};
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
@@ -165,7 +165,7 @@ impl Insets {
             .all(LengthPct::is_finite)
     }
 
-    /// Every set length held to ±`build::GEOMETRY_LIMIT`, as stored geometry is.
+    /// Every set length held to ±`limits::GEOMETRY_LIMIT`, as stored geometry is.
     pub fn clamp_lengths(&mut self) {
         for side in [
             &mut self.top,
@@ -982,7 +982,7 @@ impl Flex {
     }
 }
 
-/// A container's gaps and padding held to ±`build::GEOMETRY_LIMIT`.
+/// A container's gaps and padding held to ±`limits::GEOMETRY_LIMIT`.
 fn clamp_spacing(row_gap: &mut f64, column_gap: &mut f64, padding: &mut [f64; 4]) {
     for v in [row_gap, column_gap].into_iter().chain(padding.iter_mut()) {
         *v = clamp_coord(*v);
@@ -1025,7 +1025,7 @@ impl TrackBreadth {
         }
     }
 
-    /// A length or percentage held to ±`build::GEOMETRY_LIMIT`. An `fr` is a
+    /// A length or percentage held to ±`limits::GEOMETRY_LIMIT`. An `fr` is a
     /// share of what is left, not a length, so it keeps any finite value.
     fn clamped(self) -> Self {
         match self {
@@ -1986,7 +1986,7 @@ impl Display {
         }
     }
 
-    /// Gaps, padding and track lengths held to ±`build::GEOMETRY_LIMIT`, as
+    /// Gaps, padding and track lengths held to ±`limits::GEOMETRY_LIMIT`, as
     /// stored geometry is; `fr` shares keep their value.
     pub fn clamp_lengths(&mut self) {
         match self {
@@ -2369,7 +2369,7 @@ impl LayoutItem {
             && self.aspect_ratio.is_none_or(|r| r.ratio.is_finite())
     }
 
-    /// Sizes, limits and basis held to ±`build::GEOMETRY_LIMIT`, as stored
+    /// Sizes, limits and basis held to ±`limits::GEOMETRY_LIMIT`, as stored
     /// geometry is. Grow, shrink and the aspect ratio are ratios and keep theirs.
     pub fn clamp_lengths(&mut self) {
         for d in [

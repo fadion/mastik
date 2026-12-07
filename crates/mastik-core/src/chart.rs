@@ -2601,7 +2601,7 @@ impl Options {
         let len = |v: f64, max: f64| v.is_finite() && (0.0..=max).contains(&v);
         let unit = |v: f64| len(v, 1.0);
         let pct = |v: f64| len(v, 100.0);
-        let px = |v: f64| len(v, crate::build::GEOMETRY_LIMIT);
+        let px = |v: f64| len(v, crate::limits::GEOMETRY_LIMIT);
         let size = |v: f64| len(v, 4096.0);
         let text = |s: &str| s.chars().count() <= MAX_TEXT_CHARS;
         let format = |f: &NumberFormat| {

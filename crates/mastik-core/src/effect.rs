@@ -399,6 +399,69 @@ impl Effect {
         }
     }
 
+    /// Whether every number in the effect is finite: invariant 8 for an effect.
+    ///
+    /// An infinite blur radius makes `effect::escaped` compute `NaN` and report no
+    /// escape, so cull and export boxes would think the blur reaches nowhere.
+    pub fn is_finite(&self) -> bool {
+        fn shadow_ok(s: &crate::Shadow) -> bool {
+            s.offset.x.is_finite()
+                && s.offset.y.is_finite()
+                && s.blur.is_finite()
+                && s.spread.is_finite()
+                && s.color.components.iter().all(|f| f.is_finite())
+                // A shadow is no container, so it has nothing to pass through.
+                && s.blend != crate::BlendMode::PassThrough
+        }
+        match &self.kind {
+            crate::EffectKind::DropShadow(s) | crate::EffectKind::InnerShadow(s) => shadow_ok(s),
+            crate::EffectKind::LayerBlur { radius, ramp }
+            | crate::EffectKind::BackgroundBlur { radius, ramp } => {
+                radius.is_finite()
+                    && ramp.is_none_or(|r| {
+                        [r.end, r.from.x, r.from.y, r.to.x, r.to.y]
+                            .iter()
+                            .all(|v| v.is_finite())
+                    })
+            }
+            crate::EffectKind::Sharpen { amount, radius } => {
+                amount.is_finite() && radius.is_finite()
+            }
+            crate::EffectKind::Noise(n) => {
+                n.size.iter().all(|v| v.is_finite())
+                    && n.density.is_finite()
+                    && n.opacity.is_finite()
+                    && n.colors
+                        .iter()
+                        .all(|c| c.components.iter().all(|v| v.is_finite()))
+                    && n.blend != crate::BlendMode::PassThrough
+            }
+            crate::EffectKind::Texture(t) => {
+                t.size.iter().all(|v| v.is_finite()) && t.amount.is_finite()
+            }
+            crate::EffectKind::Glass(g) => {
+                [
+                    g.blur,
+                    g.frost,
+                    g.bend,
+                    g.depth,
+                    g.dispersion,
+                    g.rim.angle,
+                    g.rim.width,
+                ]
+                .iter()
+                .all(|v| v.is_finite())
+                    && g.rim.color.components.iter().all(|v| v.is_finite())
+            }
+            crate::EffectKind::Filters(f) => {
+                f.brightness.is_finite()
+                    && f.contrast.is_finite()
+                    && f.saturation.is_finite()
+                    && f.hue.is_finite()
+            }
+        }
+    }
+
     /// The effect's bindable numbers, in [`EffectVars`]' order — `None` where
     /// its kind has no such number (a blur's X, Y and spread; all four of a
     /// filter's). What a binding stands in for and a detach writes.
@@ -1150,7 +1213,7 @@ pub struct Shadow {
     pub color: Color,
     /// How the shadow mixes with what is beneath it: a drop shadow with what lies
     /// under the layer, an inner one with the layer and what shows through it.
-    /// Never Pass through (`build::effect_is_finite`); skipped in the file at
+    /// Never Pass through (`Effect::is_finite`); skipped in the file at
     /// Normal, which is what every earlier file meant.
     #[serde(default = "normal_blend", skip_serializing_if = "is_normal_blend")]
     pub blend: crate::BlendMode,
@@ -1350,7 +1413,7 @@ impl FilterChannel {
 /// Never shrinks: each edge takes the wider of where the effect reached and where
 /// the layer already was, which is what the `min`/`max` against zero are for.
 ///
-/// A non-finite `escape` is refused upstream: `build::effect_is_finite` rejects
+/// A non-finite `escape` is refused upstream: `Effect::is_finite` rejects
 /// it at the operation, so production callers (all pass
 /// `stack_escape(node.effects())`) hand over a finite one. The guard below is only
 /// the floor; the unbounded rect it answers becomes the absence §5.9 prefers in
@@ -1538,7 +1601,7 @@ pub fn stack_escape(effects: &[Keyed<Effect>]) -> Insets {
     //
     // Scaled by the largest deviation before squaring (§15 D685): the plain
     // `deviation(r).powi(2)` overflowed near `r ≈ 2.7e154`, a radius
-    // `build::effect_is_finite` accepts, and the infinite escape then made
+    // `Effect::is_finite` accepts, and the infinite escape then made
     // [`escaped`] return the box unchanged. Dividing through by the largest term,
     // summing squares `≤ 1` and multiplying back is exact where the plain form
     // was, and finite where it was not.

@@ -100,7 +100,7 @@ impl MeshGradient {
         LINES.contains(&self.rows)
             && LINES.contains(&self.cols)
             && self.points.len() == self.rows * self.cols
-            && crate::build::valid_opacity(self.opacity)
+            && crate::limits::valid_opacity(self.opacity)
             && self.points.iter().all(|p| {
                 p.at.x.is_finite()
                     && p.at.y.is_finite()

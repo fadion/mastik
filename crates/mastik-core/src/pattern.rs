@@ -89,7 +89,7 @@ impl PatternPaint {
             && SCALE_RANGE.contains(&self.scale)
             && self.origin.x.is_finite()
             && self.origin.y.is_finite()
-            && crate::build::valid_opacity(self.opacity)
+            && crate::limits::valid_opacity(self.opacity)
     }
 
     /// The step from one tile to the next, across and down, for a tile `tile` big.

@@ -2360,7 +2360,7 @@ fn transform_gradient(kind: peniko::GradientKind, t: Affine) -> peniko::Gradient
                 kurbo::Vec2::new(inv[0] * d.x + inv[1] * d.y, inv[2] * d.x + inv[3] * d.y) / len2;
             let start = p(l.start);
             // A zero-length gradient or singular transform has no direction to correct.
-            let end = if len2 > 0.0 && u.hypot2() > 0.0 && crate::build::affine_is_invertible(t) {
+            let end = if len2 > 0.0 && u.hypot2() > 0.0 && crate::limits::affine_is_invertible(t) {
                 let e = start + u / u.hypot2();
                 peniko::kurbo::Point::new(e.x, e.y)
             } else {
@@ -3140,7 +3140,7 @@ fn parse_transform(v: &str) -> Affine {
         };
         // A singular transform is dropped: `build::local_for_world` inverts the
         // parent's world, and the `NaN` it yields makes an unopenable file.
-        if !crate::build::affine_is_invertible(t) {
+        if !crate::limits::affine_is_invertible(t) {
             continue;
         }
         out *= t;

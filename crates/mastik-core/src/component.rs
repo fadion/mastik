@@ -463,7 +463,7 @@ fn holds_list(doc: &Document, id: NodeId) -> bool {
 }
 
 /// Whether `parent` can take `moved` as a child under the component and variant
-/// rules — the half of "can this land here" that `build::can_parent`, a question
+/// rules — the half of "can this land here" that `node::can_parent`, a question
 /// about two kinds, cannot see. False when:
 ///
 /// - `moved` is or holds a main or a set and `parent` is or sits in a main or an

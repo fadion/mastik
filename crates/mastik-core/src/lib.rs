@@ -58,6 +58,7 @@ pub mod keying;
 pub mod kit;
 pub mod knife;
 pub mod layout;
+pub mod limits;
 pub mod list;
 pub mod live_brush;
 pub mod marker;

@@ -704,7 +704,7 @@ pub fn image_alpha(brush: &Brush) -> f32 {
 /// The clamp itself: a picture brush's `ImageSampler::alpha`, held to `0..=1`.
 ///
 /// The clamp is not decoration: the loader checks only that `alpha` is finite
-/// (`build::brush_is_finite`), so a file can carry `-3.0` or `1e30`, and
+/// (`Brush::is_finite`), so a file can carry `-3.0` or `1e30`, and
 /// `Color32::gamma_multiply` outside `0..=1` is not a fade.
 pub fn image_brush_alpha(img: &mastik_core::ImageBrush) -> f32 {
     img.sampler.alpha.clamp(0.0, 1.0)
@@ -1060,7 +1060,7 @@ pub fn see_through_fills(
 /// turn an ellipse round on the first nudge; [`with_radial_axes`] alone replaces it.
 ///
 /// The inverse is guarded: the loader validates nothing about the `#[serde(default)]`
-/// transform, and a singular one is finite (`build::brush_is_finite` accepts it) but
+/// transform, and a singular one is finite (`Brush::is_finite` accepts it) but
 /// inverts to `NaN`, writing a document that never opens again. Every writer that
 /// inverts asks `build::affine_is_invertible` first and returns the brush untouched,
 /// which `Transaction::changes_nothing` keeps off the undo stack.

@@ -1413,7 +1413,7 @@ impl Operation {
             // `apply` stores, which is clamped to the geometry and stroke limits:
             // a write past the limit onto a layer already at it changes nothing.
             Operation::SetTransform { id, transform } => {
-                node(id).is_some_and(|n| n.transform() == crate::build::clamp_affine(*transform))
+                node(id).is_some_and(|n| n.transform() == crate::limits::clamp_affine(*transform))
             }
             // **Asked of the result rather than of the patch**, which makes this
             // arm exact for every patch shape: a patch that does not match the
@@ -2053,7 +2053,7 @@ pub enum OpError {
     /// user still has their work.
     ///
     /// **Not clamped**: no defensible number exists to clamp a `NaN` to. A finite
-    /// length or coordinate past `build::GEOMETRY_LIMIT` is clamped, not refused.
+    /// length or coordinate past `limits::GEOMETRY_LIMIT` is clamped, not refused.
     #[error("a number is not finite")]
     NonFinite,
     /// A layout value CSS itself refuses — a negative track size, `minmax()`

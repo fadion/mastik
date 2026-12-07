@@ -6683,7 +6683,7 @@ mod thumb_tint_tests {
         );
     }
 
-    /// `alpha` is not range-checked by the loader (`build::brush_is_finite` asks
+    /// `alpha` is not range-checked by the loader (`Brush::is_finite` asks
     /// only that it is finite), so an out-of-range one is clamped, not a wrap.
     /// Coverage finding: green if `thumb_tint` ignores the picture, as both sides
     /// collapse to `WHITE`; the tests above pin that decision.
