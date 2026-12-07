@@ -8643,14 +8643,7 @@ fn paints_overwritten(doc: &mastik_core::Document, tx: &Transaction) -> Vec<Stri
 /// the decode (not bit-exact across decoder versions), so `sha256sum` on an exported
 /// original reproduces the stored id.
 pub(crate) fn content_hash(bytes: &[u8]) -> ImageId {
-    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
-    let mut hex = String::with_capacity(7 + 64);
-    hex.push_str("sha256:");
-    for b in digest.as_ref() {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{b:02x}");
-    }
-    ImageId(hex)
+    ImageId(format!("sha256:{}", crate::atomic::sha256_hex(bytes)))
 }
 
 /// Hash, sniff, decode and name a picture's bytes, on any thread — the one reader

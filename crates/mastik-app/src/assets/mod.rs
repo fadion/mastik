@@ -255,15 +255,7 @@ pub(crate) fn cache_dir() -> PathBuf {
 /// (`fonts::agent`): `ureq`'s own default has none, so a stalled server would
 /// hold a worker for the session.
 fn agent() -> ureq::Agent {
-    use std::time::Duration;
-    ureq::config::Config::builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
-        .timeout_global(Some(Duration::from_secs(120)))
-        .http_status_as_error(false)
-        .build()
-        .new_agent()
+    crate::net::agent(crate::net::Deadlines::STANDARD, false)
 }
 
 /// `url`'s body, at most [`MAX_BYTES`], `progress` called as it arrives with the
@@ -423,19 +415,6 @@ pub(crate) fn icon_pixels(svg: &str) -> Option<Pixels> {
         1.0,
         &mastik_render::ImageStore::new(),
     )
-}
-
-/// The size of everything under `dir`, in bytes.
-fn dir_bytes(dir: &Path) -> u64 {
-    std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| e.metadata().ok())
-                .filter(|m| m.is_file())
-                .map(|m| m.len())
-                .sum()
-        })
-        .unwrap_or(0)
 }
 
 impl Assets {
@@ -894,7 +873,9 @@ impl Assets {
     pub(crate) fn cache_bytes(&mut self) -> Option<u64> {
         if self.cache_bytes.is_none() && !self.offline {
             self.cache_bytes = Some(u64::MAX);
-            self.run(Box::new(|| Done::CacheSize(dir_bytes(&cache_dir()))));
+            self.run(Box::new(|| {
+                Done::CacheSize(crate::machine_dir::dir_bytes(&cache_dir()))
+            }));
         }
         self.cache_bytes.filter(|n| *n != u64::MAX)
     }
@@ -903,7 +884,7 @@ impl Assets {
     /// next searched. Returns how many bytes went.
     pub(crate) fn clear_cache(&mut self) -> u64 {
         let dir = cache_dir();
-        let freed = dir_bytes(&dir);
+        let freed = crate::machine_dir::dir_bytes(&dir);
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.flatten() {
                 let _ = std::fs::remove_file(e.path());

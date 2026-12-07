@@ -17,6 +17,7 @@ use crate::ui::{self, FieldButton, Prefix, Scrub};
 use eframe::egui;
 use mastik_core::kurbo;
 use mastik_core::rename::{Find, Numbering, Piece, Rule, Span, Template};
+use mastik_core::words::grouped;
 use mastik_core::{Document, NodeId, Operation, Resolved, Transaction};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -781,32 +782,23 @@ impl BatchRename {
     }
 }
 
-/// `n` with thousands separated: `1,204`.
-fn count(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// The preview's count: what changes at Selection, what matches elsewhere.
 fn count_label(scope: Scope, plan: &Plan) -> String {
     match scope {
         Scope::Selection => format!(
             "{} of {} change",
-            count(plan.changes.len()),
-            count(plan.searched)
+            grouped(plan.changes.len() as u64),
+            grouped(plan.searched as u64)
         ),
-        Scope::Page => format!("{} of {} match", count(plan.listed), count(plan.searched)),
+        Scope::Page => format!(
+            "{} of {} match",
+            grouped(plan.listed as u64),
+            grouped(plan.searched as u64)
+        ),
         Scope::Document => format!(
             "{} of {} match · {}",
-            count(plan.listed),
-            count(plan.searched),
+            grouped(plan.listed as u64),
+            grouped(plan.searched as u64),
             ui::count(plan.pages, "page")
         ),
     }
@@ -815,7 +807,7 @@ fn count_label(scope: Scope, plan: &Plan) -> String {
 fn layers(n: usize) -> String {
     match n {
         1 => "1 layer".to_string(),
-        n => format!("{} layers", count(n)),
+        n => format!("{} layers", grouped(n as u64)),
     }
 }
 
@@ -1556,7 +1548,7 @@ fn checks(ui: &mut egui::Ui, s: &mut Settings, skipped: usize) {
         Scope::Page | Scope::Document => {
             let note = match skipped {
                 0 => String::new(),
-                n => format!("· {} skipped", count(n)),
+                n => format!("· {} skipped", grouped(n as u64)),
             };
             checkbox(
                 ui,

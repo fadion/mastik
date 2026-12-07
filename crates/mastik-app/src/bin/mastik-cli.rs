@@ -22,6 +22,10 @@
 
 use std::process::Command;
 
+#[cfg(windows)]
+#[path = "../kill_on_exit.rs"]
+mod kill_on_exit;
+
 fn main() {
     let app = match std::env::current_exe() {
         Ok(me) => me.with_file_name(if cfg!(windows) {
@@ -87,32 +91,10 @@ fn exit_code(code: Option<i32>) -> i32 {
 /// running. A real console's Ctrl+C was not driven.
 #[cfg(windows)]
 fn tie_to_this_process(child: &std::process::Child) {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
-    };
-    // SAFETY: plain Win32 calls on handles this function owns or borrows for
-    // the call; the job handle is deliberately never closed, since its closing
-    // at process exit is the whole mechanism.
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job == 0 {
-            return;
-        }
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        let set = SetInformationJobObject(
-            job,
-            JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        );
-        if set == 0 {
-            return;
-        }
-        AssignProcessToJobObject(job, child.as_raw_handle() as _);
+    // The job handle is deliberately never closed, since its closing at process
+    // exit is the whole mechanism.
+    if let Some(job) = kill_on_exit::tie(child) {
+        job.leak();
     }
 }
 

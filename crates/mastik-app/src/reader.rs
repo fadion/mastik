@@ -199,7 +199,11 @@ fn run(request: &Request) -> Result<Vec<u8>, Failure> {
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(stopped)?;
-    let _tie = tie_to_this_process(&child);
+    // The child in a job object that ends it when this process ends, so a reader
+    // left running by a closed card or a quit does not outlive the app. The job
+    // ends the child when the guard drops, which is after it has answered. Off
+    // Windows the child ends when its reading does; nothing ties it sooner.
+    let _tie = crate::kill_on_exit::tie(&child);
     let input = child.stdin.take().expect("piped");
     let mut output = child.stdout.take().expect("piped");
     // The child reads the whole request before it writes, but a child that dies
@@ -263,58 +267,6 @@ fn run(request: &Request) -> Result<Vec<u8>, Failure> {
         )),
         _ => Err(garbled()),
     }
-}
-
-/// The child in a job object that ends it when this process ends, so a reader
-/// left running by a closed card or a quit does not outlive the app. The job
-/// ends the child when the guard drops, which is after it has answered.
-#[cfg(windows)]
-fn tie_to_this_process(child: &std::process::Child) -> Option<JobGuard> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
-    };
-    // SAFETY: plain Win32 calls on a handle this function creates and on the
-    // child's, borrowed for the call; the guard owns the job handle.
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job == 0 {
-            return None;
-        }
-        let guard = JobGuard(job);
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        let set = SetInformationJobObject(
-            job,
-            JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        );
-        if set == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as _) == 0 {
-            return None;
-        }
-        Some(guard)
-    }
-}
-
-/// A job object's handle, closed on drop.
-#[cfg(windows)]
-struct JobGuard(windows_sys::Win32::Foundation::HANDLE);
-
-#[cfg(windows)]
-impl Drop for JobGuard {
-    fn drop(&mut self) {
-        // SAFETY: the handle came from `CreateJobObjectW` and is closed once.
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
-    }
-}
-
-/// Off Windows the child ends when its reading does; nothing ties it sooner.
-#[cfg(not(windows))]
-fn tie_to_this_process(_child: &std::process::Child) -> Option<()> {
-    None
 }
 
 /// The child's side: read one request from standard input, answer it on

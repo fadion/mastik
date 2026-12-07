@@ -48,6 +48,23 @@ fn root_in(cache: &Path, windows: bool) -> PathBuf {
     cache.join(if windows { WINDOWS_DIR_NAME } else { DIR_NAME })
 }
 
+/// Total bytes of the plain files directly in `dir`, and nothing else.
+///
+/// The same walk and exclusions as `fonts::trim_font_cache`: subdirectories and
+/// unreadable entries are skipped, so the number is the one the budget measures. A
+/// missing directory is 0.
+pub fn dir_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
 /// What [`adopt_legacy`] found.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Adopted {

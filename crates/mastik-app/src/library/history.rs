@@ -35,11 +35,7 @@ struct Record {
 
 /// The SHA-256 of a document's bytes, in hex.
 pub fn digest(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::atomic::sha256_hex(bytes)
 }
 
 /// Where the history of the document with this id lives, or `None` for an id

@@ -945,13 +945,7 @@ pub fn disclosure_key(owner: Option<&str>, script: mastik_core::ScriptId) -> Opt
 /// source and both halves of the key come from the sender: a weak one would let
 /// a changed script pass as the one already shown.
 fn source_hash(source: &str) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, source.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for b in digest.as_ref() {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
+    crate::atomic::sha256_hex(source.as_bytes())
 }
 
 #[cfg(test)]

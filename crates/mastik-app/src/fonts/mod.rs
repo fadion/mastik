@@ -1149,7 +1149,7 @@ impl FontService {
         let dir = self.cache_dir.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            if tx.send(dir_bytes(&dir)).is_ok() {
+            if tx.send(crate::machine_dir::dir_bytes(&dir)).is_ok() {
                 ctx.request_repaint();
             }
         });
@@ -1165,7 +1165,7 @@ impl FontService {
     /// Synchronous, unlike [`Self::measure_cache`], because it answers a button and
     /// the result must show at once; bounded by the cache budget.
     pub fn clear_cache(&mut self) -> u64 {
-        let freed = dir_bytes(&self.cache_dir);
+        let freed = crate::machine_dir::dir_bytes(&self.cache_dir);
         if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
             for entry in entries.flatten() {
                 if entry.metadata().is_ok_and(|m| m.is_file()) {
@@ -1661,23 +1661,6 @@ fn spawn_catalog(
     rx
 }
 
-/// Total bytes of the plain files directly in `dir`, and nothing else.
-///
-/// The same walk and exclusions as [`trim_font_cache`]: subdirectories and
-/// unreadable entries are skipped, so the number is the one the budget measures. A
-/// missing directory is 0.
-fn dir_bytes(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter_map(|e| e.metadata().ok())
-        .filter(|m| m.is_file())
-        .map(|m| m.len())
-        .sum()
-}
-
 /// Which of `candidates` — `(used, bytes, path)` — to delete, to get `total` bytes
 /// back under `budget`. Least recently used first.
 ///
@@ -2011,20 +1994,8 @@ fn touch(path: &Path) {
 /// stalled server would block a worker for the session, and with `WORKERS` at 6 a
 /// bad network ends all font loading. The `.limit()` on the body bounds bytes,
 /// which a stall never reaches.
-///
-/// The global deadline is not redundant: `timeout_connect` covers a blackholed SYN,
-/// `timeout_recv_body` a body that stops, and `timeout_global` a peer dribbling a
-/// byte at a time. The values are generous (a CJK subset is megabytes); what
-/// matters is that they are finite.
 fn agent() -> ureq::Agent {
-    use std::time::Duration;
-    ureq::config::Config::builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
-        .timeout_global(Some(Duration::from_secs(120)))
-        .build()
-        .new_agent()
+    crate::net::agent(crate::net::Deadlines::STANDARD, true)
 }
 
 fn download(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {

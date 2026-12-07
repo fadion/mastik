@@ -129,6 +129,7 @@ mod inspect_cli;
 mod instances;
 mod job;
 mod keychain;
+mod kill_on_exit;
 mod kit_cli;
 mod kits;
 mod knife;
@@ -151,6 +152,7 @@ mod minimap;
 mod mirror;
 mod motion;
 mod navigate;
+mod net;
 mod one_window;
 #[cfg(target_os = "macos")]
 mod open_event;

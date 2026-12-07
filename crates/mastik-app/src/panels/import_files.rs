@@ -787,19 +787,12 @@ impl mastik_core::foreign::Archive for Fetched {
 /// with its geometry, then the address of each picture it fills with, then the
 /// pictures. The token goes to Figma and nowhere else.
 fn fetch_figma(key: &str, token: &str) -> Result<Source, String> {
-    use std::time::Duration;
     // No test reaches Figma: the read is tested through `read_figma`.
     if cfg!(test) {
         return Err("A test build does not reach Figma".into());
     }
-    let agent: ureq::Agent = ureq::config::Config::builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(120)))
-        .timeout_global(Some(Duration::from_secs(600)))
-        // A status is read here, since a 429's `Retry-After` says how long to wait.
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    // A status is read here, since a 429's `Retry-After` says how long to wait.
+    let agent = crate::net::agent(crate::net::Deadlines::LONG, false);
     let mut used = 0u64;
     let mut get = |url: &str, with_token: bool| -> Result<Vec<u8>, String> {
         let mut req = agent.get(url);

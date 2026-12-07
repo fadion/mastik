@@ -141,6 +141,17 @@ pub fn without_path(e: &std::io::Error) -> String {
     }
 }
 
+/// The SHA-256 of `bytes`, in lowercase hex.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+    let mut hex = String::with_capacity(64);
+    for b in digest.as_ref() {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex
+}
+
 /// The suffix every temp file this module writes ends with.
 const TEMP_EXT: &str = ".writing";
 

@@ -221,7 +221,7 @@ pub(crate) struct Browser {
     /// *In selection*, kept pressed across selection changes.
     pub(crate) in_selection: bool,
     /// *Unused*, on either tab: only the document's own variables or styles
-    /// nothing uses (`mastik_core::tokens::unused_variables`, [`unused_styles`]).
+    /// nothing uses (`mastik_core::tokens::unused_variables`, `mastik_core::style::unused`).
     pub(crate) unused: bool,
     /// Collapsed group paths — a copy of the document's own set
     /// (`MastikApp::var_collapsed`), loaded for [`Self::root`] (§15 D1054).
@@ -636,7 +636,7 @@ impl MastikApp {
             who.retain(|u| !doc.in_vault(*u));
             style_users.insert(s.id, who);
         }
-        let unused = unused_styles(doc, &style_users);
+        let unused = sty::unused(doc);
         let style_picked: Option<HashSet<StyleId>> = (b.in_selection || b.unused).then(|| {
             let ids = mastik_core::subtree_nodes(doc, self.session.selection.ids());
             doc.styles()
@@ -3739,16 +3739,6 @@ fn search_row(
     });
 }
 
-/// The document's own styles no layer uses, by the browser's usage count
-/// (`users`, vault nodes left out); a kit's styles are the kit's to keep.
-fn unused_styles(doc: &Document, users: &BTreeMap<StyleId, Vec<NodeId>>) -> Vec<StyleId> {
-    doc.styles()
-        .iter()
-        .filter(|s| s.kit().is_none() && users.get(&s.id).is_none_or(Vec::is_empty))
-        .map(|s| s.id)
-        .collect()
-}
-
 /// *Unused*'s line under the search row: how many unused styles or variables
 /// (`noun`, one and many) the list shows, and *Delete unused*, dim with its
 /// reason when there are none. True when *Delete unused* is clicked.
@@ -5981,7 +5971,8 @@ mod tests {
 
     /// *Unused* finds the document's own styles no layer uses, and *Delete unused*
     /// takes exactly those in one undo step.
-    /// flip: `unused_styles` ignoring usage → fails at "only the idle style is unused".
+    /// flip: `mastik_core::style::unused` ignoring usage → fails at "only the idle
+    /// style is unused".
     #[test]
     fn delete_unused_takes_only_the_styles_no_layer_uses() {
         let (ctx, mut app) = app();
@@ -6026,12 +6017,7 @@ mod tests {
             },
         ])));
         let doc = &app.session.doc;
-        let users: BTreeMap<StyleId, Vec<NodeId>> = doc
-            .styles()
-            .iter()
-            .map(|s| (s.id, sty::users(doc, s.id)))
-            .collect();
-        let unused = unused_styles(doc, &users);
+        let unused = sty::unused(doc);
         assert_eq!(unused, [idle], "only the idle style is unused");
 
         app.toggle_var_browser();
