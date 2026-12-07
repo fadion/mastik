@@ -534,8 +534,14 @@ impl ContentIndex {
         };
         for file in files.flatten() {
             let path = file.path();
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            if path.extension().and_then(|e| e.to_str()) == Some("json") && !keep.contains(stem) {
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            // A stem that is not UTF-8 is no key this cache wrote; left, as covers leave one.
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !keep.contains(stem) {
                 let _ = std::fs::remove_file(&path);
             }
         }
@@ -714,6 +720,39 @@ pub(crate) mod tests {
         assert!(!stale.exists(), "unclaimed facts go");
         assert!(claimed.exists(), "a live document's stay");
         assert!(other.exists(), "and what is not facts is left alone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `.json` whose stem is not UTF-8 is left by the sweep, as covers leave one.
+    /// flip: `sweep` reading such a stem as `""` → fails at "left alone". Not on
+    /// macOS, whose file systems refuse a name that is not UTF-8.
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn the_sweep_leaves_a_stem_that_is_not_utf8() {
+        let dir = temp("utf8");
+        let index = ContentIndex::with_dir(Some(dir.clone()));
+        let live = entry(&dir.join("a.mastik"), 10);
+        #[cfg(windows)]
+        let name: std::ffi::OsString = {
+            use std::os::windows::ffi::OsStringExt;
+            // A lone surrogate: a name NTFS holds and UTF-8 cannot spell.
+            let mut wide = vec![0xD800u16];
+            wide.extend(".json".encode_utf16());
+            std::ffi::OsString::from_wide(&wide)
+        };
+        #[cfg(target_os = "linux")]
+        let name: std::ffi::OsString = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(b"\xff.json".to_vec())
+        };
+        let odd = dir.join(name);
+        std::fs::write(&odd, "{}").expect("the file system takes the name");
+        assert!(
+            odd.file_stem().unwrap().to_str().is_none(),
+            "the stem is not UTF-8"
+        );
+        index.sweep(std::slice::from_ref(&live));
+        assert!(odd.exists(), "left alone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
