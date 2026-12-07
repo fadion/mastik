@@ -357,7 +357,7 @@ mod tests {
     }
 
     /// A family bound through an alias is replaced in the variable that holds
-    /// it, the alias left standing; font loading's [`named_in`] wants the value
+    /// it, the alias left standing; font loading's `named_in` wants the value
     /// reached through the alias.
     ///
     /// flip: `replace_family` rewriting only the bound variable's own cells →
