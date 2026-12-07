@@ -724,10 +724,19 @@ impl Player {
     pub(crate) fn commit(&mut self, mut tx: Transaction) -> Result<(), OpError> {
         mastik_core::propagate::owed(&self.doc, &mut tx, &mut self.ids);
         let out = self.doc.apply(&tx)?;
+        // The editor's chart rule, so a chart the write itself touched (moved
+        // onto a set, or dirtied while reading one) follows too.
+        let charts = mastik_core::list::chart_follow_ops(&self.doc, &tx, &out.dirty);
         self.res.update(&self.doc, &out.dirty);
         let settled = self.res.settle(&mut self.doc);
         self.dirty.extend(out.dirty.0);
         self.dirty.extend(settled.0);
+        if !charts.is_empty()
+            && let Ok(out) = self.doc.apply(&Transaction(charts))
+        {
+            self.res.update(&self.doc, &out.dirty);
+            self.dirty.extend(out.dirty.0);
+        }
         self.follow_tables(&tables_written(&tx));
         Ok(())
     }

@@ -274,7 +274,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   wrote a table ends with `Player::follow_tables` over the tables it wrote: every chart over one
   brought onto its table, every list over one made again on the copy, as the editor follows a
   table edit, and each list's template hidden or shown as it now draws rows or none (`lists.md`,
-  *Play*); `Player::commit` does the same for any transaction writing a table. Behind the
+  *Play*); `Player::commit` does the same for any transaction writing a table, and first asks the
+  editor's `list::chart_follow_ops`, so a chart the transaction itself moved onto a set or dirtied
+  follows too. Behind the
   default `scripts` feature; without it the action is skipped with `ScriptsOff`.
 - **Add row, Edit row and Delete row** (`rows.rs`) write the copy's table through
   `Player::commit`, so its lists and charts follow; nothing reaches the document, the save or
