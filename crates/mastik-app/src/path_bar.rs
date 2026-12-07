@@ -18,7 +18,7 @@ use crate::app::MastikApp;
 use crate::job::Job;
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
-use crate::ui::{self, Prefix, Scrub, icon_button, value_field};
+use crate::ui::{self, IconButton, Prefix, Scrub, icon_button_as, value_field};
 use mastik_core::kurbo::BezPath;
 use mastik_core::warp::Preset;
 use mastik_core::{GeometryPatch, NodeId, NodeKind, Operation, Transaction, build};
@@ -248,13 +248,16 @@ impl MastikApp {
                                     enabled,
                                     verb,
                                 } => {
-                                    let resp =
-                                        icon_button(ui, glyph, 30.0, 20.0, *active, *enabled)
-                                            .on_hover_text(crate::input::keys(if *enabled {
-                                                tip
-                                            } else {
-                                                dimmed
-                                            }));
+                                    let resp = icon_button_as(
+                                        ui,
+                                        glyph,
+                                        IconButton::Rail,
+                                        *active,
+                                        *enabled,
+                                    )
+                                    .on_hover_text(
+                                        crate::input::keys(if *enabled { tip } else { dimmed }),
+                                    );
                                     match verb {
                                         Verb::Offset => offset = resp.rect,
                                         Verb::CleanUp => cleanup = resp.rect,

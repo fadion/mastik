@@ -909,17 +909,22 @@ impl MastikApp {
                                 }
                             });
                             ui.spacing_mut().item_spacing.x = 2.0;
-                            if crate::ui::icon_button(ui, icon::CARET_LEFT, 24.0, 13.0, false, true)
-                                .on_hover_text("Previous failure")
-                                .clicked()
+                            if crate::ui::icon_button_as(
+                                ui,
+                                icon::CARET_LEFT,
+                                crate::ui::IconButton::Toolbar,
+                                false,
+                                true,
+                            )
+                            .on_hover_text("Previous failure")
+                            .clicked()
                             {
                                 act = Some(BarAct::Step(false));
                             }
-                            if crate::ui::icon_button(
+                            if crate::ui::icon_button_as(
                                 ui,
                                 icon::CARET_RIGHT,
-                                24.0,
-                                13.0,
+                                crate::ui::IconButton::Toolbar,
                                 false,
                                 true,
                             )
@@ -929,9 +934,15 @@ impl MastikApp {
                                 act = Some(BarAct::Step(true));
                             }
                         }
-                        if crate::ui::icon_button(ui, icon::X, 24.0, 13.0, false, true)
-                            .on_hover_text(STOP_CONTRAST)
-                            .clicked()
+                        if crate::ui::icon_button_as(
+                            ui,
+                            icon::X,
+                            crate::ui::IconButton::Toolbar,
+                            false,
+                            true,
+                        )
+                        .on_hover_text(STOP_CONTRAST)
+                        .clicked()
                         {
                             act = Some(BarAct::Close);
                         }

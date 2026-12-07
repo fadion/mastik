@@ -2633,9 +2633,15 @@ impl MastikApp {
                                 if row.inner.clicked() {
                                     act = Some(MenuAct::ApplyPreset(i));
                                 }
-                                if ui::icon_button(ui, icon::X, 18.0, 12.0, false, true)
-                                    .on_hover_text("Forget this preset")
-                                    .clicked()
+                                if ui::icon_button_as(
+                                    ui,
+                                    icon::X,
+                                    ui::IconButton::RowAct,
+                                    false,
+                                    true,
+                                )
+                                .on_hover_text("Forget this preset")
+                                .clicked()
                                 {
                                     act = Some(MenuAct::ForgetPreset(i));
                                 }

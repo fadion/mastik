@@ -1292,19 +1292,31 @@ fn bar(ui: &mut egui::Ui, c: &Compare, private: bool, act: &mut Option<Act>) {
         }
     });
     ui.spacing_mut().item_spacing.x = 2.0;
-    if crate::ui::icon_button(ui, icon::CARET_LEFT, 24.0, 13.0, false, n > 0)
-        .on_hover_text(crate::input::keys("Previous change (Shift+Enter)"))
-        .clicked()
+    if crate::ui::icon_button_as(
+        ui,
+        icon::CARET_LEFT,
+        crate::ui::IconButton::Toolbar,
+        false,
+        n > 0,
+    )
+    .on_hover_text(crate::input::keys("Previous change (Shift+Enter)"))
+    .clicked()
     {
         *act = Some(Act::Step(-1));
     }
-    if crate::ui::icon_button(ui, icon::CARET_RIGHT, 24.0, 13.0, false, n > 0)
-        .on_hover_text("Next change (Enter)")
-        .clicked()
+    if crate::ui::icon_button_as(
+        ui,
+        icon::CARET_RIGHT,
+        crate::ui::IconButton::Toolbar,
+        false,
+        n > 0,
+    )
+    .on_hover_text("Next change (Enter)")
+    .clicked()
     {
         *act = Some(Act::Step(1));
     }
-    if crate::ui::icon_button(ui, icon::X, 24.0, 13.0, false, true)
+    if crate::ui::icon_button_as(ui, icon::X, crate::ui::IconButton::Toolbar, false, true)
         .on_hover_text("Leave the compare (Esc)")
         .clicked()
     {

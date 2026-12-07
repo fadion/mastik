@@ -311,11 +311,10 @@ pub(crate) struct Scrubbed {
     library: crate::panels::dashboard::LibraryNumbers,
 }
 
-/// The settings button's box and glyph on both screens — the editor's
-/// [`MastikApp::settings_button`] and the library's — so they stay the same button.
-pub(crate) const SETTINGS_BOX: f32 = 28.0;
-/// The glyph inside [`SETTINGS_BOX`]: the editor bar's icon size, as undo and redo.
-pub(crate) const SETTINGS_GLYPH: f32 = 16.0;
+/// The settings button's role on both screens — the editor's
+/// [`MastikApp::settings_button`] and the library's — the top bar's, as undo
+/// and redo beside it, so they stay the same button.
+pub(crate) const SETTINGS_ROLE: crate::ui::IconButton = crate::ui::IconButton::Bar;
 
 impl MastikApp {
     /// The top bar's rightmost control: the button that opens the modal.
@@ -323,16 +322,13 @@ impl MastikApp {
     /// Drawn in the top bar's `right_to_left` cluster, so it is added first to end
     /// up last.
     pub(crate) fn settings_button(&mut self, ui: &mut egui::Ui) {
-        if ui::icon_button(
-            ui,
-            icon::SLIDERS,
-            SETTINGS_BOX,
-            SETTINGS_GLYPH,
-            self.settings.is_some(),
-            true,
-        )
-        .on_hover_text("Settings")
-        .clicked()
+        let open = self.settings.is_some();
+        if ui::icon_button_as(ui, icon::SLIDERS, SETTINGS_ROLE, open, true)
+            .on_hover_text(crate::input::tip(
+                "Settings",
+                crate::input::Action::OpenSettings,
+            ))
+            .clicked()
         {
             self.toggle_settings(ui.ctx(), None);
         }

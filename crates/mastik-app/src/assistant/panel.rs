@@ -796,16 +796,18 @@ impl MastikApp {
                     egui::Layout::left_to_right(egui::Align::Max),
                     |ui| {
                         ui.label(
-                            egui::RichText::new("Enter sends · Shift+Enter breaks the line")
-                                .size(ui::CAPTION_PT)
-                                .color(theme::text::faint()),
+                            egui::RichText::new(crate::input::keys(
+                                "Enter sends · Shift+Enter breaks the line",
+                            ))
+                            .size(ui::CAPTION_PT)
+                            .color(theme::text::faint()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
                             let (glyph, tip, state) = match running {
                                 true if stopping => {
                                     (icon::STOP, "Stopping…", ui::FieldButton::Disabled)
                                 }
-                                true => (icon::STOP, "Stop", ui::FieldButton::On),
+                                true => (icon::STOP, "Stop the reply", ui::FieldButton::On),
                                 false if draft.trim().is_empty() => {
                                     (icon::ARROW_UP, "Send (Enter)", ui::FieldButton::Disabled)
                                 }
@@ -1277,20 +1279,16 @@ fn turn_foot(
         if let Some(tip) = tip {
             label.on_hover_text(tip);
         }
-        if ui::icon_button(ui, icon::COPY, 18.0, 12.0, false, true)
-            .on_hover_text("Copy")
-            .clicked()
-        {
+        if ui::row_act(ui, icon::COPY, "Copy reply").clicked() {
             ui.ctx().copy_text(prose.to_owned());
         }
         let Some(blocked) = regenerate else {
             return;
         };
-        let b = ui::icon_button(
+        let b = ui::icon_button_as(
             ui,
             icon::ARROW_CLOCKWISE,
-            18.0,
-            12.0,
+            ui::IconButton::RowAct,
             false,
             blocked.is_none(),
         );

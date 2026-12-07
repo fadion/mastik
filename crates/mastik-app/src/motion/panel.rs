@@ -887,11 +887,10 @@ impl MastikApp {
             // Play and loop stand box to box, their boxes' air the gap between
             // them, as the loop's box and the column gap are before the time.
             ui.spacing_mut().item_spacing.x = 0.0;
-            let play_r = ui::icon_button(
+            let play_r = ui::icon_button_as(
                 ui,
                 if playing { icon::PAUSE } else { icon::PLAY },
-                26.0,
-                16.0,
+                ui::IconButton::Bar,
                 false,
                 can_play,
             );
@@ -910,7 +909,7 @@ impl MastikApp {
             let editable = live && theirs.is_none();
             let why = theirs.as_deref().unwrap_or_default();
             let looping = t.repeat == Repeat::Forever;
-            if ui::icon_button(ui, icon::LOOP, 26.0, 16.0, looping, editable && !scrolled)
+            if ui::icon_button_as(ui, icon::LOOP, ui::IconButton::Bar, looping, editable && !scrolled)
                 .on_hover_text(match looping {
                     true => "Plays forever — click to play once",
                     false => "Plays once — click to play forever",

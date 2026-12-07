@@ -398,19 +398,10 @@ fn colour_row_face(
     });
 }
 
-/// The restore button beside a colour row: always shown, live only while the
-/// colour is `set`, tipped with `tips.0` then and `tips.1` otherwise. True on a
-/// live press.
+/// The restore button beside a colour row: a [`ui::reset_button`] at the
+/// control height, live only while the colour is `set`.
 fn restore_button(ui: &mut egui::Ui, set: bool, tips: (&str, &str)) -> bool {
-    ui::field_button(
-        ui,
-        icon::ARROW_COUNTER_CLOCKWISE,
-        ui::CONTROL_H,
-        ui::FieldButton::enabled_if(set),
-    )
-    .on_hover_text(if set { tips.0 } else { tips.1 })
-    .clicked()
-        && set
+    ui::reset_button(ui, ui::CONTROL_H, set, tips)
 }
 
 /// Chart frame `id`'s background when it is one visible solid of its own, no
@@ -2546,7 +2537,7 @@ impl MastikApp {
                     ui,
                     restorable,
                     (
-                        "Use the theme's background",
+                        "Reset to the theme's background",
                         "Already the theme's background",
                     ),
                 );
@@ -3376,7 +3367,10 @@ impl MastikApp {
             "Stem colour",
             chip,
             set,
-            ("Use each series' colour", "Already each series' colour"),
+            (
+                "Reset to each series' colour",
+                "Already each series' colour",
+            ),
         );
         if reset {
             self.chart_each(id, chart, "Stem colour", |c| {
@@ -4023,7 +4017,7 @@ impl MastikApp {
         id: NodeId,
         chart: &Chart,
         slot: ChartColour,
-        name: &str,
+        name: &'static str,
     ) {
         let swatch = colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
             ui::Swatch::Solid(ui::color_to_egui(c))
@@ -4043,10 +4037,10 @@ impl MastikApp {
             name,
             derived,
             set,
-            ("Use the theme's colour", "Already the theme's colour"),
+            ("Reset to the theme's colour", "Already the theme's colour"),
         );
         if reset {
-            self.chart_each(id, chart, "Use the theme's colour", |c| {
+            self.chart_each(id, chart, name, |c| {
                 *c = with_paint(c, slot, None);
             });
         }
@@ -4809,7 +4803,7 @@ impl MastikApp {
                 chip,
                 set,
                 (
-                    "Use the default stroke colour",
+                    "Reset to the default stroke colour",
                     "Already the default stroke colour",
                 ),
             );
@@ -5857,22 +5851,16 @@ impl MastikApp {
                 let mut reset = false;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    let w = if own.ink.is_some() {
-                        half - ui::CONTROL_H - ui::CARD_COL_GAP
-                    } else {
-                        half
-                    };
+                    // The reset is always there, dimmed while the role follows the
+                    // chart, so the colour row keeps one width.
+                    let w = half - ui::CONTROL_H - ui::CARD_COL_GAP;
                     self.chart_colour_row(ui, id, slot, w, swatch, name, true, None);
-                    if own.ink.is_some() {
-                        reset = ui::field_button(
-                            ui,
-                            icon::ARROW_COUNTER_CLOCKWISE,
-                            ui::CONTROL_H,
-                            ui::FieldButton::Off,
-                        )
-                        .on_hover_text("Use the chart's colour")
-                        .clicked();
-                    }
+                    reset = ui::reset_button(
+                        ui,
+                        ui::CONTROL_H,
+                        own.ink.is_some(),
+                        ("Reset to the chart's colour", "Already the chart's colour"),
+                    );
                     let shown = own.weight.map_or_else(
                         || "Chart's".to_string(),
                         |w| {

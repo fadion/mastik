@@ -18,7 +18,7 @@ use crate::menu::{Nav as MenuNav, navigate_index, pointer_moved};
 use crate::settings;
 use crate::theme;
 use crate::theme::{color, icon};
-use crate::ui::{self, FieldButton, icon_button};
+use crate::ui::{self, FieldButton};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 
@@ -1180,16 +1180,10 @@ impl MastikApp {
                             let pill = self.updater.state().label().is_some();
                             ui.spacing_mut().item_spacing.x =
                                 if pill { crate::app::TOP_GAP } else { 12.0 };
-                            if icon_button(
-                                ui,
-                                icon::SLIDERS,
-                                crate::settings::SETTINGS_BOX,
-                                crate::settings::SETTINGS_GLYPH,
-                                false,
-                                true,
-                            )
-                            .on_hover_text("Library settings")
-                            .clicked()
+                            let role = crate::settings::SETTINGS_ROLE;
+                            if ui::icon_button_as(ui, icon::SLIDERS, role, false, true)
+                                .on_hover_text("Library settings")
+                                .clicked()
                                 && !self.dash.menu_was_up
                             {
                                 self.library_settings = Some(LibrarySettings::from_prefs(

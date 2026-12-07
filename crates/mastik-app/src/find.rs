@@ -603,6 +603,46 @@ enum Act {
     Close,
 }
 
+/// What [`step_buttons`] was asked.
+pub(crate) enum StepButton {
+    /// To the previous match (−1) or the next (1).
+    Step(isize),
+    Close,
+}
+
+/// The ‹ › × after a find field, [`GAP_X`] after it: the arrows live only while
+/// there are matches (`live`), the × always. Find and the script editor's find.
+pub(crate) fn step_buttons(ui: &mut egui::Ui, live: bool) -> Option<StepButton> {
+    let mut out = None;
+    ui.add_space(GAP_X);
+    if ui::icon_button(ui, icon::CARET_LEFT, BTN, 14.0, false, live)
+        .on_hover_text(crate::input::keys("Previous match (Shift+Enter)"))
+        .clicked()
+        && live
+    {
+        out = Some(StepButton::Step(-1));
+    }
+    ui.add_space(2.0);
+    if ui::icon_button(ui, icon::CARET_RIGHT, BTN, 14.0, false, live)
+        .on_hover_text(crate::input::keys("Next match (Enter)"))
+        .clicked()
+        && live
+    {
+        out = Some(StepButton::Step(1));
+    }
+    ui.add_space(GAP_X);
+    if ui::icon_button(ui, icon::X, BTN, ui::CLOSE_GLYPH_PT, false, true)
+        .on_hover_text("Close")
+        .clicked()
+    {
+        out = Some(StepButton::Close);
+    }
+    out
+}
+
+/// [`step_buttons`]' width, for a row that sizes itself before drawing them.
+pub(crate) const STEP_BUTTONS_W: f32 = BTN * 3.0 + GAP_X * 2.0 + 2.0;
+
 /// The rows above the list: Find with its count, switches and arrows, then —
 /// unfolded — Replace, the scope and the instances checkbox.
 fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Option<Act>) {
@@ -635,7 +675,7 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
             f.replace_row = !f.replace_row;
         }
         ui.add_space(GAP_X);
-        let w = ui.available_width() - BTN * 3.0 - GAP_X * 2.0 - 2.0;
+        let w = ui.available_width() - STEP_BUTTONS_W;
         let count = if f.find.is_empty() {
             String::new()
         } else if f.found.error.is_some() {
@@ -670,29 +710,10 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
             resp.request_focus();
             ui::select_all_on_focus(ui, &resp, &f.find);
         }
-        let live = n > 0;
-        ui.add_space(GAP_X);
-        if ui::icon_button(ui, icon::CARET_LEFT, BTN, 14.0, false, live)
-            .on_hover_text(crate::input::keys("Previous match (Shift+Enter)"))
-            .clicked()
-            && live
-        {
-            *act = Some(Act::Step(-1));
-        }
-        ui.add_space(2.0);
-        if ui::icon_button(ui, icon::CARET_RIGHT, BTN, 14.0, false, live)
-            .on_hover_text("Next match (Enter)")
-            .clicked()
-            && live
-        {
-            *act = Some(Act::Step(1));
-        }
-        ui.add_space(GAP_X);
-        if ui::icon_button(ui, icon::X, BTN, 13.0, false, true)
-            .on_hover_text("Close (Esc)")
-            .clicked()
-        {
-            *act = Some(Act::Close);
+        match step_buttons(ui, n > 0) {
+            Some(StepButton::Step(by)) => *act = Some(Act::Step(by)),
+            Some(StepButton::Close) => *act = Some(Act::Close),
+            None => {}
         }
     });
     if let Some(e) = &f.found.error {

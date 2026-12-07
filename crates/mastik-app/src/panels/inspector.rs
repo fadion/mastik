@@ -21,8 +21,8 @@ use crate::session::EditorSession;
 use crate::theme::{self, color, icon};
 use crate::tools;
 use crate::ui::{
-    self, Prefix, Scrub, Swatch, card, field_row_active, hex_of, icon_button, segment_label,
-    segmented, swatch, value_field,
+    self, IconButton, Prefix, Scrub, Swatch, card, field_row_active, hex_of, icon_button,
+    icon_button_as, segment_label, segmented, swatch, value_field,
 };
 use eframe::egui;
 use mastik_core::Brush;
@@ -1838,9 +1838,10 @@ impl MastikApp {
                         .color(theme::text::strong()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let _ = icon_button(ui, icon::LOCK_SIMPLE_OPEN, 22.0, 16.0, false, false)
-                        .on_hover_text("Lock — not while editing points");
-                    let _ = icon_button(ui, icon::EYE, 22.0, 16.0, false, false)
+                    let _ =
+                        icon_button_as(ui, icon::LOCK_SIMPLE_OPEN, IconButton::Head, false, false)
+                            .on_hover_text("Lock — not while editing points");
+                    let _ = icon_button_as(ui, icon::EYE, IconButton::Head, false, false)
                         .on_hover_text("Toggle visibility — not while editing points");
                 });
             });
@@ -2095,7 +2096,7 @@ impl MastikApp {
                     } else {
                         icon::LOCK_SIMPLE_OPEN
                     };
-                    if icon_button(ui, lock, 22.0, 16.0, locked0, true)
+                    if icon_button_as(ui, lock, IconButton::Head, locked0, true)
                         .on_hover_text(if locked0 { "Unlock" } else { "Lock" })
                         .clicked()
                     {
@@ -2132,16 +2133,13 @@ impl MastikApp {
                             resp.on_hover_text(format!("{tip}\nClick to toggle and detach"))
                         }
                         // In Motion mode it keys from its menu, or says why not.
-                        None => {
-                            icon_button(ui, eye, 22.0, 16.0, false, true).on_hover_text(match self
-                                .key_mark(id, MotionProperty::Visible)
-                            {
+                        None => icon_button_as(ui, eye, IconButton::Head, false, true)
+                            .on_hover_text(match self.key_mark(id, MotionProperty::Visible) {
                                 Some(ui::KeyMark::Refused(why)) => {
                                     format!("Toggle visibility\nNot keyable: {why}")
                                 }
                                 _ => "Toggle visibility".to_string(),
-                            })
-                        }
+                            }),
                     };
                     if resp.clicked() {
                         // Detached in the edit itself, as the tooltip promises.
@@ -2237,7 +2235,7 @@ impl MastikApp {
                     });
                 open = label.clicked();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_button(ui, icon::X, 18.0, 13.0, false, true)
+                    if icon_button_as(ui, icon::X, IconButton::RowAct, false, true)
                         .on_hover_text("Remove brush")
                         .clicked()
                     {
@@ -10009,7 +10007,7 @@ impl MastikApp {
                         if let Some(state) = item {
                             out.reset = super::component::item_slot(ui, state, hot);
                         }
-                        if icon_button(ui, icon::X, 18.0, 13.0, false, true)
+                        if icon_button_as(ui, icon::X, IconButton::RowAct, false, true)
                             .on_hover_text("Remove")
                             .clicked()
                         {
@@ -17592,8 +17590,8 @@ mod identity_row_tests {
                     .font(egui::FontId::proportional(ui::HEAD_PT)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                icon_button(ui, icon::LOCK_SIMPLE, 22.0, 16.0, false, true);
-                icon_button(ui, icon::EYE, 22.0, 16.0, false, true);
+                icon_button_as(ui, icon::LOCK_SIMPLE, IconButton::Head, false, true);
+                icon_button_as(ui, icon::EYE, IconButton::Head, false, true);
             });
         });
         let multi = row_height(|ui| {

@@ -738,8 +738,6 @@ pub mod icon {
     pub const FLOPPY_DISK: &str = "\u{e248}"; // save, and a saved export preset
     pub const MAGNIFYING_GLASS_MINUS: &str = "\u{e30e}";
     pub const X: &str = "\u{e4f6}"; // close / remove a paint row
-    // The import card's: clearing its field, and the line under it.
-    pub const X_CIRCLE: &str = "\u{e4f8}";
     pub const INFO: &str = "\u{e2ce}";
     /// Mirror in x (and a gradient's stops).
     ///
@@ -1519,7 +1517,6 @@ pub mod icon {
         ("floppy-disk", FLOPPY_DISK),
         ("magnifying-glass-minus", MAGNIFYING_GLASS_MINUS),
         ("x", X),
-        ("x-circle", X_CIRCLE),
         ("info", INFO),
         ("flip-horizontal", FLIP_HORIZONTAL),
         ("flip-vertical", FLIP_VERTICAL),

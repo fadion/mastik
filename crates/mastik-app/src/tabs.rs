@@ -1466,16 +1466,12 @@ impl MastikApp {
                 crate::theme::text::muted(),
             );
         } else if show_x {
-            if close_resp.hovered() {
-                p.rect_filled(close, egui::CornerRadius::same(4), color::text_a(26));
-            }
-            p.text(
-                close.center(),
-                egui::Align2::CENTER_CENTER,
-                icon::X,
-                crate::theme::icon_font(12.0),
-                crate::theme::text::muted(),
-            );
+            crate::ui::paint_close_face(&p, close, close_resp.hovered());
+            let tip = match front {
+                true => crate::input::tip("Close", crate::input::Action::CloseDocument),
+                false => "Close".to_string(),
+            };
+            close_resp.clone().on_hover_text(tip);
         } else if info.dirty {
             p.circle_filled(close.center(), 3.5, color::text());
         }

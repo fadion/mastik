@@ -10,7 +10,7 @@
 use crate::app::MastikApp;
 use crate::preview::Drag;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FOLD_HEAD_H, baseline_in, fold_head, icon_button};
+use crate::ui::{self, FOLD_HEAD_H, IconButton, baseline_in, fold_head, icon_button_as};
 use eframe::egui;
 use mastik_core::{NodeId, Operation, Transaction, build};
 
@@ -608,7 +608,7 @@ impl MastikApp {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let plus = icon_button(ui, icon::PLUS, 20.0, 15.0, false, true);
+                        let plus = icon_button_as(ui, icon::PLUS, IconButton::Head, false, true);
                         #[cfg(test)]
                         {
                             self.pages.plus = Some(plus.rect);

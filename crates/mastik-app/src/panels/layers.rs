@@ -88,7 +88,7 @@ fn mark_tip(
     own: usize,
 ) -> Option<String> {
     child_drift_tip(children).or_else(|| match mark? {
-        RowMark::Local => Some("A layer of this instance's own".to_string()),
+        RowMark::Local => Some(super::component::INSTANCE_OWN.to_string()),
         RowMark::Override if own > 0 => Some(match own {
             1 => "1 override of its main".to_string(),
             n => format!("{n} overrides of its main"),
@@ -2034,10 +2034,6 @@ impl MastikApp {
             (None, Some(b)) => Some(b),
             (None, None) => None,
         };
-        let resp = match &tip {
-            Some(tip) => resp.on_hover_text(tip),
-            None => resp,
-        };
         let hovered = resp.hovered();
         let being_dragged = self
             .layer_drag
@@ -2098,6 +2094,24 @@ impl MastikApp {
         };
         // The control the pointer is on, as opposed to the row (§15 D246).
         let under = resp.hover_pos().and_then(|q| targets.at(q.x));
+        // The eye and the lock name their act, as the menu and the undo step do;
+        // elsewhere the row says its mark's and its badge's words.
+        use crate::input::{Action, tip as chord_tip};
+        let tip = match under {
+            Some(RowHit::Eye) if show_eye => Some(match visible {
+                true => chord_tip("Hide", Action::ToggleHidden),
+                false => chord_tip("Show", Action::ToggleHidden),
+            }),
+            Some(RowHit::Lock) => Some(match locked {
+                true => chord_tip("Unlock", Action::ToggleLocked),
+                false => chord_tip("Lock", Action::ToggleLocked),
+            }),
+            _ => tip,
+        };
+        let resp = match &tip {
+            Some(tip) => resp.on_hover_text(tip),
+            None => resp,
+        };
         // A hovered control lights to `strong()` from every resting colour, with
         // no ground behind it (the row has its own hover ground).
         let lit = |on: bool, resting: egui::Color32| {
@@ -6870,7 +6884,7 @@ mod row_mark_tests {
         let none = mastik_core::reset::ChildDrift::default();
         assert_eq!(
             super::mark_tip(Some(super::RowMark::Local), none, 0).as_deref(),
-            Some("A layer of this instance's own"),
+            Some("Local to this instance — not in the main"),
             "a local layer"
         );
         assert_eq!(

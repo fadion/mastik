@@ -1045,6 +1045,10 @@ pub(crate) fn item_slot_menu_tipped(
 /// keeps clear at its end beside its own controls.
 pub(crate) const ITEM_SLOT_W: f32 = 14.0;
 
+/// What a layer, a track or a field an instance holds of its own, and not its
+/// main, says wherever it is marked: the item slot, the Layers row, the card.
+pub(crate) const INSTANCE_OWN: &str = "Local to this instance — not in the main";
+
 /// The slot's painting; answers the ↺'s response on an overridden item, which
 /// says `tip`.
 fn item_slot_response(
@@ -1075,10 +1079,10 @@ fn item_slot_response(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 icon::INSTANCE_LOCAL,
-                theme::icon_font(11.0),
+                theme::icon_font(ui::RESET_GLYPH_PT),
                 theme::text::muted(),
             );
-            resp.on_hover_text("This instance's own — not in the main");
+            resp.on_hover_text(INSTANCE_OWN);
             None
         }
         ItemState::Overridden if hot => {
@@ -1086,7 +1090,7 @@ fn item_slot_response(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 icon::ARROW_COUNTER_CLOCKWISE,
-                theme::icon_font(12.0),
+                theme::icon_font(ui::RESET_GLYPH_PT),
                 theme::text::strong(),
             );
             Some(resp.on_hover_text(tip))
@@ -1514,7 +1518,7 @@ pub(super) fn label_mark_in(
             egui::pos2(at.x + w + 6.0, rect.center().y),
             egui::Align2::CENTER_CENTER,
             icon::ARROW_COUNTER_CLOCKWISE,
-            theme::icon_font(11.0),
+            theme::icon_font(ui::RESET_GLYPH_PT),
             theme::text::strong(),
         );
     } else {

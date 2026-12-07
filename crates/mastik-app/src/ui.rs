@@ -336,7 +336,25 @@ pub const CLOSE_GLYPH_PT: f32 = 13.0;
 /// one glyph size and the one tooltip, *Close*. Escape closes them all, so the
 /// tooltip does not name it.
 pub fn close_button(ui: &mut egui::Ui) -> egui::Response {
-    icon_button(ui, icon::X, CLOSE_BUTTON_W, CLOSE_GLYPH_PT, false, true).on_hover_text("Close")
+    row_act(ui, icon::X, "Close")
+}
+
+/// A [`close_button`]'s look painted on `rect`, for a × that senses through a
+/// widget of its caller's (a document tab's, which shares its place with the
+/// unsaved dot).
+pub fn paint_close_face(p: &egui::Painter, rect: egui::Rect, hovered: bool) {
+    icon_button_ground(p, rect, false, hovered);
+    let fg = match hovered {
+        true => color::text(),
+        false => theme::text::muted(),
+    };
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icon::X,
+        theme::icon_font(CLOSE_GLYPH_PT),
+        fg,
+    );
 }
 
 /// The head of a popover with no control to lead it (*Export settings*, *Repeat
@@ -4275,7 +4293,6 @@ pub fn search_box_scoped(
     let pt = scale.text_pt();
     let font = egui::FontId::proportional(pt);
     let frame = edit_frame(ui, &font, size.y - FIELD_BORDER_H, FIELD_PAD_X).left(0.0);
-    let clear_side = SEARCH_CLEAR.min(size.y - 8.0);
     // The row paints the typing edge (`framed_row`).
     field_row_inset(ui, size, FIELD_PAD_X, 0.0, |ui| {
         ui.spacing_mut().item_spacing.x = SEARCH_GLYPH_GAP;
@@ -4301,7 +4318,7 @@ pub fn search_box_scoped(
                 let cleared = clearable && {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(SEARCH_CLEAR_INSET);
-                    search_clear(ui, clear_side, scale.glyph_pt() - 2.0)
+                    field_clear(ui, size.y)
                 };
                 let edit = frame.add(
                     ui,
@@ -4398,9 +4415,12 @@ pub fn scope_chip(
     Some(resp.on_hover_text(tip))
 }
 
-/// A [`search_box`]'s ✕: a hover ground and an arrow pointer, no tab stop.
+/// The ✕ that empties a field `field_h` tall, at its end: a [`search_box`]'s
+/// and a file field's. A hover ground and an arrow pointer, no tab stop.
 /// Whether it was pressed.
-fn search_clear(ui: &mut egui::Ui, side: f32, glyph: f32) -> bool {
+pub fn field_clear(ui: &mut egui::Ui, field_h: f32) -> bool {
+    let side = SEARCH_CLEAR.min(field_h - 8.0);
+    let glyph = Scale::of(field_h).glyph_pt() - 2.0;
     ui.spacing_mut().item_spacing.x = 0.0;
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::CLICK);
     let hovered = resp.hovered();
@@ -6775,8 +6795,70 @@ fn key_slot(ui: &mut egui::Ui, band: egui::Rect, k: KeyMark<'_>, key_id: egui::I
     hit.clicked()
 }
 
-/// A flat icon button (tool-rail / top-bar chrome). Paints its own ground so it
-/// can be transparent at rest, tinted on hover, and accent-filled when `active`.
+/// What a ground-less [`icon_button`] is for, which fixes its box and glyph so a
+/// caller never picks two numbers. A button in a card's body is a
+/// [`field_button`] instead.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IconButton {
+    /// A small act on a row, a field's end or a popover head: the
+    /// [`close_button`]'s 18 box and 13 glyph.
+    RowAct,
+    /// A card or section head's action: [`HEAD_ACTION_W`] and
+    /// [`HEAD_ACTION_GLYPH_PT`].
+    Head,
+    /// The canvas bars over the page (compare, contrast, find, vision): a
+    /// [`TOOLBAR_H`] box and a 13 glyph.
+    Toolbar,
+    /// The editor's and the library's top bars and the timeline's play bar: a
+    /// 26 box and a 16 glyph.
+    Bar,
+    /// The tool rail and the path bar's mode buttons: a 30 box and a 20 glyph.
+    Rail,
+}
+
+impl IconButton {
+    /// The square box the button paints and senses.
+    pub const fn box_size(self) -> f32 {
+        match self {
+            Self::RowAct => CLOSE_BUTTON_W,
+            Self::Head => HEAD_ACTION_W,
+            Self::Toolbar => TOOLBAR_H,
+            Self::Bar => 26.0,
+            Self::Rail => 30.0,
+        }
+    }
+
+    /// The glyph's size inside [`Self::box_size`].
+    pub const fn glyph_pt(self) -> f32 {
+        match self {
+            Self::RowAct | Self::Toolbar => CLOSE_GLYPH_PT,
+            Self::Head => HEAD_ACTION_GLYPH_PT,
+            Self::Bar => 16.0,
+            Self::Rail => 20.0,
+        }
+    }
+}
+
+/// An [`icon_button`] at `role`'s box and glyph.
+pub fn icon_button_as(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    role: IconButton,
+    active: bool,
+    enabled: bool,
+) -> egui::Response {
+    icon_button(ui, glyph, role.box_size(), role.glyph_pt(), active, enabled)
+}
+
+/// A small act on a row, tipped `tip`: an [`IconButton::RowAct`].
+pub fn row_act(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
+    icon_button_as(ui, glyph, IconButton::RowAct, false, true).on_hover_text(tip)
+}
+
+/// A flat icon button at a box and glyph of the caller's own, for a button no
+/// [`IconButton`] role fits (the Align row's 24×22 cells); every other caller
+/// goes through [`icon_button_as`]. Paints its own ground so it can be
+/// transparent at rest, tinted on hover, and accent-filled when `active`.
 /// `enabled: false` dims the glyph and suppresses hover feedback.
 pub fn icon_button(
     ui: &mut egui::Ui,
@@ -7653,6 +7735,27 @@ pub fn field_button(
 ) -> egui::Response {
     field_button_sized(ui, glyph, egui::vec2(box_size, box_size), state)
 }
+
+/// The ↺ at the end of a row that puts its value back: a `h`-square
+/// [`field_button`], always shown and dimmed when there is nothing to put back
+/// (an empty slot would read as the row stopping short), tipped `live` or
+/// `dead` to match. True only on a live press.
+pub fn reset_button(ui: &mut egui::Ui, h: f32, set: bool, (live, dead): (&str, &str)) -> bool {
+    field_button(
+        ui,
+        icon::ARROW_COUNTER_CLOCKWISE,
+        h,
+        FieldButton::enabled_if(set),
+    )
+    .on_hover_text(if set { live } else { dead })
+    .clicked()
+        && set
+}
+
+/// The ↺ glyph that shows under the pointer beside a marked label or an
+/// override's slot, to reset it: smaller than a [`reset_button`]'s, since it
+/// sits in a label's line rather than a control's box.
+pub const RESET_GLYPH_PT: f32 = 12.0;
 
 /// [`field_button`] on a box that need not be square — the Transform panel's row
 /// of four buttons splits the card evenly between them.

@@ -1822,10 +1822,7 @@ fn file_field(ui: &mut egui::Ui, card: &mut ImportCard, act: &mut Option<CardAct
                         .truncate(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui::icon_button(ui, icon::X_CIRCLE, 22.0, 14.0, false, true)
-                            .on_hover_text("Clear")
-                            .clicked()
-                        {
+                        if ui::field_clear(ui, ui::CONTROL_H) {
                             *act = Some(CardAct::Clear);
                         }
                     });
@@ -2367,7 +2364,7 @@ fn done(ui: &mut egui::Ui, o: &Overview, act: &mut Option<CardAct>) {
     report(ui, &o.report);
     settings::modal_foot(ui, |ui| {
         ui.horizontal(|ui| {
-            if ui::icon_button(ui, icon::COPY, 26.0, 13.0, false, true)
+            if ui::field_button(ui, icon::COPY, ui::CONTROL_H, FieldButton::Off)
                 .on_hover_text("Copy report")
                 .clicked()
             {

@@ -13,7 +13,7 @@ use crate::preview::{Drag, PenState, PointSet, TextSession};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
-use crate::ui::{icon_button, panel_frame};
+use crate::ui::{IconButton, icon_button_as, panel_frame};
 use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 use mastik_core::{
@@ -9090,7 +9090,7 @@ impl MastikApp {
                         top_rule(ui);
                         // *Play*: the prototype over the canvas; lit while it plays.
                         let playing = self.playing.is_some();
-                        if icon_button(ui, icon::PLAY, 26.0, 16.0, playing, true)
+                        if icon_button_as(ui, icon::PLAY, IconButton::Bar, playing, true)
                             .on_hover_text(match playing {
                                 true => "Stop playing",
                                 false => "Play prototype",
@@ -9106,7 +9106,7 @@ impl MastikApp {
                         // *Prototype mode*, left of Play: it swaps the inspector's
                         // cards and draws the connectors, so it sits over both.
                         let proto = self.prototype_mode();
-                        if icon_button(ui, icon::PROTOTYPE, 26.0, 16.0, proto, true)
+                        if icon_button_as(ui, icon::PROTOTYPE, IconButton::Bar, proto, true)
                             .on_hover_text(match proto {
                                 true => "Leave prototype mode",
                                 false => "Prototype mode",
@@ -9119,7 +9119,7 @@ impl MastikApp {
                         // *Motion mode*, after undo and redo and ruled off from
                         // Prototype mode and Play: it adds to the design workspace.
                         let motion = self.motion_mode();
-                        if icon_button(ui, icon::MOTION, 26.0, 16.0, motion, true)
+                        if icon_button_as(ui, icon::MOTION, IconButton::Bar, motion, true)
                             .on_hover_text(match motion {
                                 true => "Leave motion mode",
                                 false => "Motion mode",
@@ -9137,23 +9137,35 @@ impl MastikApp {
                         let can_undo = !comparing && self.session.history.can_undo();
                         let can_redo = !comparing && self.session.history.can_redo();
                         // Redo first: the mirror again.
-                        if icon_button(ui, icon::ARROW_U_UP_RIGHT, 26.0, 16.0, false, can_redo)
-                            .on_hover_text(match comparing {
-                                true => "Redo — not while comparing".into(),
-                                false => crate::input::keys("Redo (Ctrl+Shift+Z)"),
-                            })
-                            .clicked()
+                        if icon_button_as(
+                            ui,
+                            icon::ARROW_U_UP_RIGHT,
+                            IconButton::Bar,
+                            false,
+                            can_redo,
+                        )
+                        .on_hover_text(match comparing {
+                            true => "Redo — not while comparing".into(),
+                            false => crate::input::keys("Redo (Ctrl+Shift+Z)"),
+                        })
+                        .clicked()
                             && can_redo
                         {
                             self.finish_text_first();
                             self.redo();
                         }
-                        if icon_button(ui, icon::ARROW_U_UP_LEFT, 26.0, 16.0, false, can_undo)
-                            .on_hover_text(match comparing {
-                                true => "Undo — not while comparing".into(),
-                                false => crate::input::keys("Undo (Ctrl+Z)"),
-                            })
-                            .clicked()
+                        if icon_button_as(
+                            ui,
+                            icon::ARROW_U_UP_LEFT,
+                            IconButton::Bar,
+                            false,
+                            can_undo,
+                        )
+                        .on_hover_text(match comparing {
+                            true => "Undo — not while comparing".into(),
+                            false => crate::input::keys("Undo (Ctrl+Z)"),
+                        })
+                        .clicked()
                             && can_undo
                         {
                             self.finish_text_first();
@@ -10150,8 +10162,9 @@ impl MastikApp {
                             E::Sep => crate::path_bar::separator(ui),
                             E::Btn(glyph, tool, tip) => {
                                 let active = *tool == self.tool;
-                                let resp = icon_button(ui, glyph, 30.0, 20.0, active, true)
-                                    .on_hover_text(crate::input::keys(tip));
+                                let resp =
+                                    icon_button_as(ui, glyph, IconButton::Rail, active, true)
+                                        .on_hover_text(crate::input::keys(tip));
                                 if resp.clicked() {
                                     match tool {
                                         // Arming the image tool is picking files.
@@ -10176,8 +10189,8 @@ impl MastikApp {
                     let open = self.assistant.open;
                     let usable = !self.prefs.private;
                     let tip = self.assistant_tip();
-                    let resp =
-                        icon_button(ui, icon::SPARKLE, 30.0, 20.0, open, usable).on_hover_text(tip);
+                    let resp = icon_button_as(ui, icon::SPARKLE, IconButton::Rail, open, usable)
+                        .on_hover_text(tip);
                     self.assistant_button = resp.rect;
                     self.paint_assistant_marks(ui, resp.rect);
                     if usable && resp.clicked() {
@@ -10185,7 +10198,7 @@ impl MastikApp {
                     }
                     // The insert picker's toggle, directly above it.
                     let open = self.kit_picker.is_some();
-                    let resp = icon_button(ui, icon::HEXAGON, 30.0, 20.0, open, true)
+                    let resp = icon_button_as(ui, icon::HEXAGON, IconButton::Rail, open, true)
                         .on_hover_text(crate::input::keys("Insert components (Shift+I)"));
                     self.kit_button = resp.rect;
                     if resp.clicked() {
@@ -10193,7 +10206,7 @@ impl MastikApp {
                     }
                     // The styles and variables browser's, directly above it.
                     let open = self.var_browser.is_some();
-                    let resp = icon_button(ui, icon::SWATCHES, 30.0, 20.0, open, true)
+                    let resp = icon_button_as(ui, icon::SWATCHES, IconButton::Rail, open, true)
                         .on_hover_text(crate::input::keys("Styles and variables (Shift+S)"));
                     self.var_button = resp.rect;
                     if resp.clicked() {
@@ -10202,7 +10215,7 @@ impl MastikApp {
                     // The assets browser's, at the top of the foot; it shares the
                     // picker's place.
                     let open = self.asset_panel.is_some();
-                    let resp = icon_button(ui, icon::ASSETS, 30.0, 20.0, open, true)
+                    let resp = icon_button_as(ui, icon::ASSETS, IconButton::Rail, open, true)
                         .on_hover_text("Assets");
                     self.asset_button = resp.rect;
                     if resp.clicked() {
@@ -10296,13 +10309,19 @@ impl MastikApp {
                                         } else {
                                             icon::MAGNIFYING_GLASS
                                         };
-                                        if icon_button(ui, glyph, 20.0, 15.0, searching, true)
-                                            .on_hover_text(if searching {
-                                                "Clear search"
-                                            } else {
-                                                "Search layers by name"
-                                            })
-                                            .clicked()
+                                        if icon_button_as(
+                                            ui,
+                                            glyph,
+                                            IconButton::Head,
+                                            searching,
+                                            true,
+                                        )
+                                        .on_hover_text(if searching {
+                                            "Clear search"
+                                        } else {
+                                            "Search layers by name"
+                                        })
+                                        .clicked()
                                         {
                                             if searching {
                                                 self.layer_filter = None;
@@ -10312,11 +10331,10 @@ impl MastikApp {
                                             }
                                         }
                                         // Batch rename, finding what the search shows.
-                                        if icon_button(
+                                        if icon_button_as(
                                             ui,
                                             icon::CURSOR_TEXT,
-                                            20.0,
-                                            15.0,
+                                            IconButton::Head,
                                             false,
                                             true,
                                         )
@@ -10331,15 +10349,14 @@ impl MastikApp {
                                         }
                                         // Fold or unfold the whole tree.
                                         let folded = self.tree_is_all_collapsed();
-                                        if icon_button(
+                                        if icon_button_as(
                                             ui,
                                             if folded {
                                                 icon::CARETS_OUT
                                             } else {
                                                 icon::CARETS_IN
                                             },
-                                            20.0,
-                                            15.0,
+                                            IconButton::Head,
                                             false,
                                             true,
                                         )
@@ -16624,7 +16641,7 @@ mod library_wiring_tests {
                 .find(|r| r.contains(label))
                 .expect("the update pill was painted");
             let settings = settings.expect("Settings was painted");
-            (settings - crate::settings::SETTINGS_BOX / 2.0) - pill.right()
+            (settings - crate::settings::SETTINGS_ROLE.box_size() / 2.0) - pill.right()
         }
 
         let ctx = crate::theme::test_context();

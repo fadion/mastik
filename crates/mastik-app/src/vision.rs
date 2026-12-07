@@ -226,9 +226,15 @@ impl MastikApp {
                         });
                         ui.spacing_mut().item_spacing.x = 10.0;
                         separator(ui);
-                        if crate::ui::icon_button(ui, icon::X, 24.0, 13.0, false, true)
-                            .on_hover_text(STOP_VISION)
-                            .clicked()
+                        if crate::ui::icon_button_as(
+                            ui,
+                            icon::X,
+                            crate::ui::IconButton::Toolbar,
+                            false,
+                            true,
+                        )
+                        .on_hover_text(STOP_VISION)
+                        .clicked()
                         {
                             act = Some(Act::Close);
                         }

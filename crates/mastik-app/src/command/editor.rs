@@ -2626,8 +2626,6 @@ fn script_head(
 /// the field keeps the keyboard: `Enter` steps on, `Shift+Enter` back, and
 /// closing (`Escape` or ✕) selects the current match in the code.
 fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
-    const BTN: f32 = 26.0;
-    const GAP: f32 = 6.0;
     let ctx = ui.ctx().clone();
     let field_id = egui::Id::unique(FIND_FIELD);
     // Asked before the field is drawn: `Enter` steps while it has the keyboard,
@@ -2643,7 +2641,7 @@ fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
     let mut step: Option<isize> = (enter && in_field).then_some(if shift { -1 } else { 1 });
     let mut close = false;
     let size = egui::vec2(
-        FIND_W + 3.0 * BTN + 2.0 * GAP + 2.0 + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
+        FIND_W + crate::find::STEP_BUTTONS_W + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
         ui::CONTROL_H + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
     );
     let at = head.right_bottom() + egui::vec2(-HEAD_INSET - size.x, ui::MENU_GAP);
@@ -2685,29 +2683,11 @@ fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
                     if escape && resp.lost_focus() {
                         close = true;
                     }
-                    let live = n > 0;
-                    ui.add_space(GAP);
-                    if ui::icon_button(ui, icon::CARET_LEFT, BTN, 14.0, false, live)
-                        .on_hover_text(crate::input::keys("Previous match (Shift+Enter)"))
-                        .clicked()
-                        && live
-                    {
-                        step = Some(-1);
-                    }
-                    ui.add_space(2.0);
-                    if ui::icon_button(ui, icon::CARET_RIGHT, BTN, 14.0, false, live)
-                        .on_hover_text("Next match (Enter)")
-                        .clicked()
-                        && live
-                    {
-                        step = Some(1);
-                    }
-                    ui.add_space(GAP);
-                    if ui::icon_button(ui, icon::X, BTN, 13.0, false, true)
-                        .on_hover_text("Close (Esc)")
-                        .clicked()
-                    {
-                        close = true;
+                    use crate::find::StepButton;
+                    match crate::find::step_buttons(ui, n > 0) {
+                        Some(StepButton::Step(by)) => step = Some(by),
+                        Some(StepButton::Close) => close = true,
+                        None => {}
                     }
                 });
             });

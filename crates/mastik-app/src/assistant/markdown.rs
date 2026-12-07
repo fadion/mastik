@@ -478,10 +478,7 @@ fn code_block(ui: &mut egui::Ui, salt: egui::Id, lang: &str, text: &str, acts: &
                 egui::vec2(18.0, 18.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(copy).id_salt(salt));
-            if ui::icon_button(&mut child, icon::COPY, 18.0, 13.0, false, true)
-                .on_hover_text("Copy")
-                .clicked()
-            {
+            if ui::row_act(&mut child, icon::COPY, "Copy code").clicked() {
                 ui.ctx().copy_text(text.to_owned());
             }
             if is_luau(lang) {
@@ -491,10 +488,7 @@ fn code_block(ui: &mut egui::Ui, salt: egui::Id, lang: &str, text: &str, acts: &
                         .max_rect(open)
                         .id_salt(salt.with("open")),
                 );
-                if ui::icon_button(&mut child, icon::FILE_CODE, 18.0, 13.0, false, true)
-                    .on_hover_text("Open in script editor")
-                    .clicked()
-                {
+                if ui::row_act(&mut child, icon::FILE_CODE, "Open in script editor").clicked() {
                     acts.push(Act::OpenScript(text.to_owned()));
                 }
             }

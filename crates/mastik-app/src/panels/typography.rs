@@ -4570,15 +4570,8 @@ fn section_marked<R>(
 ///
 /// Always drawn, dimmed when there is nothing to put back: an empty slot would read
 /// as the row stopping short.
-fn reset_slot(ui: &mut egui::Ui, active: bool, (live, dead): (&str, &str)) -> bool {
-    let resp = field_button(
-        ui,
-        icon::ARROW_COUNTER_CLOCKWISE,
-        CELL,
-        ui::FieldButton::enabled_if(active),
-    )
-    .on_hover_text(if active { live } else { dead });
-    active && resp.clicked()
+fn reset_slot(ui: &mut egui::Ui, active: bool, tips: (&str, &str)) -> bool {
+    ui::reset_button(ui, CELL, active, tips)
 }
 
 /// The transaction that sets character attributes over the *whole* node: a new

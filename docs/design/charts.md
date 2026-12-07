@@ -925,7 +925,7 @@ on the card, disabled with its reason.
     has no reset: turning the switch off is the way back.
   - *Stroke*: *Solid* / *Outline* drawn (step *Mark stroke*) beside a `CHART_SIDE_FIELD_W` (92)
     *Width* (step *Mark stroke width*), then the *Colour* row, whose unset chip reads
-    *Background* (Solid) or *Series* (Outline), with its restore button (*Use the default stroke
+    *Background* (Solid) or *Series* (Outline), with its restore button (*Reset to the default stroke
     colour* / *Already the default stroke colour*, step *Mark stroke colour*).
   - *Ground*: *Background*, a colour row on the chart frame's own fill, opening the picker on the
     frame's Fill slot (`chart_background_row`), so its steps are the Fill slot's and it offers
@@ -934,7 +934,7 @@ on the card, disabled with its reason.
     image: edit it in Fill*). With no fill it reads *None*, and a click gives the frame the drawn
     theme's ground (undo step *Chart background*) and opens the picker. Its restore button is
     live while the lone fill is anything but the drawn theme's ground and writes that ground
-    (step *Chart background*; *Use the theme's background* / *Already the theme's background*).
+    (step *Chart background*; *Reset to the theme's background* / *Already the theme's background*).
     It writes only the shown chart, even with several selected: it edits that frame's own fill,
     as the Fill card does. Then *Plot background*, reading *None* until a click sets `F2F3F5`
     and opens the picker; its restore button clears it (*No plot background* / *No plot
@@ -1050,13 +1050,14 @@ the theme and the background; pick a colour to set it*). The *Muted colour*, the
 and *Text colour* are such rows too.
 
 **Restorable colours.** A colour row with a way back wears the restore button beside it
-(`restore_button`, `ARROW_COUNTER_CLOCKWISE`, through `chart_restorable_row`) at all times,
-disabled (`FieldButton::enabled_if`) while there is nothing to restore, with a live tooltip and
-a dead one. A `chart_slot_row`'s unsets it (tooltip and undo step *Use the theme's colour*;
-dead, *Already the theme's colour*); the *Background*, *Plot background*, *Stem colour* and mark
-stroke *Colour* rows have their own words, above. The picker's Solid list has no unset row: the
-restore button is the way back. Text › *By role* rows, two to a line, show theirs only while
-set.
+(`ui::reset_button`, through `chart_restorable_row`) at all times, disabled while there is
+nothing to restore, with a live tooltip and a dead one; a live one says *Reset to …*, as the
+app's resets do. A `chart_slot_row`'s unsets it (tooltip *Reset to the theme's colour*, undo
+step the slot's name; dead, *Already the theme's colour*); the *Background*, *Plot background*,
+*Stem colour* and mark stroke *Colour* rows have their own words, above. The picker's Solid list
+has no unset row: the restore button is the way back. Text › *By role* rows, two to a line, show
+theirs always, dimmed with *Already the chart's colour* while the role follows the chart, so the
+colour row keeps one width.
 
 **The Chart card is a style card** (`styles-variables.md`, *Styles*), the chart slot's: its
 head's `⋯` is the slots' menu (*Apply style…*, *Create style…*, *Detach style*). The head — type,
