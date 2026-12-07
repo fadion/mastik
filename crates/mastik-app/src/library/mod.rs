@@ -25,6 +25,7 @@ pub mod disk;
 pub mod history;
 pub mod ids;
 pub mod index;
+mod machine_cache;
 pub mod naming;
 pub mod project;
 pub mod recovery;
@@ -33,6 +34,7 @@ pub mod scan;
 pub mod search;
 pub mod state;
 pub mod store;
+mod worker;
 pub mod writer;
 
 use std::path::{Path, PathBuf};

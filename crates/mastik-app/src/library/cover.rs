@@ -18,13 +18,12 @@
 //! bound it. **The disk cache is disposable** — delete it and the covers redraw —
 //! so it lives in the cache directory, not the base folder, and is not synced.
 
-use super::ids;
+use super::machine_cache;
 use super::scan::Entry;
+use super::worker::Worker;
 use eframe::egui;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The longest edge of a cover, in pixels.
 ///
@@ -41,17 +40,9 @@ const COVER_MAX_PX: f64 = 400.0;
 /// pass: the cap is exceeded rather than churned.
 const MAX_RESIDENT_COVERS: usize = 128;
 
-/// What a cover key is: the document's identity plus the state of its file.
-///
-/// **Both halves, and the mtime is the easy one to leave out**: keyed on the id
-/// alone, a cover edited on another machine and synced in would stay wrong.
-///
-/// **The id is checked**: the key becomes a filename under the cover cache, so an
-/// id holding `../` would write a PNG outside it, and this runs for every card
-/// drawn. A malformed id gets no cached cover, as a document with no id does.
+/// A cover key: [`machine_cache::entry_key`] with nothing after it.
 fn key(entry: &Entry) -> Option<String> {
-    let id = entry.meta.id.as_deref().filter(|id| ids::is_minted(id))?;
-    Some(format!("{id}-{}", entry.modified))
+    machine_cache::entry_key(entry, "")
 }
 
 /// Which picture of a document a cover is.
@@ -109,19 +100,6 @@ fn base_of(stem: &str) -> &str {
     }
 }
 
-/// The cover cache's directory, as a [`Covers`] made by `Default` is given it.
-///
-/// **`None` under `cfg(test)`, a seam rather than a skipped path**: otherwise the
-/// suite would write into, and [`Covers::sweep`] delete from, the developer's real
-/// cache. A test that wants the disk names its own directory through
-/// `Covers::with_dir`.
-fn covers_dir() -> Option<PathBuf> {
-    if cfg!(test) {
-        return None;
-    }
-    Some(crate::machine_dir::root()?.join("covers"))
-}
-
 /// Where a cover lives on disk.
 fn cache_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.png"))
@@ -158,8 +136,9 @@ enum NoCover {
 /// document→pixels path is expensive; a large picture's decode alone takes
 /// hundreds of milliseconds.)
 ///
-/// `Default` is hand-written to put [`covers_dir`] in `dir`, the one field whose
-/// default is not its type's.
+/// `Default` is hand-written to put the cache directory
+/// ([`machine_cache::dir`]) in `dir`, the one field whose default is not its
+/// type's.
 pub struct Covers {
     covers: HashMap<String, Cover>,
     /// Keys handed to the renderer and not yet answered, so a card drawn every
@@ -196,7 +175,7 @@ impl Default for Covers {
             covers: HashMap::new(),
             queued: std::collections::HashSet::new(),
             render: None,
-            dir: covers_dir(),
+            dir: machine_cache::dir("covers"),
             pass: 0,
             #[cfg(test)]
             calls: Vec::new(),
@@ -204,28 +183,10 @@ impl Default for Covers {
     }
 }
 
-/// The cover renderer's thread, and the answers coming back.
-///
-/// **A second worker rather than a job on `library::writer::Writer`'s queue**:
-/// that queue is FIFO and load-bearing for saves, and a render of hundreds of
-/// milliseconds must not put an autosave behind a card's decoration.
-///
-/// Nothing here writes a record: the PNG `render` may write is derived data that
-/// `crate::atomic` exempts.
-struct Renderer {
-    /// `None` only while [`Drop`] is taking it; dropping the sender ends the
-    /// worker's loop.
-    tx: Option<std::sync::mpsc::Sender<(Entry, String, Shot)>>,
-    done: std::sync::mpsc::Receiver<(String, Result<Rgba, NoCover>)>,
-    /// Jobs sent and not yet answered, for `Covers::settle` (plain backticks: that
-    /// method is `cfg(test)`).
-    in_flight: usize,
-    handle: Option<std::thread::JoinHandle<()>>,
-    /// Set by [`Drop`], and read by the worker before each job. Dropping the
-    /// sender alone does not stop the `for` loop until every buffered job has been
-    /// taken, so without it the join would wait on the whole backlog.
-    cancel: Arc<AtomicBool>,
-}
+/// The cover renderer's thread: a document, its key and the shot in, the key
+/// and the cover out. Nothing it does writes a record: the PNG `render` may
+/// write is derived data that `crate::atomic` exempts.
+type Renderer = Worker<(Entry, String, Shot), (String, Result<Rgba, NoCover>)>;
 
 /// The one cover key the worker will panic on instead of rendering.
 ///
@@ -237,63 +198,23 @@ struct Renderer {
 #[cfg(test)]
 static POISONED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-impl Renderer {
-    fn spawn(ctx: &egui::Context, dir: Option<PathBuf>) -> Self {
-        let (tx, jobs) = std::sync::mpsc::channel::<(Entry, String, Shot)>();
-        let (report, done) = std::sync::mpsc::channel::<(String, Result<Rgba, NoCover>)>();
-        let ctx = ctx.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancelled = Arc::clone(&cancel);
-        let handle = std::thread::spawn(move || {
-            let mut faces = Faces::for_covers();
-            for (entry, key, shot) in jobs {
-                if cancelled.load(Ordering::Relaxed) {
-                    return;
-                }
-                // A panic costs one cover and not the worker: uncaught, it ends
-                // the thread and no cover appears again all session.
-                // `Cargo.toml`'s `panic = "abort"` note is why catching is sound.
-                //
-                // `Blank`, not `Unreadable`: a panic is a fault in this build and
-                // says nothing about the file.
-                let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    #[cfg(test)]
-                    if POISONED.lock().is_ok_and(|p| p.as_deref() == Some(&key)) {
-                        panic!("synthetic cover panic — cover::POISONED({key})");
-                    }
-                    render(dir.as_deref(), &entry, &key, &shot, &mut faces)
-                }))
-                .unwrap_or(Err(NoCover::Blank));
-                if report.send((key, answer)).is_err() {
-                    return;
-                }
-                // eframe is reactive: without this a finished cover would sit in
-                // the channel until something else woke the app.
-                ctx.request_repaint();
+/// A renderer over the cache `dir`, drawing in the faces covers use. A panic
+/// answers `Blank`, not `Unreadable`: it is a fault in this build and says
+/// nothing about the file.
+fn spawn_renderer(ctx: &egui::Context, dir: Option<PathBuf>) -> Option<Renderer> {
+    Worker::spawn(
+        "mastik-covers",
+        ctx,
+        Faces::for_covers,
+        move |faces, (entry, key, shot): &(Entry, String, Shot)| {
+            #[cfg(test)]
+            if POISONED.lock().is_ok_and(|p| p.as_deref() == Some(key)) {
+                panic!("synthetic cover panic — cover::POISONED({key})");
             }
-        });
-        Self {
-            tx: Some(tx),
-            done,
-            in_flight: 0,
-            handle: Some(handle),
-            cancel,
-        }
-    }
-}
-
-impl Drop for Renderer {
-    /// **Joined rather than detached**, so a renderer dropped by [`Covers::clear`]
-    /// (the base folder changed) does not leave a thread rendering covers for a
-    /// library nobody is looking at. `cancel` is set first, so the join waits on
-    /// one render rather than the backlog.
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.tx = None;
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
+            (key.clone(), render(dir.as_deref(), entry, key, shot, faces))
+        },
+        |(_, key, _)| (key.clone(), Err(NoCover::Blank)),
+    )
 }
 
 impl Covers {
@@ -335,18 +256,15 @@ impl Covers {
         // Enqueued once: a card is drawn every frame, and without `queued` a slow
         // document would be handed to the renderer sixty times a second.
         if self.queued.insert(key.clone()) {
-            let dir = &self.dir;
-            let render = self
+            if self.render.is_none() {
+                self.render = spawn_renderer(ctx, self.dir.clone());
+            }
+            let sent = self
                 .render
-                .get_or_insert_with(|| Renderer::spawn(ctx, dir.clone()));
-            let sent = render
-                .tx
-                .as_ref()
-                .is_some_and(|tx| tx.send((entry.clone(), key.clone(), shot.clone())).is_ok());
-            if sent {
-                render.in_flight += 1;
-            } else {
-                // A failed send means the worker has gone, and the key must not
+                .as_mut()
+                .is_some_and(|r| r.send((entry.clone(), key.clone(), shot.clone())));
+            if !sent {
+                // A failed send (or spawn) means no worker, and the key must not
                 // stay in `queued` (the `insert` above would answer `false`
                 // forever). `drain` meets the same death on the receiving side;
                 // forget the worker so the next pass spawns one.
@@ -422,19 +340,7 @@ impl Covers {
         let Some(render) = self.render.as_mut() else {
             return;
         };
-        let mut arrived = Vec::new();
-        let gone = loop {
-            match render.done.try_recv() {
-                Ok(answer) => {
-                    render.in_flight = render.in_flight.saturating_sub(1);
-                    arrived.push(answer);
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => break false,
-                // A hung-up channel is not an idle one; `while let Ok(..)` would
-                // leave on both.
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => break true,
-            }
-        };
+        let (arrived, gone) = render.drain();
         for (key, answer) in arrived {
             self.arrive(ctx, key, answer);
         }
@@ -477,21 +383,18 @@ impl Covers {
     #[cfg(test)]
     pub(crate) fn settle(&mut self, ctx: &egui::Context) {
         while self.render.as_ref().is_some_and(|r| r.in_flight > 0) {
-            let answer = self.render.as_ref().and_then(|r| r.done.recv().ok());
+            let answer = self.render.as_mut().and_then(|r| r.wait());
             let Some((key, answer)) = answer else {
                 // The worker is gone and counting on would hang; `drain` forgets
                 // it, as the next pass would.
                 self.drain(ctx);
                 break;
             };
-            if let Some(r) = self.render.as_mut() {
-                r.in_flight = r.in_flight.saturating_sub(1);
-            }
             self.arrive(ctx, key, answer);
         }
     }
 
-    /// A `Covers` whose disk cache is `dir` — the `covers_dir` seam.
+    /// A `Covers` whose disk cache is `dir` — `machine_cache::dir`'s seam.
     #[cfg(test)]
     pub(crate) fn with_dir(dir: PathBuf) -> Self {
         Self {
@@ -564,28 +467,9 @@ impl Covers {
     /// and the directory is shared by every library on the machine. The guard is
     /// here rather than at the call site so no caller can forget it.
     pub fn sweep(&self, live: &[Entry]) {
-        let Some(dir) = self.dir.as_deref() else {
-            return;
-        };
-        if live.is_empty() {
-            return;
-        }
-        let keep: std::collections::HashSet<String> = live.iter().filter_map(key).collect();
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("png") {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            // A page's or a camera's shot lives and goes with its document's key.
-            if !keep.contains(base_of(stem)) {
-                let _ = std::fs::remove_file(&path);
-            }
+        // A page's or a camera's shot lives and goes with its document's key.
+        if let Some(dir) = self.dir.as_deref() {
+            machine_cache::sweep(dir, "png", live, key, base_of);
         }
     }
 }
@@ -727,7 +611,7 @@ fn decode(png: &[u8]) -> Option<Rgba> {
     })
 }
 
-/// A `Covers::default()` has no disk cache under test (`covers_dir`); a test that
+/// A `Covers::default()` has no disk cache under test (`machine_cache::dir`); a test that
 /// wants one names its own directory.
 ///
 /// Plain backticks in this module's prose, including this doc: the module is
@@ -1120,12 +1004,12 @@ mod tests {
         let (tx, jobs) = std::sync::mpsc::channel();
         drop(jobs);
         let (report, done) = std::sync::mpsc::channel();
-        covers.render = Some(Renderer {
+        covers.render = Some(Worker {
             tx: Some(tx),
             done,
             in_flight: 1,
             handle: None,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: std::sync::Arc::default(),
         });
         covers.queued.insert("the-job-that-killed-it".into());
         (!answers_hang_up).then_some(report)
@@ -1133,7 +1017,7 @@ mod tests {
 
     /// A worker that has died is forgotten, and the next pass spawns another.
     ///
-    /// flip: `drain`'s `Disconnected` arm breaking with `false` → fails at "the
+    /// flip: `Worker::drain`'s `Disconnected` arm answering not gone → fails at "the
     /// dead worker's owed answer is forgotten with it"; that arm clearing `queued`
     /// but not `render` → fails at "a fresh worker draws it".
     #[test]

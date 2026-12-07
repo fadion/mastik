@@ -12,15 +12,14 @@
 //! cannot be the one to read them all; this worker loads each document once,
 //! and the cache makes every later launch a file read.
 
-use super::ids;
+use super::machine_cache;
 use super::scan::Entry;
 use super::search::{self, Hit};
+use super::worker::Worker;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How many texts a document's facts keep, and how long each may be: enough for
 /// a search to find a label or a paragraph, bounded for a document of thousands.
@@ -252,78 +251,23 @@ fn quoted(text: &str, words: &[String], tier: search::Tier) -> Reason {
 /// written by an older build reads as a miss rather than as facts without it.
 const FORMAT: u32 = 1;
 
-/// An index key: the document's id plus its file's modification time, for the
-/// reason `super::cover`'s key gives, and [`FORMAT`]; also the cache file's
-/// stem. `None` for a document with no minted id.
+/// An index key ([`machine_cache::entry_key`]) with [`FORMAT`] after it.
 fn key(entry: &Entry) -> Option<String> {
-    let id = entry.meta.id.as_deref().filter(|id| ids::is_minted(id))?;
-    Some(format!("{id}-{}-f{FORMAT}", entry.modified))
+    machine_cache::entry_key(entry, &format!("-f{FORMAT}"))
 }
 
-/// The cache's directory; `None` under `cfg(test)`, so the suite never writes
-/// into or sweeps the developer's own cache.
-fn index_dir() -> Option<PathBuf> {
-    if cfg!(test) {
-        return None;
-    }
-    Some(crate::machine_dir::root()?.join("index"))
-}
+/// The reading thread: a document's path and key in, its key and facts out.
+type Reader = Worker<(PathBuf, String), (String, Option<Facts>)>;
 
-/// The reading thread and the answers coming back. A worker of its own, for
-/// `super::cover::Renderer`'s reason: a load of hundreds of milliseconds must not
-/// wait behind, or hold up, anything else.
-struct Reader {
-    tx: Option<std::sync::mpsc::Sender<(PathBuf, String)>>,
-    done: std::sync::mpsc::Receiver<(String, Option<Facts>)>,
-    in_flight: usize,
-    handle: Option<std::thread::JoinHandle<()>>,
-    /// Read before each job, so a drop waits on one read, not the backlog.
-    cancel: Arc<AtomicBool>,
-}
-
-impl Reader {
-    fn spawn(ctx: &egui::Context, dir: Option<PathBuf>) -> Option<Self> {
-        let (tx, jobs) = std::sync::mpsc::channel::<(PathBuf, String)>();
-        let (report, done) = std::sync::mpsc::channel();
-        let ctx = ctx.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancelled = Arc::clone(&cancel);
-        let handle = std::thread::Builder::new()
-            .name("mastik-index".into())
-            .spawn(move || {
-                for (path, key) in jobs {
-                    if cancelled.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    // A panic costs one document's facts and not the worker.
-                    let facts = std::panic::catch_unwind(|| read(dir.as_deref(), &path, &key))
-                        .ok()
-                        .flatten();
-                    if report.send((key, facts)).is_err() {
-                        return;
-                    }
-                    ctx.request_repaint();
-                }
-            })
-            .ok()?;
-        Some(Self {
-            tx: Some(tx),
-            done,
-            in_flight: 0,
-            handle: Some(handle),
-            cancel,
-        })
-    }
-}
-
-impl Drop for Reader {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.tx = None;
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
+/// A reader over the cache `dir`.
+fn spawn_reader(ctx: &egui::Context, dir: Option<PathBuf>) -> Option<Reader> {
+    Worker::spawn(
+        "mastik-index",
+        ctx,
+        || (),
+        move |_, (path, key): &(PathBuf, String)| (key.clone(), read(dir.as_deref(), path, key)),
+        |(_, key)| (key.clone(), None),
+    )
 }
 
 /// A document's facts: from the cache when it is there, by loading it if not.
@@ -369,7 +313,7 @@ pub struct ContentIndex {
 
 impl Default for ContentIndex {
     fn default() -> Self {
-        Self::with_dir(index_dir())
+        Self::with_dir(machine_cache::dir("index"))
     }
 }
 
@@ -403,21 +347,16 @@ impl ContentIndex {
                 continue;
             }
             if self.reader.is_none() {
-                self.reader = Reader::spawn(ctx, self.dir.clone());
+                self.reader = spawn_reader(ctx, self.dir.clone());
             }
             let Some(reader) = self.reader.as_mut() else {
                 return;
             };
-            let sent = reader
-                .tx
-                .as_ref()
-                .is_some_and(|tx| tx.send((entry.path.clone(), key.clone())).is_ok());
-            if !sent {
+            if !reader.send((entry.path.clone(), key.clone())) {
                 // The worker has gone; the next pass spawns another.
                 self.reader = None;
                 return;
             }
-            reader.in_flight += 1;
             self.queued.insert(key);
         }
     }
@@ -427,21 +366,9 @@ impl ContentIndex {
         let Some(reader) = self.reader.as_mut() else {
             return;
         };
-        let mut gone = false;
-        loop {
-            match reader.done.try_recv() {
-                Ok((key, facts)) => {
-                    reader.in_flight = reader.in_flight.saturating_sub(1);
-                    self.queued.remove(&key);
-                    self.facts.insert(key, facts);
-                    self.generation += 1;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    gone = true;
-                    break;
-                }
-            }
+        let (arrived, gone) = reader.drain();
+        for (key, facts) in arrived {
+            self.arrive(key, facts);
         }
         if gone {
             self.queued.clear();
@@ -522,29 +449,17 @@ impl ContentIndex {
     /// Delete cached facts no live document claims, as `Covers::sweep` does; an
     /// empty list sweeps nothing.
     pub fn sweep(&self, live: &[Entry]) {
-        let Some(dir) = self.dir.as_deref() else {
-            return;
-        };
-        if live.is_empty() {
-            return;
+        if let Some(dir) = self.dir.as_deref() {
+            machine_cache::sweep(dir, "json", live, key, |stem| stem);
         }
-        let keep: HashSet<String> = live.iter().filter_map(key).collect();
-        let Ok(files) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for file in files.flatten() {
-            let path = file.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            // A stem that is not UTF-8 is no key this cache wrote; left, as covers leave one.
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            if !keep.contains(stem) {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
+    }
+
+    /// One answer from the worker, into the map; `drain` and the test-only
+    /// `settle` share it.
+    fn arrive(&mut self, key: String, facts: Option<Facts>) {
+        self.queued.remove(&key);
+        self.facts.insert(key, facts);
+        self.generation += 1;
     }
 
     /// Wait for every document sent and take the answers. Plain backticks: this
@@ -555,14 +470,9 @@ impl ContentIndex {
             if reader.in_flight == 0 {
                 break;
             }
-            match reader.done.recv() {
-                Ok((key, facts)) => {
-                    reader.in_flight -= 1;
-                    self.queued.remove(&key);
-                    self.facts.insert(key, facts);
-                    self.generation += 1;
-                }
-                Err(_) => {
+            match reader.wait() {
+                Some((key, facts)) => self.arrive(key, facts),
+                None => {
                     self.reader = None;
                     self.queued.clear();
                 }
@@ -690,7 +600,7 @@ pub(crate) mod tests {
             path: path.to_path_buf(),
             stem: "doc".into(),
             meta: mastik_core::meta::DocumentMeta {
-                id: Some(ids::mint()),
+                id: Some(super::super::ids::mint()),
                 ..Default::default()
             },
             modified,
