@@ -1888,8 +1888,7 @@ impl MastikApp {
             let tx = self.edit_paints_all(target, move |b| {
                 Brush::Solid(rgb.with_alpha(alpha.unwrap_or_else(|| paint::alpha_of(b))))
             });
-            self.session
-                .name_step(paint_step_name(target), icon::PAINT_BUCKET);
+            self.name_slot_step(node, slot);
             self.commit_edit(tx);
             return;
         }
@@ -2036,8 +2035,7 @@ impl MastikApp {
                 let tx = self.edit_paints_all(target, move |b| {
                     Brush::Solid(col.with_alpha(paint::alpha_of(b)))
                 });
-                self.session
-                    .name_step(paint_step_name(target), icon::PAINT_BUCKET);
+                self.name_slot_step(node, slot);
                 self.commit_edit(tx);
                 if let Some(p) = &mut self.picker {
                     p.hex = None;
@@ -2376,13 +2374,6 @@ pub(super) fn stop_colours(brush: &Brush) -> Vec<(f32, egui::Color32)> {
         .collect()
 }
 
-/// The undo-history name of a paint edit over a selection's shared list.
-fn paint_step_name(target: mastik_core::PaintTarget) -> &'static str {
-    match target {
-        mastik_core::PaintTarget::Fill => "Fill",
-        mastik_core::PaintTarget::Stroke => "Stroke",
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2557,6 +2548,59 @@ mod tests {
         let stops: Vec<[u8; 4]> = g.gradient.stops.iter().map(|s| rgba(&s.color)).collect();
         assert_eq!(stops[0], [255, 0, 0, 255], "stop 0 untouched");
         assert_eq!(stops[1], [0, 0, 255, 128], "stop 1 blue, at its own alpha");
+    }
+
+    /// A colour typed over a selection's shared strokes names its step as the
+    /// inspector's hex field does: *Stroke*, with the stroke glyph.
+    /// flip: `write_slot_rgb` naming its step *Stroke* with the bucket glyph →
+    /// fails at the glyph assert.
+    #[test]
+    fn a_typed_colour_over_shared_strokes_is_a_stroke_step() {
+        use mastik_core::{Document, IdSource, NodeKind, Operation, Stroke, Transaction};
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x6D2);
+        let root = ids.mint();
+        let (a, b) = (ids.mint(), ids.mint());
+        let mut doc = Document::new(root);
+        let mut ops = Vec::new();
+        for (index, id) in [a, b].into_iter().enumerate() {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: root,
+                index,
+                kind: NodeKind::Rect {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetStrokes {
+                id,
+                strokes: mastik_core::keyed_by_position([Stroke::default()]),
+            });
+        }
+        doc.apply(&Transaction(ops)).expect("build");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![a, b]);
+        let slot = PaintSlot::SelectionAll(mastik_core::PaintTarget::Stroke);
+        app.write_slot_rgb(a, slot, Color::from_rgba8(0, 0, 255, 255), None);
+        let step = app
+            .session
+            .history
+            .done()
+            .last()
+            .expect("a step")
+            .note
+            .clone();
+        assert_eq!(step.label, "Stroke");
+        assert_eq!(
+            step.glyph,
+            icon::STROKE,
+            "the stroke glyph, as the hex field's"
+        );
     }
 }
 
