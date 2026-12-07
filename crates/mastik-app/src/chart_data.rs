@@ -2264,13 +2264,14 @@ fn menus(
     let size = ui
         .ctx()
         .memory(|m| m.area_rect(area_id))
-        .map_or(egui::vec2(208.0, 0.0), |r| r.size());
+        .map_or(egui::vec2(crate::menu::MENU_W, 0.0), |r| r.size());
     let area = egui::Area::new(area_id)
         .order(egui::Order::Tooltip)
         .fixed_pos(ui::menu_place(ui.ctx(), at, size))
         .show(ui.ctx(), |ui| {
-            ui::menu_frame(4.0).show(ui, |ui| {
-                ui.set_width(200.0);
+            // A context menu, so the family's width (`context-menus.md` §8).
+            ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
+                ui.set_width(ui::menu_inner_w(crate::menu::MENU_W, ui::MENU_PAD));
                 // A row that edits the table, dimmed with its reason on a linked
                 // chart or where `room` says the table is full.
                 let lock = linked.then(|| linked_line(chart));

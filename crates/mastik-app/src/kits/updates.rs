@@ -574,8 +574,12 @@ impl MastikApp {
             .map_or_else(|| "the kit".to_string(), |w| w.kit.name);
         let go = format!("Go to main in {kit}");
         let count = instances.len().to_string();
-        let w = 220.0;
-        let size = egui::vec2(w, 2.0 * ui::MENU_ROW_H + 2.0 * ui::MENU_PAD);
+        let rows = [
+            ("Select all instances", Some(count.as_str())),
+            (go.as_str(), None),
+        ];
+        let w = ui::menu_card_width(ctx, &rows, true, ui::MENU_PAD, 0.0);
+        let size = egui::vec2(w, ui::menu_height(2, 0));
         let pos = ui::menu_place(ctx, at, size);
         let mut act = None;
         let rect = egui::Area::new(Self::flyout_id("kit-updates"))

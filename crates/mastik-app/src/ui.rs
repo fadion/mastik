@@ -1426,7 +1426,7 @@ fn text_width(ctx: &egui::Context, text: &str, pt: f32) -> f32 {
 
 /// The air between a menu row's label and its accelerator; small so every fixed
 /// label stays whole (`a_long_reset_label_is_cut_inside_the_row_and_fixed_labels_are_whole`).
-const MENU_ACCEL_GAP: f32 = 2.0;
+pub const MENU_ACCEL_GAP: f32 = 2.0;
 
 /// The total height one separator occupies — the rule plus its air, both sides.
 ///
@@ -1471,14 +1471,19 @@ pub fn menu_sep(ui: &mut egui::Ui) {
         egui::vec2(ui.available_width(), MENU_SEP_H),
         egui::Sense::empty(),
     );
-    let ppp = ui.ctx().pixels_per_point();
+    paint_menu_sep(ui.painter(), rect, ui.ctx().pixels_per_point());
+}
+
+/// [`menu_sep`]'s rule painted in `band` (one [`MENU_SEP_H`] tall), for a list
+/// that lays its rows by hand (the library's search dropdown).
+pub fn paint_menu_sep(p: &egui::Painter, band: egui::Rect, ppp: f32) {
     // A point, in whole device pixels, never thinner than one.
     let weight = (1.0 * ppp).round().max(1.0) / ppp;
-    let y = ((rect.top() + SEP_ABOVE) * ppp).round() / ppp;
-    ui.painter().rect_filled(
+    let y = ((band.top() + SEP_ABOVE) * ppp).round() / ppp;
+    p.rect_filled(
         egui::Rect::from_min_max(
-            egui::pos2(rect.left(), y),
-            egui::pos2(rect.right(), y + weight),
+            egui::pos2(band.left(), y),
+            egui::pos2(band.right(), y + weight),
         ),
         0,
         sep_ink(),

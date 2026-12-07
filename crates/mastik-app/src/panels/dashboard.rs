@@ -397,7 +397,7 @@ fn search_row_texts(
     meta: Meta<'_>,
 ) {
     let meta_font = egui::FontId::proportional(ui::CAPTION_PT);
-    let mut right = row.right() - 10.0;
+    let mut right = row.right() - ui::MENU_ROW_INSET;
     let g = match meta {
         Meta::Plain("") => None,
         Meta::Plain(word) => {
@@ -414,7 +414,7 @@ fn search_row_texts(
         );
         right -= 12.0;
     }
-    let left = row.left() + 30.0;
+    let left = row.left() + ui::MENU_LABEL_X;
     let mut job = crate::palette::lit_label(
         label,
         lit,
@@ -438,8 +438,13 @@ const FIELD_LABEL_H: f32 = 12.0;
 const ALL_PROJECTS: &str = "All projects";
 /// The project filter's closed button; longer project names elide.
 const FILTER_W: f32 = 132.0;
-/// The filter's dropdown, wider than the button.
+/// The filter's dropdown, wider than the button. Fixed, as the library's menus
+/// are: their height is laid before they show, by `anchored_menu`, and a project
+/// name past it elides.
 const FILTER_MENU_W: f32 = 190.0;
+/// A file's `⋯` menu, narrower than [`FILTER_MENU_W`]: these are verbs, those
+/// project names; an editor's name past it elides.
+const FILE_MENU_W: f32 = 170.0;
 /// A project's colour mark's diameter: one round dot wherever a project shows
 /// (the sidebar, search, the filter and its menu, a project card and header,
 /// *Move to project*), drawn by [`project_dot`].
@@ -1552,9 +1557,8 @@ impl MastikApp {
                            rule_above: bool|
              -> (bool, f32) {
                 if rule_above {
-                    let at = y + ui::SEP_ABOVE;
-                    ui.painter()
-                        .hline(rect.x_range(), at, egui::Stroke::new(1.0, ui::sep_ink()));
+                    let band = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y + ui::MENU_SEP_H);
+                    ui::paint_menu_sep(ui.painter(), band, ui.ctx().pixels_per_point());
                     y += ui::MENU_SEP_H;
                 }
                 let r = egui::Rect::from_min_size(
@@ -1572,13 +1576,15 @@ impl MastikApp {
                 ui::list_row_ground(p, r, i == sel, resp.hovered());
                 // No glyph is a project, which wears its colour dot as the sidebar does.
                 if glyph.is_empty() {
-                    project_dot(p, egui::pos2(r.left() + 16.5, r.center().y), ink);
+                    // Centred in the glyph column.
+                    let x = r.left() + ui::MENU_ROW_INSET + ui::CONTROL_GLYPH_PT / 2.0;
+                    project_dot(p, egui::pos2(x, r.center().y), ink);
                 } else {
                     p.text(
-                        egui::pos2(r.left() + 10.0, r.center().y),
+                        egui::pos2(r.left() + ui::MENU_ROW_INSET, r.center().y),
                         egui::Align2::LEFT_CENTER,
                         glyph,
-                        theme::icon_font(13.0),
+                        theme::icon_font(ui::CONTROL_GLYPH_PT),
                         ink,
                     );
                 }
@@ -2732,7 +2738,7 @@ impl MastikApp {
                     }
                 };
                 p.text(
-                    egui::pos2(row.left() + 10.0, row.center().y),
+                    egui::pos2(row.left() + ui::MENU_ROW_INSET, row.center().y),
                     egui::Align2::LEFT_CENTER,
                     label,
                     egui::FontId::proportional(ui::CONTROL_PT),
@@ -2790,15 +2796,18 @@ impl MastikApp {
             &mut self.dash.menu_keys,
             |p, i, row, lit| {
                 let (_, name, dot) = &rows[i];
-                project_dot(
-                    p,
-                    egui::pos2(row.left() + 8.0 + DOT / 2.0, row.center().y),
-                    *dot,
-                );
+                // The dot in a menu row's glyph column, the name at its label's x.
+                let x = row.left() + ui::MENU_ROW_INSET + ui::CONTROL_GLYPH_PT / 2.0;
+                project_dot(p, egui::pos2(x, row.center().y), *dot);
                 p.text(
-                    egui::pos2(row.left() + 8.0 + DOT + 8.0, row.center().y),
+                    egui::pos2(row.left() + ui::MENU_LABEL_X, row.center().y),
                     egui::Align2::LEFT_CENTER,
-                    elide(p.ctx(), name, ui::CONTROL_PT, w - 60.0),
+                    elide(
+                        p.ctx(),
+                        name,
+                        ui::CONTROL_PT,
+                        row.width() - ui::MENU_LABEL_X - ui::MENU_ROW_INSET,
+                    ),
                     egui::FontId::proportional(ui::CONTROL_PT),
                     match () {
                         _ if in_force.contains(&i) => chosen_ink,
@@ -4421,8 +4430,7 @@ impl MastikApp {
             .filter(|i| matches!(rows[*i], FileRow::Head(_) | FileRow::More(_)))
             .collect();
 
-        // Narrower than the filter's `FILTER_MENU_W`: these are verbs, those project names.
-        let w = 170.0;
+        let w = FILE_MENU_W;
         let out = anchored_menu(
             ui,
             egui::Id::unique(("file-menu-popup", &entry.path)),
@@ -4436,8 +4444,8 @@ impl MastikApp {
             },
             &mut self.dash.menu_keys,
             |p, i, row, lit| {
-                let font = egui::FontId::proportional(ui::SMALL_PT);
-                let at = egui::pos2(row.left() + 8.0, row.center().y);
+                let font = egui::FontId::proportional(ui::CONTROL_PT);
+                let at = egui::pos2(row.left() + ui::MENU_ROW_INSET, row.center().y);
                 match &rows[i] {
                     FileRow::Verb(label, _) => {
                         // *Delete* alone is not the ordinary ink: it cannot be undone.
@@ -4459,17 +4467,20 @@ impl MastikApp {
                     }
                     FileRow::User(name, version, _) => {
                         let v = format!("v{version}");
-                        let vg = p.layout_no_wrap(v, font.clone(), theme::text::faint());
+                        let meta = egui::FontId::proportional(ui::SMALL_PT);
+                        let vg = p.layout_no_wrap(v, meta, theme::text::faint());
                         let vw = vg.size().x;
+                        let vx = row.right() - ui::MENU_ROW_INSET - vw;
                         p.galley(
-                            egui::pos2(row.right() - 8.0 - vw, row.center().y - vg.size().y / 2.0),
+                            egui::pos2(vx, row.center().y - vg.size().y / 2.0),
                             vg,
                             theme::text::faint(),
                         );
+                        let room = vx - at.x - ui::MENU_ACCEL_GAP;
                         p.text(
                             at,
                             egui::Align2::LEFT_CENTER,
-                            elide(p.ctx(), name, ui::SMALL_PT, row.width() - vw - 28.0),
+                            elide(p.ctx(), name, ui::CONTROL_PT, room),
                             font,
                             if lit {
                                 color::text()

@@ -112,15 +112,15 @@ impl MastikApp {
             .gap(ui::MENU_GAP)
             .show(|ui| {
                 ui::popup_rows(ui);
-                ui.set_width(180.0);
-                if ui::menu_item(ui, icon::COPY, "Copy credit", ROW_H).clicked() {
-                    ui.ctx().copy_text(credit.plain());
-                    self.session.info("Copied the credit");
-                }
                 let page = match credit.kind {
                     CreditKind::Photo => "Open photo page",
                     CreditKind::Icon => "Open the set's page",
                 };
+                ui.set_width(ui::menu_width(ui.ctx(), ["Copy credit", page], true));
+                if ui::menu_item(ui, icon::COPY, "Copy credit", ROW_H).clicked() {
+                    ui.ctx().copy_text(credit.plain());
+                    self.session.info("Copied the credit");
+                }
                 let url = match credit.kind {
                     CreditKind::Photo => &credit.source_url,
                     CreditKind::Icon => &credit.provider_url,

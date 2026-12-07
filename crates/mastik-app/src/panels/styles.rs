@@ -24,8 +24,8 @@ use mastik_core::{Brush, Document, NodeId, Operation, Transaction};
 
 /// The capsule's height and its corner — fully rounded, the reference shape.
 const CAPSULE_H: f32 = ui::CONTROL_H;
-/// The menu's and the picker's widths.
-const MENU_W: f32 = 210.0;
+/// The *Apply style* picker's width, fixed: it holds a search field over a list
+/// that scrolls, and a field's width does not follow what it filters.
 const PICKER_W: f32 = 256.0;
 /// The height of the picker's list, which its rows scroll past.
 const STYLE_LIST_H: f32 = 300.0;
@@ -919,19 +919,25 @@ impl MastikApp {
             (1, _) | (_, 0) => "Detach style".to_string(),
             (_, k) => format!("Detach style from {k} layers"),
         };
-        let size = egui::vec2(MENU_W, 3.0 * ui::MENU_ROW_H + 10.0);
+        let rows = [
+            (apply.as_str(), None),
+            (create.as_str(), None),
+            (detach.as_str(), None),
+        ];
+        let menu_w = ui::menu_card_width(ctx, &rows, true, ui::MENU_PAD, 0.0);
+        let size = egui::vec2(menu_w, ui::menu_height(3, 0));
         // Right edge 8pt past the `⋯`, placed as a dropdown from that span so short
         // of room below it opens above the header instead of over it.
         let right = menu.under.right() + 8.0;
-        let head = egui::Rect::from_x_y_ranges(right - MENU_W..=right, menu.under.y_range());
+        let head = egui::Rect::from_x_y_ranges(right - menu_w..=right, menu.under.y_range());
         let pos = ui::dropdown_place(ctx, head, size, ui::PopupGap::Menu);
         let mut act: Option<u8> = None;
         let rect = egui::Area::new(egui::Id::unique("style-card-menu"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                ui::menu_frame(4.0).show(ui, |ui| {
-                    ui.set_width(ui::menu_inner_w(MENU_W, 4.0));
+                ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
+                    ui.set_width(ui::menu_inner_w(menu_w, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let a =
                         ui::menu_row(ui, ui::MenuRow::new(icon::SWATCHES, &apply), ui::MENU_ROW_H);
@@ -1051,8 +1057,8 @@ impl MastikApp {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 ui::hold_tab(ui);
-                ui::menu_frame(4.0).show(ui, |ui| {
-                    ui.set_width(ui::menu_inner_w(PICKER_W, 4.0));
+                ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
+                    ui.set_width(ui::menu_inner_w(PICKER_W, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let search = ui::search_box(
                         ui,

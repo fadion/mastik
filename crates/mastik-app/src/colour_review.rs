@@ -39,8 +39,6 @@ const BTN: f32 = 26.0;
 const COL_GAP: f32 = 8.0;
 /// Where a head's patch, and a member's check, start.
 const INDENT: f32 = 21.0;
-/// The caret menu's width.
-const MENU_W: f32 = 230.0;
 const NAME_ID: &str = "colour-review-name";
 
 /// Which colour a member is, across frames: a raw RGBA or a variable at a
@@ -1055,7 +1053,8 @@ fn foot(
     let size = ui
         .ctx()
         .memory(|m| m.area_rect(id))
-        .map_or(egui::vec2(MENU_W, 64.0), |r| r.size());
+        // Its first frame's width is not known yet; it is placed again on the next.
+        .map_or(egui::vec2(0.0, ui::menu_height(2, 0)), |r| r.size());
     let under = egui::Rect::from_min_max(
         egui::pos2(caret_rect.right() - size.x, caret_rect.top()),
         caret_rect.max,
@@ -1070,9 +1069,10 @@ fn foot(
         ))
         .show(ui.ctx(), |ui| {
             ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
-                ui.set_width(ui::menu_inner_w(MENU_W, ui::MENU_PAD));
-                ui.spacing_mut().item_spacing.y = 1.0;
                 let into = format!("Merge into {target_name}");
+                let labels = [into.as_str(), "Merge into a new variable…"];
+                ui.set_width(ui::menu_width(ui.ctx(), labels, true));
+                ui.spacing_mut().item_spacing.y = 1.0;
                 let row = ui::MenuRow::new("", &into).selected(!new_var);
                 if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
                     *act = Some(Act::Choose(false));

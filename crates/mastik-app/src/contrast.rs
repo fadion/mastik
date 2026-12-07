@@ -999,18 +999,28 @@ impl MastikApp {
         let at = head + egui::vec2(0.0, crate::ui::MENU_GAP);
         let level = self.prefs.contrast.options().level;
         let mut prefs = self.prefs.contrast.clone();
+        let levels = [
+            (Level::Aa, "AA  ·  4.5 / 3"),
+            (Level::Aaa, "AAA  ·  7 / 4.5"),
+            (Level::Apca, "APCA  ·  Lc"),
+        ];
+        let labels = [
+            levels[0].1,
+            levels[1].1,
+            levels[2].1,
+            "Show passing",
+            "Non-text (3 : 1)",
+        ];
+        let pad = crate::ui::MENU_PAD;
+        let card_w = crate::ui::menu_check_width(ctx, &labels, pad, 0.0);
         let menu = egui::Area::new(egui::Id::unique("contrast-level-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
-                crate::ui::menu_frame(crate::ui::MENU_PAD).show(ui, |ui| {
-                    ui.set_width(crate::ui::menu_inner_w(200.0, crate::ui::MENU_PAD));
+                crate::ui::menu_frame(pad).show(ui, |ui| {
+                    ui.set_width(crate::ui::menu_inner_w(card_w, pad));
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    for (l, label) in [
-                        (Level::Aa, "AA  ·  4.5 / 3"),
-                        (Level::Aaa, "AAA  ·  7 / 4.5"),
-                        (Level::Apca, "APCA  ·  Lc"),
-                    ] {
+                    for (l, label) in levels {
                         if crate::ui::menu_check(ui, label, level == l, ITEM_H) {
                             prefs.set_level(l);
                         }
