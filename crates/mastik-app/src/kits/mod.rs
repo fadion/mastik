@@ -598,15 +598,15 @@ impl MastikApp {
             .as_ref()
             .is_some_and(users::KitUsers::counting);
         let mut decision: Option<bool> = None;
-        let modal = crate::settings::card("stop-sharing-kit", ctx, |ui| {
+        let modal = crate::ui::modal_card("stop-sharing-kit", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
-            if crate::settings::modal_title(ui, &format!("Stop sharing {name} as a kit?")) {
+            if crate::ui::modal_title(ui, &format!("Stop sharing {name} as a kit?")) {
                 decision = Some(false);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let again = if version == 0 {
                 "You can make it a kit again later.".to_string()
             } else {
@@ -622,8 +622,8 @@ impl MastikApp {
                 );
                 ui.add_space(4.0);
             }
-            if let Some(d) = crate::settings::modal_footer(ui, "Stop sharing", true) {
-                decision = Some(matches!(d, crate::settings::Decision::Save));
+            if let Some(d) = crate::ui::modal_footer(ui, "Stop sharing", true) {
+                decision = Some(matches!(d, crate::ui::Decision::Save));
             }
         });
         // `Escape` and the backdrop are *Cancel*, as on every card (§15 D525).

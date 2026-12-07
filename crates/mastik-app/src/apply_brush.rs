@@ -1058,7 +1058,7 @@ impl MastikApp {
                     Some(_) => (FieldButton::Primary, None),
                     None => (FieldButton::Disabled, Some(NO_SHAPE)),
                 };
-                match crate::settings::footer_row_noted(
+                match crate::ui::footer_row_noted(
                     ui,
                     &[("Cancel", FieldButton::Off), (primary, state)],
                     why,

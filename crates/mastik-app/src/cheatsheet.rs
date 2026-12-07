@@ -19,7 +19,7 @@ use mastik_core::{BoolOp, build};
 /// less [`MARGIN`] a side.
 const W: f32 = 960.0;
 const MAX_H: f32 = 640.0;
-const MARGIN: f32 = crate::settings::CARD_EDGE;
+const MARGIN: f32 = crate::ui::CARD_EDGE;
 /// The narrowest a column gets before the sheet deals into one column fewer.
 const MIN_COLUMN_W: f32 = 220.0;
 const ROW_H: f32 = 24.0;
@@ -491,16 +491,16 @@ impl MastikApp {
 
         let mut closed = false;
         let moved = crate::ui::card_drag(ctx, egui::Id::unique("cheatsheet"));
-        let mut card = crate::settings::card_modal_moved(ctx, "cheatsheet", moved);
+        let mut card = crate::ui::card_modal_moved(ctx, "cheatsheet", moved);
         // No margin under the footer: it sits on the card's bottom edge, as the palette's does.
         card.frame = card.frame.map(|f| {
             f.inner_margin(egui::Margin {
                 bottom: 0,
-                ..egui::Margin::same(crate::settings::PAD as i8)
+                ..egui::Margin::same(crate::ui::CANVAS_CARD_PAD as i8)
             })
         });
         let screen = ctx.content_rect();
-        let pad = crate::settings::PAD;
+        let pad = crate::ui::CANVAS_CARD_PAD;
         let inner = W.min(screen.width() - MARGIN * 2.0) - pad * 2.0;
         let card_h = MAX_H.min(screen.height() - MARGIN * 2.0);
         let n = column_count(inner);
@@ -1185,7 +1185,7 @@ mod tests {
                     card.width()
                 );
             }
-            let inner = card.width() - 2.0 - crate::settings::PAD * 2.0;
+            let inner = card.width() - 2.0 - crate::ui::CANVAS_CARD_PAD * 2.0;
             assert_eq!(column_count(inner), columns, "{w}×{h}: columns");
         }
     }
@@ -1256,7 +1256,7 @@ mod tests {
             card_rect(&ctx)
         };
         let start = card_rect(&ctx);
-        let pad = crate::settings::PAD;
+        let pad = crate::ui::CANVAS_CARD_PAD;
         // The filter sits right of centre on the title row, the ✕ at its end.
         let filter = egui::pos2(start.right() - pad - 120.0, start.top() + pad + 12.0);
         assert_eq!(

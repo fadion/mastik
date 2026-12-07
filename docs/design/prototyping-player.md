@@ -219,7 +219,7 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
 
 ## Exports from the player
 
-One card, *Export prototype* (`prototype_export::ExportCard`), a modal `settings::canvas_card`
+One card, *Export prototype* (`prototype_export::ExportCard`), a modal `ui::canvas_card`
 with a `ui::segmented` row at its head switching its `Output`: *HTML file*, *Video*, *Flow map*.
 The body keeps the tallest height it has shown (`body_h`), so switching to a shorter output
 never shrinks the card. Its doors (`open_export`): the palette's *Export prototype…* opens it on
@@ -270,5 +270,5 @@ which answer the same files under the same names; a video does not.
   `mastik_export::video` on an export worker (`play.md`, *Takes*). Without a take the body says
   to record one, and *Export…* is disabled.
 - **Flow map**: which flows go in (empty is every flow; the last cannot be left out), then a
-  `settings::caption_unled` saying what the map holds, written by
+  `ui::caption_unled` saying what the map holds, written by
   `mastik_export::flow_map::flow_map_of` (`export_flow_map_to`).

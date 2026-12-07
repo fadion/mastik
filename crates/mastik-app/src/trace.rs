@@ -32,7 +32,7 @@ const TEX: egui::TextureOptions = egui::TextureOptions {
     ..egui::TextureOptions::LINEAR
 };
 /// The card's inset, every canvas card's.
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The raster's longer side, at most: enough for a logo's curves, few enough
 /// pixels that a trace lands while the setting is still being scrubbed.
 const MAX_SIDE: f64 = 1200.0;
@@ -326,10 +326,10 @@ impl MastikApp {
         let before = card.numbers();
         let mut scrubbing = false;
         let mut act = Act::None;
-        let hold = crate::settings::CardHold::Modal;
+        let hold = crate::ui::CardHold::Modal;
         let clicked_away =
-            crate::settings::movable_canvas_card(ctx, "trace-image", canvas, W, hold, |ui| {
-                if crate::settings::card_head(ui, W, "Trace image") {
+            crate::ui::movable_canvas_card(ctx, "trace-image", canvas, W, hold, |ui| {
+                if crate::ui::card_head(ui, W, "Trace image") {
                     act = Act::Cancel;
                 }
                 ui::card_rule(ui);
@@ -602,7 +602,7 @@ fn foot(ui: &mut egui::Ui, card: &TraceCard) -> Option<Act> {
         Some(_) => FieldButton::Disabled,
     };
     let buttons = [("Cancel", FieldButton::Off), ("Trace", state)];
-    match crate::settings::card_foot(ui, W, &note, &buttons, why_not) {
+    match crate::ui::card_foot(ui, W, &note, &buttons, why_not) {
         Some(0) => Some(Act::Cancel),
         Some(_) if why_not.is_none() => Some(Act::Trace),
         _ => None,

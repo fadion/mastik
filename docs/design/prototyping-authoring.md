@@ -213,7 +213,7 @@ dot's drag in `canvas.rs` (`Drag::Link`).
   main), its dropdown led by `CHANGE_STATE` and naming the instance at its face's right end
   (`ui::face_note`), or, when the name does not fit there, in a *Switches “…”* note under it; *Set variable* a variable, then *Set* / *Increment* / *Toggle* (*Increment* for a number,
   *Toggle* for a boolean) and its expression or step; *Conditional* one expression per branch
-  (`ui::labelled` *If* / *Else if*), *Add else if* (a `settings::text_button`, tipped *Add a
+  (`ui::labelled` *If* / *Else if*), *Add else if* (a `ui::label_button_fit`, tipped *Add a
   branch tried when the ones above are not*) and a branch's `×`; *Open link* an address, refused unless `http` or `https`;
   *Run script* a document script by name, then (under a separator when there are any) *Copy from
   library*, a `ui::submenu_row` in `FOLDER_SIMPLE`, the script editor's *Save to library* glyph,

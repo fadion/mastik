@@ -30,7 +30,7 @@ const W: f32 = 520.0;
 const LABEL_W: f32 = 72.0;
 const GAP: f32 = 10.0;
 /// The card's inset, every canvas card's.
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The fields and the numbering controls, as tall as every other control.
 const FIELD_H: f32 = ui::CONTROL_H;
 const NUM_H: f32 = ui::CONTROL_H;
@@ -1106,9 +1106,9 @@ impl MastikApp {
         // call that reports it.
         let numbering = b.s.numbering;
         let mut scrubbing = false;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "batch-rename", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Batch rename") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "batch-rename", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Batch rename") {
                 act = Act::Cancel;
             }
             egui::Frame::NONE
@@ -1571,7 +1571,7 @@ fn checks(ui: &mut egui::Ui, s: &mut Settings, skipped: usize) {
 /// The preview: every layer at Selection, the matches elsewhere. Only the rows in
 /// view are laid out, so a run of thousands costs what eight do.
 fn preview(ui: &mut egui::Ui, scope: Scope, plan: &Plan, landed: bool) {
-    crate::settings::card_section_head(ui, W, "Preview", Some(&count_label(scope, plan)));
+    crate::ui::card_section_head(ui, W, "Preview", Some(&count_label(scope, plan)));
     egui::Frame::NONE
         .inner_margin(egui::Margin {
             left: 6,
@@ -1702,7 +1702,7 @@ fn layer_row(ui: &mut egui::Ui, l: &LayerRow) {
 }
 
 /// The footer: the hint, then *Cancel* and *Rename* in the dialogs' footer row
-/// (`settings::footer_row_noted`). `why_not` dims Rename and is its tooltip.
+/// (`ui::footer_row_noted`). `why_not` dims Rename and is its tooltip.
 fn foot(ui: &mut egui::Ui, changes: usize, why_not: Option<&str>) -> Option<Act> {
     let go = match changes {
         0 => "Rename".to_string(),
@@ -1714,7 +1714,7 @@ fn foot(ui: &mut egui::Ui, changes: usize, why_not: Option<&str>) -> Option<Act>
     };
     let buttons = [("Cancel", FieldButton::Off), (go.as_str(), state)];
     let note = "Enter to rename · Esc to cancel";
-    match crate::settings::card_foot(ui, W, note, &buttons, why_not) {
+    match crate::ui::card_foot(ui, W, note, &buttons, why_not) {
         Some(0) => Some(Act::Cancel),
         Some(_) => Some(Act::Rename),
         None => None,

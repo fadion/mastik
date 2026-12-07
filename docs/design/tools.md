@@ -777,7 +777,7 @@ committing puts it back down only if the card raised it (`RepeatCard::raised_piv
 
   Then the switch *Link the copies* with a caption under it at `ui::SECTION_LABEL_GAP`, always two
   rows tall and cut with an ellipsis past them, so the card keeps its height as the switch and the
-  selection change the words; foot `settings::footer_row`, *Cancel* then primary *Repeat*. Its
+  selection change the words; foot `ui::footer_row`, *Cancel* then primary *Repeat*. Its
   settings outlive a close, so it reopens on the way and the numbers last used.
 - **Keys.** `Enter` repeats (`dispatch` hands `Action::Enter` to the card while it is open); `Escape`
   cancels, the rung after the Credits card. The card closes when another document comes to the front.

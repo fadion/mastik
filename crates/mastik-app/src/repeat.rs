@@ -771,7 +771,7 @@ impl MastikApp {
                     );
                     ui.painter().galley(rect.min, galley, ink);
                 });
-                match crate::settings::footer_row(
+                match crate::ui::footer_row(
                     ui,
                     &[
                         ("Cancel", FieldButton::Off),

@@ -2694,7 +2694,7 @@ impl MastikApp {
         let var = list.var;
         b.bind_hover = hover;
         let buttons = [("Cancel", ui::FieldButton::Off), (bind.as_str(), state)];
-        match crate::settings::footer_row_noted(ui, &buttons, why) {
+        match crate::ui::footer_row_noted(ui, &buttons, why) {
             Some(0) => true,
             Some(_) => {
                 acts.push(Act::BindUses(var, keys));
@@ -2924,7 +2924,7 @@ impl MastikApp {
 
 /// A variable popover's footer: `note` at the inset on the left, cut short of
 /// the buttons with `tip` its hover, and the buttons against the right as
-/// [`crate::settings::footer_row_noted`] lays them.
+/// [`crate::ui::footer_row_noted`] lays them.
 fn popover_footer(
     ui: &mut egui::Ui,
     buttons: &[(&str, ui::FieldButton)],
@@ -2937,9 +2937,9 @@ fn popover_footer(
         ui.cursor().min,
         egui::vec2(ui.available_width(), ui::CONTROL_H),
     );
-    let pressed = crate::settings::footer_row_noted(ui, buttons, why_not);
+    let pressed = crate::ui::footer_row_noted(ui, buttons, why_not);
     let left = row.left() + POPOVER_INSET;
-    let right = row.right() - crate::settings::footer_row_w(ui, buttons) - POPOVER_INSET;
+    let right = row.right() - crate::ui::footer_row_w(ui, buttons) - POPOVER_INSET;
     let mut job = egui::text::LayoutJob::simple_singleline(
         note.to_owned(),
         egui::FontId::proportional(ui::CAPTION_PT),
@@ -3767,7 +3767,7 @@ fn unused_line(ui: &mut egui::Ui, n: usize, noun: (&str, &str)) -> bool {
                 0 => ui::FieldButton::Disabled,
                 _ => ui::FieldButton::Off,
             };
-            let resp = crate::settings::text_button(ui, "Delete unused", state);
+            let resp = crate::ui::label_button_fit(ui, "Delete unused", state);
             let resp = match n {
                 0 => resp.on_disabled_hover_text(format!("No {} here is unused", noun.0)),
                 _ => resp.on_hover_text(crate::input::keys(

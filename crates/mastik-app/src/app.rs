@@ -7081,16 +7081,16 @@ impl MastikApp {
         };
         let waiting = self.recovery.pending.len();
         let mut decision: Option<RecoverChoice> = None;
-        let modal = crate::settings::card("recover-unsaved", ctx, |ui| {
+        let modal = crate::ui::modal_card("recover-unsaved", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
             // The ✕ dismisses this launch's asking, never the snapshot ([`RecoverChoice::Later`]).
-            if crate::settings::modal_title(ui, "Recover unsaved work?") {
+            if crate::ui::modal_title(ui, "Recover unsaved work?") {
                 decision = Some(RecoverChoice::Later);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let name = crate::private::document(&pending.name, 0);
             // No time clause for an unreadable stamp: `0` or `now` would both mislead.
             ui.label(
@@ -7135,7 +7135,7 @@ impl MastikApp {
                 ("Discard", crate::ui::FieldButton::Danger),
                 ("Recover", crate::ui::FieldButton::Primary),
             ];
-            match crate::settings::footer_buttons(ui, &buttons) {
+            match crate::ui::footer_buttons(ui, &buttons) {
                 Some(0) => decision = Some(RecoverChoice::Discard),
                 Some(_) => decision = Some(RecoverChoice::Recover),
                 None => {}
@@ -7576,15 +7576,15 @@ impl MastikApp {
         let name = self.shown_title();
         let dirty = self.session.is_dirty();
         let mut decision: Option<usize> = None;
-        let modal = crate::settings::card("disk-clash", ctx, |ui| {
+        let modal = crate::ui::modal_card("disk-clash", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
-            if crate::settings::modal_title(ui, "Changed on disk") {
+            if crate::ui::modal_title(ui, "Changed on disk") {
                 decision = Some(0);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let what = if dirty {
                 "Reload it to take that version and lose the changes made here, or overwrite it with this one."
             } else {
@@ -7607,7 +7607,7 @@ impl MastikApp {
                 ("Reload", reload),
                 ("Overwrite", crate::ui::FieldButton::Primary),
             ];
-            if let Some(i) = crate::settings::footer_buttons(ui, &buttons) {
+            if let Some(i) = crate::ui::footer_buttons(ui, &buttons) {
                 decision = Some(i);
             }
         });
@@ -7778,15 +7778,15 @@ impl MastikApp {
             .then(|| self.shown_title());
         let mut decision: Option<CloseChoice> = None;
         // The title's ✕ is *Cancel*: a reflex must not land in the destructive arm.
-        let modal = crate::settings::card("confirm-close", ctx, |ui| {
+        let modal = crate::ui::modal_card("confirm-close", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
-            if crate::settings::modal_title(ui, "Unsaved changes") {
+            if crate::ui::modal_title(ui, "Unsaved changes") {
                 decision = Some(CloseChoice::Cancel);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let count = asked.len() + usize::from(scratch.is_some());
             let sentence = match (asked.first(), &scratch) {
                 (Some(one), None) if count == 1 => {
@@ -7809,7 +7809,7 @@ impl MastikApp {
                 ("Discard", crate::ui::FieldButton::Danger),
                 ("Save and close", crate::ui::FieldButton::Primary),
             ];
-            match crate::settings::footer_buttons(ui, &buttons) {
+            match crate::ui::footer_buttons(ui, &buttons) {
                 Some(0) => decision = Some(CloseChoice::Cancel),
                 Some(1) => decision = Some(CloseChoice::Discard),
                 Some(_) => decision = Some(CloseChoice::Save),
@@ -20591,7 +20591,7 @@ mod font_arrival_tests {
 #[cfg(test)]
 mod close_confirmation_tests {
     //! The close confirmation is built from the app's own modal vocabulary:
-    //! `settings::card` holds `Tab`, and Discard is a `FieldButton::Danger`.
+    //! `ui::modal_card` holds `Tab`, and Discard is a `FieldButton::Danger`.
 
     use super::MastikApp;
     use crate::theme::color;

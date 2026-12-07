@@ -531,20 +531,15 @@ impl MastikApp {
         card.pump(ctx);
         let before = stored_bytes(&self.session.doc, &card.picture);
         let mut act = None;
-        let hold = crate::settings::CardHold::Modal;
-        let clicked_away = crate::settings::movable_canvas_card(
-            ctx,
-            "reduce-picture",
-            canvas,
-            REDUCE_W,
-            hold,
-            |ui| {
-                if crate::settings::card_head(ui, REDUCE_W, "Reduce picture") {
+        let hold = crate::ui::CardHold::Modal;
+        let clicked_away =
+            crate::ui::movable_canvas_card(ctx, "reduce-picture", canvas, REDUCE_W, hold, |ui| {
+                if crate::ui::card_head(ui, REDUCE_W, "Reduce picture") {
                     act = Some(false);
                 }
                 ui::card_rule(ui);
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::same(crate::settings::CANVAS_CARD_PAD as i8))
+                    .inner_margin(egui::Margin::same(crate::ui::CANVAS_CARD_PAD as i8))
                     .show(ui, |ui| reduce_body(ui, &mut card, before));
                 ui::card_rule(ui);
                 let ready = card.done().is_some();
@@ -562,13 +557,12 @@ impl MastikApp {
                     n => format!("On {n} layers, all made lighter together"),
                 };
                 let buttons = [("Cancel", FieldButton::Off), ("Reduce", state)];
-                match crate::settings::card_foot(ui, REDUCE_W, &note, &buttons, why_not) {
+                match crate::ui::card_foot(ui, REDUCE_W, &note, &buttons, why_not) {
                     Some(0) => act = Some(false),
                     Some(_) if why_not.is_none() => act = Some(true),
                     _ => {}
                 }
-            },
-        );
+            });
         if clicked_away {
             return;
         }
@@ -856,7 +850,7 @@ impl ReduceCard {
 /// The card's body: Size, Format and Quality, then the weight now and after.
 fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
     ui.spacing_mut().item_spacing.y = ui::POPOVER_SECTION_GAP;
-    let inner = REDUCE_W - 2.0 * crate::settings::CANVAS_CARD_PAD;
+    let inner = REDUCE_W - 2.0 * crate::ui::CANVAS_CARD_PAD;
     let combo = |ui: &mut egui::Ui, salt: &str, shown: String, rows: &[String], at: &mut usize| {
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = ui::CONTROL_H;

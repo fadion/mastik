@@ -19,8 +19,8 @@ use std::collections::{HashMap, HashSet};
 /// The card's width: room for a member row's name, uses, distance and reticle.
 const W: f32 = 420.0;
 /// The card's inset and the foot holding the merge: every canvas card's.
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
-const FOOT_H: f32 = crate::settings::CANVAS_CARD_FOOT_H;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
+const FOOT_H: f32 = crate::ui::CANVAS_CARD_FOOT_H;
 /// The list's inset inside the card; a row's ground spans it, and its content
 /// sits [`ROW_X`] further in, level with the controls above.
 const LIST_X: f32 = PAD - ROW_X;
@@ -306,9 +306,9 @@ impl MastikApp {
         let doc = &self.session.doc;
         let r = &mut self.colour_review;
         let mut act = None;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "colour-review", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Colour review") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "colour-review", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Colour review") {
                 act = Some(Act::Close);
             }
             egui::Frame::NONE
@@ -971,7 +971,7 @@ fn foot(
 ) {
     let Some(g) = r.unfolded() else {
         foot_row(ui, "Unfold a group to merge it", |b| {
-            crate::settings::text_button(b, "Merge", FieldButton::Disabled)
+            crate::ui::label_button_fit(b, "Merge", FieldButton::Disabled)
         });
         return;
     };
@@ -1173,7 +1173,7 @@ fn naming(
             }
         }
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if crate::settings::text_button(ui, "Cancel", FieldButton::Off).clicked() {
+        if crate::ui::label_button_fit(ui, "Cancel", FieldButton::Off).clicked() {
             *act = Some(Act::CancelName);
         }
         let ok = refusal.is_none();
@@ -1182,7 +1182,7 @@ fn naming(
         } else {
             FieldButton::Disabled
         };
-        let resp = crate::settings::text_button(ui, "Create and merge", state);
+        let resp = crate::ui::label_button_fit(ui, "Create and merge", state);
         if (resp.clicked() || enter) && ok {
             *act = Some(Act::Create(g));
         }

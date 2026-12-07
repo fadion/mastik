@@ -1862,7 +1862,7 @@ fn empty_note(ui: &mut egui::Ui) -> bool {
          document menu.",
         |ui| {
             ui.add_space(2.0);
-            crate::settings::text_button(ui, "Open library", crate::ui::FieldButton::Off).clicked()
+            crate::ui::label_button_fit(ui, "Open library", crate::ui::FieldButton::Off).clicked()
         },
     )
 }

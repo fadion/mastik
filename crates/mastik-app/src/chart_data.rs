@@ -32,7 +32,7 @@ const GRID_MIN_H: f32 = 240.0;
 /// The card's height around its grid (head, toolbar, gaps, bottom inset)
 /// plus the canvas margin a movable card keeps.
 const GRID_CHROME_H: f32 = 124.0;
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// Between the toolbar, the linked line and the grid: Clean up's.
 const GAP: f32 = 10.0;
 /// A cell's width and height, the row-number gutter's width. A header holds
@@ -844,14 +844,14 @@ impl MastikApp {
         };
         state.grid_h = grid_h(canvas);
         let naming = state.naming.is_some();
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
             // Over a data set the note leads with the set's name, renamed in
             // place as a list's window and *Data tables* rename it.
             let closed = match &set {
                 Some(s) => {
                     let rest = format!(" \u{b7} {name}");
-                    let (closed, kept) = crate::settings::card_head_renamable(
+                    let (closed, kept) = crate::ui::card_head_renamable(
                         ui,
                         w,
                         "Chart data",
@@ -862,7 +862,7 @@ impl MastikApp {
                     renamed = kept;
                     closed
                 }
-                None => crate::settings::card_head_noted(ui, w, "Chart data", Some(&name)),
+                None => crate::ui::card_head_noted(ui, w, "Chart data", Some(&name)),
             };
             if closed {
                 act.push(Act::Close);
@@ -985,9 +985,9 @@ impl MastikApp {
         };
         state.grid_h = grid_h(canvas);
         let naming = state.naming.is_some();
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
-            let (closed, kept) = crate::settings::card_head_renamable(
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
+            let (closed, kept) = crate::ui::card_head_renamable(
                 ui,
                 w,
                 "List data",
@@ -1089,10 +1089,10 @@ impl MastikApp {
         let mut rename = false;
         state.grid_h = grid_h(canvas);
         let naming = state.naming.is_some();
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
             let Some(data) = &data else {
-                if crate::settings::card_head_noted(ui, w, "Data tables", None) {
+                if crate::ui::card_head_noted(ui, w, "Data tables", None) {
                     act.push(Act::Close);
                 }
                 let inner = w - 2.0 * PAD;
@@ -1110,20 +1110,20 @@ impl MastikApp {
                             "This document has no tables",
                             "Make one, or read one from a CSV, TSV or JSON file",
                             |ui| {
-                                use crate::settings::{text_button, text_button_w};
+                                use crate::ui::{label_button_fit, label_button_fit_w};
                                 // Word buttons, as every other empty state's.
                                 ui.add_space(2.0);
                                 ui.horizontal(|ui| {
-                                    let both = text_button_w(ui, "New table")
-                                        + text_button_w(ui, "From a file…")
+                                    let both = label_button_fit_w(ui.ctx(), "New table")
+                                        + label_button_fit_w(ui.ctx(), "From a file…")
                                         + ui::CARD_COL_GAP;
                                     ui.add_space((ui.available_width() - both) / 2.0);
                                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                                     let off = ui::FieldButton::Off;
-                                    if text_button(ui, "New table", off).clicked() {
+                                    if label_button_fit(ui, "New table", off).clicked() {
                                         asked = Some(TablesAct::New);
                                     }
-                                    if text_button(ui, "From a file…", off).clicked() {
+                                    if label_button_fit(ui, "From a file…", off).clicked() {
                                         asked = Some(TablesAct::File);
                                     }
                                 });
@@ -1138,7 +1138,7 @@ impl MastikApp {
             } else {
                 format!(" \u{b7} {readers}")
             };
-            let (closed, kept) = crate::settings::card_head_renamable(
+            let (closed, kept) = crate::ui::card_head_renamable(
                 ui,
                 w,
                 "Data tables",
@@ -1360,10 +1360,10 @@ pub(crate) fn played_table_card(
     let w = W.min(area.width() - 32.0).max(320.0);
     state.grid_h = grid_h(area);
     let mut act: Vec<Act> = Vec::new();
-    let hold = crate::settings::CardHold::Open;
+    let hold = crate::ui::CardHold::Open;
     let note = format!("{} \u{b7} in play", set.name);
-    crate::settings::movable_canvas_card(ctx, "played-table", area, w, hold, |ui| {
-        if crate::settings::card_head_noted(ui, w, "Data tables", Some(&note)) {
+    crate::ui::movable_canvas_card(ctx, "played-table", area, w, hold, |ui| {
+        if crate::ui::card_head_noted(ui, w, "Data tables", Some(&note)) {
             act.push(Act::Close);
         }
         let chart = stand_in(&set.table, None);
@@ -3309,7 +3309,7 @@ mod tests {
     }
 
     /// The chart's name after *Chart data* sits on the title's baseline.
-    /// flip: `settings::title_row` laying the note out as a centred label → fails
+    /// flip: `ui::dialog::title_row` laying the note out as a centred label → fails
     /// at "one baseline".
     #[test]
     fn the_title_note_sits_on_the_titles_baseline() {

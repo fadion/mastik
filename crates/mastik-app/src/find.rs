@@ -755,10 +755,10 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
             &mut f.keep_case,
             false,
         );
-        if crate::settings::text_button(ui, "Replace", state(false)).clicked() && live {
+        if crate::ui::label_button_fit(ui, "Replace", state(false)).clicked() && live {
             *act = Some(Act::Replace);
         }
-        if crate::settings::text_button(ui, "All", state(true))
+        if crate::ui::label_button_fit(ui, "All", state(true))
             .on_hover_text("Replace every match in scope")
             .clicked()
             && live
@@ -791,10 +791,10 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
     });
 }
 
-/// The width [`crate::settings::text_button`] gives `label`: its word at
+/// The width [`crate::ui::label_button_fit`] gives `label`: its word at
 /// [`ui::CONTROL_PT`] and 14 either side.
 pub(crate) fn button_w(ui: &egui::Ui, label: &str) -> f32 {
-    crate::settings::text_button_w(ui, label)
+    crate::ui::label_button_fit_w(ui.ctx(), label)
 }
 
 /// The list: matches grouped by page, a long list scrolling inside the box, the
@@ -837,7 +837,7 @@ fn list(
                 };
                 if let Some(label) = widen
                     && f.found.error.is_none()
-                    && crate::settings::text_button(ui, label, FieldButton::Off).clicked()
+                    && crate::ui::label_button_fit(ui, label, FieldButton::Off).clicked()
                 {
                     *act = Some(Act::Widen);
                 }
@@ -923,7 +923,6 @@ fn row_text(doc: &mastik_core::Document, h: &Hit) -> RowText {
         cased: spans.resolve(style, h.range.start).case != mastik_core::TextCase::Original,
     }
 }
-
 
 /// One match: the kind's glyph, the text around the match with the match lit, the
 /// layer's name, and its state — a lock, a slashed eye, a case transform. Dim

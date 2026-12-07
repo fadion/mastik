@@ -1454,15 +1454,15 @@ impl MastikApp {
             pending.name,
             if pending.variants == 1 { "is" } else { "are" },
         );
-        let modal = crate::settings::card("confirm-value-delete", ctx, |ui| {
+        let modal = crate::ui::modal_card("confirm-value-delete", ctx, |ui| {
             ui.set_width(ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
-            if crate::settings::modal_title(ui, "Delete value?") {
+            if crate::ui::modal_title(ui, "Delete value?") {
                 cancel = true;
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(body)
@@ -1471,9 +1471,9 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            match crate::settings::danger_footer(ui, "Delete") {
-                Some(crate::settings::Decision::Save) => delete = true,
-                Some(crate::settings::Decision::Cancel) => cancel = true,
+            match crate::ui::danger_footer(ui, "Delete") {
+                Some(crate::ui::Decision::Save) => delete = true,
+                Some(crate::ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });

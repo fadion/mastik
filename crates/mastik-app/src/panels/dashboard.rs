@@ -5065,22 +5065,22 @@ impl MastikApp {
         }
         let mut cancel = false;
         let mut create = false;
-        let modal = settings::card("new-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            // Zero, so every gap is written out (`settings::SECTION_AIR`).
+        let modal = ui::modal_card("new-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            // Zero, so every gap is written out (`ui::SECTION_AIR`).
             ui.spacing_mut().item_spacing.y = 0.0;
-            if settings::modal_title(ui, "New project") {
+            if ui::modal_title(ui, "New project") {
                 cancel = true;
             }
             let Some(np) = self.dash.new_project.as_mut() else {
                 return;
             };
 
-            ui.add_space(settings::TITLE_GAP);
+            ui.add_space(ui::TITLE_GAP);
             field_label(ui, "Project name");
             let field = ui::text_field(
                 ui,
-                egui::vec2(ui.available_width(), settings::FIELD_H),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 &mut np.name,
                 "Your awesome project",
             );
@@ -5092,24 +5092,24 @@ impl MastikApp {
                 np.name_focused = true;
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             field_label(ui, "Colour");
             if let Some(i) = project_colours(ui, Some(np.color)) {
                 np.color = i;
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             if ui::switch_row(ui, "Add a matching folder on disk", np.folder).clicked() {
                 np.folder = !np.folder;
             }
-            settings::caption(
+            ui::caption(
                 ui,
                 "Files stay in the project either way — the folder is only for looking at.",
             );
 
-            match settings::modal_footer(ui, "Create project", !np.name.trim().is_empty()) {
-                Some(settings::Decision::Save) => create = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::modal_footer(ui, "Create project", !np.name.trim().is_empty()) {
+                Some(ui::Decision::Save) => create = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -5154,21 +5154,21 @@ impl MastikApp {
             .edit_project
             .as_ref()
             .and_then(|ep| self.library.projects.get(&ep.id).cloned());
-        let modal = settings::card("edit-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
+        let modal = ui::modal_card("edit-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
             ui.spacing_mut().item_spacing.y = 0.0;
-            if settings::modal_title(ui, "Edit project") {
+            if ui::modal_title(ui, "Edit project") {
                 cancel = true;
             }
             let Some(ep) = self.dash.edit_project.as_mut() else {
                 return;
             };
 
-            ui.add_space(settings::TITLE_GAP);
+            ui.add_space(ui::TITLE_GAP);
             field_label(ui, "Project name");
             let field = ui::text_field(
                 ui,
-                egui::vec2(ui.available_width(), settings::FIELD_H),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 &mut ep.name,
                 "Your awesome project",
             );
@@ -5179,11 +5179,11 @@ impl MastikApp {
             }
 
             // One line, in *Edit project* only: *New project* keeps its three rows.
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             field_label(ui, "Description");
             ui::text_field(
                 ui,
-                egui::vec2(ui.available_width(), settings::FIELD_H),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 &mut ep.description,
                 "Optional",
             );
@@ -5195,7 +5195,7 @@ impl MastikApp {
                     .collect();
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             field_label(ui, "Colour");
             // Matched on the value, not an index (see [`EditProject::color`]).
             let at = project::PROJECT_COLORS
@@ -5205,11 +5205,11 @@ impl MastikApp {
                 ep.color = project::PROJECT_COLORS[i].to_string();
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             if ui::switch_row(ui, "Archive project", ep.archived).clicked() {
                 ep.archived = !ep.archived;
             }
-            settings::caption(
+            ui::caption(
                 ui,
                 "Hidden from the sidebar and from every project list. Its files stay where they are.",
             );
@@ -5219,9 +5219,9 @@ impl MastikApp {
                 && stored
                     .as_ref()
                     .is_some_and(|before| ep.differs_from(before));
-            match settings::modal_footer(ui, "Save changes", enabled) {
-                Some(settings::Decision::Save) => save = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::modal_footer(ui, "Save changes", enabled) {
+                Some(ui::Decision::Save) => save = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -5272,12 +5272,12 @@ impl MastikApp {
         let mut cancel = false;
         let mut confirm = false;
 
-        let modal = settings::card("delete-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title(ui, "Delete project?") {
+        let modal = ui::modal_card("delete-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title(ui, "Delete project?") {
                 cancel = true;
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             ui.label(
                 egui::RichText::new(format!("“{shown}” cannot be brought back."))
                     .size(ui::CONTROL_PT)
@@ -5332,9 +5332,9 @@ impl MastikApp {
             // The folder is kept and the card does not say so: a confirmation spends
             // its words on what it destroys (see `library::project`).
 
-            match settings::danger_footer(ui, "Delete project") {
-                Some(settings::Decision::Save) => confirm = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::danger_footer(ui, "Delete project") {
+                Some(ui::Decision::Save) => confirm = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -5389,12 +5389,12 @@ impl MastikApp {
         }
         let mut chosen: Option<Option<String>> = None;
         let mut cancel = false;
-        let modal = settings::card("move-to-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title_noted(ui, "Move to project", Some(&format!("“{name}”"))) {
+        let modal = ui::modal_card("move-to-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title_noted(ui, "Move to project", Some(&format!("“{name}”"))) {
                 cancel = true;
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             egui::ScrollArea::vertical()
                 .max_height(240.0)
                 .show(ui, |ui| {
@@ -5441,7 +5441,7 @@ impl MastikApp {
                         }
                     }
                 });
-            if settings::cancel_footer(ui) {
+            if ui::cancel_footer(ui) {
                 cancel = true;
             }
         });
@@ -5462,14 +5462,14 @@ impl MastikApp {
     ///
     /// A draft that applies on Save: a base folder plus *Move my files there* is an
     /// operation on every document, which must not start while the path is half
-    /// typed. Built from the editor's Settings kit ([`settings::card_modal`],
-    /// [`settings::section`], [`settings::modal_footer`]).
+    /// typed. Built from the editor's Settings kit ([`ui::card_modal`],
+    /// [`ui::section`], [`ui::modal_footer`]).
     fn library_settings_modal(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.library_settings.clone() else {
             return;
         };
         let saved = LibrarySettings::from_prefs(&self.prefs, &self.library.root);
-        let mut decision: Option<settings::Decision> = None;
+        let mut decision: Option<ui::Decision> = None;
         let mut retry = false;
         // The editor's right-click cancel does not run behind the library, so the card
         // answers its own: a scrubbed number goes back to where the scrub began, and
@@ -5482,14 +5482,14 @@ impl MastikApp {
         }
         let before = d.numbers();
 
-        let modal = settings::movable_card("library-settings", ctx, |ui| {
+        let modal = ui::movable_card("library-settings", ctx, |ui| {
             // The editor's Settings width, so the rows' value column is the same one.
-            ui.set_width(ui::menu_inner_w(settings::SETTINGS_W, settings::PAD));
-            // Zero, so every vertical gap is written out (`settings::SECTION_AIR`).
+            ui.set_width(ui::menu_inner_w(settings::SETTINGS_W, ui::CANVAS_CARD_PAD));
+            // Zero, so every vertical gap is written out (`ui::SECTION_AIR`).
             ui.spacing_mut().item_spacing.y = 0.0;
 
-            if settings::modal_title(ui, "Settings") {
-                decision = Some(settings::Decision::Cancel);
+            if ui::modal_title(ui, "Settings") {
+                decision = Some(ui::Decision::Cancel);
             }
 
             settings::theme_section(ui, &mut d.theme);
@@ -5499,7 +5499,7 @@ impl MastikApp {
                 self.in_flight.library_scrub = Some(before);
             }
 
-            if let Some(x) = settings::modal_footer(ui, "Save changes", d != saved) {
+            if let Some(x) = ui::modal_footer(ui, "Save changes", d != saved) {
                 decision = Some(x);
             }
         });
@@ -5512,15 +5512,15 @@ impl MastikApp {
 
         // The backdrop and Escape both cancel; read after the body, which they consume.
         if modal.should_close() {
-            decision = Some(settings::Decision::Cancel);
+            decision = Some(ui::Decision::Cancel);
         }
 
         match decision {
-            Some(settings::Decision::Cancel) => {
+            Some(ui::Decision::Cancel) => {
                 self.library_settings = None;
                 self.in_flight.library_scrub = None;
             }
-            Some(settings::Decision::Save) => {
+            Some(ui::Decision::Save) => {
                 self.library_settings = Some(d);
                 self.in_flight.library_scrub = None;
                 self.apply_library_settings();
@@ -5547,7 +5547,7 @@ impl MastikApp {
         let mut scrubbing = false;
         let col = settings::PREF_CONTROL_W;
         {
-            settings::section(ui, "Storage");
+            ui::section(ui, "Storage");
             // The open button against the margin and the path beside it, inside the
             // value column, as a colour row's reset and swatch are. Disabled while the
             // typed path is no folder.
@@ -5557,7 +5557,7 @@ impl MastikApp {
                 if ui::field_button(
                     ui,
                     icon::FOLDER_OPEN,
-                    settings::FIELD_H,
+                    ui::CONTROL_H,
                     FieldButton::enabled_if(can_open),
                 )
                 .on_hover_text(match can_open {
@@ -5569,10 +5569,10 @@ impl MastikApp {
                 {
                     crate::panels::show_in_file_browser(&open_dir);
                 }
-                let w = col - settings::FIELD_H - settings::COL_GAP;
+                let w = col - ui::CONTROL_H - ui::CARD_COL_GAP;
                 ui::text_field(
                     ui,
-                    egui::vec2(w, settings::FIELD_H),
+                    egui::vec2(w, ui::CONTROL_H),
                     &mut d.base_folder,
                     &resolved_now,
                 )
@@ -5581,11 +5581,11 @@ impl MastikApp {
             // The migrate switch exists only once the path has changed; its caption
             // changes with it so *off* is stated.
             if d.base_folder.trim() != resolved_now && !d.base_folder.trim().is_empty() {
-                ui.add_space(settings::ROW_GAP);
+                ui.add_space(ui::CARD_ROW_GAP);
                 if ui::switch_row(ui, "Move my existing files there", d.migrate).clicked() {
                     d.migrate = !d.migrate;
                 }
-                settings::caption(
+                ui::caption(
                     ui,
                     if d.migrate {
                         "Documents, version history, the trash and the project list \
@@ -5599,15 +5599,15 @@ impl MastikApp {
             // What the last migration left behind: named files and the folder, which a
             // status line cannot hold. Below the switch, which is about the next move.
             if let Some(report) = stranded {
-                ui.add_space(settings::ROW_GAP);
-                settings::warn_caption(
+                ui.add_space(ui::CARD_ROW_GAP);
+                ui::warn_caption(
                     ui,
                     &match report.failed.len() {
                         1 => "1 file could not be moved and is still in:".to_string(),
                         n => format!("{n} files could not be moved and are still in:"),
                     },
                 );
-                settings::caption(ui, &report.from.display().to_string());
+                ui::caption(ui, &report.from.display().to_string());
                 // Capped ([`STRANDED_ROWS`]) and the remainder counted, not scrolled.
                 for (i, path) in report.failed.iter().take(STRANDED_ROWS).enumerate() {
                     let name = path
@@ -5615,24 +5615,24 @@ impl MastikApp {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| path.display().to_string());
                     let name = crate::private::document(&name, i);
-                    settings::caption(ui, &format!("• {name}"));
+                    ui::caption(ui, &format!("• {name}"));
                 }
                 if let Some(rest) = report.failed.len().checked_sub(STRANDED_ROWS)
                     && rest > 0
                 {
-                    settings::caption(ui, &format!("and {rest} more"));
+                    ui::caption(ui, &format!("and {rest} more"));
                 }
-                ui.add_space(settings::ROW_GAP);
+                ui.add_space(ui::CARD_ROW_GAP);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        retry = settings::text_button(ui, "Try again", FieldButton::Off)
+                        retry = ui::label_button_fit(ui, "Try again", FieldButton::Off)
                             .on_hover_text("Move what is left of the old library across")
                             .clicked();
                     });
                 });
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             scrubbing |= whole_count(
                 ui,
                 "Autosave",
@@ -5644,9 +5644,9 @@ impl MastikApp {
             // Zero is a real setting in all three fields and means something alarming,
             // so it is said out loud, under its own field.
             if d.autosave_secs == 0 {
-                settings::warn_caption(ui, "Autosave is off.");
+                ui::warn_caption(ui, "Autosave is off.");
             }
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             scrubbing |= whole_count(
                 ui,
                 "Trash",
@@ -5656,10 +5656,10 @@ impl MastikApp {
                 365,
             );
             if d.trash_keep_days == 0 {
-                settings::warn_caption(ui, "Deleted files are removed straight away.");
+                ui::warn_caption(ui, "Deleted files are removed straight away.");
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             if ui::switch_row(ui, "Keep version history", d.version_history)
                 .on_hover_text(crate::input::keys(
                     "Ctrl+S pins a version you can go back to",
@@ -5668,7 +5668,7 @@ impl MastikApp {
             {
                 d.version_history = !d.version_history;
             }
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             scrubbing |= whole_count(
                 ui,
                 "Undo history",
@@ -5678,10 +5678,10 @@ impl MastikApp {
                 1000,
             );
             if d.history_size == 0 {
-                settings::warn_caption(ui, "Undo history is cleared when a document is closed.");
+                ui::warn_caption(ui, "Undo history is cleared when a document is closed.");
             }
 
-            settings::section(ui, "Library");
+            ui::section(ui, "Library");
             settings::choice_row(
                 ui,
                 "Default page on open",
@@ -5697,7 +5697,7 @@ impl MastikApp {
                     }
                 },
             );
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             settings::choice_row(
                 ui,
                 "Default view on open",
@@ -5709,7 +5709,7 @@ impl MastikApp {
                     ui.selectable_value(&mut d.default_list_view, true, "List");
                 },
             );
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             settings::choice_row(
                 ui,
                 "Default sort",
@@ -5725,7 +5725,7 @@ impl MastikApp {
 
             // Not *General*: in the editor this sits on the *Library* tab, beside a
             // *General* tab.
-            settings::section(ui, "Launch");
+            ui::section(ui, "Launch");
             if ui::switch_row(ui, "Reopen the last file on launch", d.reopen_last).clicked() {
                 d.reopen_last = !d.reopen_last;
             }
@@ -5904,9 +5904,9 @@ impl MastikApp {
         let mut decision: Option<bool> = None;
         // In the trash `Act::Trash` deletes outright, so the copy must not say "moves to Trash".
         let purge = self.dash.nav == Nav::Trash;
-        let modal = settings::card("delete-file", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title(
+        let modal = ui::modal_card("delete-file", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title(
                 ui,
                 if purge {
                     "Delete permanently"
@@ -5916,7 +5916,7 @@ impl MastikApp {
             ) {
                 decision = Some(false);
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             ui.label(
                 egui::RichText::new(if purge {
                     format!("“{name}” is deleted for good. This cannot be undone.")
@@ -5926,9 +5926,9 @@ impl MastikApp {
                 .size(ui::CONTROL_PT)
                 .color(theme::text::muted()),
             );
-            match settings::danger_footer(ui, "Delete") {
-                Some(settings::Decision::Save) => decision = Some(true),
-                Some(settings::Decision::Cancel) => decision = Some(false),
+            match ui::danger_footer(ui, "Delete") {
+                Some(ui::Decision::Save) => decision = Some(true),
+                Some(ui::Decision::Cancel) => decision = Some(false),
                 None => {}
             }
         });
@@ -5955,10 +5955,10 @@ impl MastikApp {
             .map(|e| self.library.shown_entry(e))
             .unwrap_or_else(|| "This document".into());
         let mut done = false;
-        let modal = settings::card("missing-file", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            done |= settings::modal_title(ui, "File not found");
-            settings::title_gap(ui);
+        let modal = ui::modal_card("missing-file", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            done |= ui::modal_title(ui, "File not found");
+            ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!(
@@ -5969,7 +5969,7 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            done |= settings::footer_buttons(ui, &[("Close", FieldButton::Primary)]).is_some();
+            done |= ui::footer_buttons(ui, &[("Close", FieldButton::Primary)]).is_some();
         });
         if done || modal.should_close() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             self.dash.missing = None;
@@ -6043,7 +6043,7 @@ fn arrow_target(
 ///
 /// A caption over the field, unlike the nudge pair, whose two-character labels fit a
 /// [`ui::value_field`] prefix. Allocated at exactly the galley's height for
-/// `settings::section`'s reason: a `ui.horizontal` would add `interact_size.y` slack.
+/// `ui::section`'s reason: a `ui.horizontal` would add `interact_size.y` slack.
 pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), FIELD_LABEL_H),
@@ -6051,7 +6051,7 @@ pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
         |ui| {
             ui.label(
                 egui::RichText::new(text)
-                    .size(settings::CAPTION_PT)
+                    .size(ui::CAPTION_PT)
                     .color(theme::text::dim()),
             );
         },
@@ -6855,7 +6855,7 @@ mod tests {
         }
         let card = card.expect("the settings card");
         // The eyebrow starts at the content's left edge; the column is `set_width`'s.
-        let column = ui::menu_inner_w(settings::SETTINGS_W, settings::PAD);
+        let column = ui::menu_inner_w(settings::SETTINGS_W, ui::CANVAS_CARD_PAD);
         assert_eq!(
             column, 450.0,
             "the editor Settings' 480 across, less 14 of padding and a hairline"

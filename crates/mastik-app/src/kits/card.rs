@@ -182,15 +182,15 @@ impl MastikApp {
             .unwrap_or_else(|| "its kit".into());
         let (instances, nested_in_kit) = self.make_local_reach(top);
         let mut decision: Option<bool> = None;
-        let modal = crate::settings::card("make-local", ctx, |ui| {
+        let modal = crate::ui::modal_card("make-local", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
-            if crate::settings::modal_title(ui, &format!("Make {name} local?")) {
+            if crate::ui::modal_title(ui, &format!("Make {name} local?")) {
                 decision = Some(false);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.label(
                 egui::RichText::new(format!(
                     "{name} becomes a main in this document that you can edit. It stops \
@@ -219,8 +219,8 @@ impl MastikApp {
                     .color(theme::text::dim()),
                 );
             }
-            if let Some(d) = crate::settings::modal_footer(ui, "Make local", true) {
-                decision = Some(matches!(d, crate::settings::Decision::Save));
+            if let Some(d) = crate::ui::modal_footer(ui, "Make local", true) {
+                decision = Some(matches!(d, crate::ui::Decision::Save));
             }
         });
         if modal.should_close() {

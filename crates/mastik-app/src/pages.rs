@@ -409,15 +409,15 @@ impl MastikApp {
             }
         );
         let (mut delete, mut cancel) = (false, false);
-        let modal = crate::settings::card("confirm-page-delete", ctx, |ui| {
+        let modal = crate::ui::modal_card("confirm-page-delete", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
-            if crate::settings::modal_title(ui, "Delete page?") {
+            if crate::ui::modal_title(ui, "Delete page?") {
                 cancel = true;
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(crate::input::keys(&body))
@@ -426,9 +426,9 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            match crate::settings::danger_footer(ui, "Delete") {
-                Some(crate::settings::Decision::Save) => delete = true,
-                Some(crate::settings::Decision::Cancel) => cancel = true,
+            match crate::ui::danger_footer(ui, "Delete") {
+                Some(crate::ui::Decision::Save) => delete = true,
+                Some(crate::ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -1589,7 +1589,7 @@ mod tests {
 
     /// *Delete page?*'s footer puts its commit rightmost, as every footer does.
     ///
-    /// flip: `settings::footer_row_noted` adding its buttons in reverse order →
+    /// flip: `ui::footer_row_noted` adding its buttons in reverse order →
     /// fails at "Delete right of Cancel".
     #[test]
     fn the_delete_page_card_puts_delete_rightmost() {

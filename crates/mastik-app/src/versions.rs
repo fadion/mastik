@@ -930,10 +930,10 @@ fn empty_rows(ui: &mut egui::Ui, filed: bool, pins: bool) {
 /// The card's head: the glyph, the title, the document and its count dim beside it,
 /// how far the summaries have got while they are worked out, and the close button.
 /// Answers whether the close button was pressed. A modal's title row, as tall
-/// as `settings::modal_title`'s.
+/// as `ui::modal_title`'s.
 fn card_head(ui: &mut egui::Ui, title: &str, progress: Option<(usize, usize)>) -> bool {
     let (row, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), crate::settings::CANVAS_CARD_HEAD_H),
+        egui::vec2(ui.available_width(), crate::ui::CANVAS_CARD_HEAD_H),
         egui::Sense::hover(),
     );
     crate::ui::card_drag_handle(ui, row);
@@ -965,7 +965,7 @@ fn card_head(ui: &mut egui::Ui, title: &str, progress: Option<(usize, usize)>) -
                             .color(theme::text::faint()),
                     );
                 }
-                crate::settings::title_note(ui, &shown, name, title);
+                crate::ui::title_note(ui, &shown, name, title);
                 close
             })
             .inner
@@ -976,8 +976,8 @@ fn card_head(ui: &mut egui::Ui, title: &str, progress: Option<(usize, usize)>) -
         let at = ui.cursor().min.y + 4.0;
         let full = ui.max_rect().x_range();
         let (x0, x1) = (
-            full.min - crate::settings::PAD,
-            full.max + crate::settings::PAD,
+            full.min - crate::ui::CANVAS_CARD_PAD,
+            full.max + crate::ui::CANVAS_CARD_PAD,
         );
         let p = ui.painter();
         p.rect_filled(
@@ -1021,7 +1021,7 @@ fn key_chip(ui: &mut egui::Ui, key: &str) {
 /// (`pins`) — *Close* and *Save named version…*. Answers which was pressed:
 /// `Some(true)` to save a named version, `Some(false)` to close.
 fn card_foot(ui: &mut egui::Ui, pins: bool) -> Option<bool> {
-    crate::settings::modal_foot(ui, |ui| foot_row(ui, pins))
+    crate::ui::modal_foot(ui, |ui| foot_row(ui, pins))
 }
 
 /// [`card_foot`]'s row: the hint, then the two buttons.
@@ -1040,8 +1040,7 @@ fn foot_row(ui: &mut egui::Ui, pins: bool) -> Option<bool> {
             );
         }
         let off = crate::ui::FieldButton::Off;
-        crate::settings::footer_row(ui, &[("Close", off), ("Save named version…", off)])
-            .map(|i| i == 1)
+        crate::ui::footer_row(ui, &[("Close", off), ("Save named version…", off)]).map(|i| i == 1)
     })
     .inner
 }
@@ -1256,12 +1255,12 @@ impl MastikApp {
         let mut pointed_now: Option<Later> = None;
         let pins = self.prefs.version_history;
         let today = local_day(clock::now());
-        let modal = crate::settings::movable_card("version-history", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(CARD_W, crate::settings::PAD));
+        let modal = crate::ui::movable_card("version-history", ctx, |ui| {
+            ui.set_width(crate::ui::menu_inner_w(CARD_W, crate::ui::CANVAS_CARD_PAD));
             if card_head(ui, &title, progress) {
                 close = true;
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             egui::ScrollArea::vertical()
                 .max_height(LIST_MAX_H)
                 .auto_shrink([false, true])

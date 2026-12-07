@@ -345,7 +345,7 @@ impl MastikApp {
                 ("Cancel", FieldButton::Off),
                 (verb.as_str(), FieldButton::Primary),
             ];
-            match crate::settings::footer_row(ui, &buttons) {
+            match crate::ui::footer_row(ui, &buttons) {
                 Some(0) => decision = Some(false),
                 Some(_) => decision = Some(true),
                 None => {}

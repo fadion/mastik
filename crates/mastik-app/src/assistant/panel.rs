@@ -627,56 +627,55 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         let details_id = egui::Id::unique(("assistant-details", self.assistant.thread_epoch, msg));
-        ui::notice_frame(ui::Notice::Danger)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.horizontal_top(|ui| {
-                    ui.label(
-                        egui::RichText::new(icon::WARNING)
-                            .font(theme::icon_font(ui::NOTE_GLYPH_PT))
-                            .color(color::error()),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(text)
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::strong()),
-                        )
-                        .wrap(),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    let live = !self.assistant.running();
-                    let ask = ui::word_link_live(ui, "Ask again", live);
-                    if !live {
-                        ask.on_hover_text(WAIT_FOR_REPLY);
-                    } else if ask.clicked() {
-                        acts.push(Act::AskAgain(question));
+        ui::notice_frame(ui::Notice::Danger).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal_top(|ui| {
+                ui.label(
+                    egui::RichText::new(icon::WARNING)
+                        .font(theme::icon_font(ui::NOTE_GLYPH_PT))
+                        .color(color::error()),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(text)
+                            .size(ui::SMALL_PT)
+                            .color(theme::text::strong()),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let live = !self.assistant.running();
+                let ask = ui::word_link_live(ui, "Ask again", live);
+                if !live {
+                    ask.on_hover_text(WAIT_FOR_REPLY);
+                } else if ask.clicked() {
+                    acts.push(Act::AskAgain(question));
+                }
+                if !details.trim().is_empty() {
+                    let id = details_id;
+                    let open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+                    let word = if open { "Hide details" } else { "Show details" };
+                    if ui::word_link(ui, word, true).clicked() {
+                        ui.data_mut(|d| d.insert_temp(id, !open));
                     }
-                    if !details.trim().is_empty() {
-                        let id = details_id;
-                        let open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
-                        let word = if open { "Hide details" } else { "Show details" };
-                        if ui::word_link(ui, word, true).clicked() {
-                            ui.data_mut(|d| d.insert_temp(id, !open));
-                        }
-                    }
-                });
-                if ui.data(|d| d.get_temp::<bool>(details_id).unwrap_or(false)) {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(details.trim())
-                                .monospace()
-                                .size(ui::CAPTION_PT)
-                                .color(theme::text::muted()),
-                        )
-                        .wrap(),
-                    );
                 }
             });
+            if ui.data(|d| d.get_temp::<bool>(details_id).unwrap_or(false)) {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(details.trim())
+                            .monospace()
+                            .size(ui::CAPTION_PT)
+                            .color(theme::text::muted()),
+                    )
+                    .wrap(),
+                );
+            }
+        });
     }
 
     /// The composer, or the reason it cannot send. Off wins over every other.
@@ -687,39 +686,38 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         if let Some(why) = blocked.filter(|w| !matches!(w, Why::Looking(_))) {
-            ui::notice_frame(ui::Notice::Plain)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(why.sentence())
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::dim()),
-                        )
-                        .wrap(),
-                    );
-                    let fix = match why {
-                        Why::Off => Some("Open settings"),
-                        Why::NotFound(..) | Why::Unsealed(_) => Some("Set the path"),
-                        _ => None,
-                    };
-                    if !why.looks_again() && fix.is_none() {
-                        return;
+            ui::notice_frame(ui::Notice::Plain).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(why.sentence())
+                            .size(ui::SMALL_PT)
+                            .color(theme::text::dim()),
+                    )
+                    .wrap(),
+                );
+                let fix = match why {
+                    Why::Off => Some("Open settings"),
+                    Why::NotFound(..) | Why::Unsealed(_) => Some("Set the path"),
+                    _ => None,
+                };
+                if !why.looks_again() && fix.is_none() {
+                    return;
+                }
+                ui.horizontal(|ui| {
+                    // The failure note's own gap between its links.
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    if why.looks_again() && ui::word_link(ui, "Look again", false).clicked() {
+                        acts.push(Act::LookAgain);
                     }
-                    ui.horizontal(|ui| {
-                        // The failure note's own gap between its links.
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        if why.looks_again() && ui::word_link(ui, "Look again", false).clicked() {
-                            acts.push(Act::LookAgain);
-                        }
-                        if let Some(word) = fix
-                            && ui::word_link(ui, word, false).clicked()
-                        {
-                            acts.push(Act::OpenSettings);
-                        }
-                    });
+                    if let Some(word) = fix
+                        && ui::word_link(ui, word, false).clicked()
+                    {
+                        acts.push(Act::OpenSettings);
+                    }
                 });
+            });
             return;
         }
         context_bar(ui, self.assistant.context());

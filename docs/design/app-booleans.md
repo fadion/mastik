@@ -434,7 +434,7 @@ here* row says *Blend shapes needs two shapes, and a path to follow if you like*
   are there whatever is chosen, so the card keeps its height; the switch *Blend paint and
   opacity* (on); *Match points from*, a dropdown of
   the nine places (`canvas::NINE_POINTS`, the names the pivot's pill uses), default *Top left*; the
-  switch *Reverse the second shape*; foot `settings::footer_row`, *Cancel*, primary *Blend*. Its
+  switch *Reverse the second shape*; foot `ui::footer_row`, *Cancel*, primary *Blend*. Its
   settings live on the app and outlive a close. It holds the lane alone: opening it closes the
   inspector's popovers and the Repeat card, opening the Repeat card closes it, and so does an
   inspector popover opened after it. Find and Colour review are left open.

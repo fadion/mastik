@@ -752,9 +752,9 @@ impl MastikApp {
         let enter = ui::card_enter(ctx);
         let mut go: Option<bool> = None;
         let mut reread = false;
-        let hold = crate::settings::CardHold::Modal;
+        let hold = crate::ui::CardHold::Modal;
         let clicked_away =
-            crate::settings::movable_canvas_card(ctx, "chart-import", canvas, W, hold, |ui| {
+            crate::ui::movable_canvas_card(ctx, "chart-import", canvas, W, hold, |ui| {
                 let (name, dirs) = crate::tokens_import::where_label(&t.path);
                 let place = match dirs.is_empty() || !t.linkable {
                     true => name,
@@ -765,7 +765,7 @@ impl MastikApp {
                     (None, true) => "Import data",
                     (None, false) => "Import chart data",
                 };
-                if crate::settings::card_head_noted(ui, W, title, Some(&place)) {
+                if crate::ui::card_head_noted(ui, W, title, Some(&place)) {
                     go = Some(false);
                 }
                 egui::Frame::NONE
@@ -810,7 +810,7 @@ impl MastikApp {
                         ui::tick_box(&mut child, "Keep this file linked", "", link);
                     }
                 };
-                match crate::settings::card_foot_with(ui, W, &buttons, None, lead) {
+                match crate::ui::card_foot_with(ui, W, &buttons, None, lead) {
                     Some(0) => go = Some(false),
                     Some(_) => go = Some(true),
                     None => {}

@@ -29,7 +29,6 @@ pub(crate) const LABELS_MAX: usize = HOME_ROW.len() * HOME_ROW.len();
 /// How far each outline stands off its layer's bounds, in points.
 const OUTSET: f32 = 3.0;
 
-
 /// The air in a label: a main's chip's, tighter than a badge's, since a view can
 /// carry eighty of them.
 pub(crate) const LABEL_PAD: egui::Vec2 = egui::vec2(4.0, 2.0);

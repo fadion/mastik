@@ -1293,7 +1293,7 @@ fn empty(
     ui.add_space(EMPTY_AIR);
     let pressed = ui::empty_state(ui, Some(glyph), words.0, words.1, |ui| {
         ui.add_space(2.0);
-        crate::settings::text_button(ui, button, ui::FieldButton::Off).clicked()
+        crate::ui::label_button_fit(ui, button, ui::FieldButton::Off).clicked()
     });
     if pressed {
         out.act = Some(then);

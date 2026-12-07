@@ -1852,7 +1852,7 @@ impl crate::app::MastikApp {
             ui.painter().rect_filled(card, 0.0, color::card());
             // A canvas card's side inset; the first row is a full control
             // high, so half of it above and below.
-            let pad = crate::settings::CANVAS_CARD_PAD;
+            let pad = crate::ui::CANVAS_CARD_PAD;
             ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(card.shrink2(egui::vec2(pad, pad / 2.0)))
@@ -1929,16 +1929,13 @@ impl crate::app::MastikApp {
             .resizable(false)
             .collapsible(false)
             .movable(false)
-            .fixed_size(egui::vec2(
-                w,
-                crate::settings::CANVAS_CARD_HEAD_H + 1.0 + body_h,
-            ))
+            .fixed_size(egui::vec2(w, crate::ui::CANVAS_CARD_HEAD_H + 1.0 + body_h))
             .current_pos(at)
-            .frame(crate::settings::card_frame().inner_margin(egui::Margin::ZERO))
+            .frame(crate::ui::card_frame().inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 let chip = p.width_chip();
-                let closed = crate::settings::card_head_with(ui, w, &title, |ui| {
+                let closed = crate::ui::card_head_with(ui, w, &title, |ui| {
                     if let Some(chip) = &chip {
                         ui::scope_chip(ui, icon::DATABASE, chip, None);
                     }
@@ -2191,21 +2188,18 @@ impl crate::app::MastikApp {
         };
         const W: f32 = 472.0;
         let mut answer = None;
-        let outside = crate::settings::canvas_card(
+        let outside = crate::ui::canvas_card(
             ctx,
             "play-scripts",
             self.canvas_rect,
             W,
-            crate::settings::CardHold::Modal,
+            crate::ui::CardHold::Modal,
             |ui| {
-                if crate::settings::card_head(ui, W, "This prototype runs scripts") {
+                if crate::ui::card_head(ui, W, "This prototype runs scripts") {
                     answer = Some(false);
                 }
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(
-                        crate::settings::CANVAS_CARD_PAD as i8,
-                        4,
-                    ))
+                    .inner_margin(egui::Margin::symmetric(crate::ui::CANVAS_CARD_PAD as i8, 4))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 12.0;
                         ui.label(
@@ -2235,7 +2229,7 @@ impl crate::app::MastikApp {
                                     });
                             });
                     });
-                let foot = crate::settings::card_foot(
+                let foot = crate::ui::card_foot(
                     ui,
                     W,
                     "",

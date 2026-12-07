@@ -1510,8 +1510,8 @@ impl MastikApp {
             .as_ref()
             .map(|c| foot_text(c, &self.library.projects))
             .unwrap_or_default();
-        let modal = settings::movable_card("import-files", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(CARD_W, settings::PAD));
+        let modal = ui::movable_card("import-files", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(CARD_W, ui::CANVAS_CARD_PAD));
             ui.spacing_mut().item_spacing.y = 0.0;
             let Some(card) = self.dash.import.as_mut() else {
                 return;
@@ -1521,15 +1521,15 @@ impl MastikApp {
             } else {
                 "Import a file"
             };
-            if settings::modal_title(ui, title) {
+            if ui::modal_title(ui, title) {
                 act = Some(CardAct::Close);
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             match &mut card.step {
                 Step::Form => form(ui, card, &projects, &foot, &mut act),
                 Step::Loading { what, .. } => {
                     loading(ui, what);
-                    if settings::cancel_footer(ui) {
+                    if ui::cancel_footer(ui) {
                         act = Some(CardAct::Cancel);
                     }
                 }
@@ -1732,7 +1732,7 @@ fn form(
         _ => {}
     }
     let busy = matches!(card.field, Field::Reading { .. } | Field::Fetching { .. });
-    settings::modal_foot(ui, |ui| {
+    ui::modal_foot(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if busy {
@@ -1740,7 +1740,7 @@ fn form(
             }
             ui.label(
                 egui::RichText::new(foot)
-                    .size(settings::CAPTION_PT)
+                    .size(ui::CAPTION_PT)
                     .color(theme::text::faint()),
             );
             let state = if ready {
@@ -1748,7 +1748,7 @@ fn form(
             } else {
                 FieldButton::Disabled
             };
-            match settings::footer_row(ui, &[("Cancel", FieldButton::Off), ("Import", state)]) {
+            match ui::footer_row(ui, &[("Cancel", FieldButton::Off), ("Import", state)]) {
                 Some(0) => *act = Some(CardAct::Close),
                 Some(_) => *act = Some(CardAct::Import),
                 None => {}
@@ -1921,7 +1921,7 @@ fn fig_notice(ui: &mut egui::Ui, act: &mut Option<CardAct>) {
                         .wrap(),
                     );
                     ui.add_space(6.0);
-                    if settings::text_button(ui, "Paste link", FieldButton::Off).clicked() {
+                    if ui::label_button_fit(ui, "Paste link", FieldButton::Off).clicked() {
                         *act = Some(CardAct::PasteLink);
                     }
                 });
@@ -1940,7 +1940,7 @@ fn token_row(ui: &mut egui::Ui, card: &mut ImportCard, act: &mut Option<CardAct>
             // Lit only while there is a link to fetch, not once its file is in.
             let linked = matches!(card.field, Field::Link { .. });
             let state = FieldButton::enabled_if(linked && !card.token.trim().is_empty());
-            if settings::text_button(ui, "Fetch", state).clicked() && state.is_enabled() {
+            if ui::label_button_fit(ui, "Fetch", state).clicked() && state.is_enabled() {
                 *act = Some(CardAct::Fetch);
             }
             let w = ui.available_width();
@@ -1954,7 +1954,7 @@ fn token_row(ui: &mut egui::Ui, card: &mut ImportCard, act: &mut Option<CardAct>
             );
         });
     });
-    settings::caption(
+    ui::caption(
         ui,
         "Made in Figma's account settings, with read access to file content. Sent to Figma and nowhere else.",
     );
@@ -2067,7 +2067,7 @@ fn name_and_project(
                 super::dashboard::field_label(ui, "Name");
                 ui::text_field(
                     ui,
-                    egui::vec2(half, settings::FIELD_H),
+                    egui::vec2(half, ui::CONTROL_H),
                     &mut o.name,
                     "Document name",
                 );
@@ -2093,7 +2093,7 @@ fn project_picker(ui: &mut egui::Ui, o: &mut Options, projects: &[project::Proje
         None => dotted("No project", None),
     };
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = settings::FIELD_H;
+        ui.spacing_mut().interact_size.y = ui::CONTROL_H;
         ui.spacing_mut().button_padding.y = 0.0;
         egui::ComboBox::from_id_salt("import-project")
             .icon(ui::combo_chevron)
@@ -2323,7 +2323,7 @@ fn done(ui: &mut egui::Ui, o: &Overview, act: &mut Option<CardAct>) {
     }
     ui.add_space(8.0);
     report(ui, &o.report);
-    settings::modal_foot(ui, |ui| {
+    ui::modal_foot(ui, |ui| {
         ui.horizontal(|ui| {
             if ui::field_button(ui, icon::COPY, ui::CONTROL_H, FieldButton::Off)
                 .on_hover_text("Copy report")
@@ -2335,7 +2335,7 @@ fn done(ui: &mut egui::Ui, o: &Overview, act: &mut Option<CardAct>) {
             if o.open.is_some() {
                 buttons.push(("Open document", FieldButton::Primary));
             }
-            match settings::footer_row(ui, &buttons) {
+            match ui::footer_row(ui, &buttons) {
                 Some(0) => *act = Some(CardAct::Done),
                 Some(_) => *act = Some(CardAct::Open),
                 None => {}

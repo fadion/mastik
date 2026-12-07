@@ -9,9 +9,8 @@ use super::code_keys;
 use super::host;
 use super::log;
 use crate::app::MastikApp;
-use crate::settings::{self, CardHold};
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FieldButton};
+use crate::ui::{self, CardHold, FieldButton};
 use eframe::egui;
 use mastik_core::script::{Script, ScriptId};
 use mastik_core::{Operation, Transaction};
@@ -29,7 +28,7 @@ const HEAD_INSET: f32 = 14.0;
 /// The find field's width.
 const FIND_W: f32 = 260.0;
 /// The output pane's head: a canvas card's section head.
-const OUTPUT_HEAD_H: f32 = settings::CANVAS_CARD_SECTION_H;
+const OUTPUT_HEAD_H: f32 = ui::CANVAS_CARD_SECTION_H;
 /// The output pane's height until its edge is dragged. It drags down to its
 /// head alone, whose eyebrow then has the same air under it as over it.
 const OUTPUT_H: f32 = 132.0;
@@ -1258,10 +1257,10 @@ impl MastikApp {
             .default_size(START)
             .min_size(egui::vec2(640.0, 360.0))
             .current_pos(at)
-            .frame(crate::settings::card_frame().inner_margin(egui::Margin::ZERO));
+            .frame(crate::ui::card_frame().inner_margin(egui::Margin::ZERO));
         window.show(ctx, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-            if settings::card_head(ui, ui.available_width(), "Scripts") {
+            if ui::card_head(ui, ui.available_width(), "Scripts") {
                 act = Some(Act::Close);
             }
             ui::card_rule(ui);
@@ -1689,12 +1688,12 @@ impl MastikApp {
         let body =
             format!("“{name}” is deleted from the library folder for good. This cannot be undone.");
         let (mut delete, mut cancel) = (false, false);
-        let modal = settings::card("confirm-script-delete", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title(ui, "Delete script?") {
+        let modal = ui::modal_card("confirm-script-delete", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title(ui, "Delete script?") {
                 cancel = true;
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(body)
@@ -1703,9 +1702,9 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            match settings::danger_footer(ui, "Delete") {
-                Some(settings::Decision::Save) => delete = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::danger_footer(ui, "Delete") {
+                Some(ui::Decision::Save) => delete = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -1811,47 +1810,45 @@ impl MastikApp {
             ctx.input(|i| i.key_pressed(egui::Key::Enter)) && !ctx.egui_wants_keyboard_input();
         let escape = ui::modal_escaped(ctx);
         let mut decided: Option<bool> = None;
-        let outside =
-            settings::canvas_card(ctx, "script-form", canvas, FORM_W, CardHold::Modal, |ui| {
-                if settings::card_head(ui, FORM_W, &form.name) {
-                    decided = Some(false);
-                }
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(settings::CANVAS_CARD_PAD as i8, 4))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        let w = FORM_W - 2.0 * settings::CANVAS_CARD_PAD;
-                        if !form.header.description.is_empty() {
-                            settings::caption_unled(ui, &form.header.description);
-                        }
-                        for input in &form.header.inputs {
-                            let label = input.label.clone().unwrap_or_else(|| input.name.clone());
-                            let value =
-                                form.values.entry(input.name.clone()).or_insert(Value::Null);
-                            // A switch carries its label, as Settings' do.
-                            if input.ty == mastik_vm::InputType::Boolean {
-                                let on = value.as_bool().unwrap_or(false);
-                                if ui::switch_row(ui, &label, on).clicked() {
-                                    *value = Value::Bool(!on);
-                                }
-                                continue;
+        let outside = ui::canvas_card(ctx, "script-form", canvas, FORM_W, CardHold::Modal, |ui| {
+            if ui::card_head(ui, FORM_W, &form.name) {
+                decided = Some(false);
+            }
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(ui::CANVAS_CARD_PAD as i8, 4))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    let w = FORM_W - 2.0 * ui::CANVAS_CARD_PAD;
+                    if !form.header.description.is_empty() {
+                        ui::caption_unled(ui, &form.header.description);
+                    }
+                    for input in &form.header.inputs {
+                        let label = input.label.clone().unwrap_or_else(|| input.name.clone());
+                        let value = form.values.entry(input.name.clone()).or_insert(Value::Null);
+                        // A switch carries its label, as Settings' do.
+                        if input.ty == mastik_vm::InputType::Boolean {
+                            let on = value.as_bool().unwrap_or(false);
+                            if ui::switch_row(ui, &label, on).clicked() {
+                                *value = Value::Bool(!on);
                             }
-                            ui::labelled(ui, &label, |ui| input_field(ui, w, input, value));
+                            continue;
                         }
-                    });
-                let foot = settings::card_foot(
-                    ui,
-                    FORM_W,
-                    "",
-                    &[("Cancel", FieldButton::Off), ("Run", FieldButton::Primary)],
-                    None,
-                );
-                match foot {
-                    Some(0) => decided = Some(false),
-                    Some(_) => decided = Some(true),
-                    None => {}
-                }
-            });
+                        ui::labelled(ui, &label, |ui| input_field(ui, w, input, value));
+                    }
+                });
+            let foot = ui::card_foot(
+                ui,
+                FORM_W,
+                "",
+                &[("Cancel", FieldButton::Off), ("Run", FieldButton::Primary)],
+                None,
+            );
+            match foot {
+                Some(0) => decided = Some(false),
+                Some(_) => decided = Some(true),
+                None => {}
+            }
+        });
         if escape || outside {
             decided = Some(false);
         }
@@ -1892,18 +1889,18 @@ impl MastikApp {
         let mut shown = mastik_vm::as_read(&d.source);
         let lines = shown.lines().count().max(1);
         let names = mastik_vm::names_used(&d.source);
-        let outside = settings::canvas_card(
+        let outside = ui::canvas_card(
             ctx,
             "script-disclosure",
             canvas,
             DISCLOSE_W,
             CardHold::Modal,
             |ui| {
-                if settings::card_head(ui, DISCLOSE_W, &title) {
+                if ui::card_head(ui, DISCLOSE_W, &title) {
                     decided = Some(0);
                 }
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(settings::CANVAS_CARD_PAD as i8, 4))
+                    .inner_margin(egui::Margin::symmetric(ui::CANVAS_CARD_PAD as i8, 4))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 12.0;
                         ui.label(
@@ -1936,7 +1933,7 @@ impl MastikApp {
                             1 => "1 line".to_owned(),
                             n => format!("{n} lines"),
                         };
-                        settings::caption_unled(
+                        ui::caption_unled(
                             ui,
                             &match listed.is_empty() {
                                 true => lines,
@@ -1944,7 +1941,7 @@ impl MastikApp {
                             },
                         );
                     });
-                let foot = settings::card_foot_with(
+                let foot = ui::card_foot_with(
                     ui,
                     DISCLOSE_W,
                     &[("Cancel", FieldButton::Off), ("Run", FieldButton::Primary)],
@@ -1955,7 +1952,7 @@ impl MastikApp {
                                 .max_rect(row)
                                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
                         );
-                        if settings::text_button(&mut child, "Open in editor", FieldButton::Off)
+                        if ui::label_button_fit(&mut child, "Open in editor", FieldButton::Off)
                             .clicked()
                         {
                             decided = Some(2);
@@ -2488,7 +2485,7 @@ fn empty_pane(ui: &mut egui::Ui, act: &mut Option<Act>) {
         "No script open",
         "Pick one from the list, or start a new script",
         |ui| {
-            if settings::text_button(ui, "New script", FieldButton::Off).clicked() {
+            if ui::label_button_fit(ui, "New script", FieldButton::Off).clicked() {
                 *act = Some(Act::New);
             }
         },
@@ -2549,15 +2546,16 @@ fn script_head(
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let run = match (held, running) {
-            (Some(why), _) => settings::text_button(ui, "Run", FieldButton::Disabled)
-                .on_hover_text(format!(
+            (Some(why), _) => {
+                ui::label_button_fit(ui, "Run", FieldButton::Disabled).on_hover_text(format!(
                     "{why} · {}",
                     crate::input::keys("Ctrl+Enter puts the caret on it")
-                )),
-            (None, Some(why)) => {
-                settings::text_button(ui, "Run", FieldButton::Disabled).on_hover_text(why)
+                ))
             }
-            (None, None) => settings::text_button(ui, "Run", FieldButton::Primary)
+            (None, Some(why)) => {
+                ui::label_button_fit(ui, "Run", FieldButton::Disabled).on_hover_text(why)
+            }
+            (None, None) => ui::label_button_fit(ui, "Run", FieldButton::Primary)
                 .on_hover_text(crate::input::keys("Run the script (Ctrl+Enter)")),
         };
         if run.clicked() && held.is_none() && running.is_none() {
@@ -3025,7 +3023,7 @@ fn output_pane(ui: &mut egui::Ui, runs: &[RunOut], h: f32) {
     let note = runs
         .last()
         .map(|last| format!("Last run {} · {:.2} s", last.at, last.secs));
-    let (head, _) = settings::card_section_head(ui, w, "Output", note.as_deref());
+    let (head, _) = ui::card_section_head(ui, w, "Output", note.as_deref());
     let lines_h = h - head.height();
     if lines_h < 1.0 {
         return;

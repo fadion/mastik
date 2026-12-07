@@ -522,7 +522,7 @@ impl MastikApp {
                     ("Later", crate::ui::FieldButton::Off),
                     (accept.as_str(), state),
                 ];
-                match crate::settings::footer_row_noted(ui, &buttons, why) {
+                match crate::ui::footer_row_noted(ui, &buttons, why) {
                     Some(0) => {
                         app.open_menu = TopMenu::None;
                         app.later_kit_updates();

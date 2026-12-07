@@ -1343,7 +1343,7 @@ impl MastikApp {
         // Placed from the height worked out above rather than anchored: an anchor
         // reads last frame's size, so a growing list would push the foot down a
         // frame before it settled. The list is drawn into exactly that height.
-        let outer = egui::vec2(W, height) + crate::settings::card_frame().total_margin().sum();
+        let outer = egui::vec2(W, height) + crate::ui::card_frame().total_margin().sum();
         let top = canvas.bottom() - DOCK - outer.y;
         // A plain area, not a modal: the canvas under it stays live, and only the
         // card takes the pointer. Not constrained: egui keeps an area on screen by
@@ -1393,7 +1393,7 @@ impl MastikApp {
         let mut log_click: Option<(u64, bool)> = None;
         let mut log_menu_at: Option<(u64, egui::Pos2)> = None;
         area.show(ctx, |ui| {
-            crate::settings::card_frame().show(ui, |ui| {
+            crate::ui::card_frame().show(ui, |ui| {
                 ui.set_width(W);
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                 match &list {

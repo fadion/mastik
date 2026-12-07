@@ -19,7 +19,6 @@ pub const HINT: &str = "Drag through shapes to cut them · Shift for a straight 
 /// enough to keep a slow drag's line short, little enough to follow a curve.
 const STEP_PT: f64 = 2.0;
 
-
 /// How far the count's pill sits right of and above the line's end, in screen pt.
 const PILL_GAP: f32 = 10.0;
 

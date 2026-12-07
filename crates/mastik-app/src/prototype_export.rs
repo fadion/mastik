@@ -8,9 +8,9 @@
 
 use crate::app::MastikApp;
 use crate::job::Job;
-use crate::settings::{self, CardHold};
+use crate::settings;
 use crate::theme::{self, color, icon};
-use crate::ui;
+use crate::ui::{self, CardHold};
 use eframe::egui;
 use mastik_core::prototype::{FlowRef, OnPhone, PlayExport};
 use mastik_core::{Document, ImageEntry, ImageId, ImageSource, NodeId, Operation, Transaction};
@@ -571,65 +571,64 @@ impl MastikApp {
         };
         let mut close = false;
         let mut export = false;
-        let outside =
-            settings::canvas_card(ctx, "prototype-export", canvas, W, CardHold::Modal, |ui| {
-                if settings::card_head(ui, W, "Export prototype") {
-                    close = true;
-                }
-                let mut why_not: Option<String> = None;
-                let mut note = String::new();
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(settings::CANVAS_CARD_PAD as i8, 4))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
-                        let inner = W - 2.0 * settings::CANVAS_CARD_PAD;
-                        let at = Output::ALL
-                            .iter()
-                            .position(|o| *o == card.output)
-                            .unwrap_or(0);
-                        let picked =
-                            ui::segmented(ui, inner, ui::SEGMENT_CELL_H, 3, at, |p, i, r, on| {
-                                ui::segment_label(p, r, Output::ALL[i].label(), on);
-                            });
-                        if let Some(i) = picked {
-                            card.output = Output::ALL[i];
-                        }
-                        let top = ui.cursor().top();
-                        ui.scope(|ui| {
-                            ui.set_min_height(card.body_h);
-                            match card.output {
-                                Output::Html => self.html_body(
-                                    ui,
-                                    &mut card,
-                                    &all,
-                                    &heavy,
-                                    revision,
-                                    &mut note,
-                                    &mut why_not,
-                                ),
-                                Output::Video => {
-                                    video_body(ui, &mut card, &takes, &mut note, &mut why_not)
-                                }
-                                Output::FlowMap => flow_map_body(ui, &mut card, &all, &mut why_not),
-                            }
+        let outside = ui::canvas_card(ctx, "prototype-export", canvas, W, CardHold::Modal, |ui| {
+            if ui::card_head(ui, W, "Export prototype") {
+                close = true;
+            }
+            let mut why_not: Option<String> = None;
+            let mut note = String::new();
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(ui::CANVAS_CARD_PAD as i8, 4))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
+                    let inner = W - 2.0 * ui::CANVAS_CARD_PAD;
+                    let at = Output::ALL
+                        .iter()
+                        .position(|o| *o == card.output)
+                        .unwrap_or(0);
+                    let picked =
+                        ui::segmented(ui, inner, ui::SEGMENT_CELL_H, 3, at, |p, i, r, on| {
+                            ui::segment_label(p, r, Output::ALL[i].label(), on);
                         });
-                        card.body_h = card.body_h.max(ui.cursor().top() - top - ui::CARD_ROW_GAP);
+                    if let Some(i) = picked {
+                        card.output = Output::ALL[i];
+                    }
+                    let top = ui.cursor().top();
+                    ui.scope(|ui| {
+                        ui.set_min_height(card.body_h);
+                        match card.output {
+                            Output::Html => self.html_body(
+                                ui,
+                                &mut card,
+                                &all,
+                                &heavy,
+                                revision,
+                                &mut note,
+                                &mut why_not,
+                            ),
+                            Output::Video => {
+                                video_body(ui, &mut card, &takes, &mut note, &mut why_not)
+                            }
+                            Output::FlowMap => flow_map_body(ui, &mut card, &all, &mut why_not),
+                        }
                     });
-                match settings::card_foot(
-                    ui,
-                    W,
-                    &note,
-                    &[
-                        ("Cancel", ui::FieldButton::Off),
-                        ("Export…", ui::FieldButton::Primary),
-                    ],
-                    why_not.as_deref(),
-                ) {
-                    Some(0) => close = true,
-                    Some(_) => export = true,
-                    None => {}
-                }
-            });
+                    card.body_h = card.body_h.max(ui.cursor().top() - top - ui::CARD_ROW_GAP);
+                });
+            match ui::card_foot(
+                ui,
+                W,
+                &note,
+                &[
+                    ("Cancel", ui::FieldButton::Off),
+                    ("Export…", ui::FieldButton::Primary),
+                ],
+                why_not.as_deref(),
+            ) {
+                Some(0) => close = true,
+                Some(_) => export = true,
+                None => {}
+            }
+        });
         if outside || crate::ui::modal_escaped(ctx) {
             close = true;
         }
@@ -1150,7 +1149,7 @@ fn flow_map_body(
             card.map_flows = toggled(&card.map_flows, &refs, r, !on);
         }
     });
-    settings::caption_unled(
+    ui::caption_unled(
         ui,
         "Each flow's frames with their connectors, then every interaction in words",
     );

@@ -20,7 +20,7 @@ use mastik_export::review::{self, Health, Match};
 
 /// The card's width: room for a tidy row's count, sentence and button.
 const W: f32 = 420.0;
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The air between the controls inside a section.
 const GAP: f32 = 4.0;
 /// A *To tidy* row: a list row a control tall, so its button sits inside it.
@@ -301,9 +301,9 @@ impl MastikApp {
         }
         c.reread(self);
         let mut act = None;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "system-health", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "System health") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "system-health", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "System health") {
                 act = Some(Act::Close);
             }
             egui::Frame::NONE
@@ -331,9 +331,7 @@ impl MastikApp {
                 ui::count(c.health.checked, "layer"),
                 ui::count(c.health.pages, "page")
             );
-            if crate::settings::card_foot(ui, W, &note, &[("Close", FieldButton::Off)], None)
-                .is_some()
-            {
+            if crate::ui::card_foot(ui, W, &note, &[("Close", FieldButton::Off)], None).is_some() {
                 act = Some(Act::Close);
             }
         });
@@ -459,7 +457,7 @@ impl MastikApp {
 
 /// A section's eyebrow, `note` faint on the right.
 fn eyebrow(ui: &mut egui::Ui, label: &str, note: &str) {
-    crate::settings::card_section_head(ui, W, label, Some(note));
+    crate::ui::card_section_head(ui, W, label, Some(note));
 }
 
 /// *Bound to the system*: the three meters. A click selects the raw uses.
@@ -506,7 +504,7 @@ fn tidy(ui: &mut egui::Ui, c: &SystemHealth, act: &mut Option<Act>) {
     let step = review::Options::default().step;
     let button_w = Row::ALL
         .iter()
-        .map(|r| crate::settings::text_button_w(ui, c.button(*r)))
+        .map(|r| crate::ui::label_button_fit_w(ui.ctx(), c.button(*r)))
         .fold(0.0, f32::max);
     egui::Frame::NONE
         .inner_margin(egui::Margin {

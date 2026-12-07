@@ -4036,11 +4036,11 @@ impl MastikApp {
         }
         // A main is a component, not a screen, as *Navigate to* picks it last.
         if main {
-            crate::settings::text_button(ui, "Start a flow here", FieldButton::Disabled)
+            crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Disabled)
                 .on_disabled_hover_text("A main component is not a screen to start a flow on");
             return;
         }
-        if crate::settings::text_button(ui, "Start a flow here", FieldButton::Off)
+        if crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Off)
             .on_hover_text("Add a flow that opens on this frame")
             .clicked()
         {
@@ -5777,7 +5777,7 @@ impl MastikApp {
                     next_branches.remove(i);
                     changed = true;
                 }
-                if crate::settings::text_button(ui, "Add else if", FieldButton::Off)
+                if crate::ui::label_button_fit(ui, "Add else if", FieldButton::Off)
                     .on_hover_text("Add a branch tried when the ones above are not")
                     .clicked()
                 {

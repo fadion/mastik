@@ -10,9 +10,8 @@
 use crate::app::MastikApp;
 use crate::batch_rename::row;
 use crate::clean_up_box::layer_name;
-use crate::settings::ROW_GAP;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FieldButton, MenuRow};
+use crate::ui::{self, CARD_ROW_GAP, FieldButton, MenuRow};
 use eframe::egui;
 use mastik_core::content_fill::{
     self as fill, AvatarStyle, Group, Kind, Options, Plan, TableContent, Value,
@@ -22,7 +21,7 @@ use mastik_core::{Document, NodeId, NodeKind};
 /// The box's width, batch rename's and Clean up's.
 const W: f32 = 520.0;
 const GAP: f32 = 10.0;
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// A preview row: taller than a menu row, since each holds a [`KIND_H`] combo
 /// and stacked combos with no air between them read as one column of fields.
 const ROW_H: f32 = KIND_H + 8.0;
@@ -534,9 +533,9 @@ impl MastikApp {
         let mut hover: (Vec<NodeId>, bool) = (Vec::new(), false);
         let mut clicked: Option<NodeId> = None;
         let doc = &self.session.doc;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "fill-content", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Fill with content") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "fill-content", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Fill with content") {
                 act = Act::Cancel;
             }
             egui::Frame::NONE
@@ -553,7 +552,7 @@ impl MastikApp {
                     table_rows_row(ui, doc, &mut b);
                     // The switches stand at every switch column's pitch, as Clean
                     // up's do; the gap above them was laid with the Content row.
-                    ui.spacing_mut().item_spacing.y = ROW_GAP;
+                    ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
                     records_row(ui, doc, &mut b);
                     emails_row(ui, &mut b);
                     avatars_row(ui, &mut b);
@@ -1143,7 +1142,7 @@ fn preview(
     hover: &mut (Vec<NodeId>, bool),
     clicked: &mut Option<NodeId>,
 ) {
-    let (rect, y) = crate::settings::card_section_head(ui, W, "Preview", None);
+    let (rect, y) = crate::ui::card_section_head(ui, W, "Preview", None);
     let die = egui::Rect::from_center_size(
         egui::pos2(rect.right() - PAD - DIE / 2.0 + 4.0, y),
         egui::vec2(DIE, DIE),
@@ -1476,7 +1475,7 @@ fn foot(ui: &mut egui::Ui, changes: usize, why_not: Option<&str>) -> Option<Act>
         Some(_) => FieldButton::Disabled,
     };
     let buttons = [("Cancel", FieldButton::Off), (go.as_str(), state)];
-    match crate::settings::card_foot(ui, W, "Esc closes", &buttons, why_not) {
+    match crate::ui::card_foot(ui, W, "Esc closes", &buttons, why_not) {
         Some(0) => Some(Act::Cancel),
         Some(_) => Some(Act::Run),
         None => None,

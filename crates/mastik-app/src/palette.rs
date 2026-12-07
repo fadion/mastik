@@ -1296,7 +1296,7 @@ impl MastikApp {
             .area(area)
             .backdrop_color(egui::Color32::TRANSPARENT)
             // Batch rename's card, as every popup over the canvas wears.
-            .frame(crate::settings::card_frame())
+            .frame(crate::ui::card_frame())
             .show(ctx, |ui| {
                 ui.set_width(W);
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
@@ -1821,7 +1821,13 @@ fn more_row(ui: &mut egui::Ui, n: usize, lit: bool) -> egui::Response {
         egui::FontId::proportional(crate::ui::SMALL_PT),
         theme::text::muted(),
     );
-    crate::ui::chord_caps(ui.painter(), rect.right() - 8.0, rect.center().y, "Tab", true);
+    crate::ui::chord_caps(
+        ui.painter(),
+        rect.right() - 8.0,
+        rect.center().y,
+        "Tab",
+        true,
+    );
     resp
 }
 

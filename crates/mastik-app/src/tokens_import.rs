@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 /// The box's width: a value column per mode needs more than batch rename's.
 const W: f32 = 620.0;
 /// The card's inset, every canvas card's.
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The list scrolls past this height.
 const LIST_H: f32 = 380.0;
 const ROW_H: f32 = 26.0;
@@ -584,9 +584,9 @@ impl MastikApp {
         let enter = ui::card_enter(ctx);
         let mut act = Act::None;
         let mut changed = false;
-        let hold = crate::settings::CardHold::Modal;
+        let hold = crate::ui::CardHold::Modal;
         let clicked_away =
-            crate::settings::movable_canvas_card(ctx, "tokens-import", canvas, W, hold, |ui| {
+            crate::ui::movable_canvas_card(ctx, "tokens-import", canvas, W, hold, |ui| {
                 if head(ui, &t.path) {
                     act = Act::Cancel;
                 }
@@ -670,7 +670,7 @@ fn head(ui: &mut egui::Ui, path: &Path) -> bool {
         true => name,
         false => format!("{name} \u{b7} {dirs}"),
     };
-    crate::settings::card_head_noted(ui, W, "Import tokens", Some(&place))
+    crate::ui::card_head_noted(ui, W, "Import tokens", Some(&place))
 }
 
 /// The buttons that filter the list and carry the counts, *All* first: each a
@@ -1114,7 +1114,7 @@ fn note_row(ui: &mut egui::Ui, note: &str) {
         });
 }
 
-/// The canvas card's footer (`settings::card_foot_with`): *Keep this file linked*
+/// The canvas card's footer (`ui::card_foot_with`): *Keep this file linked*
 /// on the left, then *Cancel* (or *Later*) and *Apply N changes*, a refusal
 /// written to the buttons' left and worn as Apply's tooltip.
 fn foot(ui: &mut egui::Ui, t: &mut TokensImport) -> Option<Act> {
@@ -1141,7 +1141,7 @@ fn foot(ui: &mut egui::Ui, t: &mut TokensImport) -> Option<Act> {
             ui::tick_box(&mut child, "Keep this file linked", "", link);
         }
         if let Some(why) = why_not {
-            let right = row.right() - crate::settings::footer_row_w(ui, &buttons) - 8.0;
+            let right = row.right() - crate::ui::footer_row_w(ui, &buttons) - 8.0;
             let mut job = egui::text::LayoutJob::simple_singleline(
                 why.to_owned(),
                 egui::FontId::proportional(ui::CAPTION_PT),
@@ -1156,7 +1156,7 @@ fn foot(ui: &mut egui::Ui, t: &mut TokensImport) -> Option<Act> {
             );
         }
     };
-    match crate::settings::card_foot_with(ui, W, &buttons, why_not, lead) {
+    match crate::ui::card_foot_with(ui, W, &buttons, why_not, lead) {
         Some(0) => Some(if t.from_link { Act::Later } else { Act::Cancel }),
         Some(_) => Some(Act::Apply),
         None => None,
@@ -1439,7 +1439,7 @@ mod tests {
     }
 
     /// `Tab` walks the footer the way it reads: the link box, Cancel, then Apply.
-    /// flip: `foot` (or `settings::footer_row_noted`) laying its buttons in a
+    /// flip: `foot` (or `ui::footer_row_noted`) laying its buttons in a
     /// `right_to_left` row → fails at "left to right".
     #[test]
     fn tab_walks_the_footer_left_to_right() {

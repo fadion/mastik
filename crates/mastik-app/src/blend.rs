@@ -401,7 +401,7 @@ impl MastikApp {
                 {
                     act = Some(Act::Reverse);
                 }
-                match crate::settings::footer_row(
+                match crate::ui::footer_row(
                     ui,
                     &[
                         ("Cancel", FieldButton::Off),

@@ -170,9 +170,9 @@ impl MastikApp {
         let mut close = false;
         let mut copy = false;
         let mut select: Option<Vec<NodeId>> = None;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "credits", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Credits") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "credits", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Credits") {
                 close = true;
             }
             egui::Frame::NONE
@@ -238,7 +238,7 @@ impl MastikApp {
                 true => ui::FieldButton::Disabled,
                 false => ui::FieldButton::Primary,
             };
-            match crate::settings::card_foot(
+            match crate::ui::card_foot(
                 ui,
                 W,
                 if listed.is_empty() {

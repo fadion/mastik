@@ -31,45 +31,15 @@ use crate::panels::dashboard::LibrarySettings;
 use crate::panels::paint::{PaintSlot, PrefColour};
 use crate::prefs::{CanvasPrefs, Prefs, ThemePref};
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};
+use crate::ui::{
+    self, CANVAS_CARD_FOOT_H, CANVAS_CARD_HEAD_H, CANVAS_CARD_PAD, CARD_COL_GAP, CARD_EDGE,
+    CARD_ROW_GAP, Decision, FOOTER_GAP, FieldButton, Prefix, Scrub, Suffix, TITLE_GAP, caption,
+    label_button_fit, modal_footer, modal_title, movable_card, section,
+};
 
-/// Width of a settings-shaped card, border and padding included: the library's
-/// Settings and the confirmations.
-pub(crate) const CARD_W: f32 = 376.0;
 /// The editor's Settings card: wide enough for six tab labels in their cells
 /// and a [`PREF_CONTROL_W`] value column beside the longest row label.
 pub(crate) const SETTINGS_W: f32 = 480.0;
-/// The card's side inset: a canvas card's, so a modal and Batch rename are one
-/// object. Its title and footer rows are full height, so the frame has no
-/// margin above or below.
-pub(crate) const PAD: f32 = CANVAS_CARD_PAD;
-/// Clear air above and below a section header — the same number both sides.
-///
-/// Equal air is safe because the header carries a hairline, which reads as
-/// everything below it however the space is divided. Spacing must not accumulate:
-/// `item_spacing` and the eyebrow row's own height both add to an `add_space`.
-pub(crate) const SECTION_AIR: f32 = 18.0;
-/// Height the section header's row is allocated: exactly its galley, since a
-/// `ui.horizontal` would add points above and below the label.
-const EYEBROW_H: f32 = 12.0;
-/// Under the modal's title row, **in total** ([`title_gap`]): where a canvas
-/// card's body starts. A card opening on a [`section`] adds nothing, the
-/// section's own [`SECTION_AIR`] standing in for it.
-pub(crate) const TITLE_GAP: f32 = PAD;
-/// Above the rule over the footer row, in total ([`modal_foot`]): where a canvas
-/// card's body ends.
-pub(crate) const FOOTER_GAP: f32 = 12.0;
-/// Between two rows inside one section: the inspector's row pitch.
-pub(crate) const ROW_GAP: f32 = ui::CARD_ROW_GAP;
-/// A value field, and so also the buttons beside one — the app's control height.
-pub(crate) const FIELD_H: f32 = ui::CONTROL_H;
-/// The footer's buttons, and the *Clear* button in the web-fonts section: the field
-/// height they sit among.
-const BUTTON_H: f32 = FIELD_H;
-/// What a button's label keeps clear of its own corners, per side.
-const BUTTON_PAD_X: f32 = ui::LABEL_BUTTON_PAD_X;
-/// Between two controls on one row: the inspector's.
-pub(crate) const COL_GAP: f32 = ui::CARD_COL_GAP;
 /// The card's title row, tab strip and footer together, with the footer's gap
 /// and rule: what the scrolling body leaves room for.
 const CHROME_H: f32 = CANVAS_CARD_HEAD_H + STRIP_H + FOOTER_GAP + 1.0 + CANVAS_CARD_FOOT_H;
@@ -136,11 +106,7 @@ impl SettingsTab {
 
 /// Type size of a row's label — [`ui::SWITCH_ROW_LABEL_PT`], because half these
 /// rows *are* switch rows and a caption beside one has to match it.
-pub(crate) const LABEL_PT: f32 = ui::SWITCH_ROW_LABEL_PT;
-/// Type size of the sentence under a row that needs one.
-pub(crate) const CAPTION_PT: f32 = ui::CAPTION_PT;
-/// Type size of a button's word — [`ui::label_button`]'s at [`BUTTON_H`].
-const BUTTON_PT: f32 = ui::CONTROL_PT;
+const LABEL_PT: f32 = ui::SWITCH_ROW_LABEL_PT;
 
 /// What the Settings modal has been edited to, before *Save changes* is pressed.
 ///
@@ -395,7 +361,7 @@ impl MastikApp {
         let mut decision = None;
         let mut retry = false;
         let modal = movable_card("settings", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(SETTINGS_W, PAD));
+            ui.set_width(ui::menu_inner_w(SETTINGS_W, CANVAS_CARD_PAD));
             // Zero, so every vertical gap is written out: an `add_space` is added to
             // `item_spacing.y` (see [`SECTION_AIR`]).
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -567,7 +533,7 @@ impl MastikApp {
                 {
                     draft.tree_guides = !draft.tree_guides;
                 }
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 if ui::switch_row(ui, "Collapse groups on open", draft.collapse_groups_on_open)
                     .on_hover_text("Opening a document folds every group and frame in the tree")
                     .clicked()
@@ -576,7 +542,7 @@ impl MastikApp {
                 }
                 // After Layers, so its track never sits under the tab strip's.
                 theme_section(ui, &mut draft.theme);
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 if ui::switch_row(ui, "Show resource meter", draft.resource_meter)
                     .on_hover_text("CPU and memory in the top bar")
                     .clicked()
@@ -604,10 +570,10 @@ impl MastikApp {
                 section(ui, "Mouse");
                 wheel_rows(ui, &mut draft.canvas);
                 section(ui, "Nudge");
-                let half = egui::vec2((ui.available_width() - COL_GAP) / 2.0, FIELD_H);
+                let half = egui::vec2((ui.available_width() - CARD_COL_GAP) / 2.0, ui::CONTROL_H);
                 let nudging = ui
                     .horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = COL_GAP;
+                        ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
                         let a = nudge_field(ui, half, "Step", &mut draft.nudge.small);
                         let b = nudge_field(ui, half, "Shift", &mut draft.nudge.large);
                         a || b
@@ -624,7 +590,7 @@ impl MastikApp {
                     PrefColour::FrameFill,
                     draft.canvas.frame_fill != defaults.frame_fill,
                 );
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 self.pref_colour_row(
                     ui,
                     PrefColour::ShapeFill,
@@ -640,7 +606,7 @@ impl MastikApp {
                 if let Some(family) = self.default_font_row(ui, &draft.default_font) {
                     draft.default_font = family;
                 }
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 let sizing = whole_row(
                     ui,
                     "Default size",
@@ -650,7 +616,7 @@ impl MastikApp {
                     (Prefs::TEXT_SIZE_MIN, Prefs::TEXT_SIZE_MAX),
                     0.5,
                 );
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 if ui::switch_row(ui, "Check spelling", draft.spell_check)
                     .on_hover_text(
                         "Underline misspelled words while editing text, in each run's language",
@@ -663,7 +629,7 @@ impl MastikApp {
                 if ui::switch_row(ui, "Load web fonts", draft.web_fonts).clicked() {
                     draft.web_fonts = !draft.web_fonts;
                 }
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 self.font_cache_row(ui);
                 sizing
             }
@@ -690,7 +656,7 @@ impl MastikApp {
             PrefColour::Guide,
             canvas.guide_colour != defaults.guide_colour,
         );
-        ui.add_space(ROW_GAP);
+        ui.add_space(CARD_ROW_GAP);
         let mut thickness = f64::from(canvas.guide_thickness);
         let dragging = whole_row(
             ui,
@@ -705,14 +671,14 @@ impl MastikApp {
             SLOW_SCRUB,
         );
         canvas.guide_thickness = thickness as u8;
-        ui.add_space(ROW_GAP);
+        ui.add_space(CARD_ROW_GAP);
         if ui::switch_row(ui, "Adaptive pixel grid", canvas.grid_adaptive)
             .on_hover_text("Shade the grid from the pixels under it")
             .clicked()
         {
             canvas.grid_adaptive = !canvas.grid_adaptive;
         }
-        ui.add_space(ROW_GAP);
+        ui.add_space(CARD_ROW_GAP);
         ui.add_enabled_ui(!canvas.grid_adaptive, |ui| {
             self.pref_colour_row(ui, PrefColour::Grid, canvas.grid_ink != defaults.grid_ink);
         })
@@ -755,7 +721,7 @@ impl MastikApp {
         };
         let row_y = ui.cursor().min.y;
         let opened = labelled_row(ui, label, |ui| {
-            let reset_w = FIELD_H;
+            let reset_w = ui::CONTROL_H;
             let (live, dead) = reset;
             if ui::field_button(
                 ui,
@@ -770,7 +736,7 @@ impl MastikApp {
                 let to = *pref_colour_of(&mut CanvasPrefs::default(), which);
                 self.write_pref_colour(which, &mastik_core::Brush::Solid(to));
             }
-            let size = egui::vec2(PREF_CONTROL_W - reset_w - COL_GAP, FIELD_H);
+            let size = egui::vec2(PREF_CONTROL_W - reset_w - CARD_COL_GAP, ui::CONTROL_H);
             self.single_paint_row(ui, size, slot, colour, false, edit)
         });
         if opened
@@ -818,9 +784,9 @@ impl MastikApp {
         // when it is allocated, so a label written first sits 2pt high once the 28pt
         // button grows the row. Setting `interact_size.y` does not fix it.
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = COL_GAP;
+            ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let clear = text_button(
+                let clear = label_button_fit(
                     ui,
                     "Clear",
                     if clearable {
@@ -860,7 +826,7 @@ impl MastikApp {
         section(ui, "Icon sets");
         for (i, spec) in SETS.iter().enumerate() {
             if i > 0 {
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
             }
             let on = draft.icon_sets.iter().any(|k| k == spec.key);
             if ui::switch_row_noted(ui, spec.name, &spec.note(), on).clicked() {
@@ -870,7 +836,7 @@ impl MastikApp {
         // The library's icon packs after the remote sets, off until switched on.
         let own = self.session.doc.meta().id.clone();
         for kit in crate::assets::sets::icon_packs(&self.library, own.as_deref()) {
-            ui.add_space(ROW_GAP);
+            ui.add_space(CARD_ROW_GAP);
             let key = crate::assets::sets::pack_key(&kit.id);
             let on = draft.icon_sets.contains(&key);
             let note = format!("Kit in your library · v{}", kit.version);
@@ -885,7 +851,7 @@ impl MastikApp {
         let keys_read = self.asset_keys.is_some();
         for (i, svc) in SERVICES.iter().enumerate() {
             if i > 0 {
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
             }
             let on = draft.photo_services.iter().any(|k| k == svc.key);
             if ui::switch_row_noted(ui, svc.name, svc.note, on).clicked() {
@@ -894,14 +860,14 @@ impl MastikApp {
             let Some(label) = svc.key_label.filter(|_| on) else {
                 continue;
             };
-            ui.add_space(ROW_GAP);
+            ui.add_space(CARD_ROW_GAP);
             let shown_id = ui.scope_id().with(("asset-key-shown", svc.key));
             let mut shown = ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
             let mut key = draft.keys.get(svc.key).cloned().unwrap_or_default();
             ui.add_enabled_ui(keys_read, |ui| {
                 ui::secret_field(
                     ui,
-                    egui::vec2(ui.available_width(), FIELD_H),
+                    egui::vec2(ui.available_width(), ui::CONTROL_H),
                     &mut key,
                     &mut shown,
                     label,
@@ -923,7 +889,7 @@ impl MastikApp {
                 ),
             );
         }
-        ui.add_space(ROW_GAP * 2.0);
+        ui.add_space(CARD_ROW_GAP * 2.0);
         let size = PhotoSize::from_key(&draft.photo_size);
         let mut picked = size;
         choice_row(
@@ -944,7 +910,7 @@ impl MastikApp {
         if picked != size {
             draft.photo_size = picked.key().to_string();
         }
-        ui.add_space(ROW_GAP);
+        ui.add_space(CARD_ROW_GAP);
         self.asset_cache_row(ui);
     }
 
@@ -957,9 +923,9 @@ impl MastikApp {
             Some(n) => (format!("{} of asset cache", human_bytes(n)), true),
         };
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = COL_GAP;
+            ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let clear = text_button(ui, "Clear", FieldButton::enabled_if(clearable))
+                let clear = label_button_fit(ui, "Clear", FieldButton::enabled_if(clearable))
                     .on_hover_text(
                         "Delete the downloaded icon sets. Icons already placed keep working",
                     );
@@ -1075,7 +1041,7 @@ impl MastikApp {
             let (picked, combo) = self.family_dropdown(
                 ui,
                 "settings-default-font",
-                egui::vec2(PREF_CONTROL_W, FIELD_H),
+                egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
                 head,
                 current,
             );
@@ -1117,7 +1083,7 @@ fn wheel_rows(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) {
         "Ctrl or Alt with the wheel pans instead. A touchpad's two-finger scroll \
          still pans.",
     );
-    ui.add_space(ROW_GAP);
+    ui.add_space(CARD_ROW_GAP);
     if ui::switch_row(ui, "Invert zoom direction", canvas.invert_zoom)
         .on_hover_text(
             "Wheel up zooms out and wheel down zooms in, on the canvas, the minimap \
@@ -1127,7 +1093,7 @@ fn wheel_rows(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) {
     {
         canvas.invert_zoom = !canvas.invert_zoom;
     }
-    ui.add_space(ROW_GAP);
+    ui.add_space(CARD_ROW_GAP);
     if ui::switch_row(ui, "Right-click to pan", canvas.right_pan)
         .on_hover_text("Drag with the right button to pan; a right-click still opens the menu")
         .clicked()
@@ -1165,7 +1131,7 @@ pub(crate) fn whole_row(
     let dragging = labelled_row(ui, label, |ui| {
         let (resp, _) = ui::value_field_suffixed(
             ui,
-            egui::vec2(PREF_CONTROL_W, FIELD_H),
+            egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
             Prefix::Text(""),
             Some(Suffix {
                 text: unit,
@@ -1231,618 +1197,6 @@ fn tab_heights_id() -> egui::Id {
     egui::Id::unique("settings-tab-heights")
 }
 
-/// [`card_modal`] shown, holding `Tab` among its own controls ([`ui::hold_tab`]).
-pub(crate) fn card<R>(
-    id: &str,
-    ctx: &egui::Context,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::ModalResponse<R> {
-    show_card(card_modal(ctx, id), ctx, body)
-}
-
-/// [`card`], movable by its title row ([`ui::card_drag`]): the larger cards a
-/// person may want beside what they are working on (Settings, Version history).
-pub(crate) fn movable_card<R>(
-    id: &str,
-    ctx: &egui::Context,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::ModalResponse<R> {
-    let moved = ui::card_drag(ctx, egui::Id::unique(id));
-    show_card(card_modal_moved(ctx, id, moved), ctx, body)
-}
-
-fn show_card<R>(
-    modal: egui::Modal,
-    ctx: &egui::Context,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::ModalResponse<R> {
-    modal.show(ctx, |ui| {
-        ui::hold_tab(ui);
-        let out = body(ui);
-        // The card's rect, frame included, so the window's own controls laid over
-        // the backdrop keep clear of it (`chrome::above_modal`).
-        let rect = ui.min_rect().expand2(egui::vec2(PAD, 0.0));
-        crate::chrome::note_card(ui.ctx(), rect);
-        out
-    })
-}
-
-/// The card every settings-shaped modal is drawn on: the ground, the hairline,
-/// the corner, the shadow, [`PAD`] of side inset, and a half-black backdrop.
-/// [`modal_title`] and the footer ([`footer_buttons`]) are full-height rows, as
-/// on a [`canvas_card`].
-///
-/// Shared so every settings-shaped modal is the same object. The caller sets its
-/// own width: [`CARD_W`] is this file's, and a modal with a wider row may be wider.
-///
-/// At [`ui::dialog_top`] (centred on the window's height by the height it
-/// opened at), and across [`ui::card_lane`] when one is set (the canvas short of
-/// the inspector), else across the window. The move off the window's centre is
-/// cut short [`CARD_EDGE`] from the edge, measured on last frame's card: not
-/// `Area::constrain_to`, which clips the backdrop the card blocks clicks with.
-pub(crate) fn card_modal(ctx: &egui::Context, id: &str) -> egui::Modal {
-    card_modal_moved(ctx, id, egui::Vec2::ZERO)
-}
-
-/// [`card_modal`] dragged `moved` from where it opens: [`ui::card_drag`]'s
-/// answer, for a modal that draws its own title row (the shortcuts sheet).
-pub(crate) fn card_modal_moved(ctx: &egui::Context, id: &str, moved: egui::Vec2) -> egui::Modal {
-    let id = egui::Id::unique(id);
-    let screen = ctx.content_rect();
-    let size = ctx
-        .memory(|m| m.area_rect(id))
-        .map_or(egui::Vec2::ZERO, |r| r.size());
-    let room = ((screen.size() - size) / 2.0 - egui::Vec2::splat(CARD_EDGE)).max(egui::Vec2::ZERO);
-    let x = ui::card_lane(ctx).map_or(0.0, |lane| {
-        (lane.center().x - screen.center().x).clamp(-room.x, room.x)
-    });
-    let offset = egui::vec2(x, ui::dialog_top(ctx, id));
-    egui::Modal::new(id)
-        .area(egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, offset + moved))
-        // Half black: a modal over a canvas must dim more than
-        // egui's default 100/255, or a light document still reads as in focus.
-        .backdrop_color(egui::Color32::from_black_alpha(128))
-        .frame(card_frame().inner_margin(egui::Margin::symmetric(PAD as i8, 0)))
-}
-
-/// [`card_modal`]'s ground, hairline, corner and shadow, without its margin: also
-/// worn by every popup over the canvas, the command palette and Colour review
-/// among them.
-pub(crate) fn card_frame() -> egui::Frame {
-    ui::card_frame()
-}
-
-/// The least room a card moved toward the canvas keeps from the window's edge.
-pub(crate) const CARD_EDGE: f32 = 24.0;
-
-/// The title row every settings-shaped modal opens with, [`CANVAS_CARD_HEAD_H`]
-/// tall as a canvas card's: the name on the left, the ✕ against the right
-/// margin. Returns whether the ✕ was pressed. The caller follows it with
-/// [`title_gap`], or with a [`section`].
-///
-/// The ✕ is [`ui::close_button`], as on every popover.
-pub(crate) fn modal_title(ui: &mut egui::Ui, title: &str) -> bool {
-    modal_title_noted(ui, title, None)
-}
-
-/// [`modal_title`] with a dim `note` after the name ([`title_row`]): the file
-/// a card acts on.
-pub(crate) fn modal_title_noted(ui: &mut egui::Ui, title: &str, note: Option<&str>) -> bool {
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), CANVAS_CARD_HEAD_H),
-        egui::Sense::hover(),
-    );
-    ui::card_drag_handle(ui, rect);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    title_row(&mut child, title, note)
-}
-
-/// The air under [`modal_title`]'s row, [`TITLE_GAP`] in total whatever the
-/// card's `item_spacing`.
-pub(crate) fn title_gap(ui: &mut egui::Ui) {
-    ui.add_space((TITLE_GAP - ui.spacing().item_spacing.y).max(0.0));
-}
-
-/// The air between a title and its note: the theme's item spacing, fixed
-/// because a canvas card zeroes its own.
-const TITLE_NOTE_GAP: f32 = 7.0;
-
-/// A title row's content: the name, then `note` dim and cut to the room the ✕
-/// leaves (what the card is about, such as the file an import reads), then
-/// the ✕.
-fn title_row(ui: &mut egui::Ui, title: &str, note: Option<&str>) -> bool {
-    ui.horizontal(|ui| {
-        let shown = ui.label(
-            egui::RichText::new(title)
-                .font(egui::FontId::proportional(ui::TITLE_PT))
-                .color(theme::text::strong()),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let closed = ui::close_button(ui).clicked();
-            if let Some(note) = note {
-                title_note(ui, &shown, title, note);
-            }
-            closed
-        })
-        .inner
-    })
-    .inner
-}
-
-/// A card title's `note` (what the card is about: the file, the count), dim at
-/// `ui::SMALL_PT` [`TITLE_NOTE_GAP`] after the title label `shown`, on the
-/// title's baseline: the smaller type centred by its box sits high beside it.
-/// Called inside the row's right-to-left run after its own controls, so it is
-/// cut to the room they leave, the whole note its tooltip. Answers where it drew.
-pub(crate) fn title_note(
-    ui: &mut egui::Ui,
-    shown: &egui::Response,
-    title: &str,
-    note: &str,
-) -> egui::Rect {
-    let ink = theme::text::dim();
-    let left = shown.rect.right() + TITLE_NOTE_GAP;
-    let room = ui.available_rect_before_wrap().right() - left;
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        note.to_owned(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        ink,
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-    let galley = ui.painter().layout_job(job);
-    let at = egui::pos2(left, on_title_baseline(ui, shown, title, &galley));
-    let rect = egui::Rect::from_min_size(at, galley.size());
-    let cut = galley.elided;
-    ui.painter().galley(at, galley, ink);
-    if cut {
-        ui.interact(rect, ui.scope_id().with("title-note"), egui::Sense::hover())
-            .on_hover_text(note);
-    }
-    rect
-}
-
-/// The top at which `galley`, a line beside the title label `shown`, sits on
-/// the title's baseline.
-fn on_title_baseline(
-    ui: &egui::Ui,
-    shown: &egui::Response,
-    title: &str,
-    galley: &egui::Galley,
-) -> f32 {
-    let title = ui.painter().layout_no_wrap(
-        title.to_owned(),
-        egui::FontId::proportional(ui::TITLE_PT),
-        egui::Color32::PLACEHOLDER,
-    );
-    shown.rect.top() + ui::baseline_in(&title) - ui::baseline_in(galley)
-}
-
-/// [`card_head_noted`] whose note leads with `name`, renamed in place: a
-/// double-click on the note turns the name into a field over it, `Enter` or a
-/// click away keeps what was typed, `Escape` drops it. `edit` holds the text
-/// while typing. Answers whether its ✕ was pressed, and a name kept.
-pub(crate) fn card_head_renamable(
-    ui: &mut egui::Ui,
-    w: f32,
-    title: &str,
-    name: &str,
-    rest: &str,
-    edit: &mut Option<String>,
-) -> (bool, Option<String>) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, CANVAS_CARD_HEAD_H), egui::Sense::hover());
-    ui::card_drag_handle(ui, rect);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(egui::vec2(CANVAS_CARD_PAD, 0.0)))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    let mut kept = None;
-    let closed = child
-        .horizontal(|ui| {
-            let shown = ui.label(
-                egui::RichText::new(title)
-                    .font(egui::FontId::proportional(ui::TITLE_PT))
-                    .color(theme::text::strong()),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let closed = ui::close_button(ui).clicked();
-                let id = ui.scope_id().with("rename-note");
-                match edit {
-                    Some(text) => {
-                        let left = shown.rect.right() + TITLE_NOTE_GAP - ui::INLINE_EDIT_PAD_X;
-                        let right = ui.available_rect_before_wrap().right();
-                        // The field centres its line, so it is centred on the
-                        // note's line, which sits on the title's baseline: on
-                        // the title's centre the text jumps up as it opens.
-                        let line = ui.painter().layout_no_wrap(
-                            text.clone(),
-                            egui::FontId::proportional(ui::SMALL_PT),
-                            egui::Color32::PLACEHOLDER,
-                        );
-                        let mid = on_title_baseline(ui, &shown, title, &line) + line.size().y / 2.0;
-                        let field = egui::Rect::from_min_max(
-                            egui::pos2(left, mid - ui::CONTROL_H / 2.0),
-                            egui::pos2(right.min(left + 240.0), mid + ui::CONTROL_H / 2.0),
-                        );
-                        let resp =
-                            ui::label_edit_set(ui, field, text, id, ui::SMALL_PT, egui::Align::Min);
-                        let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
-                        if resp.lost_focus() {
-                            if !escaped {
-                                kept = Some(text.trim().to_string()).filter(|t| !t.is_empty());
-                            }
-                            *edit = None;
-                        } else if !resp.has_focus() {
-                            resp.request_focus();
-                        }
-                    }
-                    None => {
-                        let at = title_note(ui, &shown, title, &format!("{name}{rest}"));
-                        let resp = ui
-                            .interact(at, id, egui::Sense::click())
-                            .on_hover_text("Double-click to rename");
-                        if ui::double_clicked(ui, &resp) {
-                            *edit = Some(name.to_string());
-                        }
-                    }
-                }
-                closed
-            })
-            .inner
-        })
-        .inner;
-    (closed, kept)
-}
-
-/// A card over the canvas's side inset, tighter than [`PAD`]: its rows run their
-/// dividers edge to edge, so the inset is each row's, not the frame's.
-pub(crate) const CANVAS_CARD_PAD: f32 = 14.0;
-/// A canvas card's title row ([`card_head`]).
-pub(crate) const CANVAS_CARD_HEAD_H: f32 = 40.0;
-/// A canvas card's footer row ([`card_foot`]).
-pub(crate) const CANVAS_CARD_FOOT_H: f32 = 48.0;
-/// A canvas card's section head ([`card_section_head`]).
-pub(crate) const CANVAS_CARD_SECTION_H: f32 = 30.0;
-
-/// How a [`canvas_card`] holds the window while it is open.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CardHold {
-    /// A modal with a clear backdrop: the selection stays outlined, and a click
-    /// outside is answered for the caller to close on.
-    Modal,
-    /// The canvas stays live under it, and the card takes at most
-    /// [`ui::canvas_popup_room`] of height.
-    Open,
-}
-
-/// The frame every card over the canvas wears: [`card_frame`]'s ground without
-/// its margin, `w` wide, opened at [`ui::canvas_dialog_area`], with `Tab` held
-/// inside and no spacing between rows. `body` lays the rows, [`card_head`] first.
-/// Returns whether a [`CardHold::Modal`] card's backdrop was clicked.
-pub(crate) fn canvas_card(
-    ctx: &egui::Context,
-    id: &str,
-    canvas: egui::Rect,
-    w: f32,
-    hold: CardHold,
-    body: impl FnOnce(&mut egui::Ui),
-) -> bool {
-    canvas_card_moved(ctx, id, canvas, w, hold, egui::Vec2::ZERO, body)
-}
-
-/// [`canvas_card`], movable by its [`card_head`] ([`ui::card_drag`]): a card a
-/// person works in for a while, beside the layers it acts on.
-pub(crate) fn movable_canvas_card(
-    ctx: &egui::Context,
-    id: &str,
-    canvas: egui::Rect,
-    w: f32,
-    hold: CardHold,
-    body: impl FnOnce(&mut egui::Ui),
-) -> bool {
-    let moved = ui::card_drag(ctx, egui::Id::unique(id));
-    canvas_card_moved(ctx, id, canvas, w, hold, moved, body)
-}
-
-fn canvas_card_moved(
-    ctx: &egui::Context,
-    id: &str,
-    canvas: egui::Rect,
-    w: f32,
-    hold: CardHold,
-    moved: egui::Vec2,
-    body: impl FnOnce(&mut egui::Ui),
-) -> bool {
-    let area = ui::canvas_dialog_area(ctx, egui::Id::unique(id), canvas, moved);
-    let rows = |ui: &mut egui::Ui| {
-        ui.set_width(w);
-        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        ui::hold_tab(ui);
-        body(ui)
-    };
-    match hold {
-        CardHold::Modal => {
-            let mut modal = card_modal(ctx, id)
-                .area(area)
-                .backdrop_color(egui::Color32::TRANSPARENT);
-            modal.frame = modal.frame.map(|f| f.inner_margin(egui::Margin::ZERO));
-            modal.show(ctx, rows).backdrop_response.clicked()
-        }
-        CardHold::Open => {
-            let room = ui::canvas_popup_room(canvas);
-            area.show(ctx, |ui| {
-                card_frame().show(ui, |ui| {
-                    ui.set_max_height(room);
-                    rows(ui);
-                });
-            });
-            false
-        }
-    }
-}
-
-/// A canvas card's title row, `w` wide: [`modal_title`] inside
-/// [`CANVAS_CARD_PAD`]. Returns whether its ✕ was pressed.
-pub(crate) fn card_head(ui: &mut egui::Ui, w: f32, title: &str) -> bool {
-    card_head_noted(ui, w, title, None)
-}
-
-/// [`card_head`] with a dim `note` after the title ([`modal_title_noted`]).
-pub(crate) fn card_head_noted(ui: &mut egui::Ui, w: f32, title: &str, note: Option<&str>) -> bool {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, CANVAS_CARD_HEAD_H), egui::Sense::hover());
-    ui::card_drag_handle(ui, rect);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(egui::vec2(CANVAS_CARD_PAD, 0.0)))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    title_row(&mut child, title, note)
-}
-
-/// [`card_head`] with `after` drawn in the row [`TITLE_NOTE_GAP`] after the
-/// title: a chip naming what the card shows now (the player's mode picked by
-/// width). Returns whether its ✕ was pressed.
-pub(crate) fn card_head_with(
-    ui: &mut egui::Ui,
-    w: f32,
-    title: &str,
-    after: impl FnOnce(&mut egui::Ui),
-) -> bool {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, CANVAS_CARD_HEAD_H), egui::Sense::hover());
-    ui::card_drag_handle(ui, rect);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(egui::vec2(CANVAS_CARD_PAD, 0.0)))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    child.label(
-        egui::RichText::new(title)
-            .font(egui::FontId::proportional(ui::TITLE_PT))
-            .color(theme::text::strong()),
-    );
-    child.add_space(TITLE_NOTE_GAP);
-    after(&mut child);
-    child
-        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui::close_button(ui).clicked()
-        })
-        .inner
-}
-
-/// A canvas card's section head, `w` wide: the eyebrow `label` inside
-/// [`CANVAS_CARD_PAD`] and a dim caption `note` at the right, both on the line
-/// 10 above the head's foot. Answers its rect and that line's y, for a control
-/// put in the note's place.
-pub(crate) fn card_section_head(
-    ui: &mut egui::Ui,
-    w: f32,
-    label: &str,
-    note: Option<&str>,
-) -> (egui::Rect, f32) {
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(w, CANVAS_CARD_SECTION_H), egui::Sense::hover());
-    let p = ui.painter();
-    let y = rect.bottom() - 10.0;
-    ui::paint_eyebrow(
-        p,
-        egui::pos2(rect.left() + CANVAS_CARD_PAD, y),
-        egui::Align2::LEFT_CENTER,
-        label,
-    );
-    if let Some(note) = note {
-        p.text(
-            egui::pos2(rect.right() - CANVAS_CARD_PAD, y),
-            egui::Align2::RIGHT_CENTER,
-            note,
-            egui::FontId::proportional(ui::CAPTION_PT),
-            theme::text::dim(),
-        );
-    }
-    (rect, y)
-}
-
-/// A canvas card's footer row, `w` wide: `note` faint on the left, `buttons` on
-/// the right as [`footer_row_noted`] lays them, `why_not` the commit's tooltip.
-/// Returns the index of the button pressed.
-pub(crate) fn card_foot(
-    ui: &mut egui::Ui,
-    w: f32,
-    note: &str,
-    buttons: &[(&str, FieldButton)],
-    why_not: Option<&str>,
-) -> Option<usize> {
-    card_foot_with(ui, w, buttons, why_not, |ui, row| {
-        ui.painter().text(
-            row.left_center(),
-            egui::Align2::LEFT_CENTER,
-            note,
-            egui::FontId::proportional(ui::CAPTION_PT),
-            theme::text::faint(),
-        );
-    })
-}
-
-/// [`card_foot`] with its own left side: `lead` draws into the row's content
-/// rect, inside [`CANVAS_CARD_PAD`], before the buttons are laid.
-pub(crate) fn card_foot_with(
-    ui: &mut egui::Ui,
-    w: f32,
-    buttons: &[(&str, FieldButton)],
-    why_not: Option<&str>,
-    lead: impl FnOnce(&mut egui::Ui, egui::Rect),
-) -> Option<usize> {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, CANVAS_CARD_FOOT_H), egui::Sense::hover());
-    let row = rect.shrink2(egui::vec2(CANVAS_CARD_PAD, 10.0));
-    lead(ui, row);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(row)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    footer_row_noted(&mut child, buttons, why_not)
-}
-
-/// The *Cancel* / commit pair, right-aligned — `commit` is the commit's label,
-/// *Save changes* or *Create project* — with the commit
-/// [`FieldButton::Primary`] only when `enabled`: there is something to commit.
-/// Returns the [`Decision`] a press made.
-///
-/// Shared so every card's commit lights on the same rule for *edited*.
-pub(crate) fn modal_footer(ui: &mut egui::Ui, commit: &str, enabled: bool) -> Option<Decision> {
-    let state = if enabled {
-        FieldButton::Primary
-    } else {
-        FieldButton::Disabled
-    };
-    footer(ui, Some((commit, state)))
-}
-
-/// [`modal_footer`] for a card that destroys something: the commit red
-/// (`FieldButton::Danger`), the blue commits' twin on the other ramp, and always
-/// live — the card opening is the question.
-pub(crate) fn danger_footer(ui: &mut egui::Ui, commit: &str) -> Option<Decision> {
-    footer(ui, Some((commit, FieldButton::Danger)))
-}
-
-/// [`modal_footer`] for a card whose choice is made in its body: *Cancel*
-/// alone. Answers whether it was pressed.
-pub(crate) fn cancel_footer(ui: &mut egui::Ui) -> bool {
-    matches!(footer(ui, None), Some(Decision::Cancel))
-}
-
-/// The one footer row: *Cancel*, with `commit`'s label and state to its right.
-fn footer(ui: &mut egui::Ui, commit: Option<(&str, FieldButton)>) -> Option<Decision> {
-    let mut buttons = vec![("Cancel", FieldButton::Off)];
-    buttons.extend(commit);
-    footer_buttons(ui, &buttons).map(|i| match i {
-        0 => Decision::Cancel,
-        _ => Decision::Save,
-    })
-}
-
-/// Every dialog's footer: `buttons` left to right in a [`modal_foot`],
-/// right-aligned, the way out first and the commit last, so the commit is
-/// always rightmost. Answers the index pressed; a `Disabled` button
-/// answers nothing.
-pub(crate) fn footer_buttons(ui: &mut egui::Ui, buttons: &[(&str, FieldButton)]) -> Option<usize> {
-    modal_foot(ui, |ui| footer_row(ui, buttons))
-}
-
-/// A modal's footer, the card's last row as on a canvas card: [`FOOTER_GAP`]
-/// under the body whatever the card's `item_spacing`, a rule run out across
-/// [`PAD`] to the card's edges, then a [`CANVAS_CARD_FOOT_H`] row whose content
-/// `add` lays one [`BUTTON_H`] high, centred on it.
-pub(crate) fn modal_foot<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.add_space((FOOTER_GAP - ui.spacing().item_spacing.y).max(0.0));
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (rule, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-        let y = ui::hairline_in_column(rule.center().y, ui.ctx().pixels_per_point(), 1.0);
-        ui.painter().line_segment(
-            [
-                egui::pos2(rule.left() - PAD, y),
-                egui::pos2(rule.right() + PAD, y),
-            ],
-            egui::Stroke::new(1.0, color::divider()),
-        );
-        let (row, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), CANVAS_CARD_FOOT_H),
-            egui::Sense::hover(),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(row.shrink2(egui::vec2(0.0, (CANVAS_CARD_FOOT_H - BUTTON_H) / 2.0)))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        add(&mut child)
-    })
-    .inner
-}
-
-/// [`footer_buttons`]' row without the gap above, for a popover, whose fields sit
-/// closer than a dialog's.
-pub(crate) fn footer_row(ui: &mut egui::Ui, buttons: &[(&str, FieldButton)]) -> Option<usize> {
-    footer_row_noted(ui, buttons, None)
-}
-
-/// [`footer_row`], the last button (the commit) wearing `why_not` as its tooltip:
-/// the reason it is `Disabled`.
-pub(crate) fn footer_row_noted(
-    ui: &mut egui::Ui,
-    buttons: &[(&str, FieldButton)],
-    why_not: Option<&str>,
-) -> Option<usize> {
-    let mut pressed = None;
-    let row = footer_row_w(ui, buttons);
-    // Laid left to right after the slack, not right to left: `Tab` follows the
-    // order controls are added in, and it must read the way out first. One
-    // button high, not the height left: in a popover sized to its content that
-    // height is last frame's, and a centred row would hold the card at it.
-    let size = egui::vec2(ui.available_width(), BUTTON_H);
-    let layout = egui::Layout::left_to_right(egui::Align::Center);
-    ui.allocate_ui_with_layout(size, layout, |ui| {
-        ui.spacing_mut().item_spacing.x = FOOTER_ROW_GAP;
-        ui.add_space((ui.available_width() - row).max(0.0));
-        for (i, (label, state)) in buttons.iter().enumerate() {
-            let mut resp = text_button(ui, label, *state);
-            if i + 1 == buttons.len()
-                && let Some(why) = why_not
-            {
-                resp = resp.on_hover_text(why);
-            }
-            if resp.clicked() && *state != FieldButton::Disabled {
-                pressed = Some(i);
-            }
-        }
-    });
-    pressed
-}
-
-/// The gap between a footer row's buttons.
-const FOOTER_ROW_GAP: f32 = 8.0;
-
-/// The width [`footer_row_noted`] lays `buttons` in, gaps included: what a caller
-/// painting a note to the row's left keeps clear.
-pub(crate) fn footer_row_w(ui: &egui::Ui, buttons: &[(&str, FieldButton)]) -> f32 {
-    let widths: f32 = buttons
-        .iter()
-        .map(|(label, _)| text_button_w(ui, label))
-        .sum();
-    widths + FOOTER_ROW_GAP * buttons.len().saturating_sub(1) as f32
-}
-
-/// Which way the modal was closed. `None` for "still open" is the third state and
-/// lives in the caller's `Option`.
-pub(crate) enum Decision {
-    Save,
-    Cancel,
-}
-
 /// The *Appearance* section, in both screens' Settings: a System / Dark / Light
 /// segmented control writing `theme` in the modal's draft.
 pub(crate) fn theme_section(ui: &mut egui::Ui, theme: &mut ThemePref) {
@@ -1863,34 +1217,6 @@ pub(crate) fn theme_section(ui: &mut egui::Ui, theme: &mut ThemePref) {
     ) {
         *theme = THEMES[i].0;
     }
-}
-
-/// A section eyebrow with a hairline running out to the card's edge.
-///
-/// Uses [`ui::eyebrow`]'s type and grey, as every other section label in the app.
-/// The rule separates sections, which this card has no edges to do, and is what
-/// lets the air around the header be equal ([`SECTION_AIR`]). The row is allocated
-/// at [`EYEBROW_H`], not left to grow to `interact_size.y`.
-pub(crate) fn section(ui: &mut egui::Ui, label: &str) {
-    ui.add_space(SECTION_AIR);
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), EYEBROW_H),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = COL_GAP;
-            ui.label(ui::eyebrow(label));
-            let (rect, _) =
-                ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::empty());
-            // Whole device pixels, as `ui::hairline_in_column` explains.
-            let ppp = ui.ctx().pixels_per_point();
-            let y = ui::hairline_in_column(rect.center().y, ppp, 1.0);
-            ui.painter().line_segment(
-                [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-                egui::Stroke::new(1.0, theme::color::divider()),
-            );
-        },
-    );
-    ui.add_space(SECTION_AIR);
 }
 
 impl MastikApp {
@@ -1952,26 +1278,26 @@ impl MastikApp {
                 "Off: nothing is started and nothing is sent. Choose an agent to set the rows below.",
             );
         }
-        ui.add_space(ROW_GAP);
+        ui.add_space(CARD_ROW_GAP);
         ui.add_enabled_ui(on.is_some(), |ui| {
             let hint = on.map_or(String::new(), |h| format!("{} on PATH", h.program()));
             let looking = on.is_some() && lookup.is_none();
             labelled_row_busy(ui, "Path", looking, |ui| {
                 ui::text_field(
                     ui,
-                    egui::vec2(PREF_CONTROL_W, FIELD_H),
+                    egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
                     &mut a.program,
                     &hint,
                 )
                 .on_hover_text("Leave empty to find it automatically")
             });
             match &lookup {
-                Some(Ok(found)) => caption_in(
+                Some(Ok(found)) => ui::caption_in(
                     ui,
                     &format!("Found {}", found.path.display()),
                     theme::color::accent_300(),
                 ),
-                Some(Err(_)) => caption_in(
+                Some(Err(_)) => ui::caption_in(
                     ui,
                     &match a.program_path() {
                         Some(p) => format!("Not found: {}", p.display()),
@@ -1986,11 +1312,11 @@ impl MastikApp {
             let below =
                 egui::UiBuilder::new().scope_id(egui::Id::unique("settings-assistant-below-path"));
             ui.scope_builder(below, |ui| {
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 labelled_row(ui, "Model", |ui| {
                     ui::suggest_field(
                         ui,
-                        egui::vec2(PREF_CONTROL_W, FIELD_H),
+                        egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
                         &mut a.model,
                         "Its default",
                         on.map_or(&[][..], |h| h.model_suggestions()),
@@ -1999,7 +1325,7 @@ impl MastikApp {
                 });
                 let levels = on.map_or(&[][..], |h| h.effort_levels());
                 if !levels.is_empty() {
-                    ui.add_space(ROW_GAP);
+                    ui.add_space(CARD_ROW_GAP);
                     let shown = match a.effort.is_empty() {
                         true => "Default".to_owned(),
                         false => effort_label(&a.effort),
@@ -2020,7 +1346,7 @@ impl MastikApp {
                     );
                     a.effort = effort;
                 }
-                ui.add_space(ROW_GAP);
+                ui.add_space(CARD_ROW_GAP);
                 let level = a.level();
                 labelled_row(ui, "Access", |ui| {
                     let at = Level::ALL.iter().position(|l| *l == level).unwrap_or(1);
@@ -2068,9 +1394,9 @@ fn labelled_row_busy<R>(
     controls: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = COL_GAP;
+        ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().interact_size.y = FIELD_H;
+            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
             let out = controls(ui);
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.label(
@@ -2124,46 +1450,6 @@ fn toggle_key(on: &mut Vec<String>, key: &str) {
         }
         None => on.push(key.to_string()),
     }
-}
-
-/// A sentence under the row above it, wrapped to the card.
-///
-/// Closer than [`ROW_GAP`], because a caption belongs to the row above it.
-pub(crate) fn caption(ui: &mut egui::Ui, text: &str) {
-    caption_in(ui, text, theme::text::faint());
-}
-
-/// A path-bar card's note under a row's controls (Clean up, Distort): muted at
-/// `SMALL_PT`, the controls' own neighbourhood rather than a Settings caption.
-pub(crate) fn row_note(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        egui::RichText::new(text)
-            .size(ui::SMALL_PT)
-            .color(theme::text::muted()),
-    );
-}
-
-/// A [`caption`] in a card that spaces its items itself (the script form, the
-/// disclosure), so it takes no lead of its own.
-pub(crate) fn caption_unled(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        egui::RichText::new(text)
-            .size(CAPTION_PT)
-            .color(theme::text::faint()),
-    );
-}
-
-/// A [`caption`] in `ink`: the lit ink for an answer found, the error's for
-/// one that was not.
-fn caption_in(ui: &mut egui::Ui, text: &str, ink: egui::Color32) {
-    ui.add_space(3.0);
-    ui.label(egui::RichText::new(text).size(CAPTION_PT).color(ink));
-}
-
-/// A [`caption`] in the warning amber: a setting that is valid and has a
-/// consequence worth naming (autosave off, the trash emptied on delete).
-pub(crate) fn warn_caption(ui: &mut egui::Ui, text: &str) {
-    caption_in(ui, text, theme::color::warn());
 }
 
 /// A labelled dropdown: the question on the left, a `width`-wide `ComboBox`
@@ -2228,27 +1514,6 @@ fn nudge_field(ui: &mut egui::Ui, size: egui::Vec2, label: &'static str, value: 
         .round()
         .clamp(crate::input::NudgeStep::MIN, crate::input::NudgeStep::MAX);
     resp.dragged()
-}
-
-/// A word on a [`ui::label_button`], sized to the word.
-///
-/// Measured rather than given a constant width: `label_button` centres its text in
-/// the box it is handed, and the card's three buttons differ in length.
-pub(crate) fn text_button(ui: &mut egui::Ui, label: &str, state: FieldButton) -> egui::Response {
-    let w = text_button_w(ui, label);
-    ui::label_button(ui, label, egui::vec2(w, BUTTON_H), state)
-}
-
-/// The width [`text_button`] gives `label`: the text and its padding.
-pub(crate) fn text_button_w(ui: &egui::Ui, label: &str) -> f32 {
-    let text = ui.ctx().fonts_mut(|f| {
-        f.layout_no_wrap(
-            label.to_owned(),
-            egui::FontId::proportional(BUTTON_PT),
-            theme::text::muted(),
-        )
-    });
-    text.size().x + BUTTON_PAD_X * 2.0
 }
 
 /// A byte count as a person reads one: `0 B`, `840 KB`, `1.4 MB`, `180 MB`.
@@ -2362,7 +1627,7 @@ mod tests {
                     .iter()
                     .find_map(|cs| match &cs.shape {
                         egui::Shape::Rect(r)
-                            if r.rect.contains(at) && r.rect.height() <= BUTTON_H =>
+                            if r.rect.contains(at) && r.rect.height() <= ui::CONTROL_H =>
                         {
                             Some(r.fill)
                         }
@@ -2375,7 +1640,7 @@ mod tests {
 
     /// A modal's title and footer are a canvas card's rows: the title centred in
     /// the 40pt row at the card's top, the buttons in the 48pt row at its bottom.
-    /// flip: `card_modal` with `Margin::same(PAD)` → fails the title at 35.
+    /// flip: `card_modal` with `Margin::same(CANVAS_CARD_PAD)` → fails the title at 35.
     #[test]
     fn the_title_and_footer_rows_are_a_canvas_cards() {
         let ctx = crate::theme::test_context();
@@ -2470,7 +1735,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
-        let column = ui::menu_inner_w(SETTINGS_W, PAD);
+        let column = ui::menu_inner_w(SETTINGS_W, CANVAS_CARD_PAD);
         assert_eq!(
             column, 450.0,
             "480 across, less 14 of padding and a hairline"
@@ -2563,7 +1828,7 @@ mod tests {
     /// `FieldButton::Off` and `Disabled` share a ground, so this measures the accent
     /// wash against *Cancel* in the same frame rather than the enum.
     ///
-    /// flip: hand `text_button` `FieldButton::Primary` unconditionally → the clean case
+    /// flip: hand `label_button_fit` `FieldButton::Primary` unconditionally → the clean case
     /// fails with the two grounds unequal.
     #[test]
     fn save_changes_is_dim_until_the_form_is_edited() {
@@ -2954,7 +2219,7 @@ mod tests {
                 };
                 let _ = ctx.run_ui(input, |ui| {
                     ui::set_card_lane(ui.ctx(), lane);
-                    rect = card("probe-card", ui.ctx(), |ui| {
+                    rect = ui::modal_card("probe-card", ui.ctx(), |ui| {
                         ui.allocate_exact_size(egui::vec2(200.0, h), egui::Sense::hover());
                     })
                     .response
@@ -2991,7 +2256,7 @@ mod tests {
             let mut rect = egui::Rect::NOTHING;
             let _ = ctx.run_ui(input, |ui| {
                 if let Some(h) = h {
-                    rect = card("probe-fold", ui.ctx(), |ui| {
+                    rect = ui::modal_card("probe-fold", ui.ctx(), |ui| {
                         ui.allocate_exact_size(egui::vec2(200.0, h), egui::Sense::hover());
                     })
                     .response
@@ -3056,14 +2321,14 @@ mod tests {
             };
             let _ = ctx.run_ui(input, |ui| {
                 if shown {
-                    movable_canvas_card(
+                    ui::movable_canvas_card(
                         ui.ctx(),
                         "probe-move",
                         screen,
                         300.0,
-                        CardHold::Open,
+                        ui::CardHold::Open,
                         |ui| {
-                            card_head(ui, 300.0, "Probe");
+                            ui::card_head(ui, 300.0, "Probe");
                             ui.allocate_exact_size(egui::vec2(300.0, 200.0), egui::Sense::hover());
                         },
                     );
@@ -3148,7 +2413,7 @@ mod tests {
             let mut right = 0.0;
             let _ = ctx.run_ui(input, |ui| {
                 ui.set_width(400.0);
-                let _ = footer_row(ui, &buttons);
+                let _ = ui::footer_row(ui, &buttons);
                 right = ui.max_rect().right();
             });
             let at = ctx
@@ -3299,7 +2564,7 @@ mod tests {
         click(
             &ctx,
             &mut app,
-            card.left_top() + egui::vec2(PAD + 4.0, PAD + 4.0),
+            card.left_top() + egui::vec2(CANVAS_CARD_PAD + 4.0, CANVAS_CARD_PAD + 4.0),
         );
         let before = app.pref_colour(PrefColour::Guide);
         click(&ctx, &mut app, picker.center());
@@ -3334,7 +2599,7 @@ mod tests {
         click(
             &ctx,
             &mut app,
-            card.left_top() + egui::vec2(PAD + 4.0, PAD + 4.0),
+            card.left_top() + egui::vec2(CANVAS_CARD_PAD + 4.0, CANVAS_CARD_PAD + 4.0),
         );
         let before = app.pref_colour(PrefColour::Grid);
         click(&ctx, &mut app, picker.center());
@@ -3486,7 +2751,7 @@ mod tests {
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
         let runs = galleys(&mut app, &ctx);
-        let cell = ui::menu_inner_w(SETTINGS_W, PAD) / SettingsTab::ALL.len() as f32;
+        let cell = ui::menu_inner_w(SETTINGS_W, CANVAS_CARD_PAD) / SettingsTab::ALL.len() as f32;
         for tab in SettingsTab::ALL {
             let (_, size, _) = runs
                 .iter()

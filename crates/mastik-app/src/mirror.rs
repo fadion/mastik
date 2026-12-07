@@ -1124,7 +1124,11 @@ impl MastikApp {
             for (angle, mid) in slice_lines(mirror) {
                 let d = mastik_core::kurbo::Vec2::new(angle.cos(), angle.sin());
                 let [a, z] = ends(c, c + d * reach);
-                let (on, off) = if mid { MID_DOTS } else { crate::ui::Dash::Axis.on_off() };
+                let (on, off) = if mid {
+                    MID_DOTS
+                } else {
+                    crate::ui::Dash::Axis.on_off()
+                };
                 painter.extend(egui::Shape::dashed_line(&[a, z], line, on, off));
             }
             return;
@@ -1177,7 +1181,11 @@ impl MastikApp {
             if !t.is_finite() || t <= 0.0 {
                 continue;
             }
-            let (on, off) = if mid { MID_DOTS } else { crate::ui::Dash::Axis.on_off() };
+            let (on, off) = if mid {
+                MID_DOTS
+            } else {
+                crate::ui::Dash::Axis.on_off()
+            };
             painter.extend(egui::Shape::dashed_line(&[c, c + d * t], line, on, off));
         }
         // The grip: an accent disc ringed and dotted in the canvas's handle white.

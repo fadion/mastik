@@ -12,6 +12,9 @@
 use crate::theme::{self, color, icon};
 use eframe::egui;
 
+mod dialog;
+pub use dialog::*;
+
 /// A rotated coordinate frame on the screen: an origin and an angle.
 ///
 /// Chrome that lines up with a rotated layer (the size badge and its lock) is laid
@@ -1521,17 +1524,10 @@ pub fn keycap(p: &egui::Painter, right: f32, y: f32, label: &str, cap: Cap) -> f
         Cap::Held => (color::accent_100(), color::accent().gamma_multiply_u8(77)),
         Cap::Found => (color::accent_300(), color::text_a(20)),
         Cap::Plain => (color::text_a(184), color::text_a(20)), // text-ink: on the keycap's ground
-        Cap::Dead => (color::text_a(70), color::text_a(10)), // text-ink: a dead keycap
+        Cap::Dead => (color::text_a(70), color::text_a(10)),   // text-ink: a dead keycap
     };
-    let g = p.layout_no_wrap(
-        label.to_owned(),
-        egui::FontId::proportional(CAPTION_PT),
-        fg,
-    );
-    let size = egui::vec2(
-        (g.size().x + 2.0 * KEYCAP_PAD_X).max(KEYCAP_H),
-        KEYCAP_H,
-    );
+    let g = p.layout_no_wrap(label.to_owned(), egui::FontId::proportional(CAPTION_PT), fg);
+    let size = egui::vec2((g.size().x + 2.0 * KEYCAP_PAD_X).max(KEYCAP_H), KEYCAP_H);
     let rect = egui::Rect::from_min_size(egui::pos2(right - size.x, y - size.y / 2.0), size);
     p.rect_filled(rect, egui::CornerRadius::same(LIST_ROW_RADIUS), bg);
     p.hline(
@@ -2535,7 +2531,9 @@ pub fn paint_fold_row(
     let count = row
         .count
         .map(|c| p.layout_no_wrap(c.to_owned(), caption, theme::text::faint()));
-    let count_w = count.as_ref().map_or(0.0, |c| c.size().x + FOLD_ROW_COUNT_GAP);
+    let count_w = count
+        .as_ref()
+        .map_or(0.0, |c| c.size().x + FOLD_ROW_COUNT_GAP);
     let font = egui::FontId::proportional(row.name_pt);
     let (name, cut) = cut_line(p, row.name, font, row.name_ink, right - count_w - x);
     let name_x = x;
@@ -4098,7 +4096,11 @@ pub fn note_field(
             let font = egui::FontId::proportional(SMALL_PT);
             let g = p.layout_no_wrap(f.note.to_owned(), font, ink);
             let w = g.size().x;
-            p.galley(egui::pos2(end - w, rect.center().y - g.size().y / 2.0), g, ink);
+            p.galley(
+                egui::pos2(end - w, rect.center().y - g.size().y / 2.0),
+                g,
+                ink,
+            );
             w + NOTE_FIELD_GAP
         }
     };
@@ -5654,12 +5656,7 @@ impl EditFrame {
     /// lays inside the ground and typing edge it paints itself (a hex entry, a
     /// glyph-led field, a field with toggles at its end).
     pub fn single_line<'t>(self, text: &'t mut dyn egui::TextBuffer) -> egui::TextEdit<'t> {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry of a composed field row, whose caller paints the ground and typing edge"
-        )]
-        let edit = egui::TextEdit::singleline(text);
-        self.on(edit)
+        self.on(egui::TextEdit::singleline(text))
     }
 
     /// `edit` in this frame, laid in `ui` over a box `w` wide (at most what is
@@ -5689,7 +5686,10 @@ impl EditFrame {
 pub fn hex_edit(ui: &mut egui::Ui, w: f32, h: f32, text: &mut String) -> egui::Response {
     let font = egui::FontId::proportional(CONTROL_PT);
     let pad = edit_frame(ui, &font, h - FIELD_BORDER_H, 0.0);
-    let edit = pad.single_line(text).char_limit(COLOUR_CHAR_LIMIT).font(font);
+    let edit = pad
+        .single_line(text)
+        .char_limit(COLOUR_CHAR_LIMIT)
+        .font(font);
     pad.add(ui, w, edit)
 }
 
@@ -6218,7 +6218,9 @@ pub fn unit_menu(
             // (`a_menu_rows_height_does_not_depend_on_its_state`).
             ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
             for (i, (word, tip)) in rows.iter().enumerate() {
-                let row = ui.selectable_label(lit == Some(i), *word).on_hover_text(*tip);
+                let row = ui
+                    .selectable_label(lit == Some(i), *word)
+                    .on_hover_text(*tip);
                 if row.clicked() && lit != Some(i) {
                     picked = Some(i);
                 }
@@ -8818,6 +8820,21 @@ pub fn button_face(
 /// corners, per side: a dialog's word buttons, and [`split_button`]'s word.
 pub const LABEL_BUTTON_PAD_X: f32 = 14.0;
 
+/// A [`label_button`] [`CONTROL_H`] tall and as wide as its word
+/// ([`label_button_fit_w`]): a dialog's or card's word buttons, which differ in
+/// length side by side. Not the value chip of [`label_button_noted`], which sits
+/// in a field row and keeps the field's narrower inset.
+pub fn label_button_fit(ui: &mut egui::Ui, label: &str, state: FieldButton) -> egui::Response {
+    let w = label_button_fit_w(ui.ctx(), label);
+    label_button(ui, label, egui::vec2(w, CONTROL_H), state)
+}
+
+/// The width [`label_button_fit`] gives `label`: the word at [`CONTROL_PT`] and
+/// [`LABEL_BUTTON_PAD_X`] each side.
+pub fn label_button_fit_w(ctx: &egui::Context, label: &str) -> f32 {
+    text_width(ctx, label, CONTROL_PT) + LABEL_BUTTON_PAD_X * 2.0
+}
+
 /// The caret end of a [`split_button`]: its width.
 pub const SPLIT_CARET_W: f32 = 24.0;
 
@@ -9323,7 +9340,7 @@ pub fn hairline_on_pixel_centre(ppp: f32, width: f32) -> bool {
 /// A hairline's coordinate snapped to the nearest grid position of the right
 /// parity, so it covers whole physical pixels and stays inside its column
 /// (within half a device pixel). Used by [`rule`], `inspector::popup_rule`,
-/// `settings::section` and the canvas guides.
+/// `ui::section` and the canvas guides.
 ///
 /// The two arms are not interchangeable: `floor + 0.5` is the nearest pixel centre
 /// and `round` the nearest edge, each up to a whole pixel out for the other's
@@ -16020,7 +16037,7 @@ mod tests {
                                     }
                                 });
                                 let buttons = [("Later", FieldButton::Off)];
-                                crate::settings::footer_row(ui, &buttons);
+                                crate::ui::footer_row(ui, &buttons);
                             });
                         })
                         .response

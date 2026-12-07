@@ -1095,7 +1095,7 @@ render overrides minting each chart's ghost ids past the others'.
 
 ### The data window (`chart_data.rs`)
 
-A canvas card as Clean up's (`settings::movable_canvas_card` with `CardHold::Open`, at
+A canvas card as Clean up's (`ui::movable_canvas_card` with `CardHold::Open`, at
 `ui::canvas_dialog_area`), so the canvas stays live under it and the chart redraws as cells are
 committed. 820 wide (the canvas's width less 32 when narrower, never under 320); the grid is a
 fixed 384 tall, fifteen rows under the header, and scrolls inside, so the card keeps one size
@@ -1116,7 +1116,7 @@ marks, a list's fills, or plain). The import box serves *Make a list* and *Data 
 
 **Over a chart reading a data set** the window stays the chart's: its head note is *‹set name› ·
 ‹chart name›*, the set's name renamed in place as a list's window renames it
-(`settings::card_head_renamable`, undo step *Rename table*), the grid is the chart's table with
+(`ui::card_head_renamable`, undo step *Rename table*), the grid is the chart's table with
 its role marks, *Use as category* and *Show as series*, and the linked line and read-only rule
 follow the set's link. A table edit writes the set (`commit_data_table`, a `SetDataSet`, undo
 step *Edit table*), every list over it is made again and the chart follows in the same step; a
@@ -1132,7 +1132,7 @@ with the table, which holds the link from then on. The set is named for the char
 (`list::free_name` numbering a taken name), status *Saved the chart's data as ‹name›*, and in the
 window the name opens for typing, the next thing to write.
 
-- **Head**: `settings::card_head_noted` — *Chart data*, the chart's layer name as the note (over
+- **Head**: `ui::card_head_noted` — *Chart data*, the chart's layer name as the note (over
   a data set, the renamable head above), the shared ✕. Under it the toolbar of
   `ui::action_button`s at `CONTROL_H`, each as wide as `ui::action_button_w` makes it: *Add row*
   (`icon::ROWS_PLUS_BOTTOM`) and *Add column* (`icon::COLUMNS_PLUS_RIGHT`) on the left, disabled
@@ -1230,7 +1230,7 @@ window the name opens for typing, the next thing to write.
   text, `true`/`false` are text, `null` is empty, and a nested object or array leaves its cell
   empty and is named in the note. Anything else is refused: *Not an array of objects*. Numbers
   written with a thousands separator (`1,234.5`) parse; a decimal comma does not.
-- **The import box**, the tokens review's modal canvas card (`settings::canvas_card`; a modal to
+- **The import box**, the tokens review's modal canvas card (`ui::canvas_card`; a modal to
   `modal_is_up`, so the keymap is held off under it): *Import
   chart data*, the file name and its two parent folders; the first 20 rows as they will land,
   each column's type tag; *First row is the header* (a switch, CSV and TSV); an info note for
