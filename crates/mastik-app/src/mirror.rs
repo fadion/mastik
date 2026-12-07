@@ -1394,6 +1394,8 @@ impl MastikApp {
         // The five choices, the copies field (a labelled control, about two rows)
         // and *Reset*.
         let rows = Axes::ALL.len() + 2 + 1;
+        // A fixed width: the flyout holds the *Copies* field, which sets it,
+        // not only rows to measure.
         let card = ui::flyout(id, button, 200.0)
             .order(egui::Order::Foreground)
             .show(ctx, (rows, 1), |ui| {

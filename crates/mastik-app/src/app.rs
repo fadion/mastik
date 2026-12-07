@@ -9193,9 +9193,21 @@ impl MastikApp {
     /// keyboard, so the bar only makes them discoverable.
     fn zoom_control(&mut self, ui: &mut egui::Ui) {
         const ITEM_H: f32 = crate::ui::MENU_ROW_H;
-        const MENU_W: f32 = 150.0;
+        use crate::input::{Action, accel};
+        let rows = [
+            (icon::MAGNIFYING_GLASS_PLUS, "Zoom in", Action::ZoomIn),
+            (icon::MAGNIFYING_GLASS_MINUS, "Zoom out", Action::ZoomOut),
+            (icon::NUMBER_SQUARE_ONE, "Zoom to 100%", Action::ZoomReset),
+            (icon::ZOOM_FIT, "Zoom to fit", Action::ZoomFit),
+            // `SELECTION`, not `CORNERS_IN`, which is *Fit frame to content*.
+            (icon::SELECTION, "Zoom to selection", Action::ZoomSelection),
+        ];
 
         let ctx = ui.ctx().clone();
+        // As wide as its widest row and its chord, never under the old 150.
+        let spelled: Vec<(&str, Option<&str>)> =
+            rows.iter().map(|(_, t, a)| (*t, accel(*a))).collect();
+        let menu_w = crate::ui::menu_card_width(&ctx, &spelled, true, crate::ui::MENU_PAD, 150.0);
         let zoom = (self.session.camera.zoom * 100.0).round() as i32;
         // A four-digit readout's width, so a zoom change up to 9999% moves nothing
         // else in the bar; five digits would leave a gap at the zooms in daily use.
@@ -9229,10 +9241,10 @@ impl MastikApp {
         }
         // Right-aligned under the readout.
         let anchor = egui::pos2(
-            head.rect.right() - MENU_W,
+            head.rect.right() - menu_w,
             head.rect.bottom() + crate::ui::MENU_GAP,
         );
-        self.dropdown(&ctx, "zoom-menu", anchor, MENU_W, &head, |app, ui| {
+        self.dropdown(&ctx, "zoom-menu", anchor, menu_w, &head, |app, ui| {
             // The live zoom until the field is focused, then what is typed; Enter applies it.
             let shown = format!("{zoom}%");
             let mut text = app.zoom_entry.take().unwrap_or_else(|| shown.clone());
@@ -9251,31 +9263,9 @@ impl MastikApp {
             }
             app.zoom_entry = field.has_focus().then_some(text);
             ui.add_space(3.0);
-            for (glyph, text, action) in [
-                (
-                    icon::MAGNIFYING_GLASS_PLUS,
-                    "Zoom in",
-                    crate::input::Action::ZoomIn,
-                ),
-                (
-                    icon::MAGNIFYING_GLASS_MINUS,
-                    "Zoom out",
-                    crate::input::Action::ZoomOut,
-                ),
-                (
-                    icon::NUMBER_SQUARE_ONE,
-                    "Zoom to 100%",
-                    crate::input::Action::ZoomReset,
-                ),
-                (icon::ZOOM_FIT, "Zoom to fit", crate::input::Action::ZoomFit),
-                // `SELECTION`, not `CORNERS_IN`, which is *Fit frame to content*.
-                (
-                    icon::SELECTION,
-                    "Zoom to selection",
-                    crate::input::Action::ZoomSelection,
-                ),
-            ] {
-                if crate::ui::menu_item(ui, glyph, text, ITEM_H).clicked() {
+            for (glyph, text, action) in rows {
+                let row = crate::ui::MenuRow::new(glyph, text).accel(accel(action));
+                if crate::ui::menu_row(ui, row, ITEM_H).clicked() {
                     app.dispatch(&ctx, action);
                     app.open_menu = TopMenu::None;
                 }

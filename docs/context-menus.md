@@ -456,7 +456,7 @@ Opened on a row of the layers pane's Pages section, without switching to that pa
 
 A separate `Area` (`MastikApp::tab_menu`, `tabs.rs`), opened by a right-click on a document's tab, at
 the press. The library's tab, `+` and the caret have none. Drawn with §8's row and frame functions,
-190pt wide.
+at the family's `MENU_W`.
 
 | Row | Chord | Shown / enabled |
 |---|---|---|

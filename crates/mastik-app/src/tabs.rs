@@ -991,6 +991,9 @@ const TAB_GLYPH_PT: f32 = 13.0;
 const DRAG_ROOM: f32 = 56.0;
 /// The close box and the dot it shares a place with.
 const END_BOX: f32 = 18.0;
+/// The caret's list of every open document: a fixed width, since its rows are
+/// names of any length, cut to fit, and a list measured to them would jump as
+/// documents open and close.
 const OVERFLOW_W: f32 = 220.0;
 
 /// What a key on either screen asks of the tabs.
@@ -1217,7 +1220,8 @@ impl MastikApp {
         use crate::menu::{Nav, navigate_index, pointer_moved};
         use crate::theme::icon;
         use crate::ui::{MENU_PAD, MenuRow, menu_row};
-        const W: f32 = 190.0;
+        // A context menu, so the context-menu family's width.
+        const W: f32 = crate::menu::MENU_W;
         let Some((id, at, opened)) = self.tabs.menu else {
             return;
         };
