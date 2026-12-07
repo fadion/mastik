@@ -580,7 +580,51 @@ pub fn note_line_acts(
     text: &str,
     acts: &[&str],
 ) -> Option<usize> {
-    note_line_full(ui, glyph, ink, theme::text::muted(), text, acts)
+    note_line_full(ui, glyph, ink, None, theme::text::muted(), text, acts)
+}
+
+/// A [`note_line`] headed by `head` at [`CONTROL_PT`] in `text::strong()` over
+/// its words, for a notice that takes a section's place and names a state (the
+/// Layout card's *Absolutely positioned*, *Hidden*, *Mask*): the glyph in
+/// `text::dim()` against the heading.
+pub fn note_block(ui: &mut egui::Ui, glyph: &str, head: &str, text: &str) {
+    note_line_full(
+        ui,
+        glyph,
+        theme::text::dim(),
+        Some(head),
+        theme::text::muted(),
+        text,
+        &[],
+    );
+}
+
+/// The ground a notice stands on when it must stand apart from the card or
+/// pane around it, by [`Notice`] tone. Its body is a [`note_line`]'s parts.
+pub fn notice_frame(tone: Notice) -> egui::Frame {
+    let frame = egui::Frame::NONE
+        .corner_radius(egui::CornerRadius::same(BUTTON_R))
+        .inner_margin(egui::Margin::symmetric(10, 8));
+    match tone {
+        Notice::Plain => frame.stroke(egui::Stroke::new(1.0, color::field_border())),
+        Notice::Accent => frame.fill(color::accent().gamma_multiply(0.14)),
+        Notice::Danger => frame
+            .fill(color::danger_900())
+            .stroke(egui::Stroke::new(1.0, color::danger_800())),
+    }
+}
+
+/// A [`notice_frame`]'s tone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Notice {
+    /// A hairline only: what holds a surface back, in its place (the assistant's
+    /// composer when it cannot send).
+    Plain,
+    /// An accent wash: what the app just did on the person's behalf, which they
+    /// may undo (the Layout card's resize receipt).
+    Accent,
+    /// The danger ground: something failed (the assistant's ended reply).
+    Danger,
 }
 
 /// A [`note_line`] whose words wear `words` too, not the muted ink: a line that
@@ -593,14 +637,16 @@ pub fn note_line_inked(
     words: egui::Color32,
     text: &str,
 ) {
-    note_line_full(ui, glyph, ink, words, text, &[]);
+    note_line_full(ui, glyph, ink, None, words, text, &[]);
 }
 
-/// The one painter behind [`note_line_acts`] and [`note_line_inked`].
+/// The one painter behind [`note_line_acts`], [`note_line_inked`] and
+/// [`note_block`].
 fn note_line_full(
     ui: &mut egui::Ui,
     glyph: &str,
     ink: egui::Color32,
+    head: Option<&str>,
     words: egui::Color32,
     text: &str,
     acts: &[&str],
@@ -617,6 +663,13 @@ fn note_line_full(
         ui.label(theme::icon_text(glyph, NOTE_GLYPH_PT, ink));
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = ACT_GAP;
+            if let Some(head) = head {
+                ui.label(
+                    egui::RichText::new(head)
+                        .size(CONTROL_PT)
+                        .color(theme::text::strong()),
+                );
+            }
             ui.add(egui::Label::new(egui::RichText::new(text).size(SMALL_PT).color(words)).wrap());
             if !acts.is_empty() {
                 ui.horizontal(|ui| {

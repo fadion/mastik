@@ -1797,7 +1797,7 @@ impl MastikApp {
                 icon::PIN,
                 "Absolutely positioned".to_owned(),
                 format!(
-                    "{}, so it sits outside the layout.",
+                    "{}, so it sits outside the layout",
                     pinned_edges(
                         &self
                             .session
@@ -1812,42 +1812,19 @@ impl MastikApp {
             OutOfFlow::Hidden => (
                 icon::EYE_SLASH,
                 "Hidden".to_owned(),
-                "Hidden layers take no space in the layout.".to_owned(),
+                "Hidden layers take no space in the layout".to_owned(),
                 "Show layer",
                 icon::EYE,
             ),
             OutOfFlow::Mask => (
                 icon::MASK,
                 "Mask".to_owned(),
-                "Masks clip their siblings and are never laid out.".to_owned(),
+                "Masks clip their siblings and are never laid out".to_owned(),
                 "Release mask",
                 icon::MASK,
             ),
         };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 9.0;
-            ui.label(theme::icon_text(
-                glyph,
-                ui::CONTROL_GLYPH_PT,
-                theme::text::dim(),
-            ));
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 3.0;
-                ui.label(
-                    egui::RichText::new(title)
-                        .size(ui::CONTROL_PT)
-                        .color(theme::text::strong()),
-                );
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(body)
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::dim()),
-                    )
-                    .wrap(),
-                );
-            });
-        });
+        ui::note_block(ui, glyph, &title, &body);
         let size = egui::vec2(ui.available_width(), ui::CONTROL_H);
         if ui::action_button(ui, button_glyph, button, ui::FieldButton::Off, size).clicked() {
             self.back_into_flow(subjects, why);
@@ -2211,43 +2188,13 @@ impl MastikApp {
                 1 => said[0].clone(),
                 n => format!("{} and {}", said[..n - 1].join(", "), said[n - 1]),
             };
-            let mut undo = false;
-            egui::Frame::new()
-                .fill(color::accent().gamma_multiply(0.14))
-                .corner_radius(egui::CornerRadius::same(ui::BUTTON_R))
-                .inner_margin(egui::Margin::same(8))
+            let undo = ui::notice_frame(ui::Notice::Accent)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(format!("Resizing set {list}."))
-                                    .size(ui::SMALL_PT)
-                                    .color(theme::text::strong()),
-                            )
-                            .wrap(),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                            // Painted after the press is known, so the word brightens
-                            // under the pointer.
-                            let word = ui.painter().layout_no_wrap(
-                                "Undo".to_owned(),
-                                egui::FontId::proportional(ui::SMALL_PT),
-                                egui::Color32::PLACEHOLDER,
-                            );
-                            let (rect, resp) =
-                                ui.allocate_exact_size(word.size(), egui::Sense::click());
-                            let ink = match resp.hovered() {
-                                true => color::accent_200(),
-                                false => color::accent_300(),
-                            };
-                            ui.painter().galley(rect.min, word, ink);
-                            undo = resp
-                                .on_hover_text("Undo the resize — the flips are what made it hold")
-                                .clicked();
-                        });
-                    });
-                });
+                    let said = format!("Resizing set {list}");
+                    ui::note_line(ui, icon::INFO, color::accent(), &said, Some("Undo"))
+                })
+                .inner;
             if undo {
                 self.undo();
             }
@@ -3393,7 +3340,7 @@ mod tests {
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a]);
-        p.run("Resizing set flex basis to auto.");
+        p.run("Resizing set flex basis to auto");
     }
 
     /// `display: none` (`MastikApp::set_display`) keeps every child where it is drawn
@@ -7008,7 +6955,7 @@ mod tests {
                 )
             })
         };
-        p.run("Resizing set justify self to start.");
+        p.run("Resizing set justify self to start");
         assert!(outlined(row("Justify self")), "the justify row outlined");
         assert!(!outlined(row("Align self")), "and not the align row");
     }
@@ -7185,7 +7132,7 @@ mod tests {
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a, b]);
         assert!(
-            !p.runs("Resizing set justify self to start / end.")
+            !p.runs("Resizing set justify self to start / end")
                 .is_empty(),
             "both values named"
         );

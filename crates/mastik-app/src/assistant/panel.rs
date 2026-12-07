@@ -627,11 +627,7 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         let details_id = egui::Id::unique(("assistant-details", self.assistant.thread_epoch, msg));
-        egui::Frame::NONE
-            .fill(color::danger_900())
-            .stroke(egui::Stroke::new(1.0, color::danger_800()))
-            .corner_radius(egui::CornerRadius::same(5))
-            .inner_margin(egui::Margin::symmetric(10, 8))
+        ui::notice_frame(ui::Notice::Danger)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
@@ -691,10 +687,7 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         if let Some(why) = blocked.filter(|w| !matches!(w, Why::Looking(_))) {
-            egui::Frame::NONE
-                .stroke(egui::Stroke::new(1.0, color::field_border()))
-                .corner_radius(egui::CornerRadius::same(ui::BUTTON_R))
-                .inner_margin(egui::Margin::same(10))
+            ui::notice_frame(ui::Notice::Plain)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 6.0;
