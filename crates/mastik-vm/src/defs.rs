@@ -44,21 +44,6 @@ fn is_builtin(src: &str, lexemes: &[lex::Lexeme], i: usize) -> bool {
     }
 }
 
-/// The names that are Mastik's wherever they stand as a bare name.
-const API_GLOBALS: &[&str] = &[
-    "sel",
-    "selection",
-    "param",
-    "parent",
-    "prev",
-    "next",
-    "children",
-    "percent",
-    "random",
-    "tables",
-    "play",
-];
-
 /// `play`'s Luau type, for the definitions and the hover.
 pub(crate) const PLAY_TYPE: &str =
     "{ vars: { [string]: any }, row: { [string]: string }?, go: (frame: string) -> () }";
@@ -74,7 +59,9 @@ fn is_api(src: &str, lexemes: &[lex::Lexeme], i: usize) -> bool {
     match before {
         Some(".") => props::find(word).is_some(),
         Some(":") => METHODS.iter().any(|m| m.name == word),
-        _ => API_GLOBALS.contains(&word) || verbs::find(word).is_some(),
+        // The language's own names, wherever they stand bare: the one table
+        // completion, check and hover read.
+        _ => crate::run::NAMES.iter().any(|(n, _)| *n == word) || verbs::find(word).is_some(),
     }
 }
 
@@ -219,13 +206,9 @@ pub fn definitions() -> String {
     }
     out.push_str("end\n\n");
     for (name, doc) in crate::run::NAMES {
-        let ty = match *name {
-            "sel" | "selection" | "children" => "Layers",
-            "parent" | "prev" | "next" => "Layers?",
-            "param" => "{ [string]: any }",
-            "tables" => "{ [string]: any }",
-            "play" => PLAY_TYPE,
-            _ => continue,
+        // The hover's type table; `random` is declared as a function below.
+        let Some(ty) = crate::help::name_type(name).filter(|_| *name != "random") else {
+            continue;
         };
         comment(&mut out, "", doc);
         let _ = writeln!(out, "declare {name}: {ty}");

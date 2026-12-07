@@ -441,10 +441,11 @@ fn lib_title(d: &run::LibDoc) -> (String, Option<String>) {
 }
 
 /// The type a name of the language has.
-fn name_type(name: &str) -> Option<&'static str> {
+pub(crate) fn name_type(name: &str) -> Option<&'static str> {
     match name {
         "sel" | "selection" | "children" => Some("Layers"),
         "parent" | "prev" | "next" => Some("Layers?"),
+        "param" | "tables" => Some("{ [string]: any }"),
         "random" => Some("(seed: number | string) -> Random"),
         "play" => Some(crate::defs::PLAY_TYPE),
         _ => None,

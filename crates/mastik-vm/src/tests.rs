@@ -1120,7 +1120,7 @@ fn the_lexer_ends_lines_where_luau_does() {
         .map(|(r, _)| &src[r])
         .collect();
     assert_eq!(strings, ["`n {", "} {", "}`"], "the braces' code is code");
-    assert_eq!(names_used(src), ["sel", "group"]);
+    assert_eq!(names_used(src), ["print", "sel", "group"]);
     assert_eq!(
         as_read("-- a\rb()\r\nc = \"\u{202e}\0\"\t`\\u{41}`"),
         "-- a\nb()\nc = \"\\u{202e}\\u{0}\"\t`\\u{41}`",
@@ -1575,6 +1575,10 @@ fn hover_says_what_a_name_is() {
 
     let c = at("align(\"left\")", "align").unwrap();
     assert_eq!(c.kind, "Verb");
+
+    // The hover types `tables` as the definitions file declares it.
+    let c = at("local t = tables", "tables").unwrap();
+    assert_eq!(c.ty.as_deref(), Some("{ [string]: any }"));
 
     let c = at("print(B.width)", "B.").unwrap();
     assert!(c.layer.is_some());
