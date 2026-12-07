@@ -590,12 +590,14 @@ fn row_edits(
             }
             Column::Prop(p) => {
                 let value = match p.kind {
-                    PropKind::Boolean => PropValue::Boolean(boolean(cell).ok_or_else(|| {
+                    PropKind::Boolean => PropValue::Boolean(
+                        mastik_core::list::cell_bool_strict(cell).ok_or_else(|| {
                         format!(
-                            "{}: {cell:?} is not a boolean (true/false, yes/no, on/off, 1/0)",
+                            "{}: {cell:?} is not a boolean (true/false, yes/no, y/n, on/off, 1/0)",
                             at(c)
                         )
-                    })?),
+                    })?,
+                    ),
                     PropKind::Text => PropValue::Text(cell.clone()),
                     // A set shows its first variant, as a placed instance would.
                     PropKind::Swap => {
@@ -679,79 +681,23 @@ fn apply_row(
         .map_err(|e| format!("row {n}: the properties failed: {e}"))
 }
 
-/// A boolean cell, read the ways a spreadsheet writes one.
-fn boolean(cell: &str) -> Option<bool> {
-    match cell.trim().to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "1" => Some(true),
-        "false" | "no" | "off" | "0" => Some(false),
-        _ => None,
-    }
-}
-
-/// A CSV's rows: RFC 4180 quoting (`""` inside quotes, line breaks inside quoted
-/// cells), CRLF or LF, a leading byte-order mark dropped and blank lines skipped.
-/// The separator is a comma, or a semicolon when the first line has semicolons
-/// and no commas — what a spreadsheet writes in a locale with a decimal comma.
+/// A CSV's rows as the chart and list import reads them
+/// (`table_io::rows`: RFC 4180 quoting, the separator comma, semicolon or tab as
+/// the first line uses most outside quotes), refused when a quoted cell never
+/// closes.
 fn csv(text: &str) -> Result<Vec<Vec<String>>, String> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let first = text.lines().next().unwrap_or("");
-    let sep = match !first.contains(',') && first.contains(';') {
-        true => ';',
-        false => ',',
-    };
-    let mut rows = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut cell = String::new();
-    let mut quoted = false;
-    let mut line = 1usize;
-    let mut chars = text.chars().peekable();
-    let end_row = |row: &mut Vec<String>, cell: &mut String, rows: &mut Vec<Vec<String>>| {
-        row.push(std::mem::take(cell));
-        let row = std::mem::take(row);
-        if !(row.len() == 1 && row[0].is_empty()) {
-            rows.push(row);
-        }
-    };
-    while let Some(ch) = chars.next() {
-        match (quoted, ch) {
-            (true, '"') if chars.peek() == Some(&'"') => {
-                chars.next();
-                cell.push('"');
-            }
-            (true, '"') => quoted = false,
-            // A line break inside a cell is one `\n`, whatever the file's line
-            // endings: a text layer draws `\r\n` as two breaks.
-            (true, '\r') => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                line += 1;
-                cell.push('\n');
-            }
-            (true, ch) => {
-                if ch == '\n' {
-                    line += 1;
-                }
-                cell.push(ch);
-            }
-            (false, '"') if cell.is_empty() => quoted = true,
-            (false, c) if c == sep => row.push(std::mem::take(&mut cell)),
-            (false, '\r') if chars.peek() == Some(&'\n') => {}
-            // A lone `\r` ends a row too (classic Mac line endings).
-            (false, '\n' | '\r') => {
-                line += 1;
-                end_row(&mut row, &mut cell, &mut rows);
-            }
-            (false, ch) => cell.push(ch),
-        }
-    }
-    if quoted {
+    let Some(mut rows) = mastik_core::chart::table_io::rows(text) else {
+        let line = 1 + text.replace("\r\n", "\n").matches(['\n', '\r']).count();
         return Err(format!(
             "a quoted cell opened before line {line} never closes"
         ));
-    }
-    if !cell.is_empty() || !row.is_empty() {
-        end_row(&mut row, &mut cell, &mut rows);
+    };
+    // A line break inside a cell is one `\n`, whatever the file's line endings:
+    // a text layer draws `\r\n` as two breaks.
+    for cell in rows.iter_mut().flatten() {
+        if cell.contains('\r') {
+            *cell = cell.replace("\r\n", "\n").replace('\r', "\n");
+        }
     }
     Ok(rows)
 }
@@ -1213,6 +1159,46 @@ mod tests {
             vec![vec!["a".to_string()], vec!["b".into()]],
             "classic Mac rows"
         );
+    }
+
+    /// The separator is the one the first line uses most outside quotes, as the
+    /// chart and list import reads it: a tab, or a semicolon past a quoted comma.
+    /// flip: `table_io::rows` splitting on commas alone → fails at
+    /// "tab-separated".
+    #[test]
+    fn csv_separator_is_counted_outside_quotes() {
+        assert_eq!(
+            table("Size\tLabel text\nLarge\tSign up\n"),
+            vec![
+                vec!["Size".to_string(), "Label text".into()],
+                vec!["Large".into(), "Sign up".into()],
+            ],
+            "tab-separated"
+        );
+        assert_eq!(
+            table("\"Size, label\";Badge\n\"a, b\";1,5\n"),
+            vec![
+                vec!["Size, label".to_string(), "Badge".into()],
+                vec!["a, b".into(), "1,5".into()],
+            ],
+            "semicolons, with a comma inside quotes on the first line"
+        );
+    }
+
+    /// A boolean cell reads `y`/`n` as the list fill does, and a blank one is
+    /// refused rather than read as false.
+    /// flip: `row_edits` calling `list::cell_bool` → fails at the blank cell's
+    /// refusal.
+    #[test]
+    fn boolean_cells_read_as_a_list_reads_them() {
+        let mut s = button();
+        let out = render_rows(&mut s, "Button", &table("Badge\nn\nY\n"), None, &svg_spec())
+            .expect("y and n read");
+        assert!(!svg(&out[0]).contains(BADGE), "n hides the badge");
+        assert!(svg(&out[1]).contains(BADGE), "Y shows it");
+        let blank = table("Badge,Label text\n\" \",Hi\n");
+        let err = render_rows(&mut s, "Button", &blank, None, &svg_spec()).unwrap_err();
+        assert!(err.contains("\" \" is not a boolean"), "{err}");
     }
 
     /// A header with no rows is refused for what it is, and a variant cell is

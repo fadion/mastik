@@ -1119,6 +1119,15 @@ pub fn cell_bool(cell: &str) -> Option<bool> {
     }
 }
 
+/// [`cell_bool`] with a blank cell refused (`None`), for a reader that must be
+/// told which value a cell means.
+pub fn cell_bool_strict(cell: &str) -> Option<bool> {
+    match cell.trim().is_empty() {
+        true => None,
+        false => cell_bool(cell),
+    }
+}
+
 /// The variant properties the template `root`'s set offers, by name, with each
 /// one's values.
 pub fn variant_props(doc: &Document, root: NodeId) -> Vec<crate::variant::VariantProp> {

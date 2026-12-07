@@ -134,9 +134,23 @@ fn unquoted(
     None
 }
 
+/// A CSV's rows as [`read`] reads them: the byte-order mark dropped, the
+/// delimiter detected, blank lines skipped, no header, limits or numbers
+/// applied. `None` when the text ends inside a quoted field.
+pub fn rows(text: &str) -> Option<Vec<Vec<String>>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (rows, open) = scan(text, delimiter(text));
+    (!open).then_some(rows)
+}
+
 /// RFC 4180 records: quoted fields may hold the delimiter, line breaks and
 /// doubled quotes; a line break is `\n`, `\r\n` or `\r`.
 fn records(text: &str, d: u8) -> Vec<Vec<String>> {
+    scan(text, d).0
+}
+
+/// [`records`], and whether the text ends inside a quoted field.
+fn scan(text: &str, d: u8) -> (Vec<Vec<String>>, bool) {
     let d = d as char;
     let mut out = Vec::new();
     let mut row = Vec::new();
@@ -177,7 +191,7 @@ fn records(text: &str, d: u8) -> Vec<Vec<String>> {
     }
     // Blank lines are no rows.
     out.retain(|r| !(r.len() == 1 && r[0].trim().is_empty()));
-    out
+    (out, quoted)
 }
 
 fn read_delimited(text: &str, d: u8, header: Option<bool>) -> Result<Read, Unreadable> {
