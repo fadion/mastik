@@ -550,7 +550,7 @@ fn word_toggle(
                     r.center(),
                     egui::Align2::CENTER_CENTER,
                     word,
-                    egui::FontId::proportional(ui::SMALL_PT),
+                    egui::FontId::proportional(ui::SEGMENT_LABEL_PT),
                     ink,
                 );
             }
