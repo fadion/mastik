@@ -55,7 +55,7 @@ impl MastikApp {
                         let resp = ui::value_field(
                             ui,
                             egui::vec2(half, ui::CONTROL_H),
-                            Prefix::Text("Size"),
+                            Prefix::Label("Size"),
                             &mut size,
                             Scrub::whole(0.25).range(lo..=hi),
                             |d| d.custom_formatter(ui::number(0)),
@@ -67,7 +67,7 @@ impl MastikApp {
                         let resp = ui::value_field(
                             ui,
                             egui::vec2(half, ui::CONTROL_H),
-                            Prefix::Text("Hardness"),
+                            Prefix::Label("Hardness"),
                             &mut hard,
                             Scrub::whole(0.25).range(0.0..=100.0),
                             |d| d.suffix("%").custom_formatter(ui::number(0)),

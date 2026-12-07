@@ -1491,7 +1491,7 @@ fn number_row(ui: &mut egui::Ui, n: &mut Numbering) -> bool {
         let from = ui::value_field(
             ui,
             size,
-            Prefix::Text("From"),
+            Prefix::Label("From"),
             &mut n.from,
             Scrub::whole(0.1),
             |d| d.custom_formatter(ui::number(0)),
@@ -1500,7 +1500,7 @@ fn number_row(ui: &mut egui::Ui, n: &mut Numbering) -> bool {
         let step = ui::value_field(
             ui,
             size,
-            Prefix::Text("Step"),
+            Prefix::Label("Step"),
             &mut n.step,
             Scrub::whole(0.1),
             |d| d.custom_formatter(ui::number(0)),
@@ -1509,7 +1509,7 @@ fn number_row(ui: &mut egui::Ui, n: &mut Numbering) -> bool {
         let pad = ui::value_field(
             ui,
             size,
-            Prefix::Text("Pad"),
+            Prefix::Label("Pad"),
             &mut n.pad,
             // Six values, at a polygon's side count's 25pt each.
             Scrub::whole(0.08).range(0.0..=f64::from(Numbering::MAX_PAD)),

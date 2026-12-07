@@ -12291,7 +12291,7 @@ impl MastikApp {
                                 let resp = ui::value_field(
                                     ui,
                                     cell,
-                                    Prefix::Text("Amount"),
+                                    Prefix::Label("Amount"),
                                     &mut shown,
                                     Scrub::whole(0.25).range(0.0..=top * 100.0),
                                     |d| d.suffix("%").max_decimals(0),
@@ -12358,7 +12358,7 @@ impl MastikApp {
                                 let resp = ui::value_field(
                                     ui,
                                     cell,
-                                    Prefix::Text("Density"),
+                                    Prefix::Label("Density"),
                                     &mut shown,
                                     Scrub::whole(0.25).range(0.0..=100.0),
                                     |d| d.suffix("%").max_decimals(0),
@@ -12373,7 +12373,7 @@ impl MastikApp {
                                 let resp = ui::value_field(
                                     ui,
                                     cell,
-                                    Prefix::Text("Seed"),
+                                    Prefix::Label("Seed"),
                                     &mut seed,
                                     Scrub::whole(0.25)
                                         .range(f64::from(i32::MIN)..=f64::from(i32::MAX)),
@@ -12391,7 +12391,7 @@ impl MastikApp {
                                 let resp = ui::value_field(
                                     ui,
                                     egui::vec2(inner, CELL),
-                                    Prefix::Text("Opacity"),
+                                    Prefix::Label("Opacity"),
                                     &mut shown,
                                     Scrub::whole(0.25).range(0.0..=100.0),
                                     |d| d.suffix("%").max_decimals(0),
@@ -12470,7 +12470,7 @@ impl MastikApp {
                                 let resp = ui::value_field(
                                     ui,
                                     cell,
-                                    Prefix::Text("Amount"),
+                                    Prefix::Label("Amount"),
                                     &mut amount,
                                     Scrub::fine(0.1, 1).range(range.clone()),
                                     |d| d.max_decimals(1),
@@ -12485,7 +12485,7 @@ impl MastikApp {
                                 let resp = ui::value_field(
                                     ui,
                                     cell,
-                                    Prefix::Text("Seed"),
+                                    Prefix::Label("Seed"),
                                     &mut seed,
                                     Scrub::whole(0.25)
                                         .range(f64::from(i32::MIN)..=f64::from(i32::MAX)),
@@ -12504,7 +12504,7 @@ impl MastikApp {
                             let resp = ui::value_field(
                                 ui,
                                 egui::vec2(inner, CELL),
-                                Prefix::Text("Detail"),
+                                Prefix::Label("Detail"),
                                 &mut detail,
                                 Scrub::whole(0.1).range(lo..=hi),
                                 |d| d.max_decimals(0),

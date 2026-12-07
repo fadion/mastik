@@ -2845,7 +2845,7 @@ impl MastikApp {
                     ui,
                     egui::vec2(MENU_INNER, CELL),
                     // A word: every "indent" glyph is taken by the section above.
-                    Prefix::Text("Level"),
+                    Prefix::Label("Level"),
                     &mut level,
                     Scrub::whole(0.05).range(0.0..=f64::from(MAX_LIST_LEVEL)),
                     |d| mixed_text(d.max_decimals(0), level_mixed),

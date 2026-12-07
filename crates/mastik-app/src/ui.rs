@@ -5935,12 +5935,13 @@ fn wrap_scrub(ctx: &egui::Context) {
 /// enum so a call site cannot pick the wrong size or grey.
 #[derive(Clone, Copy)]
 pub enum Prefix {
-    /// A short word — `X`, `W`, `LH`.
+    /// A symbol or an abbreviation in capitals — `X`, `W`, `LH`, `#` — at
+    /// [`PREFIX_PT`]. Nothing with a lowercase letter: that is a word, a `Label`.
     Text(&'static str),
     /// An icon glyph.
     Icon(&'static str),
-    /// A CSS property's name — `flex-grow`, `min-width` — at the unit's size
-    /// rather than [`PREFIX_PT`], so a whole word does not take the number's width.
+    /// A word — `Amount`, `Delay`, `flex-grow` — at the unit's size rather than
+    /// [`PREFIX_PT`], so a whole word does not take the number's width.
     Label(&'static str),
 }
 
@@ -13993,6 +13994,41 @@ mod keyboard_focus_tests {
 #[cfg(test)]
 mod prefix_tests {
     use super::*;
+
+    /// No `Prefix::Text` outside this file holds a lowercase letter: a word is a
+    /// `Prefix::Label`, drawn at the unit's size. `ui.rs` itself is skipped, as
+    /// its tests drive a long word through `Text` on purpose.
+    /// flip: `Prefix::Text("Delay")` back in `prototype.rs` → fails at "is a word".
+    #[test]
+    fn a_word_prefix_is_a_label() {
+        fn scan(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("src reads") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    scan(&path, bad);
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") || path.ends_with("ui.rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).expect("source reads");
+                for (n, line) in text.lines().enumerate() {
+                    let mut rest = line;
+                    while let Some(at) = rest.find("Prefix::Text(\"") {
+                        rest = &rest[at + "Prefix::Text(\"".len()..];
+                        let word = rest.split('"').next().unwrap_or_default();
+                        if word.chars().any(char::is_lowercase) {
+                            bad.push(format!("{}:{} {word}", path.display(), n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut bad = Vec::new();
+        scan(&src, &mut bad);
+        assert!(bad.is_empty(), "is a word, so a Prefix::Label: {bad:#?}");
+    }
 
     /// The rows a one-glyph run inks, top and bottom, in points within the run,
     /// read from the font atlas rather than the glyph's padded quad.

@@ -191,6 +191,8 @@ How `mastik-app` draws its window and panels: the toolkit choice, the shared wid
 
 ### Value fields
 
+- **A field's word prefix is `Prefix::Label`; `Prefix::Text` is for a symbol or capitals** (`X`, `W`, `LH`, `#`) at `PREFIX_PT` (13). Anything with a lowercase letter is a word (*Amount*, *Delay*, *By*, *Steps*) and draws at the unit's size, so it does not take the number's width. `ui::prefix_tests::a_word_prefix_is_a_label` scans the sources for it.
+
 - **A clickable unit that picks a mode opens `ui::unit_menu`** (the Layout card's sizes, a grid track's breadth): a dropdown list hung right-aligned under the unit, one row per mode with its tooltip, the mode in force lit and picking nothing, so re-picking it never writes a rounding conversion. A field whose state is *set* or *pinned* and whose primitive takes no `active` (a pinned inset, the item rows the resize receipt flipped) wears `field_row_active`'s hairline through `ui::paint_set_ring`.
 
 - **A `ui::value_field` is one box**: the prefix is a measurement and galley painted into a strip reserved beside the number (cursor advanced with `add_space(inset)`; `DragValue` sized `full - inset` with `button_padding.x` zero), not a widget laid out ahead of it. `Prefix::Text` is 13pt. The number sits beside its prefix (`Align::Min`); a metered field uses `Align::Max`.

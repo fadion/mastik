@@ -309,7 +309,7 @@ impl MastikApp {
                             let amount = ui::value_field_metered(
                                 ui,
                                 whole,
-                                Prefix::Text("Amount"),
+                                Prefix::Label("Amount"),
                                 ui::Meter::Signed((n.amount / 100.0) as f32),
                                 &mut n.amount,
                                 Scrub::whole(0.5).range(-100.0..=100.0),

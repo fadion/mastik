@@ -2834,7 +2834,7 @@ impl MastikApp {
                     let resp = ui::value_field(
                         ui,
                         size(steps_w),
-                        ui::Prefix::Text("Steps"),
+                        ui::Prefix::Label("Steps"),
                         &mut n,
                         ui::Scrub::whole(0.1).range(lo as f64..=all as f64),
                         |v| v.custom_formatter(ui::number(0)),

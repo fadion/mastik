@@ -4503,7 +4503,7 @@ impl MastikApp {
                 let resp = ui::value_field_suffixed(
                     ui,
                     egui::vec2(ui.available_width(), h),
-                    Prefix::Text("Delay"),
+                    Prefix::Label("Delay"),
                     Some(ui::Suffix {
                         text: "ms",
                         clickable: false,
@@ -4536,7 +4536,7 @@ impl MastikApp {
                 let resp = ui::value_field_suffixed(
                     ui,
                     egui::vec2(ui.available_width(), h),
-                    Prefix::Text("Hold"),
+                    Prefix::Label("Hold"),
                     Some(ui::Suffix {
                         text: "ms",
                         clickable: false,
@@ -4662,7 +4662,7 @@ impl MastikApp {
                 let resp = ui::value_field_suffixed(
                     ui,
                     egui::vec2(w, h),
-                    Prefix::Text("Past"),
+                    Prefix::Label("Past"),
                     Some(ui::Suffix {
                         text: "px",
                         clickable: false,
@@ -5707,7 +5707,7 @@ impl MastikApp {
                         let resp = ui::value_field(
                             ui,
                             egui::vec2(w, h),
-                            Prefix::Text("By"),
+                            Prefix::Label("By"),
                             &mut v,
                             Scrub::fine(0.5, 2),
                             |d| d.custom_formatter(ui::number(2)),
