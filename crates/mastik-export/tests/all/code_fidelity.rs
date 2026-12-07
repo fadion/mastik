@@ -490,6 +490,7 @@ fn the_check_names_what_a_page_draws_differently() {
     let dir = scratch("check");
     let found = fidelity::check(&doc, &res, &origins, &browser, &dir).expect("the check runs");
     assert!(found.holds(), "a page that matches: {found:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 
     let mut export = html_of(&doc, &res, &origins);
     let css = export

@@ -1245,6 +1245,7 @@ mod tests {
             app.session.doc.variables().is_empty(),
             "one step takes it all back"
         );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// A linked file edited elsewhere is counted on the next look, and its pill's
@@ -1270,6 +1271,7 @@ mod tests {
         assert!(t.from_link);
         let names: Vec<&str> = t.review.rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["space.gutter"]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// A linked file's review lands where the link was applied, not in the
@@ -1322,6 +1324,7 @@ mod tests {
         assert_eq!(brands.len(), 1, "one brand/500");
         assert_eq!(t.collection_of(brands[0].id).map(|c| c.id), Some(theme));
         assert_eq!(brands[0].cells.len(), 2, "its Light and Dark");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// The review draws frame after frame without closing itself, its rows under
@@ -1330,7 +1333,7 @@ mod tests {
     fn the_review_draws_until_escape() {
         let (ctx, mut app) = app();
         let path = temp_file("draw", FILE);
-        app.open_tokens_import(path, false);
+        app.open_tokens_import(path.clone(), false);
         let canvas = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1200.0, 760.0));
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let input = egui::RawInput {
@@ -1362,6 +1365,7 @@ mod tests {
         frame(&mut app, vec![escape]);
         assert!(app.tokens_import.is_none());
         assert!(app.session.doc.variables().is_empty(), "nothing applied");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// The list's tick boxes stand in one column with the footer's, at the card's
@@ -1371,7 +1375,7 @@ mod tests {
     fn the_list_boxes_line_up_with_the_footers() {
         let (ctx, mut app) = app();
         let path = temp_file("align", FILE);
-        app.open_tokens_import(path, false);
+        app.open_tokens_import(path.clone(), false);
         let canvas = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1200.0, 760.0));
         let mut shapes = Vec::new();
         for _ in 0..4 {
@@ -1398,6 +1402,7 @@ mod tests {
         lefts.sort_by(f32::total_cmp);
         lefts.dedup_by(|a, b| (*a - *b).abs() < 0.5);
         assert!(lefts.len() == 1, "one column: {lefts:?}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// Enter applies with nothing focused, but on a focused control it is that
@@ -1445,13 +1450,14 @@ mod tests {
         // The control: with nothing focused, Enter applies.
         app.tokens_import = None;
         ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
-        app.open_tokens_import(path, false);
+        app.open_tokens_import(path.clone(), false);
         for _ in 0..3 {
             frame(&mut app, vec![]);
         }
         assert!(ctx.memory(|m| m.focused()).is_none());
         frame(&mut app, vec![key(egui::Key::Enter)]);
         assert!(!app.session.doc.variables().is_empty(), "Enter applies");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// `Tab` walks the footer the way it reads: the link box, Cancel, then Apply.
@@ -1460,7 +1466,8 @@ mod tests {
     #[test]
     fn tab_walks_the_footer_left_to_right() {
         let (ctx, mut app) = app();
-        app.open_tokens_import(temp_file("tab", FILE), false);
+        let path = temp_file("tab", FILE);
+        app.open_tokens_import(path.clone(), false);
         let mut t = app.tokens_import.take().expect("opened");
         assert!(t.linkable, "the box is drawn");
         let frame = |t: &mut TokensImport, events: Vec<egui::Event>| {
@@ -1498,6 +1505,7 @@ mod tests {
             stops.windows(2).all(|w| w[0].center().x < w[1].center().x),
             "left to right: {stops:?}"
         );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// A click on a group's header closes that group and a second opens it;
@@ -1507,7 +1515,7 @@ mod tests {
     fn a_group_header_click_closes_and_opens_it() {
         let (ctx, mut app) = app();
         let path = temp_file("collapse", FILE);
-        app.open_tokens_import(path, false);
+        app.open_tokens_import(path.clone(), false);
         let canvas = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1200.0, 760.0));
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>, modifiers| {
             let input = crate::input::with_modifiers(
@@ -1580,6 +1588,7 @@ mod tests {
         assert!(collapsed(&app).is_empty(), "a second click opens it");
         click(&mut app, egui::Modifiers::ALT);
         assert_eq!(collapsed(&app), groups, "Alt-click closes every group");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// A `.json` dropped on the window opens the review; a browser's drop, which
@@ -1648,6 +1657,7 @@ mod tests {
         assert_eq!(read_linked(&path, 8), None, "past the cap");
         let dir = path.parent().unwrap();
         assert_eq!(read_linked(dir, MAX_READ), None, "a folder");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A file that is not tokens is refused on the status line, and nothing opens.
@@ -1655,11 +1665,12 @@ mod tests {
     fn a_file_that_is_not_tokens_is_refused() {
         let (_ctx, mut app) = app();
         let path = temp_file("refuse", "{ \"a\": 1 }");
-        app.open_tokens_import(path, false);
+        app.open_tokens_import(path.clone(), false);
         assert!(app.tokens_import.is_none());
         assert_eq!(
             app.session.status().text,
             "“tokens.json” is not design tokens: a: a group or token must be an object"
         );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

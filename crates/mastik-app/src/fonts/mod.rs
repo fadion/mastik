@@ -2722,6 +2722,7 @@ mod tests {
         // And a budget the directory is already under changes nothing.
         trim_font_cache(&dir, 250);
         assert!(middling.exists() && recent.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A cache hit stamps the file, which makes `trim_font_cache`'s order "least
@@ -2755,6 +2756,7 @@ mod tests {
             b"x",
             "and nothing was written"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The catalog gate: the absent-file case matters, or a first run never fetches.
@@ -2775,6 +2777,7 @@ mod tests {
             !is_fresh(&dir.join("no-such-file.json"), CATALOG_MAX_AGE),
             "nothing to trust, so fetch"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

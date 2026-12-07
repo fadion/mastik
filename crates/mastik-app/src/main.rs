@@ -3196,6 +3196,7 @@ mod tests {
         let png = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!(webp.dimensions(), png.dimensions());
         assert!(webp == png, "the WebP draws what the PNG does");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `--layer` repeats, `--quality` is JPEG's, and a layer is refused where the
@@ -3441,6 +3442,7 @@ mod tests {
                 "no ground, hidden={hidden}"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `--scale 2` doubles both sides of the raster, read out of the PNG header so
@@ -3791,6 +3793,7 @@ mod tests {
         std::fs::write(&bare, mastik_core::io::save(&Document::new(root)).unwrap()).unwrap();
         let err = run_export_all(&bare.to_string_lossy(), None, false, None, None).unwrap_err();
         assert!(err.contains("no layer has export settings"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A document whose every export file is skipped fails too, and creates no

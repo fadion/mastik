@@ -213,6 +213,7 @@ mod tests {
 
         write(root, ID, &file, SavedHistory::default()).unwrap();
         assert!(!root.join(HISTORY_DIR).join(format!("{ID}.json")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Purging a trashed document keeps the record while a live document carries
@@ -252,6 +253,7 @@ mod tests {
         };
         write(&dir, "../escape", "x", saved).unwrap();
         assert!(!dir.join(HISTORY_DIR).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Over the byte ceiling the oldest undo steps go first, then the farthest redo.

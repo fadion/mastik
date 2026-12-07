@@ -1209,7 +1209,7 @@ mod tests {
     /// "nothing on".
     #[test]
     fn only_what_the_person_switched_on_is_searched() {
-        let (mut app, mut engine, ..) = fixture("off");
+        let (mut app, mut engine, file, ..) = fixture("off");
         let args = json!({ "queries": ["bell"], "kind": "icons" });
         let out = now(&mut engine, &mut app, "search_assets", args.clone());
         let why = format!("{:?}", out.content);
@@ -1238,6 +1238,7 @@ mod tests {
         );
         assert_eq!(alias["results"][0]["found"], json!(1), "found by alias");
         assert_eq!(alias["results"][1]["found"], json!(0));
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A photo search a service refuses names the other services switched on,
@@ -1247,7 +1248,7 @@ mod tests {
     /// service".
     #[test]
     fn a_refused_photo_search_names_the_other_services() {
-        let (mut app, mut engine, ..) = fixture("limited");
+        let (mut app, mut engine, file, ..) = fixture("limited");
         app.prefs.assets.photo_services = vec!["unsplash".into(), "pexels".into()];
         app.prefs.assets.service = "unsplash".into();
         let key = ("unsplash", "coffee".to_owned(), Orientation::Any);
@@ -1262,6 +1263,7 @@ mod tests {
         let why = format!("{:?}", out.content);
         assert!(out.is_error && why.contains("hourly limit"), "{why}");
         assert!(why.contains("`pexels`"), "the other service: {why}");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A photo search of more queries than a call takes is refused before any
@@ -1271,7 +1273,7 @@ mod tests {
     /// on its searches instead of answering.
     #[test]
     fn too_many_photo_queries_are_refused() {
-        let (mut app, mut engine, ..) = fixture("many-queries");
+        let (mut app, mut engine, file, ..) = fixture("many-queries");
         app.prefs.assets.photo_services = vec!["unsplash".into()];
         app.prefs.assets.service = "unsplash".into();
         let queries: Vec<String> = (0..=super::PHOTO_QUERIES)
@@ -1297,6 +1299,7 @@ mod tests {
             json!({ "queries": fits, "kind": "photos" }),
         );
         assert!(!out.is_error, "{:?}", out.content);
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// An icon lands as the panel's insert does: a group named after it, its
@@ -1333,6 +1336,7 @@ mod tests {
             json!({ "asset": "icon:font-awesome/bell/Solid", "fill": [page] }),
         );
         assert!(why.is_error, "an icon fills nothing");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// An icon placed with `colour` is drawn in that ink, a `colour` naming a
@@ -1413,6 +1417,7 @@ mod tests {
             }
         }
         assert!(bound > 0, "the icon paints, bound to `ink`");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A photo query of several words that finds nothing says to use fewer.
@@ -1420,7 +1425,7 @@ mod tests {
     /// flip: the answer without its note → fails at "the note".
     #[test]
     fn a_photo_search_of_many_words_finding_none_says_why() {
-        let (mut app, mut engine, ..) = fixture("photo-none");
+        let (mut app, mut engine, file, ..) = fixture("photo-none");
         coffee(&mut app);
         let search = json!({ "queries": ["dark laptop code"], "kind": "photos" });
         let answer = waits(&mut engine, &mut app, "search_assets", search);
@@ -1435,6 +1440,7 @@ mod tests {
         engine.run_later(&mut app);
         let found = answer.try_recv().expect("answered").structured.unwrap();
         assert!(found["results"][0]["note"].is_string(), "the note: {found}");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A photo search waits for its answer and thumbnails, then answers each
@@ -1485,6 +1491,7 @@ mod tests {
             app.assets.reported,
             vec!["https://api.unsplash.com/photos/x1/download".to_string()]
         );
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A photo fills the layers asked as one *Fill with photo* step, each
@@ -1517,6 +1524,7 @@ mod tests {
             s.doc.get(rect).and_then(|n| n.credit()).is_some(),
             "credited"
         );
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// An icon placed in a kit's vendored component, or a photo filling one, is
@@ -1590,6 +1598,7 @@ mod tests {
         let held = s.doc.get(main).unwrap();
         assert!(held.children().is_empty(), "no icon landed");
         assert!(held.paint().fills.is_empty() && held.credit().is_none());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A placement into a list's copy, by `parent` or by `fill`, is refused
@@ -1647,6 +1656,7 @@ mod tests {
         );
         let inner = doc.get(inner).unwrap();
         assert!(inner.paint().fills.is_empty() && inner.credit().is_none());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A placement still downloading past the wait answers a pending id, keeps
@@ -1655,7 +1665,7 @@ mod tests {
     /// flip: `run_later` dropping a call answered pending → fails at "made".
     #[test]
     fn a_slow_download_answers_pending_and_lands_later() {
-        let (mut app, mut engine, _file, page, ..) = fixture("pending");
+        let (mut app, mut engine, file, page, ..) = fixture("pending");
         let photo = coffee(&mut app);
         searched(&mut app, &photo);
         let place = json!({ "asset": "photo:unsplash/x1", "parent": page });
@@ -1692,6 +1702,7 @@ mod tests {
             json!({ "pending": "p1" }),
         );
         assert!(again.is_error, "answered once");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// What the person changed while a placement waited is reported in its answer:
@@ -1719,6 +1730,7 @@ mod tests {
         engine.run_later(&mut app);
         let made = answer.try_recv().expect("placed").structured.unwrap();
         assert!(made.get("changed").is_some(), "changed: {made}");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A proposal that places a photo waits on its download, changes nothing,
@@ -1792,6 +1804,7 @@ mod tests {
         let s = Documents::session(&mut app, &file).unwrap();
         let why = crate::mcp::propose::apply(s, &bare).expect_err("no photo at hand");
         assert!(why.contains("no longer at hand"), "{why}");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A proposal's photo fills a layer an earlier call of it makes, named by
@@ -1830,6 +1843,7 @@ mod tests {
             s.doc.get(made).and_then(|n| n.credit()).is_some(),
             "the photo fills it"
         );
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     /// A chat searches at any level and runs a placement only at Edit; Propose

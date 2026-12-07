@@ -3610,7 +3610,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let dir = temp_root("swap-vendor");
         let (kit_id, _, badge) = file_kit(&dir);
-        let mut app = app_on(&ctx, dir);
+        let mut app = app_on(&ctx, dir.clone());
         let Slotted {
             glyph,
             row,
@@ -3681,6 +3681,7 @@ mod tests {
         assert!(shows_badge(&app), "the property's pick reaches the copy");
         assert!(app.session.undo());
         assert!(app.session.doc.vault().is_none(), "one undo, again");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// **A kit reached only through a swap reads as used** (§15 D1028 (4): *an
@@ -4214,7 +4215,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let dir = temp_root("swap-list");
         let (kit_id, _, badge) = file_kit(&dir);
-        let mut app = app_on(&ctx, dir);
+        let mut app = app_on(&ctx, dir.clone());
         let Slotted { glyph, nested, .. } = slotted(&mut app);
         let k = crate::kits::index::kits_in(&app.library, app.session.doc.meta().id.as_deref())
             .into_iter()
@@ -4289,6 +4290,7 @@ mod tests {
             ],
             "one heading per kit"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A set of two variants, *State: Default, Hover*, Default the default, and

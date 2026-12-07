@@ -11599,6 +11599,7 @@ mod tests {
             0,
             "a refresh is what moves it, and every writer of .trash owes one"
         );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A card with nothing edited writes nothing and rescans nothing; a changed card

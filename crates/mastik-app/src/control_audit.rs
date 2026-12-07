@@ -2413,14 +2413,10 @@ fn sweep_on(theme: Theme) {
     let mut app = with_a_rect(&ctx);
     let (found, compare_rows) = swept(&ctx, &mut app, |_, a| compared(a, &scratch));
     check("compare", app, found);
-    // The tokens import review, on a file in its own folder per theme: two
+    // The tokens import review, on a file in the theme's scratch folder: two
     // groups of rows, the filters, and the link box in the footer. It runs
     // before Version history, whose audit borrows `faults` past `check`.
-    let tokens = std::env::temp_dir().join(format!(
-        "mastik-audit-tokens-{}-{}",
-        std::process::id(),
-        matches!(theme, Theme::Dark)
-    ));
+    let tokens = scratch.join("tokens");
     std::fs::create_dir_all(&tokens).unwrap();
     let tokens = tokens.join("tokens.json");
     std::fs::write(

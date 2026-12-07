@@ -1334,6 +1334,7 @@ pub(crate) mod tests {
         let w = app.kits_waiting(true);
         assert_eq!(w.len(), 1, "the kit waits");
         assert_eq!((w[0].held, w[0].kit.version, w[0].mains), (4, 5, 0));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     pub(crate) fn settle_for_accept(app: &mut MastikApp) {

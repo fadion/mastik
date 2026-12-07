@@ -16582,9 +16582,11 @@ mod library_wiring_tests {
         app.open_path(&path);
         assert_eq!(app.session.document_title(), "Old hero sketch");
 
-        let fresh = app_at(&ctx, temp_root("title-fresh"));
+        let fresh_root = temp_root("title-fresh");
+        let fresh = app_at(&ctx, fresh_root.clone());
         assert_eq!(fresh.session.document_title(), "Untitled");
         let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&fresh_root);
     }
 
     /// Settings sits `TOP_GAP` from the update pill on both screens, measured from
@@ -16621,7 +16623,8 @@ mod library_wiring_tests {
 
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
-        let mut app = app_at(&ctx, temp_root("pill-gap"));
+        let root = temp_root("pill-gap");
+        let mut app = app_at(&ctx, root.clone());
         app.updater = crate::update::Updater::ready("9.9.9");
         let mut editor = Vec::new();
         let mut library = Vec::new();
@@ -16640,6 +16643,7 @@ mod library_wiring_tests {
             (library - editor).abs() < 0.5,
             "the library's gap {library} against the editor's {editor}"
         );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Every string the top bar painted this pass; the crumb is three separate
