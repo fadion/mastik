@@ -191,21 +191,11 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [f32; 3] {
 
 fn hex(s: &str) -> Option<Typed> {
     let s = s.strip_prefix('#').unwrap_or(s).trim();
-    if !s.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let digit = |i: usize, n: usize| u8::from_str_radix(&s[i..i + n], 16).ok();
-    // `F` means `FF`, not `F0`: 0x11 per step, so `FFF` is white.
-    let short = |i| digit(i, 1).map(|v| unit(v * 17));
-    let long = |i| digit(i, 2).map(unit);
-    let (rgb, alpha) = match s.len() {
-        3 => ([short(0)?, short(1)?, short(2)?], None),
-        4 => ([short(0)?, short(1)?, short(2)?], Some(short(3)?)),
-        6 => ([long(0)?, long(2)?, long(4)?], None),
-        8 => ([long(0)?, long(2)?, long(4)?], Some(long(6)?)),
-        _ => return None,
-    };
-    Some(Typed { rgb, alpha })
+    let (rgb, alpha) = mastik_core::words::parse_hex(s)?;
+    Some(Typed {
+        rgb: rgb.map(unit),
+        alpha: alpha.map(unit),
+    })
 }
 
 /// The CSS named colours, `transparent` aside.

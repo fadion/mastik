@@ -105,20 +105,8 @@ fn tighten_gradient(map: &mut Map<String, Value>) {
 
 /// A colour written `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
 pub(crate) fn hex_colour(s: &str) -> Option<peniko::Color> {
-    let digits = s.strip_prefix('#')?;
-    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let nibble = |i: usize| u8::from_str_radix(&digits[i..=i], 16).ok().map(|n| n * 17);
-    let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
-    let [r, g, b, a] = match digits.len() {
-        3 => [nibble(0)?, nibble(1)?, nibble(2)?, 255],
-        4 => [nibble(0)?, nibble(1)?, nibble(2)?, nibble(3)?],
-        6 => [byte(0)?, byte(2)?, byte(4)?, 255],
-        8 => [byte(0)?, byte(2)?, byte(4)?, byte(6)?],
-        _ => return None,
-    };
-    Some(peniko::Color::from_rgba8(r, g, b, a))
+    let ([r, g, b], a) = crate::words::parse_hex(s.strip_prefix('#')?)?;
+    Some(peniko::Color::from_rgba8(r, g, b, a.unwrap_or(255)))
 }
 
 /// A colour's components as `#rrggbb`, or `#rrggbbaa` when not opaque, each

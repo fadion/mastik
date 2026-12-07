@@ -28,9 +28,41 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
+/// Hex digits, without their `#`, read as a colour's bytes: `rgb`, `rgba`,
+/// `rrggbb` or `rrggbbaa`, the alpha `None` when the digits give none. A short
+/// digit is doubled, so `F` is `FF` and `FFF` is white. `None` for any other
+/// length or a non-hex digit; the caller owns the prefix and the trimming.
+pub fn parse_hex(digits: &str) -> Option<([u8; 3], Option<u8>)> {
+    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let short = |i: usize| u8::from_str_radix(&digits[i..=i], 16).ok().map(|n| n * 17);
+    let long = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+    Some(match digits.len() {
+        3 => ([short(0)?, short(1)?, short(2)?], None),
+        4 => ([short(0)?, short(1)?, short(2)?], Some(short(3)?)),
+        6 => ([long(0)?, long(2)?, long(4)?], None),
+        8 => ([long(0)?, long(2)?, long(4)?], Some(long(6)?)),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The four lengths, the doubled short digit, and the refusals.
+    #[test]
+    fn hex_digits_read_as_bytes() {
+        assert_eq!(parse_hex("fff"), Some(([255, 255, 255], None)));
+        assert_eq!(parse_hex("1234"), Some(([0x11, 0x22, 0x33], Some(0x44))));
+        assert_eq!(parse_hex("0A0b0C"), Some(([10, 11, 12], None)));
+        assert_eq!(parse_hex("00000080"), Some(([0, 0, 0], Some(0x80))));
+        assert_eq!(parse_hex("12345"), None);
+        assert_eq!(parse_hex("ggg"), None);
+        assert_eq!(parse_hex("é0"), None);
+        assert_eq!(parse_hex(""), None);
+    }
 
     #[test]
     fn a_number_reads_at_three_places_trimmed_and_never_minus_zero() {
