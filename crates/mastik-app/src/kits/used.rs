@@ -53,12 +53,13 @@ impl MastikApp {
     /// Every kit this document vendors from, by name.
     pub(crate) fn kits_used(&self) -> Vec<Used> {
         let doc = &self.session.doc;
-        let Some(vault) = doc.vault().and_then(|v| doc.get(v)) else {
-            return Vec::new();
-        };
+        let tops: &[NodeId] = doc
+            .vault()
+            .and_then(|v| doc.get(v))
+            .map_or(&[], |v| v.children());
         let library = kits_in(&self.library, doc.meta().id.as_deref());
         let mut out: Vec<Used> = Vec::new();
-        for top in vault.children() {
+        for top in tops {
             let Some(o) = doc.get(*top).and_then(|n| n.origin()) else {
                 continue;
             };
@@ -103,6 +104,35 @@ impl MastikApp {
                         instances,
                         tops: vec![*top],
                         held: o.version,
+                        latest: found.map(|k| k.version),
+                    });
+                }
+            }
+        }
+        // A kit that gave only variables or styles is used too, and its update
+        // is offered as any kit's is.
+        let tokens = (doc.variables().iter().filter_map(|v| v.origin.as_ref()))
+            .map(|o| (o.kit.as_str(), o.version))
+            .chain(
+                (doc.styles().iter().filter_map(|s| s.origin.as_ref()))
+                    .map(|o| (o.kit.as_str(), o.version)),
+            );
+        for (kit, version) in tokens {
+            match out.iter_mut().find(|u| u.kit == kit) {
+                Some(u) if u.tops.is_empty() => u.held = u.held.min(version),
+                Some(_) => {}
+                None => {
+                    let found = library.iter().find(|k| k.id == kit);
+                    out.push(Used {
+                        kit: kit.to_owned(),
+                        name: found.map_or_else(|| "Kit".into(), |k| k.name.clone()),
+                        location: match found {
+                            Some(_) => "Library".into(),
+                            None => "Not in your library folder".into(),
+                        },
+                        instances: 0,
+                        tops: Vec::new(),
+                        held: version,
                         latest: found.map(|k| k.version),
                     });
                 }
@@ -188,7 +218,13 @@ impl MastikApp {
                                 {
                                     act = Some(Act::Accept(u.kit.clone()));
                                 }
-                                if crate::ui::menu_item(ui, icon::LINK_BREAK, "Make all local…", H)
+                                let row =
+                                    crate::ui::MenuRow::new(icon::LINK_BREAK, "Make all local…")
+                                        .enabled(!u.tops.is_empty());
+                                if crate::ui::menu_row(ui, row, H)
+                                    .on_disabled_hover_text(
+                                        "This kit gave only variables or styles, no components",
+                                    )
                                     .clicked()
                                 {
                                     act = Some(Act::MakeAllLocal(u.kit.clone()));

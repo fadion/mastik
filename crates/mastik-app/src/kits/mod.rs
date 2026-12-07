@@ -103,11 +103,12 @@ pub(crate) const ICON_PACK_TIP: &str =
 impl MastikApp {
     /// Whether the document vendors anything from a kit — when *Kits used…* is offered.
     pub(crate) fn uses_kits(&self) -> bool {
-        self.session
-            .doc
-            .vault()
-            .and_then(|v| self.session.doc.get(v))
+        let doc = &self.session.doc;
+        doc.vault()
+            .and_then(|v| doc.get(v))
             .is_some_and(|v| !v.children().is_empty())
+            || doc.variables().iter().any(|v| v.origin.is_some())
+            || doc.styles().iter().any(|s| s.origin.is_some())
     }
 
     /// This document's kit mark, when it is a kit that is sharing — what the top

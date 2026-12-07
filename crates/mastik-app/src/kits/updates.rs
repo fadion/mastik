@@ -1302,6 +1302,14 @@ pub(crate) mod tests {
         let w = app.kits_waiting(true);
         assert_eq!(w.len(), 1, "the kit waits");
         assert_eq!((w[0].held, w[0].kit.version, w[0].mains), (4, 5, 0));
+        // *Kits used* lists it too, as the update it offers says it is used.
+        // flip: `kits_used` without its tokens loop → fails at "listed".
+        let used = app.kits_used();
+        assert_eq!(used.len(), 1, "listed");
+        assert_eq!(
+            (used[0].status(), used[0].tops.is_empty()),
+            ("v5 waiting".to_owned(), true)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
