@@ -134,7 +134,7 @@ fn one(update: &Update, lib: &Library, file: &str) -> Result<(String, i32), Stri
                 None => ("up to date".into(), 0),
             });
         }
-        Err(why) => (not_accepted_words(why, "leaving out --kit"), 1),
+        Err(why) => (not_accepted_words(&s.doc, why, "leaving out --kit"), 1),
         Ok(Some(mut accepted)) => {
             let before = tokens(&s.doc);
             // Committed in memory for a dry run too, to count what it changes.

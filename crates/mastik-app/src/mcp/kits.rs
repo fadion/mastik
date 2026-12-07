@@ -369,24 +369,25 @@ pub(crate) fn prepare_accept(
     }))
 }
 
-/// What a refused kit update says. `whole` is how to accept every kit's
-/// update instead, in the caller's terms.
-pub(crate) fn not_accepted_words(why: NotAccepted, whole: &str) -> String {
+/// What a refused kit update says, in the window's words (`kits::updates`).
+/// `whole` is how to accept every kit's update instead, in the caller's terms.
+pub(crate) fn not_accepted_words(doc: &Document, why: NotAccepted, whole: &str) -> String {
     match why {
         NotAccepted::Unreadable(why) => format!("Nothing was updated: {why}"),
         NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), true) => {
             format!("This update needs another kit's too; accept every kit's by {whole}")
         }
         NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), false) => {
-            "This update needs a newer version of another kit it uses, which is not in the \
+            "This update needs a newer version of another kit it uses, which is not in your \
              library"
                 .to_owned()
         }
-        NotAccepted::Kit(KitError::Circular(_), _) => {
-            "This update uses this document's own components, so it cannot be taken here".to_owned()
+        NotAccepted::Kit(KitError::Circular(own), _) => {
+            let own = doc.get(own).map_or("component", |n| n.name());
+            format!("This update uses this kit's own {own}, so it cannot be taken here")
         }
         NotAccepted::Kit(..) => {
-            "The kit update could not be applied: its published components are incomplete"
+            "The kit update could not be applied — its published components are incomplete"
                 .to_owned()
         }
     }
@@ -402,7 +403,7 @@ fn accept(s: &mut EditorSession, lib: &Library, call: &Call) -> Result<Answer, S
         None => None,
     };
     let Some(update) = prepare_accept(s, lib, only.as_deref())
-        .map_err(|why| not_accepted_words(why, "leaving out `kit`"))?
+        .map_err(|why| not_accepted_words(&s.doc, why, "leaving out `kit`"))?
     else {
         return Ok(Answer::Json(json!({ "accepted": [] })));
     };
@@ -664,6 +665,47 @@ mod tests {
     use mastik_mcp::wire::{Content, Output};
     use serde_json::{Value, json};
     use std::path::PathBuf;
+
+    /// An agent's and the CLI's refused kit update say what the window says: a
+    /// circular update names the kit's own component, and a missing kit is not
+    /// in *your* library.
+    /// flip: `not_accepted_words`' circular arm back to "this document's own
+    /// components" → fails at "names the component".
+    #[test]
+    fn a_refused_update_says_what_the_window_says() {
+        use super::{NotAccepted, not_accepted_words};
+        use mastik_core::kit::KitError;
+        let mut ids = mastik_core::IdSource::new(0x4C);
+        let page = ids.mint();
+        let mut doc = mastik_core::Document::new(page);
+        let button = ids.mint();
+        doc.apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: button,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Group,
+                transform: None,
+                name: Some("Button".into()),
+            },
+        ]))
+        .unwrap();
+        let said = not_accepted_words(
+            &doc,
+            NotAccepted::Kit(KitError::Circular(button), false),
+            "",
+        );
+        assert_eq!(
+            said, "This update uses this kit's own Button, so it cannot be taken here",
+            "names the component"
+        );
+        let said = not_accepted_words(
+            &doc,
+            NotAccepted::Kit(KitError::NeedsUpdate(button), false),
+            "",
+        );
+        assert!(said.ends_with("which is not in your library"), "{said}");
+    }
 
     fn send(engine: &mut Engine, docs: &mut Headless, tool: &str, args: Value) -> Output {
         let (reply, _answer) = std::sync::mpsc::sync_channel(1);
