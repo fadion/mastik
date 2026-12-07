@@ -348,6 +348,16 @@ pub mod color {
         }
     }
 
+    /// The black wash under words laid over a document's pixels: a library
+    /// card's chips, Compare's *Then* and *Now* tags. Dark in either theme, so
+    /// its ink is [`on_scrim`]'s.
+    pub const SCRIM: Color32 = Color32::from_black_alpha(150);
+    /// [`SCRIM`] deepened for words read across a whole screen: present mode's
+    /// counter and page chip.
+    pub const SCRIM_STRONG: Color32 = Color32::from_black_alpha(180);
+    /// A keycap's lower lip (`ui::keycap`), the shadow of a key's edge.
+    pub const KEYCAP_LIP: Color32 = Color32::from_black_alpha(90);
+
     /// `ink` as the dark theme paints it, for ink on a fixed black wash — present
     /// mode's counter, a library card's chips. The wash stays dark in either
     /// theme, so the ink on it must stay light.
@@ -724,7 +734,7 @@ pub mod icon {
     /// The Library: its grid-view toggle (against `ROWS` for the list) and Ctrl+K's
     /// *Go to the library*.
     pub const SQUARES_FOUR: &str = "\u{e464}";
-    /// The Pencil tool, its cursor and *Draw path*; the dashboard's *Edit
+    /// The Pencil tool, its cursor and its *Add path* / *Edit path*; the dashboard's *Edit
     /// project*; a History step with no glyph of its own.
     pub const PENCIL_SIMPLE: &str = "\u{e3b4}";
     /// A slice's glyph.
@@ -738,8 +748,6 @@ pub mod icon {
     pub const FLOPPY_DISK: &str = "\u{e248}"; // save, and a saved export preset
     pub const MAGNIFYING_GLASS_MINUS: &str = "\u{e30e}";
     pub const X: &str = "\u{e4f6}"; // close / remove a paint row
-    // The import card's: clearing its field, and the line under it.
-    pub const X_CIRCLE: &str = "\u{e4f8}";
     pub const INFO: &str = "\u{e2ce}";
     /// Mirror in x (and a gradient's stops).
     ///
@@ -873,7 +881,7 @@ pub mod icon {
     pub const GLOBE: &str = "\u{f035}";
     pub const MAGNET: &str = "\u{e680}"; // the Snap menu
     /// The transform origin, in two states. `CROSSHAIR_SIMPLE` is the read-only
-    /// marker, the Transform panel's toggle, *Move pivot* and *Reset origin*; `CROSSHAIR`, the same reticle with
+    /// marker, the Transform panel's toggle, *Move origin* and *Reset origin*; `CROSSHAIR`, the same reticle with
     /// a filled centre, is the marker while it can be dragged. One glyph in the
     /// panel and on the canvas, so the button names the thing it arms rather than
     /// describing it, and the fill says whether it is live.
@@ -1424,6 +1432,11 @@ pub mod icon {
     /// quarter-turn arrow over its shoulder. Not [`ROTATE_RIGHT`], which turns a
     /// layer, nor [`PHONE`], which plays on one.
     pub const TURN_DEVICE: &str = "\u{f092}";
+    /// Turning a crop's aspect between portrait and landscape: an upright
+    /// rectangle with [`TURN_DEVICE`]'s quarter-turn arrow over its shoulder. Not
+    /// [`TURN_DEVICE`], whose handset is a prototype's device, nor
+    /// `ARROWS_CLOCKWISE`, which reverses.
+    pub const ASPECT_TURN: &str = "\u{f0b4}";
     /// A row of a table changed: *Edit row*, a table's rows with a pencil
     /// where [`ROWS_PLUS_BOTTOM`] has its plus. Not [`PENCIL_SIMPLE`], which
     /// renames.
@@ -1519,7 +1532,6 @@ pub mod icon {
         ("floppy-disk", FLOPPY_DISK),
         ("magnifying-glass-minus", MAGNIFYING_GLASS_MINUS),
         ("x", X),
-        ("x-circle", X_CIRCLE),
         ("info", INFO),
         ("flip-horizontal", FLIP_HORIZONTAL),
         ("flip-vertical", FLIP_VERTICAL),
@@ -1783,6 +1795,7 @@ pub mod icon {
         ("record", RECORD),
         ("phone", PHONE),
         ("turn-device", TURN_DEVICE),
+        ("aspect-turn", ASPECT_TURN),
         ("rows-pencil", ROWS_PENCIL),
         ("prototype", PROTOTYPE),
     ];
@@ -2532,20 +2545,32 @@ mod tests {
                 assert!(c >= 4.5, "{theme:?}: {name} is {c:.2}, under 4.5");
             }
             // Ink on its fixed black wash, over the lightest and darkest artwork:
-            // present mode's pills (180), a library card's chips (150). A mark's
-            // hue on a wash over white is a short chip word, so its floor is low.
+            // present mode's pills (`SCRIM_STRONG`), a library card's chips
+            // (`SCRIM`). A mark's hue on a wash over white is a short chip word, so
+            // its floor is low.
             for (name, ink, wash, floor) in [
-                ("strong", color::on_scrim(text::strong), 180, 4.5),
-                ("kit", color::on_scrim(|| color::text_a(179)), 150, 3.0),
-                ("danger", color::on_scrim(color::danger), 150, 1.5),
-                ("warn", color::on_scrim(color::warn), 150, 1.5),
+                (
+                    "strong",
+                    color::on_scrim(text::strong),
+                    color::SCRIM_STRONG,
+                    4.5,
+                ),
+                (
+                    "kit",
+                    color::on_scrim(|| color::text_a(179)),
+                    color::SCRIM,
+                    3.0,
+                ),
+                ("danger", color::on_scrim(color::danger), color::SCRIM, 1.5),
+                ("warn", color::on_scrim(color::warn), color::SCRIM, 1.5),
             ] {
                 for art in [egui::Color32::WHITE, egui::Color32::BLACK] {
-                    let ground = over(egui::Color32::from_black_alpha(wash), art);
+                    let ground = over(wash, art);
                     let c = contrast(ink, ground);
                     assert!(
                         c >= floor,
-                        "{theme:?}: {name} on a {wash} wash over {art:?} is {c:.2}"
+                        "{theme:?}: {name} on a {} wash over {art:?} is {c:.2}",
+                        wash.a()
                     );
                 }
             }

@@ -10,9 +10,8 @@
 use crate::app::MastikApp;
 use crate::batch_rename::row;
 use crate::clean_up_box::layer_name;
-use crate::settings::{ROW_GAP, SWITCH_H};
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FieldButton, MenuRow};
+use crate::ui::{self, CARD_ROW_GAP, FieldButton, MenuRow};
 use eframe::egui;
 use mastik_core::content_fill::{
     self as fill, AvatarStyle, Group, Kind, Options, Plan, TableContent, Value,
@@ -22,7 +21,7 @@ use mastik_core::{Document, NodeId, NodeKind};
 /// The box's width, batch rename's and Clean up's.
 const W: f32 = 520.0;
 const GAP: f32 = 10.0;
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// A preview row: taller than a menu row, since each holds a [`KIND_H`] combo
 /// and stacked combos with no air between them read as one column of fields.
 const ROW_H: f32 = KIND_H + 8.0;
@@ -534,9 +533,9 @@ impl MastikApp {
         let mut hover: (Vec<NodeId>, bool) = (Vec::new(), false);
         let mut clicked: Option<NodeId> = None;
         let doc = &self.session.doc;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "fill-content", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Fill with content") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "fill-content", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Fill with content") {
                 act = Act::Cancel;
             }
             egui::Frame::NONE
@@ -553,7 +552,7 @@ impl MastikApp {
                     table_rows_row(ui, doc, &mut b);
                     // The switches stand at every switch column's pitch, as Clean
                     // up's do; the gap above them was laid with the Content row.
-                    ui.spacing_mut().item_spacing.y = ROW_GAP;
+                    ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
                     records_row(ui, doc, &mut b);
                     emails_row(ui, &mut b);
                     avatars_row(ui, &mut b);
@@ -1089,9 +1088,9 @@ fn refused_cells(plan: &Plan, doc: &Document) -> Vec<String> {
 fn records_row(ui: &mut egui::Ui, doc: &Document, b: &mut FillBox) {
     let noun = record_noun(&b.every, doc);
     let note = records_label(&b.every, doc).unwrap_or_default();
-    row(ui, "Records", SWITCH_H, |ui| {
+    row(ui, "Records", ui::SWITCH_ROW_H, |ui| {
         let label = format!("Keep each {noun}'s values together");
-        if ui::switch_row_noted(ui, &label, &note, b.opts.records, SWITCH_H)
+        if ui::switch_row_noted(ui, &label, &note, b.opts.records)
             .on_hover_text("A row's email is built from its name, its city from its postcode")
             .clicked()
         {
@@ -1101,16 +1100,10 @@ fn records_row(ui: &mut egui::Ui, doc: &Document, b: &mut FillBox) {
 }
 
 fn emails_row(ui: &mut egui::Ui, b: &mut FillBox) {
-    row(ui, "Emails", SWITCH_H, |ui| {
-        if ui::switch_row_noted(
-            ui,
-            "Use example.com addresses",
-            "",
-            b.opts.example_emails,
-            SWITCH_H,
-        )
-        .on_hover_text("A domain reserved for examples, which reaches no one")
-        .clicked()
+    row(ui, "Emails", ui::SWITCH_ROW_H, |ui| {
+        if ui::switch_row_noted(ui, "Use example.com addresses", "", b.opts.example_emails)
+            .on_hover_text("A domain reserved for examples, which reaches no one")
+            .clicked()
         {
             b.opts.example_emails = !b.opts.example_emails;
         }
@@ -1125,10 +1118,10 @@ fn avatars_row(ui: &mut egui::Ui, b: &mut FillBox) {
         .filter(|r| r.shape && r.kind == Some(Kind::Avatar))
         .count();
     // Each shape's style is picked on its own row in the preview.
-    row(ui, "Avatars", SWITCH_H, |ui| {
+    row(ui, "Avatars", ui::SWITCH_ROW_H, |ui| {
         let on = b.opts.avatars.is_some();
         let label = ui::count(shapes, "shape");
-        if ui::switch_row_noted(ui, &label, "", on, SWITCH_H)
+        if ui::switch_row_noted(ui, &label, "", on)
             .on_hover_text("Shapes named Avatar or Headshot, or just Photo or Profile picture")
             .clicked()
         {
@@ -1149,7 +1142,7 @@ fn preview(
     hover: &mut (Vec<NodeId>, bool),
     clicked: &mut Option<NodeId>,
 ) {
-    let (rect, y) = crate::settings::card_section_head(ui, W, "Preview", None);
+    let (rect, y) = crate::ui::card_section_head(ui, W, "Preview", None);
     let die = egui::Rect::from_center_size(
         egui::pos2(rect.right() - PAD - DIE / 2.0 + 4.0, y),
         egui::vec2(DIE, DIE),
@@ -1482,7 +1475,7 @@ fn foot(ui: &mut egui::Ui, changes: usize, why_not: Option<&str>) -> Option<Act>
         Some(_) => FieldButton::Disabled,
     };
     let buttons = [("Cancel", FieldButton::Off), (go.as_str(), state)];
-    match crate::settings::card_foot(ui, W, "Esc closes", &buttons, why_not) {
+    match crate::ui::card_foot(ui, W, "Esc closes", &buttons, why_not) {
         Some(0) => Some(Act::Cancel),
         Some(_) => Some(Act::Run),
         None => None,

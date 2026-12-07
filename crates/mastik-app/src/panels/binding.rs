@@ -1245,7 +1245,8 @@ impl MastikApp {
             .cloned();
         let mut chosen: Option<VarId> = None;
         let mut scope_of: Option<VarId> = None;
-        let pos = ui::dropdown_place(ctx, c.under, egui::vec2(LIST_W, VAR_LIST_H + 40.0), 6.0);
+        let size = egui::vec2(LIST_W, VAR_LIST_H + 40.0);
+        let pos = ui::dropdown_place(ctx, c.under, size, ui::PopupGap::Menu);
         let rect = egui::Area::new(egui::Id::unique("var-complete"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
@@ -1411,9 +1412,13 @@ impl MastikApp {
                     if let Some(m) = &mode {
                         ui.add_space(2.0);
                         ui.label(
-                            egui::RichText::new(format!("{} · ↑↓ preview · ↵ bind", m.name))
-                                .size(ui::CAPTION_PT)
-                                .color(theme::text::faint()),
+                            egui::RichText::new(format!(
+                                "{} · {}",
+                                m.name,
+                                crate::input::keys("↑↓ to preview · Enter to bind")
+                            ))
+                            .size(ui::CAPTION_PT)
+                            .color(theme::text::faint()),
                         );
                     }
                 });
@@ -1784,7 +1789,7 @@ impl MastikApp {
         let mut field = None;
         let table = self.session.doc.variables();
         let font = egui::FontId::proportional(ui::CONTROL_PT);
-        ui::field_row(ui, egui::vec2(w, 28.0), |ui| {
+        ui::field_row(ui, egui::vec2(w, ui::CONTROL_H), |ui| {
             let (strip, lead) = ui::prefix_strip(ui, key.prefix());
             ui::paint_prefix(ui.painter(), strip, lead, theme::text::faint());
             // The refused tail dims as it is typed (§15 D1044).
@@ -1792,14 +1797,11 @@ impl MastikApp {
                 let at = refused(table, key.kind(), buf.as_str()).map(|r| r.1);
                 refusal_galley(ui, buf.as_str(), at, &font)
             };
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-            )]
-            let out = ui::edit_frame(ui, &font, 28.0 - ui::FIELD_BORDER_H, 0.0).show(
+            let pad = ui::edit_frame(ui, &font, ui::CONTROL_H - ui::FIELD_BORDER_H, 0.0);
+            let out = pad.show(
                 ui,
                 f32::INFINITY,
-                egui::TextEdit::singleline(&mut rt.text)
+                pad.single_line(&mut rt.text)
                     .id(edit_id)
                     .font(font.clone())
                     .layouter(&mut layouter),

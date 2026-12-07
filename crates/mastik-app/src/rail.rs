@@ -18,7 +18,7 @@ use mastik_core::chart::ChartKind;
 pub(crate) const HOLD_S: f64 = 0.45;
 
 /// The members' row: its buttons, the room between them, and the card's padding.
-const BUTTON: f32 = 30.0;
+const BUTTON: f32 = ui::IconButton::Rail.box_size();
 const GAP: f32 = 2.0;
 const PAD: f32 = 4.0;
 
@@ -127,7 +127,7 @@ impl Member {
             Self::Pen => "Pen (P)",
             Self::Pencil => "Pencil (Shift+P)",
             Self::ShapeBuilder => {
-                "Shape builder — drag across overlaps to merge, Alt to remove (Shift+M)"
+                "Shape builder — drag across overlaps to merge, Alt+drag to remove (Shift+M)"
             }
             Self::Knife => "Knife — drag through shapes to cut them",
             Self::Chart(kind) => match kind {
@@ -286,7 +286,7 @@ impl MastikApp {
             ui,
             shown.glyph(),
             BUTTON,
-            20.0,
+            ui::IconButton::Rail.glyph_pt(),
             self.rail_armed(shown),
             true,
         );
@@ -365,8 +365,9 @@ impl MastikApp {
                         for &m in members {
                             let lit = dragged_over.map_or(m == shown, |d| d == m);
                             let usable = self.rail_usable(m);
-                            let resp = ui::icon_button(ui, m.glyph(), BUTTON, 20.0, lit, true)
-                                .on_hover_text(crate::input::keys(&rail_tip(m, usable)));
+                            let resp =
+                                ui::icon_button_as(ui, m.glyph(), ui::IconButton::Rail, lit, true)
+                                    .on_hover_text(crate::input::keys(&rail_tip(m, usable)));
                             if resp.clicked() {
                                 picked = Some(m);
                             }

@@ -18,7 +18,7 @@ use crate::menu::{Nav as MenuNav, navigate_index, pointer_moved};
 use crate::settings;
 use crate::theme;
 use crate::theme::{color, icon};
-use crate::ui::{self, FieldButton, icon_button};
+use crate::ui::{self, FieldButton};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 
@@ -397,7 +397,7 @@ fn search_row_texts(
     meta: Meta<'_>,
 ) {
     let meta_font = egui::FontId::proportional(ui::CAPTION_PT);
-    let mut right = row.right() - 10.0;
+    let mut right = row.right() - ui::MENU_ROW_INSET;
     let g = match meta {
         Meta::Plain("") => None,
         Meta::Plain(word) => {
@@ -414,7 +414,7 @@ fn search_row_texts(
         );
         right -= 12.0;
     }
-    let left = row.left() + 30.0;
+    let left = row.left() + ui::MENU_LABEL_X;
     let mut job = crate::palette::lit_label(
         label,
         lit,
@@ -438,10 +438,56 @@ const FIELD_LABEL_H: f32 = 12.0;
 const ALL_PROJECTS: &str = "All projects";
 /// The project filter's closed button; longer project names elide.
 const FILTER_W: f32 = 132.0;
-/// The filter's dropdown, wider than the button.
+/// The filter's dropdown, wider than the button. Fixed, as the library's menus
+/// are: their height is laid before they show, by `anchored_menu`, and a project
+/// name past it elides.
 const FILTER_MENU_W: f32 = 190.0;
-/// A project's colour chip, in the filter and its menu: 7×7.
-const DOT: f32 = 7.0;
+/// A file's `⋯` menu, narrower than [`FILTER_MENU_W`]: these are verbs, those
+/// project names; an editor's name past it elides.
+const FILE_MENU_W: f32 = 170.0;
+/// A project's colour mark's diameter: one round dot wherever a project shows
+/// (the sidebar, search, the filter and its menu, a project card and header,
+/// *Move to project*), drawn by [`project_dot`].
+const DOT: f32 = 8.0;
+
+/// A project's colour mark, centred on `at`.
+fn project_dot(p: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
+    p.circle_filled(at, DOT / 2.0, ink);
+}
+
+/// *New project*'s and *Edit project*'s row of colours to pick from, the
+/// picked one (`chosen`, an index into `PROJECT_COLORS`) ringed as any chip
+/// picked among several is (`ui::paint_chip_ring`), a hovered one lifted by a
+/// faint ring. The index clicked, if any.
+fn project_colours(ui: &mut egui::Ui, chosen: Option<usize>) -> Option<usize> {
+    const SIDE: f32 = 20.0;
+    const SWATCH_R: f32 = 8.0;
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (i, hex) in project::PROJECT_COLORS.iter().enumerate() {
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::Vec2::splat(SIDE), egui::Sense::click());
+            let p = ui.painter();
+            let chip =
+                egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(SWATCH_R * 2.0));
+            p.circle_filled(chip.center(), SWATCH_R, swatch(hex));
+            if chosen == Some(i) {
+                ui::paint_chip_ring(p, chip, SWATCH_R);
+            } else if resp.hovered() {
+                p.circle_stroke(
+                    chip.center(),
+                    SWATCH_R + 0.75,
+                    egui::Stroke::new(1.5, color::hover()),
+                );
+            }
+            if resp.on_hover_text(hex.to_uppercase()).clicked() {
+                out = Some(i);
+            }
+        }
+    });
+    out
+}
 
 /// A library menu's keyboard state: the highlighted row and the key read with the
 /// frame's keys (`MastikApp::dashboard_keys`), for [`anchored_menu`] to act on.
@@ -563,7 +609,7 @@ fn anchored_menu(
         // Right edges together, above the anchor when below has no room.
         let span =
             egui::Rect::from_x_y_ranges(anchor.right() - w..=anchor.right(), anchor.y_range());
-        ui::dropdown_place(ui.ctx(), span, egui::vec2(w, h), ui::MENU_GAP)
+        ui::dropdown_place(ui.ctx(), span, egui::vec2(w, h), ui::PopupGap::Menu)
     };
     let area = egui::Area::new(id)
         .order(egui::Order::Foreground)
@@ -1180,16 +1226,10 @@ impl MastikApp {
                             let pill = self.updater.state().label().is_some();
                             ui.spacing_mut().item_spacing.x =
                                 if pill { crate::app::TOP_GAP } else { 12.0 };
-                            if icon_button(
-                                ui,
-                                icon::SLIDERS,
-                                crate::settings::SETTINGS_BOX,
-                                crate::settings::SETTINGS_GLYPH,
-                                false,
-                                true,
-                            )
-                            .on_hover_text("Library settings")
-                            .clicked()
+                            let role = crate::settings::SETTINGS_ROLE;
+                            if ui::icon_button_as(ui, icon::SLIDERS, role, false, true)
+                                .on_hover_text("Library settings")
+                                .clicked()
                                 && !self.dash.menu_was_up
                             {
                                 self.library_settings = Some(LibrarySettings::from_prefs(
@@ -1299,13 +1339,9 @@ impl MastikApp {
         if self.dash.search.is_none() {
             let mut idle = String::new();
             let (edit, _) = field(ui, &mut idle);
-            ui.painter().text(
-                egui::pos2(rect.right() - ui::FIELD_PAD_X, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                crate::input::keys("Ctrl+K").replace('+', " + "),
-                egui::FontId::proportional(ui::CAPTION_PT),
-                theme::text::faint(),
-            );
+            // The chord as the dropdown under the field shows its keys: a keycap.
+            let right = rect.right() - ui::FIELD_PAD_X;
+            ui::chord_caps(ui.painter(), right, rect.center().y, "Ctrl+K", true);
             // A click or a Tab into the field opens the overlay; focus left over from
             // a close, or taken while a menu was up, is handed back.
             if (edit.gained_focus() || edit.clicked()) && !self.dash.menu_was_up {
@@ -1521,9 +1557,8 @@ impl MastikApp {
                            rule_above: bool|
              -> (bool, f32) {
                 if rule_above {
-                    let at = y + ui::SEP_ABOVE;
-                    ui.painter()
-                        .hline(rect.x_range(), at, egui::Stroke::new(1.0, ui::sep_ink()));
+                    let band = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y + ui::MENU_SEP_H);
+                    ui::paint_menu_sep(ui.painter(), band, ui.ctx().pixels_per_point());
                     y += ui::MENU_SEP_H;
                 }
                 let r = egui::Rect::from_min_size(
@@ -1541,13 +1576,15 @@ impl MastikApp {
                 ui::list_row_ground(p, r, i == sel, resp.hovered());
                 // No glyph is a project, which wears its colour dot as the sidebar does.
                 if glyph.is_empty() {
-                    p.circle_filled(egui::pos2(r.left() + 16.5, r.center().y), 4.0, ink);
+                    // Centred in the glyph column.
+                    let x = r.left() + ui::MENU_ROW_INSET + ui::CONTROL_GLYPH_PT / 2.0;
+                    project_dot(p, egui::pos2(x, r.center().y), ink);
                 } else {
                     p.text(
-                        egui::pos2(r.left() + 10.0, r.center().y),
+                        egui::pos2(r.left() + ui::MENU_ROW_INSET, r.center().y),
                         egui::Align2::LEFT_CENTER,
                         glyph,
-                        theme::icon_font(13.0),
+                        theme::icon_font(ui::CONTROL_GLYPH_PT),
                         ink,
                     );
                 }
@@ -1590,7 +1627,7 @@ impl MastikApp {
                 let none = Meta::Plain("");
                 let (hit, cy) = row(ui, i, icon::MAGNIFYING_GLASS, ink, &label, &[], none, false);
                 open_page = hit;
-                crate::palette::chip(ui, rect.right() - 8.0, cy, "Enter", true);
+                ui::chord_caps(ui.painter(), rect.right() - 8.0, cy, "Enter", true);
                 i += 1;
             }
             if scope.is_some() {
@@ -1599,7 +1636,7 @@ impl MastikApp {
                 let none = Meta::Plain("");
                 let (hit, cy) = row(ui, i, icon::FILES, ink, label, &[], none, false);
                 widen = hit;
-                crate::palette::chip(ui, rect.right() - 8.0, cy, "Backspace", true);
+                ui::chord_caps(ui.painter(), rect.right() - 8.0, cy, "Backspace", true);
             }
             if reading {
                 let cy = rect.bottom() - ui::MENU_ROW_H / 2.0;
@@ -1984,7 +2021,7 @@ impl MastikApp {
             egui::pos2(rect.left() + 12.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             glyph,
-            theme::icon_font(15.0),
+            theme::icon_font(ui::CONTROL_GLYPH_PT),
             fg,
         );
         p.text(
@@ -2044,9 +2081,9 @@ impl MastikApp {
         };
         let painter = ui.painter();
         ui::list_row_ground(painter, rect, selected, lit);
-        painter.circle_filled(
+        project_dot(
+            painter,
             egui::pos2(rect.left() + 18.0, rect.center().y),
-            4.0,
             // An archived project's dot at 45% opacity.
             if archived {
                 swatch(&p.color).gamma_multiply(0.45)
@@ -2054,14 +2091,7 @@ impl MastikApp {
                 swatch(&p.color)
             },
         );
-        painter.text(
-            egui::pos2(rect.left() + 34.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            &shown,
-            egui::FontId::proportional(ui::CONTROL_PT),
-            fg,
-        );
-        match kind {
+        let tail = match kind {
             ProjectRowKind::Active(n) => painter.text(
                 egui::pos2(rect.right() - 12.0, rect.center().y),
                 egui::Align2::RIGHT_CENTER,
@@ -2073,7 +2103,7 @@ impl MastikApp {
                 egui::pos2(rect.right() - UNARCHIVE_X, rect.center().y),
                 egui::Align2::CENTER_CENTER,
                 icon::ARROW_COUNTER_CLOCKWISE,
-                theme::icon_font(13.0),
+                theme::icon_font(ui::CONTROL_GLYPH_PT),
                 if undo.as_ref().is_some_and(egui::Response::hovered) {
                     color::text()
                 } else {
@@ -2081,6 +2111,16 @@ impl MastikApp {
                 },
             ),
         };
+        // Short of the count or the unarchive glyph, so a long name never runs under it.
+        let x = rect.left() + 34.0;
+        let font = egui::FontId::proportional(ui::CONTROL_PT);
+        let (name, cut) = ui::cut_line(painter, &shown, font, fg, tail.left() - 8.0 - x);
+        painter.galley(
+            egui::pos2(x, rect.center().y - name.size().y / 2.0),
+            name,
+            fg,
+        );
+        let resp = ui::say_whole_if_cut(resp, cut, &shown);
         if let Some(undo) = undo {
             // The tooltip needs the glyph's own `Response`; a `Ui::scope` shows none.
             let undo = undo.on_hover_text("Unarchive");
@@ -2416,9 +2456,8 @@ impl MastikApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (rect, _) =
-                        ui.allocate_exact_size(egui::Vec2::splat(DOT + 2.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(2), dot);
+                        ui.allocate_exact_size(egui::Vec2::splat(DOT), egui::Sense::hover());
+                    project_dot(ui.painter(), rect.center(), dot);
                     ui.label(
                         egui::RichText::new(self.library.shown_project(p))
                             .size(ui::HEADING_PT)
@@ -2572,12 +2611,9 @@ impl MastikApp {
             },
         );
         let p = ui.painter();
-        p.rect_filled(
-            egui::Rect::from_center_size(
-                egui::pos2(rect.left() + FILTER_PAD_X + DOT / 2.0, rect.center().y),
-                egui::vec2(DOT, DOT),
-            ),
-            egui::CornerRadius::same(2),
+        project_dot(
+            p,
+            egui::pos2(rect.left() + FILTER_PAD_X + DOT / 2.0, rect.center().y),
             dot,
         );
         p.text(
@@ -2702,7 +2738,7 @@ impl MastikApp {
                     }
                 };
                 p.text(
-                    egui::pos2(row.left() + 10.0, row.center().y),
+                    egui::pos2(row.left() + ui::MENU_ROW_INSET, row.center().y),
                     egui::Align2::LEFT_CENTER,
                     label,
                     egui::FontId::proportional(ui::CONTROL_PT),
@@ -2760,18 +2796,18 @@ impl MastikApp {
             &mut self.dash.menu_keys,
             |p, i, row, lit| {
                 let (_, name, dot) = &rows[i];
-                p.rect_filled(
-                    egui::Rect::from_center_size(
-                        egui::pos2(row.left() + 8.0 + DOT / 2.0, row.center().y),
-                        egui::vec2(DOT, DOT),
-                    ),
-                    egui::CornerRadius::same(2),
-                    *dot,
-                );
+                // The dot in a menu row's glyph column, the name at its label's x.
+                let x = row.left() + ui::MENU_ROW_INSET + ui::CONTROL_GLYPH_PT / 2.0;
+                project_dot(p, egui::pos2(x, row.center().y), *dot);
                 p.text(
-                    egui::pos2(row.left() + 8.0 + DOT + 8.0, row.center().y),
+                    egui::pos2(row.left() + ui::MENU_LABEL_X, row.center().y),
                     egui::Align2::LEFT_CENTER,
-                    elide(p.ctx(), name, ui::CONTROL_PT, w - 60.0),
+                    elide(
+                        p.ctx(),
+                        name,
+                        ui::CONTROL_PT,
+                        row.width() - ui::MENU_LABEL_X - ui::MENU_ROW_INSET,
+                    ),
                     egui::FontId::proportional(ui::CONTROL_PT),
                     match () {
                         _ if in_force.contains(&i) => chosen_ink,
@@ -2856,49 +2892,48 @@ impl MastikApp {
 
     fn empty_state(&mut self, ui: &mut egui::Ui) {
         ui.add_space(60.0);
-        ui.vertical_centered(|ui| {
-            // A missing folder (`library::state::Library::root_unavailable`) answers
-            // every nav, first: the other sentences would lie.
-            let unavailable = self.library.root_unavailable;
-            let page = self.dash.search_page.is_some();
-            let (glyph, line) = match &self.dash.nav {
-                _ if unavailable => (
-                    icon::FOLDER_SIMPLE,
-                    "This library's folder isn't available. Check the base folder in Settings.",
-                ),
-                _ if page && crate::private::on() => {
-                    (icon::MAGNIFYING_GLASS, crate::private::DECLINE_SEARCH)
-                }
-                _ if page => (icon::MAGNIFYING_GLASS, "No files match"),
-                Nav::Recent => (
-                    icon::CLOCK_COUNTER_CLOCKWISE,
-                    "Nothing opened on this computer yet.",
-                ),
-                Nav::Starred => (icon::STAR, "Star a file and it will show up here."),
-                Nav::Kits => (
-                    icon::PACKAGE,
-                    "No kits yet. Make a file a kit from its menu to share its components.",
-                ),
-                Nav::Trash => (icon::TRASH_SIMPLE, "The trash is empty."),
-                _ => (icon::FILES, "No files here yet."),
-            };
-            ui.label(
-                egui::RichText::new(glyph)
-                    .font(theme::icon_font(28.0))
-                    .color(if unavailable {
-                        color::warn()
-                    } else {
-                        theme::text::faint()
-                    }),
-            );
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(line)
-                    .size(ui::CONTROL_PT)
-                    .color(theme::text::dim()),
-            );
+        // A missing folder (`library::state::Library::root_unavailable`) answers
+        // every nav, first: the other sentences would lie.
+        let unavailable = self.library.root_unavailable;
+        let page = self.dash.search_page.is_some();
+        let (glyph, head, sub) = match &self.dash.nav {
             // No path under the sentence: the base folder lives in Settings.
-        });
+            _ if unavailable => (
+                icon::FOLDER_SIMPLE,
+                "The library's folder is not available",
+                "Check the base folder in Settings",
+            ),
+            _ if page && crate::private::on() => {
+                (icon::MAGNIFYING_GLASS, crate::private::DECLINE_SEARCH, "")
+            }
+            _ if page => (icon::MAGNIFYING_GLASS, "No files match", "Try other words"),
+            Nav::Recent => (
+                icon::CLOCK_COUNTER_CLOCKWISE,
+                "Nothing opened yet",
+                "Files you open on this computer show up here",
+            ),
+            Nav::Starred => (
+                icon::STAR,
+                "No starred files",
+                "Star a file and it shows up here",
+            ),
+            Nav::Kits => (
+                icon::PACKAGE,
+                "No kits yet",
+                "Make a file a kit from its menu to share its components",
+            ),
+            Nav::Trash => (
+                icon::TRASH_SIMPLE,
+                "The trash is empty",
+                "Files you delete wait here",
+            ),
+            _ => (icon::FILES, "No files here yet", "Make a new file to start"),
+        };
+        let ink = match unavailable {
+            true => color::warn(),
+            false => theme::text::dim(),
+        };
+        ui::empty_state_ink(ui, Some(glyph), ink, head, sub, |_| ());
     }
 
     /// The document *Recent*'s continue card offers: the one last opened here,
@@ -3142,12 +3177,9 @@ impl MastikApp {
 
         let name_y = mosaic.bottom() + PROJECT_ROW_GAP + 8.0;
         let painter = ui.painter();
-        painter.rect_filled(
-            egui::Rect::from_center_size(
-                egui::pos2(rect.left() + PROJECT_PAD + DOT / 2.0, name_y),
-                egui::Vec2::splat(DOT),
-            ),
-            egui::CornerRadius::same(2),
+        project_dot(
+            painter,
+            egui::pos2(rect.left() + PROJECT_PAD + DOT / 2.0, name_y),
             dot,
         );
         painter.text(
@@ -4001,7 +4033,11 @@ impl MastikApp {
         };
         let p = ui.painter();
         if lit {
-            p.rect_filled(rect, egui::CornerRadius::same(6), color::hover());
+            p.rect_filled(
+                rect,
+                egui::CornerRadius::same(ui::LIST_ROW_RADIUS),
+                color::hover(),
+            );
         }
         // The 20pt plate under the glyph keeps the left edge in line with the names.
         let badge = egui::Rect::from_center_size(
@@ -4048,7 +4084,7 @@ impl MastikApp {
         if picked || lit {
             ui.painter().rect_filled(
                 rect,
-                egui::CornerRadius::same(6),
+                egui::CornerRadius::same(ui::LIST_ROW_RADIUS),
                 if picked {
                     color::accent_900()
                 } else {
@@ -4265,7 +4301,7 @@ impl MastikApp {
             centre,
             egui::Align2::CENTER_CENTER,
             icon::DOTS_THREE_VERTICAL,
-            theme::icon_font(15.0),
+            theme::icon_font(ui::CONTROL_GLYPH_PT),
             if open || resp.hovered() {
                 color::text()
             } else {
@@ -4394,8 +4430,7 @@ impl MastikApp {
             .filter(|i| matches!(rows[*i], FileRow::Head(_) | FileRow::More(_)))
             .collect();
 
-        // Narrower than the filter's `FILTER_MENU_W`: these are verbs, those project names.
-        let w = 170.0;
+        let w = FILE_MENU_W;
         let out = anchored_menu(
             ui,
             egui::Id::unique(("file-menu-popup", &entry.path)),
@@ -4409,8 +4444,8 @@ impl MastikApp {
             },
             &mut self.dash.menu_keys,
             |p, i, row, lit| {
-                let font = egui::FontId::proportional(ui::SMALL_PT);
-                let at = egui::pos2(row.left() + 8.0, row.center().y);
+                let font = egui::FontId::proportional(ui::CONTROL_PT);
+                let at = egui::pos2(row.left() + ui::MENU_ROW_INSET, row.center().y);
                 match &rows[i] {
                     FileRow::Verb(label, _) => {
                         // *Delete* alone is not the ordinary ink: it cannot be undone.
@@ -4432,17 +4467,20 @@ impl MastikApp {
                     }
                     FileRow::User(name, version, _) => {
                         let v = format!("v{version}");
-                        let vg = p.layout_no_wrap(v, font.clone(), theme::text::faint());
+                        let meta = egui::FontId::proportional(ui::SMALL_PT);
+                        let vg = p.layout_no_wrap(v, meta, theme::text::faint());
                         let vw = vg.size().x;
+                        let vx = row.right() - ui::MENU_ROW_INSET - vw;
                         p.galley(
-                            egui::pos2(row.right() - 8.0 - vw, row.center().y - vg.size().y / 2.0),
+                            egui::pos2(vx, row.center().y - vg.size().y / 2.0),
                             vg,
                             theme::text::faint(),
                         );
+                        let room = vx - at.x - ui::MENU_ACCEL_GAP;
                         p.text(
                             at,
                             egui::Align2::LEFT_CENTER,
-                            elide(p.ctx(), name, ui::SMALL_PT, row.width() - vw - 28.0),
+                            elide(p.ctx(), name, ui::CONTROL_PT, room),
                             font,
                             if lit {
                                 color::text()
@@ -4796,7 +4834,7 @@ impl MastikApp {
             return true;
         }
         self.session
-            .fail("The library folder isn't available. Check the base folder in Settings.");
+            .fail("The library's folder is not available. Check the base folder in Settings.");
         false
     }
 
@@ -5038,22 +5076,22 @@ impl MastikApp {
         }
         let mut cancel = false;
         let mut create = false;
-        let modal = settings::card("new-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            // Zero, so every gap is written out (`settings::SECTION_AIR`).
+        let modal = ui::modal_card("new-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            // Zero, so every gap is written out (`ui::SECTION_AIR`).
             ui.spacing_mut().item_spacing.y = 0.0;
-            if settings::modal_title(ui, "New project") {
+            if ui::modal_title(ui, "New project") {
                 cancel = true;
             }
             let Some(np) = self.dash.new_project.as_mut() else {
                 return;
             };
 
-            ui.add_space(settings::TITLE_GAP);
+            ui.add_space(ui::TITLE_GAP);
             field_label(ui, "Project name");
             let field = ui::text_field(
                 ui,
-                egui::vec2(ui.available_width(), settings::FIELD_H),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 &mut np.name,
                 "Your awesome project",
             );
@@ -5065,46 +5103,24 @@ impl MastikApp {
                 np.name_focused = true;
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             field_label(ui, "Colour");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for (i, hex) in project::PROJECT_COLORS.iter().enumerate() {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
-                    ui.painter().circle_filled(rect.center(), 8.0, swatch(hex));
-                    if np.color == i {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            10.0,
-                            egui::Stroke::new(2.0, theme::color::text_a(140)),
-                        );
-                    }
-                    if resp.clicked() {
-                        np.color = i;
-                    }
-                }
-            });
+            if let Some(i) = project_colours(ui, Some(np.color)) {
+                np.color = i;
+            }
 
-            ui.add_space(settings::ROW_GAP);
-            if ui::switch_row(
-                ui,
-                "Add a matching folder on disk",
-                np.folder,
-                settings::SWITCH_H,
-            )
-            .clicked()
-            {
+            ui.add_space(ui::CARD_ROW_GAP);
+            if ui::switch_row(ui, "Add a matching folder on disk", np.folder).clicked() {
                 np.folder = !np.folder;
             }
-            settings::caption(
+            ui::caption(
                 ui,
                 "Files stay in the project either way — the folder is only for looking at.",
             );
 
-            match settings::modal_footer(ui, "Create project", !np.name.trim().is_empty()) {
-                Some(settings::Decision::Save) => create = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::modal_footer(ui, "Create project", !np.name.trim().is_empty()) {
+                Some(ui::Decision::Save) => create = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -5149,21 +5165,21 @@ impl MastikApp {
             .edit_project
             .as_ref()
             .and_then(|ep| self.library.projects.get(&ep.id).cloned());
-        let modal = settings::card("edit-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
+        let modal = ui::modal_card("edit-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
             ui.spacing_mut().item_spacing.y = 0.0;
-            if settings::modal_title(ui, "Edit project") {
+            if ui::modal_title(ui, "Edit project") {
                 cancel = true;
             }
             let Some(ep) = self.dash.edit_project.as_mut() else {
                 return;
             };
 
-            ui.add_space(settings::TITLE_GAP);
+            ui.add_space(ui::TITLE_GAP);
             field_label(ui, "Project name");
             let field = ui::text_field(
                 ui,
-                egui::vec2(ui.available_width(), settings::FIELD_H),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 &mut ep.name,
                 "Your awesome project",
             );
@@ -5174,11 +5190,11 @@ impl MastikApp {
             }
 
             // One line, in *Edit project* only: *New project* keeps its three rows.
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             field_label(ui, "Description");
             ui::text_field(
                 ui,
-                egui::vec2(ui.available_width(), settings::FIELD_H),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 &mut ep.description,
                 "Optional",
             );
@@ -5190,33 +5206,21 @@ impl MastikApp {
                     .collect();
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             field_label(ui, "Colour");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for hex in project::PROJECT_COLORS {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
-                    ui.painter().circle_filled(rect.center(), 8.0, swatch(hex));
-                    // Matched on the value, not an index (see [`EditProject::color`]).
-                    if ep.color.eq_ignore_ascii_case(hex) {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            10.0,
-                            egui::Stroke::new(2.0, theme::color::text_a(140)),
-                        );
-                    }
-                    if resp.clicked() {
-                        ep.color = hex.to_string();
-                    }
-                }
-            });
+            // Matched on the value, not an index (see [`EditProject::color`]).
+            let at = project::PROJECT_COLORS
+                .iter()
+                .position(|hex| ep.color.eq_ignore_ascii_case(hex));
+            if let Some(i) = project_colours(ui, at) {
+                ep.color = project::PROJECT_COLORS[i].to_string();
+            }
 
-            ui.add_space(settings::ROW_GAP);
-            if ui::switch_row(ui, "Archive project", ep.archived, settings::SWITCH_H).clicked() {
+            ui.add_space(ui::CARD_ROW_GAP);
+            if ui::switch_row(ui, "Archive project", ep.archived).clicked() {
                 ep.archived = !ep.archived;
             }
-            settings::caption(
+            ui::caption(
                 ui,
                 "Hidden from the sidebar and from every project list. Its files stay where they are.",
             );
@@ -5226,9 +5230,9 @@ impl MastikApp {
                 && stored
                     .as_ref()
                     .is_some_and(|before| ep.differs_from(before));
-            match settings::modal_footer(ui, "Save changes", enabled) {
-                Some(settings::Decision::Save) => save = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::modal_footer(ui, "Save changes", enabled) {
+                Some(ui::Decision::Save) => save = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -5279,14 +5283,14 @@ impl MastikApp {
         let mut cancel = false;
         let mut confirm = false;
 
-        let modal = settings::card("delete-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title(ui, "Delete project") {
+        let modal = ui::modal_card("delete-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title(ui, "Delete project?") {
                 cancel = true;
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             ui.label(
-                egui::RichText::new(format!("“{shown}” can't be brought back."))
+                egui::RichText::new(format!("“{shown}” cannot be brought back."))
                     .size(ui::CONTROL_PT)
                     .color(theme::text::muted()),
             );
@@ -5302,7 +5306,6 @@ impl MastikApp {
                     ui,
                     &format!("Delete its {} too", ui::count(count, "file")),
                     !dp.keep_files,
-                    settings::SWITCH_H,
                 )
                 .clicked()
                 {
@@ -5340,9 +5343,9 @@ impl MastikApp {
             // The folder is kept and the card does not say so: a confirmation spends
             // its words on what it destroys (see `library::project`).
 
-            match settings::danger_footer(ui, "Delete project") {
-                Some(settings::Decision::Save) => confirm = true,
-                Some(settings::Decision::Cancel) => cancel = true,
+            match ui::danger_footer(ui, "Delete project") {
+                Some(ui::Decision::Save) => confirm = true,
+                Some(ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -5397,12 +5400,12 @@ impl MastikApp {
         }
         let mut chosen: Option<Option<String>> = None;
         let mut cancel = false;
-        let modal = settings::card("move-to-project", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title_noted(ui, "Move to project", Some(&format!("“{name}”"))) {
+        let modal = ui::modal_card("move-to-project", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title_noted(ui, "Move to project", Some(&format!("“{name}”"))) {
                 cancel = true;
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             egui::ScrollArea::vertical()
                 .max_height(240.0)
                 .show(ui, |ui| {
@@ -5413,37 +5416,32 @@ impl MastikApp {
                                 egui::vec2(ui.available_width(), NAV_H),
                                 egui::Sense::click(),
                             );
-                            if selected || resp.hovered() {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    egui::CornerRadius::same(6),
-                                    theme::color::text_a(if selected { 20 } else { 12 }),
-                                );
-                            }
+                            let p = ui.painter();
+                            ui::list_row_ground(p, rect, selected, resp.hovered());
                             if let Some(hex) = dot {
-                                ui.painter().circle_filled(
-                                    egui::pos2(rect.left() + 14.0, rect.center().y),
-                                    4.0,
-                                    swatch(hex),
-                                );
+                                let at = egui::pos2(rect.left() + 14.0, rect.center().y);
+                                project_dot(p, at, swatch(hex));
                             }
-                            ui.painter().text(
-                                egui::pos2(rect.left() + 28.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                label,
-                                egui::FontId::proportional(ui::CONTROL_PT),
-                                theme::text::strong(),
-                            );
+                            let check = egui::pos2(rect.right() - 12.0, rect.center().y);
+                            let check_w = ui::CONTROL_GLYPH_PT;
                             if selected {
-                                ui.painter().text(
-                                    egui::pos2(rect.right() - 12.0, rect.center().y),
+                                p.text(
+                                    check,
                                     egui::Align2::RIGHT_CENTER,
                                     icon::CHECK,
-                                    theme::icon_font(12.0),
+                                    theme::icon_font(ui::CONTROL_GLYPH_PT),
                                     color::accent(),
                                 );
                             }
-                            resp.clicked()
+                            // Short of the check, so a long name never runs under it.
+                            let x = rect.left() + 28.0;
+                            let font = egui::FontId::proportional(ui::CONTROL_PT);
+                            let ink = theme::text::strong();
+                            let room = check.x - check_w - 8.0 - x;
+                            let (name, cut) = ui::cut_line(p, label, font, ink, room);
+                            let at = egui::pos2(x, rect.center().y - name.size().y / 2.0);
+                            p.galley(at, name, ink);
+                            ui::say_whole_if_cut(resp, cut, label).clicked()
                         };
                     if row(ui, "No project", None, None) {
                         chosen = Some(None);
@@ -5454,7 +5452,7 @@ impl MastikApp {
                         }
                     }
                 });
-            if settings::cancel_footer(ui) {
+            if ui::cancel_footer(ui) {
                 cancel = true;
             }
         });
@@ -5475,14 +5473,14 @@ impl MastikApp {
     ///
     /// A draft that applies on Save: a base folder plus *Move my files there* is an
     /// operation on every document, which must not start while the path is half
-    /// typed. Built from the editor's Settings kit ([`settings::card_modal`],
-    /// [`settings::section`], [`settings::modal_footer`]).
+    /// typed. Built from the editor's Settings kit ([`ui::card_modal`],
+    /// [`ui::section`], [`ui::modal_footer`]).
     fn library_settings_modal(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.library_settings.clone() else {
             return;
         };
         let saved = LibrarySettings::from_prefs(&self.prefs, &self.library.root);
-        let mut decision: Option<settings::Decision> = None;
+        let mut decision: Option<ui::Decision> = None;
         let mut retry = false;
         // The editor's right-click cancel does not run behind the library, so the card
         // answers its own: a scrubbed number goes back to where the scrub began, and
@@ -5495,14 +5493,14 @@ impl MastikApp {
         }
         let before = d.numbers();
 
-        let modal = settings::movable_card("library-settings", ctx, |ui| {
+        let modal = ui::movable_card("library-settings", ctx, |ui| {
             // The editor's Settings width, so the rows' value column is the same one.
-            ui.set_width(ui::menu_inner_w(settings::SETTINGS_W, settings::PAD));
-            // Zero, so every vertical gap is written out (`settings::SECTION_AIR`).
+            ui.set_width(ui::menu_inner_w(settings::SETTINGS_W, ui::CANVAS_CARD_PAD));
+            // Zero, so every vertical gap is written out (`ui::SECTION_AIR`).
             ui.spacing_mut().item_spacing.y = 0.0;
 
-            if settings::modal_title(ui, "Settings") {
-                decision = Some(settings::Decision::Cancel);
+            if ui::modal_title(ui, "Settings") {
+                decision = Some(ui::Decision::Cancel);
             }
 
             settings::theme_section(ui, &mut d.theme);
@@ -5512,7 +5510,7 @@ impl MastikApp {
                 self.in_flight.library_scrub = Some(before);
             }
 
-            if let Some(x) = settings::modal_footer(ui, "Save changes", d != saved) {
+            if let Some(x) = ui::modal_footer(ui, "Save changes", d != saved) {
                 decision = Some(x);
             }
         });
@@ -5525,15 +5523,15 @@ impl MastikApp {
 
         // The backdrop and Escape both cancel; read after the body, which they consume.
         if modal.should_close() {
-            decision = Some(settings::Decision::Cancel);
+            decision = Some(ui::Decision::Cancel);
         }
 
         match decision {
-            Some(settings::Decision::Cancel) => {
+            Some(ui::Decision::Cancel) => {
                 self.library_settings = None;
                 self.in_flight.library_scrub = None;
             }
-            Some(settings::Decision::Save) => {
+            Some(ui::Decision::Save) => {
                 self.library_settings = Some(d);
                 self.in_flight.library_scrub = None;
                 self.apply_library_settings();
@@ -5560,7 +5558,7 @@ impl MastikApp {
         let mut scrubbing = false;
         let col = settings::PREF_CONTROL_W;
         {
-            settings::section(ui, "Storage");
+            ui::section(ui, "Storage");
             // The open button against the margin and the path beside it, inside the
             // value column, as a colour row's reset and swatch are. Disabled while the
             // typed path is no folder.
@@ -5570,19 +5568,22 @@ impl MastikApp {
                 if ui::field_button(
                     ui,
                     icon::FOLDER_OPEN,
-                    settings::FIELD_H,
+                    ui::CONTROL_H,
                     FieldButton::enabled_if(can_open),
                 )
-                .on_hover_text("Open the library folder")
+                .on_hover_text(match can_open {
+                    true => "Open the library folder",
+                    false => "No folder at this path",
+                })
                 .clicked()
                     && can_open
                 {
                     crate::panels::show_in_file_browser(&open_dir);
                 }
-                let w = col - settings::FIELD_H - settings::COL_GAP;
+                let w = col - ui::CONTROL_H - ui::CARD_COL_GAP;
                 ui::text_field(
                     ui,
-                    egui::vec2(w, settings::FIELD_H),
+                    egui::vec2(w, ui::CONTROL_H),
                     &mut d.base_folder,
                     &resolved_now,
                 )
@@ -5591,18 +5592,11 @@ impl MastikApp {
             // The migrate switch exists only once the path has changed; its caption
             // changes with it so *off* is stated.
             if d.base_folder.trim() != resolved_now && !d.base_folder.trim().is_empty() {
-                ui.add_space(settings::ROW_GAP);
-                if ui::switch_row(
-                    ui,
-                    "Move my existing files there",
-                    d.migrate,
-                    settings::SWITCH_H,
-                )
-                .clicked()
-                {
+                ui.add_space(ui::CARD_ROW_GAP);
+                if ui::switch_row(ui, "Move my existing files there", d.migrate).clicked() {
                     d.migrate = !d.migrate;
                 }
-                settings::caption(
+                ui::caption(
                     ui,
                     if d.migrate {
                         "Documents, version history, the trash and the project list \
@@ -5616,15 +5610,15 @@ impl MastikApp {
             // What the last migration left behind: named files and the folder, which a
             // status line cannot hold. Below the switch, which is about the next move.
             if let Some(report) = stranded {
-                ui.add_space(settings::ROW_GAP);
-                settings::warn_caption(
+                ui.add_space(ui::CARD_ROW_GAP);
+                ui::warn_caption(
                     ui,
                     &match report.failed.len() {
                         1 => "1 file could not be moved and is still in:".to_string(),
                         n => format!("{n} files could not be moved and are still in:"),
                     },
                 );
-                settings::caption(ui, &report.from.display().to_string());
+                ui::caption(ui, &report.from.display().to_string());
                 // Capped ([`STRANDED_ROWS`]) and the remainder counted, not scrolled.
                 for (i, path) in report.failed.iter().take(STRANDED_ROWS).enumerate() {
                     let name = path
@@ -5632,24 +5626,24 @@ impl MastikApp {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| path.display().to_string());
                     let name = crate::private::document(&name, i);
-                    settings::caption(ui, &format!("• {name}"));
+                    ui::caption(ui, &format!("• {name}"));
                 }
                 if let Some(rest) = report.failed.len().checked_sub(STRANDED_ROWS)
                     && rest > 0
                 {
-                    settings::caption(ui, &format!("…and {rest} more"));
+                    ui::caption(ui, &format!("and {rest} more"));
                 }
-                ui.add_space(settings::ROW_GAP);
+                ui.add_space(ui::CARD_ROW_GAP);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        retry = settings::text_button(ui, "Try again", FieldButton::Off)
+                        retry = ui::label_button_fit(ui, "Try again", FieldButton::Off)
                             .on_hover_text("Move what is left of the old library across")
                             .clicked();
                     });
                 });
             }
 
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             scrubbing |= whole_count(
                 ui,
                 "Autosave",
@@ -5661,9 +5655,9 @@ impl MastikApp {
             // Zero is a real setting in all three fields and means something alarming,
             // so it is said out loud, under its own field.
             if d.autosave_secs == 0 {
-                settings::warn_caption(ui, "Autosave is off.");
+                ui::warn_caption(ui, "Autosave is off.");
             }
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             scrubbing |= whole_count(
                 ui,
                 "Trash",
@@ -5673,24 +5667,19 @@ impl MastikApp {
                 365,
             );
             if d.trash_keep_days == 0 {
-                settings::warn_caption(ui, "Deleted files are removed straight away.");
+                ui::warn_caption(ui, "Deleted files are removed straight away.");
             }
 
-            ui.add_space(settings::ROW_GAP);
-            if ui::switch_row(
-                ui,
-                "Keep version history",
-                d.version_history,
-                settings::SWITCH_H,
-            )
-            .on_hover_text(crate::input::keys(
-                "Ctrl+S pins a version you can go back to",
-            ))
-            .clicked()
+            ui.add_space(ui::CARD_ROW_GAP);
+            if ui::switch_row(ui, "Keep version history", d.version_history)
+                .on_hover_text(crate::input::keys(
+                    "Ctrl+S pins a version you can go back to",
+                ))
+                .clicked()
             {
                 d.version_history = !d.version_history;
             }
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             scrubbing |= whole_count(
                 ui,
                 "Undo history",
@@ -5700,10 +5689,10 @@ impl MastikApp {
                 1000,
             );
             if d.history_size == 0 {
-                settings::warn_caption(ui, "Undo history is cleared when a document is closed.");
+                ui::warn_caption(ui, "Undo history is cleared when a document is closed.");
             }
 
-            settings::section(ui, "Library");
+            ui::section(ui, "Library");
             settings::choice_row(
                 ui,
                 "Default page on open",
@@ -5719,7 +5708,7 @@ impl MastikApp {
                     }
                 },
             );
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             settings::choice_row(
                 ui,
                 "Default view on open",
@@ -5731,7 +5720,7 @@ impl MastikApp {
                     ui.selectable_value(&mut d.default_list_view, true, "List");
                 },
             );
-            ui.add_space(settings::ROW_GAP);
+            ui.add_space(ui::CARD_ROW_GAP);
             settings::choice_row(
                 ui,
                 "Default sort",
@@ -5747,15 +5736,8 @@ impl MastikApp {
 
             // Not *General*: in the editor this sits on the *Library* tab, beside a
             // *General* tab.
-            settings::section(ui, "Launch");
-            if ui::switch_row(
-                ui,
-                "Reopen the last file on launch",
-                d.reopen_last,
-                settings::SWITCH_H,
-            )
-            .clicked()
-            {
+            ui::section(ui, "Launch");
+            if ui::switch_row(ui, "Reopen the last file on launch", d.reopen_last).clicked() {
                 d.reopen_last = !d.reopen_last;
             }
         }
@@ -5933,9 +5915,9 @@ impl MastikApp {
         let mut decision: Option<bool> = None;
         // In the trash `Act::Trash` deletes outright, so the copy must not say "moves to Trash".
         let purge = self.dash.nav == Nav::Trash;
-        let modal = settings::card("delete-file", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title(
+        let modal = ui::modal_card("delete-file", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            if ui::modal_title(
                 ui,
                 if purge {
                     "Delete permanently"
@@ -5945,7 +5927,7 @@ impl MastikApp {
             ) {
                 decision = Some(false);
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             ui.label(
                 egui::RichText::new(if purge {
                     format!("“{name}” is deleted for good. This cannot be undone.")
@@ -5955,9 +5937,9 @@ impl MastikApp {
                 .size(ui::CONTROL_PT)
                 .color(theme::text::muted()),
             );
-            match settings::danger_footer(ui, "Delete") {
-                Some(settings::Decision::Save) => decision = Some(true),
-                Some(settings::Decision::Cancel) => decision = Some(false),
+            match ui::danger_footer(ui, "Delete") {
+                Some(ui::Decision::Save) => decision = Some(true),
+                Some(ui::Decision::Cancel) => decision = Some(false),
                 None => {}
             }
         });
@@ -5984,10 +5966,10 @@ impl MastikApp {
             .map(|e| self.library.shown_entry(e))
             .unwrap_or_else(|| "This document".into());
         let mut done = false;
-        let modal = settings::card("missing-file", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            done |= settings::modal_title(ui, "File not found");
-            settings::title_gap(ui);
+        let modal = ui::modal_card("missing-file", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
+            done |= ui::modal_title(ui, "File not found");
+            ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!(
@@ -5998,7 +5980,7 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            done |= settings::footer_buttons(ui, &[("Close", FieldButton::Primary)]).is_some();
+            done |= ui::footer_buttons(ui, &[("Close", FieldButton::Primary)]).is_some();
         });
         if done || modal.should_close() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             self.dash.missing = None;
@@ -6072,7 +6054,7 @@ fn arrow_target(
 ///
 /// A caption over the field, unlike the nudge pair, whose two-character labels fit a
 /// [`ui::value_field`] prefix. Allocated at exactly the galley's height for
-/// `settings::section`'s reason: a `ui.horizontal` would add `interact_size.y` slack.
+/// `ui::section`'s reason: a `ui.horizontal` would add `interact_size.y` slack.
 pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), FIELD_LABEL_H),
@@ -6080,7 +6062,7 @@ pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
         |ui| {
             ui.label(
                 egui::RichText::new(text)
-                    .size(settings::CAPTION_PT)
+                    .size(ui::CAPTION_PT)
                     .color(theme::text::dim()),
             );
         },
@@ -6364,11 +6346,7 @@ fn mark_chip(ui: &egui::Ui, at: egui::Pos2, align: egui::Align2, mark: Mark) -> 
     let color = theme::color::on_scrim(|| mark.color());
     let p = ui.painter();
     // The black pass first: over arbitrary artwork a translucent tint alone could vanish.
-    p.rect_filled(
-        rect,
-        egui::CornerRadius::same(4),
-        egui::Color32::from_black_alpha(150),
-    );
+    p.rect_filled(rect, egui::CornerRadius::same(4), theme::color::SCRIM);
     p.rect_filled(
         rect,
         egui::CornerRadius::same(4),
@@ -6431,7 +6409,7 @@ fn kit_chip(ui: &egui::Ui, at: egui::Pos2) -> egui::Rect {
     let rect = egui::Align2::LEFT_BOTTOM.anchor_size(at, egui::vec2(w, H));
     let p = ui.painter();
     let r = egui::CornerRadius::same(5);
-    p.rect_filled(rect, r, egui::Color32::from_black_alpha(150));
+    p.rect_filled(rect, r, theme::color::SCRIM);
     p.rect_filled(rect, r, theme::color::on_scrim(|| theme::color::text_a(20)));
     p.text(
         egui::pos2(rect.left() + PAD + GLYPH / 2.0, rect.center().y),
@@ -6888,7 +6866,7 @@ mod tests {
         }
         let card = card.expect("the settings card");
         // The eyebrow starts at the content's left edge; the column is `set_width`'s.
-        let column = ui::menu_inner_w(settings::SETTINGS_W, settings::PAD);
+        let column = ui::menu_inner_w(settings::SETTINGS_W, ui::CANVAS_CARD_PAD);
         assert_eq!(
             column, 450.0,
             "the editor Settings' 480 across, less 14 of padding and a hairline"
@@ -8026,7 +8004,7 @@ mod tests {
             !text(&format!("stranded-{}.mastik", STRANDED_ROWS + 1)),
             "the seventh is not drawn"
         );
-        assert!(text("…and 2 more"), "and the rest are counted");
+        assert!(text("and 2 more"), "and the rest are counted");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -8782,7 +8760,7 @@ mod tests {
             .map(|(_, _, t)| t)
             .collect::<Vec<_>>();
         assert!(
-            text.iter().any(|t| t.contains("isn't available")),
+            text.iter().any(|t| t.contains("is not available")),
             "the empty state names the fault: {text:?}"
         );
         assert!(
@@ -8802,7 +8780,7 @@ mod tests {
             .map(|(_, _, t)| t)
             .collect::<Vec<_>>();
         assert!(
-            text.iter().any(|t| t.contains("isn't available")),
+            text.iter().any(|t| t.contains("is not available")),
             "out loud, rather than by doing nothing: {text:?}"
         );
     }
@@ -9767,7 +9745,7 @@ mod tests {
             "an empty project is a place to make the first file, not a dead end"
         );
         assert!(
-            !runs.iter().any(|(_, _, t)| t == "No files here yet."),
+            !runs.iter().any(|(_, _, t)| t == "No files here yet"),
             "so the library's empty state does not also appear"
         );
 
@@ -9778,7 +9756,7 @@ mod tests {
             "a project that cannot be looked up is not a destination"
         );
         assert!(
-            runs.iter().any(|(_, _, t)| t == "No files here yet."),
+            runs.iter().any(|(_, _, t)| t == "No files here yet"),
             "and the empty state is what is left"
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -11279,7 +11257,7 @@ mod tests {
             app.dash.nav = nav.clone();
             let runs = galleys(&mut app, &ctx);
             assert!(
-                runs.iter().any(|(_, _, t)| t == "No files here yet."),
+                runs.iter().any(|(_, _, t)| t == "No files here yet"),
                 "{nav:?} still says the list is empty"
             );
             assert!(

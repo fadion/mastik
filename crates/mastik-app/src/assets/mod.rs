@@ -334,7 +334,7 @@ fn load_set(
                     });
                     wake(ctx);
                 })
-                .map_err(|_| format!("Can't reach {}", spec.name))?;
+                .map_err(|_| format!("Cannot reach {}", spec.name))?;
                 // Written beside and renamed, so a quit mid-write leaves no
                 // half a package to be read as whole next time.
                 let _ = std::fs::create_dir_all(dir);

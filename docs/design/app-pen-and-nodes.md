@@ -72,7 +72,8 @@ ordinary stroked `Path` the node tool edits like a pen path.
   (`draw_target`). Colour and width are the last pencil path's as it stands now
   (`MastikApp::pencil_last`), so a width changed on it in the Stroke card carries to the next stroke;
   before any, the pen's (`PEN_STROKE_COLOR`, `PEN_STROKE_WIDTH`). `edit::create_paths` takes the whole
-  `Stroke`. The new path is selected; one stroke is one undo step, *Draw path*.
+  `Stroke`. The new path is selected; one stroke is one undo step, *Add path*, or *Edit path* when it
+  extends an end, as the pen names them.
 - **The tool stays on** after a stroke, unlike the pen: freehand comes in runs. Arming it keeps the
   selection, since a stroke can carry on the selected path.
 - **Closing.** Letting go within 8 screen pt of the start, having been more than 16 pt away, closes
@@ -141,7 +142,7 @@ at a time: `mirror::Axes` is *Off*, *Vertical*, *Horizontal*, *Both* or *Centre*
   not clipped to their slice.
 - **New runs mirror; extending an end does not.** The pen's and the pencil's new-path finishes go
   through `MastikApp::mirror_run` and `edit::create_paths` (several subpaths in one `Path` node), one
-  undo step under its usual name, *Add path* or *Draw path*, and mark the path with the axes they
+  undo step under its usual name, *Add path*, and mark the path with the axes they
   mirrored across, as the parent's own axes (`mirror::local_mirror`, `mark_mirrored`), so it is
   saved mirrored (*Mirrored paths*, below). In a frame turned a quarter turn the world vertical is
   saved as the path's horizontal; in one turned any other way no axis holds, the path lands plain,
@@ -389,7 +390,7 @@ of Pen and Pencil it shows) and free to overlap the ruler (`crate::path_bar`; ev
   and hung the same way: `popover_head` *Distort*; *Roughen* (Size, Detail %), *Zig-zag* (Size,
   Ridges) and *Pucker / Bloat* (Amount −100 to +100 % on a signed metered field), each with
   *Apply*; a rule; *New points* (*Corner* · *Smooth*); and a caption, *Acts on the whole path.
-  Select points to distort only between them.* or *Acts between the 4 selected points*. Size is a
+  Select points to distort only between them* or *Acts between the 4 selected points*. Size is a
   bare number under `icon::AMPLITUDE`, Detail wears `icon::POINTS_ALONG` and Ridges `icon::RIDGES`;
   each tooltip leads with the field's name (*Size: …*). A row
   previews as Clean up's do, the points it would add drawn as hollow dots in the selection blue

@@ -822,7 +822,7 @@ fn build(
     wants_page: impl FnOnce((usize, usize)) -> bool,
 ) -> Result<Built, String> {
     let parts = Parts::mirror(doc, Player { wasm, glue }, opening)
-        .map_err(|e| format!("Can't share this prototype: {e}"))?;
+        .map_err(|e| format!("Cannot share this prototype: {e}"))?;
     let fonts = (
         parts.fonts.len(),
         parts.fonts.iter().map(|f| f.bytes.len()).sum(),
@@ -887,7 +887,7 @@ impl Sharing {
     /// The share, or why there is none.
     fn begin(&mut self, ctx: &egui::Context, doc: &Document) -> Result<Share, String> {
         let files = (self.lookup)(doc).map_err(|_| {
-            "The browser player isn't built, so there is nothing to serve".to_string()
+            "The browser player is not built, so there is nothing to serve".to_string()
         })?;
         self.begin_with(ctx, doc, files, local_ip())
     }
@@ -925,7 +925,7 @@ impl Sharing {
                  appears here"
                     .to_string()
             }
-            Refused::Bind(why) => format!("Can't listen on this network: {why}"),
+            Refused::Bind(why) => format!("Cannot listen on this network: {why}"),
         })?;
         self.qr = qrcode::QrCode::new(share.url.as_bytes()).ok().map(|code| {
             let w = code.width();
@@ -1070,7 +1070,8 @@ impl Sharing {
     pub(crate) fn card(&self, ui: &mut egui::Ui, doc: &Document) -> Option<CardAct> {
         let mut act = None;
         let w = ui.available_width();
-        ui.spacing_mut().item_spacing.y = 8.0;
+        // The player's side column's row pitch, as its state card keeps.
+        ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
         ui.label(ui::eyebrow("Play on a phone"));
         let share = match &self.share {
             Ok(share) => share,
@@ -1127,9 +1128,10 @@ impl Sharing {
             .wrap(),
         );
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             // A cut label already tips its whole text; a second tip would stack.
             ui.add_sized(
-                egui::vec2(w - ui::CONTROL_H - 6.0, ui::CONTROL_H),
+                egui::vec2(w - ui::CONTROL_H - ui::CARD_COL_GAP, ui::CONTROL_H),
                 egui::Label::new(
                     egui::RichText::new(&share.url)
                         .size(ui::SMALL_PT)
@@ -1163,11 +1165,11 @@ impl Sharing {
             let note = match (cfg!(windows) && waited, waited) {
                 (true, _) => {
                     // Windows joins a new Wi-Fi as Public, so the advice names both.
-                    "No phone yet. If the page won't open on the phone, allow Mastik through \
+                    "No phone yet. If the page will not open on the phone, allow Mastik through \
                      Windows Firewall on this network, private or public, then try again"
                 }
                 (false, true) => {
-                    "No phone yet. If the page won't open on the phone, check that both are on \
+                    "No phone yet. If the page will not open on the phone, check that both are on \
                      the same network"
                 }
                 _ => "No phone yet",
@@ -1188,7 +1190,11 @@ impl Sharing {
             phone_row(&mut rows, w, row_h, p, doc);
         }
         if phones.len() > LISTED {
-            ui::more_row(&mut rows, row_h, &format!("+{}", phones.len() - shown));
+            ui::more_row(
+                &mut rows,
+                row_h,
+                &ui::count(phones.len() - shown, "more phone"),
+            );
         }
         let b = ui::label_button(
             ui,

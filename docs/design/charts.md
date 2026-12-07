@@ -685,7 +685,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
   final total *Net*; a line chart's legend on the *Line* swatch), the *Clean* preset and the *Mastik*
   palette. The data window stays closed: drawing is not the moment to edit the table, and
   double-click or the card's *Edit data…* opens it. Undo step *Insert chart*. A press where the chart would land inside a main component, an instance or a
-  mask makes nothing and says *A chart can't go inside a component, an instance or a mask*
+  mask makes nothing and says *A chart cannot go inside a component, an instance or a mask*
   (tried on a copy of the document, so the placement rule stays the core's).
 - **Other doors**: the palette's *Insert chart* (aliases *chart*, *graph*, *plot*, *waterfall*,
   *bridge*, *lollipop*, *dumbbell*, *radar*, *spider*), which arms the tool on the rail's current kind,
@@ -741,7 +741,7 @@ one `SetChart` of the whole description; a scrubbed number previews through
 chart's own (`RenderOverrides::replace_chart`: the children hidden by the child-order patch, the
 new parts as ghosts) and remembers the description (`EditorSession::chart_drawn`) for the card
 and the picker. Its rows follow the card rules: dropdowns `CONTROL_H` tall (`ui::combo_height`),
-switch rows `settings::SWITCH_H` as Settings', and each colour row one `ui::field_row_pressable`
+switch rows `ui::SWITCH_ROW_H` as Settings', and each colour row one `ui::field_row_pressable`
 whose whole width opens the picker, lit while the picker serves it.
 
 Nothing on the card folds. A head stays put — the type, a picture of the chart, its readout, the
@@ -753,7 +753,7 @@ preset cells and a tab strip — and the open tab's rows follow it, then **Flatt
   variants as drawn square cells (`ui::segmented_square_w`), each named in its tooltip. A
   switch to or from a Sankey re-reads the mapping off the table's columns (`Chart::with_kind`,
   which the verb uses too). Undo step *Chart type*. While a column or bar chart draws
-  lollipops, the stacking cells are disabled with *Lollipops don't stack*.
+  lollipops, the stacking cells are disabled with *Lollipops do not stack*.
 - **The picture** (`chart_head`, `chart_picture::anatomy::draw`) — the chart's own description,
   its bindings resolved (`ChartCardCache::drawn`), its table cut to a few rows (8; a scatter's
   80, a Sankey's 40) so the marks read at this size and a long table costs nothing. It is
@@ -893,7 +893,7 @@ on the card, disabled with its reason.
 - **Marks** — the kind's rows, then a *Stroke* block and a *Ground* block. Number fields sit two
   to a line.
   - *Bars* (columns, bars, waterfalls): the shape (*Bars* / *Lollipops*, drawn, step *Bar
-    shape*; *Lollipops* disabled with *Lollipops don't stack* while stacked; none on a
+    shape*; *Lollipops* disabled with *Lollipops do not stack* while stacked; none on a
     waterfall) and the fade (*Flat* / *Fade*, drawn, step *Fade*; none on lollipops) share a
     line. Then *Group gap* / *Bar gap* (*Bar gap* disabled with *A waterfall draws one bar a
     step*, or *Connected heads share one place* on a dumbbell). Lollipops then show *Stem* /
@@ -925,7 +925,7 @@ on the card, disabled with its reason.
     has no reset: turning the switch off is the way back.
   - *Stroke*: *Solid* / *Outline* drawn (step *Mark stroke*) beside a `CHART_SIDE_FIELD_W` (92)
     *Width* (step *Mark stroke width*), then the *Colour* row, whose unset chip reads
-    *Background* (Solid) or *Series* (Outline), with its restore button (*Use the default stroke
+    *Background* (Solid) or *Series* (Outline), with its restore button (*Reset to the default stroke
     colour* / *Already the default stroke colour*, step *Mark stroke colour*).
   - *Ground*: *Background*, a colour row on the chart frame's own fill, opening the picker on the
     frame's Fill slot (`chart_background_row`), so its steps are the Fill slot's and it offers
@@ -934,7 +934,7 @@ on the card, disabled with its reason.
     image: edit it in Fill*). With no fill it reads *None*, and a click gives the frame the drawn
     theme's ground (undo step *Chart background*) and opens the picker. Its restore button is
     live while the lone fill is anything but the drawn theme's ground and writes that ground
-    (step *Chart background*; *Use the theme's background* / *Already the theme's background*).
+    (step *Chart background*; *Reset to the theme's background* / *Already the theme's background*).
     It writes only the shown chart, even with several selected: it edits that frame's own fill,
     as the Fill card does. Then *Plot background*, reading *None* until a click sets `F2F3F5`
     and opens the picker; its restore button clears it (*No plot background* / *No plot
@@ -960,7 +960,7 @@ on the card, disabled with its reason.
     the gridline colour row while they show. On a band category axis every cell is disabled
     with *Only a scatter's X axis and a radar's spokes draw category gridlines*, which also
     stands under it. A radar's category gridlines are its spokes, switched by Marks' *Spokes*:
-    *None* is disabled with *The spokes are turned off in Marks*, and the other cells set only
+    *None* is disabled with *The spokes are on: turn them off in Marks*, and the other cells set only
     the dash; while *Spokes* is off every cell is disabled with *The spokes are off: turn them
     on in Marks*, with no colour row. The block stays while the category axis is hidden, since
     the spokes still draw. Both widths run 0.5 to 8 and are not snapped to halves: a slow scrub's tenth would
@@ -1050,13 +1050,14 @@ the theme and the background; pick a colour to set it*). The *Muted colour*, the
 and *Text colour* are such rows too.
 
 **Restorable colours.** A colour row with a way back wears the restore button beside it
-(`restore_button`, `ARROW_COUNTER_CLOCKWISE`, through `chart_restorable_row`) at all times,
-disabled (`FieldButton::enabled_if`) while there is nothing to restore, with a live tooltip and
-a dead one. A `chart_slot_row`'s unsets it (tooltip and undo step *Use the theme's colour*;
-dead, *Already the theme's colour*); the *Background*, *Plot background*, *Stem colour* and mark
-stroke *Colour* rows have their own words, above. The picker's Solid list has no unset row: the
-restore button is the way back. Text › *By role* rows, two to a line, show theirs only while
-set.
+(`ui::reset_button`, through `chart_restorable_row`) at all times, disabled while there is
+nothing to restore, with a live tooltip and a dead one; a live one says *Reset to …*, as the
+app's resets do. A `chart_slot_row`'s unsets it (tooltip *Reset to the theme's colour*, undo
+step the slot's name; dead, *Already the theme's colour*); the *Background*, *Plot background*,
+*Stem colour* and mark stroke *Colour* rows have their own words, above. The picker's Solid list
+has no unset row: the restore button is the way back. Text › *By role* rows, two to a line, show
+theirs always, dimmed with *Already the chart's colour* while the role follows the chart, so the
+colour row keeps one width.
 
 **The Chart card is a style card** (`styles-variables.md`, *Styles*), the chart slot's: its
 head's `⋯` is the slots' menu (*Apply style…*, *Create style…*, *Detach style*). The head — type,
@@ -1094,7 +1095,7 @@ render overrides minting each chart's ghost ids past the others'.
 
 ### The data window (`chart_data.rs`)
 
-A canvas card as Clean up's (`settings::movable_canvas_card` with `CardHold::Open`, at
+A canvas card as Clean up's (`ui::movable_canvas_card` with `CardHold::Open`, at
 `ui::canvas_dialog_area`), so the canvas stays live under it and the chart redraws as cells are
 committed. 820 wide (the canvas's width less 32 when narrower, never under 320); the grid is a
 fixed 384 tall, fifteen rows under the header, and scrolls inside, so the card keeps one size
@@ -1115,7 +1116,7 @@ marks, a list's fills, or plain). The import box serves *Make a list* and *Data 
 
 **Over a chart reading a data set** the window stays the chart's: its head note is *‹set name› ·
 ‹chart name›*, the set's name renamed in place as a list's window renames it
-(`settings::card_head_renamable`, undo step *Rename table*), the grid is the chart's table with
+(`ui::card_head_renamable`, undo step *Rename table*), the grid is the chart's table with
 its role marks, *Use as category* and *Show as series*, and the linked line and read-only rule
 follow the set's link. A table edit writes the set (`commit_data_table`, a `SetDataSet`, undo
 step *Edit table*), every list over it is made again and the chart follows in the same step; a
@@ -1131,7 +1132,7 @@ with the table, which holds the link from then on. The set is named for the char
 (`list::free_name` numbering a taken name), status *Saved the chart's data as ‹name›*, and in the
 window the name opens for typing, the next thing to write.
 
-- **Head**: `settings::card_head_noted` — *Chart data*, the chart's layer name as the note (over
+- **Head**: `ui::card_head_noted` — *Chart data*, the chart's layer name as the note (over
   a data set, the renamable head above), the shared ✕. Under it the toolbar of
   `ui::action_button`s at `CONTROL_H`, each as wide as `ui::action_button_w` makes it: *Add row*
   (`icon::ROWS_PLUS_BOTTOM`) and *Add column* (`icon::COLUMNS_PLUS_RIGHT`) on the left, disabled
@@ -1229,7 +1230,7 @@ window the name opens for typing, the next thing to write.
   text, `true`/`false` are text, `null` is empty, and a nested object or array leaves its cell
   empty and is named in the note. Anything else is refused: *Not an array of objects*. Numbers
   written with a thousands separator (`1,234.5`) parse; a decimal comma does not.
-- **The import box**, the tokens review's modal canvas card (`settings::canvas_card`; a modal to
+- **The import box**, the tokens review's modal canvas card (`ui::canvas_card`; a modal to
   `modal_is_up`, so the keymap is held off under it): *Import
   chart data*, the file name and its two parent folders; the first 20 rows as they will land,
   each column's type tag; *First row is the header* (a switch, CSV and TSV); an info note for

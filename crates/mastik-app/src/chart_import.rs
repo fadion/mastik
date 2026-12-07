@@ -752,9 +752,9 @@ impl MastikApp {
         let enter = ui::card_enter(ctx);
         let mut go: Option<bool> = None;
         let mut reread = false;
-        let hold = crate::settings::CardHold::Modal;
+        let hold = crate::ui::CardHold::Modal;
         let clicked_away =
-            crate::settings::movable_canvas_card(ctx, "chart-import", canvas, W, hold, |ui| {
+            crate::ui::movable_canvas_card(ctx, "chart-import", canvas, W, hold, |ui| {
                 let (name, dirs) = crate::tokens_import::where_label(&t.path);
                 let place = match dirs.is_empty() || !t.linkable {
                     true => name,
@@ -765,7 +765,7 @@ impl MastikApp {
                     (None, true) => "Import data",
                     (None, false) => "Import chart data",
                 };
-                if crate::settings::card_head_noted(ui, W, title, Some(&place)) {
+                if crate::ui::card_head_noted(ui, W, title, Some(&place)) {
                     go = Some(false);
                 }
                 egui::Frame::NONE
@@ -775,13 +775,7 @@ impl MastikApp {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         preview(ui, &t.read.table);
                         if t.format != table_io::Format::Json
-                            && ui::switch_row(
-                                ui,
-                                "First row is the header",
-                                t.header,
-                                crate::settings::SWITCH_H,
-                            )
-                            .clicked()
+                            && ui::switch_row(ui, "First row is the header", t.header).clicked()
                         {
                             t.header = !t.header;
                             reread = true;
@@ -816,7 +810,7 @@ impl MastikApp {
                         ui::tick_box(&mut child, "Keep this file linked", "", link);
                     }
                 };
-                match crate::settings::card_foot_with(ui, W, &buttons, None, lead) {
+                match crate::ui::card_foot_with(ui, W, &buttons, None, lead) {
                     Some(0) => go = Some(false),
                     Some(_) => go = Some(true),
                     None => {}
@@ -1331,18 +1325,7 @@ fn note_row(ui: &mut egui::Ui, note: &str) {
         .inner_margin(egui::Margin::symmetric(PAD as i8, 9))
         .show(ui, |ui| {
             ui.set_width(W - 2.0 * PAD);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 7.0;
-                ui.label(theme::icon_text(icon::INFO, 13.0, theme::text::dim()));
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(note)
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::dim()),
-                    )
-                    .wrap(),
-                );
-            });
+            ui::note_line(ui, icon::INFO, theme::text::dim(), note, None);
         });
 }
 

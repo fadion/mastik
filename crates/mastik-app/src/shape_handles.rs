@@ -18,7 +18,7 @@
 
 use crate::app::MastikApp;
 use crate::preview::Drag;
-use crate::theme::{color, icon};
+use crate::theme::icon;
 use eframe::egui;
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size, Vec2};
 use mastik_core::{EllipseArc, GeometryPatch, NodeId, NodeKind, Operation, Transaction};
@@ -369,7 +369,7 @@ impl MastikApp {
                     Grab::ArcEnd => {
                         let raw = snapped((theta - arc.start).rem_euclid(360.0), shift);
                         (next.sweep, unwrapped) = stopped(raw.rem_euclid(360.0), last);
-                        format!("{}°", crate::ui::number(0)(next.sweep, 0..=0))
+                        format!("Sweep {}°", crate::ui::number(0)(next.sweep, 0..=0))
                     }
                     Grab::ArcStart => {
                         // The end holds; a stopped sweep holds the start with it.
@@ -463,22 +463,7 @@ impl MastikApp {
         }
         for (grab, p) in self.shape_dots(&s) {
             let at = self.to_screen(s.world * p, rect, ppp);
-            if dragged == Some(grab) {
-                painter.circle(
-                    at,
-                    DOT_R,
-                    color::SELECT,
-                    egui::Stroke::new(1.5, color::POINT),
-                );
-            } else {
-                // The node anchors' near-white, the canvas's one handle white.
-                painter.circle(
-                    at,
-                    DOT_R,
-                    color::POINT,
-                    egui::Stroke::new(1.5, color::SELECT),
-                );
-            }
+            crate::canvas::paint_dot_handle(painter, at, DOT_R, dragged == Some(grab));
         }
         if dragged.is_some() {
             let shift = painter.ctx().input(|i| i.modifiers.shift);

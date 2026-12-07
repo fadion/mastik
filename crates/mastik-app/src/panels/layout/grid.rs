@@ -362,7 +362,7 @@ fn breadth_field(
         word.is_none().then_some(Suffix {
             text: kind.word(),
             clickable: true,
-            tooltip: "What this size is",
+            tooltip: "How this size is set",
         }),
         &mut v,
         match kind {
@@ -375,33 +375,18 @@ fn breadth_field(
             None => d.custom_formatter(ui::number(2)),
         },
     );
-    let mut picked = None;
-    if let Some(unit) = unit {
-        egui::Popup::menu(&unit)
-            .align(egui::RectAlign::BOTTOM_END)
-            .show(|ui| {
-                ui::menu_rows(ui);
-                ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
-                for k in KINDS
-                    .into_iter()
-                    .filter(|k| !k.is_function())
-                    .filter(|k| fr || *k != Kind::Fr)
-                {
-                    // **The lit row picks nothing** (§15 D941) — `track_row`'s
-                    // kind menu already said so; this one reset
-                    // `minmax(200px, 1fr)` to `minmax(100px, 1fr)` on a click of
-                    // its own `px`.
-                    if ui
-                        .selectable_label(k == kind, k.word())
-                        .on_hover_text(k.describe())
-                        .clicked()
-                        && k != kind
-                    {
-                        picked = k.breadth(None);
-                    }
-                }
-            });
-    }
+    // The lit row picks nothing: a click of its own `px` would reset
+    // `minmax(200px, 1fr)` to `minmax(100px, 1fr)`.
+    let picked = unit.and_then(|unit| {
+        let kinds: Vec<Kind> = KINDS
+            .into_iter()
+            .filter(|k| !k.is_function())
+            .filter(|k| fr || *k != Kind::Fr)
+            .collect();
+        let rows: Vec<_> = kinds.iter().map(|k| (k.word(), k.describe())).collect();
+        let lit = kinds.iter().position(|k| *k == kind);
+        ui::unit_menu(&unit, &rows, lit).and_then(|i| kinds[i].breadth(None))
+    });
     // **Under a keyword, a keystroke is an edit too** (§15 D941): the hidden
     // number there is 0, so a typed `0` never moved it and `minmax(0, 1fr)` —
     // CSS's idiom for an `fr` track that may shrink below its content — could not
@@ -1607,12 +1592,7 @@ impl MastikApp {
                 self.commit_edit(tx);
             }
             if flipped {
-                ui.painter().rect_stroke(
-                    at,
-                    egui::CornerRadius::same(ui::BUTTON_R),
-                    egui::Stroke::new(1.0, color::accent_700()),
-                    egui::StrokeKind::Inside,
-                );
+                ui::paint_set_ring(ui.painter(), at);
             }
         }
     }

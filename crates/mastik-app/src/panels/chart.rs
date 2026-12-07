@@ -256,6 +256,12 @@ const STYLE_TOP: f32 = STYLE_INSET;
 /// The gap between Style cells, under `ui::CARD_COL_GAP`: the cells' own
 /// insets already space the pictures apart, and the width goes to the pictures.
 const STYLE_GAP: f32 = 2.0;
+/// How far above a Style cell's bottom edge its name's centre sits.
+const STYLE_NAME_LIFT: f32 = 8.0;
+/// A hidden series' swatch, dimmed as its name is.
+const HIDDEN_SWATCH_FADE: f32 = 0.4;
+/// A text role's swatch while it inherits the chart's ink.
+const INHERITED_SWATCH_FADE: f32 = 0.55;
 /// The number the *Format* dropdown writes as its sample.
 const FORMAT_SAMPLE: f64 = 12_345.6;
 /// The *Format* dropdown's least popup width: two text fields to a row.
@@ -398,19 +404,10 @@ fn colour_row_face(
     });
 }
 
-/// The restore button beside a colour row: always shown, live only while the
-/// colour is `set`, tipped with `tips.0` then and `tips.1` otherwise. True on a
-/// live press.
+/// The restore button beside a colour row: a [`ui::reset_button`] at the
+/// control height, live only while the colour is `set`.
 fn restore_button(ui: &mut egui::Ui, set: bool, tips: (&str, &str)) -> bool {
-    ui::field_button(
-        ui,
-        icon::ARROW_COUNTER_CLOCKWISE,
-        ui::CONTROL_H,
-        ui::FieldButton::enabled_if(set),
-    )
-    .on_hover_text(if set { tips.0 } else { tips.1 })
-    .clicked()
-        && set
+    ui::reset_button(ui, ui::CONTROL_H, set, tips)
 }
 
 /// Chart frame `id`'s background when it is one visible solid of its own, no
@@ -1380,7 +1377,8 @@ impl MastikApp {
             ChartTab::Labels if look => self.chart_labels_tab(ui, id, chart),
             ChartTab::References if own => self.chart_references_tab(ui, id, chart, several),
             // A styled chart's own rows of a look tab, which the style never holds.
-            ChartTab::Marks => ui::labelled(ui, "This chart", |ui| {
+            // A heading over labelled blocks: it never lights (`labelled_lit`).
+            ChartTab::Marks => ui::labelled_lit(ui, "This chart", false, |ui| {
                 self.chart_background_row(ui, id, chart);
                 match chart.kind {
                     ChartKind::Column | ChartKind::Bar => {
@@ -1392,7 +1390,7 @@ impl MastikApp {
                     _ => {}
                 }
             }),
-            ChartTab::Axes => ui::labelled(ui, "This chart", |ui| {
+            ChartTab::Axes => ui::labelled_lit(ui, "This chart", false, |ui| {
                 let value = self.chart_value_axis;
                 if value || chart.kind == ChartKind::Scatter {
                     self.chart_axis_range(ui, id, chart, value);
@@ -1584,7 +1582,7 @@ impl MastikApp {
                 (chart::BarShape::Lollipops, Glyph::Lollipops, "Lollipops"),
             ],
             chart.options.bars.shape,
-            |i| (i == 1 && stacked).then_some("Lollipops don't stack"),
+            |i| (i == 1 && stacked).then_some("Lollipops do not stack"),
             |c, v| c.options.bars.shape = v,
         );
     }
@@ -2043,7 +2041,7 @@ impl MastikApp {
         on: bool,
         set: impl Fn(&mut Chart, bool),
     ) {
-        if ui::switch_row(ui, label, on, crate::settings::SWITCH_H).clicked() {
+        if ui::switch_row(ui, label, on).clicked() {
             self.chart_each(id, chart, label, |c| set(c, !on));
         }
     }
@@ -2060,10 +2058,7 @@ impl MastikApp {
         on: bool,
         set: impl Fn(&mut Chart, bool),
     ) {
-        let resp = ui::disable_unless(ui, live.is_ok(), |ui| {
-            ui::switch_row(ui, label, on, crate::settings::SWITCH_H)
-        })
-        .inner;
+        let resp = ui::disable_unless(ui, live.is_ok(), |ui| ui::switch_row(ui, label, on)).inner;
         match live {
             Err(why) => {
                 resp.on_disabled_hover_text(why);
@@ -2189,7 +2184,7 @@ impl MastikApp {
                     if styled(i) {
                         "From the style · Detach to edit"
                     } else if lollipops && i > 0 {
-                        "Lollipops don't stack"
+                        "Lollipops do not stack"
                     } else {
                         names[i]
                     }
@@ -2546,7 +2541,7 @@ impl MastikApp {
                     ui,
                     restorable,
                     (
-                        "Use the theme's background",
+                        "Reset to the theme's background",
                         "Already the theme's background",
                     ),
                 );
@@ -2888,12 +2883,8 @@ impl MastikApp {
                 .to_string(),
         };
         // A chart style holds the palette: shown disabled, saying where it is
-        // from, while the series' own swatches below stay live.
+        // from on hover, while the series' own swatches below stay live.
         let locked = self.chart_look_locked(id);
-        let shown = match locked {
-            true => "From the style · Detach to edit".to_string(),
-            false => shown,
-        };
         enum Pick {
             Palette(Palette),
             Group(usize),
@@ -2905,7 +2896,7 @@ impl MastikApp {
             // A bound face names its group, too long to share the face.
             .filter(|c| c.id == id && !locked && bound.is_none())
             .map(|c| c.colours);
-        ui::disable_unless(ui, !locked, |ui| {
+        ui::disable_unless_why(ui, !locked, "From the style · Detach to edit", |ui| {
             // The Series eyebrow above names the block; the face needs no label.
             ui.scope(|ui| {
                 ui::combo_height(ui);
@@ -3017,7 +3008,9 @@ impl MastikApp {
                 // A hidden series keeps its colour, dimmed as its name is.
                 let swatch = match (colour, shown) {
                     (None, _) => ui::Swatch::Mixed,
-                    (Some(c), Some(false)) => ui::Swatch::Solid(c.gamma_multiply(0.4)),
+                    (Some(c), Some(false)) => {
+                        ui::Swatch::Solid(c.gamma_multiply(HIDDEN_SWATCH_FADE))
+                    }
                     (Some(c), _) => ui::Swatch::Solid(c),
                 };
                 // A series over categories carries what it reads: a sparkline
@@ -3177,23 +3170,24 @@ impl MastikApp {
         // The block's Highlight eyebrow names the dropdown.
         ui.scope(|ui| {
             ui::combo_height(ui);
+            // Several rows may be ticked, so the list stays open while the
+            // person ticks, as a ticked menu does.
+            let row_h = ui::MENU_ROW_H;
             egui::ComboBox::from_id_salt(("chart-highlight", id))
                 .icon(ui::combo_chevron)
                 .width(ui.available_width())
                 .selected_text(ui::combo_text(&shown))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_ui(ui, |ui| {
                     ui::menu_rows(ui);
-                    if ui
-                        .selectable_label(h.target == Highlighted::None, "None")
-                        .clicked()
-                    {
+                    if ui::menu_check(ui, "None", h.target == Highlighted::None, row_h) {
                         pick = Some(None);
                     }
                     if !categories.is_empty() {
                         ui::menu_sep(ui);
                         ui::menu_eyebrow(ui, "Categories");
                         for c in &categories {
-                            if ui.selectable_label(lit_cats.contains(c), c).clicked() {
+                            if ui::menu_check(ui, c, lit_cats.contains(c), row_h) {
                                 pick = Some(Some(Ok(c.clone())));
                             }
                         }
@@ -3202,7 +3196,7 @@ impl MastikApp {
                         ui::menu_sep(ui);
                         ui::menu_eyebrow(ui, "Series");
                         for s in &series {
-                            if ui.selectable_label(lit_series.contains(s), s).clicked() {
+                            if ui::menu_check(ui, s, lit_series.contains(s), row_h) {
                                 pick = Some(Some(Err(s.clone())));
                             }
                         }
@@ -3380,7 +3374,10 @@ impl MastikApp {
             "Stem colour",
             chip,
             set,
-            ("Use each series' colour", "Already each series' colour"),
+            (
+                "Reset to each series' colour",
+                "Already each series' colour",
+            ),
         );
         if reset {
             self.chart_each(id, chart, "Stem colour", |c| {
@@ -3413,10 +3410,11 @@ impl MastikApp {
                 .icon(ui::combo_chevron)
                 .width(ui.available_width())
                 .selected_text(ui::combo_text(&shown))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_ui(ui, |ui| {
                     ui::menu_rows(ui);
                     for c in &cats {
-                        if ui.selectable_label(w.totals.contains(c), c).clicked() {
+                        if ui::menu_check(ui, c, w.totals.contains(c), ui::MENU_ROW_H) {
                             pick = Some(c.clone());
                         }
                     }
@@ -4027,7 +4025,7 @@ impl MastikApp {
         id: NodeId,
         chart: &Chart,
         slot: ChartColour,
-        name: &str,
+        name: &'static str,
     ) {
         let swatch = colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
             ui::Swatch::Solid(ui::color_to_egui(c))
@@ -4047,10 +4045,10 @@ impl MastikApp {
             name,
             derived,
             set,
-            ("Use the theme's colour", "Already the theme's colour"),
+            ("Reset to the theme's colour", "Already the theme's colour"),
         );
         if reset {
-            self.chart_each(id, chart, "Use the theme's colour", |c| {
+            self.chart_each(id, chart, name, |c| {
                 *c = with_paint(c, slot, None);
             });
         }
@@ -4813,7 +4811,7 @@ impl MastikApp {
                 chip,
                 set,
                 (
-                    "Use the default stroke colour",
+                    "Reset to the default stroke colour",
                     "Already the default stroke colour",
                 ),
             );
@@ -5007,7 +5005,7 @@ impl MastikApp {
             let off = |i: usize| match grid {
                 Err(why) => Some(why),
                 Ok(()) if spokes_off => Some("The spokes are off: turn them on in Marks"),
-                Ok(()) if spokes && i == 0 => Some("The spokes are turned off in Marks"),
+                Ok(()) if spokes && i == 0 => Some("The spokes are on: turn them off in Marks"),
                 Ok(()) => None,
             };
             let full = ui.available_width();
@@ -5261,7 +5259,7 @@ impl MastikApp {
             {
                 let auto_range = axis.range.is_none();
                 let label = if value { "Auto range" } else { "Auto X range" };
-                if ui::switch_row(ui, label, auto_range, crate::settings::SWITCH_H).clicked() {
+                if ui::switch_row(ui, label, auto_range).clicked() {
                     // Turned off, each chart starts at the extent it draws now.
                     let doc = &self.session.doc;
                     let mut ops = Vec::new();
@@ -5712,25 +5710,13 @@ impl MastikApp {
             "" => mastik_core::typography::TextStyle::default().font_family,
             f => f.to_string(),
         };
-        let missing = self.fonts.family_status(&shown) == crate::fonts::FamilyStatus::Missing;
-        let head = if missing {
-            ui::glyph_and_text_tinted(icon::TEXT_AA, &shown, color::warn())
-        } else {
-            ui::glyph_and_text(icon::TEXT_AA, &shown)
-        };
-        let (picked, combo) = self.family_dropdown(
+        let picked = self.family_dropdown(
             ui,
             ("chart-family", id),
             egui::vec2(ui.available_width(), ui::CONTROL_H),
-            head,
             &shown,
+            super::typography::FALLBACK_DRAWN,
         );
-        if missing {
-            combo.on_hover_text(
-                "This font is not installed and cannot be downloaded — \
-                 the text is drawn in the fallback face",
-            );
-        }
         // The family shown picked again still brings the other charts to it.
         // A chart drawn in it already, by name or as the default, keeps its own.
         if let Some(family) = picked {
@@ -5854,29 +5840,23 @@ impl MastikApp {
                         ui::Swatch::Solid(if own.ink.is_some() {
                             c
                         } else {
-                            c.gamma_multiply(0.55)
+                            c.gamma_multiply(INHERITED_SWATCH_FADE)
                         })
                     });
                 let mut pick: Option<Option<u16>> = None;
                 let mut reset = false;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    let w = if own.ink.is_some() {
-                        half - ui::CONTROL_H - ui::CARD_COL_GAP
-                    } else {
-                        half
-                    };
+                    // The reset is always there, dimmed while the role follows the
+                    // chart, so the colour row keeps one width.
+                    let w = half - ui::CONTROL_H - ui::CARD_COL_GAP;
                     self.chart_colour_row(ui, id, slot, w, swatch, name, true, None);
-                    if own.ink.is_some() {
-                        reset = ui::field_button(
-                            ui,
-                            icon::ARROW_COUNTER_CLOCKWISE,
-                            ui::CONTROL_H,
-                            ui::FieldButton::Off,
-                        )
-                        .on_hover_text("Use the chart's colour")
-                        .clicked();
-                    }
+                    reset = ui::reset_button(
+                        ui,
+                        ui::CONTROL_H,
+                        own.ink.is_some(),
+                        ("Reset to the chart's colour", "Already the chart's colour"),
+                    );
                     let shown = own.weight.map_or_else(
                         || "Chart's".to_string(),
                         |w| {
@@ -6095,7 +6075,7 @@ fn style_cell(
         theme::text::muted()
     };
     p.text(
-        egui::pos2(rect.center().x, rect.bottom() - 8.0),
+        egui::pos2(rect.center().x, rect.bottom() - STYLE_NAME_LIFT),
         egui::Align2::CENTER_CENTER,
         name,
         egui::FontId::proportional(ui::SMALL_PT),
@@ -7467,8 +7447,8 @@ mod tests {
         assert!(drawn(&out, "Clean"), "its summary, the nearest preset");
         assert!(drawn(&out, "Revenue"), "Data stays live");
         assert!(
-            drawn(&out, "From the style · Detach to edit"),
-            "the palette is the style's"
+            drawn(&out, "Mastik"),
+            "the held palette still names itself; the lock is its tooltip"
         );
         app.chart_tab = ChartTab::Marks;
         for _ in 0..3 {

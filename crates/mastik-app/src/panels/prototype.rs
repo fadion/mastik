@@ -1627,7 +1627,9 @@ fn collection_combo<'a>(
     at: Option<&Switchable<'_>>,
 ) -> Option<&'a Switchable<'a>> {
     let shown = at.map_or("Missing collection".to_string(), |c| c.name.clone());
-    let face = ui::glyph_and_text(icon::MODE, &shown);
+    // A collection's glyph, as the variables browser wears it; the mode
+    // dropdown beside it is the mode's.
+    let face = ui::glyph_and_text(icon::DATABASE, &shown);
     let mut pick = None;
     ui::fitted_combo(ui, salt, w, face, &shown, |ui| {
         ui::menu_rows(ui);
@@ -2569,8 +2571,9 @@ fn paint_link(
                 painter.add(egui::Shape::line(pts, stroke));
             }
             LinkLine::Dashed => {
-                for run in MastikApp::polyline_in_view(&pts, view, 6.0 + 4.0) {
-                    painter.extend(egui::Shape::dashed_line(&run, stroke, 6.0, 4.0));
+                let (on, off) = ui::Dash::Axis.on_off();
+                for run in MastikApp::polyline_in_view(&pts, view, on + off) {
+                    ui::dashed_poly(painter, &run, stroke, ui::Dash::Axis);
                 }
             }
             // Round dots the line's width across, a dash's length apart.
@@ -2777,10 +2780,7 @@ impl MastikApp {
                 true => color::BADGE,
                 false => color::BADGE.gamma_multiply(FLOW_CHIP_QUIET),
             };
-            let hue = match lit {
-                true => ground.blend(egui::Color32::from_white_alpha(26)),
-                false => ground,
-            };
+            let hue = ui::pill_hue(ground, lit);
             ui::canvas_pill_glyph(painter, chip, icon::PLAY, &words, hue);
         }
     }
@@ -2931,7 +2931,7 @@ impl MastikApp {
             return false;
         }
         self.proto.open = None;
-        self.write_reactions(at.node, reactions, "Remove action", icon::TRASH);
+        self.write_reactions(at.node, reactions, "Remove action", icon::INTERACTION);
         true
     }
 
@@ -3118,19 +3118,9 @@ impl MastikApp {
             for (edge, at, _) in knob_dots(q) {
                 let near = pointer.is_some_and(|p| edge_distance(q, edge, p) <= KNOB_REVEAL);
                 if hot == Some((id, edge)) {
-                    painter.circle(
-                        at,
-                        KNOB_HOT_R,
-                        color::SELECT,
-                        egui::Stroke::new(1.5, color::POINT),
-                    );
+                    crate::canvas::paint_dot_handle(painter, at, KNOB_HOT_R, true);
                 } else if near {
-                    painter.circle(
-                        at,
-                        KNOB_R,
-                        color::POINT,
-                        egui::Stroke::new(1.5, color::SELECT),
-                    );
+                    crate::canvas::paint_dot_handle(painter, at, KNOB_R, false);
                 }
             }
         }
@@ -3460,9 +3450,6 @@ const PLACING_ALPHA: f32 = 0.5;
 /// How far either side of a scroll trigger's line a press takes it, in screen
 /// points: the line is a hairline, so it needs a band to be grabbed.
 const PAST_REACH: f32 = 4.0;
-/// The dash of prototype mode's marks: lines that stand for a place, not ink.
-const MARK_DASH: f32 = 4.0;
-const MARK_GAP: f32 = 3.0;
 
 impl MastikApp {
     /// `id`'s box in world space, bounding its quad.
@@ -3653,10 +3640,12 @@ impl MastikApp {
             Drag::ProtoMark { mark, .. } => Some(mark),
             _ => None,
         };
-        // Cut to the view: each dash is a shape of its own.
+        // Cut to the view: each dash is a shape of its own. Outlines, as the
+        // marks stand for a place, not ink.
         let dashed = |pts: &[egui::Pos2], stroke| {
-            for run in Self::polyline_in_view(pts, rect, MARK_DASH + MARK_GAP) {
-                painter.extend(egui::Shape::dashed_line(&run, stroke, MARK_DASH, MARK_GAP));
+            let (on, off) = ui::Dash::Outline.on_off();
+            for run in Self::polyline_in_view(pts, rect, on + off) {
+                ui::dashed_poly(painter, &run, stroke, ui::Dash::Outline);
             }
         };
         for [a, b] in self.snap_edges() {
@@ -3692,20 +3681,8 @@ impl MastikApp {
             let stroke = egui::Stroke::new(if hot { 2.0 } else { 1.0 }, color::SELECT);
             dashed(&[a, b], stroke);
             // Painted as a link dot is, at rest and taken.
-            match hot {
-                true => painter.circle(
-                    a,
-                    KNOB_HOT_R,
-                    color::SELECT,
-                    egui::Stroke::new(1.5, color::POINT),
-                ),
-                false => painter.circle(
-                    a,
-                    KNOB_R,
-                    color::POINT,
-                    egui::Stroke::new(1.5, color::SELECT),
-                ),
-            };
+            let r = if hot { KNOB_HOT_R } else { KNOB_R };
+            crate::canvas::paint_dot_handle(painter, a, r, hot);
             let (tag_at, align) = match side {
                 true => (b + egui::vec2(0.0, 4.0), egui::Align2::CENTER_TOP),
                 false => (b + egui::vec2(4.0, 0.0), egui::Align2::LEFT_CENTER),
@@ -4059,11 +4036,11 @@ impl MastikApp {
         }
         // A main is a component, not a screen, as *Navigate to* picks it last.
         if main {
-            crate::settings::text_button(ui, "Start a flow here", FieldButton::Disabled)
+            crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Disabled)
                 .on_disabled_hover_text("A main component is not a screen to start a flow on");
             return;
         }
-        if crate::settings::text_button(ui, "Start a flow here", FieldButton::Off)
+        if crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Off)
             .on_hover_text("Add a flow that opens on this frame")
             .clicked()
         {
@@ -4432,7 +4409,7 @@ impl MastikApp {
                     out.write = Some((
                         with(&|v: &mut Reaction| v.trigger = t.clone()),
                         "Change trigger",
-                        icon::KEY,
+                        icon::INTERACTION,
                     ));
                 }
             } else if let Some(t) = self.trigger_combo(ui, id, r, w) {
@@ -4496,11 +4473,11 @@ impl MastikApp {
                     .map_or(all.len(), |i| i + 1);
                 let mut list = all.to_vec();
                 list.insert(at, Keyed::new(mint(), copy));
-                out.write = Some((list, "Duplicate interaction", icon::COPY_SIMPLE));
+                out.write = Some((list, "Duplicate interaction", icon::INTERACTION));
             }
             if delete {
                 let list = all.iter().filter(|k| k.id != r.id).cloned().collect();
-                out.write = Some((list, "Remove interaction", icon::TRASH));
+                out.write = Some((list, "Remove interaction", icon::INTERACTION));
             }
             if let Some(state) = state {
                 let hot = ui.rect_contains_pointer(ui.min_rect());
@@ -4526,7 +4503,7 @@ impl MastikApp {
                 let resp = ui::value_field_suffixed(
                     ui,
                     egui::vec2(ui.available_width(), h),
-                    Prefix::Text("Delay"),
+                    Prefix::Label("Delay"),
                     Some(ui::Suffix {
                         text: "ms",
                         clickable: false,
@@ -4559,7 +4536,7 @@ impl MastikApp {
                 let resp = ui::value_field_suffixed(
                     ui,
                     egui::vec2(ui.available_width(), h),
-                    Prefix::Text("Hold"),
+                    Prefix::Label("Hold"),
                     Some(ui::Suffix {
                         text: "ms",
                         clickable: false,
@@ -4685,7 +4662,7 @@ impl MastikApp {
                 let resp = ui::value_field_suffixed(
                     ui,
                     egui::vec2(w, h),
-                    Prefix::Text("Past"),
+                    Prefix::Label("Past"),
                     Some(ui::Suffix {
                         text: "px",
                         clickable: false,
@@ -4813,7 +4790,7 @@ impl MastikApp {
                 out.write = Some((
                     with(&|x: &mut Reaction| *x = v.clone()),
                     "Move action",
-                    icon::DOTS_SIX_VERTICAL,
+                    icon::INTERACTION,
                 ));
             }
         }
@@ -4823,7 +4800,7 @@ impl MastikApp {
             out.write = Some((
                 with(&|x: &mut Reaction| *x = v.clone()),
                 "Remove action",
-                icon::TRASH,
+                icon::INTERACTION,
             ));
             if self.proto.open.is_some_and(|o| o.action == gone) {
                 self.proto.open = None;
@@ -5294,7 +5271,7 @@ impl MastikApp {
                             false,
                             true,
                         )
-                        .on_hover_text("Remove")
+                        .on_hover_text("Remove this action")
                         .clicked()
                         {
                             out.remove = true;
@@ -5476,14 +5453,9 @@ impl MastikApp {
                         icon::ARROW_RIGHT,
                     ));
                 }
-                if ui::switch_row(
-                    ui,
-                    "Keep scroll position",
-                    *keep_scroll,
-                    crate::settings::SWITCH_H,
-                )
-                .on_hover_text("Open the frame scrolled where it was last left, not at its top")
-                .clicked()
+                if ui::switch_row(ui, "Keep scroll position", *keep_scroll)
+                    .on_hover_text("Open the frame scrolled where it was last left, not at its top")
+                    .clicked()
                 {
                     out = Some((
                         Action::Navigate {
@@ -5735,7 +5707,7 @@ impl MastikApp {
                         let resp = ui::value_field(
                             ui,
                             egui::vec2(w, h),
-                            Prefix::Text("By"),
+                            Prefix::Label("By"),
                             &mut v,
                             Scrub::fine(0.5, 2),
                             |d| d.custom_formatter(ui::number(2)),
@@ -5805,7 +5777,7 @@ impl MastikApp {
                     next_branches.remove(i);
                     changed = true;
                 }
-                if crate::settings::text_button(ui, "Add else if", FieldButton::Off)
+                if crate::ui::label_button_fit(ui, "Add else if", FieldButton::Off)
                     .on_hover_text("Add a branch tried when the ones above are not")
                     .clicked()
                 {
@@ -6723,27 +6695,15 @@ impl MastikApp {
                 ui::selection_note(ui, "Drag the frame on the canvas to place it");
             }
         });
-        if ui::switch_row(
-            ui,
-            "Close on a click outside",
-            o.close_outside,
-            crate::settings::SWITCH_H,
-        )
-        .clicked()
-        {
+        if ui::switch_row(ui, "Close on a click outside", o.close_outside).clicked() {
             out = Some(OverlaySettings {
                 close_outside: !o.close_outside,
                 ..o
             });
         }
-        if ui::switch_row(
-            ui,
-            "Darken behind it",
-            o.backdrop.is_some(),
-            crate::settings::SWITCH_H,
-        )
-        .on_hover_text("Draw a shade over the screen beneath the overlay")
-        .clicked()
+        if ui::switch_row(ui, "Darken behind it", o.backdrop.is_some())
+            .on_hover_text("Draw a shade over the screen beneath the overlay")
+            .clicked()
         {
             out = Some(OverlaySettings {
                 backdrop: match o.backdrop {
@@ -7515,7 +7475,7 @@ impl MastikApp {
                 pic::paint_dragging(&ui.painter_at(rect), rect, &drawn, lit);
                 ui::readout_line(ui, w, ui::READOUT_H, &pic::dragging_sentence(&drawn));
             }
-            if ui::switch_row(ui, "Follows the drag", on, crate::settings::SWITCH_H)
+            if ui::switch_row(ui, "Follows the drag", on)
                 .on_hover_text("While playing, the layer moves with a drag that starts on it")
                 .clicked()
             {
@@ -7674,7 +7634,8 @@ impl MastikApp {
             // while nothing settles, free and staying where it is let go.
             let still = f.range == FollowRange::Free && f.release == Release::Stays;
             labelled_part(ui, "Settle", part_lit(pic::DragPart::Settle), |ui| {
-                let fields = ui::disable_unless(ui, !still, |ui| {
+                let why = "Nothing settles: it goes anywhere and stays where it is let go";
+                let fields = ui::disable_unless_why(ui, !still, why, |ui| {
                     self.timing_fields(ui, ("settle", id), f.settle, w, false)
                 });
                 if fields.inner.is_some() || pressed_in(ui, fields.response.rect) {
@@ -7682,16 +7643,6 @@ impl MastikApp {
                 }
                 if let Some(t) = fields.inner {
                     *next = Some((with(&|f| f.settle = t), "Dragging"));
-                }
-                if still {
-                    ui.interact(
-                        fields.response.rect,
-                        ui.scope_id().with(("settle-still", id)),
-                        egui::Sense::hover(),
-                    )
-                    .on_hover_text(
-                        "Nothing settles: it goes anywhere and stays where it is let go",
-                    );
                 }
             });
         });

@@ -735,7 +735,7 @@ impl MastikApp {
         for bar in [top, left] {
             painter.rect_filled(bar, egui::CornerRadius::ZERO, color::bg());
         }
-        let hairline = egui::Stroke::new(1.0, theme::color::text_a(18));
+        let hairline = egui::Stroke::new(1.0, theme::color::divider());
         painter.line_segment(
             [
                 egui::pos2(top.left(), top.bottom() - 0.5),
@@ -755,7 +755,8 @@ impl MastikApp {
         let step = nice_step(points_per_unit);
         let decimals = label_decimals(step);
         let tick_ink = theme::color::text_a(51);
-        let label_ink = theme::color::text_a(77);
+        // The numbers read as hints, a tier above a dead control's ink.
+        let label_ink = theme::text::faint();
 
         // Where the numbers count from, and what the selection spans.
         let origin = self.ruler_origin();

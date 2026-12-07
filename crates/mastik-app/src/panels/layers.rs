@@ -88,7 +88,7 @@ fn mark_tip(
     own: usize,
 ) -> Option<String> {
     child_drift_tip(children).or_else(|| match mark? {
-        RowMark::Local => Some("A layer of this instance's own".to_string()),
+        RowMark::Local => Some(super::component::INSTANCE_OWN.to_string()),
         RowMark::Override if own > 0 => Some(match own {
             1 => "1 override of its main".to_string(),
             n => format!("{n} overrides of its main"),
@@ -139,7 +139,7 @@ fn icon_offset(depth: usize, caret_room: bool) -> f32 {
 }
 
 /// The size of the eye, lock and kind glyphs, in points.
-const ICON_PT: f32 = 15.0;
+const ICON_PT: f32 = crate::ui::CONTROL_GLYPH_PT;
 
 /// The panel's width when nothing has been dragged — a default, not an exact size
 /// (§15 D330, D349).
@@ -485,8 +485,8 @@ fn cover_row_end(p: &egui::Painter, row: egui::Rect, from: f32, ground: egui::Co
     p.rect_filled(
         solid,
         egui::CornerRadius {
-            ne: 5,
-            se: 5,
+            ne: crate::ui::LIST_ROW_RADIUS,
+            se: crate::ui::LIST_ROW_RADIUS,
             ..Default::default()
         },
         ground,
@@ -2034,10 +2034,6 @@ impl MastikApp {
             (None, Some(b)) => Some(b),
             (None, None) => None,
         };
-        let resp = match &tip {
-            Some(tip) => resp.on_hover_text(tip),
-            None => resp,
-        };
         let hovered = resp.hovered();
         let being_dragged = self
             .layer_drag
@@ -2071,9 +2067,9 @@ impl MastikApp {
             egui::Rect::from_x_y_ranges(band.x_range(), clip.y_range()).intersect(clip),
         );
         let p = &clipped;
-        let r5 = egui::CornerRadius::same(5);
+        let r4 = egui::CornerRadius::same(crate::ui::LIST_ROW_RADIUS);
         if let Some(tint) = row_tint(being_dragged, selected, hovered) {
-            p.rect_filled(band, r5, tint);
+            p.rect_filled(band, r4, tint);
         }
         let cy = rect.center().y;
         let left = rect.left();
@@ -2098,6 +2094,24 @@ impl MastikApp {
         };
         // The control the pointer is on, as opposed to the row (§15 D246).
         let under = resp.hover_pos().and_then(|q| targets.at(q.x));
+        // The eye and the lock name their act, as the menu and the undo step do;
+        // elsewhere the row says its mark's and its badge's words.
+        use crate::input::{Action, tip as chord_tip};
+        let tip = match under {
+            Some(RowHit::Eye) if show_eye => Some(match visible {
+                true => chord_tip("Hide", Action::ToggleHidden),
+                false => chord_tip("Show", Action::ToggleHidden),
+            }),
+            Some(RowHit::Lock) => Some(match locked {
+                true => chord_tip("Unlock", Action::ToggleLocked),
+                false => chord_tip("Lock", Action::ToggleLocked),
+            }),
+            _ => tip,
+        };
+        let resp = match &tip {
+            Some(tip) => resp.on_hover_text(tip),
+            None => resp,
+        };
         // A hovered control lights to `strong()` from every resting colour, with
         // no ground behind it (the row has its own hover ground).
         let lit = |on: bool, resting: egui::Color32| {
@@ -2112,7 +2126,7 @@ impl MastikApp {
                 } else {
                     icon::CARET_RIGHT
                 },
-                theme::icon_font(11.0),
+                theme::icon_font(crate::ui::FOLD_CARET_PT),
                 lit(under == Some(RowHit::Caret), theme::text::dim()),
             );
         }
@@ -2309,7 +2323,7 @@ impl MastikApp {
             let at = egui::pos2(right - MARK_SLOT / 2.0 + 1.0, cy);
             match m {
                 RowMark::Override => {
-                    p.circle_filled(at, 2.0, theme::text::muted());
+                    crate::ui::override_dot(p, at);
                 }
                 RowMark::Local => {
                     let s = egui::Stroke::new(1.2, theme::text::muted());
@@ -2786,7 +2800,7 @@ impl MastikApp {
             DropSpot::Into(i) => {
                 painter.rect_stroke(
                     band(rows[i].rect),
-                    egui::CornerRadius::same(5),
+                    egui::CornerRadius::same(crate::ui::LIST_ROW_RADIUS),
                     egui::Stroke::new(1.0, color::SELECT),
                     egui::StrokeKind::Inside,
                 );
@@ -6870,7 +6884,7 @@ mod row_mark_tests {
         let none = mastik_core::reset::ChildDrift::default();
         assert_eq!(
             super::mark_tip(Some(super::RowMark::Local), none, 0).as_deref(),
-            Some("A layer of this instance's own"),
+            Some("Local to this instance — not in the main"),
             "a local layer"
         );
         assert_eq!(

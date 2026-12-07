@@ -382,7 +382,7 @@ impl MastikApp {
                     close = ui::popover_head(ui, "Clean up");
                     let bw = ["Apply", "Remove", "Add", "Smooth"]
                         .iter()
-                        .map(|t| crate::settings::text_button_w(ui, t))
+                        .map(|t| crate::ui::label_button_fit_w(ui.ctx(), t))
                         .fold(0.0, f32::max);
                     let fw = w - bw - ui::CARD_COL_GAP;
                     let field = egui::vec2(fw, ui::CONTROL_H);
@@ -431,7 +431,7 @@ impl MastikApp {
                         if std::mem::take(&mut card.focus_apply) {
                             b.request_focus();
                         }
-                        crate::settings::row_note(ui, &note);
+                        crate::ui::row_note(ui, &note);
                         row(Row::Simplify, Some(f), b);
                     });
 
@@ -456,7 +456,7 @@ impl MastikApp {
                             .inner;
                         let b = match card.redundant {
                             0 => b.on_hover_text("Every point shapes the path"),
-                            _ => b.on_hover_text("Take out the points the shape doesn't need"),
+                            _ => b.on_hover_text("Take out the points the shape does not need"),
                         };
                         row(Row::Remove, None, b);
                     });
@@ -516,7 +516,7 @@ impl MastikApp {
                                 ui::count_as(k, "selected point", "selected points")
                             ),
                         };
-                        crate::settings::row_note(ui, &note);
+                        crate::ui::row_note(ui, &note);
                         row(Row::Smooth, Some(f), b);
                     });
                 });

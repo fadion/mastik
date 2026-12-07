@@ -20,7 +20,7 @@ use mastik_export::review::{self, Health, Match};
 
 /// The card's width: room for a tidy row's count, sentence and button.
 const W: f32 = 420.0;
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The air between the controls inside a section.
 const GAP: f32 = 4.0;
 /// A *To tidy* row: a list row a control tall, so its button sits inside it.
@@ -29,6 +29,10 @@ const ROW_H: f32 = ui::CONTROL_H;
 const BUTTON_H: f32 = ui::SEGMENT_CELL_H;
 /// A tidy row's count column, right-aligned.
 const COUNT_W: f32 = 26.0;
+/// How far the *To tidy* rows stand in from the card's padding on each side.
+const TIDY_INSET: f32 = PAD - 6.0;
+/// A tidy row's glyph column.
+const TIDY_GLYPH_W: f32 = 14.0;
 
 /// The open card.
 pub(crate) struct SystemHealth {
@@ -134,19 +138,19 @@ impl Row {
     fn hint(self) -> &'static str {
         match self {
             Row::RawMatch => {
-                "Values that match a variable or style exactly but are written raw. Binding them changes nothing on the canvas."
+                "Values that match a variable or style exactly but are written raw. Binding them changes nothing on the canvas"
             }
             Row::NearDuplicates => {
-                "Colours close enough to read as one, as Colour review groups them. Review opens it on the selection, or on every page."
+                "Colours close enough to read as one, as Colour review groups them. Review opens it on the selection, or on every page"
             }
             Row::OffScale => "Gaps, padding and corner radii not on a multiple of the scale's step",
             Row::Detached => "Counts layers detached since this was recorded",
             Row::Dangling => {
-                "Reactions, scroll effects and inputs naming a layer, variable, script, mode or table that was deleted. Play skips them."
+                "Reactions, scroll effects and inputs naming a layer, variable, script, mode or table that was deleted. Play skips them"
             }
             Row::UnusedComponents => "Main components no instance shows, here or on any page",
             Row::HeavyPictures => {
-                "The file's pictures come to more than 50 MB, which slows every save and open. The layers showing the heaviest come first. Reduce picture shrinks a still one."
+                "The file's pictures come to more than 50 MB, which slows every save and open. The layers showing the heaviest come first. Reduce picture shrinks a still one"
             }
             Row::UnusedVariables => "This document's variables no layer, style or alias reads",
             Row::UnusedStyles => "This document's styles no layer uses",
@@ -297,9 +301,9 @@ impl MastikApp {
         }
         c.reread(self);
         let mut act = None;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "system-health", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "System health") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "system-health", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "System health") {
                 act = Some(Act::Close);
             }
             egui::Frame::NONE
@@ -327,9 +331,7 @@ impl MastikApp {
                 ui::count(c.health.checked, "layer"),
                 ui::count(c.health.pages, "page")
             );
-            if crate::settings::card_foot(ui, W, &note, &[("Close", FieldButton::Off)], None)
-                .is_some()
-            {
+            if crate::ui::card_foot(ui, W, &note, &[("Close", FieldButton::Off)], None).is_some() {
                 act = Some(Act::Close);
             }
         });
@@ -455,7 +457,7 @@ impl MastikApp {
 
 /// A section's eyebrow, `note` faint on the right.
 fn eyebrow(ui: &mut egui::Ui, label: &str, note: &str) {
-    crate::settings::card_section_head(ui, W, label, Some(note));
+    crate::ui::card_section_head(ui, W, label, Some(note));
 }
 
 /// *Bound to the system*: the three meters. A click selects the raw uses.
@@ -502,12 +504,12 @@ fn tidy(ui: &mut egui::Ui, c: &SystemHealth, act: &mut Option<Act>) {
     let step = review::Options::default().step;
     let button_w = Row::ALL
         .iter()
-        .map(|r| crate::settings::text_button_w(ui, c.button(*r)))
+        .map(|r| crate::ui::label_button_fit_w(ui.ctx(), c.button(*r)))
         .fold(0.0, f32::max);
     egui::Frame::NONE
         .inner_margin(egui::Margin {
-            left: (PAD - 6.0) as i8,
-            right: (PAD - 6.0) as i8,
+            left: TIDY_INSET as i8,
+            right: TIDY_INSET as i8,
             top: 2,
             bottom: 10,
         })
@@ -516,7 +518,7 @@ fn tidy(ui: &mut egui::Ui, c: &SystemHealth, act: &mut Option<Act>) {
             for row in Row::ALL {
                 let n = c.count(row);
                 let (rect, resp) = ui.allocate_exact_size(
-                    egui::vec2(W - 2.0 * (PAD - 6.0), ROW_H),
+                    egui::vec2(W - 2.0 * TIDY_INSET, ROW_H),
                     egui::Sense::hover(),
                 );
                 resp.on_hover_text(row.hint());
@@ -533,13 +535,13 @@ fn tidy(ui: &mut egui::Ui, c: &SystemHealth, act: &mut Option<Act>) {
                 let y = rect.center().y;
                 let mut x = rect.left() + 6.0;
                 p.text(
-                    egui::pos2(x + 7.0, y),
+                    egui::pos2(x + TIDY_GLYPH_W / 2.0, y),
                     egui::Align2::CENTER_CENTER,
                     row.glyph(),
                     theme::icon_font(ui::CONTROL_GLYPH_PT),
                     ink(theme::text::dim()),
                 );
-                x += 14.0 + 9.0;
+                x += TIDY_GLYPH_W + ui::LIST_ROW_GAP;
                 let count_ink = match live {
                     true => color::text(),
                     false => color::saved(),
@@ -551,7 +553,7 @@ fn tidy(ui: &mut egui::Ui, c: &SystemHealth, act: &mut Option<Act>) {
                     egui::FontId::proportional(ui::CONTROL_PT),
                     count_ink,
                 );
-                x += COUNT_W + 9.0;
+                x += COUNT_W + ui::LIST_ROW_GAP;
                 let (one, many) = row.words(step);
                 let sentence = if n == 1 { one } else { many };
                 let room = rect.right() - x - button_w - 10.0;

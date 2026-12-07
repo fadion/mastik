@@ -301,9 +301,12 @@ impl MastikApp {
                     }
                     if c.added.len() > FIRST_LISTED {
                         ui.label(
-                            egui::RichText::new(format!("+ {} more", c.added.len() - FIRST_LISTED))
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::dim()),
+                            egui::RichText::new(format!(
+                                "and {} more",
+                                c.added.len() - FIRST_LISTED
+                            ))
+                            .size(ui::SMALL_PT)
+                            .color(theme::text::dim()),
                         );
                     }
                 } else {
@@ -321,20 +324,16 @@ impl MastikApp {
                 }
             });
             ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new("Note · optional")
-                    .size(ui::SMALL_PT)
-                    .color(theme::text::dim()),
-            );
-            // The app's text field, not a bare `TextEdit`: egui's own frame has
-            // almost no inset and a focus ring nothing else draws (`ui::text_field`).
+            // The placeholder says the note is optional; the eyebrow names it.
             if let Some(draft) = app.publishing.as_mut() {
-                ui::text_field(
-                    ui,
-                    egui::vec2(ui.available_width(), ui::CONTROL_H),
-                    &mut draft.note,
-                    "What changed, in a line. Shown with the update.",
-                );
+                ui::labelled(ui, "Note", |ui| {
+                    ui::text_field(
+                        ui,
+                        egui::vec2(ui.available_width(), ui::CONTROL_H),
+                        &mut draft.note,
+                        "Optional: what changed, in a line. Shown with the update.",
+                    );
+                });
             }
             ui.add_space(6.0);
             let verb = if first {
@@ -346,7 +345,7 @@ impl MastikApp {
                 ("Cancel", FieldButton::Off),
                 (verb.as_str(), FieldButton::Primary),
             ];
-            match crate::settings::footer_row(ui, &buttons) {
+            match crate::ui::footer_row(ui, &buttons) {
                 Some(0) => decision = Some(false),
                 Some(_) => decision = Some(true),
                 None => {}
@@ -525,9 +524,7 @@ fn section(ui: &mut egui::Ui, title: &str, ids: &[NodeId], doc: &Document, aside
     if ids.is_empty() {
         return;
     }
-    ui.add_space(4.0);
-    ui.label(ui::eyebrow(&format!("{title} · {}", ids.len())));
-    ui.add_space(2.0);
+    ui::menu_eyebrow(ui, &format!("{title} · {}", ids.len()));
     for id in ids {
         item_row(ui, doc, *id, aside);
     }

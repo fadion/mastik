@@ -215,7 +215,7 @@ selection. Over several frames the grid card has three states:
 | --- | --- |
 | none has a grid | rests closed; `+` writes one grid to all |
 | all agree | shows the list; edits reach every frame in one undo step |
-| any differ | open with *Mixed layout grids; add one to override them* and no rows; `+` replaces every list |
+| any differ | open with *These layers have different layout grids — add one to override them* and no rows; `+` replaces every list |
 
 Rows draw only when the frames agree, which makes the first frame a safe anchor for
 `PaintSlot::Grid(i)`. The detached picker closes when `shared_grids` answers `None`. The agreed list
@@ -408,7 +408,7 @@ The document's families this machine can never have, and a replace-all for each
 
 ### Clip content and Show fill in exports
 
-"Clip content" is a `switch_row`, the same control the OpenType list uses, not an `egui::checkbox`, at every switch list's height (`settings::SWITCH_H`, 22).
+"Clip content" is a `switch_row_marked` (a `switch_row` that carries an override mark), the same control the OpenType list uses, not an `egui::checkbox`, at every switch list's height (`ui::SWITCH_ROW_H`, 22).
 
 "Show fill in exports" sits directly under it on a frame, a `ui::switch_row_marked` that reads on while the file draws the frame's fills (`!Node::fill_hidden_in_export`, `export.md`, *Plan*). Tooltip *Paint this frame's fill in exported files. Off, the files are transparent behind its content*; undo step *Show fill in exports* with `icon::EXPORT`. A copy's override is marked through `AppearanceMarks::fill_in_export`, whose mark text names the switch's on or off.
 

@@ -8,9 +8,9 @@
 
 use crate::app::MastikApp;
 use crate::job::Job;
-use crate::settings::{self, CardHold};
+use crate::settings;
 use crate::theme::{self, color, icon};
-use crate::ui;
+use crate::ui::{self, CardHold};
 use eframe::egui;
 use mastik_core::prototype::{FlowRef, OnPhone, PlayExport};
 use mastik_core::{Document, ImageEntry, ImageId, ImageSource, NodeId, Operation, Transaction};
@@ -401,10 +401,12 @@ fn on_phone_combo(ui: &mut egui::Ui, w: f32, s: &mut PlayExport) {
 /// The size meter's parts: each one's name, share and ink.
 fn meter_parts(b: &Breakdown) -> [(&'static str, u64, egui::Color32); 5] {
     [
+        // Neutral inks only: `warn()` and `saved()` mean a state, and the
+        // heavy-picture lines under the meter wear `warn()`.
         ("Player", b.player, color::accent()),
-        ("Fonts", b.fonts, color::saved()),
-        ("Images", b.images, color::warn()),
-        ("Video", b.video, theme::text::muted()),
+        ("Fonts", b.fonts, color::accent_300()),
+        ("Images", b.images, theme::text::muted()),
+        ("Video", b.video, theme::text::dim()),
         ("Document", b.document, theme::text::faint()),
     ]
 }
@@ -569,65 +571,64 @@ impl MastikApp {
         };
         let mut close = false;
         let mut export = false;
-        let outside =
-            settings::canvas_card(ctx, "prototype-export", canvas, W, CardHold::Modal, |ui| {
-                if settings::card_head(ui, W, "Export prototype") {
-                    close = true;
-                }
-                let mut why_not: Option<String> = None;
-                let mut note = String::new();
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(settings::CANVAS_CARD_PAD as i8, 4))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
-                        let inner = W - 2.0 * settings::CANVAS_CARD_PAD;
-                        let at = Output::ALL
-                            .iter()
-                            .position(|o| *o == card.output)
-                            .unwrap_or(0);
-                        let picked =
-                            ui::segmented(ui, inner, ui::SEGMENT_CELL_H, 3, at, |p, i, r, on| {
-                                ui::segment_label(p, r, Output::ALL[i].label(), on);
-                            });
-                        if let Some(i) = picked {
-                            card.output = Output::ALL[i];
-                        }
-                        let top = ui.cursor().top();
-                        ui.scope(|ui| {
-                            ui.set_min_height(card.body_h);
-                            match card.output {
-                                Output::Html => self.html_body(
-                                    ui,
-                                    &mut card,
-                                    &all,
-                                    &heavy,
-                                    revision,
-                                    &mut note,
-                                    &mut why_not,
-                                ),
-                                Output::Video => {
-                                    video_body(ui, &mut card, &takes, &mut note, &mut why_not)
-                                }
-                                Output::FlowMap => flow_map_body(ui, &mut card, &all, &mut why_not),
-                            }
+        let outside = ui::canvas_card(ctx, "prototype-export", canvas, W, CardHold::Modal, |ui| {
+            if ui::card_head(ui, W, "Export prototype") {
+                close = true;
+            }
+            let mut why_not: Option<String> = None;
+            let mut note = String::new();
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(ui::CANVAS_CARD_PAD as i8, 4))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
+                    let inner = W - 2.0 * ui::CANVAS_CARD_PAD;
+                    let at = Output::ALL
+                        .iter()
+                        .position(|o| *o == card.output)
+                        .unwrap_or(0);
+                    let picked =
+                        ui::segmented(ui, inner, ui::SEGMENT_CELL_H, 3, at, |p, i, r, on| {
+                            ui::segment_label(p, r, Output::ALL[i].label(), on);
                         });
-                        card.body_h = card.body_h.max(ui.cursor().top() - top - ui::CARD_ROW_GAP);
+                    if let Some(i) = picked {
+                        card.output = Output::ALL[i];
+                    }
+                    let top = ui.cursor().top();
+                    ui.scope(|ui| {
+                        ui.set_min_height(card.body_h);
+                        match card.output {
+                            Output::Html => self.html_body(
+                                ui,
+                                &mut card,
+                                &all,
+                                &heavy,
+                                revision,
+                                &mut note,
+                                &mut why_not,
+                            ),
+                            Output::Video => {
+                                video_body(ui, &mut card, &takes, &mut note, &mut why_not)
+                            }
+                            Output::FlowMap => flow_map_body(ui, &mut card, &all, &mut why_not),
+                        }
                     });
-                match settings::card_foot(
-                    ui,
-                    W,
-                    &note,
-                    &[
-                        ("Cancel", ui::FieldButton::Off),
-                        ("Export…", ui::FieldButton::Primary),
-                    ],
-                    why_not.as_deref(),
-                ) {
-                    Some(0) => close = true,
-                    Some(_) => export = true,
-                    None => {}
-                }
-            });
+                    card.body_h = card.body_h.max(ui.cursor().top() - top - ui::CARD_ROW_GAP);
+                });
+            match ui::card_foot(
+                ui,
+                W,
+                &note,
+                &[
+                    ("Cancel", ui::FieldButton::Off),
+                    ("Export…", ui::FieldButton::Primary),
+                ],
+                why_not.as_deref(),
+            ) {
+                Some(0) => close = true,
+                Some(_) => export = true,
+                None => {}
+            }
+        });
         if outside || crate::ui::modal_escaped(ctx) {
             close = true;
         }
@@ -729,14 +730,13 @@ impl MastikApp {
             );
         });
         ui::labelled(ui, "Player", |ui| {
-            let h = settings::SWITCH_H;
-            if ui::switch_row(ui, "Device frame", s.device_frame, h).clicked() {
+            if ui::switch_row(ui, "Device frame", s.device_frame).clicked() {
                 s.device_frame = !s.device_frame;
             }
-            if ui::switch_row(ui, "Player bar", s.player_bar, h).clicked() {
+            if ui::switch_row(ui, "Player bar", s.player_bar).clicked() {
                 s.player_bar = !s.player_bar;
             }
-            if ui::switch_row(ui, "Hotspots", s.hotspot_hints, h).clicked() {
+            if ui::switch_row(ui, "Hotspots", s.hotspot_hints).clicked() {
                 s.hotspot_hints = !s.hotspot_hints;
             }
         });
@@ -753,7 +753,7 @@ impl MastikApp {
             s.scaling.unwrap_or(page_scaling) == mastik_core::prototype::Scaling::Responsive;
         ui::labelled(ui, "On a phone", |ui| {
             let w = ui.available_width();
-            let r = ui.add_enabled_ui(responsive, |ui| on_phone_combo(ui, w, s));
+            let r = ui::disable_unless(ui, responsive, |ui| on_phone_combo(ui, w, s));
             if !responsive {
                 r.response
                     .on_disabled_hover_text("Only a Responsive page turns with the phone");
@@ -768,7 +768,7 @@ impl MastikApp {
                     let name = crate::private::layer(doc, h.layer);
                     let text = match &h.why {
                         HoldWhy::Missing => format!("{name} acts on a layer that is gone"),
-                        HoldWhy::Expression(e) => format!("{name}'s expression doesn't read: {e}"),
+                        HoldWhy::Expression(e) => format!("{name}'s expression does not read: {e}"),
                     };
                     ui::note_line(ui, icon::WARNING, color::danger(), &text, None);
                 }
@@ -788,7 +788,7 @@ impl MastikApp {
         }
         for h in heavy {
             let text = format!(
-                "{}'s picture is {} at {} × {} and drawn at {} wide.",
+                "{}'s picture is {} at {} × {} and drawn at {} wide",
                 h.layer,
                 settings::human_bytes(h.bytes),
                 h.size.0,
@@ -808,7 +808,7 @@ impl MastikApp {
         let mut kept = None;
         for (i, (_, (w, h))) in card.downscale.iter().enumerate() {
             let text = format!(
-                "A picture is downscaled to {w} × {h} in this file; the document keeps the original."
+                "A picture is downscaled to {w} × {h} in this file; the document keeps the original"
             );
             if ui::note_line(
                 ui,
@@ -1097,10 +1097,10 @@ fn video_body(
             });
         });
     });
-    if ui::switch_row(ui, "Show clicks", v.clicks, settings::SWITCH_H).clicked() {
+    if ui::switch_row(ui, "Show clicks", v.clicks).clicked() {
         v.clicks = !v.clicks;
     }
-    if ui::switch_row(ui, "Device frame", v.device, settings::SWITCH_H).clicked() {
+    if ui::switch_row(ui, "Device frame", v.device).clicked() {
         v.device = !v.device;
     }
     let w = ui.available_width();
@@ -1149,7 +1149,7 @@ fn flow_map_body(
             card.map_flows = toggled(&card.map_flows, &refs, r, !on);
         }
     });
-    settings::caption_unled(
+    ui::caption_unled(
         ui,
         "Each flow's frames with their connectors, then every interaction in words",
     );

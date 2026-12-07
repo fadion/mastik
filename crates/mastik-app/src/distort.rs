@@ -229,7 +229,7 @@ impl MastikApp {
                     ui.set_width(w);
                     ui.spacing_mut().item_spacing.y = ui::POPOVER_SECTION_GAP;
                     close = ui::popover_head(ui, "Distort");
-                    let bw = crate::settings::text_button_w(ui, "Apply");
+                    let bw = crate::ui::label_button_fit_w(ui.ctx(), "Apply");
                     let button = egui::vec2(bw, ui::CONTROL_H);
                     // Two fields share what the button leaves.
                     let half = egui::vec2((w - bw - ui::CARD_COL_GAP * 2.0) / 2.0, ui::CONTROL_H);
@@ -309,7 +309,7 @@ impl MastikApp {
                             let amount = ui::value_field_metered(
                                 ui,
                                 whole,
-                                Prefix::Text("Amount"),
+                                Prefix::Label("Amount"),
                                 ui::Meter::Signed((n.amount / 100.0) as f32),
                                 &mut n.amount,
                                 Scrub::whole(0.5).range(-100.0..=100.0),
@@ -347,11 +347,11 @@ impl MastikApp {
                     });
                     let note = match points {
                         0 => "Acts on the whole path. Select points to distort only between \
-                              them."
+                              them"
                             .to_owned(),
                         k => format!("Acts between the {k} selected points"),
                     };
-                    crate::settings::row_note(ui, &note);
+                    crate::ui::row_note(ui, &note);
                 });
             });
 

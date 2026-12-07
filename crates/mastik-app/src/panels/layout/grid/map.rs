@@ -47,6 +47,8 @@ use crate::ui::READOUT_H;
 
 /// The two alignment pictures' height.
 const PAD_H: f32 = 70.0;
+/// The Item card's *In its cell* picture's height, which flow's Item picture shares.
+pub(crate) const CELL_WELL_H: f32 = 64.0;
 
 /// The dots' places along an axis: start, center, end of every alignment.
 const PLACE_A: [AlignItems; 3] = [AlignItems::Start, AlignItems::Center, AlignItems::End];
@@ -548,7 +550,7 @@ fn word_toggle(
                     r.center(),
                     egui::Align2::CENTER_CENTER,
                     word,
-                    egui::FontId::proportional(ui::SMALL_PT),
+                    egui::FontId::proportional(ui::SEGMENT_LABEL_PT),
                     ink,
                 );
             }
@@ -981,7 +983,7 @@ impl MastikApp {
                     ui.allocate_ui(egui::vec2(full, side), |ui| {
                         ui::selection_note(
                             ui,
-                            "These grids' tracks differ — edit them under As CSS",
+                            "These grids have different tracks — edit them under As CSS",
                         );
                     });
                 }
@@ -1817,7 +1819,7 @@ impl MastikApp {
         );
         let tips: [String; 9] =
             std::array::from_fn(|i| dot_tip(["justify-self", "align-self"], i % 3, i / 3));
-        let well = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(half, 64.0));
+        let well = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(half, CELL_WELL_H));
         let cell = well.shrink(9.0);
         let states = dots(x.map(item_place), y.map(item_place));
         let mut picked = None;
@@ -1847,7 +1849,7 @@ impl MastikApp {
                     (Some(j), Some(a)) => self_words(j, a, parent),
                     _ => "These items sit differently in their cells.".to_owned(),
                 };
-                readout_line(ui, half, 64.0, &words);
+                readout_line(ui, half, CELL_WELL_H, &words);
             });
         });
         self.reset_marked(reset, &m);

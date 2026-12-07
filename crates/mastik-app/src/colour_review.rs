@@ -19,8 +19,8 @@ use std::collections::{HashMap, HashSet};
 /// The card's width: room for a member row's name, uses, distance and reticle.
 const W: f32 = 420.0;
 /// The card's inset and the foot holding the merge: every canvas card's.
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
-const FOOT_H: f32 = crate::settings::CANVAS_CARD_FOOT_H;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
+const FOOT_H: f32 = crate::ui::CANVAS_CARD_FOOT_H;
 /// The list's inset inside the card; a row's ground spans it, and its content
 /// sits [`ROW_X`] further in, level with the controls above.
 const LIST_X: f32 = PAD - ROW_X;
@@ -39,8 +39,6 @@ const BTN: f32 = 26.0;
 const COL_GAP: f32 = 8.0;
 /// Where a head's patch, and a member's check, start.
 const INDENT: f32 = 21.0;
-/// The caret menu's width.
-const MENU_W: f32 = 230.0;
 const NAME_ID: &str = "colour-review-name";
 
 /// Which colour a member is, across frames: a raw RGBA or a variable at a
@@ -306,9 +304,9 @@ impl MastikApp {
         let doc = &self.session.doc;
         let r = &mut self.colour_review;
         let mut act = None;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "colour-review", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Colour review") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "colour-review", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Colour review") {
                 act = Some(Act::Close);
             }
             egui::Frame::NONE
@@ -548,7 +546,7 @@ fn controls(
     act: &mut Option<Act>,
 ) {
     const SCOPES: [&str; 2] = ["Selection", "Document"];
-    let gap = 7.0;
+    let gap = ui::CARD_COL_GAP;
     let total = ui.available_width() - gap;
     // The threshold's three cells against the scope's two, as wide as each other.
     let scope_w = (total / 2.4).floor();
@@ -971,7 +969,7 @@ fn foot(
 ) {
     let Some(g) = r.unfolded() else {
         foot_row(ui, "Unfold a group to merge it", |b| {
-            crate::settings::text_button(b, "Merge", FieldButton::Disabled)
+            crate::ui::label_button_fit(b, "Merge", FieldButton::Disabled)
         });
         return;
     };
@@ -1055,28 +1053,39 @@ fn foot(
     let size = ui
         .ctx()
         .memory(|m| m.area_rect(id))
-        .map_or(egui::vec2(MENU_W, 64.0), |r| r.size());
+        // Its first frame's width is not known yet; it is placed again on the next.
+        .map_or(egui::vec2(0.0, ui::menu_height(2, 0)), |r| r.size());
     let under = egui::Rect::from_min_max(
         egui::pos2(caret_rect.right() - size.x, caret_rect.top()),
         caret_rect.max,
     );
     let menu = egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(ui::dropdown_place(ui.ctx(), under, size, ui::MENU_GAP))
+        .fixed_pos(ui::dropdown_place(
+            ui.ctx(),
+            under,
+            size,
+            ui::PopupGap::Menu,
+        ))
         .show(ui.ctx(), |ui| {
-            ui::menu_frame(5.0).show(ui, |ui| {
-                ui.set_width(ui::menu_inner_w(MENU_W, 5.0));
-                ui.spacing_mut().item_spacing.y = 1.0;
+            ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
                 let into = format!("Merge into {target_name}");
+                let labels = [into.as_str(), "Merge into a new variable…"];
+                ui.set_width(ui::menu_width(ui.ctx(), labels, true));
+                ui.spacing_mut().item_spacing.y = 1.0;
                 let row = ui::MenuRow::new("", &into).selected(!new_var);
                 if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() {
                     *act = Some(Act::Choose(false));
                 }
                 let row = ui::MenuRow::new("", "Merge into a new variable…")
                     .selected(new_var)
-                    .enabled(!bound)
-                    .accel(bound.then_some("The group has a variable"));
-                if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !bound {
+                    .enabled(!bound);
+                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
+                let resp = match bound {
+                    true => resp.on_hover_text("The group has a variable"),
+                    false => resp,
+                };
+                if resp.clicked() && !bound {
                     *act = Some(Act::Choose(true));
                 }
             });
@@ -1142,7 +1151,7 @@ fn naming(
         mastik_core::variable::name_refusal(t, t.first_collection().id, name.trim(), None);
     let mut typed = name.clone();
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 7.0;
+        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
         let cancel_w = crate::find::button_w(ui, "Cancel");
         let create_w = crate::find::button_w(ui, "Create and merge");
         let w = ui.available_width() - cancel_w - create_w - 14.0;
@@ -1164,7 +1173,7 @@ fn naming(
             }
         }
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if crate::settings::text_button(ui, "Cancel", FieldButton::Off).clicked() {
+        if crate::ui::label_button_fit(ui, "Cancel", FieldButton::Off).clicked() {
             *act = Some(Act::CancelName);
         }
         let ok = refusal.is_none();
@@ -1173,7 +1182,7 @@ fn naming(
         } else {
             FieldButton::Disabled
         };
-        let resp = crate::settings::text_button(ui, "Create and merge", state);
+        let resp = crate::ui::label_button_fit(ui, "Create and merge", state);
         if (resp.clicked() || enter) && ok {
             *act = Some(Act::Create(g));
         }

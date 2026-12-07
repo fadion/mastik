@@ -133,12 +133,8 @@ impl MastikApp {
                 .iter()
                 .map(|c| self.to_screen(world * *c, rect, ppp))
                 .collect();
-            painter.extend(egui::Shape::dashed_line(
-                &pts,
-                egui::Stroke::new(1.0, ink),
-                4.0,
-                3.0,
-            ));
+            let stroke = egui::Stroke::new(1.0, ink);
+            crate::ui::dashed_poly(painter, &pts, stroke, crate::ui::Dash::Outline);
         }
     }
 }

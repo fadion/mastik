@@ -286,7 +286,7 @@ Builder slot, with the knife, above the eyedropper; it stays armed after each ed
   The merged path and every source still there are selected afterwards.
 - Escape or a right-click drops the drag (`cancel_gesture`) and records nothing; a second Escape
   returns to Select.
-- **Status line**: on arming *Drag across regions to merge them · Alt-drag to remove*, or the
+- **Status line**: on arming *Drag across regions to merge them · Alt+drag to remove*, or the
   refusal *Select overlapping shapes, or a shape and a line across it, then drag across them* (`shape_builder::NEEDS`,
   also said by a press with nothing to build), or *The shapes could not be cut into regions*;
   during a drag *Release to merge N regions · Esc to cancel*, *remove* while Alt is held; after it
@@ -434,7 +434,7 @@ here* row says *Blend shapes needs two shapes, and a path to follow if you like*
   are there whatever is chosen, so the card keeps its height; the switch *Blend paint and
   opacity* (on); *Match points from*, a dropdown of
   the nine places (`canvas::NINE_POINTS`, the names the pivot's pill uses), default *Top left*; the
-  switch *Reverse the second shape*; foot `settings::footer_row`, *Cancel*, primary *Blend*. Its
+  switch *Reverse the second shape*; foot `ui::footer_row`, *Cancel*, primary *Blend*. Its
   settings live on the app and outlive a close. It holds the lane alone: opening it closes the
   inspector's popovers and the Repeat card, opening the Repeat card closes it, and so does an
   inspector popover opened after it. Find and Colour review are left open.
@@ -450,7 +450,8 @@ here* row says *Blend shapes needs two shapes, and a path to follow if you like*
   outline under the pointer, `rail_at`, then the leaf, `pick_leaf`, kept only if `spine_refusal`
   passes it); anything else is passed over. A click on one chooses it and brings the card back;
   `Escape` calls the wait off, a rung before the card's own. While the card is open its spine is
-  drawn dashed in the accent (`canvas::draw_blend_spine`).
+  drawn dashed in `color::SELECT`, the hover outline's ink, as the brush's path is and as the
+  shape a click would pick is ringed (`canvas::draw_blend_spine`).
 - **The preview** is the commit's own edit less the moves into the group and the spine's (a
   preview cannot reparent; the two shapes' `SetTransform`s are kept, which place them on the spine
   in their own parent, and the spine draws where it stands), minted from a copy of the id
@@ -460,7 +461,7 @@ here* row says *Blend shapes needs two shapes, and a path to follow if you like*
   `Escape` cancels, the rung after the Repeat card. The card closes when another document comes to
   the front and when the selection stops being blendable.
 - **Commit**: one undo step, *Blend shapes*; the *Blend* group is selected and the status line
-  says *Blended in 5 steps*, or *Blended in 5 steps along ‹name›*.
+  says *Blended in 5 steps*, or *Blended in 5 steps along “‹name›”*.
 
 ## Apply brush
 
@@ -545,8 +546,8 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   takes the twin (`live_brush::fitted`, `MastikApp::clip_here`), one into the same document keeps
   the link, remapped when the brush came along. `fitted` answers the names of the brushes it baked
   (read off the *Brushed · ‹brush›* groups the twins hold and their originals do not), and the paste
-  doors and *Replace with clipboard* append to their sentence *· ‹brush› isn't in this document, so
-  its brush was baked* (*· N brushes aren't in this document, so they were baked*). A kit publish
+  doors and *Replace with clipboard* append to their sentence *· ‹brush› is not in this document, so
+  its brush was baked* (*· N brushes are not in this document, so they were baked*). A kit publish
   bakes, in the published copy only, every brushed path in a published main whose brush lies
   outside that main, in another published main too, since a consumer vendors a main without the
   others (`kit::freeze` through `baked_outside`, its ids minted from a fixed actor so a second
@@ -611,9 +612,9 @@ a layer drawn with a brush*.
 - **Keys.** `Enter` applies while the card is open; `Escape` calls off the wait for a shape, then
   closes the card, the two rungs after Blend shapes'.
 - **Commit**: one undo step, *Apply brush*. Live, the path stays selected and the status says
-  *Brushed ‹path› with ‹brush›* (Art) or *Scattered ‹brush› along ‹path›* (Scatter). Baked, the
-  group is selected and the status says *Brushed with ‹brush›*, or *Scattered 9 copies of
-  ‹brush›*.
+  *Brushed “‹path›” with “‹brush›”* (Art) or *Scattered “‹brush›” along “‹path›”* (Scatter). Baked,
+  the group is selected and the status says *Brushed with “‹brush›”*, or *Scattered 9 copies of
+  “‹brush›”*.
 - **Edit brush** is the same card on the selected brushed layers, headed *Edit brush* and filled
   from the first one's link; *Done* (`Enter`) writes the card's options to every one of them as
   one *Edit brush* step, each keeping its own brush (unless *Pick a shape…* named another,
@@ -641,7 +642,9 @@ a layer drawn with a brush*.
 
 ## The identity card's boolean row
 
-Four controls: the op dropdown plus three 28×28 icon buttons, `ACTION_GLYPH` 16.
+Four controls: the op dropdown plus three 28×28 `ui::field_button`s (Mask, Group, Ungroup), the
+field ground of the *Resize to fit* button on the kind row below; Mask lights through
+`FieldButton::on_if(masked)`, and each tooltip carries its chord.
 
 - **Dropdown**: four ops, then under a hairline two actions, not states: *Divide* (dimmed with
   `DIVIDE_NEEDS` where `can_arrange` refuses) and *Flatten* (`stack-simple` glyph, as in the

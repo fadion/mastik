@@ -612,11 +612,13 @@ impl MastikApp {
             seen.push((id, r));
             let mut hovered = false;
             if kind == Kind::Fail {
-                let resp = ui.interact(
-                    r,
-                    ui.scope_id().with(("contrast-badge", id)),
-                    egui::Sense::click(),
-                );
+                let resp = ui
+                    .interact(
+                        r,
+                        ui.scope_id().with(("contrast-badge", id)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text("Show fixes");
                 hovered = resp.hovered();
                 if resp.clicked() {
                     clicked = Some((id, r.right_top() + egui::vec2(6.0, 0.0)));
@@ -872,14 +874,28 @@ impl MastikApp {
                                     .color(theme::text::muted().gamma_multiply(alpha)),
                             );
                         } else if fails.is_empty() {
-                            glyph(ui, theme::icon_text(icon::CHECK_CIRCLE, 13.0, PASS));
+                            glyph(
+                                ui,
+                                theme::icon_text(
+                                    icon::CHECK_CIRCLE,
+                                    crate::ui::NOTE_GLYPH_PT,
+                                    PASS,
+                                ),
+                            );
                             ui.label(
                                 egui::RichText::new(format!("All {measured} pass"))
                                     .size(crate::ui::CONTROL_PT)
                                     .color(ink),
                             );
                         } else {
-                            glyph(ui, theme::icon_text(icon::WARNING, 13.0, FAIL_LINE));
+                            glyph(
+                                ui,
+                                theme::icon_text(
+                                    icon::WARNING,
+                                    crate::ui::NOTE_GLYPH_PT,
+                                    FAIL_LINE,
+                                ),
+                            );
                             ui.label(
                                 egui::RichText::new(format!("{} failing", fails.len()))
                                     .size(crate::ui::CONTROL_PT)
@@ -909,17 +925,22 @@ impl MastikApp {
                                 }
                             });
                             ui.spacing_mut().item_spacing.x = 2.0;
-                            if crate::ui::icon_button(ui, icon::CARET_LEFT, 24.0, 13.0, false, true)
-                                .on_hover_text("Previous failure")
-                                .clicked()
+                            if crate::ui::icon_button_as(
+                                ui,
+                                icon::CARET_LEFT,
+                                crate::ui::IconButton::Toolbar,
+                                false,
+                                true,
+                            )
+                            .on_hover_text("Previous failure")
+                            .clicked()
                             {
                                 act = Some(BarAct::Step(false));
                             }
-                            if crate::ui::icon_button(
+                            if crate::ui::icon_button_as(
                                 ui,
                                 icon::CARET_RIGHT,
-                                24.0,
-                                13.0,
+                                crate::ui::IconButton::Toolbar,
                                 false,
                                 true,
                             )
@@ -929,9 +950,15 @@ impl MastikApp {
                                 act = Some(BarAct::Step(true));
                             }
                         }
-                        if crate::ui::icon_button(ui, icon::X, 24.0, 13.0, false, true)
-                            .on_hover_text(STOP_CONTRAST)
-                            .clicked()
+                        if crate::ui::icon_button_as(
+                            ui,
+                            icon::X,
+                            crate::ui::IconButton::Toolbar,
+                            false,
+                            true,
+                        )
+                        .on_hover_text(STOP_CONTRAST)
+                        .clicked()
                         {
                             act = Some(BarAct::Close);
                         }
@@ -972,18 +999,28 @@ impl MastikApp {
         let at = head + egui::vec2(0.0, crate::ui::MENU_GAP);
         let level = self.prefs.contrast.options().level;
         let mut prefs = self.prefs.contrast.clone();
+        let levels = [
+            (Level::Aa, "AA  ·  4.5 / 3"),
+            (Level::Aaa, "AAA  ·  7 / 4.5"),
+            (Level::Apca, "APCA  ·  Lc"),
+        ];
+        let labels = [
+            levels[0].1,
+            levels[1].1,
+            levels[2].1,
+            "Show passing",
+            "Non-text (3 : 1)",
+        ];
+        let pad = crate::ui::MENU_PAD;
+        let card_w = crate::ui::menu_check_width(ctx, &labels, pad, 0.0);
         let menu = egui::Area::new(egui::Id::unique("contrast-level-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
-                crate::ui::menu_frame(5.0).show(ui, |ui| {
-                    ui.set_width(crate::ui::menu_inner_w(200.0, 5.0));
+                crate::ui::menu_frame(pad).show(ui, |ui| {
+                    ui.set_width(crate::ui::menu_inner_w(card_w, pad));
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    for (l, label) in [
-                        (Level::Aa, "AA  ·  4.5 / 3"),
-                        (Level::Aaa, "AAA  ·  7 / 4.5"),
-                        (Level::Apca, "APCA  ·  Lc"),
-                    ] {
+                    for (l, label) in levels {
                         if crate::ui::menu_check(ui, label, level == l, ITEM_H) {
                             prefs.set_level(l);
                         }
@@ -1670,7 +1707,7 @@ fn card_modes(ui: &mut egui::Ui, f: &Finding, level: Level) {
             for s in &f.samples {
                 let pass = s.score + 1e-9 >= f.needs;
                 let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 28.0),
+                    egui::vec2(ui.available_width(), crate::ui::CONTROL_H),
                     egui::Sense::hover(),
                 );
                 let mut child = ui
@@ -1737,8 +1774,10 @@ fn split_swatch(ui: &mut egui::Ui, ink: Color, backdrop: Color, half: egui::Vec2
 
 /// One fix: its swatch, its name and the score it would get.
 fn fix_row(ui: &mut egui::Ui, swatch: Color, name: &str, score: &str) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), crate::ui::CONTROL_H),
+        egui::Sense::click(),
+    );
     let p = ui.painter();
     crate::ui::list_row_ground(p, rect, false, resp.hovered());
     let sw = egui::Rect::from_center_size(

@@ -325,10 +325,10 @@ fn dropdown(
             .show_ui(ui, |ui| {
                 ui::menu_rows(ui);
                 for (i, c) in choices.iter().enumerate() {
-                    let row = ui.add_enabled(
-                        c.refused.is_none(),
-                        egui::Button::selectable(current == Some(i), c.label.as_str()),
-                    );
+                    let row = ui::disable_unless(ui, c.refused.is_none(), |ui| {
+                        ui.selectable_label(current == Some(i), c.label.as_str())
+                    })
+                    .inner;
                     if let Some(why) = &c.refused {
                         row.on_disabled_hover_text(why);
                     } else if row.clicked() {
@@ -435,7 +435,7 @@ fn swap_picker(
                             for (target, name, _) in group {
                                 let on =
                                     matches!(target, SwapTarget::Here(id) if current == Some(id));
-                                let mut row = ui.add(egui::Button::selectable(on, name));
+                                let mut row = ui.selectable_label(on, name.as_str());
                                 let about = target.description(doc);
                                 if !about.is_empty() && !crate::private::on() {
                                     row = row.on_hover_text(about);
@@ -1099,7 +1099,7 @@ impl MastikApp {
                     ui::field_button(ui, icon::X, ui::CONTROL_H, state).on_hover_text(if last {
                         "A set needs at least one property"
                     } else {
-                        "Delete this property"
+                        "Remove this property"
                     });
                 if resp.clicked() && !last {
                     let drawn = p.name.clone();
@@ -1111,7 +1111,7 @@ impl MastikApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(ui::CARD_COL_GAP);
                 for (vi, v) in p.values.iter().enumerate() {
                     // Holding ties, each value names its state: rest, its
                     // selector, or nothing for a plain value.
@@ -1454,12 +1454,15 @@ impl MastikApp {
             pending.name,
             if pending.variants == 1 { "is" } else { "are" },
         );
-        let modal = crate::settings::card("confirm-value-delete", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(320.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, "Delete value") {
+        let modal = crate::ui::modal_card("confirm-value-delete", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
+            ));
+            if crate::ui::modal_title(ui, "Delete value?") {
                 cancel = true;
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(body)
@@ -1468,9 +1471,9 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            match crate::settings::danger_footer(ui, "Delete") {
-                Some(crate::settings::Decision::Save) => delete = true,
-                Some(crate::settings::Decision::Cancel) => cancel = true,
+            match crate::ui::danger_footer(ui, "Delete") {
+                Some(crate::ui::Decision::Save) => delete = true,
+                Some(crate::ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -1770,13 +1773,7 @@ impl MastikApp {
             1 => format!("{} appears on every {owner_name}", names[0]),
             _ => format!("{} appear on every {owner_name}", names.join(", ")),
         };
-        let resp = ui::switch_row(
-            ui,
-            "Show properties on instances",
-            on,
-            crate::settings::SWITCH_H,
-        )
-        .on_hover_text(
+        let resp = ui::switch_row(ui, "Show properties on instances", on).on_hover_text(
             "Show this instance's own properties on the card of every instance of its main",
         );
         ui.label(
@@ -1841,7 +1838,7 @@ impl MastikApp {
                 roots.iter().map(|r| component::main_of(doc, *r)).collect();
             let mixed = shows.iter().any(|m| *m != shows[0]);
             let shown = match (mixed, shows[0]) {
-                (true, _) => "Mixed".to_string(),
+                (true, _) => ui::MIXED_WORD.to_string(),
                 (false, Some(m)) => name_of(m),
                 (false, None) => String::new(),
             };
@@ -1909,7 +1906,7 @@ impl MastikApp {
                 roots.iter().map(|r| component::main_of(doc, *r)).collect();
             let mixed = shows.iter().any(|m| *m != shows[0]);
             let shown = match (mixed, shows[0]) {
-                (true, _) => "Mixed".to_string(),
+                (true, _) => ui::MIXED_WORD.to_string(),
                 (false, Some(m)) => name_of(m),
                 (false, None) => String::new(),
             };
@@ -1957,7 +1954,7 @@ impl MastikApp {
                 let first_value = shown_of(&mains[0]);
                 let mixed = mains.iter().any(|m| shown_of(m) != first_value);
                 let shown = if mixed {
-                    "Mixed".to_string()
+                    ui::MIXED_WORD.to_string()
                 } else {
                     first_value.clone().unwrap_or_default()
                 };
@@ -2050,7 +2047,7 @@ impl MastikApp {
                         )
                         .on_hover_text(format!(
                             "In code the browser sets {}. Pick one here to draw it, and \
-                                 to force it in the export; {rest} leaves it to the browser.",
+                                 to force it in the export; {rest} leaves it to the browser",
                             p.name
                         ));
                     }
@@ -2323,7 +2320,7 @@ impl MastikApp {
                             out.extend(reset());
                         }
                         let shown = match (&value, mixed) {
-                            (_, true) => "Mixed".to_string(),
+                            (_, true) => ui::MIXED_WORD.to_string(),
                             (PropValue::Swap(m), false) => name_of(*m),
                             _ => String::new(),
                         };
@@ -2394,7 +2391,7 @@ impl MastikApp {
                         };
                         let shown = match &current {
                             Some(id) => crate::panels::picture_words(doc, id),
-                            None => "Mixed".to_string(),
+                            None => ui::MIXED_WORD.to_string(),
                         };
                         let mut pictures: Vec<mastik_core::ImageId> =
                             doc.images().map(|(id, _)| id.clone()).collect();
@@ -2662,15 +2659,10 @@ impl MastikApp {
                                 .color(theme::text::muted()),
                         );
                         let name = crate::private::layer(doc, *slot).into_owned();
-                        let name_resp = ui
-                            .add(
-                                egui::Label::new(
-                                    egui::RichText::new(&name)
-                                        .size(ui::CONTROL_PT)
-                                        .color(theme::text::strong()),
-                                )
-                                .sense(egui::Sense::click()),
-                            )
+                        let word = egui::RichText::new(&name)
+                            .size(ui::CONTROL_PT)
+                            .color(theme::text::strong());
+                        let name_resp = ui::label_act(ui, word, ui::LabelCut::Whole)
                             .on_hover_text("Select it in the main");
                         if name_resp.clicked() {
                             select = Some(*slot);
@@ -2745,7 +2737,7 @@ impl MastikApp {
                     .into_iter()
                     .chain(lone_main.then_some(("Variant", "makes a set")))
                     .chain(swap_named.into_iter().map(|n| ("Instance swap", n)))
-                    .map(|(label, what)| w(label, 11.5) + w(what, 10.5))
+                    .map(|(label, what)| w(label, ui::SMALL_PT) + w(what, ui::CAPTION_PT))
                     .fold(0.0, f32::max);
                 ui.set_width(
                     (8.0 + 24.0 + widest + ADD_MENU_GAP + 8.0)
@@ -3015,7 +3007,7 @@ fn property_row(
             }));
         }
         if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
-            .on_hover_text("Delete this property — its layers keep their values")
+            .on_hover_text("Remove this property — its layers keep their values")
             .clicked()
         {
             edits.push(defer(move |cx| {
@@ -3157,7 +3149,7 @@ fn preferred_rows(
                     .truncate(),
             );
             if ui::field_button(ui, icon::X, ui::CONTROL_H, ui::FieldButton::Off)
-                .on_hover_text("No longer preferred")
+                .on_hover_text("Remove this preferred component")
                 .clicked()
             {
                 let mut next = p.preferred.clone();

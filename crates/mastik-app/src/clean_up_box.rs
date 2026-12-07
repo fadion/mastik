@@ -9,9 +9,8 @@
 
 use crate::app::MastikApp;
 use crate::batch_rename::{Scope, row, row_lines, scope_segments};
-use crate::settings::{ROW_GAP, SWITCH_H};
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FieldButton};
+use crate::ui::{self, CARD_ROW_GAP, FieldButton};
 use eframe::egui;
 use mastik_core::clean_up::{self, Finding, Plan, Rule, Rules, Subject};
 use mastik_core::{Document, GuideAxis, NodeId, Resolved};
@@ -19,7 +18,7 @@ use mastik_core::{Document, GuideAxis, NodeId, Resolved};
 /// The box's width, batch rename's.
 const W: f32 = 520.0;
 const GAP: f32 = 10.0;
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The air between the two columns of switches.
 const COL_GAP: f32 = 16.0;
 /// A preview row: a line of a list, a menu row's height.
@@ -269,9 +268,9 @@ impl MastikApp {
         let mut clicked: Option<Subject> = None;
         let doc = &self.session.doc;
         let page = self.session.page;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "clean-up", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Clean up") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "clean-up", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Clean up") {
                 act = Act::Cancel;
             }
             egui::Frame::NONE
@@ -358,7 +357,7 @@ fn switch(ui: &mut egui::Ui, label: &str, count: Option<usize>, on: &mut bool, h
         .filter(|n| *n > 0)
         .map(|n| n.to_string())
         .unwrap_or_default();
-    if ui::switch_row_noted(ui, label, &note, *on, SWITCH_H)
+    if ui::switch_row_noted(ui, label, &note, *on)
         .on_hover_text(hint)
         .clicked()
     {
@@ -372,16 +371,16 @@ fn switches(ui: &mut egui::Ui, b: &mut CleanUpBox) {
     let every = &b.every;
     let rules = &mut b.rules;
     let lines = GRID.len() as f32 + 1.0;
-    let h = SWITCH_H * lines + ROW_GAP * (lines - 1.0);
-    row_lines(ui, "Remove", h, SWITCH_H, |ui| {
+    let h = ui::SWITCH_ROW_H * lines + CARD_ROW_GAP * (lines - 1.0);
+    row_lines(ui, "Remove", h, ui::SWITCH_ROW_H, |ui| {
         let col = (ui.available_width() - COL_GAP) / 2.0;
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = ROW_GAP;
+            ui.spacing_mut().item_spacing.y = CARD_ROW_GAP;
             for pair in GRID {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = COL_GAP;
                     for rule in pair {
-                        ui.allocate_ui(egui::vec2(col, SWITCH_H), |ui| {
+                        ui.allocate_ui(egui::vec2(col, ui::SWITCH_ROW_H), |ui| {
                             let mut on = rules.is_on(rule);
                             switch(
                                 ui,
@@ -395,7 +394,7 @@ fn switches(ui: &mut egui::Ui, b: &mut CleanUpBox) {
                     }
                 });
             }
-            ui.allocate_ui(egui::vec2(col, SWITCH_H), |ui| {
+            ui.allocate_ui(egui::vec2(col, ui::SWITCH_ROW_H), |ui| {
                 switch(
                     ui,
                     "Skip locked layers",
@@ -419,7 +418,7 @@ fn preview(
     hover: &mut (Vec<NodeId>, bool),
     clicked: &mut Option<Subject>,
 ) {
-    crate::settings::card_section_head(ui, W, "Preview", Some(&count_label(&b.plan)));
+    crate::ui::card_section_head(ui, W, "Preview", Some(&count_label(&b.plan)));
     let lines = b.lines();
     egui::Frame::NONE
         .inner_margin(egui::Margin {
@@ -609,7 +608,7 @@ fn foot(ui: &mut egui::Ui, items: usize, why_not: Option<&str>) -> Option<Act> {
         Some(_) => FieldButton::Disabled,
     };
     let buttons = [("Cancel", FieldButton::Off), (go.as_str(), state)];
-    match crate::settings::card_foot(ui, W, "Esc closes", &buttons, why_not) {
+    match crate::ui::card_foot(ui, W, "Esc closes", &buttons, why_not) {
         Some(0) => Some(Act::Cancel),
         Some(_) => Some(Act::Run),
         None => None,

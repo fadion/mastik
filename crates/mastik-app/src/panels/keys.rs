@@ -145,7 +145,7 @@ impl MastikApp {
             ui::note_line(
                 ui,
                 icon::INFO,
-                theme::text::muted(),
+                theme::text::dim(),
                 "The last key has no ease: nothing follows it",
                 None,
             );
@@ -431,7 +431,7 @@ impl MastikApp {
                     design_ms,
                     side,
                 )
-                .map_err(|why| format!("That key can't take this value: {why}"))?,
+                .map_err(|why| format!("That key cannot take this value: {why}"))?,
             );
         }
         Ok(Transaction(ops))
@@ -496,7 +496,7 @@ impl MastikApp {
                 ui::note_line(
                     ui,
                     icon::INFO,
-                    theme::text::muted(),
+                    theme::text::dim(),
                     "Mixed: pick a kind to give every key the same ease",
                     None,
                 );
@@ -539,8 +539,8 @@ impl MastikApp {
                 .unwrap_or(0.0);
                 ui::note_line(
                     ui,
-                    icon::LOCK_SIMPLE,
-                    theme::text::muted(),
+                    icon::INFO,
+                    theme::text::dim(),
                     &format!("Settles in {} ms · locked", settle.round()),
                     None,
                 );
@@ -616,7 +616,7 @@ impl MastikApp {
                 motion::side_of(n, refs),
             ) {
                 Ok(settled) => ops.extend(settled),
-                Err(why) => return self.session.info(format!("That ease can't be set: {why}")),
+                Err(why) => return self.session.info(format!("That ease cannot be set: {why}")),
             }
         }
         self.session.name_step("Change ease", icon::KEYFRAME);

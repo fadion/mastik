@@ -38,7 +38,7 @@ const MAX_COLS: usize = 3;
 /// The panel's height, the insert picker's and the assets browser's, shorter
 /// only when the canvas has less room above the button.
 const H: f32 = 460.0;
-const SEARCH_H: f32 = 28.0;
+const SEARCH_H: f32 = ui::CONTROL_H;
 const HEAD_H: f32 = 24.0;
 const GROUP_H: f32 = 26.0;
 const ROW_H: f32 = 28.0;
@@ -1084,7 +1084,7 @@ impl MastikApp {
                                 ui::MenuRow::new(icon::TARGET, "Scope…").enabled(!boolean),
                             );
                             let scope = match boolean {
-                                true => scope.on_hover_text("A boolean binds visibility only."),
+                                true => scope.on_hover_text("A boolean binds visibility only"),
                                 false => scope,
                             };
                             // Not `close`: the popover takes the menu's place.
@@ -1141,9 +1141,9 @@ impl MastikApp {
                             let why_not = match (v.kind, v.origin.is_some()) {
                                 (VarKind::Color, false) => None,
                                 (VarKind::Color, true) => {
-                                    Some("A kit's variable is read-only here.")
+                                    Some("A kit's variable is read-only here")
                                 }
-                                _ => Some("A scale is made from a colour."),
+                                _ => Some("A scale is made from a colour"),
                             };
                             let scale = item(
                                 ui,
@@ -2552,12 +2552,8 @@ fn popover_title(ui: &mut egui::Ui, title: &str) {
 /// flush with its rect. Every switch list's height, so two stack at the pitch
 /// Settings and the Appearance card keep.
 fn popover_switch(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
-    let h = crate::settings::SWITCH_H;
-    popover_inset(ui, |ui| ui::switch_row(ui, label, on, h))
+    popover_inset(ui, |ui| ui::switch_row(ui, label, on))
 }
-
-/// Where a ticked row's label starts: a menu row's label column.
-const SCOPE_LABEL_X: f32 = ui::MENU_LABEL_X;
 
 /// The scope popover's height in menu rows for `v`'s kind — fixed per kind,
 /// so it never resizes while boxes are ticked.
@@ -2698,7 +2694,7 @@ impl MastikApp {
         let var = list.var;
         b.bind_hover = hover;
         let buttons = [("Cancel", ui::FieldButton::Off), (bind.as_str(), state)];
-        match crate::settings::footer_row_noted(ui, &buttons, why) {
+        match crate::ui::footer_row_noted(ui, &buttons, why) {
             Some(0) => true,
             Some(_) => {
                 acts.push(Act::BindUses(var, keys));
@@ -2838,7 +2834,7 @@ impl MastikApp {
                     let resp = ui::value_field(
                         ui,
                         size(steps_w),
-                        ui::Prefix::Text("Steps"),
+                        ui::Prefix::Label("Steps"),
                         &mut n,
                         ui::Scrub::whole(0.1).range(lo as f64..=all as f64),
                         |v| v.custom_formatter(ui::number(0)),
@@ -2881,7 +2877,7 @@ impl MastikApp {
         let drop = popover_inset(ui, |ui| {
             // The switch rows' height and label, as the two under it.
             let (row, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), crate::settings::SWITCH_H),
+                egui::vec2(ui.available_width(), ui::SWITCH_ROW_H),
                 egui::Sense::hover(),
             );
             ui::paint_switch_row_label(ui.painter(), row, "Source lands on", true);
@@ -2906,12 +2902,7 @@ impl MastikApp {
         popover_inset(ui, |ui| scale_ramp(ui, &ramp, lit));
         let exact_row = popover_inset(ui, |ui| {
             ui.add_enabled_ui(pinned.is_none(), |ui| {
-                ui::switch_row(
-                    ui,
-                    "Keep the source exact",
-                    exact,
-                    crate::settings::SWITCH_H,
-                )
+                ui::switch_row(ui, "Keep the source exact", exact)
             })
             .inner
         });
@@ -2933,7 +2924,7 @@ impl MastikApp {
 
 /// A variable popover's footer: `note` at the inset on the left, cut short of
 /// the buttons with `tip` its hover, and the buttons against the right as
-/// [`crate::settings::footer_row_noted`] lays them.
+/// [`crate::ui::footer_row_noted`] lays them.
 fn popover_footer(
     ui: &mut egui::Ui,
     buttons: &[(&str, ui::FieldButton)],
@@ -2946,9 +2937,9 @@ fn popover_footer(
         ui.cursor().min,
         egui::vec2(ui.available_width(), ui::CONTROL_H),
     );
-    let pressed = crate::settings::footer_row_noted(ui, buttons, why_not);
+    let pressed = crate::ui::footer_row_noted(ui, buttons, why_not);
     let left = row.left() + POPOVER_INSET;
-    let right = row.right() - crate::settings::footer_row_w(ui, buttons) - POPOVER_INSET;
+    let right = row.right() - crate::ui::footer_row_w(ui, buttons) - POPOVER_INSET;
     let mut job = egui::text::LayoutJob::simple_singleline(
         note.to_owned(),
         egui::FontId::proportional(ui::CAPTION_PT),
@@ -3124,55 +3115,28 @@ fn scope_popover(
         }
         let on = scope.contains(f);
         let who = count(f);
-        let (rect, resp) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), MENU_ROW_H),
-            egui::Sense::click(),
-        );
-        let p = ui.painter();
-        ui::list_row_ground(p, rect, false, resp.hovered() && !every);
-        // `paint_tick_box` centres the box on the point it is handed.
-        ui::paint_tick_box(
-            p,
-            egui::pos2(
-                rect.left() + POPOVER_INSET + ui::TICK_BOX / 2.0,
-                rect.center().y,
-            ),
-            on,
-            resp.hovered(),
-        );
-        let ink = match (every, on) {
-            (true, _) => theme::text::disabled(),
-            (false, true) => color::text(),
-            (false, false) => theme::text::muted(),
+        // A ticked row as *Bind other uses* draws them; while every field is in
+        // scope the boxes are settled, not choices.
+        let tick = match every {
+            true => ui::Tick::Fixed,
+            false => ui::Tick::Open(on),
         };
-        p.text(
-            egui::pos2(rect.left() + SCOPE_LABEL_X, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            field_label(f),
-            egui::FontId::proportional(ui::SMALL_PT),
-            ink,
-        );
+        let tail = match who.is_empty() {
+            true => ui::RowTail::None,
+            false => ui::RowTail::Text(who.len().to_string()),
+        };
+        let w = ui.available_width();
+        let resp = ui::tick_row(ui, w, tick, ui::RowMark::None, field_label(f), tail, None);
+        let rect = resp.rect;
         // The count selects the layers bound there.
         let picked = if who.is_empty() {
             false
         } else {
-            let n = who.len().to_string();
             let r = egui::Rect::from_min_max(
                 egui::pos2(rect.right() - 36.0, rect.top()),
                 rect.right_bottom(),
             );
             let hit = ui.interact(r, resp.id.with("count"), egui::Sense::click());
-            ui.painter().text(
-                egui::pos2(rect.right() - POPOVER_INSET, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                n,
-                egui::FontId::proportional(ui::SMALL_PT),
-                if hit.hovered() {
-                    color::text()
-                } else {
-                    theme::text::faint()
-                },
-            );
             let hit = hit.on_hover_text(layers_label(who.len()));
             if hit.clicked() {
                 acts.push(Act::Select(who.clone()));
@@ -3803,10 +3767,12 @@ fn unused_line(ui: &mut egui::Ui, n: usize, noun: (&str, &str)) -> bool {
                 0 => ui::FieldButton::Disabled,
                 _ => ui::FieldButton::Off,
             };
-            let resp = crate::settings::text_button(ui, "Delete unused", state);
+            let resp = crate::ui::label_button_fit(ui, "Delete unused", state);
             let resp = match n {
                 0 => resp.on_disabled_hover_text(format!("No {} here is unused", noun.0)),
-                _ => resp.on_hover_text("Delete them in one step; Ctrl+Z brings them back"),
+                _ => resp.on_hover_text(crate::input::keys(
+                    "Delete them in one step; Ctrl+Z brings them back",
+                )),
             };
             n > 0 && resp.clicked()
         })
@@ -3971,35 +3937,21 @@ fn styles_tab(
                     ui.allocate_exact_size(egui::vec2(b.inner_w, GROUP_H), egui::Sense::click());
                 let p = ui.painter();
                 ui::list_row_ground(p, rect, false, resp.hovered());
-                ui::fold_caret(
-                    p,
-                    egui::pos2(rect.left() + 6.0, rect.center().y),
-                    open,
-                    theme::text::faint(),
-                );
-                let name = p.layout_no_wrap(
-                    slot.title().to_string(),
-                    egui::FontId::proportional(ui::SMALL_PT),
-                    color::text(),
-                );
-                let name_w = name.size().x;
-                p.galley(
-                    egui::pos2(rect.left() + 23.0, rect.center().y - name.size().y / 2.0),
-                    name,
-                    color::text(),
-                );
                 let count = if picked.is_some() {
                     format!("{} of {total}", shown.len())
                 } else {
                     total.to_string()
                 };
-                p.text(
-                    egui::pos2(rect.left() + 23.0 + name_w + 6.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    count,
-                    egui::FontId::proportional(ui::CAPTION_PT),
-                    theme::text::faint(),
-                );
+                let row = ui::FoldRow {
+                    open: Some(open),
+                    glyph: None,
+                    name: slot.title(),
+                    name_pt: ui::SMALL_PT,
+                    name_ink: color::text(),
+                    count: Some(&count),
+                    tail: None,
+                };
+                ui::paint_fold_row(p, rect, LEAD, &row, resp.hovered());
                 if resp.clicked() {
                     acts.push(Act::Toggle(key));
                 }
@@ -4114,35 +4066,23 @@ fn style_group_row(
         matches!(&b.menu, Some((Menu::StyleGroup(s, p), _)) if *s == g.slot && p == g.path);
     let p = ui.painter();
     ui::list_row_ground(p, rect, menu_open, resp.hovered());
-    ui::fold_caret(
-        p,
-        egui::pos2(left + 6.0, rect.center().y),
-        open,
-        theme::text::faint(),
-    );
-    let name = p.layout_no_wrap(
-        g.path.to_string(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        color::text(),
-    );
-    let name_w = name.size().x;
-    p.galley(
-        egui::pos2(left + 23.0, rect.center().y - name.size().y / 2.0),
-        name,
-        color::text(),
-    );
     let count = if g.filtered {
         format!("{} of {}", g.shown, g.total)
     } else {
         g.total.to_string()
     };
-    p.text(
-        egui::pos2(left + 23.0 + name_w + 6.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        count,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: None,
+        name: g.path,
+        name_pt: ui::SMALL_PT,
+        name_ink: color::text(),
+        count: Some(&count),
+        tail: None,
+    };
+    let inset = left - rect.left() + LEAD;
+    let (cut, _) = ui::paint_fold_row(p, rect, inset, &row, resp.hovered());
+    let resp = ui::say_whole_if_cut(resp, cut, g.path);
     if g.kit.is_none() && (ui::double_clicked(ui, &resp) || ui::rename_key(ui, &resp)) {
         acts.push(Act::StartEdit(Edit::StyleGroup {
             slot: g.slot,
@@ -4427,38 +4367,28 @@ fn group_row(
         }
         return;
     }
+    // Lit while its menu is open, as the style groups' rows are.
+    let menu_open = matches!(&b.menu, Some((Menu::Group(c, p), _))
+        if Some(*c) == of.own() && p == path);
     let p = ui.painter();
-    ui::list_row_ground(p, rect, false, resp.hovered());
+    ui::list_row_ground(p, rect, menu_open, resp.hovered());
     let open = !b.collapsed.contains(&key) || !b.query.trim().is_empty();
-    ui::fold_caret(
-        p,
-        egui::pos2(rect.left() + 6.0, rect.center().y),
-        open,
-        theme::text::faint(),
-    );
-    let name = p.layout_no_wrap(
-        path.to_string(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        color::text(),
-    );
-    let name_w = name.size().x;
-    p.galley(
-        egui::pos2(rect.left() + 23.0, rect.center().y - name.size().y / 2.0),
-        name,
-        color::text(),
-    );
     let count = if filtered {
         format!("{shown} of {total}")
     } else {
         total.to_string()
     };
-    p.text(
-        egui::pos2(rect.left() + 23.0 + name_w + 6.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        count,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: None,
+        name: path,
+        name_pt: ui::SMALL_PT,
+        name_ink: color::text(),
+        count: Some(&count),
+        tail: None,
+    };
+    let (cut, _) = ui::paint_fold_row(p, rect, LEAD, &row, resp.hovered());
+    let resp = ui::say_whole_if_cut(resp, cut, path);
     if let Some(collection) = of.own()
         && (ui::double_clicked(ui, &resp) || ui::rename_key(ui, &resp))
     {
@@ -4543,7 +4473,7 @@ fn var_row(
             text,
             id.with("name"),
             ui::SMALL_PT,
-            Some("name, / to group"),
+            Some("Name, / to group"),
             refused.as_deref(),
         );
         if b.edit_focus {
@@ -4763,8 +4693,8 @@ fn var_row(
             && let Some(t) = table.get(target)
         {
             let what = match c {
-                Cell::Not(_) => "the opposite of",
-                _ => "uses",
+                Cell::Not(_) => "The opposite of",
+                _ => "Uses",
             };
             cell_resp.on_hover_text(format!("{what} {}", t.name));
         }
@@ -5042,29 +4972,11 @@ fn draw_cell(p: &egui::Painter, table: &mastik_core::Variables, cell: egui::Rect
         // A boolean (§15 D1059): a 12-point box where the colour cell has its
         // swatch, checked when true, then the word.
         Cell::Boolean(b) => {
-            let bx = egui::Rect::from_center_size(
-                egui::pos2(cell.left() + 6.0 + 6.0, y),
-                egui::vec2(12.0, 12.0),
-            );
-            if *b {
-                p.rect_filled(bx, 3, color::text_a(200));
-                p.text(
-                    bx.center(),
-                    egui::Align2::CENTER_CENTER,
-                    icon::CHECK,
-                    theme::icon_font(10.0),
-                    color::card(),
-                );
-            } else {
-                p.rect_stroke(
-                    bx,
-                    3,
-                    egui::Stroke::new(1.0, theme::color::text_a(102)),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            // The app's tick box, as a ticked row's; the cell's own hover is its row's.
+            let at = egui::pos2(cell.left() + 6.0 + ui::TICK_BOX / 2.0, y);
+            ui::paint_tick_box(p, at, *b, false);
             p.text(
-                egui::pos2(bx.right() + 6.0, y + 0.5),
+                egui::pos2(at.x + ui::TICK_BOX / 2.0 + 6.0, y + 0.5),
                 egui::Align2::LEFT_CENTER,
                 super::binding::bool_word(*b),
                 font,
@@ -5170,17 +5082,13 @@ fn edit_field(
         let at = (refused == Some(buf.as_str()) && !buf.as_str().is_empty()).then_some(0);
         super::binding::refusal_galley(ui, buf.as_str(), at, &font)
     };
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-    )]
     let mut edit = ui::edit_frame(
         ui,
         &egui::FontId::proportional(pt),
         r.height(),
         ui::INLINE_EDIT_PAD_X,
     )
-    .on(egui::TextEdit::singleline(text))
+    .single_line(text)
     .id(id)
     .font(egui::FontId::proportional(pt))
     .layouter(&mut layouter);
@@ -5400,13 +5308,13 @@ impl MastikApp {
             ui.spacing_mut().item_spacing.x = 10.0;
             let over = ui.rect_contains_pointer(egui::Rect::from_min_size(
                 ui.cursor().min,
-                egui::vec2(ui.available_width(), 28.0),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
             ));
             let sense = match mark {
                 Some(_) => egui::Sense::click(),
                 None => egui::Sense::hover(),
             };
-            let (label, lresp) = ui.allocate_exact_size(egui::vec2(label_w, 28.0), sense);
+            let (label, lresp) = ui.allocate_exact_size(egui::vec2(label_w, ui::CONTROL_H), sense);
             match &mark {
                 Some(_) if over => {
                     ui.painter().text(
@@ -5538,8 +5446,8 @@ impl MastikApp {
     ) {
         let key = (id, c);
         let open = !self.widths_folded.contains(&key);
-        let (head, _) = ui::fold_head(ui, "Widths", open);
-        if head.clicked() {
+        // A fold inside a card: `fold_rule`, not a pane's `fold_head`.
+        if ui::fold_rule(ui, "Widths", open, 0).clicked() {
             match open {
                 true => self.widths_folded.insert(key),
                 false => self.widths_folded.remove(&key),
@@ -5685,7 +5593,7 @@ impl MastikApp {
         // *Inherit*, *By width* or both, a rule, then one row per mode.
         let heads = if main { 2 } else { 1 };
         let size = egui::vec2(w, ui::menu_height(modes.len() + heads, 1));
-        let pos = ui::dropdown_place(ctx, under, size, 4.0);
+        let pos = ui::dropdown_place(ctx, under, size, ui::PopupGap::Menu);
         /// What a row of this menu picks.
         enum Pick {
             Inherit,
@@ -8162,8 +8070,8 @@ mod tests {
         let main_row = row(&mut app, card);
         assert!(main_row.iter().any(|t| t == "· by width"), "{main_row:?}");
         assert!(
-            main_row.iter().any(|t| t == "WIDTHS"),
-            "the fold: {main_row:?}"
+            main_row.iter().any(|t| t == "Widths"),
+            "the fold, a card's fold_rule: {main_row:?}"
         );
         let i_row = row(&mut app, instance);
         assert!(

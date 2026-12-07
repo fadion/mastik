@@ -39,7 +39,7 @@ impl PathCard {
     pub fn switch_off(&self) -> Option<&str> {
         match (&self.why, self.gone) {
             (Some(_), _) => Some(self.tip.as_str()),
-            (None, true) => Some("Its path is gone: pick another, or None"),
+            (None, true) => Some("Its path is gone: pick another, or undo the delete"),
             (None, false) => None,
         }
     }
@@ -98,7 +98,7 @@ impl MastikApp {
         let now = card.now;
         let name_of = |p: NodeId| {
             doc.get(p)
-                .map_or_else(|| "A deleted layer".to_string(), |n| n.name().to_string())
+                .map_or_else(|| "Missing layer".to_string(), |n| n.name().to_string())
         };
         let shown = now.map_or_else(|| "None".to_string(), |(p, _)| name_of(p));
         let tip = card.tip.as_str();
@@ -140,7 +140,7 @@ impl MastikApp {
             if let Some((path, turn)) = now {
                 let off = card.switch_off();
                 let clicked = ui::disable_unless(ui, off.is_none(), |ui| {
-                    ui::switch_row(ui, "Turn with the path", turn, crate::settings::SWITCH_H)
+                    ui::switch_row(ui, "Turn with the path", turn)
                         .on_hover_text("Turn the layer as the path turns, from how it is designed")
                         .on_disabled_hover_text(off.unwrap_or_default())
                         .clicked()

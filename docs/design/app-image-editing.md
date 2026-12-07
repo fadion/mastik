@@ -51,8 +51,9 @@ Part of §9.4.
 - **Framing modes** Fill / Fit / Crop / Tile — an override: Crop is what handles and pan do; the others
   re-frame inside the box the crop left and hide the ghost. The crop rectangle survives.
 - **Aspect** eyebrow under Mode: a `ComboBox` of `CropShape` (*Free*, *Original*, *1:1*, *4:3*,
-  *3:2*, *16:9*) and a `ui::field_button` (`icon::ARROWS_CLOCKWISE`, the reverse glyph) that swaps a
-  two-sided ratio to portrait, its tooltip naming the shape it swaps to; dimmed with a reason for
+  *3:2*, *16:9*) and a `ui::field_button` (`icon::ASPECT_TURN`, an upright rectangle with a
+  quarter-turn arrow) that turns a two-sided ratio, its tooltip the act (*Turn to portrait* /
+  *Turn to landscape*); dimmed with a reason for
   Free, Original and 1:1. The shape is **card state, not the document's** (`MastikApp::crop_aspect`,
   a `CropAspect` keyed by the picture, so a new picture starts Free): a crop's shape is already its
   box. *Original* reads the oriented picture, so it follows a turn. Picking one
@@ -93,7 +94,7 @@ Part of §9.4.
   goes out", each its own undo step, none asking for confirmation (undo brings back every byte;
   the tooltips state the cost). They run from here, *Retouch picture…* also from the layer menu.
   All dim with *The picture's pixels are missing — replace it first*, then, on a moving picture,
-  *A moving picture's frames can't be rewritten in the file* (`pictures::MOVING`; `open_reduce`,
+  *A moving picture's frames cannot be rewritten in the file* (`pictures::MOVING`; `open_reduce`,
   `apply_crop` and `begin_retouch` refuse it too). Each commits through `MastikApp::rewrite_tx`: the new entry is
   added, and the old one is removed in the same step once nothing names it (`io::unused_images`
   on the document as it would stand), so the file gets lighter at once. One rewrite runs on a
@@ -104,7 +105,7 @@ Part of §9.4.
     `pictures::reduce_sizes`; 2× by default, the original when 2× is not smaller), never
     upscaling; the drawn size is the largest scale along any axis, so a picture squeezed on one
     axis is not reduced below the size it is drawn on the other; **Format** JPEG or PNG (a picture
-    with transparency offers PNG only); **Quality** (`icon::GAUGE`, 85) dimmed with its reason for
+    with transparency holds PNG, the dropdown dimmed with that reason); **Quality** (`icon::GAUGE`, 85) dimmed with its reason for
     PNG. *Now* and *After, about* sizes; the after figure is **measured**, encoded on a worker as
     the settings move, one encode at a time, and *Reduce* waits for it. It acts on the picture, not
     the layer: every layer and style showing it moves onto the smaller one (`edit::repoint_image`),

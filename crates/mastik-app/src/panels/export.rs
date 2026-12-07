@@ -35,10 +35,10 @@ const SCALE_W: f32 = 74.0;
 /// icon row's own formats, ICO and ICNS, are short.
 const ICON_SET_W: f32 = 88.0;
 /// The height of everything on the row, and the side of its two square buttons.
-const CELL: f32 = 28.0;
+const CELL: f32 = ui::CONTROL_H;
 /// Between two controls side by side — the card gap, which the settings
 /// popover matches (`typography::COL_GAP`).
-const PITCH: f32 = 7.0;
+const PITCH: f32 = ui::CARD_COL_GAP;
 /// An instance's row's trailing slot, `component::item_slot`'s width (§15 D981).
 const SLOT_W: f32 = 14.0;
 /// Between a row and the size line under it.
@@ -46,6 +46,8 @@ const SLOT_W: f32 = 14.0;
 /// Tighter than anything else in the card: the line annotates the row above it, so
 /// it sits closer to that row than the pair sits to the next ([`ROW_UNIT_GAP`]).
 const ROW_LINE_GAP: f32 = 3.0;
+/// The glyph leading a row's size line, sized to the line's caption words.
+const SIZE_LINE_GLYPH_PT: f32 = 12.0;
 /// Between one export and the next.
 ///
 /// Below the card's own row gap, so the rows are laid out in a region of their own
@@ -1053,7 +1055,7 @@ impl MastikApp {
     /// state resolves in one click. Appending would never leave this state.
     fn export_mixed_row(&mut self, ui: &mut egui::Ui) {
         ui.label(
-            egui::RichText::new("Mixed exports. Add to override.")
+            egui::RichText::new("These layers have different exports — add one to override them")
                 .size(ui::SMALL_PT)
                 .color(theme::text::faint()),
         );
@@ -1110,8 +1112,8 @@ impl MastikApp {
                     ui.spacing_mut().button_padding.y = 0.0;
                     let mut scale = spec.scale;
                     let live = spec.scale_applies();
-                    // `live` in the id: the vector note's one-line popup would
-                    // otherwise leave the list short, as egui popups never grow back.
+                    // `live` in the id, so the dimmed face never shares the live
+                    // list's popup state.
                     let combo = egui::ComboBox::from_id_salt(("export-scale", index, live))
                         .icon(ui::combo_chevron)
                         .width(SCALE_W)
@@ -1153,19 +1155,8 @@ impl MastikApp {
                     } else {
                         // Dimmed and still there, holding its value: hiding it would
                         // move its neighbours, resetting it would lose the setting.
-                        combo
-                            .show_ui(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "{} has no pixels to scale",
-                                        spec.format.label()
-                                    ))
-                                    .size(ui::SMALL_PT)
-                                    .color(theme::text::faint()),
-                                );
-                            })
-                            .response
-                            .on_hover_text("A vector file has no resolution");
+                        let why = "A vector file has no pixels to scale";
+                        ui::disable_unless_why(ui, false, why, |ui| combo.show_ui(ui, |_| {}));
                     }
                     if scale != spec.scale {
                         out.edited = Some(ExportSpec {
@@ -1278,7 +1269,7 @@ impl MastikApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         ui.add_space(2.0);
-                        ui.label(theme::icon_text(glyph, 12.0, ink));
+                        ui.label(theme::icon_text(glyph, SIZE_LINE_GLYPH_PT, ink));
                         ui.label(
                             egui::RichText::new(size)
                                 .size(ui::CAPTION_PT)
@@ -2361,29 +2352,12 @@ impl MastikApp {
         };
         let mut out = None;
         ui::labelled(ui, part.label(), |ui| {
-            // `ui::text_field` has no leading glyph, so its numbers are kept here.
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-            )]
-            let resp = ui::field_row(ui, egui::vec2(POP_INNER, POP_CELL), |ui| {
-                ui.spacing_mut().item_spacing.x = 7.0;
-                ui.label(theme::icon_text(
-                    icon::TEXT_T,
-                    ui::CONTROL_GLYPH_PT,
-                    theme::text::faint(),
-                ));
-                let font = egui::FontId::proportional(ui::CONTROL_PT);
-                let pad = ui::edit_frame(ui, &font, POP_CELL - ui::FIELD_BORDER_H, 0.0);
-                pad.add(
-                    ui,
-                    f32::INFINITY,
-                    egui::TextEdit::singleline(&mut text)
-                        .id(egui::Id::unique((part.id_salt(), index)))
-                        .hint_text(egui::RichText::new(hint).size(ui::CONTROL_PT))
-                        .font(font),
-                )
-            });
+            let field = ui::GlyphField {
+                id: Some(egui::Id::unique((part.id_salt(), index))),
+                ..ui::GlyphField::new(icon::TEXT_T, hint)
+            };
+            let size = egui::vec2(POP_INNER, POP_CELL);
+            let (resp, _) = ui::text_field_glyph(ui, size, &mut text, field);
             if resp.gained_focus() || resp.changed() {
                 *match part {
                     NamePart::Prefix => &mut self.export_prefix_text,
@@ -2644,9 +2618,15 @@ impl MastikApp {
                                 if row.inner.clicked() {
                                     act = Some(MenuAct::ApplyPreset(i));
                                 }
-                                if ui::icon_button(ui, icon::X, 18.0, 12.0, false, true)
-                                    .on_hover_text("Forget this preset")
-                                    .clicked()
+                                if ui::icon_button_as(
+                                    ui,
+                                    icon::X,
+                                    ui::IconButton::RowAct,
+                                    false,
+                                    true,
+                                )
+                                .on_hover_text("Forget this preset")
+                                .clicked()
                                 {
                                     act = Some(MenuAct::ForgetPreset(i));
                                 }

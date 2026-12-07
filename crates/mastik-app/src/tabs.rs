@@ -984,11 +984,16 @@ const GAP: f32 = 4.0;
 const LEAD: f32 = 8.0;
 /// The `+` and the caret, small tabs of their own.
 const BUTTON: f32 = 30.0;
+/// The glyph a document's tab leads with when it is a kit or failed to open.
+const TAB_GLYPH_PT: f32 = 13.0;
 /// Empty strip kept beside the caption buttons, so the window can always be
 /// dragged however many tabs are open.
 const DRAG_ROOM: f32 = 56.0;
 /// The close box and the dot it shares a place with.
 const END_BOX: f32 = 18.0;
+/// The caret's list of every open document: a fixed width, since its rows are
+/// names of any length, cut to fit, and a list measured to them would jump as
+/// documents open and close.
 const OVERFLOW_W: f32 = 220.0;
 
 /// What a key on either screen asks of the tabs.
@@ -1215,7 +1220,8 @@ impl MastikApp {
         use crate::menu::{Nav, navigate_index, pointer_moved};
         use crate::theme::icon;
         use crate::ui::{MENU_PAD, MenuRow, menu_row};
-        const W: f32 = 190.0;
+        // A context menu, so the context-menu family's width.
+        const W: f32 = crate::menu::MENU_W;
         let Some((id, at, opened)) = self.tabs.menu else {
             return;
         };
@@ -1429,10 +1435,10 @@ impl MastikApp {
                 egui::pos2(left, rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 glyph,
-                crate::theme::icon_font(13.0),
+                crate::theme::icon_font(TAB_GLYPH_PT),
                 tint,
             );
-            left += 13.0 + 7.0;
+            left += TAB_GLYPH_PT + crate::ui::GLYPH_TEXT_GAP;
         }
         let alpha = match &self.opening {
             Some(o) if info.loading => crate::ui::pulse_alpha(o.at.elapsed().as_secs_f32()),
@@ -1466,18 +1472,14 @@ impl MastikApp {
                 crate::theme::text::muted(),
             );
         } else if show_x {
-            if close_resp.hovered() {
-                p.rect_filled(close, egui::CornerRadius::same(4), color::text_a(26));
-            }
-            p.text(
-                close.center(),
-                egui::Align2::CENTER_CENTER,
-                icon::X,
-                crate::theme::icon_font(12.0),
-                crate::theme::text::muted(),
-            );
+            crate::ui::paint_close_face(&p, close, close_resp.hovered());
+            let tip = match front {
+                true => crate::input::tip("Close", crate::input::Action::CloseDocument),
+                false => "Close".to_string(),
+            };
+            close_resp.clone().on_hover_text(tip);
         } else if info.dirty {
-            p.circle_filled(close.center(), 3.5, color::text());
+            crate::ui::unsaved_dot(&p, close.center());
         }
 
         if !act {
@@ -1551,7 +1553,6 @@ impl MastikApp {
         infos: &[TabInfo],
         front: Option<TabId>,
     ) {
-        use crate::theme::color;
         use crate::ui::MENU_PAD;
         let anchor = egui::pos2(
             head.rect.right() - OVERFLOW_W,
@@ -1574,10 +1575,9 @@ impl MastikApp {
                             .accel(info.dirty.then_some("\u{2003}"));
                         let resp = crate::ui::menu_row(ui, row, crate::ui::MENU_ROW_H);
                         if info.dirty {
-                            ui.painter().circle_filled(
+                            crate::ui::unsaved_dot(
+                                ui.painter(),
                                 egui::pos2(resp.rect.right() - 11.0, resp.rect.center().y),
-                                3.0,
-                                color::text(),
                             );
                         }
                         if resp.clicked() {
@@ -1720,14 +1720,14 @@ impl MastikApp {
                         ui.add_space((ui.available_width() - w).max(0.0) / 2.0);
                         ui.spacing_mut().item_spacing.x = 8.0;
                         // The way out first and the commit rightmost, as every
-                        // footer (`settings::footer_buttons`).
-                        close = crate::settings::text_button(
+                        // footer (`ui::footer_buttons`).
+                        close = crate::ui::label_button_fit(
                             ui,
                             "Close tab",
                             crate::ui::FieldButton::Off,
                         )
                         .clicked();
-                        retry = crate::settings::text_button(
+                        retry = crate::ui::label_button_fit(
                             ui,
                             "Try again",
                             crate::ui::FieldButton::Primary,
@@ -1801,7 +1801,7 @@ fn strip_button(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         glyph,
-        crate::theme::icon_font(14.0),
+        crate::theme::icon_font(crate::ui::TOOLBAR_GLYPH_PT),
         if lit {
             color::text()
         } else {

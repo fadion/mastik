@@ -732,9 +732,9 @@ impl MastikApp {
             .get(group)
             .map_or(0, |g| g.children().len() - usize::from(how.keep_path));
         self.session.info(match how.mode {
-            Mode::Art(_) => format!("Brushed with {name}"),
+            Mode::Art(_) => format!("Brushed with “{name}”"),
             Mode::Scatter(_) => format!(
-                "Scattered {} of {name}",
+                "Scattered {} of “{name}”",
                 ui::count_as(copies, "copy", "copies")
             ),
         });
@@ -774,9 +774,9 @@ impl MastikApp {
         self.session.info(match (how.mode, targets.len()) {
             // Each layer kept a brush of its own, so none is named.
             (_, n @ 2..) if kept_own => format!("Edited the brush of {}", ui::count(n, "layer")),
-            (_, n @ 2..) => format!("Brushed {} with {brush}", ui::count(n, "layer")),
-            (Mode::Art(_), _) => format!("Brushed {path} with {brush}"),
-            (Mode::Scatter(_), _) => format!("Scattered {brush} along {path}"),
+            (_, n @ 2..) => format!("Brushed {} with “{brush}”", ui::count(n, "layer")),
+            (Mode::Art(_), _) => format!("Brushed “{path}” with “{brush}”"),
+            (Mode::Scatter(_), _) => format!("Scattered “{brush}” along “{path}”"),
         });
     }
 
@@ -958,15 +958,8 @@ impl MastikApp {
                             }
                         });
                         let flip = match mixed.flip {
-                            true => {
-                                ui::switch_row_mixed(ui, "Flip across", crate::settings::SWITCH_H)
-                            }
-                            false => ui::switch_row(
-                                ui,
-                                "Flip across",
-                                card.flip,
-                                crate::settings::SWITCH_H,
-                            ),
+                            true => ui::switch_row_mixed(ui, "Flip across"),
+                            false => ui::switch_row(ui, "Flip across", card.flip),
                         };
                         if flip
                             .on_hover_text("Mirror the shape over the path")
@@ -1041,19 +1034,14 @@ impl MastikApp {
                 });
                 // Baking is an act in *Edit brush*, a row, not an option.
                 if !editing {
-                    if ui::switch_row(ui, "Bake into paths", card.bake, crate::settings::SWITCH_H)
+                    if ui::switch_row(ui, "Bake into paths", card.bake)
                         .on_hover_text("Bake the brush into plain paths instead of linking it")
                         .clicked()
                     {
                         act = Some(Act::Bake);
                     }
                     let keep = ui::disable_unless(ui, card.bake, |ui| {
-                        ui::switch_row(
-                            ui,
-                            "Keep the path",
-                            card.keep_path && card.bake,
-                            crate::settings::SWITCH_H,
-                        )
+                        ui::switch_row(ui, "Keep the path", card.keep_path && card.bake)
                     })
                     .inner;
                     if keep.clicked() {
@@ -1070,7 +1058,7 @@ impl MastikApp {
                     Some(_) => (FieldButton::Primary, None),
                     None => (FieldButton::Disabled, Some(NO_SHAPE)),
                 };
-                match crate::settings::footer_row_noted(
+                match crate::ui::footer_row_noted(
                     ui,
                     &[("Cancel", FieldButton::Off), (primary, state)],
                     why,
@@ -1209,7 +1197,7 @@ mod tests {
         );
         assert_eq!(app.session.doc.get(group).unwrap().name(), "Brushed · Leaf");
         assert!(app.session.doc.get(path).is_none(), "the path goes");
-        assert_eq!(app.session.status().text, "Brushed with Leaf");
+        assert_eq!(app.session.status().text, "Brushed with “Leaf”");
         let step = app.session.history.done().last().expect("a step");
         assert_eq!(step.note.label, "Apply brush", "the step name");
         app.undo();
@@ -1235,7 +1223,7 @@ mod tests {
         assert_eq!(kept.name(), "Path");
         // 600 along at 72 a step: nine copies.
         assert_eq!(kids.len(), 10);
-        assert_eq!(app.session.status().text, "Scattered 9 copies of Leaf");
+        assert_eq!(app.session.status().text, "Scattered 9 copies of “Leaf”");
     }
 
     /// *Cancel* takes the preview off and leaves the document as it was.
@@ -1487,7 +1475,7 @@ mod tests {
         let link = app.session.doc.get(path).and_then(|n| n.brush());
         assert_eq!(link.map(|l| l.of), Some(leaf));
         assert_eq!(app.session.selection.single(), Some(path));
-        assert_eq!(app.session.status().text, "Brushed Line with Leaf");
+        assert_eq!(app.session.status().text, "Brushed “Line” with “Leaf”");
         let step = app.session.history.done().last().expect("a step");
         assert_eq!(step.note.label, STEP);
         assert!(app.session.resolved.brush_ink(path).is_some());
@@ -1732,6 +1720,6 @@ mod tests {
         app.commit_brush();
         let link = app.session.doc.get(path).and_then(|n| n.brush());
         assert_eq!(link.map(|l| l.of), Some(other), "the new brush");
-        assert_eq!(app.session.status().text, "Brushed Line with Dot");
+        assert_eq!(app.session.status().text, "Brushed “Line” with “Dot”");
     }
 }

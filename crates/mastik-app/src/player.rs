@@ -51,6 +51,12 @@ const BAR_FADE: f64 = 0.3;
 const RECORD_FADE: f32 = 0.18;
 /// How near the bottom edge the pointer brings the hidden bar back, in points.
 const BAR_WAKE_EDGE: f32 = 80.0;
+/// Between two of the bar's icon buttons, which read as one strip.
+const BAR_BUTTON_GAP: f32 = 2.0;
+/// Between the bar's flow menu and the buttons after it.
+const BAR_MENU_GAP: f32 = 4.0;
+/// Before a readout or a chip at the bar's right end, parting it from the buttons.
+const BAR_GROUP_GAP: f32 = 8.0;
 /// How long the screen's edge pulses when a live edit lands, in seconds.
 const PULSE_LEN: f64 = 0.6;
 /// The side column's width: the state card's, and the sharing card's in its
@@ -306,12 +312,12 @@ pub(crate) fn notice_text(n: &Notice) -> String {
     use mastik_play::Fallback;
     match n {
         Notice::Missing { .. } => "An action names something not there; it was skipped".into(),
-        Notice::Expression { error, .. } => format!("An expression doesn't read: {error}"),
+        Notice::Expression { error, .. } => format!("An expression does not read: {error}"),
         Notice::Script { name, message } => format!("{name} failed: {message}"),
         Notice::ScriptNeedsInput { name } => {
-            format!("{name} asks for input, which play can't give")
+            format!("{name} asks for input, which play cannot give")
         }
-        Notice::ScriptsOff => "Scripts don't run in this player".into(),
+        Notice::ScriptsOff => "Scripts do not run in this player".into(),
         Notice::Fallback(Fallback::Screen) => {
             "The frame playing was deleted; back to the start".into()
         }
@@ -893,9 +899,9 @@ fn bar(
                 ui.disable();
             }
             ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().item_spacing.x = BAR_BUTTON_GAP;
                 picked = flow_menu(ui, flows);
-                ui.add_space(4.0);
+                ui.add_space(BAR_MENU_GAP);
                 button(
                     ui,
                     icon::ARROW_COUNTER_CLOCKWISE,
@@ -921,11 +927,11 @@ fn bar(
                 );
                 let following = p.sharing.as_ref().map_or(0, |s| s.following());
                 if following > 0 {
-                    ui.add_space(2.0);
+                    ui.add_space(BAR_BUTTON_GAP);
                     ui::head_badge(ui, &following.to_string());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = BAR_BUTTON_GAP;
                     if p.place != Place::Fullscreen {
                         button(
                             ui,
@@ -985,7 +991,7 @@ fn bar(
                     };
                     reduce = r.clicked() && has;
                     if let Some((text, strength)) = readout {
-                        ui.add_space(8.0);
+                        ui.add_space(BAR_GROUP_GAP);
                         ui.label(
                             egui::RichText::new(text)
                                 .size(ui::CAPTION_PT)
@@ -993,7 +999,7 @@ fn bar(
                         );
                     }
                     if let Some(chip) = chip {
-                        ui.add_space(8.0);
+                        ui.add_space(BAR_GROUP_GAP);
                         ui::scope_chip(ui, icon::DATABASE, chip, None);
                     }
                 });
@@ -1007,7 +1013,7 @@ fn bar(
             if !recording {
                 ui.disable();
             }
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = BAR_BUTTON_GAP;
             button(ui, icon::STOP, true, "Stop recording", BarAct::Record);
             ui.add_space(6.0);
             ui.label(
@@ -1106,7 +1112,7 @@ fn state_rows(ui: &mut egui::Ui, p: &mut Playing) {
         let ink = ui::switch_row_ink(row.played);
         match (&row.value, row.kind) {
             (Value::Boolean(b), VarKind::Boolean) => {
-                if ui::switch_row(ui, &row.name, *b, ui::CONTROL_H).clicked() {
+                if ui::switch_row_h(ui, &row.name, *b, ui::CONTROL_H).clicked() {
                     let _ = p.player.set_value(row.var, Value::Boolean(!b));
                 }
             }
@@ -1213,7 +1219,7 @@ fn mode_row(ui: &mut egui::Ui, p: &mut Playing, i: usize, row: &mastik_play::Mod
             .iter()
             .find(|(m, _)| *m == row.current)
             .map_or(String::new(), |(_, n)| n.clone());
-        let r = ui.add_enabled_ui(!row.screen_sets, |ui| {
+        let r = ui::disable_unless(ui, !row.screen_sets, |ui| {
             ui::fitted_combo(ui, ("play-mode", i), field, &shown, &shown, |ui| {
                 ui::menu_rows(ui);
                 for (m, n) in &row.modes {
@@ -1507,7 +1513,7 @@ impl crate::app::MastikApp {
                 p
             }
             Err(e) => {
-                self.session.fail(format!("Can't play: {e}"));
+                self.session.fail(format!("Cannot play: {e}"));
                 return;
             }
         };
@@ -1846,7 +1852,7 @@ impl crate::app::MastikApp {
             ui.painter().rect_filled(card, 0.0, color::card());
             // A canvas card's side inset; the first row is a full control
             // high, so half of it above and below.
-            let pad = crate::settings::CANVAS_CARD_PAD;
+            let pad = crate::ui::CANVAS_CARD_PAD;
             ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(card.shrink2(egui::vec2(pad, pad / 2.0)))
@@ -1923,16 +1929,13 @@ impl crate::app::MastikApp {
             .resizable(false)
             .collapsible(false)
             .movable(false)
-            .fixed_size(egui::vec2(
-                w,
-                crate::settings::CANVAS_CARD_HEAD_H + 1.0 + body_h,
-            ))
+            .fixed_size(egui::vec2(w, crate::ui::CANVAS_CARD_HEAD_H + 1.0 + body_h))
             .current_pos(at)
-            .frame(crate::settings::card_frame().inner_margin(egui::Margin::ZERO))
+            .frame(crate::ui::card_frame().inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 let chip = p.width_chip();
-                let closed = crate::settings::card_head_with(ui, w, &title, |ui| {
+                let closed = crate::ui::card_head_with(ui, w, &title, |ui| {
                     if let Some(chip) = &chip {
                         ui::scope_chip(ui, icon::DATABASE, chip, None);
                     }
@@ -2167,7 +2170,7 @@ impl crate::app::MastikApp {
                 p.draft = None;
                 p.touch = false;
             }
-            Err(e) => self.session.fail(format!("Can't play: {e}")),
+            Err(e) => self.session.fail(format!("Cannot play: {e}")),
         }
     }
 
@@ -2185,21 +2188,18 @@ impl crate::app::MastikApp {
         };
         const W: f32 = 472.0;
         let mut answer = None;
-        let outside = crate::settings::canvas_card(
+        let outside = crate::ui::canvas_card(
             ctx,
             "play-scripts",
             self.canvas_rect,
             W,
-            crate::settings::CardHold::Modal,
+            crate::ui::CardHold::Modal,
             |ui| {
-                if crate::settings::card_head(ui, W, "This prototype runs scripts") {
+                if crate::ui::card_head(ui, W, "This prototype runs scripts") {
                     answer = Some(false);
                 }
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(
-                        crate::settings::CANVAS_CARD_PAD as i8,
-                        4,
-                    ))
+                    .inner_margin(egui::Margin::symmetric(crate::ui::CANVAS_CARD_PAD as i8, 4))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 12.0;
                         ui.label(
@@ -2229,7 +2229,7 @@ impl crate::app::MastikApp {
                                     });
                             });
                     });
-                let foot = crate::settings::card_foot(
+                let foot = crate::ui::card_foot(
                     ui,
                     W,
                     "",

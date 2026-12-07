@@ -37,6 +37,10 @@ pub(crate) const DECLINE_RENAME: &str = "Leave private mode to rename";
 /// What a folded list of names says when asked to open.
 pub(crate) const DECLINE_LIST: &str = "Leave private mode to see the names";
 
+/// What a field holding the document's own words (an annotation, a
+/// description) says while it is masked and dimmed.
+pub(crate) const DECLINE_EDIT: &str = "Leave private mode to edit";
+
 /// What a search over names says while it declines.
 pub(crate) const DECLINE_SEARCH: &str = "Leave private mode to search names";
 
@@ -44,6 +48,10 @@ pub(crate) const DECLINE_SEARCH: &str = "Leave private mode to search names";
 /// become a variant value, which the variants card draws.
 pub(crate) const DECLINE_COMBINE: &str =
     "Leave private mode to combine: variants take their mains' names";
+
+/// What the assistant's doors say while they decline: a question sends the
+/// document's names off the machine.
+pub(crate) const DECLINE_ASK: &str = "Leave private mode to ask the assistant";
 
 /// A failed write as the status line says it: without the file's path while
 /// names are masked, since a document's path holds its name and its project's.

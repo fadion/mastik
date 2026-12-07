@@ -106,22 +106,8 @@ impl MastikApp {
             return;
         };
         let name = crate::private::document(&name, 0);
-        // Hand-painted so the text can light under the pointer: the cursor stays
-        // the arrow, so the ink is the only hover cue.
-        let galley = ui.painter().layout_no_wrap(
-            format!("← {name}"),
-            egui::FontId::proportional(crate::ui::SMALL_PT),
-            theme::text::muted(),
-        );
-        let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
-        let ink = if resp.hovered() {
-            theme::color::text()
-        } else {
-            theme::text::muted()
-        };
-        ui.painter()
-            .galley_with_override_text_color(rect.min, galley, ink);
-        let resp = resp.on_hover_text(format!("Back to “{name}”"));
+        let resp = crate::ui::word_link(ui, &format!("← {name}"), true)
+            .on_hover_text(format!("Back to “{name}”"));
         if resp.clicked() {
             self.open_path(&path);
         }
@@ -196,12 +182,15 @@ impl MastikApp {
             .unwrap_or_else(|| "its kit".into());
         let (instances, nested_in_kit) = self.make_local_reach(top);
         let mut decision: Option<bool> = None;
-        let modal = crate::settings::card("make-local", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(380.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, &format!("Make {name} local?")) {
+        let modal = crate::ui::modal_card("make-local", ctx, |ui| {
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
+            ));
+            if crate::ui::modal_title(ui, &format!("Make {name} local?")) {
                 decision = Some(false);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.label(
                 egui::RichText::new(format!(
                     "{name} becomes a main in this document that you can edit. It stops \
@@ -230,8 +219,8 @@ impl MastikApp {
                     .color(theme::text::dim()),
                 );
             }
-            if let Some(d) = crate::settings::modal_footer(ui, "Make local", true) {
-                decision = Some(matches!(d, crate::settings::Decision::Save));
+            if let Some(d) = crate::ui::modal_footer(ui, "Make local", true) {
+                decision = Some(matches!(d, crate::ui::Decision::Save));
             }
         });
         if modal.should_close() {

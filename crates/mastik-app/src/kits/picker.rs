@@ -37,7 +37,9 @@ const TILE_H: f32 = 52.0;
 const GAP_X: f32 = 8.0;
 const GAP_Y: f32 = 10.0;
 /// A list row's height — a kit header, a search result.
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = ui::CONTROL_H;
+/// A kit header's caret and status, in from the row's lit ground.
+const ROW_INSET: f32 = 4.0;
 /// A result row with its description's first line under the name.
 const ROW_H2: f32 = 42.0;
 /// How far the hover card's *Alt+click to open* sits below centre, to share the
@@ -376,7 +378,7 @@ enum Act {
 struct Shown {
     id: String,
     name: String,
-    /// The right side of its header — *v8 · 24*, *not published*, *Unavailable*.
+    /// The right side of its header — *v8 · 24*, *Not published*, *Unavailable*.
     status: String,
     used: bool,
     /// Its components, grouped by the top-level frame they sat in, in order.
@@ -717,7 +719,7 @@ impl MastikApp {
                 }
             }
             Some(Load::Ready(None)) => {
-                shown.status = "not published".into();
+                shown.status = "Not published".into();
                 shown.note = Some(format!(
                     "Nothing published yet. Its author publishes from the top bar of {}.",
                     k.name
@@ -1342,7 +1344,7 @@ fn draw_ghost(
                 texture.id(),
                 rect,
                 crate::thumbs::FULL_UV,
-                egui::Color32::WHITE.gamma_multiply(0.85),
+                egui::Color32::WHITE.gamma_multiply(ui::DRAG_GHOST_ALPHA),
             );
         }
         _ => {
@@ -1352,7 +1354,8 @@ fn draw_ghost(
                     let size = t.resolution_vec2();
                     let k = (well.width() / size.x).min(well.height() / size.y);
                     let shown = egui::Rect::from_center_size(well.center(), size * k);
-                    painter.image(t.id(), shown, crate::thumbs::FULL_UV, egui::Color32::WHITE);
+                    let tint = egui::Color32::WHITE.gamma_multiply(ui::DRAG_GHOST_ALPHA);
+                    painter.image(t.id(), shown, crate::thumbs::FULL_UV, tint);
                 }
                 None => {
                     painter.rect_filled(well, egui::CornerRadius::same(5), color::text_a(26));
@@ -1500,11 +1503,7 @@ fn browse(
             );
         }
         if s.groups.is_empty() && s.note.is_none() {
-            ui.label(
-                egui::RichText::new("Loading…")
-                    .size(ui::SMALL_PT)
-                    .color(theme::text::faint()),
-            );
+            ui::pending_line(ui, "Loading…");
         }
         for (group, items) in &s.groups {
             if !group.is_empty() {
@@ -1529,40 +1528,20 @@ fn kit_header(ui: &mut egui::Ui, s: &Shown, open: bool) -> egui::Response {
     );
     let p = ui.painter();
     ui::list_row_ground(p, rect, false, resp.hovered());
-    let y = rect.center().y;
-    let ink = if s.used {
-        color::text()
-    } else {
-        theme::text::muted()
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: Some(icon::PACKAGE),
+        name: &s.name,
+        name_pt: ui::CONTROL_PT,
+        name_ink: match s.used {
+            true => color::text(),
+            false => theme::text::muted(),
+        },
+        count: None,
+        tail: Some(&s.status),
     };
-    ui::fold_caret(
-        p,
-        egui::pos2(rect.left() + 4.0, y),
-        open,
-        theme::text::dim(),
-    );
-    p.text(
-        egui::pos2(rect.left() + 20.0, y),
-        egui::Align2::LEFT_CENTER,
-        icon::PACKAGE,
-        theme::icon_font(13.0),
-        theme::text::muted(),
-    );
-    p.text(
-        egui::pos2(rect.left() + 38.0, y),
-        egui::Align2::LEFT_CENTER,
-        &s.name,
-        egui::FontId::proportional(ui::CONTROL_PT),
-        ink,
-    );
-    p.text(
-        egui::pos2(rect.right() - 4.0, y),
-        egui::Align2::RIGHT_CENTER,
-        &s.status,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-    resp
+    let (cut, _) = ui::paint_fold_row(p, rect, ROW_INSET, &row, resp.hovered());
+    ui::say_whole_if_cut(resp, cut, &s.name)
 }
 
 /// The tile grid: three to a row, each a picture and a name.
@@ -1702,27 +1681,27 @@ fn results_list(ui: &mut egui::Ui, items: &[Item], highlight: usize, out: &mut O
                 theme::text::muted(),
             );
         }
-        p.text(
-            egui::pos2(rect.left() + 56.0, gy),
-            egui::Align2::LEFT_CENTER,
-            &item.name,
-            egui::FontId::proportional(ui::CONTROL_PT),
-            color::text(),
-        );
+        let mut name_right = rect.right() - 6.0;
         if let Some((kit, used)) = &item.kit {
             let right = if *used {
                 kit.clone()
             } else {
                 format!("{kit} · not used")
             };
-            p.text(
+            let at = p.text(
                 egui::pos2(rect.right() - 6.0, gy),
                 egui::Align2::RIGHT_CENTER,
                 right,
                 egui::FontId::proportional(ui::CAPTION_PT),
                 theme::text::faint(),
             );
+            name_right = at.left() - 8.0;
         }
+        // Short of the kit's name; the hover card beside the list says it whole.
+        let x = rect.left() + 56.0;
+        let font = egui::FontId::proportional(ui::CONTROL_PT);
+        let (name, _) = ui::cut_line(p, &item.name, font, color::text(), name_right - x);
+        p.galley(egui::pos2(x, gy - name.size().y / 2.0), name, color::text());
         if !about.is_empty() {
             // Dim and cut to the row with an ellipsis, under the name.
             let x = rect.left() + 56.0;
@@ -1874,7 +1853,7 @@ fn section_row(ui: &mut egui::Ui, label: &str, count: &str) {
 /// library* — the dashboard's *Kits* filter, where any file can be made one
 /// from its card. Answers whether *Open library* was clicked.
 fn empty_note(ui: &mut egui::Ui) -> bool {
-    ui.add_space(10.0);
+    ui.add_space(ui::EMPTY_AIR);
     ui::empty_state(
         ui,
         Some(icon::PACKAGE),
@@ -1883,11 +1862,7 @@ fn empty_note(ui: &mut egui::Ui) -> bool {
          document menu.",
         |ui| {
             ui.add_space(2.0);
-            let open =
-                crate::settings::text_button(ui, "Open library", crate::ui::FieldButton::Off)
-                    .clicked();
-            ui.add_space(4.0);
-            open
+            crate::ui::label_button_fit(ui, "Open library", crate::ui::FieldButton::Off).clicked()
         },
     )
 }
@@ -3580,7 +3555,7 @@ pub(crate) mod tests {
         assert_eq!(
             read(&beacon),
             (
-                "not published".to_string(),
+                "Not published".to_string(),
                 Some(
                     "Nothing published yet. Its author publishes from the top bar of Beacon."
                         .to_string()

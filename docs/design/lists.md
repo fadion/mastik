@@ -349,7 +349,8 @@ step.
   *Remove this test*; a second `ui::CARD_ROW_GAP` parts one test from the next, as between two
   strokes. A test reading a gone column carries *This test reads a column the table no
   longer has, so it passes every row*. *Add test* (`ui::action_button`, `icon::PLUS`) adds *is*
-  on the first column, offered under `MAX_TESTS`; then *6 of 24 rows pass here*
+  on the first column; at `MAX_TESTS`, or on a table with no columns, it is shown dimmed with
+  that reason; then *6 of 24 rows pass here*
   (`ui::selection_note`). Undo step *List filter*.
 - **Sort** (its head noting the first sort column's name, `ui::fold_rule_noted`) — `ui::labelled`
   *Sort by* and *Then by* rows, each a column combo with *None*, which removes that key and any
@@ -403,7 +404,7 @@ the window is *Data tables* (below).
 - **Head**: *List data*, its note the data set's name, then its readers in words (*· 2 lists, 1
   chart*, `readers_words`) when more than one list, or any chart, reads it. A double-click on the
   name, or the toolbar's *Rename table* button after *Import…*, renames the data set in place
-  (`settings::card_head_renamable`), undo step *Rename table*, a taken name numbered past
+  (`ui::card_head_renamable`), undo step *Rename table*, a taken name numbered past
   (`list::free_name`). The field sits on the note's line, so the name does not move as it opens.
 - **The grid is the chart's.** Each header shows in the accent the property its column fills on
   the list the window was opened from (tooltip *Fills Title on this list*); the chart-only header
@@ -454,7 +455,7 @@ the document's data sets, which it calls tables. Named *Data tables*, not *Conte
   table.
 - **With no table**: the head alone, then `ui::empty_state` with the `TABLE` glyph, *This
   document has no tables*, *Make one, or read one from a CSV, TSV or JSON file*, and *New table*
-  and *From a file…* as word buttons (`settings::text_button`, as every empty state's), in a
+  and *From a file…* as word buttons (`ui::label_button_fit`, as every empty state's), in a
   body as tall as the toolbar and the grid, so the first table made does
   not resize the window. Deleting the last table lands here.
 - **New table** (`list_data::new_table`): *Table N* (`list::free_name` from *Table 1*), one empty

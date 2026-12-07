@@ -2066,7 +2066,7 @@ mod tests {
         );
         app.type_menu = Some(TypeTab::Character);
         let out = settle(&ctx, &mut app, Vec::new());
-        let note = "The text style holds the greyed rows. Detach to edit";
+        let note = "From the style · Detach to edit";
         assert!(
             texts(&out).iter().any(|(t, _)| t == note),
             "fixture: the tab is locked"

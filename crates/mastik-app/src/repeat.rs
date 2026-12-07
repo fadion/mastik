@@ -619,13 +619,8 @@ impl MastikApp {
                                     });
                                 });
                             });
-                            if ui::switch_row(
-                                ui,
-                                "Turn the copies with the step",
-                                card.turn,
-                                crate::settings::SWITCH_H,
-                            )
-                            .clicked()
+                            if ui::switch_row(ui, "Turn the copies with the step", card.turn)
+                                .clicked()
                             {
                                 act = Some(Act::Turn);
                             }
@@ -739,7 +734,7 @@ impl MastikApp {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
                     let link = ui::disable_unless(ui, linked_refusal.is_none(), |ui| {
-                        ui::switch_row(ui, "Link the copies", linked, crate::settings::SWITCH_H)
+                        ui::switch_row(ui, "Link the copies", linked)
                     })
                     .inner;
                     let link = match &linked_refusal {
@@ -776,7 +771,7 @@ impl MastikApp {
                     );
                     ui.painter().galley(rect.min, galley, ink);
                 });
-                match crate::settings::footer_row(
+                match crate::ui::footer_row(
                     ui,
                     &[
                         ("Cancel", FieldButton::Off),

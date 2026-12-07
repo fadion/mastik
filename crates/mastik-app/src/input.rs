@@ -103,7 +103,7 @@ impl Nav {
             Nav::StepOut => "Step out",
             Nav::Matching => "The same layer in each repeat",
             Nav::Fit => "Zoom to fit",
-            Nav::Zoom => "Zoom to the selection",
+            Nav::Zoom => "Zoom to selection",
             Nav::Repeat => "Repeat the last line",
             Nav::Type => "Back to typing",
         }
@@ -1048,6 +1048,15 @@ pub(crate) fn chords(action: Action) -> impl Iterator<Item = &'static str> {
 /// The chord a menu row shows for `action`: its first in [`BINDINGS`].
 pub(crate) fn accel(action: Action) -> Option<&'static str> {
     chords(action).next()
+}
+
+/// A tooltip naming `act` and, when `action` is bound, its chord: "Act (Chord)",
+/// spelled for this host through [`keys`].
+pub(crate) fn tip(act: &str, action: Action) -> String {
+    match accel(action) {
+        Some(chord) => keys(&format!("{act} ({chord})")).into_owned(),
+        None => act.to_string(),
+    }
 }
 
 /// Push the action of every [`BINDINGS`] chord this frame pressed in `mode`.

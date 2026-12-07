@@ -61,12 +61,7 @@ fn sentence(ui: &mut egui::Ui, c: &Credit) -> Option<String> {
                 continue;
             }
             plain(ui, &c.text[at..start]);
-            let link = ui
-                .add(egui::Link::new(
-                    egui::RichText::new(name)
-                        .size(ui::CONTROL_PT)
-                        .color(color::accent_300()),
-                ))
+            let link = ui::word_link_pt(ui, name, false, ui::CONTROL_PT)
                 .on_hover_text(mastik_core::link_host(url));
             if link.clicked() {
                 clicked = Some(url.to_string());
@@ -117,15 +112,15 @@ impl MastikApp {
             .gap(ui::MENU_GAP)
             .show(|ui| {
                 ui::popup_rows(ui);
-                ui.set_width(180.0);
-                if ui::menu_item(ui, icon::COPY, "Copy credit", ROW_H).clicked() {
-                    ui.ctx().copy_text(credit.plain());
-                    self.session.info("Copied the credit");
-                }
                 let page = match credit.kind {
                     CreditKind::Photo => "Open photo page",
                     CreditKind::Icon => "Open the set's page",
                 };
+                ui.set_width(ui::menu_width(ui.ctx(), ["Copy credit", page], true));
+                if ui::menu_item(ui, icon::COPY, "Copy credit", ROW_H).clicked() {
+                    ui.ctx().copy_text(credit.plain());
+                    self.session.info("Copied the credit");
+                }
                 let url = match credit.kind {
                     CreditKind::Photo => &credit.source_url,
                     CreditKind::Icon => &credit.provider_url,
@@ -175,9 +170,9 @@ impl MastikApp {
         let mut close = false;
         let mut copy = false;
         let mut select: Option<Vec<NodeId>> = None;
-        let hold = crate::settings::CardHold::Open;
-        crate::settings::movable_canvas_card(ctx, "credits", canvas, W, hold, |ui| {
-            if crate::settings::card_head(ui, W, "Credits") {
+        let hold = crate::ui::CardHold::Open;
+        crate::ui::movable_canvas_card(ctx, "credits", canvas, W, hold, |ui| {
+            if crate::ui::card_head(ui, W, "Credits") {
                 close = true;
             }
             egui::Frame::NONE
@@ -208,12 +203,7 @@ impl MastikApp {
                             CreditKind::Icon => ("Icons", icon::SHAPES),
                         };
                         let layers: usize = rows.iter().map(|l| l.layers.len()).sum();
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(6.0);
-                            ui.label(ui::eyebrow(&format!("{label} · {layers}")));
-                        });
-                        ui.add_space(4.0);
+                        ui::menu_eyebrow(ui, &format!("{label} · {layers}"));
                         for l in rows {
                             let right = match l.layers.as_slice() {
                                 [one] => crate::private::layer(doc, *one).into_owned(),
@@ -248,7 +238,7 @@ impl MastikApp {
                 true => ui::FieldButton::Disabled,
                 false => ui::FieldButton::Primary,
             };
-            match crate::settings::card_foot(
+            match crate::ui::card_foot(
                 ui,
                 W,
                 if listed.is_empty() {

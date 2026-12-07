@@ -49,6 +49,8 @@ pub(crate) const GUIDE_PICK_PX: f32 = 5.0;
 const SNAP_PX: f32 = 6.0;
 /// A sweep has no radius, so its stops sit on a ring of this screen radius.
 const RING_PX: f32 = 50.0;
+/// A pattern tile's outline dashes, on then off, in screen points.
+const TILE_DASH: (f32, f32) = (4.0, 3.0);
 /// An offset this near either end is the handle's, drawn as no dot of its own.
 const END_EPS: f32 = 1e-4;
 
@@ -974,7 +976,12 @@ impl MastikApp {
             let mut ring = m.tile.clone();
             ring.push(m.tile[0]);
             painter.add(egui::Shape::closed_line(m.tile.clone(), under));
-            painter.extend(egui::Shape::dashed_line(&ring, line, 4.0, 3.0));
+            painter.extend(egui::Shape::dashed_line(
+                &ring,
+                line,
+                TILE_DASH.0,
+                TILE_DASH.1,
+            ));
         }
         // A radial's second axis is a spoke of its own.
         if let (Some((_, c, _)), Some((_, b, _))) = (

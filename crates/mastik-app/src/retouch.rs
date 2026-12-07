@@ -424,8 +424,8 @@ pub(crate) fn to_source(
 // --- the mode ----------------------------------------------------------------
 
 /// The card's status line while the mode is open.
-pub(crate) const HINT: &str = "Retouching: paint over a spot to heal it; Alt-click to set a \
-                               clone source; Enter when done, Escape to discard";
+pub(crate) const HINT: &str = "Retouching: paint over a spot to heal it · Alt+click to set a \
+                               clone source · Enter to finish · Esc to discard";
 
 impl MastikApp {
     /// Why *Retouch picture…* cannot open on fill `fill` of `id`, or `None` when it
@@ -493,7 +493,7 @@ impl MastikApp {
             None => crate::pictures::decode_rgba(&entry),
         };
         let Some(pixels) = pixels else {
-            return self.session.fail("This picture can't be read to retouch");
+            return self.session.fail("This picture cannot be read to retouch");
         };
         let layers = self.picture_weight(&picture).layers;
         let size = (pixels.width().min(pixels.height()) as f32 / 40.0)
@@ -721,7 +721,7 @@ impl MastikApp {
             Brush::Clone => {
                 let Some(src) = r.source else {
                     self.session
-                        .info("Alt-click the picture to set where to copy from first");
+                        .info("Alt+click the picture to set where to copy from first");
                     return;
                 };
                 let o = match (r.aligned, r.offset) {
@@ -896,7 +896,7 @@ impl MastikApp {
             })
             .collect();
         for stroke in [under, over] {
-            painter.extend(egui::Shape::dashed_line(&ring, stroke, 4.0, 3.0));
+            crate::ui::dashed_poly(painter, &ring, stroke, crate::ui::Dash::Outline);
             let arm = (radius * 0.4).clamp(3.0, 8.0);
             painter.line_segment(
                 [at - egui::vec2(arm, 0.0), at + egui::vec2(arm, 0.0)],

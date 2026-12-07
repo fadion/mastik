@@ -24,6 +24,8 @@ const FLASH_FOR: f64 = 0.6;
 /// The narrowest and widest a hint or hover card's text runs.
 const CARD_MIN_W: f32 = 240.0;
 const CARD_MAX_W: f32 = 520.0;
+/// The glyphs on the problem counts button.
+const COUNTS_GLYPH_PT: f32 = ui::CAPTION_PT + 2.0;
 
 /// Between a card's lines.
 const LINE_GAP: f32 = 4.0;
@@ -677,7 +679,7 @@ fn hover_card(
     rest.push((h.kind.clone(), ui::CAPTION_PT, theme::text::faint()));
     let (w, galleys) = lay_out(ctx, first, rest);
     let size = card_size(w, &galleys);
-    let at = ui::dropdown_place(ctx, word, size, ui::MENU_GAP);
+    let at = ui::dropdown_place(ctx, word, size, ui::PopupGap::Menu);
     show_card(ctx, id, at, w, galleys);
 }
 
@@ -738,7 +740,7 @@ fn problem_card(
     });
     let size = egui::vec2(w, head.size().y + row_h)
         + egui::Vec2::splat(2.0 * (ui::POPOVER_PAD + ui::MENU_BORDER));
-    let at = ui::dropdown_place(ctx, anchor, size, ui::MENU_GAP);
+    let at = ui::dropdown_place(ctx, anchor, size, ui::PopupGap::Menu);
     let mut chosen = false;
     let shown = egui::Area::new(id)
         .order(egui::Order::Foreground)
@@ -800,7 +802,7 @@ pub(crate) fn counts(ui: &mut egui::Ui, problems: &[Problem]) -> Option<egui::Re
             .filter(|(n, _)| *n > 0)
             .map(|(n, sev)| (icon::WARNING, ink(sev), n))
             .collect();
-    let resp = ui::icon_count_button(ui, &items, ui::CAPTION_PT + 2.0, true);
+    let resp = ui::icon_count_button(ui, &items, COUNTS_GLYPH_PT, true);
     let said = match (errors, warnings) {
         (0, w) => ui::count(w, "warning"),
         (e, 0) => ui::count(e, "error"),

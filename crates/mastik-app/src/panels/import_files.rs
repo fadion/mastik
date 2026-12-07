@@ -24,9 +24,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The card's width, border and padding included: room for a page name and its
 /// count on one line.
 const CARD_W: f32 = 480.0;
-/// Where a [`ui::tick_box`]'s label starts from its left edge: its 14pt box and 7pt
-/// gap, so a sentence under the label lines up with it.
-const TICK_TEXT_X: f32 = 14.0 + 7.0;
 /// The tallest the page list grows before it scrolls.
 const PAGES_MAX_H: f32 = 150.0;
 /// The tallest the report's rows grow before they scroll, so a big document's
@@ -103,34 +100,34 @@ impl Kind {
                 frames: ("artboard", "artboards"),
                 components: "Symbols as components",
                 styles: "Shared styles",
-                styles_off: "Off: each use keeps the values it shows.",
+                styles_off: "Off: each use keeps the values it shows",
                 variables: "Colour variables",
-                variables_off: "Off: each use keeps its colour as a raw value.",
+                variables_off: "Off: each use keeps its colour as a raw value",
             },
             // Penpot's own names, with what each becomes.
             Self::Penpot => Words {
                 frames: ("board", "boards"),
                 components: "Components",
                 styles: "Typographies",
-                styles_off: "As text styles. Off: each text keeps its own type.",
+                styles_off: "As text styles. Off: each text keeps its own type",
                 variables: "Colours",
-                variables_off: "As colour variables. Off: each use keeps its colour.",
+                variables_off: "As colour variables. Off: each use keeps its colour",
             },
             Self::Figma => Words {
                 frames: ("frame", "frames"),
                 components: "Components and variants",
                 styles: "Styles",
-                styles_off: "Off: each use keeps the values it shows.",
+                styles_off: "Off: each use keeps the values it shows",
                 variables: "Variables",
-                variables_off: "Figma's API gives them to Enterprise plans only; the values they show come in.",
+                variables_off: "Figma's API gives them to Enterprise plans only; the values they show come in",
             },
             _ => Words {
                 frames: ("frame", "frames"),
                 components: "Components",
                 styles: "Styles",
-                styles_off: "Off: each use keeps the values it shows.",
+                styles_off: "Off: each use keeps the values it shows",
                 variables: "Variables",
-                variables_off: "Off: bound values become raw values in the current mode.",
+                variables_off: "Off: bound values become raw values in the current mode",
             },
         }
     }
@@ -1513,8 +1510,8 @@ impl MastikApp {
             .as_ref()
             .map(|c| foot_text(c, &self.library.projects))
             .unwrap_or_default();
-        let modal = settings::movable_card("import-files", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(CARD_W, settings::PAD));
+        let modal = ui::movable_card("import-files", ctx, |ui| {
+            ui.set_width(ui::menu_inner_w(CARD_W, ui::CANVAS_CARD_PAD));
             ui.spacing_mut().item_spacing.y = 0.0;
             let Some(card) = self.dash.import.as_mut() else {
                 return;
@@ -1524,15 +1521,15 @@ impl MastikApp {
             } else {
                 "Import a file"
             };
-            if settings::modal_title(ui, title) {
+            if ui::modal_title(ui, title) {
                 act = Some(CardAct::Close);
             }
-            settings::title_gap(ui);
+            ui::title_gap(ui);
             match &mut card.step {
                 Step::Form => form(ui, card, &projects, &foot, &mut act),
                 Step::Loading { what, .. } => {
                     loading(ui, what);
-                    if settings::cancel_footer(ui) {
+                    if ui::cancel_footer(ui) {
                         act = Some(CardAct::Cancel);
                     }
                 }
@@ -1725,7 +1722,7 @@ fn form(
                 ui,
                 "Leave out their pictures",
                 "",
-                "Image fills stay, drawn as missing until a picture is placed in them.",
+                "Image fills stay, drawn as missing until a picture is placed in them",
                 card.options.leave_pictures,
                 true,
             ) {
@@ -1735,7 +1732,7 @@ fn form(
         _ => {}
     }
     let busy = matches!(card.field, Field::Reading { .. } | Field::Fetching { .. });
-    settings::modal_foot(ui, |ui| {
+    ui::modal_foot(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if busy {
@@ -1743,7 +1740,7 @@ fn form(
             }
             ui.label(
                 egui::RichText::new(foot)
-                    .size(settings::CAPTION_PT)
+                    .size(ui::CAPTION_PT)
                     .color(theme::text::faint()),
             );
             let state = if ready {
@@ -1751,7 +1748,7 @@ fn form(
             } else {
                 FieldButton::Disabled
             };
-            match settings::footer_row(ui, &[("Cancel", FieldButton::Off), ("Import", state)]) {
+            match ui::footer_row(ui, &[("Cancel", FieldButton::Off), ("Import", state)]) {
                 Some(0) => *act = Some(CardAct::Close),
                 Some(_) => *act = Some(CardAct::Import),
                 None => {}
@@ -1822,10 +1819,7 @@ fn file_field(ui: &mut egui::Ui, card: &mut ImportCard, act: &mut Option<CardAct
                         .truncate(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui::icon_button(ui, icon::X_CIRCLE, 22.0, 14.0, false, true)
-                            .on_hover_text("Clear")
-                            .clicked()
-                        {
+                        if ui::field_clear(ui, ui::CONTROL_H) {
                             *act = Some(CardAct::Clear);
                         }
                     });
@@ -1918,7 +1912,7 @@ fn fig_notice(ui: &mut egui::Ui, act: &mut Option<CardAct>) {
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(
-                                "Mastik doesn't read .fig files. It reads the file through Figma's \
+                                "Mastik does not read .fig files. It reads the file through Figma's \
                                  API instead. In Figma, use Share › Copy link and paste the link here.",
                             )
                             .size(ui::SMALL_PT)
@@ -1927,7 +1921,7 @@ fn fig_notice(ui: &mut egui::Ui, act: &mut Option<CardAct>) {
                         .wrap(),
                     );
                     ui.add_space(6.0);
-                    if settings::text_button(ui, "Paste link", FieldButton::Off).clicked() {
+                    if ui::label_button_fit(ui, "Paste link", FieldButton::Off).clicked() {
                         *act = Some(CardAct::PasteLink);
                     }
                 });
@@ -1946,7 +1940,7 @@ fn token_row(ui: &mut egui::Ui, card: &mut ImportCard, act: &mut Option<CardAct>
             // Lit only while there is a link to fetch, not once its file is in.
             let linked = matches!(card.field, Field::Link { .. });
             let state = FieldButton::enabled_if(linked && !card.token.trim().is_empty());
-            if settings::text_button(ui, "Fetch", state).clicked() && state.is_enabled() {
+            if ui::label_button_fit(ui, "Fetch", state).clicked() && state.is_enabled() {
                 *act = Some(CardAct::Fetch);
             }
             let w = ui.available_width();
@@ -1960,7 +1954,7 @@ fn token_row(ui: &mut egui::Ui, card: &mut ImportCard, act: &mut Option<CardAct>
             );
         });
     });
-    settings::caption(
+    ui::caption(
         ui,
         "Made in Figma's account settings, with read access to file content. Sent to Figma and nowhere else.",
     );
@@ -2035,18 +2029,11 @@ fn badge_chip(ui: &mut egui::Ui, text: &str, tint: egui::Color32) {
     );
 }
 
-/// The line under the field: a glyph and a sentence, wrapped to the card.
+/// The line under the field: a [`ui::note_line_inked`], glyph and sentence in
+/// `col`.
 fn message(ui: &mut egui::Ui, glyph: &str, text: &str, col: egui::Color32) {
-    // The sentence rides 1 px above the glyph, which centres its ink on it.
     ui.add_space(5.0);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.vertical(|ui| {
-            ui.add_space(1.0);
-            ui.label(theme::icon_text(glyph, 12.0, col));
-        });
-        ui.add(egui::Label::new(egui::RichText::new(text).size(ui::SMALL_PT).color(col)).wrap());
-    });
+    ui::note_line_inked(ui, glyph, col, col, text);
 }
 
 /// The hairline between the field and the options.
@@ -2080,7 +2067,7 @@ fn name_and_project(
                 super::dashboard::field_label(ui, "Name");
                 ui::text_field(
                     ui,
-                    egui::vec2(half, settings::FIELD_H),
+                    egui::vec2(half, ui::CONTROL_H),
                     &mut o.name,
                     "Document name",
                 );
@@ -2106,7 +2093,7 @@ fn project_picker(ui: &mut egui::Ui, o: &mut Options, projects: &[project::Proje
         None => dotted("No project", None),
     };
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = settings::FIELD_H;
+        ui.spacing_mut().interact_size.y = ui::CONTROL_H;
         ui.spacing_mut().button_padding.y = 0.0;
         egui::ComboBox::from_id_salt("import-project")
             .icon(ui::combo_chevron)
@@ -2182,7 +2169,7 @@ fn bring_over(ui: &mut egui::Ui, census: &Census, words: Words, o: &mut Options)
         ui,
         words.components,
         &census.components.to_string(),
-        "Off: instances become plain layers.",
+        "Off: instances become plain layers",
         o.components,
         census.components > 0,
     ) {
@@ -2228,7 +2215,7 @@ fn pictures(ui: &mut egui::Ui, count: usize, bytes: u64, o: &mut Options) {
         ui,
         "Leave out its pictures",
         &meta,
-        "Image fills stay, drawn as missing until a picture is placed in them.",
+        "Image fills stay, drawn as missing until a picture is placed in them",
         o.leave_pictures,
         count > 0,
     ) {
@@ -2236,8 +2223,7 @@ fn pictures(ui: &mut egui::Ui, count: usize, bytes: u64, o: &mut Options) {
     }
 }
 
-/// A [`ui::tick_box`], a count against the right margin and, when given, a
-/// sentence under the label. Answers whether it was clicked; a row that is not
+/// A [`ui::tick_box_row`]. Answers whether it was clicked; a row that is not
 /// `enabled` is dimmed and never is.
 fn check_row(
     ui: &mut egui::Ui,
@@ -2250,35 +2236,7 @@ fn check_row(
     let clicked = ui::disable_unless(ui, enabled, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut ticked = on;
-        let w = ui.available_width();
-        let row = ui.allocate_ui_with_layout(
-            egui::vec2(w, ui::MENU_ROW_H),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| ui::tick_box(ui, label, "", &mut ticked).clicked(),
-        );
-        let clicked = row.inner;
-        ui.painter().text(
-            egui::pos2(row.response.rect.left() + w, row.response.rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            meta,
-            egui::FontId::proportional(ui::SMALL_PT),
-            theme::text::faint(),
-        );
-        if !sub.is_empty() {
-            ui.horizontal(|ui| {
-                // Under the label: the tick box's side and its gap.
-                ui.add_space(TICK_TEXT_X);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(sub)
-                            .size(settings::CAPTION_PT)
-                            .color(theme::text::faint()),
-                    )
-                    .wrap(),
-                );
-            });
-        }
-        clicked
+        ui::tick_box_row(ui, label, meta, sub, &mut ticked).clicked()
     })
     .inner;
     enabled && clicked
@@ -2365,9 +2323,9 @@ fn done(ui: &mut egui::Ui, o: &Overview, act: &mut Option<CardAct>) {
     }
     ui.add_space(8.0);
     report(ui, &o.report);
-    settings::modal_foot(ui, |ui| {
+    ui::modal_foot(ui, |ui| {
         ui.horizontal(|ui| {
-            if ui::icon_button(ui, icon::COPY, 26.0, 13.0, false, true)
+            if ui::field_button(ui, icon::COPY, ui::CONTROL_H, FieldButton::Off)
                 .on_hover_text("Copy report")
                 .clicked()
             {
@@ -2377,7 +2335,7 @@ fn done(ui: &mut egui::Ui, o: &Overview, act: &mut Option<CardAct>) {
             if o.open.is_some() {
                 buttons.push(("Open document", FieldButton::Primary));
             }
-            match settings::footer_row(ui, &buttons) {
+            match ui::footer_row(ui, &buttons) {
                 Some(0) => *act = Some(CardAct::Done),
                 Some(_) => *act = Some(CardAct::Open),
                 None => {}

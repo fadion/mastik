@@ -26,7 +26,7 @@ pub const UNAVAILABLE: &str =
     "Shape builder needs overlapping shapes, or a shape and a line across it";
 
 /// What the status line says while the tool is armed over faces it can build.
-const HINT: &str = "Drag across regions to merge them · Alt-drag to remove";
+const HINT: &str = "Drag across regions to merge them · Alt+drag to remove";
 
 /// The furthest apart, in screen pt, two points of the trail are tested for the
 /// face under them, so a fast drag does not jump a thin face.
@@ -383,10 +383,7 @@ impl MastikApp {
 
 /// "1 region" or "N regions".
 fn regions(n: usize) -> String {
-    match n {
-        1 => "1 region".into(),
-        n => format!("{n} regions"),
-    }
+    crate::ui::count(n, "region")
 }
 
 /// `path` flattened into closed polylines within `tol`, one per subpath.

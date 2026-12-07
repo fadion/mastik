@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 /// The box's width: a value column per mode needs more than batch rename's.
 const W: f32 = 620.0;
 /// The card's inset, every canvas card's.
-const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
+const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// The list scrolls past this height.
 const LIST_H: f32 = 380.0;
 const ROW_H: f32 = 26.0;
@@ -584,9 +584,9 @@ impl MastikApp {
         let enter = ui::card_enter(ctx);
         let mut act = Act::None;
         let mut changed = false;
-        let hold = crate::settings::CardHold::Modal;
+        let hold = crate::ui::CardHold::Modal;
         let clicked_away =
-            crate::settings::movable_canvas_card(ctx, "tokens-import", canvas, W, hold, |ui| {
+            crate::ui::movable_canvas_card(ctx, "tokens-import", canvas, W, hold, |ui| {
                 if head(ui, &t.path) {
                     act = Act::Cancel;
                 }
@@ -652,11 +652,11 @@ fn changes_label(n: usize) -> String {
 
 /// A change's tag: its sign, ground and ink.
 fn tag(c: Change) -> (&'static str, egui::Color32, egui::Color32) {
-    let rgb = egui::Color32::from_rgb;
+    use crate::compare::{ADDED, ADDED_INK, CHANGED, CHANGED_INK, REMOVED, REMOVED_INK};
     match c {
-        Change::Added => ("+", rgb(0x4f, 0x8f, 0xe6), rgb(0x0b, 0x12, 0x20)),
-        Change::Removed => ("\u{2212}", rgb(0xe8, 0x96, 0x4a), rgb(0x1d, 0x12, 0x06)),
-        Change::Changed => ("~", rgb(0xc9, 0xb4, 0x58), rgb(0x17, 0x14, 0x0a)),
+        Change::Added => ("+", ADDED, ADDED_INK),
+        Change::Removed => ("\u{2212}", REMOVED, REMOVED_INK),
+        Change::Changed => ("~", CHANGED, CHANGED_INK),
         Change::Renamed => ("\u{2192}", color::text_a(77), color::text()),
         Change::Kit => ("K", color::text_a(40), theme::text::muted()),
     }
@@ -670,7 +670,7 @@ fn head(ui: &mut egui::Ui, path: &Path) -> bool {
         true => name,
         false => format!("{name} \u{b7} {dirs}"),
     };
-    crate::settings::card_head_noted(ui, W, "Import tokens", Some(&place))
+    crate::ui::card_head_noted(ui, W, "Import tokens", Some(&place))
 }
 
 /// The buttons that filter the list and carry the counts, *All* first: each a
@@ -701,11 +701,7 @@ fn filters(ui: &mut egui::Ui, r: &Review, filter: &mut Option<Change>) {
             "Removed".to_string(),
             count(Change::Removed),
         ),
-        (
-            Some(Change::Kit),
-            "Kit\u{2019}s".to_string(),
-            count(Change::Kit),
-        ),
+        (Some(Change::Kit), "Kit's".to_string(), count(Change::Kit)),
     ];
     let mut x = rect.left() + PAD;
     let y = rect.top() + 2.0;
@@ -920,25 +916,20 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, on: &mut bool, cw: f32, cols_x: f32) -> 
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(W - 2.0 * GAP, h), sense);
     let fade = |c: egui::Color32| match (kit, *on) {
-        (true, _) => c.gamma_multiply(0.5),
+        (true, _) => c.gamma_multiply(ui::TICK_DEAD_FADE),
         (false, false) => c.gamma_multiply(ui::UNTICKED_FADE),
         (false, true) => c,
     };
     let p = ui.painter();
     ui::list_row_ground(p, rect, false, resp.hovered() && !kit);
     let y = rect.center().y;
-    // The box; a kit's row has a dead one, which the shared box has no state for.
+    // The box; a kit's row has a dead one, as a `ui::Tick::Dead` row does.
     let at = egui::pos2(rect.left() + ROW_IN + ui::TICK_BOX / 2.0, y);
-    if kit {
-        p.rect_stroke(
-            egui::Rect::from_center_size(at, egui::vec2(ui::TICK_BOX, ui::TICK_BOX)),
-            3.0,
-            egui::Stroke::new(1.0, color::text_a(40)),
-            egui::StrokeKind::Inside,
-        );
-    } else {
-        ui::paint_tick_box(p, at, *on, resp.hovered());
-    }
+    let tick = match kit {
+        true => ui::Tick::Dead,
+        false => ui::Tick::Open(*on),
+    };
+    ui::paint_tick(p, at, tick, resp.hovered());
     // The tag, the name and its second line.
     let x = rect.left() + ROW_IN + BOX_W + GAP;
     let line_y = if row.sub.is_some() {
@@ -1005,9 +996,7 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, on: &mut bool, cw: f32, cols_x: f32) -> 
     if let Some(tip) = tip {
         resp.on_hover_text_at_pointer(tip);
     } else if kit {
-        resp.on_hover_text(
-            "A kit\u{2019}s variable or style changes through the kit\u{2019}s own update",
-        );
+        resp.on_hover_text("A kit's variable or style changes through the kit's own update");
     }
     clicked
 }
@@ -1121,22 +1110,11 @@ fn note_row(ui: &mut egui::Ui, note: &str) {
         })
         .show(ui, |ui| {
             ui.set_width(W - 2.0 * PAD);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 7.0;
-                ui.label(theme::icon_text(icon::INFO, 13.0, theme::text::dim()));
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(note)
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::dim()),
-                    )
-                    .wrap(),
-                );
-            });
+            ui::note_line(ui, icon::INFO, theme::text::dim(), note, None);
         });
 }
 
-/// The canvas card's footer (`settings::card_foot_with`): *Keep this file linked*
+/// The canvas card's footer (`ui::card_foot_with`): *Keep this file linked*
 /// on the left, then *Cancel* (or *Later*) and *Apply N changes*, a refusal
 /// written to the buttons' left and worn as Apply's tooltip.
 fn foot(ui: &mut egui::Ui, t: &mut TokensImport) -> Option<Act> {
@@ -1163,7 +1141,7 @@ fn foot(ui: &mut egui::Ui, t: &mut TokensImport) -> Option<Act> {
             ui::tick_box(&mut child, "Keep this file linked", "", link);
         }
         if let Some(why) = why_not {
-            let right = row.right() - crate::settings::footer_row_w(ui, &buttons) - 8.0;
+            let right = row.right() - crate::ui::footer_row_w(ui, &buttons) - 8.0;
             let mut job = egui::text::LayoutJob::simple_singleline(
                 why.to_owned(),
                 egui::FontId::proportional(ui::CAPTION_PT),
@@ -1178,7 +1156,7 @@ fn foot(ui: &mut egui::Ui, t: &mut TokensImport) -> Option<Act> {
             );
         }
     };
-    match crate::settings::card_foot_with(ui, W, &buttons, why_not, lead) {
+    match crate::ui::card_foot_with(ui, W, &buttons, why_not, lead) {
         Some(0) => Some(if t.from_link { Act::Later } else { Act::Cancel }),
         Some(_) => Some(Act::Apply),
         None => None,
@@ -1461,7 +1439,7 @@ mod tests {
     }
 
     /// `Tab` walks the footer the way it reads: the link box, Cancel, then Apply.
-    /// flip: `foot` (or `settings::footer_row_noted`) laying its buttons in a
+    /// flip: `foot` (or `ui::footer_row_noted`) laying its buttons in a
     /// `right_to_left` row → fails at "left to right".
     #[test]
     fn tab_walks_the_footer_left_to_right() {

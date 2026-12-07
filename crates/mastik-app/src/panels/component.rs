@@ -19,6 +19,7 @@
 //! **The main's glyph is the filled hexagon**, painted by `ui::paint_hexagon_filled`;
 //! a main's and a variant's face carry it, an instance's the outline one.
 
+use super::inspector::{PAINT_CHIP, PAINT_CHIP_GAP};
 use crate::app::MastikApp;
 use crate::theme::{self, icon};
 use crate::ui::{self, FieldButton};
@@ -793,7 +794,8 @@ impl MastikApp {
         area.id = Some(edit_id);
         let resp = ui
             .add_enabled_ui(!private, |ui| ui::text_area(ui, &mut text, area))
-            .inner;
+            .inner
+            .on_disabled_hover_text(crate::private::DECLINE_EDIT);
         if let Some(typed) = ui::Draft::follow(&mut self.desc_edit, &resp, id, &text) {
             let text = typed.trim().to_string();
             if text != saved {
@@ -839,11 +841,15 @@ impl MastikApp {
         // The open button sits inside the field's right inset, so the field is as
         // wide with it as without.
         let open = !inherited.is_empty() && edit.is_none() && !focused;
+        let open_tip = match private {
+            true => "Open documentation".to_string(),
+            false => format!("Open documentation: {}", mastik_core::link_host(&inherited)),
+        };
         let field = ui::GlyphField {
             refused: refused.is_some(),
             id: Some(field_id),
             locked: private,
-            button: open.then_some((icon::ARROW_SQUARE_OUT, "Open in browser")),
+            button: open.then_some((icon::ARROW_SQUARE_OUT, open_tip.as_str())),
             ..ui::GlyphField::new(icon::GLOBE, &hint)
         };
         let size = egui::vec2(ui.available_width(), ui::CONTROL_H);
@@ -1044,6 +1050,10 @@ pub(crate) fn item_slot_menu_tipped(
 /// keeps clear at its end beside its own controls.
 pub(crate) const ITEM_SLOT_W: f32 = 14.0;
 
+/// What a layer, a track or a field an instance holds of its own, and not its
+/// main, says wherever it is marked: the item slot, the Layers row, the card.
+pub(crate) const INSTANCE_OWN: &str = "Local to this instance — not in the main";
+
 /// The slot's painting; answers the ↺'s response on an overridden item, which
 /// says `tip`.
 fn item_slot_response(
@@ -1074,10 +1084,10 @@ fn item_slot_response(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 icon::INSTANCE_LOCAL,
-                theme::icon_font(11.0),
+                theme::icon_font(ui::RESET_GLYPH_PT),
                 theme::text::muted(),
             );
-            resp.on_hover_text("This instance's own — not in the main");
+            resp.on_hover_text(INSTANCE_OWN);
             None
         }
         ItemState::Overridden if hot => {
@@ -1085,7 +1095,7 @@ fn item_slot_response(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 icon::ARROW_COUNTER_CLOCKWISE,
-                theme::icon_font(12.0),
+                theme::icon_font(ui::RESET_GLYPH_PT),
                 theme::text::strong(),
             );
             Some(resp.on_hover_text(tip))
@@ -1146,23 +1156,23 @@ pub(super) fn ghost_row(
         let y = rect.center().y;
         let text_x = match lead {
             GhostLead::Chip => {
-                // The grip's 11pt and the row's 9pt spacing, then the 16pt chip.
+                // The grip's 11pt and the row's spacing, then the chip.
                 let chip = egui::Rect::from_min_size(
-                    egui::pos2(x0 + 11.0 + 9.0, y - 8.0),
-                    egui::vec2(16.0, 16.0),
+                    egui::pos2(x0 + 11.0 + PAINT_CHIP_GAP, y - PAINT_CHIP / 2.0),
+                    egui::Vec2::splat(PAINT_CHIP),
                 );
                 p.rect_filled(chip, 4.0, theme::text::faint().gamma_multiply(0.5));
-                chip.right() + 9.0
+                chip.right() + PAINT_CHIP_GAP
             }
             GhostLead::Glyph(g) => {
                 let r = p.text(
                     egui::pos2(x0, y),
                     egui::Align2::LEFT_CENTER,
                     g,
-                    theme::icon_font(15.0),
+                    theme::icon_font(ui::CONTROL_GLYPH_PT),
                     theme::text::faint(),
                 );
-                r.right() + 9.0
+                r.right() + PAINT_CHIP_GAP
             }
             GhostLead::Plain => x0,
         };
@@ -1513,7 +1523,7 @@ pub(super) fn label_mark_in(
             egui::pos2(at.x + w + 6.0, rect.center().y),
             egui::Align2::CENTER_CENTER,
             icon::ARROW_COUNTER_CLOCKWISE,
-            theme::icon_font(11.0),
+            theme::icon_font(ui::RESET_GLYPH_PT),
             theme::text::strong(),
         );
     } else {
@@ -1678,28 +1688,24 @@ fn heading(
                         let name = ui
                             .scope(|ui| {
                                 ui.set_max_width(name_room);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(name)
-                                            .size(ui::HEAD_PT)
-                                            .underline()
-                                            .color(theme::text::strong()),
-                                    )
-                                    .truncate()
-                                    // Named in the row's own tooltip below, one
-                                    // tooltip rather than two stacked.
-                                    .show_tooltip_when_elided(false)
-                                    .sense(egui::Sense::click()),
+                                // Named in the row's own tooltip below, one
+                                // tooltip rather than two stacked.
+                                ui::label_act(
+                                    ui,
+                                    egui::RichText::new(name)
+                                        .size(ui::HEAD_PT)
+                                        .underline()
+                                        .color(theme::text::strong()),
+                                    ui::LabelCut::Quiet,
                                 )
                             })
                             .inner;
-                        let arrow = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(icon::ARROW_UP_RIGHT)
-                                    .font(theme::icon_font(12.0))
-                                    .color(theme::text::dim()),
-                            )
-                            .sense(egui::Sense::click()),
+                        let arrow = ui::label_act(
+                            ui,
+                            egui::RichText::new(icon::ARROW_UP_RIGHT)
+                                .font(theme::icon_font(12.0))
+                                .color(theme::text::dim()),
+                            ui::LabelCut::Whole,
                         );
                         name | arrow
                     })
@@ -1736,9 +1742,16 @@ fn heading(
                     } else {
                         format!("Open documentation: {}", mastik_core::link_host(docs))
                     };
-                    if ui::icon_button(ui, icon::ARROW_SQUARE_OUT, LINK_H, 13.0, false, true)
-                        .on_hover_text(tip)
-                        .clicked()
+                    if ui::icon_button(
+                        ui,
+                        icon::ARROW_SQUARE_OUT,
+                        LINK_H,
+                        ui::FIELD_BUTTON_GLYPH_PT,
+                        false,
+                        true,
+                    )
+                    .on_hover_text(tip)
+                    .clicked()
                     {
                         open_doc_link(ui.ctx(), docs);
                     }
@@ -1812,7 +1825,10 @@ fn reset_row(
             FieldButton::Off,
             egui::vec2(half, h),
         )
-        .on_hover_text(crate::input::keys("Detach instance · Ctrl+Alt+B"))
+        .on_hover_text(crate::input::tip(
+            "Detach instance",
+            crate::input::Action::DetachInstance,
+        ))
         .clicked()
         {
             *act = Some(Act::Detach);
@@ -2025,7 +2041,7 @@ const NAME_PT: f32 = ui::HEAD_PT;
 const DESC_PT: f32 = ui::SMALL_PT;
 const DESC_GAP: f32 = 2.0;
 /// The side of the buttons on a heading and in the link field.
-const LINK_H: f32 = 22.0;
+const LINK_H: f32 = ui::FIELD_BUTTON;
 
 /// The documentation link a main shows: its own, else its set's; empty when
 /// neither has one.
@@ -2080,10 +2096,9 @@ fn description_note(doc: &mastik_core::Document, main: NodeId, ui: &mut egui::Ui
 /// The air between a face's name and its count.
 const COUNT_GAP: f32 = 6.0;
 
-/// *4 instances* after a face's name: the name's size, dimmer, **underlined as a
-/// link**, brightening under the pointer, and a click selects them all. At zero
-/// there is nothing to select: plain, dimmer still, no underline and no tooltip.
-/// Answers whether it was clicked.
+/// *4 instances* after a face's name: [`ui::word_link_underlined`] at the name's
+/// size, and a click selects them all. At zero there is nothing to select:
+/// plain and dim, no underline and no tooltip. Answers whether it was clicked.
 fn count_link(ui: &mut egui::Ui, instances: usize) -> bool {
     let text = ui::count(instances, "instance");
     if instances == 0 {
@@ -2094,29 +2109,9 @@ fn count_link(ui: &mut egui::Ui, instances: usize) -> bool {
         );
         return false;
     }
-    let font = egui::FontId::proportional(NAME_PT);
-    let size = ui
-        .painter()
-        .layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
-        .size();
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    let color = if resp.hovered() {
-        theme::text::strong()
-    } else {
-        theme::text::muted()
-    };
-    let job = egui::text::LayoutJob::single_section(
-        text,
-        egui::TextFormat {
-            font_id: font,
-            color,
-            underline: egui::Stroke::new(1.0, color),
-            ..Default::default()
-        },
-    );
-    let galley = ui.painter().layout_job(job);
-    ui.painter().galley(rect.min, galley, color);
-    resp.on_hover_text("Click to select all").clicked()
+    ui::word_link_underlined(ui, &text, NAME_PT)
+        .on_hover_text("Select all instances")
+        .clicked()
 }
 
 /// *Duplicate*, which a variant's face shares. Shortened from *Duplicate as
@@ -7751,7 +7746,7 @@ mod tests {
         assert_eq!(step.note.label, "Push to main");
         assert_eq!(
             f.app.session.status().text,
-            "Pushed 1 field into Button · 1 instance follows · Ctrl+Z to undo"
+            "Pushed 1 field into “Button” · 1 instance follows · Ctrl+Z to undo"
         );
         assert!(f.app.session.undo());
         assert_eq!(f.app.session.doc.get(mr).unwrap().opacity(), 1.0);
@@ -7838,7 +7833,7 @@ mod tests {
                 .session
                 .status()
                 .text
-                .starts_with("Pushed 1 property into Button"),
+                .starts_with("Pushed 1 property into “Button”"),
             "{}",
             f.app.session.status().text
         );
@@ -7876,7 +7871,7 @@ mod tests {
         assert_eq!(doc.get(f.i).unwrap().children().len(), 2, "not twice");
         assert_eq!(
             f.app.session.status().text,
-            "Pushed “Badge” into Button · 1 other instance now has it · Ctrl+Z to undo"
+            "Pushed “Badge” into “Button” · 1 other instance now has it · Ctrl+Z to undo"
         );
     }
 
@@ -7961,7 +7956,7 @@ mod tests {
         );
         assert_eq!(
             app.session.status().text,
-            "Pushed 1 property into Button · 1 instance follows · Ctrl+Z to undo"
+            "Pushed 1 property into “Button” · 1 instance follows · Ctrl+Z to undo"
         );
     }
 }

@@ -371,8 +371,7 @@ pub(crate) fn show(ui: &mut egui::Ui, blocks: &[Block], look: &Look<'_>, acts: &
                             true => ui::FieldButton::Off,
                             false => ui::FieldButton::Disabled,
                         };
-                        let resp =
-                            ui::label_button(ui, o, egui::vec2(w, ui::CONTROL_H - 4.0), state);
+                        let resp = ui::label_button(ui, o, egui::vec2(w, ui::CONTROL_H), state);
                         if look.options_live && resp.clicked() {
                             acts.push(Act::Choose(o.clone()));
                         }
@@ -451,10 +450,8 @@ fn spans_wrapped(
 /// A code block: a language bar with *Copy*, and *Open in script editor* on a
 /// Luau block, then the text in mono.
 fn code_block(ui: &mut egui::Ui, salt: egui::Id, lang: &str, text: &str, acts: &mut Vec<Act>) {
-    egui::Frame::NONE
-        .fill(color::field())
-        .stroke(egui::Stroke::new(1.0, color::field_border()))
-        .corner_radius(egui::CornerRadius::same(6))
+    ui::field_frame()
+        .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -478,10 +475,7 @@ fn code_block(ui: &mut egui::Ui, salt: egui::Id, lang: &str, text: &str, acts: &
                 egui::vec2(18.0, 18.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(copy).id_salt(salt));
-            if ui::icon_button(&mut child, icon::COPY, 18.0, 13.0, false, true)
-                .on_hover_text("Copy")
-                .clicked()
-            {
+            if ui::row_act(&mut child, icon::COPY, "Copy code").clicked() {
                 ui.ctx().copy_text(text.to_owned());
             }
             if is_luau(lang) {
@@ -491,10 +485,7 @@ fn code_block(ui: &mut egui::Ui, salt: egui::Id, lang: &str, text: &str, acts: &
                         .max_rect(open)
                         .id_salt(salt.with("open")),
                 );
-                if ui::icon_button(&mut child, icon::FILE_CODE, 18.0, 13.0, false, true)
-                    .on_hover_text("Open in script editor")
-                    .clicked()
-                {
+                if ui::row_act(&mut child, icon::FILE_CODE, "Open in script editor").clicked() {
                     acts.push(Act::OpenScript(text.to_owned()));
                 }
             }
@@ -508,7 +499,7 @@ fn code_block(ui: &mut egui::Ui, salt: egui::Id, lang: &str, text: &str, acts: &
                                 egui::Label::new(
                                     egui::RichText::new(text)
                                         .monospace()
-                                        .size(ui::SMALL_PT - 0.5)
+                                        .size(ui::SMALL_PT)
                                         .color(theme::text::muted()),
                                 )
                                 .extend(),

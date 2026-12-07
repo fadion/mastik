@@ -522,7 +522,7 @@ impl MastikApp {
                     ("Later", crate::ui::FieldButton::Off),
                     (accept.as_str(), state),
                 ];
-                match crate::settings::footer_row_noted(ui, &buttons, why) {
+                match crate::ui::footer_row_noted(ui, &buttons, why) {
                     Some(0) => {
                         app.open_menu = TopMenu::None;
                         app.later_kit_updates();
@@ -539,7 +539,7 @@ impl MastikApp {
         self.component_menu(&ctx);
     }
 
-    /// A review row's menu (right-click on a component): *Select instances*,
+    /// A review row's menu (right-click on a component): *Select all instances*,
     /// which closes the popover for the canvas, and *Go to main in ‹kit›*.
     fn component_menu(&mut self, ctx: &egui::Context) {
         let Some((top, at)) = self.kit_review.menu else {
@@ -574,8 +574,12 @@ impl MastikApp {
             .map_or_else(|| "the kit".to_string(), |w| w.kit.name);
         let go = format!("Go to main in {kit}");
         let count = instances.len().to_string();
-        let w = 220.0;
-        let size = egui::vec2(w, 2.0 * ui::MENU_ROW_H + 2.0 * ui::MENU_PAD);
+        let rows = [
+            ("Select all instances", Some(count.as_str())),
+            (go.as_str(), None),
+        ];
+        let w = ui::menu_card_width(ctx, &rows, true, ui::MENU_PAD, 0.0);
+        let size = egui::vec2(w, ui::menu_height(2, 0));
         let pos = ui::menu_place(ctx, at, size);
         let mut act = None;
         let rect = egui::Area::new(Self::flyout_id("kit-updates"))
@@ -585,7 +589,7 @@ impl MastikApp {
                 ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
                     ui.set_width(ui::menu_inner_w(w, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    let r = ui::MenuRow::new(icon::SELECTION_ALL, "Select instances")
+                    let r = ui::MenuRow::new(icon::SELECTION_ALL, "Select all instances")
                         .accel(Some(count.as_str()))
                         .enabled(!instances.is_empty());
                     if ui::menu_row(ui, r, ui::MENU_ROW_H).clicked() {
@@ -1047,54 +1051,18 @@ fn waiting_row(
     };
     let (rect, head) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), ui::FOLD_HEAD_H), sense);
-    let ink = match head.hovered() && table {
-        true => theme::text::muted(),
-        false => theme::text::faint(),
+    let version = format!("v{} → v{}", w.held, w.kit.version);
+    let row = ui::FoldRow {
+        open: table.then_some(open),
+        glyph: Some(icon::PACKAGE),
+        name: &w.kit.name,
+        name_pt: ui::CONTROL_PT,
+        name_ink: color::text(),
+        count: None,
+        tail: Some(&version),
     };
-    let p = ui.painter();
-    let y = rect.center().y;
-    let mut x = rect.left();
-    if table {
-        ui::fold_caret(p, egui::pos2(x, y), open, ink);
-        x += 16.0;
-    }
-    let glyph = p.text(
-        egui::pos2(x, y),
-        egui::Align2::LEFT_CENTER,
-        icon::PACKAGE,
-        theme::icon_font(12.0),
-        theme::text::muted(),
-    );
-    let version = p.text(
-        egui::pos2(rect.right(), y),
-        egui::Align2::RIGHT_CENTER,
-        format!("v{} → v{}", w.held, w.kit.version),
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-    // The name is cut short of the version, and then names itself in a tooltip.
-    let name_x = glyph.right() + 6.0;
-    let mut job = egui::text::LayoutJob::single_section(
-        w.kit.name.clone(),
-        egui::TextFormat::simple(egui::FontId::proportional(ui::CONTROL_PT), color::text()),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: (version.left() - 8.0 - name_x).max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let galley = p.layout_job(job);
-    let cut = galley.elided;
-    p.galley(
-        egui::pos2(name_x, y - galley.size().y / 2.0),
-        galley,
-        color::text(),
-    );
-    let head = match cut {
-        true => head.on_hover_text(&w.kit.name),
-        false => head,
-    };
+    let (cut, name_x) = ui::paint_fold_row(ui.painter(), rect, 0.0, &row, head.hovered());
+    let head = ui::say_whole_if_cut(head, cut, &w.kit.name);
     let mut click = head.clicked().then_some(RowClick::Fold);
     let line = match part.map(super::summary::headline) {
         Some(h) if !h.is_empty() => h,

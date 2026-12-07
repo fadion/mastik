@@ -181,7 +181,7 @@ impl Why {
     pub(crate) fn sentence(&self) -> String {
         match self {
             Why::Off => "The assistant is off. Choose an agent in Settings › Assistant.".into(),
-            Why::Private => "Not available in private mode".into(),
+            Why::Private => crate::private::DECLINE_ASK.into(),
             Why::Looking(h) => format!("Looking for {}…", h.label()),
             Why::NotFound(h, nf) => {
                 let places = match nf.looked_in.is_empty() {
@@ -226,7 +226,7 @@ impl Why {
 /// again*, which starts a new session.
 fn signed_out_note(h: ai::Harness) -> String {
     format!(
-        "{} isn't signed in. Run {} once in a terminal to sign in, then ask again.",
+        "{} is not signed in. Run {} once in a terminal to sign in, then ask again.",
         h.label(),
         h.program()
     )
@@ -283,7 +283,7 @@ pub(crate) struct Assistant {
     /// The layer a chip under the pointer outlines.
     pub(crate) hovered: Option<String>,
     /// The panel's drag edge lights after the layers panel's dwell.
-    pub(crate) edge: crate::app::EdgeDwell,
+    pub(crate) edge: crate::ui::EdgeDwell,
     /// Counts sessions, so each gets its own client key.
     sessions: u64,
     /// Each harness's program, model and effort as last set in Settings this
@@ -746,8 +746,7 @@ impl MastikApp {
     /// Open the panel, attaching nothing.
     pub(crate) fn open_assistant(&mut self) {
         if self.prefs.private {
-            self.session
-                .info("The assistant is not available in private mode");
+            self.session.info(crate::private::DECLINE_ASK);
             return;
         }
         self.kit_picker = None;
@@ -2215,7 +2214,7 @@ mod tests {
         }
         let all = texts.join("|");
         assert!(
-            texts.iter().any(|t| t == "+2 calls"),
+            texts.iter().any(|t| t == "2 more calls"),
             "the fourth call on folds, its count said once: {all}"
         );
         assert!(all.contains("Ask again"), "{all}");

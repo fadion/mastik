@@ -242,7 +242,7 @@ impl MastikApp {
         let steps = ui::count_as(b.steps, "step", "steps");
         self.session.info(match b.spine {
             Some(s) => format!(
-                "Blended in {steps} along {}",
+                "Blended in {steps} along “{}”",
                 crate::private::layer(&self.session.doc, s)
             ),
             None => format!("Blended in {steps}"),
@@ -321,8 +321,7 @@ impl MastikApp {
                 });
                 ui::labelled(ui, "Along", |ui| {
                     ui.scope(|ui| {
-                        ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-                        ui.spacing_mut().button_padding.y = 0.0;
+                        ui::combo_height(ui);
                         let shown = match &spine_name {
                             Some(name) => format!("Path · {name}"),
                             None => "A straight line".to_owned(),
@@ -365,32 +364,19 @@ impl MastikApp {
                 });
                 let along = spine_name.is_some();
                 let turn = ui::disable_unless(ui, along, |ui| {
-                    ui::switch_row(
-                        ui,
-                        "Turn the steps with the path",
-                        card.turn && along,
-                        crate::settings::SWITCH_H,
-                    )
+                    ui::switch_row(ui, "Turn the steps with the path", card.turn && along)
                 })
                 .inner
                 .on_disabled_hover_text(STRAIGHT_TURNS_NOTHING);
                 if turn.clicked() {
                     act = Some(Act::Turn);
                 }
-                if ui::switch_row(
-                    ui,
-                    "Blend paint and opacity",
-                    card.paint,
-                    crate::settings::SWITCH_H,
-                )
-                .clicked()
-                {
+                if ui::switch_row(ui, "Blend paint and opacity", card.paint).clicked() {
                     act = Some(Act::Paint);
                 }
                 ui::labelled(ui, "Match points from", |ui| {
                     ui.scope(|ui| {
-                        ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-                        ui.spacing_mut().button_padding.y = 0.0;
+                        ui::combo_height(ui);
                         let mut start = card.start;
                         egui::ComboBox::from_id_salt("blend-start")
                             .icon(ui::combo_chevron)
@@ -409,18 +395,13 @@ impl MastikApp {
                         }
                     });
                 });
-                if ui::switch_row(
-                    ui,
-                    "Reverse the second shape",
-                    card.reverse,
-                    crate::settings::SWITCH_H,
-                )
-                .on_hover_text("Run the second outline the other way, for a blend that twists")
-                .clicked()
+                if ui::switch_row(ui, "Reverse the second shape", card.reverse)
+                    .on_hover_text("Run the second outline the other way, for a blend that twists")
+                    .clicked()
                 {
                     act = Some(Act::Reverse);
                 }
-                match crate::settings::footer_row(
+                match crate::ui::footer_row(
                     ui,
                     &[
                         ("Cancel", FieldButton::Off),
@@ -622,7 +603,10 @@ mod tests {
         assert_eq!(app.blend.spine, Some(spine), "the spine is chosen");
         app.commit_blend();
         let group = app.session.selection.single().expect("the group");
-        assert_eq!(app.session.status().text, "Blended in 5 steps along Spine");
+        assert_eq!(
+            app.session.status().text,
+            "Blended in 5 steps along “Spine”"
+        );
         let page = app.session.doc.first_page();
         assert_eq!(
             app.session.doc.get(page).unwrap().children(),

@@ -22,7 +22,7 @@ use mastik_core::{NodeId, Transaction};
 
 /// The centre dot's radius, and how near it a press must land, in screen points:
 /// the shape handles' dot and reach, so every such dot matches.
-const DOT_R: f32 = 3.5;
+const DOT_R: f32 = crate::shape_handles::DOT_R;
 const DOT_PICK_PX: f32 = 8.0;
 
 /// A loose selection read as a run: its layers, their world boxes in the same
@@ -391,12 +391,7 @@ impl MastikApp {
 
 /// A layer's centre dot: the canvas's handle white, ringed in the selection blue.
 fn paint_dot(painter: &egui::Painter, at: egui::Pos2) {
-    painter.circle(
-        at,
-        DOT_R,
-        color::POINT,
-        egui::Stroke::new(1.5, color::SELECT),
-    );
+    crate::canvas::paint_dot_handle(painter, at, DOT_R, false);
 }
 
 /// The handles driven through the whole canvas with real pointer events.

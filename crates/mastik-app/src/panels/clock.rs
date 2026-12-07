@@ -132,30 +132,17 @@ impl MastikApp {
     /// One row of the card's *Timelines*: the variant's name, then how it is
     /// reached and its length. Lit while the instance shows it. Answers a click.
     fn timeline_row(&self, ui: &mut egui::Ui, w: f32, p: &Played, lit: bool) -> bool {
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(w, ui::MENU_ROW_H), egui::Sense::click());
-        let painter = ui.painter();
-        ui::list_row_ground(painter, rect, lit, resp.hovered());
-        let mid = rect.center().y;
-        painter.text(
-            egui::pos2(rect.left() + ui::CARD_MARGIN_X / 2.0, mid),
-            egui::Align2::LEFT_CENTER,
-            &p.name,
-            egui::FontId::proportional(ui::SMALL_PT),
-            theme::text::strong(),
-        );
         let length = p
             .length_ms
             .map_or_else(|| "none".to_owned(), |ms| seconds(f64::from(ms)));
-        painter.text(
-            egui::pos2(rect.right() - ui::CARD_MARGIN_X / 2.0, mid),
-            egui::Align2::RIGHT_CENTER,
-            format!("{} · {length}", p.how),
-            egui::FontId::proportional(ui::CAPTION_PT),
-            theme::text::muted(),
-        );
-        resp.on_hover_text("Open this timeline in the panel")
-            .clicked()
+        let note = format!("{} · {length}", p.how);
+        let row = ui::MenuRow::new("", &p.name).note(&note).selected(lit);
+        ui.allocate_ui(egui::vec2(w, ui::MENU_ROW_H), |ui| {
+            ui::menu_row(ui, row, ui::MENU_ROW_H)
+        })
+        .inner
+        .on_hover_text("Open this timeline in the panel")
+        .clicked()
     }
 
     /// The clock's settings, each showing what plays — the instance's own or

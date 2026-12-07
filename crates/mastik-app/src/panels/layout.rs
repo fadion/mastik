@@ -55,6 +55,9 @@ use mastik_core::{NodeId, NodeKind, Operation, Transaction};
 mod grid;
 pub(crate) use grid::CSS_FOLD as GRID_CSS_FOLD;
 
+/// The Item card's *Min / max* fold, in `collapsed_panels`: shut by default.
+pub(crate) const ITEM_LIMITS_FOLD: &str = "Item limits";
+
 /// Flex's alignment as a picture that is its own control — the flow well and the
 /// rows under it — in place of three dropdowns.
 mod flow;
@@ -783,32 +786,11 @@ pub(crate) fn size_field(
             None => mixed_if(d.custom_formatter(ui::number(2)), number.is_none()),
         },
     );
-    let mut picked = None;
-    // Anchored on the unit, right edges together: the number's response starts at the
-    // prefix, so the menu would open under the letter at the field's left.
-    if let Some(unit) = unit {
-        egui::Popup::menu(&unit)
-            .align(egui::RectAlign::BOTTOM_END)
-            .show(|ui| {
-                ui::menu_rows(ui);
-                // The dropdowns' row padding: `Popup::menu`'s own style cuts `x` to 2,
-                // leaving "px" touching the highlight. `y` is one of the two values
-                // `ui::MENU_ROW_H`'s floor is proved against
-                // (`a_menu_rows_height_does_not_depend_on_its_state`).
-                ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
-                for m in modes {
-                    let row = ui
-                        .selectable_label(mode == Some(*m), m.label())
-                        .on_hover_text(m.describe());
-                    // The lit row picks nothing: re-picking the mode already set would
-                    // write a conversion, and `%`'s rounding would turn a stored
-                    // `33.33%` into `33.3%`.
-                    if row.clicked() && mode != Some(*m) {
-                        picked = Some(*m);
-                    }
-                }
-            });
-    }
+    let picked = unit.and_then(|unit| {
+        let rows: Vec<_> = modes.iter().map(|m| (m.label(), m.describe())).collect();
+        let lit = modes.iter().position(|m| mode == Some(*m));
+        ui::unit_menu(&unit, &rows, lit).map(|i| modes[i])
+    });
     // Held until the valve's committing frame ([`edited`]).
     let typed = edited(&resp, v != start).then_some(v);
     SizeEdit {
@@ -1008,7 +990,7 @@ fn display_cell(p: &egui::Painter, i: usize, rect: egui::Rect, on: bool) {
     let ink = ui::segment_ink(on);
     let galley = p.layout_no_wrap(
         word.to_owned(),
-        egui::FontId::proportional(ui::SMALL_PT),
+        egui::FontId::proportional(ui::SEGMENT_LABEL_PT),
         ink,
     );
     const G: f32 = 12.0;
@@ -1703,11 +1685,11 @@ impl MastikApp {
             };
             if ui::field_button(ui, icon::SIDES_SEPARATE, side, state)
                 .on_hover_text(if uneven {
-                    "Padding per side — the sides differ, so they stay open"
+                    "The sides differ, so they stay open"
                 } else if open {
-                    "Padding per side"
+                    "One value for all sides"
                 } else {
-                    "Set padding per side"
+                    "Set each side"
                 })
                 .clicked()
                 && !uneven
@@ -1815,7 +1797,7 @@ impl MastikApp {
                 icon::PIN,
                 "Absolutely positioned".to_owned(),
                 format!(
-                    "{}, so it sits outside the layout.",
+                    "{}, so it sits outside the layout",
                     pinned_edges(
                         &self
                             .session
@@ -1830,38 +1812,19 @@ impl MastikApp {
             OutOfFlow::Hidden => (
                 icon::EYE_SLASH,
                 "Hidden".to_owned(),
-                "Hidden layers take no space in the layout.".to_owned(),
+                "Hidden layers take no space in the layout".to_owned(),
                 "Show layer",
                 icon::EYE,
             ),
             OutOfFlow::Mask => (
                 icon::MASK,
                 "Mask".to_owned(),
-                "Masks clip their siblings and are never laid out.".to_owned(),
+                "Masks clip their siblings and are never laid out".to_owned(),
                 "Release mask",
                 icon::MASK,
             ),
         };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 9.0;
-            ui.label(theme::icon_text(glyph, 15.0, theme::text::dim()));
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 3.0;
-                ui.label(
-                    egui::RichText::new(title)
-                        .size(ui::CONTROL_PT)
-                        .color(theme::text::strong()),
-                );
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(body)
-                            .size(ui::SMALL_PT)
-                            .color(theme::text::dim()),
-                    )
-                    .wrap(),
-                );
-            });
-        });
+        ui::note_block(ui, glyph, &title, &body);
         let size = egui::vec2(ui.available_width(), ui::CONTROL_H);
         if ui::action_button(ui, button_glyph, button, ui::FieldButton::Off, size).clicked() {
             self.back_into_flow(subjects, why);
@@ -2225,43 +2188,13 @@ impl MastikApp {
                 1 => said[0].clone(),
                 n => format!("{} and {}", said[..n - 1].join(", "), said[n - 1]),
             };
-            let mut undo = false;
-            egui::Frame::new()
-                .fill(color::accent().gamma_multiply(0.14))
-                .corner_radius(egui::CornerRadius::same(ui::BUTTON_R))
-                .inner_margin(egui::Margin::same(8))
+            let undo = ui::notice_frame(ui::Notice::Accent)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(format!("Resizing set {list}."))
-                                    .size(ui::SMALL_PT)
-                                    .color(theme::text::strong()),
-                            )
-                            .wrap(),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                            // Painted after the press is known, so the word brightens
-                            // under the pointer.
-                            let word = ui.painter().layout_no_wrap(
-                                "Undo".to_owned(),
-                                egui::FontId::proportional(ui::SMALL_PT),
-                                egui::Color32::PLACEHOLDER,
-                            );
-                            let (rect, resp) =
-                                ui.allocate_exact_size(word.size(), egui::Sense::click());
-                            let ink = match resp.hovered() {
-                                true => color::accent_200(),
-                                false => color::accent_300(),
-                            };
-                            ui.painter().galley(rect.min, word, ink);
-                            undo = resp
-                                .on_hover_text("Undo the resize — the flips are what made it hold")
-                                .clicked();
-                        });
-                    });
-                });
+                    let said = format!("Resizing set {list}");
+                    ui::note_line(ui, icon::INFO, color::accent(), &said, Some("Undo"))
+                })
+                .inner;
             if undo {
                 self.undo();
             }
@@ -2289,12 +2222,7 @@ impl MastikApp {
         let gap = ui::CARD_COL_GAP;
         let accent = |ui: &egui::Ui, rect: egui::Rect, on: bool| {
             if on {
-                ui.painter().rect_stroke(
-                    rect,
-                    egui::CornerRadius::same(ui::BUTTON_R),
-                    egui::Stroke::new(1.0, color::accent_700()),
-                    egui::StrokeKind::Inside,
-                );
+                ui::paint_set_ring(ui.painter(), rect);
             }
         };
 
@@ -2419,16 +2347,13 @@ impl MastikApp {
             [i.min_width, i.max_width, i.min_height, i.max_height].map(|d| d != Dimension::Auto)
         };
         let set = shared(items, pattern).map(|p| p.iter().filter(|s| **s).count());
-        let key = egui::Id::unique("flex-item-limits");
-        let open = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
         let summary = match set {
-            None => "Mixed".to_owned(),
+            None => ui::MIXED_WORD.to_owned(),
             Some(0) => "All auto".to_owned(),
             Some(n) => format!("{n} set"),
         };
-        if ui::fold_rule_noted(ui, "Min / max", open, 0, Some(&summary)).clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp(key, !open));
-        }
+        // Kept with the app's other folds, shut until opened.
+        let open = self.card_fold_noted(ui, ITEM_LIMITS_FOLD, "Min / max", 0, Some(&summary));
         if !open {
             return;
         }
@@ -3415,7 +3340,7 @@ mod tests {
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a]);
-        p.run("Resizing set flex basis to auto.");
+        p.run("Resizing set flex basis to auto");
     }
 
     /// `display: none` (`MastikApp::set_display`) keeps every child where it is drawn
@@ -4727,7 +4652,9 @@ mod tests {
         draw(&mut s.app, vec![s.a]);
         draw(&mut s.app, vec![s.frame, s.a]);
         // The limits' disclosure open, and uneven padding (opens the side fields).
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        s.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         let tx = s
             .app
             .flex_tx(&[s.frame], |f| f.padding = [4.0, 8.0, 12.0, 16.0]);
@@ -7028,7 +6955,7 @@ mod tests {
                 )
             })
         };
-        p.run("Resizing set justify self to start.");
+        p.run("Resizing set justify self to start");
         assert!(outlined(row("Justify self")), "the justify row outlined");
         assert!(!outlined(row("Align self")), "and not the align row");
     }
@@ -7088,8 +7015,9 @@ mod tests {
         });
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
-        p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        p.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let nows: Vec<(String, bool)> = shapes
@@ -7133,8 +7061,9 @@ mod tests {
         assert!(s.app.field_var(key).is_some(), "the fixture: bound");
         let a = s.a;
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
-        p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        p.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let held = shapes.iter().any(|cs| match &cs.shape {
@@ -7203,7 +7132,7 @@ mod tests {
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app.session.selection.set(vec![a, b]);
         assert!(
-            !p.runs("Resizing set justify self to start / end.")
+            !p.runs("Resizing set justify self to start / end")
                 .is_empty(),
             "both values named"
         );
@@ -7683,8 +7612,9 @@ mod tests {
         assert!(reach <= 284.5, "and while painting: {reach}");
 
         let mut p = Panel::new(p.app, MastikApp::inspector_item);
-        p.ctx
-            .data_mut(|d| d.insert_temp(egui::Id::unique("flex-item-limits"), true));
+        p.app
+            .collapsed_panels
+            .remove(crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let reach = card_reach(&mut p);
         assert!(reach <= 284.5, "the Item card fits: {reach}");

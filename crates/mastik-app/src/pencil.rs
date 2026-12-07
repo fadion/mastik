@@ -178,8 +178,8 @@ impl MastikApp {
         }
     }
 
-    /// Fit the trail and commit it as one step, *Draw path*: a new path, or the
-    /// grabbed one extended. The tool stays on and the path is selected.
+    /// Fit the trail and commit it as one step: *Add path* for a new path, *Edit
+    /// path* for the grabbed one extended, as the pen names them. The tool stays on and the path is selected.
     pub(crate) fn finish_pencil(&mut self) {
         let Some(mut stroke) = self.pencil.take() else {
             return;
@@ -203,7 +203,7 @@ impl MastikApp {
             stroke.corners.clear();
         }
         let accuracy = FIT_PT / ppw;
-        let (id, tx) = match stroke.extend.take() {
+        let (id, tx, step) = match stroke.extend.take() {
             None => {
                 let closes = closing(&mut stroke.samples, start, ppw, false);
                 let fitted =
@@ -233,7 +233,7 @@ impl MastikApp {
                     }
                 }
                 self.pencil_last = Some((id, style));
-                (id, tx)
+                (id, tx, "Add path")
             }
             Some(mut edit) => {
                 let working = edit.working();
@@ -252,14 +252,10 @@ impl MastikApp {
                 edit.subpaths[edit.active] = run;
                 let current = self.drawn_path(edit.id);
                 let tx = tools::rewrite_path(edit.id, edit.world, &edit.subpaths, current);
-                (edit.id, tx)
+                (edit.id, tx, "Edit path")
             }
         };
-        if !tx.0.is_empty()
-            && self
-                .session
-                .commit_aside(tx, "Draw path", icon::PENCIL_SIMPLE)
-        {
+        if !tx.0.is_empty() && self.session.commit_aside(tx, step, icon::PENCIL_SIMPLE) {
             self.session.selection.set_one(id);
         }
     }
@@ -516,7 +512,7 @@ mod tests {
     }
 
     /// A stroke lands in the frame under the press as a stroked, unfilled path of a
-    /// few anchors, selected, one *Draw path* step, and the tool stays the pencil.
+    /// few anchors, selected, one *Add path* step, and the tool stays the pencil.
     #[test]
     fn a_stroke_lands_as_a_fitted_path_and_the_pencil_stays_on() {
         let ctx = crate::theme::test_context();
@@ -545,7 +541,7 @@ mod tests {
         assert_eq!(stroke.width, PEN_STROKE_WIDTH, "the pen's default first");
         assert_eq!(app.tool, Tool::Pencil, "freehand comes in runs");
         let step = app.session.history.done().last().expect("one step");
-        assert_eq!(step.note.label, "Draw path");
+        assert_eq!(step.note.label, "Add path");
     }
 
     /// The next stroke takes the width of the last pencil path as it stands now.
@@ -573,7 +569,7 @@ mod tests {
         assert_eq!(width, 7.0, "the width set on the last");
     }
 
-    /// A drag that never leaves a 3 pt radius draws a dot: one *Draw path* step, a
+    /// A drag that never leaves a 3 pt radius draws a dot: one *Add path* step, a
     /// path one pt long from the press, round-capped, selected.
     /// flip: `finish_pencil` returning on a short drag → fails at "one step".
     #[test]

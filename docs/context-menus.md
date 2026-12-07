@@ -85,7 +85,7 @@ Precedence on canvas: text session → point edit → flow chip → guide → la
 | 3 | Structure | Group · Frame · Slice · component rows · Ungroup · mask · even-odd · Boolean ▸ · Flatten · conversions · Pixel-fit · Join paths · Warp… · Align ▸ · Arrange ▸ · Move to page ▸ |
 | 4 | State | Hide/Show · Lock/Unlock · Rename *or* Batch rename… · Reset origin |
 | 5 | View | the canvas menu's view switches (§6.1, §6.3 only) |
-| 6 | Assistant | *Ask the assistant* (`menu::Group::Assistant`), a layer menu's last group: the rows that leave the document. It attaches the selection and opens the assistant (`design/assistant.md` §4). On a single top-level frame *Scope the assistant here* follows it, reading *Remove the scope* on the scoped frame; it never names the frame, whose long name would overrun the menu's width. The group is omitted while the assistant is *Off*, as its buttons are hidden; its rows dim *"Not available in private mode"* |
+| 6 | Assistant | *Ask the assistant* (`menu::Group::Assistant`), a layer menu's last group: the rows that leave the document. It attaches the selection and opens the assistant (`design/assistant.md` §4). On a single top-level frame *Scope the assistant here* follows it, reading *Remove the scope* on the scoped frame; it never names the frame, whose long name would overrun the menu's width. The group is omitted while the assistant is *Off*, as its buttons are hidden; its rows dim *"Leave private mode to ask the assistant"* |
 
 A layer menu emits no row in the registry's Properties, Order, Transform, Navigate or Export groups:
 those verbs sit in its submenus, the inspector or the palette, where the groups still name them. The
@@ -456,7 +456,7 @@ Opened on a row of the layers pane's Pages section, without switching to that pa
 
 A separate `Area` (`MastikApp::tab_menu`, `tabs.rs`), opened by a right-click on a document's tab, at
 the press. The library's tab, `+` and the caret have none. Drawn with §8's row and frame functions,
-190pt wide.
+at the family's `MENU_W`.
 
 | Row | Chord | Shown / enabled |
 |---|---|---|

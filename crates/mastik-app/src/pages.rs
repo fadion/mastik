@@ -10,7 +10,7 @@
 use crate::app::MastikApp;
 use crate::preview::Drag;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FOLD_HEAD_H, baseline_in, fold_head, icon_button};
+use crate::ui::{self, IconButton, fold_head, icon_button_as};
 use eframe::egui;
 use mastik_core::{NodeId, Operation, Transaction, build};
 
@@ -409,12 +409,15 @@ impl MastikApp {
             }
         );
         let (mut delete, mut cancel) = (false, false);
-        let modal = crate::settings::card("confirm-page-delete", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(320.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, "Delete page?") {
+        let modal = crate::ui::modal_card("confirm-page-delete", ctx, |ui| {
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
+            ));
+            if crate::ui::modal_title(ui, "Delete page?") {
                 cancel = true;
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(crate::input::keys(&body))
@@ -423,9 +426,9 @@ impl MastikApp {
                 )
                 .wrap(),
             );
-            match crate::settings::danger_footer(ui, "Delete") {
-                Some(crate::settings::Decision::Save) => delete = true,
-                Some(crate::settings::Decision::Cancel) => cancel = true,
+            match crate::ui::danger_footer(ui, "Delete") {
+                Some(crate::ui::Decision::Save) => delete = true,
+                Some(crate::ui::Decision::Cancel) => cancel = true,
                 None => {}
             }
         });
@@ -524,7 +527,7 @@ impl MastikApp {
             {
                 Ok(tx) => ops.extend(tx.0),
                 Err(e) => {
-                    self.session.fail(format!("Could not move the layers: {e}"));
+                    self.session.fail(format!("Cannot move the layers: {e}"));
                     return;
                 }
             }
@@ -575,7 +578,18 @@ impl MastikApp {
             })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (head, baseline) = fold_head(ui, "Pages", !folded);
+                    let head = match folded {
+                        // Clear of the `+` and the item gaps either side of it.
+                        true => ui::fold_head_noted(
+                            ui,
+                            "Pages",
+                            false,
+                            &self.shown_page_name(self.compare_page()),
+                            None,
+                            IconButton::Head.box_size() + 2.0 * ui.spacing().item_spacing.x,
+                        ),
+                        false => fold_head(ui, "Pages", true).0,
+                    };
                     if head.clicked() {
                         if private {
                             self.session.info(crate::private::DECLINE_LIST);
@@ -584,31 +598,8 @@ impl MastikApp {
                             self.prefs.save();
                         }
                     }
-                    if folded {
-                        // On the eyebrow's baseline, which centring the two would miss.
-                        ui.add_space(4.0);
-                        // Clear of the `+` and its gap.
-                        let room = ui.available_width() - 20.0 - 2.0 * ui.spacing().item_spacing.x;
-                        let mut job = egui::text::LayoutJob::simple_singleline(
-                            self.shown_page_name(self.compare_page()),
-                            egui::FontId::proportional(ui::CONTROL_PT),
-                            theme::text::muted(),
-                        );
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-                        let name = ui.painter().layout_job(job);
-                        let (rect, _) = ui.allocate_exact_size(
-                            egui::vec2(name.size().x, FOLD_HEAD_H),
-                            egui::Sense::hover(),
-                        );
-                        let top = baseline - baseline_in(&name);
-                        ui.painter().galley(
-                            egui::pos2(rect.left(), top),
-                            name,
-                            theme::text::muted(),
-                        );
-                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let plus = icon_button(ui, icon::PLUS, 20.0, 15.0, false, true);
+                        let plus = icon_button_as(ui, icon::PLUS, IconButton::Head, false, true);
                         #[cfg(test)]
                         {
                             self.pages.plus = Some(plus.rect);
@@ -737,16 +728,6 @@ impl MastikApp {
                 (_, _, true) => color::text(),
                 _ => theme::text::muted(),
             };
-            if !renaming {
-                let name = self.shown_page_name(*page);
-                p.text(
-                    egui::pos2(rect.left() + NAME_X, cy),
-                    egui::Align2::LEFT_CENTER,
-                    name,
-                    egui::FontId::proportional(ui::CONTROL_PT),
-                    ink,
-                );
-            }
             let mut right = rect.right() - 6.0;
             if *draft {
                 let tag = p.layout_no_wrap(
@@ -788,11 +769,19 @@ impl MastikApp {
                     tag,
                     crate::compare::CHANGED_INK,
                 );
+                right = at.left() - 4.0;
             }
             if renaming {
                 self.page_rename_field(ui, *page, rect);
                 continue;
             }
+            // After the tags, so a long name is cut short of them.
+            let name = self.shown_page_name(*page);
+            let x = rect.left() + NAME_X;
+            let font = egui::FontId::proportional(ui::CONTROL_PT);
+            let (galley, cut) = ui::cut_line(p, &name, font, ink, right - 4.0 - x);
+            p.galley(egui::pos2(x, cy - galley.size().y / 2.0), galley, ink);
+            let resp = ui::say_whole_if_cut(resp, cut, &name);
             if resp.secondary_clicked() {
                 self.open_context_menu(ui.ctx(), crate::menu::Target::Page(*page), None);
             }
@@ -842,18 +831,17 @@ impl MastikApp {
                     color::accent(),
                 );
             }
-            p.text(
-                egui::pos2(rect.left() + NAME_X, cy),
-                egui::Align2::LEFT_CENTER,
-                self.shown_page_name(page),
-                egui::FontId::proportional(ui::CONTROL_PT),
-                theme::text::faint(),
-            );
             let (hue, ink, sign) = crate::compare::look(status);
             let tag = egui::Rect::from_min_size(
                 egui::pos2(rect.right() - 6.0 - 16.0, cy - 8.0),
                 egui::vec2(16.0, 16.0),
             );
+            let name = self.shown_page_name(page);
+            let x = rect.left() + NAME_X;
+            let font = egui::FontId::proportional(ui::CONTROL_PT);
+            let faint = theme::text::faint();
+            let (galley, cut) = ui::cut_line(p, &name, font, faint, tag.left() - 4.0 - x);
+            p.galley(egui::pos2(x, cy - galley.size().y / 2.0), galley, faint);
             p.rect_filled(tag, 3.0, hue);
             p.text(
                 tag.center(),
@@ -862,7 +850,10 @@ impl MastikApp {
                 egui::FontId::proportional(ui::SMALL_PT),
                 ink,
             );
-            let resp = resp.on_hover_text(tip);
+            let resp = match cut {
+                true => resp.on_hover_text(format!("{name}\n{tip}")),
+                false => resp.on_hover_text(tip),
+            };
             if resp.clicked() {
                 self.go_away(page);
             }
@@ -1598,7 +1589,7 @@ mod tests {
 
     /// *Delete page?*'s footer puts its commit rightmost, as every footer does.
     ///
-    /// flip: `settings::footer_row_noted` adding its buttons in reverse order →
+    /// flip: `ui::footer_row_noted` adding its buttons in reverse order →
     /// fails at "Delete right of Cancel".
     #[test]
     fn the_delete_page_card_puts_delete_rightmost() {

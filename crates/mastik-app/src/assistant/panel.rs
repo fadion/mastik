@@ -25,7 +25,12 @@ const SEND_W: f32 = 26.0;
 /// being asked about.
 const TOP_AIR: f32 = 50.0;
 /// Above an empty thread's empty state: its rail siblings' air.
-const EMPTY_AIR: f32 = 40.0;
+const EMPTY_AIR: f32 = ui::EMPTY_AIR;
+/// The width of a proposal's *Apply* and, once applied, *Undo* in its place:
+/// one width, so the button keeps its size as its word changes.
+const PROPOSAL_ACT_W: f32 = 72.0;
+/// Why *Ask again* is dimmed: a reply is still being written.
+const WAIT_FOR_REPLY: &str = "Wait for the reply to finish";
 
 /// What the panel asked for this frame.
 enum Act {
@@ -57,7 +62,7 @@ impl MastikApp {
     /// The rail button's tooltip: what the marks on it mean.
     pub(crate) fn assistant_tip(&self) -> String {
         if self.prefs.private {
-            return "Not available in private mode".into();
+            return crate::private::DECLINE_ASK.into();
         }
         let base = "Assistant (Ctrl+Shift+A)";
         if self.assistant.running() && !self.assistant.open {
@@ -421,6 +426,8 @@ impl MastikApp {
             egui::Frame::NONE
                 .fill(color::field())
                 .stroke(egui::Stroke::new(1.0, color::field_border()))
+                // Rounder than a field: a bubble of the person's words, not a
+                // control, so it is not read as one to type in.
                 .corner_radius(egui::CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
@@ -536,7 +543,7 @@ impl MastikApp {
         }
         if gone {
             out.resp
-                .on_hover_text(format!("{name} was deleted. Questions are not scoped."));
+                .on_hover_text(format!("{name} was deleted. Questions are not scoped"));
             return;
         }
         if out.hovered {
@@ -544,7 +551,7 @@ impl MastikApp {
         }
         let resp = out
             .resp
-            .on_hover_text(format!("The assistant works in {name}. Click to go to it."));
+            .on_hover_text(format!("Go to {name}, where the assistant works"));
         if resp.clicked() {
             acts.push(Act::Select(scope.id.clone()));
         }
@@ -620,57 +627,55 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         let details_id = egui::Id::unique(("assistant-details", self.assistant.thread_epoch, msg));
-        egui::Frame::NONE
-            .fill(color::danger_900())
-            .stroke(egui::Stroke::new(1.0, color::danger_800()))
-            .corner_radius(egui::CornerRadius::same(5))
-            .inner_margin(egui::Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.horizontal_top(|ui| {
-                    ui.label(
-                        egui::RichText::new(icon::WARNING)
-                            .font(theme::icon_font(ui::SMALL_PT + 1.5))
-                            .color(color::error()),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(text)
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::strong()),
-                        )
-                        .wrap(),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    if !self.assistant.running() && ui::word_link(ui, "Ask again", false).clicked()
-                    {
-                        acts.push(Act::AskAgain(question));
+        ui::notice_frame(ui::Notice::Danger).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal_top(|ui| {
+                ui.label(
+                    egui::RichText::new(icon::WARNING)
+                        .font(theme::icon_font(ui::NOTE_GLYPH_PT))
+                        .color(color::error()),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(text)
+                            .size(ui::SMALL_PT)
+                            .color(theme::text::strong()),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let live = !self.assistant.running();
+                let ask = ui::word_link_live(ui, "Ask again", live);
+                if !live {
+                    ask.on_hover_text(WAIT_FOR_REPLY);
+                } else if ask.clicked() {
+                    acts.push(Act::AskAgain(question));
+                }
+                if !details.trim().is_empty() {
+                    let id = details_id;
+                    let open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+                    let word = if open { "Hide details" } else { "Show details" };
+                    if ui::word_link(ui, word, true).clicked() {
+                        ui.data_mut(|d| d.insert_temp(id, !open));
                     }
-                    if !details.trim().is_empty() {
-                        let id = details_id;
-                        let open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
-                        let word = if open { "Hide details" } else { "Show details" };
-                        if ui::word_link(ui, word, true).clicked() {
-                            ui.data_mut(|d| d.insert_temp(id, !open));
-                        }
-                    }
-                });
-                if ui.data(|d| d.get_temp::<bool>(details_id).unwrap_or(false)) {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(details.trim())
-                                .monospace()
-                                .size(ui::CAPTION_PT)
-                                .color(theme::text::muted()),
-                        )
-                        .wrap(),
-                    );
                 }
             });
+            if ui.data(|d| d.get_temp::<bool>(details_id).unwrap_or(false)) {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(details.trim())
+                            .monospace()
+                            .size(ui::CAPTION_PT)
+                            .color(theme::text::muted()),
+                    )
+                    .wrap(),
+                );
+            }
+        });
     }
 
     /// The composer, or the reason it cannot send. Off wins over every other.
@@ -681,42 +686,38 @@ impl MastikApp {
         acts: &mut Vec<Act>,
     ) {
         if let Some(why) = blocked.filter(|w| !matches!(w, Why::Looking(_))) {
-            egui::Frame::NONE
-                .stroke(egui::Stroke::new(1.0, color::field_border()))
-                .corner_radius(egui::CornerRadius::same(6))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(why.sentence())
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::dim()),
-                        )
-                        .wrap(),
-                    );
-                    let fix = match why {
-                        Why::Off => Some("Open settings"),
-                        Why::NotFound(..) | Why::Unsealed(_) => Some("Set the path"),
-                        _ => None,
-                    };
-                    if !why.looks_again() && fix.is_none() {
-                        return;
+            ui::notice_frame(ui::Notice::Plain).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(why.sentence())
+                            .size(ui::SMALL_PT)
+                            .color(theme::text::dim()),
+                    )
+                    .wrap(),
+                );
+                let fix = match why {
+                    Why::Off => Some("Open settings"),
+                    Why::NotFound(..) | Why::Unsealed(_) => Some("Set the path"),
+                    _ => None,
+                };
+                if !why.looks_again() && fix.is_none() {
+                    return;
+                }
+                ui.horizontal(|ui| {
+                    // The failure note's own gap between its links.
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    if why.looks_again() && ui::word_link(ui, "Look again", false).clicked() {
+                        acts.push(Act::LookAgain);
                     }
-                    ui.horizontal(|ui| {
-                        // The failure note's own gap between its links.
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        if why.looks_again() && ui::word_link(ui, "Look again", false).clicked() {
-                            acts.push(Act::LookAgain);
-                        }
-                        if let Some(word) = fix
-                            && ui::word_link(ui, word, false).clicked()
-                        {
-                            acts.push(Act::OpenSettings);
-                        }
-                    });
+                    if let Some(word) = fix
+                        && ui::word_link(ui, word, false).clicked()
+                    {
+                        acts.push(Act::OpenSettings);
+                    }
                 });
+            });
             return;
         }
         context_bar(ui, self.assistant.context());
@@ -791,16 +792,18 @@ impl MastikApp {
                     egui::Layout::left_to_right(egui::Align::Max),
                     |ui| {
                         ui.label(
-                            egui::RichText::new("Enter sends · Shift+Enter breaks the line")
-                                .size(ui::CAPTION_PT)
-                                .color(theme::text::faint()),
+                            egui::RichText::new(crate::input::keys(
+                                "Enter sends · Shift+Enter breaks the line",
+                            ))
+                            .size(ui::CAPTION_PT)
+                            .color(theme::text::faint()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
                             let (glyph, tip, state) = match running {
                                 true if stopping => {
                                     (icon::STOP, "Stopping…", ui::FieldButton::Disabled)
                                 }
-                                true => (icon::STOP, "Stop", ui::FieldButton::On),
+                                true => (icon::STOP, "Stop the reply", ui::FieldButton::On),
                                 false if draft.trim().is_empty() => {
                                     (icon::ARROW_UP, "Send (Enter)", ui::FieldButton::Disabled)
                                 }
@@ -849,7 +852,7 @@ impl MastikApp {
         egui::Frame::NONE
             .fill(color::panel())
             .stroke(egui::Stroke::new(1.0, color::card_border()))
-            .corner_radius(egui::CornerRadius::same(6))
+            .corner_radius(egui::CornerRadius::same(ui::BUTTON_R))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -865,12 +868,12 @@ impl MastikApp {
                                     .color(color::accent_300()),
                             );
                             let count = egui::RichText::new(ui::count(p.changes.len(), "change"))
-                                .size(ui::SMALL_PT - 0.5)
+                                .size(ui::CAPTION_PT)
                                 .color(theme::text::faint());
                             let count_w = ui.fonts_mut(|f| {
                                 f.layout_no_wrap(
                                     count.text().to_owned(),
-                                    egui::FontId::proportional(ui::SMALL_PT - 0.5),
+                                    egui::FontId::proportional(ui::CAPTION_PT),
                                     egui::Color32::PLACEHOLDER,
                                 )
                                 .size()
@@ -934,7 +937,7 @@ impl MastikApp {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             let faint = |t: &str| {
                                 egui::RichText::new(t)
-                                    .size(ui::SMALL_PT - 0.5)
+                                    .size(ui::CAPTION_PT)
                                     .color(theme::text::faint())
                             };
                             match (applied, &stale, here) {
@@ -951,7 +954,7 @@ impl MastikApp {
                                                 if ui::label_button(
                                                     ui,
                                                     "Undo",
-                                                    egui::vec2(64.0, ui::CONTROL_H - 4.0),
+                                                    egui::vec2(PROPOSAL_ACT_W, ui::CONTROL_H),
                                                     ui::FieldButton::Off,
                                                 )
                                                 .clicked()
@@ -976,14 +979,16 @@ impl MastikApp {
                                             egui::RichText::new(format!(
                                                 "{name} changed after this was proposed"
                                             ))
-                                            .size(ui::SMALL_PT - 0.5)
+                                            .size(ui::SMALL_PT)
                                             .color(color::warn()),
                                         )
                                         .truncate(),
                                     );
-                                    if !self.assistant.running()
-                                        && ui::word_link(ui, "Ask again", false).clicked()
-                                    {
+                                    let live = !self.assistant.running();
+                                    let ask = ui::word_link_live(ui, "Ask again", live);
+                                    if !live {
+                                        ask.on_hover_text(WAIT_FOR_REPLY);
+                                    } else if ask.clicked() {
                                         acts.push(Act::Retry(id, name.clone()));
                                     }
                                 }
@@ -994,7 +999,7 @@ impl MastikApp {
                                             if ui::label_button(
                                                 ui,
                                                 "Apply",
-                                                egui::vec2(72.0, ui::CONTROL_H - 4.0),
+                                                egui::vec2(PROPOSAL_ACT_W, ui::CONTROL_H),
                                                 ui::FieldButton::On,
                                             )
                                             .on_hover_text("Make these changes as one undo step")
@@ -1118,7 +1123,7 @@ fn speaker_row(ui: &mut egui::Ui, speaker: &str) {
         );
         ui.label(ui::bold(
             egui::RichText::new(speaker)
-                .size(ui::SMALL_PT - 0.5)
+                .size(ui::CAPTION_PT)
                 .color(theme::text::muted()),
         ));
     });
@@ -1188,7 +1193,7 @@ fn tool_row(ui: &mut egui::Ui, t: &ToolRow) {
     };
     let name = p.layout_no_wrap(
         t.name.clone(),
-        egui::FontId::monospace(ui::SMALL_PT - 0.5),
+        egui::FontId::monospace(ui::SMALL_PT),
         name_ink,
     );
     let name_x = rect.left() + 8.0 + 6.0 + 8.0;
@@ -1217,7 +1222,7 @@ fn tool_row(ui: &mut egui::Ui, t: &ToolRow) {
             wrap: egui::text::TextWrapping::truncate_at_width(room),
             ..egui::text::LayoutJob::simple_singleline(
                 t.arg.clone(),
-                egui::FontId::proportional(ui::SMALL_PT - 0.5),
+                egui::FontId::proportional(ui::SMALL_PT),
                 theme::text::faint(),
             )
         };
@@ -1231,9 +1236,9 @@ fn tool_row(ui: &mut egui::Ui, t: &ToolRow) {
     let _ = result_w;
 }
 
-/// *+N calls*, the folded rows' stand-in; a click opens them.
+/// *N more calls*, the folded rows' stand-in; a click opens them.
 fn fold_row(ui: &mut egui::Ui, more: usize) -> egui::Response {
-    ui::more_row(ui, TOOL_H, &format!("+{}", ui::count(more, "call")))
+    ui::more_row(ui, TOOL_H, &ui::count(more, "more call"))
 }
 
 /// Under a finished turn: its time and tokens, *Copy*, and on the last turn
@@ -1270,26 +1275,22 @@ fn turn_foot(
         if let Some(tip) = tip {
             label.on_hover_text(tip);
         }
-        if ui::icon_button(ui, icon::COPY, 18.0, 12.0, false, true)
-            .on_hover_text("Copy")
-            .clicked()
-        {
+        if ui::row_act(ui, icon::COPY, "Copy reply").clicked() {
             ui.ctx().copy_text(prose.to_owned());
         }
         let Some(blocked) = regenerate else {
             return;
         };
-        let b = ui::icon_button(
+        let b = ui::icon_button_as(
             ui,
             icon::ARROW_CLOCKWISE,
-            18.0,
-            12.0,
+            ui::IconButton::RowAct,
             false,
             blocked.is_none(),
         );
         match blocked {
             Some(why) => {
-                b.on_hover_text(why.sentence());
+                b.on_hover_text(why.sentence().trim_end_matches('.'));
             }
             None => {
                 if b.on_hover_text("Regenerate").clicked() {

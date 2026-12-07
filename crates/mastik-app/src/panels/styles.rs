@@ -22,22 +22,18 @@ use eframe::egui;
 use mastik_core::style::{self, Style, StyleId, StyleSlot, StyleValue};
 use mastik_core::{Brush, Document, NodeId, Operation, Transaction};
 
-/// The capsule's height and its corner — fully rounded, the reference shape
-/// (D1038's capsule rule).
-const CAPSULE_H: f32 = 28.0;
-/// The menu's and the picker's widths.
-const MENU_W: f32 = 210.0;
+/// The capsule's height and its corner — fully rounded, the reference shape.
+const CAPSULE_H: f32 = ui::CONTROL_H;
+/// The *Apply style* picker's width, fixed: it holds a search field over a list
+/// that scrolls, and a field's width does not follow what it filters.
 const PICKER_W: f32 = 256.0;
 /// The height of the picker's list, which its rows scroll past.
 const STYLE_LIST_H: f32 = 300.0;
-/// Greyed rows' opacity under a read-only capsule.
-const GREYED: f32 = 0.42;
-
-/// The read-only lock on `ui`: inert and greyed (D1038 (1)). An `Area`
-/// opened from a locked row inherits neither, so a popover takes it itself.
+/// The read-only lock on `ui`: inert and greyed as any disabled control is
+/// (D1038 (1)). An `Area` opened from a locked row inherits neither, so a
+/// popover takes it itself.
 pub(crate) fn lock(ui: &mut egui::Ui) {
     ui.disable();
-    ui.set_opacity(GREYED);
 }
 
 /// How a card's targets stand towards styles in one slot.
@@ -434,7 +430,14 @@ fn capsule(
     } else {
         rect.right() - 4.0 - 6.0 - tail_w - 6.0
     };
-    let name = elided(p, &style.name, ui::CONTROL_PT, name_right - x);
+    let font_name = egui::FontId::proportional(ui::CONTROL_PT);
+    let (name, cut) = ui::cut_line(
+        p,
+        &style.name,
+        font_name,
+        theme::text::strong(),
+        name_right - x,
+    );
     p.galley(
         egui::pos2(x, mid - name.size().y / 2.0),
         name,
@@ -475,7 +478,7 @@ fn capsule(
             theme::text::dim(),
         );
     }
-    out.toggled = resp.clicked();
+    out.toggled = ui::say_whole_if_cut(resp, cut, &style.name).clicked();
     out
 }
 
@@ -512,17 +515,10 @@ fn mixed_capsule(ui: &mut egui::Ui, doc: &Document, styles: &[StyleId]) {
     resp.on_hover_text(names.join("\n"));
 }
 
-/// The footer under a read-only card, and under one being edited.
+/// The footer under a read-only card, and under one being edited: a plain
+/// notice.
 fn footer(ui: &mut egui::Ui, glyph: &str, text: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 5.0;
-        ui.label(theme::icon_text(glyph, 10.0, theme::text::faint()));
-        ui.label(
-            egui::RichText::new(text)
-                .size(ui::CAPTION_PT)
-                .color(theme::text::faint()),
-        );
-    });
+    ui::note_line(ui, glyph, theme::text::dim(), text, None);
 }
 
 impl MastikApp {
@@ -688,7 +684,7 @@ impl MastikApp {
                         lock(ui);
                         body(app, ui);
                     });
-                    footer(ui, icon::LOCK_SIMPLE, "Read-only — Detach to edit");
+                    footer(ui, icon::LOCK_SIMPLE, "From the style · Detach to edit");
                 }
             }
             StyleShown::Mixed(list) => mixed_capsule(ui, &app.session.doc, list),
@@ -700,7 +696,7 @@ impl MastikApp {
                     lock(ui);
                     body(app, ui);
                 });
-                footer(ui, icon::LOCK_SIMPLE, "Read-only — Detach to edit");
+                footer(ui, icon::LOCK_SIMPLE, "From the style · Detach to edit");
             }
             StyleShown::Plain => body(app, ui),
         }
@@ -717,13 +713,13 @@ impl MastikApp {
         let p = ui.painter();
         p.rect_filled(rect, CAPSULE_H / 2.0, color::text_a(26));
         // `ui::typing_edge`'s ink at the capsule's own round corner, which
-        // `typing_edge` (a field's corner) would not follow.
-        p.rect_stroke(
-            rect,
-            CAPSULE_H / 2.0,
-            egui::Stroke::new(1.0, color::accent_700()),
-            egui::StrokeKind::Inside,
-        );
+        // `typing_edge` (a field's corner) would not follow; a refused name rings
+        // it as any refused field is (`ui::refused_stroke`).
+        let edge = match n.refusal {
+            Some(_) => ui::refused_stroke(),
+            None => egui::Stroke::new(1.0, color::accent_700()),
+        };
+        p.rect_stroke(rect, CAPSULE_H / 2.0, edge, egui::StrokeKind::Inside);
         let mid = rect.center().y;
         let sw = egui::Rect::from_min_size(
             egui::pos2(rect.left() + 12.0, mid - 7.0),
@@ -741,13 +737,9 @@ impl MastikApp {
         );
         let id = ui.scope_id().with(("style-naming-field", style.id));
         let pad = ui::edit_frame(ui, &font, field.height(), 0.0);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-        )]
         let edit = ui.place(
             field,
-            pad.on(egui::TextEdit::singleline(&mut n.text))
+            pad.single_line(&mut n.text)
                 .id(id)
                 .font(font)
                 .text_color(theme::text::strong()),
@@ -768,14 +760,10 @@ impl MastikApp {
             return;
         }
         if let Some(why) = &n.refusal {
-            ui.label(
-                egui::RichText::new(why)
-                    .size(ui::CAPTION_PT)
-                    .color(theme::text::muted()),
-            );
+            ui::field_refusal(ui, why);
         } else {
             ui.label(
-                egui::RichText::new("↵ create   Esc cancel")
+                egui::RichText::new(crate::input::keys("Enter to create · Esc to cancel"))
                     .size(ui::CAPTION_PT)
                     .color(theme::text::dim()),
             );
@@ -931,19 +919,25 @@ impl MastikApp {
             (1, _) | (_, 0) => "Detach style".to_string(),
             (_, k) => format!("Detach style from {k} layers"),
         };
-        let size = egui::vec2(MENU_W, 3.0 * ui::MENU_ROW_H + 10.0);
+        let rows = [
+            (apply.as_str(), None),
+            (create.as_str(), None),
+            (detach.as_str(), None),
+        ];
+        let menu_w = ui::menu_card_width(ctx, &rows, true, ui::MENU_PAD, 0.0);
+        let size = egui::vec2(menu_w, ui::menu_height(3, 0));
         // Right edge 8pt past the `⋯`, placed as a dropdown from that span so short
         // of room below it opens above the header instead of over it.
         let right = menu.under.right() + 8.0;
-        let head = egui::Rect::from_x_y_ranges(right - MENU_W..=right, menu.under.y_range());
-        let pos = ui::dropdown_place(ctx, head, size, 6.0);
+        let head = egui::Rect::from_x_y_ranges(right - menu_w..=right, menu.under.y_range());
+        let pos = ui::dropdown_place(ctx, head, size, ui::PopupGap::Menu);
         let mut act: Option<u8> = None;
         let rect = egui::Area::new(egui::Id::unique("style-card-menu"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                ui::menu_frame(4.0).show(ui, |ui| {
-                    ui.set_width(ui::menu_inner_w(MENU_W, 4.0));
+                ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
+                    ui.set_width(ui::menu_inner_w(menu_w, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let a =
                         ui::menu_row(ui, ui::MenuRow::new(icon::SWATCHES, &apply), ui::MENU_ROW_H);
@@ -1051,15 +1045,20 @@ impl MastikApp {
         // of room below it opens above the head instead of over it.
         let left = menu_left(pk.under);
         let head = egui::Rect::from_x_y_ranges(left..=left + PICKER_W, pk.under.y_range());
-        let pos = ui::dropdown_place(ctx, head, egui::vec2(PICKER_W, STYLE_LIST_H + 40.0), 6.0);
+        let pos = ui::dropdown_place(
+            ctx,
+            head,
+            egui::vec2(PICKER_W, STYLE_LIST_H + 40.0),
+            ui::PopupGap::Menu,
+        );
         let slot_word = pk.slot.title().to_lowercase();
         let rect = egui::Area::new(egui::Id::unique("style-picker"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 ui::hold_tab(ui);
-                ui::menu_frame(4.0).show(ui, |ui| {
-                    ui.set_width(ui::menu_inner_w(PICKER_W, 4.0));
+                ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
+                    ui.set_width(ui::menu_inner_w(PICKER_W, ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let search = ui::search_box(
                         ui,
@@ -1079,11 +1078,7 @@ impl MastikApp {
                         } else {
                             "No styles match".to_string()
                         };
-                        let note = ui.label(
-                            egui::RichText::new(text)
-                                .size(ui::SMALL_PT)
-                                .color(theme::text::faint()),
-                        );
+                        let note = ui::empty_note(ui, &text);
                         // The list's room, so the next search's rows fit.
                         let gap = ui.spacing().item_spacing.y;
                         ui.add_space((STYLE_LIST_H - note.rect.height() - gap).max(0.0));
@@ -1136,24 +1131,31 @@ impl MastikApp {
                                     egui::vec2(14.0, 14.0),
                                 );
                                 paint_preview(p, doc, s, sw);
-                                p.text(
-                                    egui::pos2(sw.right() + 8.0, r.center().y),
-                                    egui::Align2::LEFT_CENTER,
-                                    leaf,
-                                    egui::FontId::proportional(ui::SMALL_PT),
-                                    theme::text::strong(),
-                                );
-                                p.text(
+                                let count = p.text(
                                     egui::pos2(r.right() - 8.0, r.center().y),
                                     egui::Align2::RIGHT_CENTER,
                                     counts[i].to_string(),
                                     egui::FontId::proportional(ui::CAPTION_PT),
                                     theme::text::faint(),
                                 );
-                                let resp = if s.description.is_empty() {
-                                    resp
-                                } else {
-                                    resp.on_hover_text(&s.description)
+                                // Short of the count, so a long name never runs under it.
+                                let x = sw.right() + 8.0;
+                                let (name, cut) = ui::cut_line(
+                                    p,
+                                    leaf,
+                                    egui::FontId::proportional(ui::SMALL_PT),
+                                    theme::text::strong(),
+                                    count.left() - 8.0 - x,
+                                );
+                                let at = egui::pos2(x, r.center().y - name.size().y / 2.0);
+                                p.galley(at, name, theme::text::strong());
+                                let resp = match (cut, s.description.is_empty()) {
+                                    (false, true) => resp,
+                                    (false, false) => resp.on_hover_text(&s.description),
+                                    (true, true) => resp.on_hover_text(leaf),
+                                    (true, false) => {
+                                        resp.on_hover_text(format!("{leaf}\n{}", s.description))
+                                    }
                                 };
                                 if resp.clicked() {
                                     pick = Some(s.id);
@@ -1253,22 +1255,6 @@ impl MastikApp {
 fn number(x: f64) -> String {
     let s = format!("{x:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-/// `text` laid out on one line no wider than `width`, an ellipsis where it is
-/// cut.
-fn elided(p: &egui::Painter, text: &str, size: f32, width: f32) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat::simple(egui::FontId::proportional(size), theme::text::strong()),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: width.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    p.layout_job(job)
 }
 
 /// The picker's left edge: under the card, its right edge at the `⋯`'s.
@@ -1766,7 +1752,7 @@ mod tests {
         assert!(drawn(&shapes, "Inter · 40"), "its summary");
         app.style_open.insert(StyleSlot::Text);
         let shapes = tall_frame(&ctx, &mut app);
-        assert!(drawn(&shapes, "Read-only — Detach to edit"));
+        assert!(drawn(&shapes, "From the style · Detach to edit"));
 
         app.begin_edit_text(Some(a), None);
         app.text
@@ -1779,7 +1765,7 @@ mod tests {
             drawn(&shapes, "Styles the selection — the style stays"),
             "live over a selection"
         );
-        assert!(!drawn(&shapes, "Read-only — Detach to edit"));
+        assert!(!drawn(&shapes, "From the style · Detach to edit"));
     }
 
     /// **A styled Type card leaves live what its style does not hold** (§15
@@ -1807,7 +1793,7 @@ mod tests {
         );
         app.type_menu = Some(crate::app::TypeTab::Character);
         let shapes = tall_frame(&ctx, &mut app);
-        let note = "The text style holds the greyed rows. Detach to edit";
+        let note = "From the style · Detach to edit";
         assert!(drawn(&shapes, note), "the Character tab is the style's");
 
         app.begin_edit_text(Some(a), None);

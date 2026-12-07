@@ -496,6 +496,25 @@ const FAMILY_LIST_H: f32 = 320.0;
 /// `family_list` passes it as its `height`.
 pub(crate) const FAMILY_POPUP_H: f32 = FAMILY_LIST_H + 80.0;
 
+/// A family dropdown's closed face: `label` led by `TEXT_AA`, the glyph alone in
+/// `warn()` when the family is `missing` (a dim name would read as the pick not
+/// taking).
+fn family_face(label: &str, missing: bool) -> egui::WidgetText {
+    match missing {
+        true => ui::glyph_and_text_tinted(icon::TEXT_AA, label, theme::color::warn()),
+        false => ui::glyph_and_text(icon::TEXT_AA, label),
+    }
+}
+
+/// A text layer's or a chart's missing family: what is drawn in its place.
+pub(crate) const FALLBACK_DRAWN: &str = "the text is drawn in the fallback face";
+
+/// What a missing family's dropdown says on hover, then `fallback`: what is
+/// drawn in its place.
+fn missing_font_tip(fallback: &str) -> String {
+    format!("This font is not installed and cannot be downloaded — {fallback}")
+}
+
 /// Room a family row keeps at its right edge for the loading dot, reserved on every
 /// row so the name does not reflow when its face arrives.
 const LOADING_DOT_SLOT: f32 = 14.0;
@@ -512,8 +531,6 @@ const MENU_INNER: f32 = crate::ui::menu_inner_w(MENU_W, ui::POPOVER_PAD);
 /// A field, and the side of the square buttons that sit beside one — the same
 /// height as the card the popup hangs beside.
 const CELL: f32 = ui::CONTROL_H;
-/// A segmented cell. The track it sits in paints 2px larger on every side.
-const SEG_H: f32 = ui::SEGMENT_CELL_H;
 /// The gutter turning a list marker on opens, when the paragraph has none, in px
 /// (see [`MastikApp::list_section`]). A marker is right-aligned on the paragraph's
 /// start edge, so with no indent it draws outside the box.
@@ -536,15 +553,13 @@ const LIST_MAX_H: f32 = 104.0;
 /// The numeric field on an axis row. Wide enough for the tag prefix and four
 /// digits, which covers every registered axis's range.
 const AXIS_FIELD_W: f32 = 74.0;
-/// One row of the OpenType feature list.
-const FEATURE_ROW_H: f32 = 22.0;
 /// The slot before a feature row's switch that holds its before → after sample.
 const FEATURE_SAMPLE_W: f32 = 64.0;
 /// The px a feature row's sample is set at: a control's text size.
 const FEATURE_SAMPLE_PX: f64 = ui::CONTROL_PT as f64;
 /// The tab strip's own height — the segmented track, which paints 2px larger than
 /// its cells on every side.
-const TAB_STRIP_H: f32 = SEG_H + 4.0;
+const TAB_STRIP_H: f32 = ui::CONTROL_H;
 
 /// Whether a click on a family row is an edit — `None` for a re-pick of the family
 /// the subject is already in.
@@ -1142,6 +1157,10 @@ impl MastikApp {
             match mark {
                 None => {
                     // Clicked for its right-click alone, and no tab stop.
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the field's own key glyph, sensed without a tab stop; ui::label_act would add one"
+                    )]
                     let badge = ui.add(
                         egui::Label::new(theme::icon_text(key.badge(), 14.0, theme::text::faint()))
                             .sense(egui::Sense::CLICK),
@@ -1154,6 +1173,10 @@ impl MastikApp {
                     } else {
                         key.badge()
                     };
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the field's key glyph turned ↺ under the pointer; its hover is the swapped glyph, not a ground"
+                    )]
                     let badge = ui.add(
                         egui::Label::new(theme::icon_text(glyph, 14.0, theme::text::strong()))
                             .sense(egui::Sense::click()),
@@ -1170,16 +1193,12 @@ impl MastikApp {
             }
             let font = egui::FontId::proportional(ui::CONTROL_PT);
             let pad = ui::edit_frame(ui, &font, ROW_H - ui::FIELD_BORDER_H, 0.0);
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-            )]
             let out = ui
                 .add_enabled_ui(!read_only, |ui| {
                     pad.add(
                         ui,
                         f32::INFINITY,
-                        egui::TextEdit::singleline(&mut text).id(edit_id).font(font),
+                        pad.single_line(&mut text).id(edit_id).font(font),
                     )
                 })
                 .inner;
@@ -1303,21 +1322,15 @@ impl MastikApp {
         } else {
             shown
         };
-        // Only the glyph is tinted: a dim name would read as the pick not taking.
-        let head = match status {
-            Some(crate::fonts::FamilyStatus::Missing) => {
-                ui::glyph_and_text_tinted(icon::TEXT_AA, &label, theme::color::warn())
-            }
-            _ => ui::glyph_and_text(icon::TEXT_AA, &label),
-        };
+        let missing = status == Some(crate::fonts::FamilyStatus::Missing);
+        let head = family_face(&label, missing);
         let mut chosen: Option<String> = None;
         let mut reset = false;
         let mut menu_at: Option<(egui::Pos2, egui::Rect)> = None;
         let width = ui.available_width();
         // A combo paints exactly `interact_size.y`; the `scope` keeps that off the fields below.
         ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = ROW_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             let combo = egui::ComboBox::from_id_salt("font-family")
                 .icon(ui::combo_chevron)
                 .width(width)
@@ -1349,11 +1362,8 @@ impl MastikApp {
                 menu_at = Some((at, combo.rect));
             }
             // The tooltip must hang off the combo's response; the `ui.scope`'s never fires.
-            if status == Some(crate::fonts::FamilyStatus::Missing) {
-                combo.on_hover_text(
-                    "This font is not installed and cannot be downloaded — \
-                     the text is drawn in the fallback face",
-                );
+            if missing {
+                combo.on_hover_text(missing_font_tip(FALLBACK_DRAWN));
             }
         });
         if let Some((at, rect)) = menu_at
@@ -1383,11 +1393,32 @@ impl MastikApp {
         }
     }
 
-    /// A family dropdown `width` wide and `height` tall: `head` closed, and
-    /// [`Self::family_list`] open on `current`. Returns the family picked and
-    /// the combo's response, for its tooltip. The Type card's own row adds its
-    /// reset and binding doors around the same pieces.
+    /// A family dropdown `size`: `current`'s name closed, as [`family_face`]
+    /// draws it, and [`Self::family_list`] open on it. A family that can never
+    /// be had says so on hover, then `fallback` (what is drawn instead). Returns
+    /// the family picked. The Type card's own row adds its reset and binding
+    /// doors around the same pieces.
     pub(crate) fn family_dropdown(
+        &mut self,
+        ui: &mut egui::Ui,
+        salt: impl std::hash::Hash + std::fmt::Debug,
+        size: egui::Vec2,
+        current: &str,
+        fallback: &str,
+    ) -> Option<String> {
+        let missing = self.fonts.family_status(current) == crate::fonts::FamilyStatus::Missing;
+        let head = family_face(current, missing);
+        let (chosen, resp) = self.family_dropdown_faced(ui, salt, size, head, current);
+        if missing {
+            resp.on_hover_text(missing_font_tip(fallback));
+        }
+        chosen
+    }
+
+    /// [`Self::family_dropdown`] closed on `head` rather than the family's name
+    /// (the missing-fonts list's *Replace with…*). Returns the family picked and
+    /// the combo's response, for its tooltip.
+    pub(crate) fn family_dropdown_faced(
         &mut self,
         ui: &mut egui::Ui,
         salt: impl std::hash::Hash + std::fmt::Debug,
@@ -1442,6 +1473,7 @@ impl MastikApp {
             search.request_focus();
         }
         let total = self.fonts.match_count(&self.font_filter);
+        let none = total == 0 && !self.font_filter.trim().is_empty();
         // One height whatever the search matches: egui's popup can shrink but
         // never grows back, so a list that once matched little would stay short.
         let mut area = egui::ScrollArea::vertical()
@@ -1453,6 +1485,10 @@ impl MastikApp {
             area = area.vertical_scroll_offset(centred_row_offset(i, pitch));
         }
         area.show_rows(ui, FAMILY_ROW_H, total, |ui, rows| {
+            // Inside the list's room, so saying so keeps the list one height.
+            if none {
+                ui::empty_note(ui, "No fonts match");
+            }
             let names = self.fonts.matched_names(&self.font_filter, rows);
             for name in names {
                 if self.family_row(ui, &name, current) {
@@ -1474,15 +1510,16 @@ impl MastikApp {
             egui::Sense::click(),
         );
         let selected = family == current;
-        ui::list_row_ground(ui.painter(), rect, selected, resp.hovered());
-
+        // A dropdown's list: the chosen row lit as every dropdown lights its value.
         let ink = if selected {
-            theme::color::text()
+            ui::menu_selected_ground(ui, ui.painter(), rect);
+            ui::menu_selected_ink(ui)
         } else {
+            ui::list_row_ground(ui.painter(), rect, false, resp.hovered());
             theme::text::strong()
         };
         let text = rect
-            .shrink2(egui::vec2(7.0, 0.0))
+            .shrink2(egui::vec2(ui::MENU_ROW_INSET, 0.0))
             .with_max_x(rect.right() - LOADING_DOT_SLOT);
         // Also the LRU touch that keeps an on-screen family from being evicted.
         self.fonts.touch(family);
@@ -1493,7 +1530,7 @@ impl MastikApp {
                 egui::Align2::LEFT_CENTER,
                 family,
                 egui::FontId::proportional(ui::CONTROL_PT),
-                theme::text::muted(),
+                ink,
             );
         }
         // Asked after `ensure_preview`, which is what puts the face in flight.
@@ -1573,7 +1610,7 @@ impl MastikApp {
                     }
                     // Inert: a readout of "none of the above", not a choice.
                     if current.is_none() && !faces_differ {
-                        ui.add_enabled(false, egui::Button::selectable(false, "Custom"));
+                        ui::disable_unless(ui, false, |ui| ui.selectable_label(false, "Custom"));
                     }
                 })
                 .response;
@@ -2203,7 +2240,7 @@ impl MastikApp {
                         let track = MENU_INNER - ui::CLOSE_BUTTON_W - COL_GAP;
                         let current = TypeTab::ALL.iter().position(|t| *t == tab).unwrap_or(0);
                         if let Some(i) =
-                            segmented(ui, track, SEG_H, 3, current, |p, i, rect, on| {
+                            segmented(ui, track, SEG_CELL_H, 3, current, |p, i, rect, on| {
                                 segment_label(p, rect, TypeTab::ALL[i].label(), on)
                             })
                         {
@@ -2231,12 +2268,12 @@ impl MastikApp {
                                 match tab {
                                     TypeTab::Character => {
                                         if char_locked {
-                                            ui.label(
-                                                egui::RichText::new(
-                                                    "The text style holds the greyed rows. Detach to edit",
-                                                )
-                                                .size(ui::CAPTION_PT)
-                                                .color(theme::text::muted()),
+                                            ui::note_line(
+                                                ui,
+                                                icon::LOCK_SIMPLE,
+                                                theme::text::dim(),
+                                                "From the style · Detach to edit",
+                                                None,
                                             );
                                         }
                                         self.type_character_tab(ui, subject, char_locked);
@@ -2400,7 +2437,7 @@ impl MastikApp {
             if let Some(i) = segmented(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 4,
                 if mixed { usize::MAX } else { current },
                 |p, i, rect, on| {
@@ -2448,7 +2485,7 @@ impl MastikApp {
             let picked = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 3,
                 if mixed { usize::MAX } else { current },
                 |_| true,
@@ -2533,7 +2570,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     style_w,
-                    SEG_H,
+                    SEG_CELL_H,
                     LineStyle::ALL.len(),
                     current,
                     |_| true,
@@ -2553,7 +2590,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     SKIP_TRACK_W,
-                    SEG_H,
+                    SEG_CELL_H,
                     2,
                     usize::from(d.skip_ink),
                     |_| true,
@@ -2606,10 +2643,10 @@ impl MastikApp {
                 egui::vec2(MENU_INNER - CELL - COL_GAP, CELL),
                 targeted,
                 |ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
+                    ui.spacing_mut().item_spacing.x = ui::COLOUR_CHIP_GAP;
                     if ui::swatch(
                         ui,
-                        14.0,
+                        ui::COLOUR_CHIP,
                         theme::color::field(),
                         match &ramp {
                             Some(stops) => ui::Swatch::Ramp(stops),
@@ -2625,19 +2662,7 @@ impl MastikApp {
                         Some((s, buf)) if *s == slot => buf.clone(),
                         _ => ui::hex_of(shown),
                     };
-                    let font = egui::FontId::proportional(ui::CONTROL_PT);
-                    let pad = ui::edit_frame(ui, &font, CELL - ui::FIELD_BORDER_H, 0.0);
-                    #[expect(
-                        clippy::disallowed_methods,
-                        reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-                    )]
-                    let resp = pad.add(
-                        ui,
-                        62.0,
-                        egui::TextEdit::singleline(&mut text)
-                            .char_limit(ui::COLOUR_CHAR_LIMIT)
-                            .font(font),
-                    );
+                    let resp = ui::hex_edit(ui, ui::HEX_FIELD_W, CELL, &mut text);
                     ui::select_all_on_focus(ui, &resp, &text);
                     if resp.gained_focus() || resp.changed() {
                         self.char_hex = Some((slot, text.clone()));
@@ -2785,7 +2810,7 @@ impl MastikApp {
             if let Some(i) = segmented(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 2,
                 usize::from(!auto),
                 |p, i, rect, on| segment_label(p, rect, if i == 0 { "Auto" } else { "Manual" }, on),
@@ -2841,7 +2866,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 ListMarker::ALL.len() + 1,
                 lit,
                 |_| true,
@@ -2860,7 +2885,7 @@ impl MastikApp {
                     ui,
                     egui::vec2(MENU_INNER, CELL),
                     // A word: every "indent" glyph is taken by the section above.
-                    Prefix::Text("Level"),
+                    Prefix::Label("Level"),
                     &mut level,
                     Scrub::whole(0.05).range(0.0..=f64::from(MAX_LIST_LEVEL)),
                     |d| mixed_text(d.max_decimals(0), level_mixed),
@@ -2921,8 +2946,7 @@ impl MastikApp {
         let (_, hit) = section_marked(ui, Spec::Language, "Language", mark.as_ref(), |ui| {
             ui.scope(|ui| {
                 // `CELL` whole: a combo strokes inside its own rect.
-                ui.spacing_mut().interact_size.y = CELL;
-                ui.spacing_mut().button_padding.y = 0.0;
+                ui::combo_height(ui);
                 egui::ComboBox::from_id_salt("type-language")
                     .icon(ui::combo_chevron)
                     .width(MENU_INNER)
@@ -2989,7 +3013,7 @@ impl MastikApp {
                 .id_salt("type-axes")
                 .max_height(LIST_MAX_H)
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 9.0;
+                    ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                     for axis in listed {
                         self.axis_row(ui, subject, axis, coords, MENU_INNER - LIST_GUTTER);
                     }
@@ -3059,6 +3083,12 @@ impl MastikApp {
                 .iter()
                 .filter(|(t, l)| !shown(t, l) && matches(t, l))
                 .count();
+            let listed = ordered
+                .iter()
+                .any(|(t, l)| (self.show_all_features || shown(t, l)) && matches(t, l));
+            if !listed && !needle.is_empty() {
+                ui::empty_note(ui, "No features match");
+            }
             egui::ScrollArea::vertical()
                 .id_salt("type-features")
                 .max_height(LIST_MAX_H)
@@ -3084,7 +3114,7 @@ impl MastikApp {
                             ui,
                             &label.name,
                             (!mixed).then_some(value > 0),
-                            FEATURE_ROW_H,
+                            ui::SWITCH_ROW_H,
                             FEATURE_SAMPLE_W,
                         );
                         specimen::Memory::drew(
@@ -3098,7 +3128,7 @@ impl MastikApp {
                         let row = if mixed {
                             row.on_hover_text(format!(
                                 "{}\n\nMixed — some of the selection has this on. \
-                                 Click to turn it on for all of it.",
+                                 Click to turn it on for all of it",
                                 label.hover.as_str()
                             ))
                         } else {
@@ -3251,7 +3281,7 @@ impl MastikApp {
             && reset_slot(
                 ui,
                 current != axis.default || subject.ragged(CharAttrKind::Variations),
-                "Back to the font's default",
+                ("Reset to the font's default", "Already the font's default"),
             )
         {
             self.write_axis(subject, axis, coords, current, axis.default, resettable);
@@ -3427,7 +3457,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     MENU_INNER,
-                    SEG_H,
+                    SEG_CELL_H,
                     2,
                     match hanging_mixed {
                         true => usize::MAX,
@@ -3500,7 +3530,7 @@ impl MastikApp {
                     if let Some(i) = ui::segmented_tipped(
                         ui,
                         MENU_INNER,
-                        SEG_H,
+                        SEG_CELL_H,
                         3,
                         current,
                         |_| true,
@@ -3546,7 +3576,7 @@ impl MastikApp {
                     if let Some(i) = ui::segmented_tipped(
                         ui,
                         MENU_INNER,
-                        SEG_H,
+                        SEG_CELL_H,
                         3,
                         current,
                         |_| true,
@@ -3634,7 +3664,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 3,
                 subject.sizing.cell(),
                 |_| true,
@@ -3662,7 +3692,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     MENU_INNER,
-                    SEG_H,
+                    SEG_CELL_H,
                     3,
                     trim_index,
                     |_| true,
@@ -3701,7 +3731,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 3,
                 over_index,
                 |_| true,
@@ -3816,7 +3846,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 2,
                 current,
                 |_| true,
@@ -3852,11 +3882,16 @@ impl MastikApp {
                             .iter()
                             .position(|w| *w == p.word_break)
                             .unwrap_or(0);
-                        if let Some(i) =
-                            segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
+                        if let Some(i) = segmented(
+                            ui,
+                            MENU_INNER,
+                            SEG_CELL_H,
+                            3,
+                            current,
+                            |painter, i, rect, on| {
                                 segment_label(painter, rect, WordBreak::ALL[i].label(), on)
-                            })
-                            && WordBreak::ALL[i] != p.word_break
+                            },
+                        ) && WordBreak::ALL[i] != p.word_break
                         {
                             self.session.name_step("Word break", icon::PARAGRAPH);
                             self.commit_paragraph(
@@ -3882,11 +3917,16 @@ impl MastikApp {
                             .iter()
                             .position(|w| *w == p.overflow_wrap)
                             .unwrap_or(0);
-                        if let Some(i) =
-                            segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
+                        if let Some(i) = segmented(
+                            ui,
+                            MENU_INNER,
+                            SEG_CELL_H,
+                            3,
+                            current,
+                            |painter, i, rect, on| {
                                 segment_label(painter, rect, OverflowWrap::ALL[i].label(), on)
-                            })
-                            && OverflowWrap::ALL[i] != p.overflow_wrap
+                            },
+                        ) && OverflowWrap::ALL[i] != p.overflow_wrap
                         {
                             self.session.name_step("Long words", icon::PARAGRAPH);
                             self.commit_paragraph(
@@ -3941,7 +3981,7 @@ impl MastikApp {
                 ui,
                 "Optical margins",
                 p.optical_margins,
-                SEG_H,
+                SEG_CELL_H,
                 mark.is_some(),
             );
             if resp.clicked() {
@@ -4566,21 +4606,12 @@ fn section_marked<R>(
 }
 
 /// The square button at the end of a row that puts a value back to the font's
-/// own. Returns whether it was pressed.
+/// own, tipped `live` or, dimmed, `dead`. Returns whether it was pressed.
 ///
 /// Always drawn, dimmed when there is nothing to put back: an empty slot would read
 /// as the row stopping short.
-fn reset_slot(ui: &mut egui::Ui, active: bool, tooltip: &str) -> bool {
-    let resp = field_button(
-        ui,
-        icon::ARROW_COUNTER_CLOCKWISE,
-        CELL,
-        ui::FieldButton::enabled_if(active),
-    );
-    if !active {
-        return false;
-    }
-    resp.on_hover_text(tooltip.to_string()).clicked()
+fn reset_slot(ui: &mut egui::Ui, active: bool, tips: (&str, &str)) -> bool {
+    ui::reset_button(ui, CELL, active, tips)
 }
 
 /// The transaction that sets character attributes over the *whole* node: a new
@@ -5694,19 +5725,9 @@ fn features_reveal(show_all: bool, hidden: usize) -> Option<String> {
     }
 }
 
-/// The [`features_reveal`] text as a clickable line: a command's muted ink at
-/// rest, the value ink under the pointer.
+/// The [`features_reveal`] text as a clickable line: a quiet [`ui::word_link`].
 fn reveal_link(ui: &mut egui::Ui, text: String) -> egui::Response {
-    let font = egui::FontId::proportional(ui::SEGMENT_LABEL_PT);
-    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font, theme::text::muted()));
-    let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
-    let ink = match resp.hovered() {
-        true => theme::color::text(),
-        false => theme::text::muted(),
-    };
-    ui.painter()
-        .galley_with_override_text_color(rect.min, galley, ink);
-    resp
+    ui::word_link(ui, &text, true)
 }
 
 /// One row of the feature list for a feature that offers more than one named
@@ -5729,14 +5750,13 @@ fn feature_choice_row(
         ui.spacing_mut().item_spacing.y = 0.0;
         // Painted, to share the switch rows' baseline and left edge.
         let (rect, resp) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), FEATURE_ROW_H),
+            egui::vec2(ui.available_width(), ui::SWITCH_ROW_H),
             egui::Sense::empty(),
         );
         ui::paint_switch_row_label(ui.painter(), rect, &label.name, value > 0);
         resp.on_hover_text(label.hover.as_str());
         ui.allocate_space(egui::vec2(0.0, CHOICE_LABEL_GAP));
-        ui.spacing_mut().interact_size.y = CELL;
-        ui.spacing_mut().button_padding.y = 0.0;
+        ui::combo_height(ui);
         egui::ComboBox::from_id_salt(("type-feature-value", tag.to_string()))
             .icon(ui::combo_chevron)
             .width(rect.width())
@@ -6325,60 +6345,6 @@ mod tests {
         }
     }
 
-    /// The reveal label shows an arrow, not an I-beam, under `selectable(false)`.
-    #[test]
-    fn the_features_reveal_asks_for_an_arrow_and_a_bare_label_asks_for_an_i_beam() {
-        let hovered = |selectable: bool, hover_cursor: bool| {
-            let ctx = crate::theme::test_context();
-            crate::theme::install(&ctx);
-            let _ = ctx.run_ui(Default::default(), |_| {});
-            let mut icon = egui::CursorIcon::Default;
-            let mut at = egui::Pos2::ZERO;
-            for _ in 0..5 {
-                let input = egui::RawInput {
-                    events: vec![egui::Event::PointerMoved(at)],
-                    ..Default::default()
-                };
-                let out = ctx.run_ui(input, |ui| {
-                    let resp = ui.add(
-                        egui::Label::new(
-                            egui::RichText::new("Show all features (7 more)")
-                                .size(ui::SEGMENT_LABEL_PT),
-                        )
-                        .sense(egui::Sense::click())
-                        .selectable(selectable),
-                    );
-                    at = resp.rect.center();
-                    if hover_cursor {
-                        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    }
-                });
-                icon = out.platform_output.cursor_icon;
-            }
-            icon
-        };
-        assert_eq!(
-            hovered(true, false),
-            egui::CursorIcon::Text,
-            "the reported symptom: a selectable label claims the I-beam"
-        );
-        assert_eq!(
-            hovered(false, false),
-            egui::CursorIcon::Default,
-            "and `selectable(false)` alone is the arrow the row now ships — this \
-             is the production configuration"
-        );
-        for selectable in [true, false] {
-            assert_eq!(
-                hovered(selectable, true),
-                egui::CursorIcon::PointingHand,
-                "a hover cursor outranks the label's own (selectable={selectable}) \
-                 — which is why removing it, rather than adding `selectable(false)` \
-                 on top of it, is what changed the row"
-            );
-        }
-    }
-
     fn face_feature(tag: &str) -> FaceFeature {
         FaceFeature {
             tag: Tag::parse(tag).unwrap(),
@@ -6578,7 +6544,7 @@ mod tests {
                 |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0);
-                    ui::switch_row(ui, "Small caps", false, FEATURE_ROW_H);
+                    ui::switch_row(ui, "Small caps", false);
                 },
             );
         });
@@ -6630,7 +6596,7 @@ mod tests {
                         .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 400.0))),
                     |ui| {
                         feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0);
-                        ui::switch_row(ui, "Small caps", false, FEATURE_ROW_H);
+                        ui::switch_row(ui, "Small caps", false);
                     },
                 )
                 .response
@@ -7522,7 +7488,7 @@ mod tests {
                         ui::bare_drag_value(ui, &mut pct, |d| d.suffix("%").max_decimals(0));
                     });
                 });
-                let _ = reset_slot(ui, true, "Back to the text's own colour");
+                let _ = reset_slot(ui, true, ("Reset to the text's own colour", ""));
             });
 
             let mut v = 480.0_f64;
@@ -7553,7 +7519,7 @@ mod tests {
                     Scrub::fine(0.5, 1).range(100.0..=900.0),
                     |d| d.custom_formatter(ui::number(1)),
                 );
-                let _ = reset_slot(ui, true, "Back to the font's default");
+                let _ = reset_slot(ui, true, ("Reset to the font's default", ""));
             });
         });
         let edge = MENU_INNER + 0.5;
@@ -10087,7 +10053,7 @@ mod family_list_scroll_tests {
             };
             let _ = ctx.run_ui(input, |ui| {
                 combo = app
-                    .family_dropdown(ui, "probe-family", egui::vec2(200.0, 26.0), "Inter", "")
+                    .family_dropdown_faced(ui, "probe-family", egui::vec2(200.0, 26.0), "Inter", "")
                     .1
                     .rect;
             });

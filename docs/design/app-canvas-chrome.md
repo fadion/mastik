@@ -348,7 +348,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
 - View and Snap rows are `ui::menu_check`, a checkable `ui::menu_row` with no glyph, `ui::MENU_ROW_H`
   (24) tall, in `ui::menu_frame`. The accent tick sits in the glyph column and keeps it when off;
   "off" also dims the label. View and Snap are 160pt or their widest row; Tools is its widest row
-  (`ui::menu_check_accel_width`: the label column `ui::MENU_LABEL_X`, or a bare row's 8pt inset
+  (`ui::menu_card_width`: the label column `ui::MENU_LABEL_X`, or a bare row's 8pt inset
   for Tools, the label and any chord, then 8pt). Each opens with its left edge 8pt out from its
   icon's, or, where that would reach the window's edge, its right edge 8pt out from the icon's
   (`ui::dropdown_place`), never nearer the window's edge than `ui::SCREEN_MARGIN`.
@@ -415,7 +415,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
   value; Enter applies `MastikApp::apply_typed_zoom` (`150`, `150%`, `37.5 %`; about the canvas
   centre, clamped like every zoom; anything else says *"Type a zoom percentage, like 150"*) and
   closes the menu — an untouched value applies nothing, since it reads the rounded zoom. Below it
-  *Zoom in*, *Zoom out*, *Actual size*, *Zoom to fit*, *Fit selection*. `MastikApp::zoom_entry`
+  *Zoom in*, *Zoom out*, *Zoom to 100%*, *Zoom to fit*, *Zoom to selection*. `MastikApp::zoom_entry`
   holds the typed text while the field has focus, `None` otherwise.
 - View and Snap render rows from `input::ViewSwitch`, the enum chords name, so label, order and state come from
   one place; the *Panels ▸* flyout alone drops the "Show" its labels need elsewhere. `input::BINDINGS` has no chord for *Snap to baselines*, *Show layout grid*, *Outline mode*,
@@ -472,7 +472,7 @@ figure so the bar never shifts, 14pt between readouts; a tooltip gives the exact
   | --- | --- |
   | **General** | **Layers** (*Show tree guides*, *Collapse groups on open*), **Appearance** (the theme track, *Show resource meter*; the library's Settings shares the theme row only), **Code export** (*Respect reduced motion*, on: a screen's timeline plays only for visitors who have not asked for reduced motion, `motion.md` *Export*) |
   | **Library** | the library's Settings card below its theme row, drawn by the same `MastikApp::library_rows`: **Storage** (*Base folder*, the migrate switch and the stranded report, *Autosave* in sec, *Trash* in days, *Keep version history*, *Undo history* in steps, a 0 in any of the three named in a warning caption under it), **Library** (default page, view and sort), **Launch** (*Reopen the last file on launch*). A right-click puts a scrubbed number back: through `settings::Scrubbed` here, and on the dashboard's card, where the editor's cancel does not run, through `InFlight::library_scrub`, which the card answers itself; `Escape` with the button held does the same through `cancel_gesture`, whose live-gesture rung runs behind the dashboard. Save hands the draft to `apply_library_settings` only when this tab was edited, so a base folder moves the library the same way from either screen; the General tab's theme is the one written |
-  | **Canvas** | **Mouse** (*Zoom with the scroll wheel* and its caption, *Invert zoom direction*, *Right click to pan*; `tools.md` *The wheel* and *The right button cancels a gesture*), **Nudge** (*Step*, *Shift*), **Snapping** (*Snap distance*, px, `app-snapping.md`), **Paste** (*Paste offset*, px, `app-frames-and-copies.md`), **New layers** (*Frame fill*, default white, and *Shape fill*, default `CanvasPrefs::SHAPE_FILL` #D9D9D9, each a colour row with its reset, `PrefColour::FrameFill` / `ShapeFill`: what the frame tool and the rectangle, ellipse, polygon and star tools fill with; a chart starts white, or unfilled on a painted frame), **Guides and grid** (*Ruler guides colour* and *thickness*, *Adaptive pixel grid*, *Pixel grid colour*, dimmed with *Turn off Adaptive pixel grid to pick a colour* while adaptive is on; `app-rulers-guides.md`, `prefs::CanvasPrefs`) |
+  | **Canvas** | **Mouse** (*Zoom with the scroll wheel* and its caption, *Invert zoom direction*, *Right-click to pan*; `tools.md` *The wheel* and *The right button cancels a gesture*), **Nudge** (*Step*, *Shift*), **Snapping** (*Snap distance*, px, `app-snapping.md`), **Paste** (*Paste offset*, px, `app-frames-and-copies.md`), **New layers** (*Frame fill*, default white, and *Shape fill*, default `CanvasPrefs::SHAPE_FILL` #D9D9D9, each a colour row with its reset, `PrefColour::FrameFill` / `ShapeFill`: what the frame tool and the rectangle, ellipse, polygon and star tools fill with; a chart starts white, or unfilled on a painted frame), **Guides and grid** (*Ruler guides colour* and *thickness*, *Adaptive pixel grid*, *Pixel grid colour*, dimmed with *Turn off Adaptive pixel grid to pick a colour* while adaptive is on; `app-rulers-guides.md`, `prefs::CanvasPrefs`) |
   | **Text** | no eyebrow, which would repeat the tab's name: *Default font* (the typography panel's family dropdown, its glyph `warn()` with a tooltip when the family is `Missing`, §5.4a), *Default size* (px, `text.md`), *Check spelling*; then **Web fonts** (the switch, the cache row) |
   | **Assets** | *Assets browser*, below |
   | **Assistant** | `assistant.md` §5 |
@@ -609,7 +609,7 @@ modal that opens closes the palette. App actions only; typed syntax belongs to t
 - **In a text session** the chord opens the palette too, with the text session's menu rows and
   styling chords first. The session stays open under it; the palette's field holds focus, so the
   canvas reads no keys, and Escape closes only the palette.
-- **Placement and keys.** An `egui::Modal` on the settings card's ground (`settings::card_frame`)
+- **Placement and keys.** An `egui::Modal` on the settings card's ground (`ui::card_frame`)
   with a transparent backdrop, 560 wide, at
   `ui::canvas_popup_area`: centred on the card lane (`app-chrome.md`, *Shared rules*), its top `ui::CANVAS_POPUP_TOP` (56pt)
   below the canvas's top, its list scrolling past `ui::CANVAS_POPUP_LIST_H`. Nothing dims, so selection
@@ -729,7 +729,7 @@ worded for the scope that plan was made for (`Plan::scope`).
   status line says *Renamed N layers · Ctrl+Z to undo*. New names are cleaned as any typed name
   (`naming::usable`). Renaming a main reaches its copies by propagation; renaming inside an instance
   is an override, as in the tree. It does not switch page. *Cancel* and *Rename N layers* are the
-  Settings modal's footer buttons (`settings::text_button`). Rename dims, its tooltip saying why,
+  Settings modal's footer buttons (`ui::label_button_fit`). Rename dims, its tooltip saying why,
   while the plan is still matching, when the pattern does not parse (its reason), when nothing
   matches Find, when every match would come out empty, when every match is a variant, or when
   nothing would change. Find with its *Aa* and *.\** (a pattern means nothing read as literal
@@ -785,7 +785,7 @@ a `Finding` with `kept: Some(Kept)` and its reason.
 
 ### The box
 
-- **Built as batch rename's**: `settings::canvas_card`, 520 wide, `CardHold::Open`, so the canvas
+- **Built as batch rename's**: `ui::canvas_card`, 520 wide, `CardHold::Open`, so the canvas
   stays live under it as under Find. Opening it closes the palette, the context menu, the top-bar
   menu, the colour picker and the other cards over the canvas's top; choosing it again while it is
   up leaves its scope and switches as set. The commit button cleans up;
@@ -802,7 +802,7 @@ a `Finding` with `kept: Some(Kept)` and its reason.
   fills*, *One-layer groups*; right *Hidden layers*, *Empty layers*, *Guides*), each noted with its
   count from a second plan with every switch on, so an off switch still says what it would take;
   `Rule::hint` is its tooltip. Then *Skip locked layers* on a fourth line at the same pitch,
-  every switch column's (`settings::SWITCH_H` tall, `settings::ROW_GAP` apart), the row's label
+  every switch column's (`ui::SWITCH_ROW_H` tall, `ui::CARD_ROW_GAP` apart), the row's label
   level with the first line (`batch_rename::row_lines`). The
   *Remove* label sits level with the first line (`batch_rename::row` puts its label on a tall row's
   first control-height line).
@@ -994,7 +994,7 @@ ImageSink>)` is the edit.
 
 ### The box
 
-- **Built as Clean up's**: `settings::canvas_card` *Fill with content*, 520 wide, `CardHold::Open`,
+- **Built as Clean up's**: `ui::canvas_card` *Fill with content*, 520 wide, `CardHold::Open`,
   replanned when an option, the page, the revision or the selection changes (`FillBox::replan`),
   and a row's click pins the roots it looked under as Clean up's does. Opening it closes the
   palette, the context menu, the top-bar menu, the colour picker, the path bar's Clean up card and
@@ -1028,7 +1028,7 @@ ImageSink>)` is the edit.
   *Keep each {noun}'s values together* noted *3 rows*. *Emails*, a switch *Use example.com
   addresses*. *Avatars*, a `switch_row_noted` labelled with the shape count; each shape's style is
   picked on its preview row. Locale and Content stand 10pt apart; the three switch rows stand at
-  every switch column's pitch, `settings::SWITCH_H` tall and `settings::ROW_GAP` apart, as Clean
+  every switch column's pitch, `ui::SWITCH_ROW_H` tall and `ui::CARD_ROW_GAP` apart, as Clean
   up's do. While records or avatars is
   off, both counts come from `content_fill::outline` with both on (the rows and records, no value
   drawn), so an off switch still says what it would act on without a second full plan.
@@ -1170,7 +1170,7 @@ Open-source icons and stock photos, inserted with their credit (`Node::credit`, 
 - **Credits…** (`icon::QUOTES`) is offered while the card would list something
   (`MastikApp::has_credits`: a layer carries a credit whose licence asks to be shown). The Document
   menu hides it otherwise, since most documents never carry a credit; the palette lists it disabled
-  with the card's own words, *Nothing here asks to be credited* (`credit::NOTHING_OWED`). It opens a `settings::canvas_card` listing every page's
+  with the card's own words, *Nothing here asks to be credited* (`credit::NOTHING_OWED`). It opens a `ui::canvas_card` listing every page's
   credits whose licence asks for them (`Credit::required`), photos first: a photo a line, an icon
   set's one sentence a line for all its layers, each naming its layer (masked in private mode) or
   counting them as a `MenuRow::note`. A row's click selects its layers, going to their page when
@@ -1282,7 +1282,7 @@ colour, one undo step each. The rule is `mastik_core::color_review`.
   with every use on a locked layer it writes nothing, the variable included.
 - **Doors and place.** *Tools ▸ Colour review…*, after *Simulate vision* and never ticked,
   and the palette (`Item::ColourReview`, unbound). It opens where the dialog cards do
-  (`ui::canvas_dialog_area`), 420 wide, movable by its title row, on the settings card's ground (`settings::card_frame`), but is
+  (`ui::canvas_dialog_area`), 420 wide, movable by its title row, on the settings card's ground (`ui::card_frame`), but is
   no modal: nothing blocks the canvas and a click there leaves it open. It is at most
   `ui::canvas_popup_room` tall, its list scrolling past `ui::CANVAS_POPUP_LIST_H`; title, controls
   and foot stay put. One card over the canvas's top shows at a time: opening it, Find, System health, batch
@@ -1369,7 +1369,7 @@ the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's 
   document's coverage; the palette (`Item::SystemHealth`, `Group::View`, unbound; aliases *design
   system*, *tokens*, *coverage*, *unused*, *detached*, *audit*). The palette row wears
   `icon::PULSE` (`app-chrome.md`, *Shared rules*); the Tools menu's rows are bare.
-- **Place.** `settings::movable_canvas_card`, 420 wide, the canvas left live. One card over the
+- **Place.** `ui::movable_canvas_card`, 420 wide, the canvas left live. One card over the
   canvas's top at a time, with Find, Colour review, batch rename, Clean up, Fill with content and
   the chart data window: opening any of them closes it, and opening it closes them. `Escape` closes
   it, the rung after Colour review's. In `control_audit`'s list.
@@ -1397,7 +1397,7 @@ the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's 
 - **Doors.** `Ctrl+Shift+/`, ⌃⇧/ on macOS (and `Key::Questionmark`), in the editor (`cheatsheet_pressed`, both modes)
   and in the library (`dashboard_keys`, through `input::cheatsheet_chord`), and the palette's
   *Keyboard shortcuts* row. Opening it closes the palette and any context menu.
-- **The card.** A `settings::card_modal`, 960 wide and at most 640 tall, each shrunk to the window
+- **The card.** A `ui::card_modal`, 960 wide and at most 640 tall, each shrunk to the window
   less 24 a side: title, a filter field and ✕; the body scrolls. It counts in `modal_is_up` and
   `library_keys_are_free`, and while it is up a text session under it reads no keys, even once a
   click on the card has taken the filter's focus (`text_mode_input`). It

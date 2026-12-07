@@ -1343,7 +1343,7 @@ impl MastikApp {
         // Placed from the height worked out above rather than anchored: an anchor
         // reads last frame's size, so a growing list would push the foot down a
         // frame before it settled. The list is drawn into exactly that height.
-        let outer = egui::vec2(W, height) + crate::settings::card_frame().total_margin().sum();
+        let outer = egui::vec2(W, height) + crate::ui::card_frame().total_margin().sum();
         let top = canvas.bottom() - DOCK - outer.y;
         // A plain area, not a modal: the canvas under it stays live, and only the
         // card takes the pointer. Not constrained: egui keeps an area on screen by
@@ -1393,7 +1393,7 @@ impl MastikApp {
         let mut log_click: Option<(u64, bool)> = None;
         let mut log_menu_at: Option<(u64, egui::Pos2)> = None;
         area.show(ctx, |ui| {
-            crate::settings::card_frame().show(ui, |ui| {
+            crate::ui::card_frame().show(ui, |ui| {
                 ui.set_width(W);
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                 match &list {
@@ -1815,17 +1815,11 @@ fn head(
         true => "Back to typing (`)",
         false => "Pick layers by label (`)",
     };
-    let clicked = crate::ui::icon_button(
-        &mut child,
-        icon::LEAP_LABEL,
-        crate::ui::HEAD_ACTION_W,
-        crate::ui::HEAD_ACTION_GLYPH_PT,
-        picking,
-        true,
-    )
-    .on_hover_text(tip)
-    .clicked()
-    .then_some(!picking);
+    let head = crate::ui::IconButton::Head;
+    let clicked = crate::ui::icon_button_as(&mut child, icon::LEAP_LABEL, head, picking, true)
+        .on_hover_text(tip)
+        .clicked()
+        .then_some(!picking);
     let p = ui.painter().clone();
     let y = rect.center().y;
     let font = egui::FontId::proportional(crate::ui::SMALL_PT);
@@ -1855,32 +1849,21 @@ fn head(
         ),
         egui::pos2(right - HEAD_GAP, rect.bottom()),
     );
-    let clipped = p.with_clip_rect(room.intersect(p.clip_rect()));
-    let mut x = room.left();
-    for (i, name) in path.iter().enumerate() {
-        if i > 0 {
-            let r = clipped.text(
-                egui::pos2(x, y),
-                egui::Align2::LEFT_CENTER,
-                icon::CARET_RIGHT,
-                theme::icon_font(crate::ui::SMALL_PT),
-                theme::text::faint(),
-            );
-            x = r.right() + 4.0;
-        }
-        let last = i + 1 == path.len();
-        let ink = match last {
-            true => theme::text::strong(),
-            false => theme::text::faint(),
-        };
-        let r = clipped.text(
-            egui::pos2(x, y),
-            egui::Align2::LEFT_CENTER,
-            name,
-            font.clone(),
-            ink,
-        );
-        x = r.right() + 4.0;
+    // A path of names is a crumb: cut with an ellipsis, whole on hover, where
+    // the selection sits in the strong ink.
+    let parts: Vec<&str> = path.iter().map(String::as_str).collect();
+    let (at, cut) = crate::ui::paint_crumb(
+        &p,
+        egui::pos2(room.left(), y),
+        room.width(),
+        &parts,
+        crate::ui::SMALL_PT,
+        theme::text::faint(),
+        theme::text::strong(),
+    );
+    if let Some(whole) = cut {
+        ui.interact(at, ui.scope_id().with("command-path"), egui::Sense::hover())
+            .on_hover_text(whole);
     }
     clicked
 }

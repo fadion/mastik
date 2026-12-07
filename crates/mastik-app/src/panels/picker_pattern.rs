@@ -342,7 +342,7 @@ impl MastikApp {
         let missing = pattern.is_some_and(|p| self.session.doc.get(p.source).is_none());
         if missing {
             resp.response
-                .on_hover_text("The source was deleted. Pick another to draw again.");
+                .on_hover_text("The source was deleted. Pick another to draw again");
         }
         if let Some(source) = pick {
             self.write_pattern_source(node, slot, brush, source);
@@ -412,6 +412,13 @@ impl MastikApp {
             );
         }
         ui::mask_corners(&p, rect, f32::from(ui::BUTTON_R), theme::color::card());
+        // A picture well's hairline, so the edge holds where the tiles leave gaps.
+        p.rect_stroke(
+            rect,
+            egui::CornerRadius::same(ui::BUTTON_R),
+            egui::Stroke::new(1.0, theme::color::field_border()),
+            egui::StrokeKind::Inside,
+        );
     }
 
     /// A pattern source's thumbnail texture, for a fill row's swatch.

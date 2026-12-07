@@ -73,7 +73,7 @@ everywhere. Then say so and change it everywhere.
   and `ui::search_box`. Buttons are `ui::field_button*`, `ui::toggle_row`, `ui::switch_row*`
   and `ui::segmented`. Dropdowns are a `ComboBox` with `ui::combo_chevron` and
   `ui::menu_rows`. Popups use `ui::menu_frame`, `ui::menu_place` / `ui::dropdown_place` and
-  `ui::MENU_GAP`. Labels are `ui::labelled` and `ui::eyebrow`. Every control and row must
+  `ui::PopupGap` (a list under a field hangs `Dropdown`, a menu under a button `Menu`). Labels are `ui::labelled` and `ui::eyebrow`. Every control and row must
   come from these, not be painted by hand to resemble them. `clippy.toml` refuses egui's raw
   controls outside `ui.rs` for this reason. An `#[expect]` past it needs a reason that no
   primitive fits.

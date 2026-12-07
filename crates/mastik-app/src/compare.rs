@@ -37,8 +37,8 @@ pub(crate) const READ_ONLY: &str = "Comparing with a version — close it, or pr
 pub(crate) const ADDED: egui::Color32 = egui::Color32::from_rgb(0x4f, 0x8f, 0xe6);
 pub(crate) const REMOVED: egui::Color32 = egui::Color32::from_rgb(0xe8, 0x96, 0x4a);
 pub(crate) const CHANGED: egui::Color32 = egui::Color32::from_rgb(0xc9, 0xb4, 0x58);
-const ADDED_INK: egui::Color32 = egui::Color32::from_rgb(0x0b, 0x12, 0x20);
-const REMOVED_INK: egui::Color32 = egui::Color32::from_rgb(0x1d, 0x12, 0x06);
+pub(crate) const ADDED_INK: egui::Color32 = egui::Color32::from_rgb(0x0b, 0x12, 0x20);
+pub(crate) const REMOVED_INK: egui::Color32 = egui::Color32::from_rgb(0x1d, 0x12, 0x06);
 pub(crate) const CHANGED_INK: egui::Color32 = egui::Color32::from_rgb(0x17, 0x14, 0x0a);
 
 /// How far outside a layer's box its mark is drawn, in screen points.
@@ -1292,20 +1292,32 @@ fn bar(ui: &mut egui::Ui, c: &Compare, private: bool, act: &mut Option<Act>) {
         }
     });
     ui.spacing_mut().item_spacing.x = 2.0;
-    if crate::ui::icon_button(ui, icon::CARET_LEFT, 24.0, 13.0, false, n > 0)
-        .on_hover_text(crate::input::keys("Previous change (Shift+Enter)"))
-        .clicked()
+    if crate::ui::icon_button_as(
+        ui,
+        icon::CARET_LEFT,
+        crate::ui::IconButton::Toolbar,
+        false,
+        n > 0,
+    )
+    .on_hover_text(crate::input::keys("Previous change (Shift+Enter)"))
+    .clicked()
     {
         *act = Some(Act::Step(-1));
     }
-    if crate::ui::icon_button(ui, icon::CARET_RIGHT, 24.0, 13.0, false, n > 0)
-        .on_hover_text("Next change (Enter)")
-        .clicked()
+    if crate::ui::icon_button_as(
+        ui,
+        icon::CARET_RIGHT,
+        crate::ui::IconButton::Toolbar,
+        false,
+        n > 0,
+    )
+    .on_hover_text("Next change (Enter)")
+    .clicked()
     {
         *act = Some(Act::Step(1));
     }
-    if crate::ui::icon_button(ui, icon::X, 24.0, 13.0, false, true)
-        .on_hover_text("Leave the compare (Esc)")
+    if crate::ui::icon_button_as(ui, icon::X, crate::ui::IconButton::Toolbar, false, true)
+        .on_hover_text("Stop comparing")
         .clicked()
     {
         *act = Some(Act::Done);
@@ -1321,7 +1333,7 @@ fn card_head(ui: &mut egui::Ui, c: &Compare) {
         crate::ui::count(c.groups.len(), "page"),
     ];
     if !c.off_canvas.is_empty() {
-        sum.push(format!("{} more", c.off_canvas.len()));
+        sum.push(format!("and {} more", c.off_canvas.len()));
     }
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
@@ -1931,7 +1943,7 @@ fn paint_handle(painter: &egui::Painter, rect: egui::Rect, x: f32) {
             egui::Color32::WHITE,
         );
         let pill = align.anchor_size(at, galley.size() + egui::vec2(12.0, 6.0));
-        painter.rect_filled(pill, 3.0, egui::Color32::from_black_alpha(153));
+        painter.rect_filled(pill, 3.0, crate::theme::color::SCRIM);
         painter.galley(
             pill.min + egui::vec2(6.0, 3.0),
             galley,

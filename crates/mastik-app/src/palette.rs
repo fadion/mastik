@@ -713,9 +713,7 @@ impl MastikApp {
             &mut out,
             Cmd::verb(
                 Item::Assistant,
-                self.prefs
-                    .private
-                    .then_some("Not available in private mode"),
+                self.prefs.private.then_some(crate::private::DECLINE_ASK),
             ),
         );
         for item in [
@@ -1298,7 +1296,7 @@ impl MastikApp {
             .area(area)
             .backdrop_color(egui::Color32::TRANSPARENT)
             // Batch rename's card, as every popup over the canvas wears.
-            .frame(crate::settings::card_frame())
+            .frame(crate::ui::card_frame())
             .show(ctx, |ui| {
                 ui.set_width(W);
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
@@ -1620,31 +1618,6 @@ pub(crate) fn row_texts_note_kept(
     full_w > room + 0.5
 }
 
-/// A chord as keycaps would read it in one chip, `Ctrl + K` (`⌘K` on macOS), its
-/// right edge at `right`; answers its width. The library's search rows wear it too.
-pub(crate) fn chip(ui: &egui::Ui, right: f32, y: f32, accel: &str, live: bool) -> f32 {
-    let p = ui.painter();
-    let text = crate::input::keys(accel).replace('+', " + ");
-    let galley = p.layout_no_wrap(
-        text,
-        egui::FontId::proportional(crate::ui::CAPTION_PT),
-        theme::color::text_a(if live { 125 } else { 70 }), // text-ink: on the chord chip's ground
-    );
-    let size = galley.size() + egui::vec2(10.0, 4.0);
-    let rect = egui::Rect::from_min_size(egui::pos2(right - size.x, y - size.y / 2.0), size);
-    p.rect_filled(
-        rect,
-        egui::CornerRadius::same(4),
-        theme::color::text_a(if live { 18 } else { 10 }),
-    );
-    p.galley(
-        rect.min + egui::vec2(5.0, 2.0),
-        galley,
-        theme::text::faint(),
-    );
-    size.x
-}
-
 /// One command row: glyph or tick, the label with the query lit, the group it
 /// comes from (or, for a row not available here, what it needs), the chord.
 fn cmd_row(ui: &mut egui::Ui, c: &Cmd, lit: bool) -> egui::Response {
@@ -1677,7 +1650,7 @@ fn cmd_row(ui: &mut egui::Ui, c: &Cmd, lit: bool) -> egui::Response {
     // Right to left: the chord, then the group or the need.
     let mut right = rect.right() - 8.0;
     if let Some(accel) = c.accel.filter(|_| !c.absent) {
-        right -= chip(ui, right, rect.center().y, accel, live) + 8.0;
+        right -= crate::ui::chord_caps(&p, right, rect.center().y, accel, live) + 8.0;
     }
     let side = if c.absent {
         c.why.as_deref().unwrap_or_default()
@@ -1848,7 +1821,13 @@ fn more_row(ui: &mut egui::Ui, n: usize, lit: bool) -> egui::Response {
         egui::FontId::proportional(crate::ui::SMALL_PT),
         theme::text::muted(),
     );
-    chip(ui, rect.right() - 8.0, rect.center().y, "Tab", true);
+    crate::ui::chord_caps(
+        ui.painter(),
+        rect.right() - 8.0,
+        rect.center().y,
+        "Tab",
+        true,
+    );
     resp
 }
 

@@ -13,7 +13,7 @@ use crate::preview::{Drag, PenState, PointSet, TextSession};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
-use crate::ui::{icon_button, panel_frame};
+use crate::ui::{EdgeDwell, IconButton, icon_button_as, panel_frame};
 use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 use mastik_core::{
@@ -1834,106 +1834,6 @@ pub enum ChromeHold {
     Until(f64),
 }
 
-/// How long the pointer rests on the layers panel's drag edge before it lights, so a
-/// pointer merely crossing the edge does not light it.
-const EDGE_DWELL: f64 = 0.2;
-
-/// Whether the layers panel's drag edge is lit, and since when (seconds on
-/// `InputState::time`). The delay is on the highlight only, not egui's resize cursor.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) enum EdgeDwell {
-    /// The pointer is not on the edge.
-    #[default]
-    Off,
-    /// It arrived at this moment and the highlight is not due yet.
-    Waiting(f64),
-    /// Lit — the dwell elapsed, or a press landed on the edge before it did.
-    Lit,
-}
-
-impl EdgeDwell {
-    /// One frame of the machine. `in_band`: the pointer is in the edge's grab band.
-    /// `pressed`: the primary press this frame (the edge, not `down`, which an unrelated
-    /// drag also has). `down` holds a lit edge after a drag leaves the band and blocks
-    /// the dwell, so a gesture already in flight never lights it.
-    pub fn advance(self, now: f64, in_band: bool, pressed: bool, down: bool) -> Self {
-        match self {
-            Self::Off if in_band && pressed => Self::Lit,
-            Self::Off if in_band => Self::Waiting(now),
-            Self::Off => Self::Off,
-            Self::Waiting(_) if !in_band => Self::Off,
-            Self::Waiting(t) if pressed || (!down && now - t >= EDGE_DWELL) => Self::Lit,
-            Self::Waiting(t) => Self::Waiting(t),
-            Self::Lit if in_band || down => Self::Lit,
-            Self::Lit => Self::Off,
-        }
-    }
-
-    /// Whether the edge draws its accent this frame.
-    pub fn lit(self) -> bool {
-        self == Self::Lit
-    }
-
-    /// When the highlight falls due, so the frame can be woken (a resting pointer
-    /// produces no events).
-    pub fn due(self) -> Option<f64> {
-        match self {
-            Self::Waiting(t) => Some(t + EDGE_DWELL),
-            _ => None,
-        }
-    }
-}
-
-/// The id egui gives `egui::Panel::left(name)` (or any side) shown in `ui`: the
-/// parent's scope salted with the name, under which its `PanelState` and its
-/// edge's widget live.
-pub(crate) fn panel_id(ui: &egui::Ui, name: &str) -> egui::Id {
-    ui.scope_id().with(name)
-}
-
-/// One frame of a resizable `egui::Panel`'s `dwell`, its inputs gathered from the
-/// `Context`. The band is wherever egui's own edge widget was hovered last frame:
-/// its hit test reaches past the grab radius by the interact radius, so a band
-/// measured from the grab radius alone left a strip that showed the resize
-/// cursor and never lit. Called only while the panel is drawn, so a hidden
-/// panel's dwell freezes.
-pub(crate) fn fold_panel_edge(ui: &egui::Ui, panel: &str, dwell: EdgeDwell) -> EdgeDwell {
-    let ctx = ui.ctx();
-    let (now, pressed, down) = ctx.input(|i| {
-        (
-            i.time,
-            i.pointer.button_pressed(egui::PointerButton::Primary),
-            // Primary, not `any_down` (a middle-button pan would hold the edge lit).
-            i.pointer.button_down(egui::PointerButton::Primary),
-        )
-    });
-    // egui names the edge's widget `<panel id>.with("__resize")`.
-    let in_band = ctx
-        .read_response(panel_id(ui, panel).with("__resize"))
-        .is_some_and(|r| r.hovered() || r.dragged());
-    let next = dwell.advance(now, in_band, pressed, down);
-    if let Some(due) = next.due() {
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
-    }
-    next
-}
-
-/// Retune the parent `ui` so a resizable panel's drag edge lights as the layers
-/// panel's: the resting divider until `lit`, then `accent_700`, and `accent` while
-/// dragged. Answers the style as it was, which the panel's content sets (or its text
-/// would go accent-blue) and the parent gets back after the panel.
-pub(crate) fn retune_panel_edge(ui: &mut egui::Ui, lit: bool) -> std::sync::Arc<egui::Style> {
-    let style = ui.style().clone();
-    let w = &mut ui.style_mut().visuals.widgets;
-    let hover = match lit {
-        true => color::accent_700(),
-        false => color::divider(),
-    };
-    w.hovered.fg_stroke = egui::Stroke::new(1.0, hover);
-    w.active.fg_stroke = egui::Stroke::new(1.0, color::accent());
-    style
-}
-
 /// How long a first opacity digit waits for a second one (`docs/shortcuts.md` §2).
 const OPACITY_DIGIT_WINDOW: f64 = 0.6;
 
@@ -2271,6 +2171,7 @@ impl MastikApp {
                 "Preview",
                 "Frame templates",
                 crate::panels::GRID_CSS_FOLD,
+                crate::panels::ITEM_LIMITS_FOLD,
             ]
             .into_iter()
             .chain(crate::panels::IMAGE_FOLDED)
@@ -3382,7 +3283,7 @@ impl MastikApp {
             // A mesh point cannot go alone; its row or its column can.
             Action::Delete if self.mesh_points_up() => self
                 .session
-                .info("A mesh point can't be removed alone: remove its row or column"),
+                .info("A mesh point cannot be removed alone: remove its row or column"),
             // An action's open popover is what Delete means, not its layer.
             Action::Delete if self.remove_open_action() => {}
             Action::Delete => self.delete_selection(),
@@ -7180,16 +7081,16 @@ impl MastikApp {
         };
         let waiting = self.recovery.pending.len();
         let mut decision: Option<RecoverChoice> = None;
-        let modal = crate::settings::card("recover-unsaved", ctx, |ui| {
+        let modal = crate::ui::modal_card("recover-unsaved", ctx, |ui| {
             ui.set_width(crate::ui::menu_inner_w(
-                crate::settings::CARD_W,
-                crate::settings::PAD,
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
             ));
             // The ✕ dismisses this launch's asking, never the snapshot ([`RecoverChoice::Later`]).
-            if crate::settings::modal_title(ui, "Recover unsaved work") {
+            if crate::ui::modal_title(ui, "Recover unsaved work?") {
                 decision = Some(RecoverChoice::Later);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let name = crate::private::document(&pending.name, 0);
             // No time clause for an unreadable stamp: `0` or `now` would both mislead.
             ui.label(
@@ -7231,10 +7132,10 @@ impl MastikApp {
                 );
             }
             let buttons = [
-                ("Discard", crate::ui::FieldButton::Off),
-                ("Recover", crate::ui::FieldButton::Set),
+                ("Discard", crate::ui::FieldButton::Danger),
+                ("Recover", crate::ui::FieldButton::Primary),
             ];
-            match crate::settings::footer_buttons(ui, &buttons) {
+            match crate::ui::footer_buttons(ui, &buttons) {
                 Some(0) => decision = Some(RecoverChoice::Discard),
                 Some(_) => decision = Some(RecoverChoice::Recover),
                 None => {}
@@ -7675,12 +7576,15 @@ impl MastikApp {
         let name = self.shown_title();
         let dirty = self.session.is_dirty();
         let mut decision: Option<usize> = None;
-        let modal = crate::settings::card("disk-clash", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(340.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, "Changed on disk") {
+        let modal = crate::ui::modal_card("disk-clash", ctx, |ui| {
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
+            ));
+            if crate::ui::modal_title(ui, "Changed on disk") {
                 decision = Some(0);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let what = if dirty {
                 "Reload it to take that version and lose the changes made here, or overwrite it with this one."
             } else {
@@ -7703,7 +7607,7 @@ impl MastikApp {
                 ("Reload", reload),
                 ("Overwrite", crate::ui::FieldButton::Primary),
             ];
-            if let Some(i) = crate::settings::footer_buttons(ui, &buttons) {
+            if let Some(i) = crate::ui::footer_buttons(ui, &buttons) {
                 decision = Some(i);
             }
         });
@@ -7874,12 +7778,15 @@ impl MastikApp {
             .then(|| self.shown_title());
         let mut decision: Option<CloseChoice> = None;
         // The title's ✕ is *Cancel*: a reflex must not land in the destructive arm.
-        let modal = crate::settings::card("confirm-close", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(340.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, "Unsaved changes") {
+        let modal = crate::ui::modal_card("confirm-close", ctx, |ui| {
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
+            ));
+            if crate::ui::modal_title(ui, "Unsaved changes") {
                 decision = Some(CloseChoice::Cancel);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             let count = asked.len() + usize::from(scratch.is_some());
             let sentence = match (asked.first(), &scratch) {
                 (Some(one), None) if count == 1 => {
@@ -7902,7 +7809,7 @@ impl MastikApp {
                 ("Discard", crate::ui::FieldButton::Danger),
                 ("Save and close", crate::ui::FieldButton::Primary),
             ];
-            match crate::settings::footer_buttons(ui, &buttons) {
+            match crate::ui::footer_buttons(ui, &buttons) {
                 Some(0) => decision = Some(CloseChoice::Cancel),
                 Some(1) => decision = Some(CloseChoice::Discard),
                 Some(_) => decision = Some(CloseChoice::Save),
@@ -8500,7 +8407,7 @@ fn video_refusal(e: &mastik_export::clip::ClipError, name: &str) -> String {
     use mastik_export::clip::{ClipError, MAX_SECONDS, MAX_SOURCE_BYTES};
     match e {
         ClipError::NotH264Mp4 => {
-            format!("“{name}” isn't H.264 in MP4, the one kind of video Mastik reads for now")
+            format!("“{name}” is not H.264 in MP4, the one kind of video Mastik reads for now")
         }
         ClipError::TooLarge { bytes } => format!(
             "“{name}” is {}; the largest video Mastik takes is {}",
@@ -8831,9 +8738,10 @@ fn unsaved_list(ui: &mut egui::Ui, tabs: &[crate::tabs::TabInfo]) {
             for tab in tabs {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
+                    let side = crate::ui::UNSAVED_DOT_R * 2.0;
                     let (dot, _) =
-                        ui.allocate_exact_size(egui::vec2(6.0, 14.0), egui::Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 3.0, color::text());
+                        ui.allocate_exact_size(egui::vec2(side, 14.0), egui::Sense::hover());
+                    crate::ui::unsaved_dot(ui.painter(), dot.center());
                     ui.label(
                         egui::RichText::new(&tab.name)
                             .size(crate::ui::CONTROL_PT)
@@ -8986,10 +8894,10 @@ fn baked_note(brushes: &[String]) -> Option<String> {
     match brushes {
         [] => None,
         [one] => Some(format!(
-            "{one} isn't in this document, so its brush was baked"
+            "{one} is not in this document, so its brush was baked"
         )),
         many => Some(format!(
-            "{} aren't in this document, so they were baked",
+            "{} are not in this document, so they were baked",
             crate::ui::count_as(many.len(), "brush", "brushes")
         )),
     }
@@ -9090,7 +8998,7 @@ impl MastikApp {
                         top_rule(ui);
                         // *Play*: the prototype over the canvas; lit while it plays.
                         let playing = self.playing.is_some();
-                        if icon_button(ui, icon::PLAY, 26.0, 16.0, playing, true)
+                        if icon_button_as(ui, icon::PLAY, IconButton::Bar, playing, true)
                             .on_hover_text(match playing {
                                 true => "Stop playing",
                                 false => "Play prototype",
@@ -9106,7 +9014,7 @@ impl MastikApp {
                         // *Prototype mode*, left of Play: it swaps the inspector's
                         // cards and draws the connectors, so it sits over both.
                         let proto = self.prototype_mode();
-                        if icon_button(ui, icon::PROTOTYPE, 26.0, 16.0, proto, true)
+                        if icon_button_as(ui, icon::PROTOTYPE, IconButton::Bar, proto, true)
                             .on_hover_text(match proto {
                                 true => "Leave prototype mode",
                                 false => "Prototype mode",
@@ -9119,7 +9027,7 @@ impl MastikApp {
                         // *Motion mode*, after undo and redo and ruled off from
                         // Prototype mode and Play: it adds to the design workspace.
                         let motion = self.motion_mode();
-                        if icon_button(ui, icon::MOTION, 26.0, 16.0, motion, true)
+                        if icon_button_as(ui, icon::MOTION, IconButton::Bar, motion, true)
                             .on_hover_text(match motion {
                                 true => "Leave motion mode",
                                 false => "Motion mode",
@@ -9137,17 +9045,35 @@ impl MastikApp {
                         let can_undo = !comparing && self.session.history.can_undo();
                         let can_redo = !comparing && self.session.history.can_redo();
                         // Redo first: the mirror again.
-                        if icon_button(ui, icon::ARROW_U_UP_RIGHT, 26.0, 16.0, false, can_redo)
-                            .on_hover_text(crate::input::keys("Redo (Ctrl+Shift+Z)"))
-                            .clicked()
+                        if icon_button_as(
+                            ui,
+                            icon::ARROW_U_UP_RIGHT,
+                            IconButton::Bar,
+                            false,
+                            can_redo,
+                        )
+                        .on_hover_text(match comparing {
+                            true => "Redo — not while comparing".into(),
+                            false => crate::input::keys("Redo (Ctrl+Shift+Z)"),
+                        })
+                        .clicked()
                             && can_redo
                         {
                             self.finish_text_first();
                             self.redo();
                         }
-                        if icon_button(ui, icon::ARROW_U_UP_LEFT, 26.0, 16.0, false, can_undo)
-                            .on_hover_text(crate::input::keys("Undo (Ctrl+Z)"))
-                            .clicked()
+                        if icon_button_as(
+                            ui,
+                            icon::ARROW_U_UP_LEFT,
+                            IconButton::Bar,
+                            false,
+                            can_undo,
+                        )
+                        .on_hover_text(match comparing {
+                            true => "Undo — not while comparing".into(),
+                            false => crate::input::keys("Undo (Ctrl+Z)"),
+                        })
+                        .clicked()
                             && can_undo
                         {
                             self.finish_text_first();
@@ -9168,9 +9094,21 @@ impl MastikApp {
     /// keyboard, so the bar only makes them discoverable.
     fn zoom_control(&mut self, ui: &mut egui::Ui) {
         const ITEM_H: f32 = crate::ui::MENU_ROW_H;
-        const MENU_W: f32 = 150.0;
+        use crate::input::{Action, accel};
+        let rows = [
+            (icon::MAGNIFYING_GLASS_PLUS, "Zoom in", Action::ZoomIn),
+            (icon::MAGNIFYING_GLASS_MINUS, "Zoom out", Action::ZoomOut),
+            (icon::NUMBER_SQUARE_ONE, "Zoom to 100%", Action::ZoomReset),
+            (icon::ZOOM_FIT, "Zoom to fit", Action::ZoomFit),
+            // `SELECTION`, not `CORNERS_IN`, which is *Fit frame to content*.
+            (icon::SELECTION, "Zoom to selection", Action::ZoomSelection),
+        ];
 
         let ctx = ui.ctx().clone();
+        // As wide as its widest row and its chord, never under the old 150.
+        let spelled: Vec<(&str, Option<&str>)> =
+            rows.iter().map(|(_, t, a)| (*t, accel(*a))).collect();
+        let menu_w = crate::ui::menu_card_width(&ctx, &spelled, true, crate::ui::MENU_PAD, 150.0);
         let zoom = (self.session.camera.zoom * 100.0).round() as i32;
         // A four-digit readout's width, so a zoom change up to 9999% moves nothing
         // else in the bar; five digits would leave a gap at the zooms in daily use.
@@ -9204,10 +9142,10 @@ impl MastikApp {
         }
         // Right-aligned under the readout.
         let anchor = egui::pos2(
-            head.rect.right() - MENU_W,
+            head.rect.right() - menu_w,
             head.rect.bottom() + crate::ui::MENU_GAP,
         );
-        self.dropdown(&ctx, "zoom-menu", anchor, MENU_W, &head, |app, ui| {
+        self.dropdown(&ctx, "zoom-menu", anchor, menu_w, &head, |app, ui| {
             // The live zoom until the field is focused, then what is typed; Enter applies it.
             let shown = format!("{zoom}%");
             let mut text = app.zoom_entry.take().unwrap_or_else(|| shown.clone());
@@ -9226,31 +9164,9 @@ impl MastikApp {
             }
             app.zoom_entry = field.has_focus().then_some(text);
             ui.add_space(3.0);
-            for (glyph, text, action) in [
-                (
-                    icon::MAGNIFYING_GLASS_PLUS,
-                    "Zoom in",
-                    crate::input::Action::ZoomIn,
-                ),
-                (
-                    icon::MAGNIFYING_GLASS_MINUS,
-                    "Zoom out",
-                    crate::input::Action::ZoomOut,
-                ),
-                (
-                    icon::NUMBER_SQUARE_ONE,
-                    "Actual size",
-                    crate::input::Action::ZoomReset,
-                ),
-                (icon::ZOOM_FIT, "Zoom to fit", crate::input::Action::ZoomFit),
-                // `SELECTION`, not `CORNERS_IN`, which is *Fit frame to content*.
-                (
-                    icon::SELECTION,
-                    "Fit selection",
-                    crate::input::Action::ZoomSelection,
-                ),
-            ] {
-                if crate::ui::menu_item(ui, glyph, text, ITEM_H).clicked() {
+            for (glyph, text, action) in rows {
+                let row = crate::ui::MenuRow::new(glyph, text).accel(accel(action));
+                if crate::ui::menu_row(ui, row, ITEM_H).clicked() {
                     app.dispatch(&ctx, action);
                     app.open_menu = TopMenu::None;
                 }
@@ -9403,7 +9319,7 @@ impl MastikApp {
                 .add_enabled_ui(!comparing, |ui| {
                     crate::ui::menu_head(
                         ui,
-                        theme::icon_text(glyph, 16.0, theme::text::muted()),
+                        theme::icon_text(glyph, IconButton::Bar.glyph_pt(), theme::text::muted()),
                         TOP_GAP,
                         self.open_menu == which,
                     )
@@ -9443,8 +9359,7 @@ impl MastikApp {
             // Tools ticks nothing, so its rows are bare and it sizes to them alone.
             let tools = which == TopMenu::Tools;
             let floor = if tools { 0.0 } else { MENU_W };
-            let width =
-                crate::ui::menu_check_accel_width(&ctx, &rows, !tools, crate::ui::MENU_PAD, floor);
+            let width = crate::ui::menu_card_width(&ctx, &rows, !tools, crate::ui::MENU_PAD, floor);
             // Left edges together, 8 out from the icon, or right edges where the
             // menu would reach the window's edge; `SCREEN_MARGIN` in from it either
             // way. Only the width matters: the bar is at the top.
@@ -9452,7 +9367,7 @@ impl MastikApp {
                 &ctx,
                 head.rect.expand2(egui::vec2(8.0, 0.0)),
                 egui::vec2(width, 0.0),
-                crate::ui::MENU_GAP,
+                crate::ui::PopupGap::Menu,
             );
             self.dropdown(&ctx, id, anchor, width, &head, |app, ui| {
                 if which == TopMenu::Tools {
@@ -9928,19 +9843,18 @@ impl MastikApp {
     /// [`save_label`]. The dot sits at the left edge of a larger hover target, so the gap
     /// to the name stays the row's 8pt.
     fn save_dot(&self, ui: &mut egui::Ui) {
-        const DOT: f32 = 7.0;
         const HIT: f32 = 14.0;
 
         let ago = self.session.saved_ago();
         let (rect, resp) = ui.allocate_exact_size(egui::vec2(HIT, HIT), egui::Sense::hover());
-        ui.painter().circle_filled(
-            egui::pos2(rect.left() + DOT * 0.5, rect.center().y),
-            DOT * 0.5,
-            match ago {
-                None => color::unsaved(),
-                Some(_) => color::saved(),
-            },
-        );
+        let r = crate::ui::UNSAVED_DOT_R;
+        let at = egui::pos2(rect.left() + r, rect.center().y);
+        match ago {
+            None => crate::ui::unsaved_dot(ui.painter(), at),
+            Some(_) => {
+                ui.painter().circle_filled(at, r, color::saved());
+            }
+        }
         // Formatted only while hovered.
         if resp.hovered() {
             resp.on_hover_text(save_label(self.session.is_saving(), ago));
@@ -10035,9 +9949,7 @@ impl MastikApp {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if moded {
                                 ui.label(
-                                    egui::RichText::new(mode.label())
-                                        .size(crate::ui::EYEBROW_PT)
-                                        .color(color::accent_300()),
+                                    crate::ui::eyebrow(mode.label()).color(color::accent_300()),
                                 );
                             }
                             if message {
@@ -10144,8 +10056,9 @@ impl MastikApp {
                             E::Sep => crate::path_bar::separator(ui),
                             E::Btn(glyph, tool, tip) => {
                                 let active = *tool == self.tool;
-                                let resp = icon_button(ui, glyph, 30.0, 20.0, active, true)
-                                    .on_hover_text(crate::input::keys(tip));
+                                let resp =
+                                    icon_button_as(ui, glyph, IconButton::Rail, active, true)
+                                        .on_hover_text(crate::input::keys(tip));
                                 if resp.clicked() {
                                     match tool {
                                         // Arming the image tool is picking files.
@@ -10170,8 +10083,8 @@ impl MastikApp {
                     let open = self.assistant.open;
                     let usable = !self.prefs.private;
                     let tip = self.assistant_tip();
-                    let resp =
-                        icon_button(ui, icon::SPARKLE, 30.0, 20.0, open, usable).on_hover_text(tip);
+                    let resp = icon_button_as(ui, icon::SPARKLE, IconButton::Rail, open, usable)
+                        .on_hover_text(tip);
                     self.assistant_button = resp.rect;
                     self.paint_assistant_marks(ui, resp.rect);
                     if usable && resp.clicked() {
@@ -10179,7 +10092,7 @@ impl MastikApp {
                     }
                     // The insert picker's toggle, directly above it.
                     let open = self.kit_picker.is_some();
-                    let resp = icon_button(ui, icon::HEXAGON, 30.0, 20.0, open, true)
+                    let resp = icon_button_as(ui, icon::HEXAGON, IconButton::Rail, open, true)
                         .on_hover_text(crate::input::keys("Insert components (Shift+I)"));
                     self.kit_button = resp.rect;
                     if resp.clicked() {
@@ -10187,7 +10100,7 @@ impl MastikApp {
                     }
                     // The styles and variables browser's, directly above it.
                     let open = self.var_browser.is_some();
-                    let resp = icon_button(ui, icon::SWATCHES, 30.0, 20.0, open, true)
+                    let resp = icon_button_as(ui, icon::SWATCHES, IconButton::Rail, open, true)
                         .on_hover_text(crate::input::keys("Styles and variables (Shift+S)"));
                     self.var_button = resp.rect;
                     if resp.clicked() {
@@ -10196,7 +10109,7 @@ impl MastikApp {
                     // The assets browser's, at the top of the foot; it shares the
                     // picker's place.
                     let open = self.asset_panel.is_some();
-                    let resp = icon_button(ui, icon::ASSETS, 30.0, 20.0, open, true)
+                    let resp = icon_button_as(ui, icon::ASSETS, IconButton::Rail, open, true)
                         .on_hover_text("Assets");
                     self.asset_button = resp.rect;
                     if resp.clicked() {
@@ -10229,8 +10142,7 @@ impl MastikApp {
         // The drag edge's lit states, retuned to the accent border colours on the parent
         // ui (restored after: the rail, canvas and inspector still draw into it). Hover
         // lights only after `EDGE_DWELL`, by handing egui the resting edge's colour until then.
-        self.layers_edge = fold_panel_edge(ui, "layers", self.layers_edge);
-        let style = retune_panel_edge(ui, self.layers_edge.lit());
+        let style = crate::ui::panel_edge(ui, "layers", &mut self.layers_edge);
         let inner_style = style.clone();
         let shown = egui::Panel::left("layers")
             // `default_size` before `size_range`, which then clamps a hand-edited value.
@@ -10290,13 +10202,19 @@ impl MastikApp {
                                         } else {
                                             icon::MAGNIFYING_GLASS
                                         };
-                                        if icon_button(ui, glyph, 20.0, 15.0, searching, true)
-                                            .on_hover_text(if searching {
-                                                "Clear search"
-                                            } else {
-                                                "Search layers by name"
-                                            })
-                                            .clicked()
+                                        if icon_button_as(
+                                            ui,
+                                            glyph,
+                                            IconButton::Head,
+                                            searching,
+                                            true,
+                                        )
+                                        .on_hover_text(if searching {
+                                            "Clear search"
+                                        } else {
+                                            "Search layers by name"
+                                        })
+                                        .clicked()
                                         {
                                             if searching {
                                                 self.layer_filter = None;
@@ -10306,11 +10224,10 @@ impl MastikApp {
                                             }
                                         }
                                         // Batch rename, finding what the search shows.
-                                        if icon_button(
+                                        if icon_button_as(
                                             ui,
                                             icon::CURSOR_TEXT,
-                                            20.0,
-                                            15.0,
+                                            IconButton::Head,
                                             false,
                                             true,
                                         )
@@ -10325,15 +10242,14 @@ impl MastikApp {
                                         }
                                         // Fold or unfold the whole tree.
                                         let folded = self.tree_is_all_collapsed();
-                                        if icon_button(
+                                        if icon_button_as(
                                             ui,
                                             if folded {
                                                 icon::CARETS_OUT
                                             } else {
                                                 icon::CARETS_IN
                                             },
-                                            20.0,
-                                            15.0,
+                                            IconButton::Head,
                                             false,
                                             true,
                                         )
@@ -13122,6 +13038,7 @@ mod edge_dwell_tests {
     //! machine's own states.
 
     use super::*;
+    use crate::ui::{EDGE_DWELL, panel_id};
 
     /// A pointer that crosses the band inside the dwell never lights it; one that
     /// stays lights at the deadline and not before. flip: return `Lit` from the
@@ -16618,7 +16535,7 @@ mod library_wiring_tests {
                 .find(|r| r.contains(label))
                 .expect("the update pill was painted");
             let settings = settings.expect("Settings was painted");
-            (settings - crate::settings::SETTINGS_BOX / 2.0) - pill.right()
+            (settings - crate::settings::SETTINGS_ROLE.box_size() / 2.0) - pill.right()
         }
 
         let ctx = crate::theme::test_context();
@@ -18951,7 +18868,7 @@ mod context_menu_rule_tests {
         );
     }
 
-    /// Under *Right click to pan* a right-button drag pans the canvas and opens no
+    /// Under *Right-click to pan* a right-button drag pans the canvas and opens no
     /// menu; with the setting off the same drag leaves the camera where it was.
     ///
     /// flip: `right_pan` ignoring `CanvasPrefs::right_pan` → fails at "off, a right
@@ -20146,7 +20063,7 @@ mod clipboard_crossing_tests {
         );
         assert_eq!(
             target.session.status().text,
-            "Pasted 1 layer · Leaf isn't in this document, so its brush was baked",
+            "Pasted 1 layer · Leaf is not in this document, so its brush was baked",
             "names the brush"
         );
     }
@@ -20674,7 +20591,7 @@ mod font_arrival_tests {
 #[cfg(test)]
 mod close_confirmation_tests {
     //! The close confirmation is built from the app's own modal vocabulary:
-    //! `settings::card` holds `Tab`, and Discard is a `FieldButton::Danger`.
+    //! `ui::modal_card` holds `Tab`, and Discard is a `FieldButton::Danger`.
 
     use super::MastikApp;
     use crate::theme::color;
@@ -22913,7 +22830,7 @@ mod component_verb_tests {
         refused(&mut app, vec![i], NotMain::Instance, "an instance root");
         assert_eq!(
             app.session.status().text,
-            "An instance can't become a component — detach it first (Ctrl+Alt+B).",
+            "An instance cannot become a component — detach it first (Ctrl+Alt+B)",
             "§15 D1003 (12)'s sentence, word for word"
         );
 

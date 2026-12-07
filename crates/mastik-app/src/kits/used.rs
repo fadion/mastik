@@ -121,18 +121,16 @@ impl MastikApp {
         let title = format!("Kits used in {}", self.shown_title());
         let library = kits_in(&self.library, self.session.doc.meta().id.as_deref());
         let mut act: Option<Act> = None;
-        let modal = crate::settings::movable_card("kits-used", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(420.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, &title) {
+        let modal = crate::ui::movable_card("kits-used", ctx, |ui| {
+            // A list of kits with their versions and paths, not a confirmation:
+            // wider than `CARD_W` so a row's path fits.
+            ui.set_width(crate::ui::menu_inner_w(420.0, crate::ui::CANVAS_CARD_PAD));
+            if crate::ui::modal_title(ui, &title) {
                 act = Some(Act::Close);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             if used.is_empty() {
-                ui.label(
-                    egui::RichText::new("This document uses no kit.")
-                        .size(crate::ui::CONTROL_PT)
-                        .color(theme::text::dim()),
-                );
+                crate::ui::empty_note(ui, "This document uses no kit");
             }
             for u in &used {
                 ui.horizontal(|ui| {
@@ -214,7 +212,7 @@ impl MastikApp {
             if used.iter().any(|u| u.latest.is_some_and(|v| v > u.held)) {
                 buttons.push(("Accept all", crate::ui::FieldButton::Primary));
             }
-            match crate::settings::footer_buttons(ui, &buttons) {
+            match crate::ui::footer_buttons(ui, &buttons) {
                 Some(0) => act = Some(Act::Close),
                 Some(_) => act = Some(Act::AcceptAll),
                 None => {}
@@ -250,12 +248,15 @@ impl MastikApp {
         };
         let mut decision: Option<bool> = None;
         let n = u.tops.len();
-        let modal = crate::settings::card("make-all-local", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(380.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, &format!("Make all {} components local?", u.name)) {
+        let modal = crate::ui::modal_card("make-all-local", ctx, |ui| {
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::ui::CARD_W,
+                crate::ui::CANVAS_CARD_PAD,
+            ));
+            if crate::ui::modal_title(ui, &format!("Make all {} components local?", u.name)) {
                 decision = Some(false);
             }
-            crate::settings::title_gap(ui);
+            crate::ui::title_gap(ui);
             ui.label(
                 egui::RichText::new(format!(
                     "{} become{} mains in this document that you can edit. They \
@@ -276,8 +277,8 @@ impl MastikApp {
                 .size(crate::ui::CONTROL_PT)
                 .color(theme::text::dim()),
             );
-            if let Some(d) = crate::settings::modal_footer(ui, "Make all local", true) {
-                decision = Some(matches!(d, crate::settings::Decision::Save));
+            if let Some(d) = crate::ui::modal_footer(ui, "Make all local", true) {
+                decision = Some(matches!(d, crate::ui::Decision::Save));
             }
         });
         if modal.should_close() {

@@ -446,7 +446,10 @@ impl MastikApp {
             return p.retarget(page, slot);
         }
         let screen = ctx.input(|i| i.content_rect());
-        let (left, top) = (screen.min.x + 12.0, screen.min.y + 12.0);
+        let (left, top) = (
+            screen.min.x + ui::SCREEN_MARGIN,
+            screen.min.y + ui::SCREEN_MARGIN,
+        );
         let spawn = egui::pos2(
             (card.left() - WIDTH - crate::app::POPOVER_GAP).max(left),
             (row_y - 40.0).clamp(top, (screen.max.y - HEIGHT_HINT).max(top)),
@@ -868,11 +871,11 @@ impl MastikApp {
         box_size: Size,
     ) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             // The buttons are square, the size of the inspector's per-corner
             // radius button; the angle takes what they leave.
             let unit = ui::CONTROL_H;
-            let col = ui.available_width() - 3.0 * (unit + 7.0);
+            let col = ui.available_width() - 3.0 * (unit + ui::CARD_COL_GAP);
             let mut deg = paint::linear_angle(brush).unwrap_or(0.0);
             // `paint::linear_angle` ends `rem_euclid(360.0)`, so the range never
             // meets a stored value it would have to clamp.
@@ -884,6 +887,7 @@ impl MastikApp {
                 ui::Scrub::whole(0.5).range(0.0..=360.0),
                 |d| d.suffix("°").max_decimals(0),
             );
+            let resp = resp.on_hover_text("The gradient's angle");
             let next = paint::with_linear_angle(brush, deg % 360.0, box_size);
             self.valve_slot(&resp, node, slot, next);
             if ui::field_button(ui, icon::FLIP_HORIZONTAL, unit, ui::FieldButton::Off)
@@ -963,7 +967,9 @@ impl MastikApp {
                         .enabled(has_ends);
                     let r = ui::menu_row(ui, row, ui::MENU_ROW_H);
                     if !has_ends {
-                        r.on_hover_text("A sweep goes all the way round, so it has no ends");
+                        r.on_hover_text(
+                            "An angular gradient goes all the way round, so it has no ends",
+                        );
                     } else if r.clicked() {
                         picked_ends = Some(extend);
                     }
@@ -974,7 +980,7 @@ impl MastikApp {
                 if ui::menu_check_response(ui, SMOOTH, smooth, ui::MENU_ROW_H)
                     .on_hover_text(
                         "Mixes the colours as the eye sees them, so a ramp between two hues \
-                         stays bright through the middle. CSS, Figma and Sketch mix in sRGB.",
+                         stays bright through the middle. CSS, Figma and Sketch mix in sRGB",
                     )
                     .clicked()
                 {
@@ -996,9 +1002,9 @@ impl MastikApp {
     /// is dragged on the canvas.
     fn sweep_controls(&mut self, ui: &mut egui::Ui, node: NodeId, slot: PaintSlot, brush: &Brush) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let unit = ui::CONTROL_H;
-            let col = ui.available_width() - 2.0 * (unit + 7.0);
+            let col = ui.available_width() - 2.0 * (unit + ui::CARD_COL_GAP);
             let (centre, start) =
                 paint::sweep_geom(brush).unwrap_or((mastik_core::kurbo::Point::ZERO, 0.0));
             let mut deg = start;
@@ -1012,7 +1018,7 @@ impl MastikApp {
                 ui::Scrub::whole(0.5).range(0.0..=360.0),
                 |d| d.suffix("°").max_decimals(0),
             );
-            let resp = resp.on_hover_text("Where the sweep starts");
+            let resp = resp.on_hover_text("Where the angular gradient starts");
             let next = paint::with_sweep_geom(brush, centre, deg % 360.0);
             self.valve_slot(&resp, node, slot, next);
             if ui::field_button(ui, icon::ARROWS_CLOCKWISE, unit, ui::FieldButton::Off)
@@ -1037,11 +1043,12 @@ impl MastikApp {
     ) {
         let (cx0, cy0) = paint::radial_centre(brush, box_size).unwrap_or((0.5, 0.5));
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             // Split what is left after the ends button, allowing for
             // the gaps — the row's own `item_spacing`, so the row finishes flush
             // with the right margin.
-            let fw = (ui.available_width() - 7.0 - (ui::CONTROL_H + 7.0)) / 2.0;
+            let fw = (ui.available_width() - ui::CARD_COL_GAP - (ui::CONTROL_H + ui::CARD_COL_GAP))
+                / 2.0;
             for (label, value, is_x) in [("CX", cx0, true), ("CY", cy0, false)] {
                 let mut pct = value * 100.0;
                 // A radial centre is `paint::radial_centre`'s `c.x / w` and is not
@@ -1055,7 +1062,11 @@ impl MastikApp {
                     &mut pct,
                     ui::Scrub::whole(0.5).range(0.0..=100.0),
                     |d| d.suffix("%").max_decimals(0),
-                );
+                )
+                .on_hover_text(match is_x {
+                    true => "Where the centre sits across the layer",
+                    false => "Where the centre sits down the layer",
+                });
                 // ⚠️ Not clamped to `0..=1` here: `valve_slot` commits `next` when
                 // the valve lets go, whether anything moved or not, so a clamp
                 // would move a stored off-shape centre on a bare click.
@@ -1098,8 +1109,14 @@ impl MastikApp {
         // grabs the handle rather than dropping a new stop underneath it.
         let bar_resp = ui::refuse_tip(
             ui,
-            ui.interact(bar, ui.scope_id().with("stop-bar"), egui::Sense::click()),
+            ui.interact(bar, ui.scope_id().with("stop-bar"), egui::Sense::click())
+                .on_hover_text("Click to add a stop"),
         );
+        // Two stops are the least a gradient holds, so the last two cannot go.
+        let handle_tip = match stops.len() > 2 {
+            true => "Drag to move · Right-click or Delete to remove",
+            false => "Drag to move",
+        };
         let mut hit_handle = false;
         let mut add_stop: Option<f32> = None;
         let mut remove: Option<usize> = None;
@@ -1113,7 +1130,8 @@ impl MastikApp {
                     h.expand(2.0),
                     ui.scope_id().with(("stop", i)),
                     egui::Sense::click_and_drag(),
-                ),
+                )
+                .on_hover_text(handle_tip),
             );
             if resp.hovered() || resp.dragged() {
                 hit_handle = true;
@@ -1542,7 +1560,7 @@ impl MastikApp {
     ) -> bool {
         let mixed = matches!(slot, PaintSlot::SelectionAll(_));
         let shown = if mixed && format != Format::Hex {
-            "Mixed".to_string()
+            ui::MIXED_WORD.to_string()
         } else {
             hex_of(current)
         };
@@ -1554,22 +1572,10 @@ impl MastikApp {
         // Hex leaves room for the *was* label; standing in for three fields, the
         // field takes their room.
         let width = match format {
-            Format::Hex => 60.0,
+            Format::Hex => ui::HEX_FIELD_W,
             _ => ui.available_width() - pct_w - ROW_GAP,
         };
-        let font = egui::FontId::proportional(ui::CONTROL_PT);
-        let pad = ui::edit_frame(ui, &font, ROW_H - ui::FIELD_BORDER_H, 0.0);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the entry inside a composed field row, which paints the ground and ui::typing_edge itself"
-        )]
-        let resp = pad.add(
-            ui,
-            width,
-            egui::TextEdit::singleline(&mut text)
-                .char_limit(ui::COLOUR_CHAR_LIMIT)
-                .font(font),
-        );
+        let resp = ui::hex_edit(ui, width, ROW_H, &mut text);
         if let Some(was) = was.filter(|_| format == Format::Hex) {
             ui.label(
                 egui::RichText::new(format!("was {was}"))

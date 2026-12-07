@@ -208,13 +208,13 @@ fn bar_key() -> Id {
     Id::unique("window-drag-strip").with("rect")
 }
 
-/// The key `settings::card` notes a card's rectangle under ([`note_card`]).
+/// The key `ui::modal_card` notes a card's rectangle under ([`note_card`]).
 fn card_key() -> Id {
     Id::unique("chrome-modal-card")
 }
 
 /// Note that a modal card was drawn this pass, at `rect`, for [`above_modal`].
-/// `settings::card` calls it, which every card in the app goes through.
+/// `ui::modal_card` calls it, which every card in the app goes through.
 pub(crate) fn note_card(ctx: &egui::Context, rect: Rect) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(card_key(), (rect, pass)));
@@ -636,7 +636,7 @@ mod tests {
     }
 
     /// `frame` with the bar's `act` and `card`: `Some(lifted)` puts a modal card
-    /// up through `settings::card`, then calls `above_modal` when `lifted`.
+    /// up through `ui::modal_card`, then calls `above_modal` when `lifted`.
     fn frame_with(
         ctx: &egui::Context,
         events: Vec<egui::Event>,
@@ -674,7 +674,7 @@ mod tests {
                 },
             );
             if let Some(lifted) = card {
-                let _ = crate::settings::card("probe-card", ui.ctx(), |ui| {
+                let _ = crate::ui::modal_card("probe-card", ui.ctx(), |ui| {
                     ui.set_width(200.0);
                     ui.label("A card");
                 });

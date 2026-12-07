@@ -695,20 +695,29 @@ impl MastikApp {
                     ui::note_line(ui, icon::WARNING, color::warn(), said, None);
                 }
             }
-            if count < list::MAX_TESTS && !columns.is_empty() {
-                let size = egui::vec2(w, ui::CONTROL_H);
-                if ui::action_button(ui, icon::PLUS, "Add test", ui::FieldButton::Off, size)
-                    .on_hover_text("Show only the rows whose cell passes a test")
-                    .clicked()
-                {
-                    let mut l = now.clone();
-                    l.filter.tests.push(list::Test {
-                        column: columns[0].0,
-                        op: list::TestOp::Is,
-                        value: Default::default(),
-                    });
-                    next = Some(l);
-                }
+            // Shown dimmed with its reason at the cap or with no column to test.
+            let why = match columns.is_empty() {
+                true => "The table has no columns".to_string(),
+                false => format!("A list holds up to {} tests", list::MAX_TESTS),
+            };
+            let live = count < list::MAX_TESTS && !columns.is_empty();
+            let size = egui::vec2(w, ui::CONTROL_H);
+            let state = ui::FieldButton::enabled_if(live);
+            if ui::action_button(ui, icon::PLUS, "Add test", state, size)
+                .on_hover_text(match live {
+                    true => "Show only the rows whose cell passes a test",
+                    false => &why,
+                })
+                .clicked()
+                && live
+            {
+                let mut l = now.clone();
+                l.filter.tests.push(list::Test {
+                    column: columns[0].0,
+                    op: list::TestOp::Is,
+                    value: Default::default(),
+                });
+                next = Some(l);
             }
             if count > 0 {
                 let said = format!(

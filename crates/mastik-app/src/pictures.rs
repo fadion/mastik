@@ -71,7 +71,7 @@ pub(crate) fn moves(entry: &ImageEntry) -> bool {
 
 /// The reason every door that rewrites a picture's pixels is shut on one that
 /// moves.
-pub(crate) const MOVING: &str = "A moving picture's frames can't be rewritten in the file";
+pub(crate) const MOVING: &str = "A moving picture's frames cannot be rewritten in the file";
 
 /// The reason a rewrite, or a retouch that would make one, waits: one runs at
 /// a time.
@@ -531,25 +531,20 @@ impl MastikApp {
         card.pump(ctx);
         let before = stored_bytes(&self.session.doc, &card.picture);
         let mut act = None;
-        let hold = crate::settings::CardHold::Modal;
-        let clicked_away = crate::settings::movable_canvas_card(
-            ctx,
-            "reduce-picture",
-            canvas,
-            REDUCE_W,
-            hold,
-            |ui| {
-                if crate::settings::card_head(ui, REDUCE_W, "Reduce picture") {
+        let hold = crate::ui::CardHold::Modal;
+        let clicked_away =
+            crate::ui::movable_canvas_card(ctx, "reduce-picture", canvas, REDUCE_W, hold, |ui| {
+                if crate::ui::card_head(ui, REDUCE_W, "Reduce picture") {
                     act = Some(false);
                 }
                 ui::card_rule(ui);
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::same(crate::settings::CANVAS_CARD_PAD as i8))
+                    .inner_margin(egui::Margin::same(crate::ui::CANVAS_CARD_PAD as i8))
                     .show(ui, |ui| reduce_body(ui, &mut card, before));
                 ui::card_rule(ui);
                 let ready = card.done().is_some();
                 let why_not = match (card.unreadable, ready) {
-                    (true, _) => Some("This picture can't be read to reduce"),
+                    (true, _) => Some("This picture cannot be read to reduce"),
                     (false, false) => Some("Still measuring the result"),
                     _ => None,
                 };
@@ -562,13 +557,12 @@ impl MastikApp {
                     n => format!("On {n} layers, all made lighter together"),
                 };
                 let buttons = [("Cancel", FieldButton::Off), ("Reduce", state)];
-                match crate::settings::card_foot(ui, REDUCE_W, &note, &buttons, why_not) {
+                match crate::ui::card_foot(ui, REDUCE_W, &note, &buttons, why_not) {
                     Some(0) => act = Some(false),
                     Some(_) if why_not.is_none() => act = Some(true),
                     _ => {}
                 }
-            },
-        );
+            });
         if clicked_away {
             return;
         }
@@ -856,7 +850,7 @@ impl ReduceCard {
 /// The card's body: Size, Format and Quality, then the weight now and after.
 fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
     ui.spacing_mut().item_spacing.y = ui::POPOVER_SECTION_GAP;
-    let inner = REDUCE_W - 2.0 * crate::settings::CANVAS_CARD_PAD;
+    let inner = REDUCE_W - 2.0 * crate::ui::CANVAS_CARD_PAD;
     let combo = |ui: &mut egui::Ui, salt: &str, shown: String, rows: &[String], at: &mut usize| {
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = ui::CONTROL_H;
@@ -886,25 +880,20 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
         )
     });
     let alpha = card.alpha();
-    let formats: Vec<String> = match alpha {
-        true => vec!["PNG".into()],
-        false => vec!["JPEG".into(), "PNG".into()],
-    };
-    let mut at = usize::from(!card.jpeg || alpha).min(formats.len() - 1);
+    let formats: Vec<String> = vec!["JPEG".into(), "PNG".into()];
+    let mut at = usize::from(!card.jpeg || alpha);
     ui::labelled(ui, "Format", |ui| {
         let shown = formats[at].clone();
-        combo(ui, "reduce-format", shown, &formats, &mut at).on_hover_text(match alpha {
-            true => "This picture has transparency, which only PNG keeps",
-            false => "JPEG is far smaller for a photograph; PNG keeps every pixel",
+        let why = "This picture has transparency, which only PNG keeps";
+        ui::disable_unless_why(ui, !alpha, why, |ui| {
+            combo(ui, "reduce-format", shown, &formats, &mut at)
+                .on_hover_text("JPEG is far smaller for a photograph; PNG keeps every pixel")
         })
     });
     card.jpeg = !alpha && at == 0;
     let jpeg = card.jpeg;
     ui::labelled(ui, "Quality", |ui| {
-        ui.scope(|ui| {
-            if !jpeg {
-                ui.disable();
-            }
+        ui::disable_unless_why(ui, jpeg, "Quality — only JPEG has one", |ui| {
             ui::value_field(
                 ui,
                 egui::vec2(inner, ui::CONTROL_H),
@@ -915,10 +904,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
             )
         })
         .inner
-        .on_hover_text(match jpeg {
-            true => "Lower is a smaller file. 85 is hard to tell from the original",
-            false => "Quality — only JPEG has one",
-        })
+        .on_hover_text("Lower is a smaller file. 85 is hard to tell from the original")
     });
     let entry_dims = card.sizes.last().map_or((0, 0), |s| (s.width, s.height));
     let asked = card.asked();
@@ -929,7 +915,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
             e.width,
             e.height
         ),
-        None if card.unreadable => "After: can't be measured".to_string(),
+        None if card.unreadable => "After: cannot be measured".to_string(),
         None => format!("After: measuring… · {} × {}", asked.width, asked.height),
     };
     ui.vertical(|ui| {

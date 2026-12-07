@@ -26,7 +26,7 @@ use crate::session::{EditInk, EditorSession, InkLog};
 use crate::snap;
 use crate::theme::{self, color, icon};
 use crate::tools::{self, ClickCreate, Tool};
-use crate::ui::{Frame2, color_to_egui};
+use crate::ui::{self, Frame2, color_to_egui};
 use crate::view::Camera;
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
@@ -1120,7 +1120,7 @@ const SET_TAB_PAD: egui::Vec2 = egui::vec2(6.0, 3.0);
 /// A frame tag's point size.
 const LABEL_PT: f32 = crate::ui::SMALL_PT;
 
-/// The padding inside a main's chip: its tag on a neutral ground.
+/// The padding inside a main's chip: its tag on the `COMPONENT` ground.
 const CHIP_PAD: egui::Vec2 = egui::vec2(4.0, 2.0);
 
 /// The radius of a selected set's `+` disc on its bottom edge, in points.
@@ -1140,6 +1140,10 @@ const HANDLE_PX: f32 = 7.0;
 /// The handle's border. Handles are hollow, since a filled square hides the
 /// corner it is there to place.
 const HANDLE_STROKE_PX: f32 = 2.0;
+/// The ring round the layer a click would take or a drop would land in (the
+/// hover outline, a pick's, the key object's, a drop target's): one weight, so
+/// "this one" reads the same whichever tool asks.
+const HOVER_RING_PX: f32 = 3.0;
 /// The crop window's dash: length, gap, and weight. Heavier than the selection
 /// hairline so the crop box never reads as the selection box.
 const CROP_DASH_PX: f32 = 6.0;
@@ -1291,6 +1295,9 @@ pub(crate) const SNAP_TARGET_LIMIT: usize = 200;
 const ROTATE_SNAP: f64 = std::f64::consts::FRAC_PI_2 / 6.0;
 /// Type size for the pivot marker's glyph; the crosshair inks about `size - 4`.
 const PIVOT_GLYPH_PX: f32 = 22.0;
+/// From the top of the pivot marker's glyph up to the centre of the pill naming its
+/// position.
+const PIVOT_BADGE_LIFT: f32 = 9.0;
 /// How close the pointer must be to grab the pivot marker — a corner handle's
 /// distance, since the pivot beats the handles.
 const PIVOT_PICK_PX: f32 = 9.0;
@@ -2549,12 +2556,15 @@ impl MastikApp {
         // A mirror axis's pill, which covers the canvas, and its drag wherever it goes.
         let grip = ctx.pointer_hover_pos().filter(|_| resp.contains_pointer());
         if let Some(grip) = self.mirror_grip(grip) {
-            ctx.set_cursor_icon(match grip {
-                crate::mirror::Grip::Axis(true) => egui::CursorIcon::ResizeHorizontal,
-                crate::mirror::Grip::Axis(false) => egui::CursorIcon::ResizeVertical,
-                crate::mirror::Grip::Centre => egui::CursorIcon::Move,
-            });
-            ctx.set_cursor_image(None);
+            // An axis pill wears the drawn resize cursor every other canvas
+            // handle does.
+            let (icon, bitmap) = match grip {
+                crate::mirror::Grip::Axis(true) => resize_cursor(egui::vec2(1.0, 0.0)),
+                crate::mirror::Grip::Axis(false) => resize_cursor(egui::vec2(0.0, 1.0)),
+                crate::mirror::Grip::Centre => (egui::CursorIcon::Move, None),
+            };
+            ctx.set_cursor_icon(icon);
+            ctx.set_cursor_image(bitmap.and_then(|b| self.cursors.image(ctx, b)));
             return;
         }
         // `hovered` goes false once a drag leaves the widget.
@@ -4237,7 +4247,8 @@ impl MastikApp {
             } => {
                 let pivot = self.pivot_at(id, world);
                 if self.session.doc.get(id).is_some_and(|n| n.pivot() != pivot) {
-                    self.session.name_step("Move pivot", icon::CROSSHAIR_SIMPLE);
+                    self.session
+                        .name_step("Move origin", icon::CROSSHAIR_SIMPLE);
                     self.session
                         .commit(Transaction(vec![Operation::SetPivot { id, pivot }]));
                 }
@@ -5611,7 +5622,7 @@ impl MastikApp {
         if shape == Tool::Chart && self.chart_barred_here(world) {
             self.drag = Drag::None;
             self.session
-                .fail("A chart can't go inside a component, an instance or a mask");
+                .fail("A chart cannot go inside a component, an instance or a mask");
         }
     }
 
@@ -7953,7 +7964,7 @@ impl MastikApp {
 
     /// The angle a Shift-dragged handle stepped to: a dashed line through its anchor
     /// along it, both ways, in the snaps' red, and the angle on a pill beside the
-    /// anchor, counted anticlockwise from across as on a protractor.
+    /// anchor, counted as the pen's segment readout counts it.
     fn draw_handle_step(
         &self,
         painter: &egui::Painter,
@@ -7979,17 +7990,14 @@ impl MastikApp {
         }
         let reach = along.normalized() * (along.length() + HANDLE_STEP_OVERHANG_PX);
         let ink = egui::Stroke::new(1.0, color::MEASURE);
-        painter.extend(egui::Shape::dashed_line(
-            &[a - reach, a + reach],
-            ink,
-            4.0,
-            4.0,
-        ));
-        let degrees = (f64::from(-along.y)
+        ui::dashed_poly(painter, &[a - reach, a + reach], ink, ui::Dash::Trace);
+        // As [`segment_readout`] and the Rotation field count: clockwise from
+        // the right, since y grows down, −180…180. `+ 0.0` turns a `-0` into `0`.
+        let degrees = f64::from(along.y)
             .atan2(f64::from(along.x))
             .to_degrees()
-            .round() as i32)
-            .rem_euclid(360);
+            .round()
+            + 0.0;
         crate::ui::canvas_pill(
             painter,
             a + egui::vec2(SNAP_CHIP_GAP, -SNAP_CHIP_GAP),
@@ -8880,8 +8888,8 @@ impl MastikApp {
             .is_some_and(|b| b.contains(local))
     }
 
-    /// Whether this is a right-button drag that pans, under Settings' *Right click
-    /// to pan*. A right click that does not move is no drag, so it still opens the
+    /// Whether this is a right-button drag that pans, under Settings' *Right-click
+    /// to pan*. A right-click that does not move is no drag, so it still opens the
     /// context menu; a right press during another gesture cancels that gesture and
     /// sits out to its release (`gesture_cancelled`, asked here as well because a
     /// text session's input does not), so it never pans.
@@ -9380,7 +9388,7 @@ impl MastikApp {
             let Some(id) = self.text_layer_at(self.to_world(p, rect, ppp)) else {
                 return;
             };
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
             return;
         }
@@ -9394,7 +9402,7 @@ impl MastikApp {
         };
 
         // 3px, readable over any artwork; a component's in its own hue.
-        let stroke = egui::Stroke::new(3.0, chrome_hue(&self.session.doc, target));
+        let stroke = egui::Stroke::new(HOVER_RING_PX, chrome_hue(&self.session.doc, target));
         self.stroke_outlines(
             painter,
             target,
@@ -9419,7 +9427,7 @@ impl MastikApp {
             && let Some(path) = self.session.resolved.local_path(&self.session.doc, id)
             && let Some(world) = self.session.preview_world_transform(id)
         {
-            let stroke = egui::Stroke::new(1.5, color::accent());
+            let stroke = egui::Stroke::new(1.5, color::SELECT);
             for sub in self.flatten_to_screen(&(world * path), rect, ppp) {
                 painter.extend(sub.dashed(stroke, 6.0, 4.0));
             }
@@ -9428,7 +9436,7 @@ impl MastikApp {
             && let Some(p) = resp.hover_pos()
             && let Some(id) = self.blend_spine_at(self.to_world(p, rect, ppp))
         {
-            let stroke = egui::Stroke::new(3.0, color::accent());
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
         }
     }
@@ -9510,7 +9518,7 @@ impl MastikApp {
         let Some(p) = resp.hover_pos() else { return };
         match self.pattern_source_at(self.to_world(p, rect, ppp)) {
             Some(Ok(id)) => {
-                let stroke = egui::Stroke::new(3.0, color::accent());
+                let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
                 self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
             }
             Some(Err(why)) if self.session.status().text != why.message() => {
@@ -9543,7 +9551,7 @@ impl MastikApp {
             && let Some(p) = resp.hover_pos()
             && let Some(id) = self.brush_shape_at(self.to_world(p, rect, ppp))
         {
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
         }
     }
@@ -9579,7 +9587,7 @@ impl MastikApp {
             .chain(&bar_lit)
             .chain(&script_lit);
         for (&id, width) in panels
-            .map(|id| (id, 3.0))
+            .map(|id| (id, HOVER_RING_PX))
             .chain(box_ids.iter().map(|id| (id, if soft { 1.0 } else { 3.0 })))
         {
             let stroke = egui::Stroke::new(width, chrome_hue(&self.session.doc, id));
@@ -9870,16 +9878,8 @@ impl MastikApp {
             None => None,
         };
         for (k, h) in s.handles().into_iter().enumerate() {
-            let (fill, ring) = match held == Some(k) {
-                true => (color::SELECT, color::POINT),
-                false => (color::POINT, color::SELECT),
-            };
-            painter.circle(
-                self.to_screen(h, rect, ppp),
-                crate::shape_handles::DOT_R,
-                fill,
-                egui::Stroke::new(1.5, ring),
-            );
+            let at = self.to_screen(h, rect, ppp);
+            paint_dot_handle(painter, at, crate::shape_handles::DOT_R, held == Some(k));
         }
         // The value beside the pointer, as a shape dot's drag says it.
         if matches!(s.grab, Some(crate::warp::Grab::Bend))
@@ -9938,7 +9938,7 @@ impl MastikApp {
         if !self.shown_visible(key) {
             return;
         }
-        let stroke = egui::Stroke::new(3.0, color::KEY);
+        let stroke = egui::Stroke::new(HOVER_RING_PX, color::KEY);
         self.stroke_outlines(painter, key, rect, ppp, stroke, self.outline_view(stroke));
     }
 
@@ -9953,10 +9953,6 @@ impl MastikApp {
         ppp: f32,
         offset: egui::Vec2,
     ) {
-        /// The guide extension's dash.
-        const DASH: f32 = 3.0;
-        const GAP: f32 = 3.0;
-
         let stroke = egui::Stroke::new(1.0, color::SELECT_DIM);
         for id in self.session.selection.ids() {
             let Some(layout) = self.session.preview_text_layout(*id) else {
@@ -9973,9 +9969,7 @@ impl MastikApp {
             // `Shape::dashed_line` takes a polyline, so repeat the first corner.
             let mut closed: Vec<egui::Pos2> = quad.iter().map(|p| *p + offset).collect();
             closed.push(closed[0]);
-            for shape in egui::Shape::dashed_line(&closed, stroke, DASH, GAP) {
-                painter.add(shape);
-            }
+            ui::dashed_poly(painter, &closed, stroke, ui::Dash::Trace);
         }
     }
 
@@ -10631,10 +10625,7 @@ impl MastikApp {
                 words(&mut job, &clash, 3.0, theme::text::strong());
             } else if self.session.selection.contains(id) {
                 let n = mastik_core::variant::variants(doc, id).len();
-                let count = match n {
-                    1 => "1 variant".to_string(),
-                    n => format!("{n} variants"),
-                };
+                let count = crate::ui::count(n, "variant");
                 words(&mut job, &count, 8.0, theme::text::dim());
             }
         } else if is_main {
@@ -10649,10 +10640,7 @@ impl MastikApp {
             mode_word(&mut job, color::COMPONENT_INK_DIM);
             if self.session.selection.contains(id) {
                 let n = self.instances_of(id).len();
-                let count = match n {
-                    1 => "1 instance".to_string(),
-                    n => format!("{n} instances"),
-                };
+                let count = crate::ui::count(n, "instance");
                 words(&mut job, &count, 8.0, color::COMPONENT_INK_DIM);
             }
         } else if mastik_core::component::instance_root(doc, id) == Some(id) {
@@ -10671,7 +10659,7 @@ impl MastikApp {
                     4.0,
                     egui::Color32::PLACEHOLDER,
                 );
-                words(&mut job, "· Esc to exit", 4.0, color::COMPONENT_DIM);
+                words(&mut job, "· Esc to leave", 4.0, color::COMPONENT_DIM);
             } else {
                 words(&mut job, &shown, 4.0, egui::Color32::PLACEHOLDER);
                 mode_word(&mut job, color::COMPONENT_DIM);
@@ -10701,6 +10689,16 @@ impl MastikApp {
             );
             mode_word(&mut job, ground_text(self.session.preview_ground(), 179));
         }
+        // No wider than the frame's top edge, so a long name never runs over the
+        // next frame's tag; a tag always keeps room for its glyph and a few letters.
+        let quad = self.selection_quad(id, rect, ppp)?;
+        let edge = (quad[1] - quad[0]).length() - INSET_X;
+        job.wrap = egui::text::TextWrapping {
+            max_width: edge.max(PT * 4.0),
+            max_rows: 1,
+            break_anywhere: true,
+            overflow_character: Some('…'),
+        };
         let galley = ui.painter().layout_job(job);
         let size = galley.size();
         if is_set || is_list {
@@ -10771,21 +10769,35 @@ impl MastikApp {
     }
 
     /// A selected set's `+`: a disc on its bottom edge's middle, in the tab's
-    /// ground and border; a click adds a variant. Drawn over the selection outline.
+    /// ground and border, lifted by the hover ground under the pointer as a
+    /// floating button is; a click adds a variant. Drawn over the selection outline.
     fn draw_set_plus(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
         let Some((_, at)) = self.set_plus(rect, ppp) else {
             return;
         };
+        let hovered = painter
+            .ctx()
+            .pointer_hover_pos()
+            .is_some_and(|p| p.distance(at) <= SET_PLUS_R + PICK_SLOP_PX);
         painter.circle(
             at,
             SET_PLUS_R,
             theme::color::card(),
             egui::Stroke::new(1.0, theme::color::card_border()),
         );
-        let s = egui::Stroke::new(1.5, theme::text::strong());
-        let arm = SET_PLUS_R * 0.5;
-        painter.line_segment([at - egui::vec2(arm, 0.0), at + egui::vec2(arm, 0.0)], s);
-        painter.line_segment([at - egui::vec2(0.0, arm), at + egui::vec2(0.0, arm)], s);
+        if hovered {
+            painter.circle_filled(at, SET_PLUS_R - 0.5, color::hover());
+        }
+        painter.text(
+            at,
+            egui::Align2::CENTER_CENTER,
+            icon::PLUS,
+            theme::icon_font(crate::ui::CLOSE_GLYPH_PT),
+            match hovered {
+                true => color::text(),
+                false => theme::text::strong(),
+            },
+        );
     }
 
     /// The components chrome over the artwork, violet so that it reads over any
@@ -10822,12 +10834,8 @@ impl MastikApp {
             return;
         };
         let edge = egui::Stroke::new(1.0, color::COMPONENT);
-        painter.extend(egui::Shape::dashed_line(
-            &[q[0], q[1], q[2], q[3], q[0]],
-            edge,
-            4.0,
-            3.0,
-        ));
+        let closed = [q[0], q[1], q[2], q[3], q[0]];
+        ui::dashed_poly(painter, &closed, edge, ui::Dash::Outline);
     }
 
     /// Every frame's name, drawn under the selection chrome.
@@ -11138,7 +11146,7 @@ impl MastikApp {
                 _ => {}
             }
         }
-        let stroke = egui::Stroke::new(3.0, color::SELECT);
+        let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
         for frame in seen {
             // Committed, or a selected frame's outline would ride the drag.
             if let Some(quad) = self.committed_quad(frame, rect, ppp) {
@@ -11180,12 +11188,8 @@ impl MastikApp {
                 Point::new(bx.x0, bx.y0),
             ]
             .map(|c| self.to_screen(*world * c, rect, ppp));
-            painter.extend(egui::Shape::dashed_line(
-                &corners,
-                egui::Stroke::new(1.5, color::SELECT),
-                4.0,
-                3.0,
-            ));
+            let stroke = egui::Stroke::new(1.5, color::SELECT);
+            ui::dashed_poly(painter, &corners, stroke, ui::Dash::Outline);
         }
     }
 
@@ -11318,7 +11322,12 @@ impl MastikApp {
             let stroke = egui::Stroke::new(1.0, color::SELECT_DIM);
             for (a, b, explicit) in lines.lines {
                 let [a, b] = [a, b].map(|p| self.to_screen(world * p, rect, ppp) + offset);
-                let (dash, gap) = if explicit { (4.0, 3.0) } else { (1.5, 2.5) };
+                // An implicit track's line is dotted, finer than any dash, so it
+                // reads as less than the lines the person wrote.
+                let (dash, gap) = match explicit {
+                    true => ui::Dash::Outline.on_off(),
+                    false => (1.5, 2.5),
+                };
                 if let Some(ends) = Self::dashed_in_view(a, b, rect, dash + gap) {
                     painter.extend(egui::Shape::dashed_line(&ends, stroke, dash, gap));
                 }
@@ -12700,8 +12709,6 @@ impl MastikApp {
     /// mode's way to write them. An `Area` like [`Self::origin_fields`], so egui routes
     /// the press itself (`overlay_claim`); upright, as a widget cannot rotate.
     fn crop_exit_pill(&mut self, ui: &mut egui::Ui, rect: egui::Rect, ppp: f32) -> Option<()> {
-        // A white wash: the ground is the accent, so there is no darker tier.
-        let hover = egui::Color32::from_white_alpha(26);
         let (id, fill) = self.edited_image()?;
         let (edge, _) = self.badge_placement(rect, ppp, egui::Vec2::ZERO)?;
         // The held shape is named on the canvas too, where the drag happens;
@@ -12725,10 +12732,7 @@ impl MastikApp {
             .show(ui.ctx(), |ui| {
                 // Allocated: the `Area`'s own response never reports a hover.
                 let (r, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                let hue = match resp.hovered() {
-                    true => color::BADGE.blend(hover),
-                    false => color::BADGE,
-                };
+                let hue = crate::ui::pill_hue(color::BADGE, resp.hovered());
                 crate::ui::canvas_pill(ui.painter(), r.min, egui::Align2::LEFT_TOP, &word, hue);
                 // No pointing hand (§9.2): the wash above is the hover answer.
                 done = resp.clicked();
@@ -12856,7 +12860,7 @@ impl MastikApp {
         let kind = self.session.display_node(id).map(|n| n.kind().clone())?;
         let pivot = origin_pivot(&kind, box_, x_pct, y_pct);
         self.named_valve(
-            "Move pivot",
+            "Move origin",
             icon::CROSSHAIR_SIMPLE,
             &resp,
             Transaction(vec![Operation::SetPivot { id, pivot }]),
@@ -13102,7 +13106,7 @@ impl MastikApp {
             && let Some(name) = data_file
             && let Some(instance) = at.and_then(|p| self.list_drop_target(p))
         {
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(
                 painter,
                 instance,
@@ -13131,7 +13135,7 @@ impl MastikApp {
         // The hover outline's weight and hue, so it does not read as selected.
         let anchor = match replacing {
             Some((id, _)) => {
-                let stroke = egui::Stroke::new(3.0, color::SELECT);
+                let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
                 self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
                 self.session.preview_world_bounds(id).map(|b| b.center())
             }
@@ -13149,7 +13153,7 @@ impl MastikApp {
             Some(quad) => {
                 painter.add(egui::Shape::closed_line(
                     quad.to_vec(),
-                    egui::Stroke::new(3.0, color::SELECT),
+                    egui::Stroke::new(HOVER_RING_PX, color::SELECT),
                 ));
             }
             None => {
@@ -13311,6 +13315,18 @@ fn crop_chrome(window: &[egui::Pos2], picture: Option<&[egui::Pos2]>) -> Vec<egu
     out
 }
 
+/// A round handle on the canvas, `r` across its middle: the handle white ringed
+/// in the selection blue at rest, the two swapped while `taken` (held, or the
+/// one a click would take). A shape's dots, warp's handles, a centre dot and
+/// prototype mode's knobs all wear it.
+pub(crate) fn paint_dot_handle(painter: &egui::Painter, at: egui::Pos2, r: f32, taken: bool) {
+    let (fill, ring) = match taken {
+        true => (color::SELECT, color::POINT),
+        false => (color::POINT, color::SELECT),
+    };
+    painter.circle(at, r, fill, egui::Stroke::new(1.5, ring));
+}
+
 /// A path anchor's mark: a filled disc with a hairline rim, [`POINT_PX`] across.
 ///
 /// One drawing for both tools, so a path does not change appearance when it
@@ -13368,7 +13384,7 @@ fn paint_pivot(painter: &egui::Painter, at: egui::Pos2, marker: Marker) {
 fn paint_pivot_badge(painter: &egui::Painter, at: egui::Pos2, name: &str) {
     crate::ui::canvas_pill(
         painter,
-        at - egui::vec2(0.0, PIVOT_GLYPH_PX * 0.5 + 9.0),
+        at - egui::vec2(0.0, PIVOT_GLYPH_PX * 0.5 + PIVOT_BADGE_LIFT),
         egui::Align2::CENTER_CENTER,
         name,
         color::BADGE,
@@ -14709,7 +14725,7 @@ mod tests {
         assert!(main_node.children().is_empty(), "nothing made");
         assert_eq!(
             app.session.status().text,
-            "A chart can't go inside a component, an instance or a mask",
+            "A chart cannot go inside a component, an instance or a mask",
             "the tool's words"
         );
     }
@@ -21640,10 +21656,10 @@ mod frame_menu_door_tests {
                 if c.fill == theme::color::card() && c.center == at && c.radius == SET_PLUS_R)),
             "the disc on the set's bottom edge"
         );
-        assert_eq!(
-            segments(&chrome, theme::text::strong()),
-            2,
-            "and its two arms"
+        assert!(
+            chrome.iter().any(|s| matches!(s, egui::Shape::Text(t)
+                if t.galley.text() == icon::PLUS && t.visual_bounding_rect().contains(at))),
+            "and the plus glyph on it"
         );
     }
 
@@ -21785,7 +21801,7 @@ mod frame_menu_door_tests {
         let text = tag(&app, inst);
         assert!(
             text.contains("Editing Mine")
-                && text.ends_with("Esc to exit")
+                && text.ends_with("Esc to leave")
                 && !text.contains("Board"),
             "entered, how to leave: {text:?}"
         );

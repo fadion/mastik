@@ -529,6 +529,10 @@ const PILL: egui::Vec2 = egui::vec2(16.0, 10.0);
 /// The centre's grip across, in screen pt.
 const CENTRE_GRIP: f32 = 14.0;
 
+/// A reflecting centre's mirror line between two slice lines: dotted, finer
+/// than the slices' axis dash, so the two kinds of line read apart.
+const MID_DOTS: (f32, f32) = (1.0, 4.0);
+
 /// Whether the primary button holds a mirror grip `resp`: only the left button
 /// moves an axis or the centre, as it moves a layer.
 fn primary_grab(ui: &egui::Ui, resp: &egui::Response) -> bool {
@@ -1023,12 +1027,8 @@ impl MastikApp {
         let mut pills = Vec::new();
         if axes.vertical() {
             let x = at_s.x;
-            painter.extend(egui::Shape::dashed_line(
-                &[egui::pos2(x, span.top()), egui::pos2(x, span.bottom())],
-                line,
-                6.0,
-                4.0,
-            ));
+            let axis = [egui::pos2(x, span.top()), egui::pos2(x, span.bottom())];
+            crate::ui::dashed_poly(painter, &axis, line, crate::ui::Dash::Axis);
             pills.push((
                 true,
                 egui::Rect::from_center_size(egui::pos2(x, span.top() + 2.0 + PILL.y / 2.0), PILL),
@@ -1036,12 +1036,8 @@ impl MastikApp {
         }
         if axes.horizontal() {
             let y = at_s.y;
-            painter.extend(egui::Shape::dashed_line(
-                &[egui::pos2(span.left(), y), egui::pos2(span.right(), y)],
-                line,
-                6.0,
-                4.0,
-            ));
+            let axis = [egui::pos2(span.left(), y), egui::pos2(span.right(), y)];
+            crate::ui::dashed_poly(painter, &axis, line, crate::ui::Dash::Axis);
             let r = egui::Rect::from_center_size(
                 egui::pos2(span.left() + 2.0 + PILL.x / 2.0, y),
                 egui::vec2(PILL.y, PILL.x),
@@ -1053,12 +1049,9 @@ impl MastikApp {
             let id = ui.scope_id().with(("mirror-axis", vertical));
             let hit = r.expand(3.0);
             self.mirror_grips.pills.push((Grip::Axis(vertical), hit));
+            // Its cursor is `canvas_cursor`'s, the drawn resize one.
             let resp = ui
                 .interact(hit, id, egui::Sense::click_and_drag())
-                .on_hover_cursor(match vertical {
-                    true => egui::CursorIcon::ResizeHorizontal,
-                    false => egui::CursorIcon::ResizeVertical,
-                })
                 .on_hover_text("Drag to move the axis · double-click to put it back");
             if self.grip_pans(ui, &resp) {
                 continue;
@@ -1131,7 +1124,11 @@ impl MastikApp {
             for (angle, mid) in slice_lines(mirror) {
                 let d = mastik_core::kurbo::Vec2::new(angle.cos(), angle.sin());
                 let [a, z] = ends(c, c + d * reach);
-                let (on, off) = if mid { (1.0, 4.0) } else { (6.0, 4.0) };
+                let (on, off) = if mid {
+                    MID_DOTS
+                } else {
+                    crate::ui::Dash::Axis.on_off()
+                };
                 painter.extend(egui::Shape::dashed_line(&[a, z], line, on, off));
             }
             return;
@@ -1139,12 +1136,12 @@ impl MastikApp {
         if mirror.axes.vertical() {
             let x = mirror.at.x;
             let [a, z] = ends(Point::new(x, b.y0 - over), Point::new(x, b.y1 + over));
-            painter.extend(egui::Shape::dashed_line(&[a, z], line, 6.0, 4.0));
+            crate::ui::dashed_poly(painter, &[a, z], line, crate::ui::Dash::Axis);
         }
         if mirror.axes.horizontal() {
             let y = mirror.at.y;
             let [a, z] = ends(Point::new(b.x0 - over, y), Point::new(b.x1 + over, y));
-            painter.extend(egui::Shape::dashed_line(&[a, z], line, 6.0, 4.0));
+            crate::ui::dashed_poly(painter, &[a, z], line, crate::ui::Dash::Axis);
         }
     }
 
@@ -1184,7 +1181,11 @@ impl MastikApp {
             if !t.is_finite() || t <= 0.0 {
                 continue;
             }
-            let (on, off) = if mid { (1.0, 4.0) } else { (6.0, 4.0) };
+            let (on, off) = if mid {
+                MID_DOTS
+            } else {
+                crate::ui::Dash::Axis.on_off()
+            };
             painter.extend(egui::Shape::dashed_line(&[c, c + d * t], line, on, off));
         }
         // The grip: an accent disc ringed and dotted in the canvas's handle white.
@@ -1397,6 +1398,8 @@ impl MastikApp {
         // The five choices, the copies field (a labelled control, about two rows)
         // and *Reset*.
         let rows = Axes::ALL.len() + 2 + 1;
+        // A fixed width: the flyout holds the *Copies* field, which sets it,
+        // not only rows to measure.
         let card = ui::flyout(id, button, 200.0)
             .order(egui::Order::Foreground)
             .show(ctx, (rows, 1), |ui| {

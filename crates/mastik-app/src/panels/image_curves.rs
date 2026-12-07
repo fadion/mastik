@@ -707,7 +707,8 @@ impl MastikApp {
                 let reason = field_reason(pick, axis);
                 let blank = at.is_none();
                 let mut v = at.map_or(0.0, |p| f64::from(p[axis]) * 100.0);
-                let field = ui::disable_unless(ui, reason.is_none(), |ui| {
+                let why = reason.unwrap_or_default();
+                let field = ui::disable_unless_why(ui, reason.is_none(), why, |ui| {
                     ui::value_field(
                         ui,
                         egui::vec2(half, ui::CONTROL_H),
@@ -723,23 +724,15 @@ impl MastikApp {
                     )
                 })
                 .inner;
-                match (reason, pick, at) {
-                    (None, Some(h), Some(to)) => {
-                        let next = typed(&a, ch, h, to, axis, v);
-                        landed = next;
-                        self.valve_slot(
-                            &field,
-                            id,
-                            slot,
-                            paint::map_image(brush, |r| r.adjust = next),
-                        );
-                    }
-                    (Some(why), ..) => {
-                        // A disabled widget reports no hover; a claimant over it does.
-                        ui.interact(field.rect, field.id.with("why"), egui::Sense::empty())
-                            .on_hover_text(why);
-                    }
-                    _ => {}
+                if let (None, Some(h), Some(to)) = (reason, pick, at) {
+                    let next = typed(&a, ch, h, to, axis, v);
+                    landed = next;
+                    self.valve_slot(
+                        &field,
+                        id,
+                        slot,
+                        paint::map_image(brush, |r| r.adjust = next),
+                    );
                 }
             }
         });

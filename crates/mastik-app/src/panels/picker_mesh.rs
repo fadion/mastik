@@ -28,9 +28,10 @@ impl MastikApp {
             return;
         };
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             // As the radial's CX and CY split the room the ends button leaves.
-            let fw = (ui.available_width() - 7.0 - (ui::CONTROL_H + 7.0)) / 2.0;
+            let fw = (ui.available_width() - ui::CARD_COL_GAP - (ui::CONTROL_H + ui::CARD_COL_GAP))
+                / 2.0;
             // The two edge lines are always there and never counted.
             const EDGES: usize = 2;
             let inner = |n: usize| (n - EDGES) as f64;
