@@ -2040,29 +2040,12 @@ impl MastikApp {
                 }
             }
             Act::Duplicate(id) => {
-                // The document's own only: a kit's rows are inert (D1038 G), and
-                // a copy of one would carry its kit's columns (§15 D1064).
-                let Some(v) = table.get(id).filter(|v| v.origin.is_none()) else {
+                let Some(op) = var::duplicate_ops(table, &mut self.session.ids, id) else {
                     return;
-                };
-                let taken: Vec<&str> = match table.collection_of(v.id) {
-                    Some(c) => table.of_collection(c.id).map(|v| v.name.as_str()).collect(),
-                    None => Vec::new(),
-                };
-                let stem = format!("{} copy", v.name);
-                let name = if taken.contains(&stem.as_str()) {
-                    var::numbered_name(&taken, &stem, 2)
-                } else {
-                    stem
-                };
-                let copy = Variable {
-                    id: self.session.ids.mint_var(),
-                    name,
-                    ..v.clone()
                 };
                 self.session
                     .name_step("Duplicate variable", icon::COPY_SIMPLE);
-                self.commit_edit(Transaction(vec![Operation::AddVariable { var: copy }]));
+                self.commit_edit(Transaction(vec![op]));
             }
             // Armed after a right-click's cancel is answered, so the frame it
             // lands on cannot re-arm it.
@@ -2136,12 +2119,7 @@ impl MastikApp {
                 }
             }
             Act::NewCollection => {
-                let taken: Vec<&str> = table
-                    .collections()
-                    .iter()
-                    .map(|c| c.name.as_str())
-                    .collect();
-                let name = var::numbered_name(&taken, "Collection", table.collections().len() + 1);
+                let name = var::new_collection_name(table);
                 let (id, mode) = (
                     self.session.ids.mint_collection(),
                     self.session.ids.mint_mode(),
@@ -2190,12 +2168,7 @@ impl MastikApp {
                     .iter()
                     .map(|c| c.name.as_str())
                     .collect();
-                let stem = format!("{} copy", col.name);
-                let name = if taken.contains(&stem.as_str()) {
-                    var::numbered_name(&taken, &stem, 2)
-                } else {
-                    stem
-                };
+                let name = var::copy_name(&taken, &col.name);
                 let ops = var::duplicate_collection_ops(doc, c, &name, &mut self.session.ids);
                 if !ops.is_empty() {
                     self.session
@@ -2251,51 +2224,21 @@ impl MastikApp {
                 }
             },
             Act::MoveTo(v, to) => {
-                let mut ops = Vec::new();
-                let target = match to {
-                    Some(c) => c,
-                    None => {
-                        // Into a new collection, named after the one it leaves.
-                        let taken: Vec<&str> = table
-                            .collections()
-                            .iter()
-                            .map(|c| c.name.as_str())
-                            .collect();
-                        let name =
-                            var::numbered_name(&taken, "Collection", table.collections().len() + 1);
-                        let (id, mode) = (
-                            self.session.ids.mint_collection(),
-                            self.session.ids.mint_mode(),
-                        );
-                        let index = table.collections().len();
-                        // The new one's first mode takes the source's first's name,
-                        // so the move keeps the default's value by name too.
-                        let mut add = var::new_collection_ops(id, mode, &name, index);
-                        if let (Some(Operation::AddCollection { collection, .. }), Some(first)) = (
-                            add.first_mut(),
-                            table.collection_of(v).and_then(|c| c.modes.first()),
-                        ) {
-                            collection.modes[0].name = first.name.clone();
-                        }
-                        ops.extend(add);
-                        id
-                    }
+                let planned = match to {
+                    Some(c) => var::move_ops(doc, &[v], c).map(|ops| (ops, c)),
+                    None => Ok(var::move_to_new_collection_ops(
+                        doc,
+                        &mut self.session.ids,
+                        &[v],
+                    )),
                 };
-                // Planned against the document with the new collection in it.
-                let mut scratch = doc.clone();
-                if !ops.is_empty() && scratch.apply(&Transaction(ops.clone())).is_err() {
-                    return;
-                }
-                match var::move_ops(&scratch, &[v], target) {
+                match planned {
                     Err(clash) => self.session.info(format!(
                         "{clash} is already in {}.",
-                        scratch
-                            .variables()
-                            .collection(target)
+                        to.and_then(|c| table.collection(c))
                             .map_or("", |c| c.name.as_str())
                     )),
-                    Ok(moves) => {
-                        ops.extend(moves);
+                    Ok((ops, target)) => {
                         self.session.name_step("Move variable", icon::DATABASE);
                         if self.commit_edit(Transaction(ops)) {
                             let root = collapsed_key(&self.session.doc);

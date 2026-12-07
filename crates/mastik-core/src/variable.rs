@@ -3500,10 +3500,24 @@ pub fn move_ops(
     to: CollectionId,
 ) -> Result<Vec<crate::Operation>, String> {
     let t = doc.variables();
+    match t.collection(to) {
+        Some(target) => move_into(t, vars, target),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// [`move_ops`] into `target`, which `t` may not hold yet (a collection the
+/// same transaction adds).
+fn move_into(
+    t: &Variables,
+    vars: &[VarId],
+    target: &Collection,
+) -> Result<Vec<crate::Operation>, String> {
     // A collection with no mode has no column to take the cells.
-    let Some(target) = t.collection(to).filter(|c| !c.modes.is_empty()) else {
+    if target.modes.is_empty() {
         return Ok(Vec::new());
-    };
+    }
+    let to = target.id;
     let mut ops = Vec::new();
     let mut taken: Vec<&str> = t.of_collection(to).map(|o| o.name.as_str()).collect();
     for &id in vars {
@@ -4079,6 +4093,73 @@ pub fn numbered_name(taken: &[&str], stem: &str, from: usize) -> String {
         .map(|n| format!("{stem} {n}"))
         .find(|c| !taken.contains(&c.as_str()))
         .expect("an unbounded range has a free name")
+}
+
+/// The name a new collection takes: *Collection N*, the first free past the
+/// collections there are.
+pub fn new_collection_name(t: &Variables) -> String {
+    let taken: Vec<&str> = t.collections().iter().map(|c| c.name.as_str()).collect();
+    numbered_name(&taken, "Collection", t.collections().len() + 1)
+}
+
+/// The name a copy of `name` takes beside `taken`: *‹name› copy*, else the first
+/// free *‹name› copy N* from 2.
+pub fn copy_name(taken: &[&str], name: &str) -> String {
+    let stem = format!("{name} copy");
+    match taken.contains(&stem.as_str()) {
+        true => numbered_name(taken, &stem, 2),
+        false => stem,
+    }
+}
+
+/// *Duplicate*: a copy of the document's own variable `id` in its collection,
+/// named by [`copy_name`]. `None` for a kit's variable, whose rows are inert
+/// and whose copy would carry its kit's columns, or one not there.
+pub fn duplicate_ops(
+    t: &Variables,
+    ids: &mut crate::IdSource,
+    id: VarId,
+) -> Option<crate::Operation> {
+    let v = t.get(id).filter(|v| v.origin.is_none())?;
+    let taken: Vec<&str> = match t.collection_of(v.id) {
+        Some(c) => t.of_collection(c.id).map(|v| v.name.as_str()).collect(),
+        None => Vec::new(),
+    };
+    Some(crate::Operation::AddVariable {
+        var: Variable {
+            id: ids.mint_var(),
+            name: copy_name(&taken, &v.name),
+            ..v.clone()
+        },
+    })
+}
+
+/// *Move to* a new collection: one named by [`new_collection_name`], its one
+/// mode named after the first variable's collection's first mode so the move
+/// keeps that mode's values by name, then [`move_ops`] into it, planned without
+/// applying the new collection first. The ops and the new collection's id.
+pub fn move_to_new_collection_ops(
+    doc: &crate::Document,
+    ids: &mut crate::IdSource,
+    vars: &[VarId],
+) -> (Vec<crate::Operation>, CollectionId) {
+    let t = doc.variables();
+    let (id, mode) = (ids.mint_collection(), ids.mint_mode());
+    let mut ops = new_collection_ops(id, mode, &new_collection_name(t), t.collections().len());
+    let first = vars
+        .first()
+        .and_then(|v| t.collection_of(*v))
+        .and_then(|c| c.modes.first());
+    let mut moves = Vec::new();
+    if let Some(crate::Operation::AddCollection { collection, .. }) = ops.first_mut() {
+        if let Some(first) = first {
+            collection.modes[0].name = first.name.clone();
+        }
+        // A new collection holds no name, so nothing clashes.
+        moves = move_into(t, vars, collection).unwrap_or_default();
+    }
+    ops.extend(moves);
+    (ops, id)
 }
 
 /// Why `name` cannot name a variable of collection `c` (`except` the one being

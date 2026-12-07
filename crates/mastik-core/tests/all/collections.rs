@@ -465,6 +465,31 @@ fn moving_a_variable_keeps_its_bindings() {
     );
 }
 
+/// **Move to a new collection** names it after the collections there are, gives
+/// its one mode the source's first mode's name, and carries that mode's cell.
+/// flip: `move_to_new_collection_ops` keeping the new mode's own name → fails
+/// at "named after the source's first mode".
+#[test]
+fn moving_into_a_new_collection_keeps_the_first_modes_name_and_value() {
+    let mut f = fixture();
+    let compact = f.doc.variables().get(f.radius).unwrap().cells[&f.compact].clone();
+    let (ops, made) = variable::move_to_new_collection_ops(&f.doc, &mut f.ids, &[f.radius]);
+    f.doc.apply(&Transaction(ops)).expect("moved");
+    let t = f.doc.variables();
+    let col = t.collection(made).expect("made");
+    assert_eq!(col.name, "Collection 3");
+    assert_eq!(
+        col.modes
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Compact"],
+        "named after the source's first mode"
+    );
+    assert_eq!(t.collection_of(f.radius).map(|c| c.id), Some(made));
+    assert_eq!(t.get(f.radius).unwrap().cells[&col.modes[0].id], compact);
+}
+
 /// **Deleting a collection** detaches its users to what they drew, returns
 /// frames set to its modes to *Inherit* for it, and one undo puts it all back.
 #[test]
