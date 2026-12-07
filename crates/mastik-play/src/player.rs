@@ -749,18 +749,12 @@ impl Player {
             }
         }
         for &set in sets {
-            let Some(table) = self.doc.data_set(set).map(|d| d.table.clone()) else {
+            if self.doc.data_set(set).is_none() {
                 continue;
-            };
+            }
             let charts: Vec<mastik_core::Operation> = list::charts_over(&self.doc, set)
                 .into_iter()
-                .filter_map(|id| {
-                    let chart = self.doc.get(id)?.chart()?;
-                    (chart.table != table).then(|| mastik_core::Operation::SetChart {
-                        id,
-                        chart: Some(Box::new(chart.reading(set, &table))),
-                    })
-                })
+                .filter_map(|id| list::chart_follow_op(&self.doc, id))
                 .collect();
             if !charts.is_empty()
                 && let Ok(out) = self.doc.apply(&Transaction(charts))

@@ -1728,16 +1728,21 @@ pub fn chart_follow_ops(doc: &Document, tx: &Transaction, dirty: &DirtySet) -> V
     charts.dedup();
     charts
         .into_iter()
-        .filter_map(|id| {
-            let chart = doc.get(id)?.chart()?;
-            let data = chart.data?;
-            let set = doc.data_set(data)?;
-            (chart.table != set.table).then(|| Operation::SetChart {
-                id,
-                chart: Some(Box::new(chart.reading(data, &set.table))),
-            })
-        })
+        .filter_map(|id| chart_follow_op(doc, id))
         .collect()
+}
+
+/// The `SetChart` that brings chart `id` back onto its data set's table, or
+/// `None` when it reads none, its set is missing, or it already shows it. The
+/// editor's [`chart_follow_ops`] and the player's table writes both ask it.
+pub fn chart_follow_op(doc: &Document, id: NodeId) -> Option<Operation> {
+    let chart = doc.get(id)?.chart()?;
+    let data = chart.data?;
+    let set = doc.data_set(data)?;
+    (chart.table != set.table).then(|| Operation::SetChart {
+        id,
+        chart: Some(Box::new(chart.reading(data, &set.table))),
+    })
 }
 
 /// The ops of `tx` that [`regenerate_in_history`] reads beside the dirty set: a
