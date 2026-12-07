@@ -1140,6 +1140,10 @@ const HANDLE_PX: f32 = 7.0;
 /// The handle's border. Handles are hollow, since a filled square hides the
 /// corner it is there to place.
 const HANDLE_STROKE_PX: f32 = 2.0;
+/// The ring round the layer a click would take or a drop would land in (the
+/// hover outline, a pick's, the key object's, a drop target's): one weight, so
+/// "this one" reads the same whichever tool asks.
+const HOVER_RING_PX: f32 = 3.0;
 /// The crop window's dash: length, gap, and weight. Heavier than the selection
 /// hairline so the crop box never reads as the selection box.
 const CROP_DASH_PX: f32 = 6.0;
@@ -9389,7 +9393,7 @@ impl MastikApp {
             let Some(id) = self.text_layer_at(self.to_world(p, rect, ppp)) else {
                 return;
             };
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
             return;
         }
@@ -9403,7 +9407,7 @@ impl MastikApp {
         };
 
         // 3px, readable over any artwork; a component's in its own hue.
-        let stroke = egui::Stroke::new(3.0, chrome_hue(&self.session.doc, target));
+        let stroke = egui::Stroke::new(HOVER_RING_PX, chrome_hue(&self.session.doc, target));
         self.stroke_outlines(
             painter,
             target,
@@ -9437,7 +9441,7 @@ impl MastikApp {
             && let Some(p) = resp.hover_pos()
             && let Some(id) = self.blend_spine_at(self.to_world(p, rect, ppp))
         {
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
         }
     }
@@ -9519,7 +9523,7 @@ impl MastikApp {
         let Some(p) = resp.hover_pos() else { return };
         match self.pattern_source_at(self.to_world(p, rect, ppp)) {
             Some(Ok(id)) => {
-                let stroke = egui::Stroke::new(3.0, color::SELECT);
+                let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
                 self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
             }
             Some(Err(why)) if self.session.status().text != why.message() => {
@@ -9552,7 +9556,7 @@ impl MastikApp {
             && let Some(p) = resp.hover_pos()
             && let Some(id) = self.brush_shape_at(self.to_world(p, rect, ppp))
         {
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
         }
     }
@@ -9588,7 +9592,7 @@ impl MastikApp {
             .chain(&bar_lit)
             .chain(&script_lit);
         for (&id, width) in panels
-            .map(|id| (id, 3.0))
+            .map(|id| (id, HOVER_RING_PX))
             .chain(box_ids.iter().map(|id| (id, if soft { 1.0 } else { 3.0 })))
         {
             let stroke = egui::Stroke::new(width, chrome_hue(&self.session.doc, id));
@@ -9879,16 +9883,8 @@ impl MastikApp {
             None => None,
         };
         for (k, h) in s.handles().into_iter().enumerate() {
-            let (fill, ring) = match held == Some(k) {
-                true => (color::SELECT, color::POINT),
-                false => (color::POINT, color::SELECT),
-            };
-            painter.circle(
-                self.to_screen(h, rect, ppp),
-                crate::shape_handles::DOT_R,
-                fill,
-                egui::Stroke::new(1.5, ring),
-            );
+            let at = self.to_screen(h, rect, ppp);
+            paint_dot_handle(painter, at, crate::shape_handles::DOT_R, held == Some(k));
         }
         // The value beside the pointer, as a shape dot's drag says it.
         if matches!(s.grab, Some(crate::warp::Grab::Bend))
@@ -9947,7 +9943,7 @@ impl MastikApp {
         if !self.shown_visible(key) {
             return;
         }
-        let stroke = egui::Stroke::new(3.0, color::KEY);
+        let stroke = egui::Stroke::new(HOVER_RING_PX, color::KEY);
         self.stroke_outlines(painter, key, rect, ppp, stroke, self.outline_view(stroke));
     }
 
@@ -11165,7 +11161,7 @@ impl MastikApp {
                 _ => {}
             }
         }
-        let stroke = egui::Stroke::new(3.0, color::SELECT);
+        let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
         for frame in seen {
             // Committed, or a selected frame's outline would ride the drag.
             if let Some(quad) = self.committed_quad(frame, rect, ppp) {
@@ -13129,7 +13125,7 @@ impl MastikApp {
             && let Some(name) = data_file
             && let Some(instance) = at.and_then(|p| self.list_drop_target(p))
         {
-            let stroke = egui::Stroke::new(3.0, color::SELECT);
+            let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
             self.stroke_outlines(
                 painter,
                 instance,
@@ -13158,7 +13154,7 @@ impl MastikApp {
         // The hover outline's weight and hue, so it does not read as selected.
         let anchor = match replacing {
             Some((id, _)) => {
-                let stroke = egui::Stroke::new(3.0, color::SELECT);
+                let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
                 self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
                 self.session.preview_world_bounds(id).map(|b| b.center())
             }
@@ -13176,7 +13172,7 @@ impl MastikApp {
             Some(quad) => {
                 painter.add(egui::Shape::closed_line(
                     quad.to_vec(),
-                    egui::Stroke::new(3.0, color::SELECT),
+                    egui::Stroke::new(HOVER_RING_PX, color::SELECT),
                 ));
             }
             None => {
@@ -13336,6 +13332,18 @@ fn crop_chrome(window: &[egui::Pos2], picture: Option<&[egui::Pos2]>) -> Vec<egu
         ));
     }
     out
+}
+
+/// A round handle on the canvas, `r` across its middle: the handle white ringed
+/// in the selection blue at rest, the two swapped while `taken` (held, or the
+/// one a click would take). A shape's dots, warp's handles, a centre dot and
+/// prototype mode's knobs all wear it.
+pub(crate) fn paint_dot_handle(painter: &egui::Painter, at: egui::Pos2, r: f32, taken: bool) {
+    let (fill, ring) = match taken {
+        true => (color::SELECT, color::POINT),
+        false => (color::POINT, color::SELECT),
+    };
+    painter.circle(at, r, fill, egui::Stroke::new(1.5, ring));
 }
 
 /// A path anchor's mark: a filled disc with a hairline rim, [`POINT_PX`] across.

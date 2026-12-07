@@ -3120,19 +3120,9 @@ impl MastikApp {
             for (edge, at, _) in knob_dots(q) {
                 let near = pointer.is_some_and(|p| edge_distance(q, edge, p) <= KNOB_REVEAL);
                 if hot == Some((id, edge)) {
-                    painter.circle(
-                        at,
-                        KNOB_HOT_R,
-                        color::SELECT,
-                        egui::Stroke::new(1.5, color::POINT),
-                    );
+                    crate::canvas::paint_dot_handle(painter, at, KNOB_HOT_R, true);
                 } else if near {
-                    painter.circle(
-                        at,
-                        KNOB_R,
-                        color::POINT,
-                        egui::Stroke::new(1.5, color::SELECT),
-                    );
+                    crate::canvas::paint_dot_handle(painter, at, KNOB_R, false);
                 }
             }
         }
@@ -3694,20 +3684,8 @@ impl MastikApp {
             let stroke = egui::Stroke::new(if hot { 2.0 } else { 1.0 }, color::SELECT);
             dashed(&[a, b], stroke);
             // Painted as a link dot is, at rest and taken.
-            match hot {
-                true => painter.circle(
-                    a,
-                    KNOB_HOT_R,
-                    color::SELECT,
-                    egui::Stroke::new(1.5, color::POINT),
-                ),
-                false => painter.circle(
-                    a,
-                    KNOB_R,
-                    color::POINT,
-                    egui::Stroke::new(1.5, color::SELECT),
-                ),
-            };
+            let r = if hot { KNOB_HOT_R } else { KNOB_R };
+            crate::canvas::paint_dot_handle(painter, a, r, hot);
             let (tag_at, align) = match side {
                 true => (b + egui::vec2(0.0, 4.0), egui::Align2::CENTER_TOP),
                 false => (b + egui::vec2(4.0, 0.0), egui::Align2::LEFT_CENTER),
