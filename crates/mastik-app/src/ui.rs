@@ -2027,6 +2027,55 @@ pub fn fold_head(ui: &mut egui::Ui, label: &str, open: bool) -> (egui::Response,
     (resp, baseline)
 }
 
+/// [`fold_head`] for a folded pane section that names its current value: `note`
+/// after the eyebrow in the muted ink, on the eyebrow's baseline, and `tail` (a
+/// count) dim at the row's right end. The note is cut short of the tail and of
+/// `keep`, the room the row's own buttons take at its right, and says itself whole
+/// on hover. Answers the head's press.
+pub fn fold_head_noted(
+    ui: &mut egui::Ui,
+    label: &str,
+    open: bool,
+    note: &str,
+    tail: Option<&str>,
+    keep: f32,
+) -> egui::Response {
+    let (head, baseline) = fold_head(ui, label, open);
+    let tail = tail.map(|t| {
+        ui.painter().layout_no_wrap(
+            t.to_owned(),
+            egui::FontId::proportional(CAPTION_PT),
+            theme::text::dim(),
+        )
+    });
+    ui.add_space(FOLD_NOTE_GAP);
+    let right = ui.max_rect().right() - keep;
+    let tail_w = tail.as_ref().map_or(0.0, |t| t.size().x + FOLD_TAIL_GAP);
+    let room = right - ui.cursor().left() - tail_w;
+    let font = egui::FontId::proportional(CONTROL_PT);
+    let (name, cut) = cut_line(ui.painter(), note, font, theme::text::muted(), room);
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(name.size().x, FOLD_HEAD_H), egui::Sense::hover());
+    say_whole_if_cut(resp, cut, note);
+    let top = baseline - baseline_in(&name);
+    ui.painter()
+        .galley(egui::pos2(rect.left(), top), name, theme::text::muted());
+    if let Some(tail) = tail {
+        let top = baseline - baseline_in(&tail);
+        ui.painter().galley(
+            egui::pos2(right - tail.size().x, top),
+            tail,
+            theme::text::dim(),
+        );
+    }
+    head
+}
+
+/// The gap between a [`fold_head_noted`]'s eyebrow and its note.
+const FOLD_NOTE_GAP: f32 = 4.0;
+/// The least gap between a [`fold_head_noted`]'s note and its tail.
+const FOLD_TAIL_GAP: f32 = 8.0;
+
 /// A section's fold head inside a card, which also divides it from the section
 /// above: a hairline across the card's column, then the section's title in
 /// sentence case at [`SMALL_PT`] in `text::strong`, with its caret at the row's
@@ -2152,6 +2201,116 @@ pub fn fold_caret(p: &egui::Painter, at: egui::Pos2, open: bool, ink: egui::Colo
 
 /// A [`fold_caret`]'s size.
 pub const FOLD_CARET_PT: f32 = 11.0;
+
+/// A list's group head, as [`paint_fold_row`] draws it: a kit in the kit picker
+/// and the update popover, a group in the variables browser, a page in Find and
+/// Batch rename.
+pub struct FoldRow<'a> {
+    /// The fold's caret, when the group folds.
+    pub open: Option<bool>,
+    /// A glyph naming what kind of group it is (`PACKAGE`, `FILE`).
+    pub glyph: Option<&'a str>,
+    pub name: &'a str,
+    pub name_pt: f32,
+    pub name_ink: egui::Color32,
+    /// A count right after the name (`12`, `3 of 12`).
+    pub count: Option<&'a str>,
+    /// A status at the row's right end (`v8 → v9`), which the name is cut short of.
+    pub tail: Option<&'a str>,
+}
+
+/// Paints a [`FoldRow`] across `rect`, its first part `inset` in from the left;
+/// the caller allocates the row, senses it and draws any ground under it. The
+/// caret brightens while `hovered`. Answers whether the name was cut, for
+/// [`say_whole_if_cut`], and where the name starts, for lines set under it.
+pub fn paint_fold_row(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    inset: f32,
+    row: &FoldRow<'_>,
+    hovered: bool,
+) -> (bool, f32) {
+    let y = rect.center().y;
+    let mut x = rect.left() + inset;
+    if let Some(open) = row.open {
+        let ink = match hovered {
+            true => theme::text::muted(),
+            false => theme::text::faint(),
+        };
+        fold_caret(p, egui::pos2(x, y), open, ink);
+        x += FOLD_ROW_STEP;
+    }
+    if let Some(glyph) = row.glyph {
+        let at = p.text(
+            egui::pos2(x, y),
+            egui::Align2::LEFT_CENTER,
+            glyph,
+            theme::icon_font(FOLD_ROW_GLYPH_PT),
+            theme::text::muted(),
+        );
+        x = at.right() + FOLD_ROW_GLYPH_GAP;
+    }
+    let caption = egui::FontId::proportional(CAPTION_PT);
+    let mut right = rect.right() - inset;
+    if let Some(tail) = row.tail {
+        let at = p.text(
+            egui::pos2(right, y),
+            egui::Align2::RIGHT_CENTER,
+            tail,
+            caption.clone(),
+            theme::text::faint(),
+        );
+        right = at.left() - FOLD_TAIL_GAP;
+    }
+    let count = row
+        .count
+        .map(|c| p.layout_no_wrap(c.to_owned(), caption, theme::text::faint()));
+    let count_w = count.as_ref().map_or(0.0, |c| c.size().x + FOLD_ROW_COUNT_GAP);
+    let font = egui::FontId::proportional(row.name_pt);
+    let (name, cut) = cut_line(p, row.name, font, row.name_ink, right - count_w - x);
+    let name_x = x;
+    let name_end = x + name.size().x;
+    p.galley(egui::pos2(x, y - name.size().y / 2.0), name, row.name_ink);
+    if let Some(count) = count {
+        let top = y - count.size().y / 2.0;
+        p.galley(
+            egui::pos2(name_end + FOLD_ROW_COUNT_GAP, top),
+            count,
+            theme::text::faint(),
+        );
+    }
+    (cut, name_x)
+}
+
+/// A page's head over its layers in a list that groups them by page (Find,
+/// Batch rename): the page glyph, its name, and how many rows follow at the right
+/// end, `inset` in from the list's sides so the glyph stands over the rows'.
+/// `h` is the list's own: a list scrolled by uniform rows makes it a row's height.
+/// Not a press target.
+pub fn page_group_head(ui: &mut egui::Ui, w: f32, h: f32, inset: f32, name: &str, count: usize) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+    let count = count.to_string();
+    let row = FoldRow {
+        open: None,
+        glyph: Some(icon::FILE),
+        name,
+        name_pt: CAPTION_PT,
+        name_ink: theme::text::dim(),
+        count: None,
+        tail: Some(&count),
+    };
+    let (cut, _) = paint_fold_row(ui.painter(), rect, inset, &row, false);
+    say_whole_if_cut(resp, cut, name);
+}
+
+/// From a [`FoldRow`]'s caret to the part after it.
+const FOLD_ROW_STEP: f32 = 17.0;
+/// A [`FoldRow`]'s kind glyph: smaller than a control's, as it labels a row of text.
+const FOLD_ROW_GLYPH_PT: f32 = 12.0;
+/// From a [`FoldRow`]'s glyph to its name.
+const FOLD_ROW_GLYPH_GAP: f32 = 6.0;
+/// From a [`FoldRow`]'s name to its count.
+const FOLD_ROW_COUNT_GAP: f32 = 6.0;
 
 /// How far below a galley's top its first row's baseline sits.
 pub fn baseline_in(galley: &egui::Galley) -> f32 {

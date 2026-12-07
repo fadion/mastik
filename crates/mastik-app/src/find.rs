@@ -869,7 +869,8 @@ fn list(
                         if page != Some(h.page) {
                             page = Some(h.page);
                             let count = f.found.hits.iter().filter(|o| o.page == h.page).count();
-                            page_head(ui, &names[i].0, count);
+                            let w = ui.available_width();
+                            ui::page_group_head(ui, w, PAGE_HEAD_H, 7.0, &names[i].0, count);
                         }
                         let current = i == f.current;
                         let resp =
@@ -931,27 +932,6 @@ fn row_text(doc: &mastik_core::Document, h: &Hit) -> RowText {
     }
 }
 
-/// A page's heading in the list, its match count on the right.
-fn page_head(ui: &mut egui::Ui, name: &str, count: usize) {
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), PAGE_HEAD_H),
-        egui::Sense::hover(),
-    );
-    let p = ui.painter();
-    ui::paint_eyebrow(
-        p,
-        rect.left_center() + egui::vec2(6.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        name,
-    );
-    p.text(
-        rect.right_center() - egui::vec2(6.0, 0.0),
-        egui::Align2::RIGHT_CENTER,
-        count.to_string(),
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-}
 
 /// One match: the kind's glyph, the text around the match with the match lit, the
 /// layer's name, and its state — a lock, a slashed eye, a case transform. Dim

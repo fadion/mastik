@@ -3937,35 +3937,21 @@ fn styles_tab(
                     ui.allocate_exact_size(egui::vec2(b.inner_w, GROUP_H), egui::Sense::click());
                 let p = ui.painter();
                 ui::list_row_ground(p, rect, false, resp.hovered());
-                ui::fold_caret(
-                    p,
-                    egui::pos2(rect.left() + 6.0, rect.center().y),
-                    open,
-                    theme::text::faint(),
-                );
-                let name = p.layout_no_wrap(
-                    slot.title().to_string(),
-                    egui::FontId::proportional(ui::SMALL_PT),
-                    color::text(),
-                );
-                let name_w = name.size().x;
-                p.galley(
-                    egui::pos2(rect.left() + 23.0, rect.center().y - name.size().y / 2.0),
-                    name,
-                    color::text(),
-                );
                 let count = if picked.is_some() {
                     format!("{} of {total}", shown.len())
                 } else {
                     total.to_string()
                 };
-                p.text(
-                    egui::pos2(rect.left() + 23.0 + name_w + 6.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    count,
-                    egui::FontId::proportional(ui::CAPTION_PT),
-                    theme::text::faint(),
-                );
+                let row = ui::FoldRow {
+                    open: Some(open),
+                    glyph: None,
+                    name: slot.title(),
+                    name_pt: ui::SMALL_PT,
+                    name_ink: color::text(),
+                    count: Some(&count),
+                    tail: None,
+                };
+                ui::paint_fold_row(p, rect, LEAD, &row, resp.hovered());
                 if resp.clicked() {
                     acts.push(Act::Toggle(key));
                 }
@@ -4080,35 +4066,23 @@ fn style_group_row(
         matches!(&b.menu, Some((Menu::StyleGroup(s, p), _)) if *s == g.slot && p == g.path);
     let p = ui.painter();
     ui::list_row_ground(p, rect, menu_open, resp.hovered());
-    ui::fold_caret(
-        p,
-        egui::pos2(left + 6.0, rect.center().y),
-        open,
-        theme::text::faint(),
-    );
-    let name = p.layout_no_wrap(
-        g.path.to_string(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        color::text(),
-    );
-    let name_w = name.size().x;
-    p.galley(
-        egui::pos2(left + 23.0, rect.center().y - name.size().y / 2.0),
-        name,
-        color::text(),
-    );
     let count = if g.filtered {
         format!("{} of {}", g.shown, g.total)
     } else {
         g.total.to_string()
     };
-    p.text(
-        egui::pos2(left + 23.0 + name_w + 6.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        count,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: None,
+        name: g.path,
+        name_pt: ui::SMALL_PT,
+        name_ink: color::text(),
+        count: Some(&count),
+        tail: None,
+    };
+    let inset = left - rect.left() + LEAD;
+    let (cut, _) = ui::paint_fold_row(p, rect, inset, &row, resp.hovered());
+    let resp = ui::say_whole_if_cut(resp, cut, g.path);
     if g.kit.is_none() && (ui::double_clicked(ui, &resp) || ui::rename_key(ui, &resp)) {
         acts.push(Act::StartEdit(Edit::StyleGroup {
             slot: g.slot,
@@ -4393,38 +4367,28 @@ fn group_row(
         }
         return;
     }
+    // Lit while its menu is open, as the style groups' rows are.
+    let menu_open = matches!(&b.menu, Some((Menu::Group(c, p), _))
+        if Some(*c) == of.own() && p == path);
     let p = ui.painter();
-    ui::list_row_ground(p, rect, false, resp.hovered());
+    ui::list_row_ground(p, rect, menu_open, resp.hovered());
     let open = !b.collapsed.contains(&key) || !b.query.trim().is_empty();
-    ui::fold_caret(
-        p,
-        egui::pos2(rect.left() + 6.0, rect.center().y),
-        open,
-        theme::text::faint(),
-    );
-    let name = p.layout_no_wrap(
-        path.to_string(),
-        egui::FontId::proportional(ui::SMALL_PT),
-        color::text(),
-    );
-    let name_w = name.size().x;
-    p.galley(
-        egui::pos2(rect.left() + 23.0, rect.center().y - name.size().y / 2.0),
-        name,
-        color::text(),
-    );
     let count = if filtered {
         format!("{shown} of {total}")
     } else {
         total.to_string()
     };
-    p.text(
-        egui::pos2(rect.left() + 23.0 + name_w + 6.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        count,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: None,
+        name: path,
+        name_pt: ui::SMALL_PT,
+        name_ink: color::text(),
+        count: Some(&count),
+        tail: None,
+    };
+    let (cut, _) = ui::paint_fold_row(p, rect, LEAD, &row, resp.hovered());
+    let resp = ui::say_whole_if_cut(resp, cut, path);
     if let Some(collection) = of.own()
         && (ui::double_clicked(ui, &resp) || ui::rename_key(ui, &resp))
     {

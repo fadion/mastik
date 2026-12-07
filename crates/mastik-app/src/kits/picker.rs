@@ -37,7 +37,9 @@ const TILE_H: f32 = 52.0;
 const GAP_X: f32 = 8.0;
 const GAP_Y: f32 = 10.0;
 /// A list row's height — a kit header, a search result.
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = ui::CONTROL_H;
+/// A kit header's caret and status, in from the row's lit ground.
+const ROW_INSET: f32 = 4.0;
 /// A result row with its description's first line under the name.
 const ROW_H2: f32 = 42.0;
 /// How far the hover card's *Alt+click to open* sits below centre, to share the
@@ -1526,37 +1528,19 @@ fn kit_header(ui: &mut egui::Ui, s: &Shown, open: bool) -> egui::Response {
     );
     let p = ui.painter();
     ui::list_row_ground(p, rect, false, resp.hovered());
-    let y = rect.center().y;
-    let ink = if s.used {
-        color::text()
-    } else {
-        theme::text::muted()
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: Some(icon::PACKAGE),
+        name: &s.name,
+        name_pt: ui::CONTROL_PT,
+        name_ink: match s.used {
+            true => color::text(),
+            false => theme::text::muted(),
+        },
+        count: None,
+        tail: Some(&s.status),
     };
-    ui::fold_caret(
-        p,
-        egui::pos2(rect.left() + 4.0, y),
-        open,
-        theme::text::dim(),
-    );
-    p.text(
-        egui::pos2(rect.left() + 20.0, y),
-        egui::Align2::LEFT_CENTER,
-        icon::PACKAGE,
-        theme::icon_font(13.0),
-        theme::text::muted(),
-    );
-    let status = p.text(
-        egui::pos2(rect.right() - 4.0, y),
-        egui::Align2::RIGHT_CENTER,
-        &s.status,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-    // Short of the status, so a long name never runs under it.
-    let x = rect.left() + 38.0;
-    let font = egui::FontId::proportional(ui::CONTROL_PT);
-    let (name, cut) = ui::cut_line(p, &s.name, font, ink, status.left() - 8.0 - x);
-    p.galley(egui::pos2(x, y - name.size().y / 2.0), name, ink);
+    let (cut, _) = ui::paint_fold_row(p, rect, ROW_INSET, &row, resp.hovered());
     ui::say_whole_if_cut(resp, cut, &s.name)
 }
 

@@ -1047,54 +1047,18 @@ fn waiting_row(
     };
     let (rect, head) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), ui::FOLD_HEAD_H), sense);
-    let ink = match head.hovered() && table {
-        true => theme::text::muted(),
-        false => theme::text::faint(),
+    let version = format!("v{} → v{}", w.held, w.kit.version);
+    let row = ui::FoldRow {
+        open: table.then_some(open),
+        glyph: Some(icon::PACKAGE),
+        name: &w.kit.name,
+        name_pt: ui::CONTROL_PT,
+        name_ink: color::text(),
+        count: None,
+        tail: Some(&version),
     };
-    let p = ui.painter();
-    let y = rect.center().y;
-    let mut x = rect.left();
-    if table {
-        ui::fold_caret(p, egui::pos2(x, y), open, ink);
-        x += 16.0;
-    }
-    let glyph = p.text(
-        egui::pos2(x, y),
-        egui::Align2::LEFT_CENTER,
-        icon::PACKAGE,
-        theme::icon_font(12.0),
-        theme::text::muted(),
-    );
-    let version = p.text(
-        egui::pos2(rect.right(), y),
-        egui::Align2::RIGHT_CENTER,
-        format!("v{} → v{}", w.held, w.kit.version),
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-    // The name is cut short of the version, and then names itself in a tooltip.
-    let name_x = glyph.right() + 6.0;
-    let mut job = egui::text::LayoutJob::single_section(
-        w.kit.name.clone(),
-        egui::TextFormat::simple(egui::FontId::proportional(ui::CONTROL_PT), color::text()),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: (version.left() - 8.0 - name_x).max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let galley = p.layout_job(job);
-    let cut = galley.elided;
-    p.galley(
-        egui::pos2(name_x, y - galley.size().y / 2.0),
-        galley,
-        color::text(),
-    );
-    let head = match cut {
-        true => head.on_hover_text(&w.kit.name),
-        false => head,
-    };
+    let (cut, name_x) = ui::paint_fold_row(ui.painter(), rect, 0.0, &row, head.hovered());
+    let head = ui::say_whole_if_cut(head, cut, &w.kit.name);
     let mut click = head.clicked().then_some(RowClick::Fold);
     let line = match part.map(super::summary::headline) {
         Some(h) if !h.is_empty() => h,

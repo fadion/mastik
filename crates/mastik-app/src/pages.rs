@@ -10,7 +10,7 @@
 use crate::app::MastikApp;
 use crate::preview::Drag;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FOLD_HEAD_H, IconButton, baseline_in, fold_head, icon_button_as};
+use crate::ui::{self, IconButton, fold_head, icon_button_as};
 use eframe::egui;
 use mastik_core::{NodeId, Operation, Transaction, build};
 
@@ -578,7 +578,18 @@ impl MastikApp {
             })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (head, baseline) = fold_head(ui, "Pages", !folded);
+                    let head = match folded {
+                        // Clear of the `+` and the item gaps either side of it.
+                        true => ui::fold_head_noted(
+                            ui,
+                            "Pages",
+                            false,
+                            &self.shown_page_name(self.compare_page()),
+                            None,
+                            IconButton::Head.box_size() + 2.0 * ui.spacing().item_spacing.x,
+                        ),
+                        false => fold_head(ui, "Pages", true).0,
+                    };
                     if head.clicked() {
                         if private {
                             self.session.info(crate::private::DECLINE_LIST);
@@ -586,29 +597,6 @@ impl MastikApp {
                             self.prefs.pages_folded = !folded;
                             self.prefs.save();
                         }
-                    }
-                    if folded {
-                        // On the eyebrow's baseline, which centring the two would miss.
-                        ui.add_space(4.0);
-                        // Clear of the `+` and its gap.
-                        let room = ui.available_width() - 20.0 - 2.0 * ui.spacing().item_spacing.x;
-                        let mut job = egui::text::LayoutJob::simple_singleline(
-                            self.shown_page_name(self.compare_page()),
-                            egui::FontId::proportional(ui::CONTROL_PT),
-                            theme::text::muted(),
-                        );
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-                        let name = ui.painter().layout_job(job);
-                        let (rect, _) = ui.allocate_exact_size(
-                            egui::vec2(name.size().x, FOLD_HEAD_H),
-                            egui::Sense::hover(),
-                        );
-                        let top = baseline - baseline_in(&name);
-                        ui.painter().galley(
-                            egui::pos2(rect.left(), top),
-                            name,
-                            theme::text::muted(),
-                        );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let plus = icon_button_as(ui, icon::PLUS, IconButton::Head, false, true);

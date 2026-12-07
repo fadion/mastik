@@ -7,7 +7,7 @@
 
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
-use crate::ui::{FOLD_HEAD_H, baseline_in, fold_head};
+use crate::ui::{FOLD_HEAD_H, fold_head, fold_head_noted};
 use eframe::egui;
 use mastik_core::{NodeId, Origin};
 
@@ -156,48 +156,18 @@ impl MastikApp {
                 // The row is the fold head's height, so the insets alone place it.
                 ui.spacing_mut().interact_size.y = FOLD_HEAD_H;
                 ui.horizontal(|ui| {
-                    let (head, baseline) = fold_head(ui, "History", !folded);
+                    let head = match folded {
+                        true => {
+                            let ahead = self.session.history.redo_depth();
+                            let tail = (ahead > 0).then(|| format!("{ahead} ahead"));
+                            let step = self.current_step_text();
+                            fold_head_noted(ui, "History", false, &step, tail.as_deref(), 0.0)
+                        }
+                        false => fold_head(ui, "History", true).0,
+                    };
                     if head.clicked() {
                         self.prefs.history_folded = !folded;
                         self.prefs.save();
-                    }
-                    if !folded {
-                        return head.rect;
-                    }
-                    let ahead = self.session.history.redo_depth();
-                    let tail = (ahead > 0).then(|| format!("{ahead} ahead"));
-                    let tail = tail.map(|t| {
-                        ui.painter().layout_no_wrap(
-                            t,
-                            egui::FontId::proportional(crate::ui::CAPTION_PT),
-                            theme::text::dim(),
-                        )
-                    });
-                    ui.add_space(4.0);
-                    let room =
-                        ui.available_width() - tail.as_ref().map_or(0.0, |t| t.size().x + 8.0);
-                    let mut job = egui::text::LayoutJob::simple_singleline(
-                        self.current_step_text(),
-                        egui::FontId::proportional(crate::ui::CONTROL_PT),
-                        theme::text::muted(),
-                    );
-                    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-                    let name = ui.painter().layout_job(job);
-                    let (rect, _) = ui.allocate_exact_size(
-                        egui::vec2(name.size().x, FOLD_HEAD_H),
-                        egui::Sense::hover(),
-                    );
-                    let top = baseline - baseline_in(&name);
-                    ui.painter()
-                        .galley(egui::pos2(rect.left(), top), name, theme::text::muted());
-                    if let Some(tail) = tail {
-                        let right = ui.max_rect().right();
-                        let top = baseline - baseline_in(&tail);
-                        ui.painter().galley(
-                            egui::pos2(right - tail.size().x, top),
-                            tail,
-                            theme::text::dim(),
-                        );
                     }
                     head.rect
                 })

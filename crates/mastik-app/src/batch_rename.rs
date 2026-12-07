@@ -1664,39 +1664,14 @@ fn preview(ui: &mut egui::Ui, scope: Scope, plan: &Plan, landed: bool) {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for r in &plan.rows[range] {
                         match r {
-                            Row::Page { name, count } => page_head(ui, name, *count),
+                            Row::Page { name, count } => {
+                                ui::page_group_head(ui, W - 12.0, ROW_H, 8.0, name, *count)
+                            }
                             Row::Layer(l) => layer_row(ui, l),
                         }
                     }
                 });
         });
-}
-
-fn page_head(ui: &mut egui::Ui, name: &str, n: usize) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(W - 12.0, ROW_H), egui::Sense::hover());
-    let p = ui.painter();
-    let y = rect.bottom() - 4.0 - 6.0;
-    p.text(
-        egui::pos2(rect.left() + 8.0, y),
-        egui::Align2::LEFT_CENTER,
-        icon::FILE,
-        theme::icon_font(11.0),
-        theme::text::dim(),
-    );
-    p.text(
-        egui::pos2(rect.left() + 8.0 + 17.0, y),
-        egui::Align2::LEFT_CENTER,
-        name,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::dim(),
-    );
-    p.text(
-        egui::pos2(rect.right() - 8.0, y),
-        egui::Align2::RIGHT_CENTER,
-        n.to_string(),
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
 }
 
 fn layer_row(ui: &mut egui::Ui, l: &LayerRow) {
