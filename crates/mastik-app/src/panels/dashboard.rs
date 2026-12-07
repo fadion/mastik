@@ -2054,14 +2054,7 @@ impl MastikApp {
                 swatch(&p.color)
             },
         );
-        painter.text(
-            egui::pos2(rect.left() + 34.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            &shown,
-            egui::FontId::proportional(ui::CONTROL_PT),
-            fg,
-        );
-        match kind {
+        let tail = match kind {
             ProjectRowKind::Active(n) => painter.text(
                 egui::pos2(rect.right() - 12.0, rect.center().y),
                 egui::Align2::RIGHT_CENTER,
@@ -2081,6 +2074,16 @@ impl MastikApp {
                 },
             ),
         };
+        // Short of the count or the unarchive glyph, so a long name never runs under it.
+        let x = rect.left() + 34.0;
+        let font = egui::FontId::proportional(ui::CONTROL_PT);
+        let (name, cut) = ui::cut_line(painter, &shown, font, fg, tail.left() - 8.0 - x);
+        painter.galley(
+            egui::pos2(x, rect.center().y - name.size().y / 2.0),
+            name,
+            fg,
+        );
+        let resp = ui::say_whole_if_cut(resp, cut, &shown);
         if let Some(undo) = undo {
             // The tooltip needs the glyph's own `Response`; a `Ui::scope` shows none.
             let undo = undo.on_hover_text("Unarchive");
@@ -5413,37 +5416,35 @@ impl MastikApp {
                                 egui::vec2(ui.available_width(), NAV_H),
                                 egui::Sense::click(),
                             );
-                            if selected || resp.hovered() {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    egui::CornerRadius::same(6),
-                                    theme::color::text_a(if selected { 20 } else { 12 }),
-                                );
-                            }
+                            let p = ui.painter();
+                            ui::list_row_ground(p, rect, selected, resp.hovered());
                             if let Some(hex) = dot {
-                                ui.painter().circle_filled(
+                                p.circle_filled(
                                     egui::pos2(rect.left() + 14.0, rect.center().y),
                                     4.0,
                                     swatch(hex),
                                 );
                             }
-                            ui.painter().text(
-                                egui::pos2(rect.left() + 28.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                label,
-                                egui::FontId::proportional(ui::CONTROL_PT),
-                                theme::text::strong(),
-                            );
+                            let check = egui::pos2(rect.right() - 12.0, rect.center().y);
+                            let check_w = ui::CONTROL_GLYPH_PT;
                             if selected {
-                                ui.painter().text(
-                                    egui::pos2(rect.right() - 12.0, rect.center().y),
+                                p.text(
+                                    check,
                                     egui::Align2::RIGHT_CENTER,
                                     icon::CHECK,
-                                    theme::icon_font(12.0),
+                                    theme::icon_font(ui::CONTROL_GLYPH_PT),
                                     color::accent(),
                                 );
                             }
-                            resp.clicked()
+                            // Short of the check, so a long name never runs under it.
+                            let x = rect.left() + 28.0;
+                            let font = egui::FontId::proportional(ui::CONTROL_PT);
+                            let ink = theme::text::strong();
+                            let room = check.x - check_w - 8.0 - x;
+                            let (name, cut) = ui::cut_line(p, label, font, ink, room);
+                            let at = egui::pos2(x, rect.center().y - name.size().y / 2.0);
+                            p.galley(at, name, ink);
+                            ui::say_whole_if_cut(resp, cut, label).clicked()
                         };
                     if row(ui, "No project", None, None) {
                         chosen = Some(None);

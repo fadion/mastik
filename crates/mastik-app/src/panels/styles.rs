@@ -431,7 +431,14 @@ fn capsule(
     } else {
         rect.right() - 4.0 - 6.0 - tail_w - 6.0
     };
-    let name = elided(p, &style.name, ui::CONTROL_PT, name_right - x);
+    let font_name = egui::FontId::proportional(ui::CONTROL_PT);
+    let (name, cut) = ui::cut_line(
+        p,
+        &style.name,
+        font_name,
+        theme::text::strong(),
+        name_right - x,
+    );
     p.galley(
         egui::pos2(x, mid - name.size().y / 2.0),
         name,
@@ -472,7 +479,7 @@ fn capsule(
             theme::text::dim(),
         );
     }
-    out.toggled = resp.clicked();
+    out.toggled = ui::say_whole_if_cut(resp, cut, &style.name).clicked();
     out
 }
 
@@ -1133,24 +1140,31 @@ impl MastikApp {
                                     egui::vec2(14.0, 14.0),
                                 );
                                 paint_preview(p, doc, s, sw);
-                                p.text(
-                                    egui::pos2(sw.right() + 8.0, r.center().y),
-                                    egui::Align2::LEFT_CENTER,
-                                    leaf,
-                                    egui::FontId::proportional(ui::SMALL_PT),
-                                    theme::text::strong(),
-                                );
-                                p.text(
+                                let count = p.text(
                                     egui::pos2(r.right() - 8.0, r.center().y),
                                     egui::Align2::RIGHT_CENTER,
                                     counts[i].to_string(),
                                     egui::FontId::proportional(ui::CAPTION_PT),
                                     theme::text::faint(),
                                 );
-                                let resp = if s.description.is_empty() {
-                                    resp
-                                } else {
-                                    resp.on_hover_text(&s.description)
+                                // Short of the count, so a long name never runs under it.
+                                let x = sw.right() + 8.0;
+                                let (name, cut) = ui::cut_line(
+                                    p,
+                                    leaf,
+                                    egui::FontId::proportional(ui::SMALL_PT),
+                                    theme::text::strong(),
+                                    count.left() - 8.0 - x,
+                                );
+                                let at = egui::pos2(x, r.center().y - name.size().y / 2.0);
+                                p.galley(at, name, theme::text::strong());
+                                let resp = match (cut, s.description.is_empty()) {
+                                    (false, true) => resp,
+                                    (false, false) => resp.on_hover_text(&s.description),
+                                    (true, true) => resp.on_hover_text(leaf),
+                                    (true, false) => {
+                                        resp.on_hover_text(format!("{leaf}\n{}", s.description))
+                                    }
                                 };
                                 if resp.clicked() {
                                     pick = Some(s.id);
@@ -1250,22 +1264,6 @@ impl MastikApp {
 fn number(x: f64) -> String {
     let s = format!("{x:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-/// `text` laid out on one line no wider than `width`, an ellipsis where it is
-/// cut.
-fn elided(p: &egui::Painter, text: &str, size: f32, width: f32) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat::simple(egui::FontId::proportional(size), theme::text::strong()),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: width.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    p.layout_job(job)
 }
 
 /// The picker's left edge: under the card, its right edge at the `⋯`'s.

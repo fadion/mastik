@@ -980,18 +980,14 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
     let mut tail_cut = false;
     let accel_w = match tail {
         Some(tail) => {
-            let mut job = egui::text::LayoutJob::single_section(
-                tail.into_owned(),
-                egui::TextFormat::simple(egui::FontId::proportional(CAPTION_PT), accel_col),
+            let (galley, cut) = cut_line(
+                p,
+                &tail,
+                egui::FontId::proportional(CAPTION_PT),
+                accel_col,
+                (rect.width() - label_x - 8.0) / 2.0,
             );
-            job.wrap = egui::text::TextWrapping {
-                max_width: ((rect.width() - label_x - 8.0) / 2.0).max(0.0),
-                max_rows: 1,
-                break_anywhere: true,
-                overflow_character: Some('…'),
-            };
-            let galley = p.layout_job(job);
-            tail_cut = galley.elided;
+            tail_cut = cut;
             let w = galley.size().x;
             p.galley(
                 egui::pos2(
@@ -1007,18 +1003,13 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
     };
     // Cut with an ellipsis so labels built from the user's text (`Reset ‹layer›`)
     // do not run off the card; the full label is the tooltip.
-    let mut job = egui::text::LayoutJob::single_section(
-        row.label.to_owned(),
-        egui::TextFormat::simple(egui::FontId::proportional(SMALL_PT), label_col),
+    let (galley, cut) = cut_line(
+        p,
+        row.label,
+        egui::FontId::proportional(SMALL_PT),
+        label_col,
+        rect.width() - label_x - 8.0 - accel_w,
     );
-    job.wrap = egui::text::TextWrapping {
-        max_width: (rect.width() - label_x - 8.0 - accel_w).max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let galley = p.layout_job(job);
-    let cut = galley.elided;
     p.galley(
         egui::pos2(
             rect.left() + label_x,
@@ -1093,6 +1084,38 @@ pub fn menu_noted_width<'a>(
         .fold(0.0, f32::max);
     let label_x = if glyph { MENU_LABEL_X } else { MENU_ROW_INSET };
     (label_x + widest + MENU_ROW_INSET).ceil()
+}
+
+/// `text` laid out on one line in `font` and `ink`, cut with an ellipsis to fit
+/// `width`, and whether it was cut. A cut name owes its whole self on hover, so a
+/// caller with a `Response` passes the `bool` on to say it ([`say_whole_if_cut`]).
+pub fn cut_line(
+    p: &egui::Painter,
+    text: &str,
+    font: egui::FontId,
+    ink: egui::Color32,
+    width: f32,
+) -> (std::sync::Arc<egui::Galley>, bool) {
+    let mut job =
+        egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, ink));
+    job.wrap = egui::text::TextWrapping {
+        max_width: width.max(0.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let galley = p.layout_job(job);
+    let cut = galley.elided;
+    (galley, cut)
+}
+
+/// `resp` saying `whole` under the pointer when its text was `cut` by
+/// [`cut_line`], and nothing more when it was shown whole.
+pub fn say_whole_if_cut(resp: egui::Response, cut: bool, whole: &str) -> egui::Response {
+    match cut {
+        true => resp.on_hover_text(whole),
+        false => resp,
+    }
 }
 
 /// `text`'s width on one line at `pt`, in the chrome's proportional face.
@@ -1962,17 +1985,8 @@ pub fn fold_rule_noted(
     } else if let Some(note) = note.filter(|n| !n.is_empty()) {
         // Short of the caret, so a long column name never runs under it.
         let room = row.right() - FOLD_CARET_PT - CARD_COL_GAP - (word_end + CARD_COL_GAP);
-        let mut job = egui::text::LayoutJob::single_section(
-            note.to_owned(),
-            egui::TextFormat::simple(egui::FontId::proportional(SMALL_PT), theme::text::muted()),
-        );
-        job.wrap = egui::text::TextWrapping {
-            max_width: room.max(0.0),
-            max_rows: 1,
-            break_anywhere: true,
-            overflow_character: Some('…'),
-        };
-        let galley = p.layout_job(job);
+        let font = egui::FontId::proportional(SMALL_PT);
+        let (galley, _) = cut_line(p, note, font, theme::text::muted(), room);
         let top = ((row.center().y - galley.size().y / 2.0) * ppp).round() / ppp;
         p.galley(
             egui::pos2(word_end + CARD_COL_GAP, top),
@@ -4707,18 +4721,13 @@ pub fn tick_row(
             arrow.left() - 14.0
         }
     };
-    let mut job = egui::text::LayoutJob::single_section(
-        name.to_owned(),
-        egui::TextFormat::simple(egui::FontId::proportional(SMALL_PT), color::text()),
+    let (galley, cut) = cut_line(
+        &p,
+        name,
+        egui::FontId::proportional(SMALL_PT),
+        color::text(),
+        tail_left - 8.0 - (rect.left() + NAME_X),
     );
-    job.wrap = egui::text::TextWrapping {
-        max_width: (tail_left - 8.0 - (rect.left() + NAME_X)).max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let galley = p.layout_job(job);
-    let cut = galley.elided;
     p.galley(
         egui::pos2(rect.left() + NAME_X, y - galley.size().y / 2.0),
         galley,
@@ -7731,27 +7740,16 @@ pub fn label_button(
     state: FieldButton,
 ) -> egui::Response {
     let (rect, resp, fg) = button_face(ui, box_size, state);
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat::simple(
-            egui::FontId::proportional(Scale::of(box_size.y).text_pt()),
-            fg,
-        ),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: (rect.width() - FIELD_PAD_X * 2.0).max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
     let p = ui.painter();
-    let galley = p.layout_job(job);
-    let cut = galley.elided;
+    let (galley, cut) = cut_line(
+        p,
+        text,
+        egui::FontId::proportional(Scale::of(box_size.y).text_pt()),
+        fg,
+        rect.width() - FIELD_PAD_X * 2.0,
+    );
     p.galley(rect.center() - galley.size() / 2.0, galley, fg);
-    match cut {
-        true => resp.on_hover_text(text),
-        false => resp,
-    }
+    say_whole_if_cut(resp, cut, text)
 }
 
 /// [`label_button`] with a `note` after its word, in [`SMALL_PT`] mono and
@@ -9089,18 +9087,8 @@ pub fn tile_corner_label_ink(
     max_w: f32,
 ) -> egui::Rect {
     let inner = tile.shrink(TILE_INSET);
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        text.to_owned(),
-        egui::FontId::proportional(SMALL_PT),
-        ink,
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: max_w.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let galley = painter.layout_job(job);
+    let font = egui::FontId::proportional(SMALL_PT);
+    let (galley, _) = cut_line(painter, text, font, ink, max_w);
     let rect = align.anchor_size(align.pos_in_rect(&inner), galley.size());
     painter.galley(rect.min, galley, ink);
     rect
@@ -10111,17 +10099,8 @@ pub fn paint_switch_row_label_cut(
     max_w: f32,
 ) -> egui::Rect {
     let ink = switch_row_ink(on);
-    let mut job = egui::text::LayoutJob::single_section(
-        label.to_owned(),
-        egui::TextFormat::simple(egui::FontId::proportional(SWITCH_ROW_LABEL_PT), ink),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: max_w.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let galley = p.layout_job(job);
+    let font = egui::FontId::proportional(SWITCH_ROW_LABEL_PT);
+    let (galley, _) = cut_line(p, label, font, ink, max_w);
     let at = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     let r = egui::Rect::from_min_size(at, galley.size());
     p.galley(at, galley, ink);
@@ -10215,21 +10194,14 @@ fn switch_row_inner(
     let mut note_cut = false;
     if let Some(note) = note {
         let x = words.right() + 6.0;
-        let mut job = egui::text::LayoutJob::single_section(
-            note.to_owned(),
-            egui::TextFormat::simple(
-                egui::FontId::proportional(SWITCH_ROW_LABEL_PT),
-                theme::text::faint(),
-            ),
+        let (galley, cut) = cut_line(
+            ui.painter(),
+            note,
+            egui::FontId::proportional(SWITCH_ROW_LABEL_PT),
+            theme::text::faint(),
+            inner.right() - SWITCH_SIZE.x - SWITCH_NOTE_GAP - x,
         );
-        job.wrap = egui::text::TextWrapping {
-            max_width: (inner.right() - SWITCH_SIZE.x - SWITCH_NOTE_GAP - x).max(0.0),
-            max_rows: 1,
-            break_anywhere: true,
-            overflow_character: Some('…'),
-        };
-        let galley = ui.painter().layout_job(job);
-        note_cut = galley.elided;
+        note_cut = cut;
         ui.painter().galley(
             egui::pos2(x, inner.center().y - galley.size().y / 2.0),
             galley,

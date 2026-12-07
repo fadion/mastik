@@ -10701,6 +10701,16 @@ impl MastikApp {
             );
             mode_word(&mut job, ground_text(self.session.preview_ground(), 179));
         }
+        // No wider than the frame's top edge, so a long name never runs over the
+        // next frame's tag; a tag always keeps room for its glyph and a few letters.
+        let quad = self.selection_quad(id, rect, ppp)?;
+        let edge = (quad[1] - quad[0]).length() - INSET_X;
+        job.wrap = egui::text::TextWrapping {
+            max_width: edge.max(PT * 4.0),
+            max_rows: 1,
+            break_anywhere: true,
+            overflow_character: Some('…'),
+        };
         let galley = ui.painter().layout_job(job);
         let size = galley.size();
         if is_set || is_list {

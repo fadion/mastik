@@ -737,16 +737,6 @@ impl MastikApp {
                 (_, _, true) => color::text(),
                 _ => theme::text::muted(),
             };
-            if !renaming {
-                let name = self.shown_page_name(*page);
-                p.text(
-                    egui::pos2(rect.left() + NAME_X, cy),
-                    egui::Align2::LEFT_CENTER,
-                    name,
-                    egui::FontId::proportional(ui::CONTROL_PT),
-                    ink,
-                );
-            }
             let mut right = rect.right() - 6.0;
             if *draft {
                 let tag = p.layout_no_wrap(
@@ -788,11 +778,19 @@ impl MastikApp {
                     tag,
                     crate::compare::CHANGED_INK,
                 );
+                right = at.left() - 4.0;
             }
             if renaming {
                 self.page_rename_field(ui, *page, rect);
                 continue;
             }
+            // After the tags, so a long name is cut short of them.
+            let name = self.shown_page_name(*page);
+            let x = rect.left() + NAME_X;
+            let font = egui::FontId::proportional(ui::CONTROL_PT);
+            let (galley, cut) = ui::cut_line(p, &name, font, ink, right - 4.0 - x);
+            p.galley(egui::pos2(x, cy - galley.size().y / 2.0), galley, ink);
+            let resp = ui::say_whole_if_cut(resp, cut, &name);
             if resp.secondary_clicked() {
                 self.open_context_menu(ui.ctx(), crate::menu::Target::Page(*page), None);
             }
@@ -842,18 +840,17 @@ impl MastikApp {
                     color::accent(),
                 );
             }
-            p.text(
-                egui::pos2(rect.left() + NAME_X, cy),
-                egui::Align2::LEFT_CENTER,
-                self.shown_page_name(page),
-                egui::FontId::proportional(ui::CONTROL_PT),
-                theme::text::faint(),
-            );
             let (hue, ink, sign) = crate::compare::look(status);
             let tag = egui::Rect::from_min_size(
                 egui::pos2(rect.right() - 6.0 - 16.0, cy - 8.0),
                 egui::vec2(16.0, 16.0),
             );
+            let name = self.shown_page_name(page);
+            let x = rect.left() + NAME_X;
+            let font = egui::FontId::proportional(ui::CONTROL_PT);
+            let faint = theme::text::faint();
+            let (galley, cut) = ui::cut_line(p, &name, font, faint, tag.left() - 4.0 - x);
+            p.galley(egui::pos2(x, cy - galley.size().y / 2.0), galley, faint);
             p.rect_filled(tag, 3.0, hue);
             p.text(
                 tag.center(),
@@ -862,7 +859,10 @@ impl MastikApp {
                 egui::FontId::proportional(ui::SMALL_PT),
                 ink,
             );
-            let resp = resp.on_hover_text(tip);
+            let resp = match cut {
+                true => resp.on_hover_text(format!("{name}\n{tip}")),
+                false => resp.on_hover_text(tip),
+            };
             if resp.clicked() {
                 self.go_away(page);
             }

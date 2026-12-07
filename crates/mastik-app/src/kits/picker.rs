@@ -717,7 +717,7 @@ impl MastikApp {
                 }
             }
             Some(Load::Ready(None)) => {
-                shown.status = "not published".into();
+                shown.status = "Not published".into();
                 shown.note = Some(format!(
                     "Nothing published yet. Its author publishes from the top bar of {}.",
                     k.name
@@ -1548,21 +1548,19 @@ fn kit_header(ui: &mut egui::Ui, s: &Shown, open: bool) -> egui::Response {
         theme::icon_font(13.0),
         theme::text::muted(),
     );
-    p.text(
-        egui::pos2(rect.left() + 38.0, y),
-        egui::Align2::LEFT_CENTER,
-        &s.name,
-        egui::FontId::proportional(ui::CONTROL_PT),
-        ink,
-    );
-    p.text(
+    let status = p.text(
         egui::pos2(rect.right() - 4.0, y),
         egui::Align2::RIGHT_CENTER,
         &s.status,
         egui::FontId::proportional(ui::CAPTION_PT),
         theme::text::faint(),
     );
-    resp
+    // Short of the status, so a long name never runs under it.
+    let x = rect.left() + 38.0;
+    let font = egui::FontId::proportional(ui::CONTROL_PT);
+    let (name, cut) = ui::cut_line(p, &s.name, font, ink, status.left() - 8.0 - x);
+    p.galley(egui::pos2(x, y - name.size().y / 2.0), name, ink);
+    ui::say_whole_if_cut(resp, cut, &s.name)
 }
 
 /// The tile grid: three to a row, each a picture and a name.
@@ -1702,27 +1700,27 @@ fn results_list(ui: &mut egui::Ui, items: &[Item], highlight: usize, out: &mut O
                 theme::text::muted(),
             );
         }
-        p.text(
-            egui::pos2(rect.left() + 56.0, gy),
-            egui::Align2::LEFT_CENTER,
-            &item.name,
-            egui::FontId::proportional(ui::CONTROL_PT),
-            color::text(),
-        );
+        let mut name_right = rect.right() - 6.0;
         if let Some((kit, used)) = &item.kit {
             let right = if *used {
                 kit.clone()
             } else {
                 format!("{kit} · not used")
             };
-            p.text(
+            let at = p.text(
                 egui::pos2(rect.right() - 6.0, gy),
                 egui::Align2::RIGHT_CENTER,
                 right,
                 egui::FontId::proportional(ui::CAPTION_PT),
                 theme::text::faint(),
             );
+            name_right = at.left() - 8.0;
         }
+        // Short of the kit's name; the hover card beside the list says it whole.
+        let x = rect.left() + 56.0;
+        let font = egui::FontId::proportional(ui::CONTROL_PT);
+        let (name, _) = ui::cut_line(p, &item.name, font, color::text(), name_right - x);
+        p.galley(egui::pos2(x, gy - name.size().y / 2.0), name, color::text());
         if !about.is_empty() {
             // Dim and cut to the row with an ellipsis, under the name.
             let x = rect.left() + 56.0;
@@ -3580,7 +3578,7 @@ pub(crate) mod tests {
         assert_eq!(
             read(&beacon),
             (
-                "not published".to_string(),
+                "Not published".to_string(),
                 Some(
                     "Nothing published yet. Its author publishes from the top bar of Beacon."
                         .to_string()

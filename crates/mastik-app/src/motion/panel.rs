@@ -1628,13 +1628,17 @@ impl MastikApp {
                             act = Some(LaneAct::Toggle(id));
                         }
                     }
-                    painter.text(
-                        egui::pos2(name_x + NAME_LEAD, band.center().y),
-                        egui::Align2::LEFT_CENTER,
+                    // Cut at the names column, so a long name never runs into the lanes.
+                    let x = name_x + NAME_LEAD;
+                    let (name, _) = ui::cut_line(
+                        &painter,
                         n.name(),
                         egui::FontId::proportional(ui::SMALL_PT),
                         theme::text::strong(),
+                        area.left() + NAMES_W - ui::CARD_MARGIN_X - x,
                     );
+                    let at = egui::pos2(x, band.center().y - name.size().y / 2.0);
+                    painter.galley(at, name, theme::text::strong());
                     // The layer's summary: a diamond at each time any track keys,
                     // which picks every key there, lit while all of them are picked.
                     let bp = keying::by_parent_in(doc, id, owner);
@@ -1697,18 +1701,35 @@ impl MastikApp {
                     // On a copy, a track follows its main's, overrides it, or is
                     // the instance's own.
                     let state = tr.and_then(|t| super::track_state(doc, id, t.id));
-                    let name_r = painter.text(
-                        egui::pos2(name_x + NAME_LEAD, band.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        super::property_name(doc, id, property),
-                        egui::FontId::proportional(ui::SMALL_PT),
-                        match (tr, state) {
-                            (Some(_), Some(ItemState::Follows)) => theme::text::muted(),
-                            (Some(_), _) => color::accent_200(),
-                            (None, _) if inside => theme::text::faint(),
-                            (None, _) => theme::text::muted(),
-                        },
+                    let value_r = painter.text(
+                        egui::pos2(area.left() + NAMES_W - 26.0, band.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        value,
+                        egui::FontId::monospace(ui::CAPTION_PT),
+                        theme::text::muted(),
                     );
+                    // Cut short of the override slot and the value, which it
+                    // would otherwise run under.
+                    let ink = match (tr, state) {
+                        (Some(_), Some(ItemState::Follows)) => theme::text::muted(),
+                        (Some(_), _) => color::accent_200(),
+                        (None, _) if inside => theme::text::faint(),
+                        (None, _) => theme::text::muted(),
+                    };
+                    let x = name_x + NAME_LEAD;
+                    let room = value_r.left() - 8.0 - crate::panels::ITEM_SLOT_W - x;
+                    let (name, _) = ui::cut_line(
+                        &painter,
+                        &super::property_name(doc, id, property),
+                        egui::FontId::proportional(ui::SMALL_PT),
+                        ink,
+                        room,
+                    );
+                    let name_r = egui::Rect::from_min_size(
+                        egui::pos2(x, band.center().y - name.size().y / 2.0),
+                        name.size(),
+                    );
+                    painter.galley(name_r.min, name, ink);
                     // An overridden track's mark, else an overridden instance
                     // field's, as the field's beside its label: the shared item
                     // slot, a dot with ↺ under the pointer, or the instance's own.
@@ -1745,13 +1766,6 @@ impl MastikApp {
                             act = Some(LaneAct::Reset(tx));
                         }
                     }
-                    painter.text(
-                        egui::pos2(area.left() + NAMES_W - 26.0, band.center().y),
-                        egui::Align2::RIGHT_CENTER,
-                        value,
-                        egui::FontId::monospace(ui::CAPTION_PT),
-                        theme::text::muted(),
-                    );
                     // The row's key, as a field's: hollow to add one at the
                     // playhead, filled to remove the one there.
                     let at_key = tr.is_some_and(|t| t.key_at(at.round() as u32).is_some());
@@ -1912,7 +1926,17 @@ impl MastikApp {
         let all_on = |h: &KeyHit| h.keys.iter().all(|k| selected_keys.contains(k));
         let drag_id = ui.scope_id().with("motion-key-drag");
         let box_id = ui.scope_id().with("motion-key-box");
-        // A double-click on an instance's bar goes to its main, whose keys these are.
+        // A double-click on an instance's bar goes to its main, whose keys these are;
+        // the bar says so under the pointer.
+        if resp.hovered()
+            && let Some(p) = pointer
+            && on_key(p).is_none()
+            && let Some((_, main)) = bars.iter().find(|(r, _)| r.contains(p))
+        {
+            let name = crate::private::layer(&self.session.doc, *main);
+            resp.clone()
+                .on_hover_text(format!("Double-click to open {name}'s timeline"));
+        }
         if ui::double_clicked(ui, &resp)
             && let Some(p) = pointer
             && let Some((_, main)) = bars.iter().find(|(r, _)| r.contains(p))
@@ -2173,13 +2197,7 @@ impl MastikApp {
                 egui::pos2(x0 + lane_w, band.bottom() - 4.0),
             );
             painter.rect_filled(bar, 3, color::accent_a(30));
-            painter.text(
-                bar.left_center() + egui::vec2(6.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                format!("plays {name} · {follows}"),
-                egui::FontId::proportional(ui::CAPTION_PT),
-                theme::text::muted(),
-            );
+            bar_label(painter, bar, &format!("plays {name} · {follows}"));
             return Some((bar, main));
         }
         let clock = doc.get(id)?.clock().over(&mt);
@@ -2214,16 +2232,11 @@ impl MastikApp {
             s if (s - 1.0).abs() < 1e-9 => String::new(),
             s => format!(" · {}×", ui::number(2)(s, 0..=0)),
         };
-        painter.text(
-            bar.left_center() + egui::vec2(6.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            format!(
-                "plays {name} · {}{repeat}{delay}{speed}",
-                seconds(f64::from(mt.length_ms))
-            ),
-            egui::FontId::proportional(ui::CAPTION_PT),
-            theme::text::muted(),
+        let label = format!(
+            "plays {name} · {}{repeat}{delay}{speed}",
+            seconds(f64::from(mt.length_ms))
         );
+        bar_label(painter, bar, &label);
         Some((bar, main))
     }
 
@@ -2292,6 +2305,15 @@ pub(super) fn instance_span(
         }
     }
     (from, to, ticks)
+}
+
+/// An instance bar's words, cut to the bar so they never run past its end.
+fn bar_label(painter: &egui::Painter, bar: egui::Rect, label: &str) {
+    let font = egui::FontId::proportional(ui::CAPTION_PT);
+    let ink = theme::text::muted();
+    let (galley, _) = ui::cut_line(painter, label, font, ink, bar.width() - 12.0);
+    let at = bar.left_center() + egui::vec2(6.0, -galley.size().y / 2.0);
+    painter.galley(at, galley, ink);
 }
 
 /// A time as the panel writes it: seconds to two places.
