@@ -9245,13 +9245,8 @@ impl MastikApp {
                  Type or drag to pin it",
             )
         } else {
-            // Pinned: `ui::field_row_active`'s accent border, painted over the field.
-            ui.painter().rect_stroke(
-                at,
-                egui::CornerRadius::same(ui::BUTTON_R),
-                egui::Stroke::new(1.0, color::accent_700()),
-                egui::StrokeKind::Inside,
-            );
+            // Pinned.
+            ui::paint_set_ring(ui.painter(), at);
             resp
         };
         if place.is_none() {

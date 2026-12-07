@@ -2779,10 +2779,7 @@ impl MastikApp {
                 true => color::BADGE,
                 false => color::BADGE.gamma_multiply(FLOW_CHIP_QUIET),
             };
-            let hue = match lit {
-                true => ground.blend(egui::Color32::from_white_alpha(26)),
-                false => ground,
-            };
+            let hue = ui::pill_hue(ground, lit);
             ui::canvas_pill_glyph(painter, chip, icon::PLAY, &words, hue);
         }
     }

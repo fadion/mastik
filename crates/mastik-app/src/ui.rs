@@ -284,7 +284,7 @@ pub fn drag_edge(
     id: egui::Id,
     band: egui::Rect,
     upright: bool,
-    dwell: &mut crate::app::EdgeDwell,
+    dwell: &mut EdgeDwell,
 ) -> egui::Response {
     let ctx = ui.ctx().clone();
     let (now, pos, pressed, down) = ctx.input(|i| {
@@ -301,10 +301,7 @@ pub fn drag_edge(
     }
     let resp = ui.interact(band, id, egui::Sense::drag());
     if dwell.lit() || resp.dragged() {
-        let ink = match resp.dragged() {
-            true => color::accent(),
-            false => color::accent_700(),
-        };
+        let ink = edge_ink(resp.dragged());
         let ppp = ctx.pixels_per_point();
         let stroke = egui::Stroke::new(1.0, ink);
         match upright {
@@ -322,6 +319,116 @@ pub fn drag_edge(
         true => egui::CursorIcon::ResizeHorizontal,
         false => egui::CursorIcon::ResizeVertical,
     })
+}
+
+/// A lit pane edge's ink: `accent_700` once the dwell has passed, `accent` while
+/// dragged. [`drag_edge`] and [`panel_edge`] both read it.
+fn edge_ink(dragged: bool) -> egui::Color32 {
+    match dragged {
+        true => color::accent(),
+        false => color::accent_700(),
+    }
+}
+
+/// How long the pointer rests on a pane's drag edge before it lights, so a
+/// pointer merely crossing the edge does not light it.
+pub const EDGE_DWELL: f64 = 0.2;
+
+/// Whether a pane's drag edge is lit, and since when (seconds on
+/// `InputState::time`). The delay is on the highlight only, not egui's resize cursor.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum EdgeDwell {
+    /// The pointer is not on the edge.
+    #[default]
+    Off,
+    /// It arrived at this moment and the highlight is not due yet.
+    Waiting(f64),
+    /// Lit — the dwell elapsed, or a press landed on the edge before it did.
+    Lit,
+}
+
+impl EdgeDwell {
+    /// One frame of the machine. `in_band`: the pointer is in the edge's grab band.
+    /// `pressed`: the primary press this frame (the edge, not `down`, which an unrelated
+    /// drag also has). `down` holds a lit edge after a drag leaves the band and blocks
+    /// the dwell, so a gesture already in flight never lights it.
+    pub fn advance(self, now: f64, in_band: bool, pressed: bool, down: bool) -> Self {
+        match self {
+            Self::Off if in_band && pressed => Self::Lit,
+            Self::Off if in_band => Self::Waiting(now),
+            Self::Off => Self::Off,
+            Self::Waiting(_) if !in_band => Self::Off,
+            Self::Waiting(t) if pressed || (!down && now - t >= EDGE_DWELL) => Self::Lit,
+            Self::Waiting(t) => Self::Waiting(t),
+            Self::Lit if in_band || down => Self::Lit,
+            Self::Lit => Self::Off,
+        }
+    }
+
+    /// Whether the edge draws its accent this frame.
+    pub fn lit(self) -> bool {
+        self == Self::Lit
+    }
+
+    /// When the highlight falls due, so the frame can be woken (a resting pointer
+    /// produces no events).
+    pub fn due(self) -> Option<f64> {
+        match self {
+            Self::Waiting(t) => Some(t + EDGE_DWELL),
+            _ => None,
+        }
+    }
+}
+
+/// The id egui gives `egui::Panel::left(name)` (or any side) shown in `ui`: the
+/// parent's scope salted with the name, under which its `PanelState` and its
+/// edge's widget live.
+pub fn panel_id(ui: &egui::Ui, name: &str) -> egui::Id {
+    ui.scope_id().with(name)
+}
+
+/// A resizable `egui::Panel`'s edge (the layers panel, the timeline), lit as a
+/// [`drag_edge`] is: one frame of `dwell`, then `ui` retuned so egui's own edge
+/// draws the resting divider until lit, [`edge_ink`] after. Called just before
+/// the panel is shown, and only while it is, so a hidden panel's dwell freezes.
+/// Answers the style as it was, which the panel's content sets (or its text
+/// would go accent-blue) and the parent gets back after the panel.
+///
+/// The band is wherever egui's own edge widget was hovered last frame: its hit
+/// test reaches past the grab radius by the interact radius, so a band measured
+/// from the grab radius alone left a strip that showed the resize cursor and
+/// never lit.
+pub fn panel_edge(
+    ui: &mut egui::Ui,
+    panel: &str,
+    dwell: &mut EdgeDwell,
+) -> std::sync::Arc<egui::Style> {
+    let ctx = ui.ctx().clone();
+    let (now, pressed, down) = ctx.input(|i| {
+        (
+            i.time,
+            i.pointer.button_pressed(egui::PointerButton::Primary),
+            // Primary, not `any_down` (a middle-button pan would hold the edge lit).
+            i.pointer.button_down(egui::PointerButton::Primary),
+        )
+    });
+    // egui names the edge's widget `<panel id>.with("__resize")`.
+    let in_band = ctx
+        .read_response(panel_id(ui, panel).with("__resize"))
+        .is_some_and(|r| r.hovered() || r.dragged());
+    *dwell = dwell.advance(now, in_band, pressed, down);
+    if let Some(due) = dwell.due() {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
+    }
+    let style = ui.style().clone();
+    let w = &mut ui.style_mut().visuals.widgets;
+    let hover = match dwell.lit() {
+        true => edge_ink(false),
+        false => color::divider(),
+    };
+    w.hovered.fg_stroke = egui::Stroke::new(1.0, hover);
+    w.active.fg_stroke = egui::Stroke::new(1.0, edge_ink(true));
+    style
 }
 
 /// The width of a [`close_button`]'s box.
@@ -690,6 +797,16 @@ pub fn canvas_pill(
     hue: egui::Color32,
 ) -> egui::Rect {
     canvas_pill_padded(painter, at, align, text, hue, PILL_PAD)
+}
+
+/// A clickable canvas pill's ground: `hue`, lifted by a white wash while
+/// `hovered` (the crop's *Done*, prototype mode's flow chips). White, as the hue
+/// is a strong one with no darker tier to step to.
+pub fn pill_hue(hue: egui::Color32, hovered: bool) -> egui::Color32 {
+    match hovered {
+        true => hue.blend(egui::Color32::from_white_alpha(26)),
+        false => hue,
+    }
 }
 
 /// [`canvas_pill`] with its own air, for a pill that has to stay narrower
@@ -3327,6 +3444,20 @@ pub fn field_row_active<R>(
     }
     let frame = field_frame().stroke(egui::Stroke::new(1.0, color::accent_700()));
     framed_row(ui, size, frame, true, add)
+}
+
+/// [`field_row_active`]'s accent hairline, laid over a control already drawn at
+/// `rect` whose primitive takes no `active` (a value field, a dropdown's face): a
+/// pinned inset, the flex and grid item rows the resize receipt flipped. The
+/// same width, corner and stroke kind as the field's own hairline, so it
+/// covers that exactly.
+pub fn paint_set_ring(p: &egui::Painter, rect: egui::Rect) {
+    p.rect_stroke(
+        rect,
+        egui::CornerRadius::same(BUTTON_R),
+        egui::Stroke::new(1.0, color::accent_700()),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// A [`field_row`] the whole of which is one press target, for a row that opens
@@ -5977,6 +6108,38 @@ pub fn menu_rows(ui: &mut egui::Ui) {
 
 /// The air between a dropdown's field and its open list.
 pub const DROPDOWN_GAP: f32 = 2.0;
+
+/// The list a value field's clickable `unit` opens (a size's *px / % / Hug /
+/// Fill*, a track's *px / fr / auto*): one dropdown row per `(word, tooltip)`,
+/// right edges with the unit, `lit` the unit in force. Answers the row picked.
+/// **The lit row picks nothing**: re-picking the unit already set would write a
+/// conversion, which can round the value (`33.33%` to `33.3%`).
+pub fn unit_menu(
+    unit: &egui::Response,
+    rows: &[(&str, &str)],
+    lit: Option<usize>,
+) -> Option<usize> {
+    let mut picked = None;
+    // Anchored on the unit, right edges together: a field's response starts at
+    // its prefix, so the list would open under the letter at the field's left.
+    egui::Popup::menu(unit)
+        .align(egui::RectAlign::BOTTOM_END)
+        .show(|ui| {
+            menu_rows(ui);
+            // The dropdowns' row padding: `Popup::menu`'s own style cuts `x` to 2,
+            // leaving "px" touching the highlight. `y` is one of the two values
+            // `MENU_ROW_H`'s floor is proved against
+            // (`a_menu_rows_height_does_not_depend_on_its_state`).
+            ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
+            for (i, (word, tip)) in rows.iter().enumerate() {
+                let row = ui.selectable_label(lit == Some(i), *word).on_hover_text(*tip);
+                if row.clicked() && lit != Some(i) {
+                    picked = Some(i);
+                }
+            }
+        });
+    picked
+}
 
 /// The tallest a dropdown's open list grows before it scrolls: twelve rows and
 /// the theme's 6pt item spacing between them (the theme's `combo_height`, which

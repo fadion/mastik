@@ -786,32 +786,11 @@ pub(crate) fn size_field(
             None => mixed_if(d.custom_formatter(ui::number(2)), number.is_none()),
         },
     );
-    let mut picked = None;
-    // Anchored on the unit, right edges together: the number's response starts at the
-    // prefix, so the menu would open under the letter at the field's left.
-    if let Some(unit) = unit {
-        egui::Popup::menu(&unit)
-            .align(egui::RectAlign::BOTTOM_END)
-            .show(|ui| {
-                ui::menu_rows(ui);
-                // The dropdowns' row padding: `Popup::menu`'s own style cuts `x` to 2,
-                // leaving "px" touching the highlight. `y` is one of the two values
-                // `ui::MENU_ROW_H`'s floor is proved against
-                // (`a_menu_rows_height_does_not_depend_on_its_state`).
-                ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
-                for m in modes {
-                    let row = ui
-                        .selectable_label(mode == Some(*m), m.label())
-                        .on_hover_text(m.describe());
-                    // The lit row picks nothing: re-picking the mode already set would
-                    // write a conversion, and `%`'s rounding would turn a stored
-                    // `33.33%` into `33.3%`.
-                    if row.clicked() && mode != Some(*m) {
-                        picked = Some(*m);
-                    }
-                }
-            });
-    }
+    let picked = unit.and_then(|unit| {
+        let rows: Vec<_> = modes.iter().map(|m| (m.label(), m.describe())).collect();
+        let lit = modes.iter().position(|m| mode == Some(*m));
+        ui::unit_menu(&unit, &rows, lit).map(|i| modes[i])
+    });
     // Held until the valve's committing frame ([`edited`]).
     let typed = edited(&resp, v != start).then_some(v);
     SizeEdit {
@@ -2296,12 +2275,7 @@ impl MastikApp {
         let gap = ui::CARD_COL_GAP;
         let accent = |ui: &egui::Ui, rect: egui::Rect, on: bool| {
             if on {
-                ui.painter().rect_stroke(
-                    rect,
-                    egui::CornerRadius::same(ui::BUTTON_R),
-                    egui::Stroke::new(1.0, color::accent_700()),
-                    egui::StrokeKind::Inside,
-                );
+                ui::paint_set_ring(ui.painter(), rect);
             }
         };
 

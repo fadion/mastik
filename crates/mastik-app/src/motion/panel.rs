@@ -761,8 +761,7 @@ impl MastikApp {
             return;
         }
         // The drag edge lights as the layers panel's does, after the same dwell.
-        self.timeline_edge = crate::app::fold_panel_edge(ui, "timeline", self.timeline_edge);
-        let style = crate::app::retune_panel_edge(ui, self.timeline_edge.lit());
+        let style = crate::ui::panel_edge(ui, "timeline", &mut self.timeline_edge);
         let inner_style = style.clone();
         // Found again by the lanes, which a timeline with no scope never draws.
         self.session.motion.popover_at = None;

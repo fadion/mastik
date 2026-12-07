@@ -948,8 +948,8 @@ where it did. A nested copy is not moved, since its place follows its source's.
 
 - **The app's first bottom panel**, `egui::Panel::bottom("timeline")`, drawn after the side panels
   so it spans the canvas only, under the inspector's floating cards. Resizable, at least
-  `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare. Its top edge lights as the layers panel's does, after the same dwell (`app::fold_panel_edge`,
-  `app::retune_panel_edge`). Its content takes the whole dragged height, or a panel with little
+  `panel::MIN_H` (160), 220 at first. Not drawn in focus mode or a compare. Its top edge lights as the layers panel's does, after the same dwell
+  (`ui::panel_edge`). Its content takes the whole dragged height, or a panel with little
   in it would store its content's height and spring back on release. It covers the canvas
   rather than pushing it: when only the canvas's bottom edge moves, `canvas_ui` shifts the
   centred camera by half the change, so the world at the canvas's top stays put.

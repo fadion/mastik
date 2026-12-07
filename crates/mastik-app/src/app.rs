@@ -13,7 +13,7 @@ use crate::preview::{Drag, PenState, PointSet, TextSession};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
-use crate::ui::{IconButton, icon_button_as, panel_frame};
+use crate::ui::{EdgeDwell, IconButton, icon_button_as, panel_frame};
 use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 use mastik_core::{
@@ -1832,106 +1832,6 @@ pub enum ChromeHold {
     Scrubbing,
     /// Held until this moment on egui's own clock (`InputState::time`).
     Until(f64),
-}
-
-/// How long the pointer rests on the layers panel's drag edge before it lights, so a
-/// pointer merely crossing the edge does not light it.
-const EDGE_DWELL: f64 = 0.2;
-
-/// Whether the layers panel's drag edge is lit, and since when (seconds on
-/// `InputState::time`). The delay is on the highlight only, not egui's resize cursor.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) enum EdgeDwell {
-    /// The pointer is not on the edge.
-    #[default]
-    Off,
-    /// It arrived at this moment and the highlight is not due yet.
-    Waiting(f64),
-    /// Lit — the dwell elapsed, or a press landed on the edge before it did.
-    Lit,
-}
-
-impl EdgeDwell {
-    /// One frame of the machine. `in_band`: the pointer is in the edge's grab band.
-    /// `pressed`: the primary press this frame (the edge, not `down`, which an unrelated
-    /// drag also has). `down` holds a lit edge after a drag leaves the band and blocks
-    /// the dwell, so a gesture already in flight never lights it.
-    pub fn advance(self, now: f64, in_band: bool, pressed: bool, down: bool) -> Self {
-        match self {
-            Self::Off if in_band && pressed => Self::Lit,
-            Self::Off if in_band => Self::Waiting(now),
-            Self::Off => Self::Off,
-            Self::Waiting(_) if !in_band => Self::Off,
-            Self::Waiting(t) if pressed || (!down && now - t >= EDGE_DWELL) => Self::Lit,
-            Self::Waiting(t) => Self::Waiting(t),
-            Self::Lit if in_band || down => Self::Lit,
-            Self::Lit => Self::Off,
-        }
-    }
-
-    /// Whether the edge draws its accent this frame.
-    pub fn lit(self) -> bool {
-        self == Self::Lit
-    }
-
-    /// When the highlight falls due, so the frame can be woken (a resting pointer
-    /// produces no events).
-    pub fn due(self) -> Option<f64> {
-        match self {
-            Self::Waiting(t) => Some(t + EDGE_DWELL),
-            _ => None,
-        }
-    }
-}
-
-/// The id egui gives `egui::Panel::left(name)` (or any side) shown in `ui`: the
-/// parent's scope salted with the name, under which its `PanelState` and its
-/// edge's widget live.
-pub(crate) fn panel_id(ui: &egui::Ui, name: &str) -> egui::Id {
-    ui.scope_id().with(name)
-}
-
-/// One frame of a resizable `egui::Panel`'s `dwell`, its inputs gathered from the
-/// `Context`. The band is wherever egui's own edge widget was hovered last frame:
-/// its hit test reaches past the grab radius by the interact radius, so a band
-/// measured from the grab radius alone left a strip that showed the resize
-/// cursor and never lit. Called only while the panel is drawn, so a hidden
-/// panel's dwell freezes.
-pub(crate) fn fold_panel_edge(ui: &egui::Ui, panel: &str, dwell: EdgeDwell) -> EdgeDwell {
-    let ctx = ui.ctx();
-    let (now, pressed, down) = ctx.input(|i| {
-        (
-            i.time,
-            i.pointer.button_pressed(egui::PointerButton::Primary),
-            // Primary, not `any_down` (a middle-button pan would hold the edge lit).
-            i.pointer.button_down(egui::PointerButton::Primary),
-        )
-    });
-    // egui names the edge's widget `<panel id>.with("__resize")`.
-    let in_band = ctx
-        .read_response(panel_id(ui, panel).with("__resize"))
-        .is_some_and(|r| r.hovered() || r.dragged());
-    let next = dwell.advance(now, in_band, pressed, down);
-    if let Some(due) = next.due() {
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
-    }
-    next
-}
-
-/// Retune the parent `ui` so a resizable panel's drag edge lights as the layers
-/// panel's: the resting divider until `lit`, then `accent_700`, and `accent` while
-/// dragged. Answers the style as it was, which the panel's content sets (or its text
-/// would go accent-blue) and the parent gets back after the panel.
-pub(crate) fn retune_panel_edge(ui: &mut egui::Ui, lit: bool) -> std::sync::Arc<egui::Style> {
-    let style = ui.style().clone();
-    let w = &mut ui.style_mut().visuals.widgets;
-    let hover = match lit {
-        true => color::accent_700(),
-        false => color::divider(),
-    };
-    w.hovered.fg_stroke = egui::Stroke::new(1.0, hover);
-    w.active.fg_stroke = egui::Stroke::new(1.0, color::accent());
-    style
 }
 
 /// How long a first opacity digit waits for a second one (`docs/shortcuts.md` §2).
@@ -10242,8 +10142,7 @@ impl MastikApp {
         // The drag edge's lit states, retuned to the accent border colours on the parent
         // ui (restored after: the rail, canvas and inspector still draw into it). Hover
         // lights only after `EDGE_DWELL`, by handing egui the resting edge's colour until then.
-        self.layers_edge = fold_panel_edge(ui, "layers", self.layers_edge);
-        let style = retune_panel_edge(ui, self.layers_edge.lit());
+        let style = crate::ui::panel_edge(ui, "layers", &mut self.layers_edge);
         let inner_style = style.clone();
         let shown = egui::Panel::left("layers")
             // `default_size` before `size_range`, which then clamps a hand-edited value.
@@ -13139,6 +13038,7 @@ mod edge_dwell_tests {
     //! machine's own states.
 
     use super::*;
+    use crate::ui::{EDGE_DWELL, panel_id};
 
     /// A pointer that crosses the band inside the dwell never lights it; one that
     /// stays lights at the deadline and not before. flip: return `Lit` from the

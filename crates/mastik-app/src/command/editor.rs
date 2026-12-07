@@ -155,7 +155,7 @@ pub(crate) struct Scripts {
     /// dragged; [`OUTPUT_H`] until then.
     output_h: Option<f32>,
     /// The output pane's drag edge, lit after the pointer rests on it.
-    output_edge: crate::app::EdgeDwell,
+    output_edge: crate::ui::EdgeDwell,
     /// The code pane's completion list, which opens and shuts as the bar's.
     suggest: super::suggest::Suggester,
     /// The completion as last worked out, under what it was worked out for:

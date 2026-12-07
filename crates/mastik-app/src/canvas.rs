@@ -12723,8 +12723,6 @@ impl MastikApp {
     /// mode's way to write them. An `Area` like [`Self::origin_fields`], so egui routes
     /// the press itself (`overlay_claim`); upright, as a widget cannot rotate.
     fn crop_exit_pill(&mut self, ui: &mut egui::Ui, rect: egui::Rect, ppp: f32) -> Option<()> {
-        // A white wash: the ground is the accent, so there is no darker tier.
-        let hover = egui::Color32::from_white_alpha(26);
         let (id, fill) = self.edited_image()?;
         let (edge, _) = self.badge_placement(rect, ppp, egui::Vec2::ZERO)?;
         // The held shape is named on the canvas too, where the drag happens;
@@ -12748,10 +12746,7 @@ impl MastikApp {
             .show(ui.ctx(), |ui| {
                 // Allocated: the `Area`'s own response never reports a hover.
                 let (r, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                let hue = match resp.hovered() {
-                    true => color::BADGE.blend(hover),
-                    false => color::BADGE,
-                };
+                let hue = crate::ui::pill_hue(color::BADGE, resp.hovered());
                 crate::ui::canvas_pill(ui.painter(), r.min, egui::Align2::LEFT_TOP, &word, hue);
                 // No pointing hand (§9.2): the wash above is the hover answer.
                 done = resp.clicked();

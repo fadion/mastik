@@ -2728,7 +2728,7 @@ fn an_empty_timeline_keeps_its_dragged_height() {
 /// The panel's top edge lights as the layers panel's does: not as the pointer
 /// arrives, but once it has rested there, anywhere egui shows the resize
 /// cursor — here 6pt inside the panel, past the 3pt grab radius.
-/// flip: `fold_panel_edge` measuring the band as the grab radius about the edge
+/// flip: `ui::panel_edge` measuring the band as the grab radius about the edge
 /// → fails at "lit after the dwell".
 #[test]
 fn the_timelines_edge_lights_after_a_rest() {
