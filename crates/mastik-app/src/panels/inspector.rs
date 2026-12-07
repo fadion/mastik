@@ -8851,14 +8851,14 @@ impl MastikApp {
                         && n.parent().is_none_or(|p| doc.is_page(p)))
             })
         })?;
-        let mut top = id;
-        while let Some(p) = doc.get(top)?.parent()
-            && doc
-                .get(p)
-                .is_some_and(|g| placed_by_contents(g.kind(), g.display()))
-        {
-            top = p;
-        }
+        let top = doc
+            .ancestors(id)
+            .take_while(|p| {
+                doc.get(*p)
+                    .is_some_and(|g| placed_by_contents(g.kind(), g.display()))
+            })
+            .last()
+            .unwrap_or(id);
         let in_frame = doc
             .get(top)?
             .parent()

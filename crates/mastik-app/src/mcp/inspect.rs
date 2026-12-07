@@ -156,14 +156,7 @@ fn check_contrast(s: &EditorSession, args: &Value) -> Result<Answer, String> {
 
 /// Whether `id` is `root` or under it.
 fn under(doc: &Document, id: NodeId, root: NodeId) -> bool {
-    let mut at = Some(id);
-    while let Some(i) = at {
-        if i == root {
-            return true;
-        }
-        at = doc.get(i).and_then(|n| n.parent());
-    }
-    false
+    doc.self_and_ancestors(id).any(|i| i == root)
 }
 
 /// *Colour review*: every distinct colour of the layers under `ids`, or of

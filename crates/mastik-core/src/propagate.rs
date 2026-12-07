@@ -1397,12 +1397,8 @@ pub(crate) fn ref_at_source(doc: &Document, copy: NodeId, id: NodeId) -> NodeId 
         let r = doc.get(root);
         return r.and_then(|r| r.swap.or(r.link)).unwrap_or(id);
     }
-    let mut at = doc.get(id).and_then(|n| n.parent);
-    while let Some(p) = at {
-        if p == root {
-            return doc.get(id).and_then(|n| n.link).unwrap_or(id);
-        }
-        at = doc.get(p).and_then(|n| n.parent);
+    if doc.ancestors(id).any(|p| p == root) {
+        return doc.get(id).and_then(|n| n.link).unwrap_or(id);
     }
     id
 }

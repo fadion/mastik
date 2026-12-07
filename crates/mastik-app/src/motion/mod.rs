@@ -1087,18 +1087,7 @@ pub(crate) fn toggle_key(
 /// panel's order.
 pub(crate) fn path_choices(doc: &Document, scope: NodeId, id: NodeId) -> Vec<NodeId> {
     // Whether `a` is `b` or sits under it.
-    let under = |a: NodeId, b: NodeId| {
-        let mut at = Some(a);
-        // Bounded by the node count, as every ancestor walk is.
-        for _ in 0..=doc.len() {
-            match at {
-                Some(x) if x == b => return true,
-                Some(x) => at = doc.get(x).and_then(|n| n.parent()),
-                None => return false,
-            }
-        }
-        false
-    };
+    let under = |a: NodeId, b: NodeId| doc.self_and_ancestors(a).any(|x| x == b);
     members(doc, scope)
         .into_iter()
         .map(|(m, _)| m)

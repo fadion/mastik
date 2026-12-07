@@ -2143,14 +2143,7 @@ fn record_roots(doc: &Document, roots: &[NodeId]) -> HashSet<NodeId> {
 
 /// The nearest record frame above `id`, or `None` outside every one.
 fn record_of(doc: &Document, id: NodeId, roots: &HashSet<NodeId>) -> Option<NodeId> {
-    let mut at = doc.get(id).and_then(|n| n.parent());
-    while let Some(a) = at {
-        if roots.contains(&a) {
-            return Some(a);
-        }
-        at = doc.get(a).and_then(|n| n.parent());
-    }
-    None
+    doc.ancestors(id).find(|a| roots.contains(a))
 }
 
 /// The table column layer `t` takes its value from: one chosen for it, else the
@@ -2258,14 +2251,7 @@ fn layout(doc: &Document, roots: &[NodeId], opts: &Options) -> Layout {
     // a record inside its own (a table's header over its rows).
     let within = |inner: NodeId, outer: Option<NodeId>| {
         let Some(outer) = outer else { return true };
-        let mut at = parent(inner);
-        while let Some(a) = at {
-            if a == outer {
-                return true;
-            }
-            at = parent(a);
-        }
-        false
+        doc.ancestors(inner).any(|a| a == outer)
     };
     let labels: HashSet<NodeId> = rows
         .iter()

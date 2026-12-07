@@ -172,8 +172,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let res = &self.session.resolved;
         let in_gap = self.pick_leaf(world).is_some_and(|hit| {
-            !std::iter::successors(Some(hit), |n| doc.get(*n).and_then(|n| n.parent()))
-                .any(|a| run.ids.contains(&a))
+            !doc.self_and_ancestors(hit).any(|a| run.ids.contains(&a))
                 && res
                     .world_bounds(hit)
                     .is_none_or(|b| b.intersect(band) != band)

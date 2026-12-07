@@ -291,7 +291,7 @@ fn digit(key: egui::Key) -> Option<u32> {
 
 /// Whether `id` and every layer above it up to its page are shown.
 fn shown(doc: &mastik_core::Document, id: NodeId) -> bool {
-    std::iter::successors(Some(id), |c| doc.get(*c).and_then(|n| n.parent()))
+    doc.self_and_ancestors(id)
         .take_while(|c| !doc.is_page(*c))
         .all(|c| doc.get(c).is_some_and(|n| n.visible()))
 }
@@ -1110,10 +1110,11 @@ impl MastikApp {
             .and_then(|c| doc.get(c))
             .and_then(|n| n.parent())
             .or(self.entered_group);
-        let mut path: Vec<NodeId> =
-            std::iter::successors(from, |id| doc.get(*id).and_then(|n| n.parent()))
-                .take_while(|id| !doc.is_page(*id))
-                .collect();
+        let mut path: Vec<NodeId> = from
+            .into_iter()
+            .flat_map(|f| doc.self_and_ancestors(f))
+            .take_while(|id| !doc.is_page(*id))
+            .collect();
         path.push(self.session.page);
         path.reverse();
         path.iter()

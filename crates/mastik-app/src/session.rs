@@ -803,13 +803,11 @@ impl InkLog {
             if doc.get(id).and_then(|n| n.parent()).is_some() {
                 kept.push(id);
             }
-            let mut at = id;
-            while let Some(parent) = doc.get(at).and_then(|n| n.parent()) {
-                if doc.get(parent).is_some_and(|p| p.parent().is_none()) {
-                    break;
-                }
-                at = parent;
-            }
+            let at = doc
+                .ancestors(id)
+                .take_while(|parent| !doc.get(*parent).is_some_and(|p| p.parent().is_none()))
+                .last()
+                .unwrap_or(id);
             // A root itself (a page, the vault) is no layer.
             if doc.get(at).and_then(|n| n.parent()).is_some() && seen.insert(at) {
                 tops.push(at);
@@ -1631,10 +1629,12 @@ impl EditorSession {
         // A layer the playhead leaves alone stands where layout placed it, not
         // at its stored transform.
         let mut world = Affine::IDENTITY;
-        let mut at = Some(id);
-        while let Some(n) = at.and_then(|a| self.doc.get(a)) {
+        for n in self
+            .doc
+            .self_and_ancestors(id)
+            .filter_map(|a| self.doc.get(a))
+        {
             world = posed(n.id()).unwrap_or_else(|| self.resolved.used_local_of(n)) * world;
-            at = n.parent();
         }
         Some(world)
     }
@@ -1704,9 +1704,7 @@ impl EditorSession {
     /// `id`'s drawn and committed world transforms, while the playhead moves it
     /// or an ancestor.
     fn posed_and_committed(&self, id: NodeId) -> Option<(Affine, Affine)> {
-        let chain: Vec<NodeId> =
-            std::iter::successors(Some(id), |a| self.doc.get(*a).and_then(|n| n.parent()))
-                .collect();
+        let chain: Vec<NodeId> = self.doc.self_and_ancestors(id).collect();
         let posed = self.playhead.as_ref().is_some_and(|tx| {
             tx.0.iter()
                 .any(|op| matches!(op, Operation::SetTransform { id: p, .. } if chain.contains(p)))

@@ -649,15 +649,11 @@ pub fn divide(
         .then_some(holder);
     // The opacity of `from` and every parent above it, but `skip`.
     let chain = |from: Option<NodeId>, skip: Option<NodeId>| -> f64 {
-        let mut product = 1.0;
-        let mut at = from;
-        while let Some(id) = at {
-            if Some(id) != skip {
-                product *= f64::from(doc.drawn_opacity(id));
-            }
-            at = doc.get(id).and_then(|n| n.parent());
-        }
-        product
+        from.into_iter()
+            .flat_map(|f| doc.self_and_ancestors(f))
+            .filter(|id| Some(*id) != skip)
+            .map(|id| f64::from(doc.drawn_opacity(id)))
+            .product()
     };
     let parent_of = |id: NodeId| doc.get(id).and_then(|n| n.parent());
     // A face can take on the opacity of the parents it leaves, but cannot give back
@@ -669,10 +665,12 @@ pub fn divide(
         f64::from(doc.drawn_opacity(*s)) * chain(parent_of(*s), None) > over * (1.0 + 1e-6)
     });
     if stand_in.is_none() && fainter {
-        let common = std::iter::successors(parent_of(top), |a| parent_of(*a))
+        let common = doc
+            .ancestors(top)
             .find(|a| arr.sources.iter().all(|s| within(doc, *a, *s)))
             .ok_or(OpError::MalformedSubtree)?;
-        holder = std::iter::successors(Some(top), |a| parent_of(*a))
+        holder = doc
+            .self_and_ancestors(top)
             .find(|a| parent_of(*a) == Some(common))
             .ok_or(OpError::MalformedSubtree)?;
     }
@@ -784,8 +782,7 @@ fn face_credit<'a>(
 ) -> Option<Box<crate::credit::Credit>> {
     for &source in over {
         let gone_with = emptied.iter().find(|g| within(doc, **g, source));
-        let mut at = Some(source);
-        while let Some(id) = at {
+        for id in doc.self_and_ancestors(source) {
             let node = doc.get(id)?;
             if let Some(credit) = &node.credit {
                 return Some(credit.clone());
@@ -793,7 +790,6 @@ fn face_credit<'a>(
             if Some(&id) == gone_with || gone_with.is_none() {
                 break;
             }
-            at = node.parent();
         }
     }
     None
@@ -801,14 +797,7 @@ fn face_credit<'a>(
 
 /// Whether `id` is `outer` or sits somewhere inside it.
 fn within(doc: &Document, outer: NodeId, id: NodeId) -> bool {
-    let mut at = Some(id);
-    while let Some(a) = at {
-        if a == outer {
-            return true;
-        }
-        at = doc.get(a).and_then(|n| n.parent());
-    }
-    false
+    doc.self_and_ancestors(id).any(|a| a == outer)
 }
 
 /// Whether `id` is a group every leaf of which is in `sources`, so nothing would be

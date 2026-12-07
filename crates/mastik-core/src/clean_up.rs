@@ -365,20 +365,17 @@ impl Run<'_> {
     /// In a variant of a set with interaction states, where a state can show,
     /// hide or restructure a layer the rest variant holds.
     fn state_paired(&self, id: NodeId) -> bool {
-        let mut at = Some(id);
-        while let Some(n) = at.and_then(|i| self.sim.get(i)) {
-            if let Some(set) = crate::variant::set_of(&self.sim, n.id())
-                && self
-                    .sim
-                    .get(set)
-                    .and_then(|s| s.set.as_ref())
-                    .is_some_and(|s| s.interaction().is_some())
-            {
-                return true;
-            }
-            at = n.parent();
-        }
-        false
+        self.sim
+            .self_and_ancestors(id)
+            .filter_map(|i| self.sim.get(i))
+            .any(|n| {
+                crate::variant::set_of(&self.sim, n.id()).is_some_and(|set| {
+                    self.sim
+                        .get(set)
+                        .and_then(|s| s.set.as_ref())
+                        .is_some_and(|s| s.interaction().is_some())
+                })
+            })
     }
 
     /// The instances deleting `id`'s subtree would detach, when it holds a main.
@@ -405,14 +402,10 @@ impl Run<'_> {
     /// Whether `id` is a boolean's operand, or inside one: its outline draws into
     /// the boolean, whatever its own paint.
     fn in_boolean(&self, id: NodeId) -> bool {
-        let mut at = self.sim.get(id).and_then(|n| n.parent());
-        while let Some(p) = at.and_then(|p| self.sim.get(p)) {
-            if matches!(p.kind(), NodeKind::Boolean { .. }) {
-                return true;
-            }
-            at = p.parent();
-        }
-        false
+        self.sim
+            .ancestors(id)
+            .filter_map(|p| self.sim.get(p))
+            .any(|p| matches!(p.kind(), NodeKind::Boolean { .. }))
     }
 
     /// Each node's copies in instances, at any depth: every node a link chain

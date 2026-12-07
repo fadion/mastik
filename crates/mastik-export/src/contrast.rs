@@ -503,15 +503,12 @@ pub fn subjects(doc: &Document, res: &Resolved, page: NodeId, non_text: bool) ->
 
 /// The names from the page's top level down to `id`.
 fn trail(doc: &Document, id: NodeId) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|i| doc.get(i)) {
-        if doc.is_page(n.id()) {
-            break;
-        }
-        out.push(n.name().to_string());
-        at = n.parent();
-    }
+    let mut out: Vec<String> = doc
+        .self_and_ancestors(id)
+        .filter_map(|i| doc.get(i))
+        .take_while(|n| !doc.is_page(n.id()))
+        .map(|n| n.name().to_string())
+        .collect();
     out.reverse();
     out
 }
@@ -535,12 +532,14 @@ const BLENDED: &str = "is blended with what is beneath it";
 /// Whether `id` or a layer it is drawn inside has a mode that mixes rather
 /// than covers.
 fn blends_here(doc: &Document, id: NodeId) -> bool {
-    std::iter::successors(doc.get(id), |n| n.parent().and_then(|p| doc.get(p))).any(|n| {
-        !matches!(
-            n.blend(),
-            mastik_core::BlendMode::Normal | mastik_core::BlendMode::PassThrough
-        )
-    })
+    doc.self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .any(|n| {
+            !matches!(
+                n.blend(),
+                mastik_core::BlendMode::Normal | mastik_core::BlendMode::PassThrough
+            )
+        })
 }
 
 /// The lowest score of the layer's ink, as drawn, against the backdrop, over

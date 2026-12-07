@@ -36,11 +36,8 @@ pub fn is_owner(doc: &Document, id: NodeId) -> bool {
 /// layer under no owner, and for a layer inside an instance, whose motion is its
 /// main's. An instance root itself belongs to the timeline around it.
 pub fn owner(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = Some(id);
     let mut first = true;
-    // Bounded by the node count, as every ancestor walk is.
-    for _ in 0..=doc.len() {
-        let n = doc.get(at?)?;
+    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
         if is_owner(doc, n.id()) {
             return Some(n.id());
         }
@@ -50,7 +47,6 @@ pub fn owner(doc: &Document, id: NodeId) -> Option<NodeId> {
             return None;
         }
         first = false;
-        at = n.parent();
     }
     None
 }

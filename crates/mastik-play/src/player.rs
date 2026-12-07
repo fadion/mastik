@@ -1146,12 +1146,10 @@ impl Player {
         });
         let rect = sized.or_else(|| self.rect(id))? + self.drawn_shift(id);
         let mut posed = Affine::IDENTITY;
-        let mut at = Some(id);
-        while let Some(x) = at {
+        for x in self.doc.self_and_ancestors(id) {
             if let Some(d) = self.motion_delta(x, self.drawn_shift(x)) {
                 posed = d * posed;
             }
-            at = self.doc.get(x).and_then(|n| n.parent());
         }
         Some(posed.transform_rect_bbox(rect))
     }
@@ -1166,14 +1164,7 @@ impl Player {
     /// The shown frame holding `id`.
     pub(crate) fn frame_of(&self, id: NodeId) -> Option<NodeId> {
         let shown = self.shown();
-        let mut at = Some(id);
-        while let Some(x) = at {
-            if shown.contains(&x) {
-                return Some(x);
-            }
-            at = self.doc.get(x).and_then(|n| n.parent());
-        }
-        None
+        self.doc.self_and_ancestors(id).find(|x| shown.contains(x))
     }
 
     // ── Opening and closing frames ───────────────────────────────────────────

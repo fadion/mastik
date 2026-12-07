@@ -300,8 +300,7 @@ fn under_boolean(doc: &Document, c: NodeId, top: NodeId) -> bool {
     if c == top {
         return false;
     }
-    let mut at = doc.get(c).and_then(|n| n.parent());
-    while let Some(a) = at {
+    for a in doc.ancestors(c) {
         if doc
             .get(a)
             .is_some_and(|n| matches!(n.kind, crate::NodeKind::Boolean { .. }))
@@ -311,7 +310,6 @@ fn under_boolean(doc: &Document, c: NodeId, top: NodeId) -> bool {
         if a == top {
             break;
         }
-        at = doc.get(a).and_then(|n| n.parent());
     }
     false
 }
@@ -703,17 +701,11 @@ fn clipped_away_at(
     id: NodeId,
     at: &dyn Fn(NodeId) -> Point,
 ) -> bool {
-    let mut cursor = doc.get(id).and_then(|n| n.parent());
-    while let Some(a) = cursor {
-        let Some(node) = doc.get(a) else {
-            return false;
-        };
-        if node.clip() && node.kind().clips_children() && !hits_own_shape(res, doc, a, at(a), 0.0) {
-            return true;
-        }
-        cursor = node.parent();
-    }
-    false
+    doc.ancestors(id).any(|a| {
+        doc.get(a).is_some_and(|node| {
+            node.clip() && node.kind().clips_children() && !hits_own_shape(res, doc, a, at(a), 0.0)
+        })
+    })
 }
 
 /// The world box the frames clipping `id` leave it, as an axis-aligned box: the
@@ -722,8 +714,7 @@ fn clipped_away_at(
 /// layer only where a frame hides it.
 pub fn clip_box(doc: &Document, res: &Resolved, id: NodeId) -> Option<Rect> {
     let mut out: Option<Rect> = None;
-    let mut cursor = doc.get(id).and_then(|n| n.parent());
-    while let Some(a) = cursor {
+    for a in doc.ancestors(id) {
         let node = doc.get(a)?;
         if node.clip()
             && node.kind().clips_children()
@@ -732,7 +723,6 @@ pub fn clip_box(doc: &Document, res: &Resolved, id: NodeId) -> Option<Rect> {
             let own = w.transform_rect_bbox(b);
             out = Some(out.map_or(own, |o| o.intersect(own)));
         }
-        cursor = node.parent();
     }
     out
 }
@@ -871,17 +861,8 @@ fn is_interactable_by(doc: &Document, id: NodeId, shown: &dyn Fn(NodeId) -> bool
     if is_effectively_locked(doc, id) {
         return false;
     }
-    let mut cursor = Some(id);
-    while let Some(c) = cursor {
-        let Some(node) = doc.get(c) else {
-            return false;
-        };
-        if !shown(c) {
-            return false;
-        }
-        cursor = node.parent();
-    }
-    true
+    doc.self_and_ancestors(id)
+        .all(|c| doc.contains(c) && shown(c))
 }
 
 /// Child-index path from the root to `id`. Lexicographic ordering of these

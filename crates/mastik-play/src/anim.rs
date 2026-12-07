@@ -765,13 +765,10 @@ impl Player {
                 let f = mastik_core::prototype::resolve_target(&self.doc, id, f);
                 self.doc.get(f).map(|_| f)?
             }
-            None => {
-                let mut at = n.parent();
-                while let Some(f) = at.filter(|f| self.scrolls(*f) == ScrollAxis::None) {
-                    at = self.doc.get(f).and_then(|n| n.parent());
-                }
-                at?
-            }
+            None => self
+                .doc
+                .ancestors(id)
+                .find(|f| self.scrolls(*f) != ScrollAxis::None)?,
         };
         let offset = self.scroll_offset(frame);
         let along = match self.scrolls(frame) {
@@ -807,14 +804,7 @@ impl Player {
 
     /// Whether `id` is `ancestor` or inside it.
     fn under(&self, id: NodeId, ancestor: NodeId) -> bool {
-        let mut at = Some(id);
-        while let Some(x) = at {
-            if x == ancestor {
-                return true;
-            }
-            at = self.doc.get(x).and_then(|n| n.parent());
-        }
-        false
+        self.doc.self_and_ancestors(id).any(|x| x == ancestor)
     }
 }
 

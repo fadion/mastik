@@ -1002,14 +1002,7 @@ impl Builder<'_> {
         }
         // A main inside another main cannot be one here.
         let inside = |doc: &Document, id: NodeId, mains: &FxHashSet<NodeId>| {
-            let mut at = doc.get(id).and_then(|n| n.parent());
-            while let Some(a) = at {
-                if mains.contains(&a) {
-                    return true;
-                }
-                at = doc.get(a).and_then(|n| n.parent());
-            }
-            false
+            doc.ancestors(id).any(|a| mains.contains(&a))
         };
         let nested: Vec<NodeId> = mains
             .iter()

@@ -322,15 +322,14 @@ pub fn settle(doc: &Document, tx: &Transaction, ids: &mut IdSource) -> Vec<Opera
 /// of it, or of any node on its link chain), ties by depth, then id. [`settle`]'s
 /// order; a cycle (which `component::check` refuses) falls back to the remaining order.
 fn after_what_they_copy(doc: &Document, nodes: Vec<NodeId>) -> Vec<NodeId> {
-    let parent = |id: NodeId| doc.get(id).and_then(|n| n.parent);
-    let depth = |id: NodeId| std::iter::successors(Some(id), |a| parent(*a)).count();
+    let depth = |id: NodeId| doc.self_and_ancestors(id).count();
     let set: FxHashSet<NodeId> = nodes.iter().copied().collect();
     let deps = |r: NodeId| -> FxHashSet<NodeId> {
         let mut out = FxHashSet::default();
         let mut chain = Some(r);
         for _ in 0..=doc.node_map().len() {
             let Some(at) = chain else { break };
-            for a in std::iter::successors(Some(at), |a| parent(*a)) {
+            for a in doc.self_and_ancestors(at) {
                 if a != r && set.contains(&a) {
                     out.insert(a);
                 }

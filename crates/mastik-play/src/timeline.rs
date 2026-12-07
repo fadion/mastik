@@ -124,8 +124,7 @@ impl Player {
     /// The owner of the timeline `x` sits in: the nearest instance root at or
     /// above it, else its top-level frame; `None` inside a main.
     fn owner_from(&self, x: NodeId) -> Option<NodeId> {
-        let mut at = Some(x);
-        while let Some(x) = at {
+        for x in self.doc.self_and_ancestors(x) {
             let node = self.doc.get(x)?;
             if self.is_instance_root(x) {
                 return Some(x);
@@ -136,7 +135,6 @@ impl Player {
             if node.parent().is_some() && self.doc.page_of(x) == node.parent() {
                 return self.is_frame(x).then_some(x);
             }
-            at = node.parent();
         }
         None
     }
@@ -229,13 +227,11 @@ impl Player {
 
     /// The top-level frame holding `id`, itself included.
     fn top_frame(&self, id: NodeId) -> Option<NodeId> {
-        let mut at = Some(id);
-        while let Some(x) = at {
+        for x in self.doc.self_and_ancestors(id) {
             let node = self.doc.get(x)?;
             if node.parent().is_some() && self.doc.page_of(x) == node.parent() {
                 return Some(x);
             }
-            at = node.parent();
         }
         None
     }

@@ -512,12 +512,10 @@ impl<'a> Walk<'a> {
             .get_or_init(|| {
                 let mut out = rustc_hash::FxHashSet::default();
                 for patched in ov.patched() {
-                    let mut at = Some(patched);
-                    while let Some(p) = at {
+                    for p in doc.self_and_ancestors(patched) {
                         if !out.insert(p) {
                             break;
                         }
-                        at = doc.get(p).and_then(|n| n.parent());
                     }
                 }
                 out
@@ -533,12 +531,10 @@ impl<'a> Walk<'a> {
             .get_or_init(|| {
                 let mut out = rustc_hash::FxHashSet::default();
                 for patched in ov.patched() {
-                    let mut at = doc.get(patched).and_then(|n| n.parent());
-                    while let Some(p) = at {
+                    for p in doc.ancestors(patched) {
                         if !out.insert(p) {
                             break;
                         }
-                        at = doc.get(p).and_then(|n| n.parent());
                     }
                 }
                 out
@@ -861,13 +857,11 @@ pub fn spread_through_backdrops(
         .into_iter()
         .filter_map(|id| {
             // A mask and all under one draw no backdrop (`paint_node_pass`).
-            let mut up = Some(id);
-            while let Some(at) = up {
+            for at in doc.self_and_ancestors(id) {
                 let n = doc.get(at)?;
                 if n.mask() {
                     return None;
                 }
-                up = n.parent();
             }
             let node = doc.get(id)?;
             let stack = overrides

@@ -951,11 +951,9 @@ impl MastikApp {
                 let node = doc.get(id)?;
                 let (glyph, tint) = crate::panels::layers::node_icon(node);
                 let mut path = Vec::new();
-                let mut cursor = node.parent();
-                while let Some(p) = cursor.filter(|p| *p != root) {
+                for p in doc.ancestors(id).take_while(|p| *p != root) {
                     let parent = doc.get(p)?;
                     path.push(parent.name().to_string());
-                    cursor = parent.parent();
                 }
                 path.reverse();
                 Some(LayerHit {

@@ -434,33 +434,27 @@ fn row_table_combo(
 pub(crate) fn in_list_over(doc: &Document, holder: NodeId, table: DataSetId) -> bool {
     use mastik_core::list;
     let in_row = |id: NodeId| {
-        let mut at = Some(id);
-        while let Some(n) = at.and_then(|a| doc.get(a)) {
-            if let Some((l, _)) = list::row_of(doc, n.id())
-                && doc
-                    .get(l)
-                    .and_then(|l| l.list())
-                    .is_some_and(|l| l.data == table)
-            {
-                return true;
-            }
-            at = n.parent();
-        }
-        false
+        doc.self_and_ancestors(id)
+            .filter_map(|a| doc.get(a))
+            .any(|n| {
+                list::row_of(doc, n.id()).is_some_and(|(l, _)| {
+                    doc.get(l)
+                        .and_then(|l| l.list())
+                        .is_some_and(|l| l.data == table)
+                })
+            })
     };
     if in_row(holder) {
         return true;
     }
-    let mut at = Some(holder);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.component() {
-            return mastik_core::component::instances_of(doc, n.id())
+    doc.self_and_ancestors(holder)
+        .filter_map(|a| doc.get(a))
+        .find(|n| n.component())
+        .is_some_and(|n| {
+            mastik_core::component::instances_of(doc, n.id())
                 .into_iter()
-                .any(in_row);
-        }
-        at = n.parent();
-    }
-    false
+                .any(in_row)
+        })
 }
 
 /// The name of snap point `p` of the layer `holder` that follows the drag.
@@ -497,14 +491,7 @@ fn scrolling_frames(doc: &Document, id: NodeId) -> Vec<NodeId> {
             matches!(n.kind(), NodeKind::Artboard { .. }) && n.play().scroll != ScrollAxis::None
         })
     };
-    let mut out = Vec::new();
-    let mut at = Some(id);
-    while let Some(x) = at {
-        if scrolls(x) {
-            out.push(x);
-        }
-        at = doc.get(x).and_then(|n| n.parent());
-    }
+    let mut out: Vec<NodeId> = doc.self_and_ancestors(id).filter(|x| scrolls(*x)).collect();
     if let Some(screen) = screen_of(doc, id) {
         for x in pickable_under(doc, screen) {
             if scrolls(x) && !out.contains(&x) {
@@ -7657,16 +7644,7 @@ impl MastikApp {
             .into_iter()
             .filter(|f| *f != id)
             .collect();
-        let above = |f: NodeId| {
-            let mut at = doc.get(id).and_then(|n| n.parent());
-            while let Some(x) = at {
-                if x == f {
-                    return true;
-                }
-                at = doc.get(x).and_then(|n| n.parent());
-            }
-            false
-        };
+        let above = |f: NodeId| doc.ancestors(id).any(|x| x == f);
         // Those above come first, nearest first.
         let nearest = options.first().copied().filter(|f| above(*f));
         let with = |e: Option<ScrollEffect>| {

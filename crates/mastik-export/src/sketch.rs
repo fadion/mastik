@@ -853,14 +853,10 @@ impl Writer<'_> {
         };
         let inner_main = main_of(doc, r)?;
         // `source`'s counterpart in that main: its links run one level per hop.
-        let within = |mut x: Option<NodeId>| {
-            while let Some(id) = x {
-                if id == inner_main {
-                    return true;
-                }
-                x = doc.get(id).and_then(Node::parent);
-            }
-            false
+        let within = |x: Option<NodeId>| {
+            x.into_iter()
+                .flat_map(|x| doc.self_and_ancestors(x))
+                .any(|id| id == inner_main)
         };
         let mut link = doc.get(source)?.link()?;
         while !within(Some(link)) {

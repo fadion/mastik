@@ -478,8 +478,7 @@ pub(crate) fn motion_blocker(doc: &Document, res: &Resolved, id: NodeId) -> Opti
         return Some("it is a mask, which its parent's picture draws".into());
     }
     let walk = Walk::bare(doc, res);
-    let mut at = node.parent();
-    while let Some(a) = at.and_then(|a| doc.get(a)) {
+    for a in doc.ancestors(id).filter_map(|a| doc.get(a)) {
         if doc.is_page(a.id()) || matches!(a.kind(), NodeKind::Root) {
             break;
         }
@@ -490,7 +489,6 @@ pub(crate) fn motion_blocker(doc: &Document, res: &Resolved, id: NodeId) -> Opti
                 label(a)
             ));
         }
-        at = a.parent();
     }
     None
 }
@@ -1801,14 +1799,10 @@ impl Walk<'_> {
         if let Some(main) = self.shown {
             return main;
         }
-        let mut at = Some(id);
-        while let Some(x) = at {
-            if mastik_core::query::is_page_frame(self.doc, x) {
-                return x;
-            }
-            at = self.doc.get(x).and_then(|n| n.parent());
-        }
-        id
+        self.doc
+            .self_and_ancestors(id)
+            .find(|x| mastik_core::query::is_page_frame(self.doc, *x))
+            .unwrap_or(id)
     }
 
     /// The custom property each of `node`'s keyed absolute fields but opacity is
@@ -5720,16 +5714,7 @@ fn effect_frame(doc: &Document, id: NodeId) -> Option<(NodeId, bool)> {
             let f = mastik_core::prototype::resolve_target(doc, id, f);
             scrolls(f).then_some((f, true))
         }
-        None => {
-            let mut at = n.parent();
-            while let Some(f) = at {
-                if scrolls(f) {
-                    return Some((f, false));
-                }
-                at = doc.get(f).and_then(|n| n.parent());
-            }
-            None
-        }
+        None => doc.ancestors(id).find(|f| scrolls(*f)).map(|f| (f, false)),
     }
 }
 
@@ -5748,14 +5733,12 @@ pub(super) fn kind_word(node: &Node) -> &'static str {
 /// variants and an instance's copies (`variant::ShownNested::key`).
 fn name_path(doc: &Document, top: NodeId, id: NodeId) -> Vec<(String, usize)> {
     let mut steps = Vec::new();
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
         if n.id() == top {
             steps.reverse();
             return steps;
         }
         steps.push(name_step(doc, n));
-        at = n.parent();
     }
     Vec::new()
 }
@@ -5793,14 +5776,7 @@ fn at_name_path(doc: &Document, top: NodeId, path: &[(String, usize)]) -> Option
 
 /// Whether `id` is `ancestor` or below it.
 fn under(doc: &Document, id: NodeId, ancestor: NodeId) -> bool {
-    let mut at = Some(id);
-    while let Some(a) = at {
-        if a == ancestor {
-            return true;
-        }
-        at = doc.get(a).and_then(Node::parent);
-    }
-    false
+    doc.self_and_ancestors(id).any(|a| a == ancestor)
 }
 
 /// The variables `n` reads that decide what CSS is written for it — its

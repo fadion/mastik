@@ -454,14 +454,12 @@ pub(super) fn prototype(doc: &Document) -> Value {
 /// The list whose template holds `id`, `id` itself or a layer above it, so its
 /// interactions play on each of the list's rows.
 fn row_template_of(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if let Some((list, 0)) = mastik_core::list::row_of(doc, n.id()) {
-            return Some(list);
-        }
-        at = n.parent();
-    }
-    None
+    doc.self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .find_map(|n| match mastik_core::list::row_of(doc, n.id()) {
+            Some((list, 0)) => Some(list),
+            _ => None,
+        })
 }
 
 /// A variable by its name, or its id where it is gone.
@@ -845,14 +843,7 @@ pub(super) fn bounds_box(s: &EditorSession, id: NodeId) -> Value {
 
 /// Whether `id` is `root` or lies under it.
 pub(super) fn within(doc: &Document, id: NodeId, root: NodeId) -> bool {
-    let mut at = Some(id);
-    while let Some(n) = at {
-        if n == root {
-            return true;
-        }
-        at = doc.get(n).and_then(|n| n.parent());
-    }
-    false
+    doc.self_and_ancestors(id).any(|n| n == root)
 }
 
 /// `get_outline`: the layers under `root` down to `depth` levels, one row each

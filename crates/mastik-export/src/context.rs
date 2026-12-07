@@ -1132,14 +1132,12 @@ pub fn check_layout(doc: &Document, res: &Resolved, roots: &[NodeId]) -> Value {
         {
             above.layout = frame_box(doc, res, p).map(|b| (p, b));
         }
-        let mut up = parent;
-        while let Some(a) = up {
+        for a in doc.ancestors(root) {
             let Some(an) = doc.get(a) else { break };
             if an.kind().clips_children() && an.clip() {
                 above.clip = frame_box(doc, res, a).map(|b| (a, b));
                 break;
             }
-            up = an.parent();
         }
         walk(doc, res, root, above, &mut issues, &mut texts, &mut checked);
     }

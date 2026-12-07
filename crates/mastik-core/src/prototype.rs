@@ -1679,15 +1679,10 @@ pub fn state_instance(doc: &Document, id: NodeId) -> Option<NodeId> {
         let main = crate::component::main_of(doc, root)?;
         return crate::variant::set_of(doc, main).map(|_| root);
     }
-    let mut at = Some(id);
-    while let Some(x) = at {
-        let n = doc.get(x)?;
-        if n.component() {
-            return crate::variant::set_of(doc, x).map(|_| x);
-        }
-        at = n.parent();
-    }
-    None
+    let x = doc
+        .self_and_ancestors(id)
+        .find(|x| doc.get(*x).is_some_and(|n| n.component()))?;
+    crate::variant::set_of(doc, x).map(|_| x)
 }
 
 /// The states the player switches `id` into with nothing authored: Hover and
@@ -1902,12 +1897,10 @@ pub fn resolve_target(doc: &Document, holder: NodeId, target: NodeId) -> NodeId 
     let up = resolve_target(doc, source, target);
     // The root of the copy `holder` is part of: the top of its run of linked
     // ancestors.
-    let mut root = holder;
-    while let Some(p) = doc.get(root).and_then(|n| n.parent) {
-        if doc.get(p).is_none_or(|p| p.link.is_none()) {
-            break;
-        }
-        root = p;
-    }
+    let root = doc
+        .ancestors(holder)
+        .take_while(|p| doc.get(*p).is_some_and(|p| p.link.is_some()))
+        .last()
+        .unwrap_or(holder);
     crate::propagate::counterpart(doc, root, up).unwrap_or(up)
 }

@@ -2793,8 +2793,7 @@ fn shown_below(
 /// and which sibling of that name it is. Empty where `id` is not below `top`.
 fn name_path(doc: &Document, top: NodeId, id: NodeId) -> Vec<(String, usize)> {
     let mut steps = Vec::new();
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
         if n.id == top {
             steps.reverse();
             return steps;
@@ -2811,7 +2810,6 @@ fn name_path(doc: &Document, top: NodeId, id: NodeId) -> Vec<(String, usize)> {
             })
             .unwrap_or(0);
         steps.push((n.name.clone(), k));
-        at = n.parent;
     }
     Vec::new()
 }
@@ -3137,15 +3135,13 @@ pub fn nested_variant_reset(doc: &Document, copy: NodeId, prop: usize) -> Option
 /// hides it, or an empty name where none does.
 pub fn hidden_by(doc: &Document, root: NodeId, s: &ShownNested) -> Option<String> {
     let mut hider = None;
-    let mut at = Some(s.copy);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.self_and_ancestors(s.copy).filter_map(|a| doc.get(a)) {
         if n.id == root {
             break;
         }
         if !doc.shown(n.id) {
             hider = Some(n.id);
         }
-        at = n.parent;
     }
     let hider = hider?;
     let roots = std::iter::once(root).chain(s.path.iter().copied());

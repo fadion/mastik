@@ -6162,8 +6162,7 @@ impl MastikApp {
             .iter()
             .filter_map(|t| t.first().map(|n| n.id()))
             .collect();
-        let holds_frame = std::iter::successors(Some(frame), |c| doc.get(*c)?.parent())
-            .any(|c| roots.contains(&c));
+        let holds_frame = doc.self_and_ancestors(frame).any(|c| roots.contains(&c));
         let from_inside = clip
             .subtrees
             .iter()
@@ -6275,7 +6274,8 @@ impl MastikApp {
     ) -> bool {
         let doc = &self.session.doc;
         let under_a_component = placements.iter().any(|p| {
-            std::iter::successors(doc.get(p.parent), |n| n.parent().and_then(|a| doc.get(a)))
+            doc.self_and_ancestors(p.parent)
+                .filter_map(|a| doc.get(a))
                 .any(|n| n.component() || n.link().is_some())
         });
         if !under_a_component {

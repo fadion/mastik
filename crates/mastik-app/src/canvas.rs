@@ -10358,7 +10358,7 @@ impl MastikApp {
             })
             .collect();
         let at = |id: NodeId| {
-            std::iter::successors(Some(id), |a| doc.get(*a).and_then(|n| n.parent()))
+            doc.self_and_ancestors(id)
                 .find_map(|a| carried.iter().find(|(p, _)| *p == a).map(|(_, at)| *at))
                 .unwrap_or(world)
         };
@@ -10462,17 +10462,10 @@ impl MastikApp {
     /// [`crate::session::EditorSession::display_node`] so the eye previews.
     /// Visibility only, not `locked`.
     pub(crate) fn shown_visible(&self, id: NodeId) -> bool {
-        let mut cursor = Some(id);
-        while let Some(c) = cursor {
-            let Some(node) = self.session.display_node(c) else {
-                return false;
-            };
-            if !node.visible() {
-                return false;
-            }
-            cursor = self.session.doc.get(c).and_then(|n| n.parent());
-        }
-        true
+        self.session
+            .doc
+            .self_and_ancestors(id)
+            .all(|c| self.session.display_node(c).is_some_and(|n| n.visible()))
     }
 
     /// What a click at `screen` picks — the **one** chain every door uses
@@ -10918,12 +10911,11 @@ impl MastikApp {
         ppp: f32,
     ) -> Vec<egui::Rect> {
         let doc = &self.session.doc;
-        let mut top = id;
-        while let Some(p) = doc.get(top).and_then(|n| n.parent())
-            && p != self.session.page
-        {
-            top = p;
-        }
+        let top = doc
+            .ancestors(id)
+            .take_while(|a| *a != self.session.page)
+            .last()
+            .unwrap_or(id);
         let Some(siblings) = doc.get(self.session.page).map(|n| n.children()) else {
             return vec![label];
         };
@@ -13550,17 +13542,12 @@ fn arrow_moves_caret(modifiers: egui::Modifiers) -> bool {
 ///
 /// Self first, then ancestors: a selected frame answers with itself.
 fn enclosing_artboard(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut cursor = Some(id);
-    while let Some(c) = cursor {
-        if matches!(
-            doc.get(c).map(|n| n.kind()),
+    doc.self_and_ancestors(id).find(|c| {
+        matches!(
+            doc.get(*c).map(|n| n.kind()),
             Some(NodeKind::Artboard { .. })
-        ) {
-            return Some(c);
-        }
-        cursor = doc.get(c).and_then(|n| n.parent());
-    }
-    None
+        )
+    })
 }
 
 /// The parent and index a panel *Paste* aims at: the slot immediately **above**
@@ -14309,15 +14296,10 @@ fn pick_from_chain(ctrl: bool, alt: bool, chain: &[NodeId], leaf: NodeId) -> Nod
 /// The nearest group (or boolean) above `id`, if any — the container a move may
 /// not take `id` out of ([`MastikApp::move_destination`]).
 fn group_fence(doc: &mastik_core::Document, id: NodeId) -> Option<NodeId> {
-    let mut up = doc.get(id)?.parent();
-    while let Some(p) = up {
-        let node = doc.get(p)?;
-        if matches!(node.kind(), NodeKind::Group | NodeKind::Boolean { .. }) {
-            return Some(p);
-        }
-        up = node.parent();
-    }
-    None
+    doc.ancestors(id).find(|p| {
+        doc.get(*p)
+            .is_some_and(|n| matches!(n.kind(), NodeKind::Group | NodeKind::Boolean { .. }))
+    })
 }
 
 /// Whether frame `f` is one of `moving`, or inside one — the frames a move can
@@ -14327,8 +14309,7 @@ fn within_moving(
     f: NodeId,
     moving: &std::collections::HashSet<NodeId>,
 ) -> bool {
-    std::iter::successors(Some(f), |a| doc.get(*a).and_then(|n| n.parent()))
-        .any(|a| moving.contains(&a))
+    doc.self_and_ancestors(f).any(|a| moving.contains(&a))
 }
 
 /// What a move says when a main dropped over a component set of another kind was

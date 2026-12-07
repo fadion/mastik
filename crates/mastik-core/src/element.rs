@@ -211,14 +211,10 @@ pub fn in_list(doc: &Document, id: NodeId) -> bool {
 /// The layer that is its own top-level frame, or the frame directly on a page
 /// above `id`: the one document its HTML is written into.
 fn top_of(doc: &Document, id: NodeId) -> NodeId {
-    let mut at = id;
-    while let Some(p) = doc.get(at).and_then(Node::parent) {
-        if doc.is_page(p) || doc.get(p).and_then(Node::parent).is_none() {
-            break;
-        }
-        at = p;
-    }
-    at
+    doc.ancestors(id)
+        .take_while(|p| !(doc.is_page(*p) || doc.get(*p).and_then(Node::parent).is_none()))
+        .last()
+        .unwrap_or(id)
 }
 
 /// Every layer below `id`, not `id` itself, in Layers order: the topmost
@@ -252,18 +248,14 @@ fn quoted(doc: &Document, id: NodeId) -> String {
 /// the first such layer in Layers order. `element` is one [`offered`] for the
 /// layer's kind.
 pub fn refusal(doc: &Document, id: NodeId, element: HtmlElement) -> Option<String> {
-    let node = doc.get(id)?;
-    let ancestors: Vec<(NodeId, HtmlElement)> = {
-        let mut out = Vec::new();
-        let mut at = node.parent();
-        while let Some(p) = at.and_then(|p| doc.get(p)) {
-            if let Some(e) = p.element() {
-                out.push((p.id(), e));
-            }
-            at = p.parent();
-        }
-        out
-    };
+    if !doc.contains(id) {
+        return None;
+    }
+    let ancestors: Vec<(NodeId, HtmlElement)> = doc
+        .ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .filter_map(|p| Some((p.id(), p.element()?)))
+        .collect();
     let inside: Vec<(NodeId, HtmlElement)> = below(doc, id)
         .into_iter()
         .filter_map(|d| Some((d, doc.get(d)?.element()?)))
@@ -303,7 +295,8 @@ pub fn refusal(doc: &Document, id: NodeId, element: HtmlElement) -> Option<Strin
     if element == HtmlElement::Main {
         // Each variant of a set is written as a tree of its own, so each may
         // hold a main: the count runs over the variant, else the top frame.
-        let variant = std::iter::successors(Some(id), |a| doc.get(*a).and_then(Node::parent))
+        let variant = doc
+            .self_and_ancestors(id)
             .find(|a| crate::variant::set_of(doc, *a).is_some());
         let top = variant.unwrap_or_else(|| top_of(doc, id));
         let others = std::iter::once(top).chain(below(doc, top));

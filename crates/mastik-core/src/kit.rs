@@ -470,11 +470,9 @@ fn draft_tops(doc: &Document, tops: &[NodeId]) -> Vec<NodeId> {
     let mut pending: Vec<NodeId> = tops.iter().flat_map(|t| reach(*t)).collect();
     let mut out = Vec::new();
     while let Some(r) = pending.pop() {
-        let mut at = Some(r);
-        while let Some(a) = at.filter(|a| !drafts.contains(a)) {
-            at = doc.get(a).and_then(|n| n.parent);
-        }
-        let Some(t) = at else { continue };
+        let Some(t) = doc.self_and_ancestors(r).find(|a| drafts.contains(a)) else {
+            continue;
+        };
         if out.contains(&t) {
             continue;
         }
@@ -2512,9 +2510,7 @@ impl Builder<'_> {
 
     /// Whether `a` is `n` or above it in the scratch.
     fn is_ancestor(&self, a: NodeId, n: NodeId) -> bool {
-        std::iter::successors(Some(n), |x| self.scratch.get(*x).and_then(|x| x.parent))
-            .take(self.scratch.len() + 1)
-            .any(|x| x == a)
+        self.scratch.self_and_ancestors(n).any(|x| x == a)
     }
 
     /// Published node `s` as an **empty** child of `parent` at `index` — its own

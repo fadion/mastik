@@ -182,15 +182,13 @@ pub(crate) fn use_scroller(doc: &Document, root: NodeId) -> Option<Option<NodeId
     if !needs_scroller(doc, main, 0) {
         return None;
     }
-    let mut at = doc.get(root).and_then(|n| n.parent());
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.ancestors(root).filter_map(|a| doc.get(a)) {
         if n.component() {
             return None;
         }
         if n.play().scroll != mastik_core::prototype::ScrollAxis::None {
             return Some(Some(n.id()));
         }
-        at = n.parent();
     }
     Some(None)
 }
@@ -388,8 +386,11 @@ pub(crate) fn scope<'a>(doc: &Document, node: &'a Node, shown: Option<NodeId>) -
         Some(_) => around,
         None => node.tracks().iter().collect(),
     };
-    let mut at = start;
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in start
+        .into_iter()
+        .flat_map(|a| doc.self_and_ancestors(a))
+        .filter_map(|a| doc.get(a))
+    {
         if n.component() {
             if shown == Some(n.id()) {
                 out.screen = Some(n.id());
@@ -416,7 +417,6 @@ pub(crate) fn scope<'a>(doc: &Document, node: &'a Node, shown: Option<NodeId>) -
             out.tracks = mine;
             return out;
         }
-        at = n.parent();
     }
     out.left_out = Some("it sits in no frame on its page, so no timeline plays its keys".into());
     out
@@ -429,14 +429,10 @@ const UNSHOWN: &str = "its keys play on its component's timeline, which shows on
 /// Whether `id` sits under a main component (itself not counted) other than
 /// `shown`, the main being written as a component.
 fn under_main(doc: &Document, id: NodeId, shown: Option<NodeId>) -> bool {
-    let mut at = doc.get(id).and_then(|n| n.parent());
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.component() {
-            return shown != Some(n.id());
-        }
-        at = n.parent();
-    }
-    false
+    doc.ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .find(|n| n.component())
+        .is_some_and(|n| shown != Some(n.id()))
 }
 
 /// The clock an instance root sets on its element for the main timeline its

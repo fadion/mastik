@@ -742,14 +742,13 @@ impl Player {
     /// Scroll the nearest scrolling frame holding `layer` until `layer`'s top-left
     /// is at its top-left, as far as the content allows.
     fn scroll_to(&mut self, layer: NodeId, transition: Transition) {
-        let mut at = self.doc.get(layer).and_then(|n| n.parent());
-        while let Some(f) = at {
-            if self.scrolls(f) != ScrollAxis::None {
-                break;
-            }
-            at = self.doc.get(f).and_then(|n| n.parent());
-        }
-        let Some(frame) = at else { return };
+        let Some(frame) = self
+            .doc
+            .ancestors(layer)
+            .find(|f| self.scrolls(*f) != ScrollAxis::None)
+        else {
+            return;
+        };
         let (Some(l), Some(f)) = (self.rect(layer), self.rect(frame)) else {
             return;
         };

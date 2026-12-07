@@ -478,15 +478,13 @@ fn used_geometry(
 /// it measures to its contents too — so every layer it stretches is placed
 /// again from there.
 fn stretch_root(doc: &Document, id: NodeId) -> NodeId {
-    let mut root = id;
-    let mut at = doc.get(id).and_then(Node::parent);
-    while let Some(p) = at.and_then(|p| doc.get(p)) {
-        if crate::container::placed_by_contents(p.kind(), p.display()) && p.insets().is_authored() {
-            root = p.id();
-        }
-        at = p.parent();
-    }
-    root
+    doc.ancestors(id)
+        .filter_map(|p| doc.get(p))
+        .filter(|p| {
+            crate::container::placed_by_contents(p.kind(), p.display()) && p.insets().is_authored()
+        })
+        .last()
+        .map_or(id, |p| p.id())
 }
 
 /// A layout root's used geometry: the size its own pass gave it (a hugging frame
@@ -1030,8 +1028,7 @@ impl Resolved {
         // (ancestors above the affected subtrees are not in `affected`).
         let mut seen: FxHashSet<NodeId> = FxHashSet::default();
         for id in &existing {
-            let mut cursor = doc.get(*id).and_then(|n| n.parent());
-            while let Some(c) = cursor {
+            for c in doc.ancestors(*id) {
                 if !seen.insert(c) {
                     break; // this chain already recomputed
                 }
@@ -1039,7 +1036,6 @@ impl Resolved {
                 // an operand changes its shape, where a group only re-unions boxes.
                 self.reevaluate_boolean(doc, c);
                 self.recompute_bounds(doc, c);
-                cursor = doc.get(c).and_then(|n| n.parent());
             }
         }
 
@@ -1099,12 +1095,10 @@ impl Resolved {
         // something inside it did.
         let mut up: FxHashSet<NodeId> = FxHashSet::default();
         for id in &dirty.0 {
-            let mut at = Some(*id);
-            while let Some(a) = at {
+            for a in doc.self_and_ancestors(*id) {
                 if !up.insert(a) {
                     break;
                 }
-                at = doc.get(a).and_then(|n| n.parent());
             }
         }
         let gained: Vec<NodeId> = self
@@ -1146,8 +1140,7 @@ impl Resolved {
                     ),
                 },
             );
-            let mut at = Some(user);
-            while let Some(a) = at {
+            for a in doc.self_and_ancestors(user) {
                 if !doc.contains(a) {
                     break;
                 }
@@ -1155,7 +1148,6 @@ impl Resolved {
                 if seen.insert(a) {
                     measured.push(a);
                 }
-                at = doc.get(a).and_then(|n| n.parent());
             }
         }
         measured
@@ -2115,13 +2107,7 @@ fn collect_subtree(doc: &Document, id: NodeId, at: usize, out: &mut FxHashMap<No
 }
 
 fn depth(doc: &Document, id: NodeId) -> usize {
-    let mut d = 0;
-    let mut cursor = doc.get(id).and_then(|n| n.parent());
-    while let Some(p) = cursor {
-        d += 1;
-        cursor = doc.get(p).and_then(|n| n.parent());
-    }
-    d
+    doc.ancestors(id).count()
 }
 
 /// A stand-in layout for this module's tests: whatever the installed closure

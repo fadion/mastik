@@ -1122,14 +1122,9 @@ impl Player {
     /// Whether `id` sits in an instance shown in its *Disabled* state, which takes
     /// no input.
     pub(crate) fn disabled(&self, id: NodeId) -> bool {
-        let mut at = Some(id);
-        while let Some(x) = at {
-            if self.current_state(x) == Some(Interaction::Disabled) {
-                return true;
-            }
-            at = self.doc.get(x).and_then(|n| n.parent());
-        }
-        false
+        self.doc
+            .self_and_ancestors(id)
+            .any(|x| self.current_state(x) == Some(Interaction::Disabled))
     }
 
     /// Show `instance` in `state` by itself, remembering the main to return to.
@@ -1184,14 +1179,9 @@ impl Player {
 
     /// The nearest instance from `input` up whose set has a *Focus* state.
     fn focus_holder(&self, input: NodeId) -> Option<NodeId> {
-        let mut at = Some(input);
-        while let Some(x) = at {
-            if self.has_state(x, Interaction::FocusVisible) {
-                return Some(x);
-            }
-            at = self.doc.get(x).and_then(|n| n.parent());
-        }
-        None
+        self.doc
+            .self_and_ancestors(input)
+            .find(|x| self.has_state(*x, Interaction::FocusVisible))
     }
 
     /// Move focus to the next input of the frame that takes input in reading

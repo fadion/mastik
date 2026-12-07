@@ -806,13 +806,11 @@ pub fn stagger_of(doc: &Document, id: NodeId) -> f64 {
 /// The list row the layer `id` sits in — the list, its place among the drawn
 /// rows and the data set's row it shows — walking up from `id`.
 pub fn row_at(doc: &Document, id: NodeId) -> Option<(NodeId, usize, usize)> {
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
         if let Some((list, place)) = row_of(doc, n.id) {
             let row = *shown(doc, list).get(place)?;
             return Some((list, place, row));
         }
-        at = n.parent;
     }
     None
 }
@@ -820,8 +818,7 @@ pub fn row_at(doc: &Document, id: NodeId) -> Option<(NodeId, usize, usize)> {
 /// The list whose copy holds `id` — `id` itself or a layer inside it — so a
 /// copy is picked as its list, never edited apart from its template.
 pub fn copy_owner(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
         if let Some(p) = n.parent
             && doc
                 .get(p)
@@ -830,7 +827,6 @@ pub fn copy_owner(doc: &Document, id: NodeId) -> Option<NodeId> {
         {
             return Some(p);
         }
-        at = n.parent;
     }
     None
 }
@@ -1095,8 +1091,7 @@ pub fn touched(doc: &Document, tx: &Transaction, dirty: &DirtySet) -> Vec<NodeId
         let by_mode = !moved.is_empty()
             && !x.rows.is_one_row()
             && !x.filter_vars().is_empty()
-            && std::iter::successors(Some(*l), |a| doc.get(*a).and_then(|n| n.parent))
-                .any(|a| moved.contains(&a));
+            && doc.self_and_ancestors(*l).any(|a| moved.contains(&a));
         if by_variant || by_mode {
             out.insert(*l);
         }
@@ -1339,8 +1334,7 @@ pub fn why_not(doc: &Document, id: NodeId) -> Option<&'static str> {
     if n.link().is_none() || crate::component::instance_root(doc, id) != Some(id) {
         return Some("Select an instance: a list fills a component's properties");
     }
-    let mut at = n.parent;
-    while let Some(p) = at.and_then(|p| doc.get(p)) {
+    for p in doc.ancestors(id).filter_map(|p| doc.get(p)) {
         if p.component
             || p.set().is_some()
             || p.link().is_some()
@@ -1349,7 +1343,6 @@ pub fn why_not(doc: &Document, id: NodeId) -> Option<&'static str> {
         {
             return Some("A list can't go inside a component, an instance or another list");
         }
-        at = p.parent;
     }
     if doc.in_vault(id) {
         return Some("Select an instance on a page");

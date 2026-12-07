@@ -183,22 +183,22 @@ pub(in crate::panels) fn draw(
     // already, so no part is faded twice.
     let by_node: HashMap<NodeId, PartRole> = parts.iter().map(|(k, n)| (*n, k.role)).collect();
     let lit_self = |n: NodeId| by_node.get(&n).is_some_and(|r| lights(lit, group(*r)));
-    let lit_up = |mut n: NodeId| loop {
-        if lit_self(n) {
-            return true;
-        }
-        match doc.get(n).and_then(|x| x.parent()) {
-            Some(p) if p != frame && by_node.contains_key(&p) => n = p,
-            _ => return false,
-        }
+    let lit_up = |n: NodeId| {
+        std::iter::once(n)
+            .chain(
+                doc.ancestors(n)
+                    .take_while(|p| *p != frame && by_node.contains_key(p)),
+            )
+            .any(lit_self)
     };
     let mut any_lit_below: HashMap<NodeId, bool> = HashMap::new();
     for (_, n) in &parts {
         if lit_up(*n) {
-            let mut at = Some(*n);
-            while let Some(a) = at.filter(|a| by_node.contains_key(a)) {
+            for a in doc
+                .self_and_ancestors(*n)
+                .take_while(|a| by_node.contains_key(a))
+            {
                 any_lit_below.insert(a, true);
-                at = doc.get(a).and_then(|x| x.parent());
             }
         }
     }

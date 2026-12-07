@@ -424,8 +424,10 @@ fn photo_error_words(err: &PhotoError, service: &str) -> (String, String) {
 /// holds one credit, and the photo's would take the place of the icon's (a CC BY
 /// set's attribution) once the icon is ungrouped.
 pub(crate) fn fillable(doc: &mastik_core::Document, id: NodeId) -> bool {
-    let in_icon =
-        std::iter::successors(doc.get(id), |n| n.parent().and_then(|p| doc.get(p))).any(|n| {
+    let in_icon = doc
+        .self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .any(|n| {
             n.credit()
                 .is_some_and(|c| c.kind == mastik_core::CreditKind::Icon)
         });

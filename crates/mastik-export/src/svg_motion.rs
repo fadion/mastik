@@ -655,14 +655,10 @@ fn timeline_of(doc: &Document, owner: NodeId) -> Timeline {
 /// The main the layer `id` sits in, itself included, whose timeline plays
 /// when the file is drawn from inside it.
 fn shown_main(doc: &Document, id: NodeId) -> Option<NodeId> {
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.component() {
-            return Some(n.id());
-        }
-        at = n.parent();
-    }
-    None
+    doc.self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .find(|n| n.component())
+        .map(|n| n.id())
 }
 
 /// `own`, the layer's visibility track, folded with those of its ancestors in

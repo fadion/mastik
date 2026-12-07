@@ -436,12 +436,12 @@ fn charts_whole(d: &mut diff::Diff, then: &Document, now: &Document) {
 /// from the document that has it.
 fn chart_layer(id: NodeId, then: &Document, now: &Document) -> diff::LayerDiff {
     let doc = if now.contains(id) { now } else { then };
-    let mut trail = Vec::new();
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)).filter(|n| !doc.is_page(n.id())) {
-        trail.push(n.name().to_string());
-        at = n.parent();
-    }
+    let mut trail: Vec<String> = doc
+        .self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .take_while(|n| !doc.is_page(n.id()))
+        .map(|n| n.name().to_string())
+        .collect();
     trail.reverse();
     diff::LayerDiff {
         id: id.to_wire(),

@@ -692,14 +692,10 @@ impl MastikApp {
 
     /// Whether `id` or a layer above it is selected — what a drag moves.
     fn moving(&self, id: NodeId) -> bool {
-        let mut at = Some(id);
-        while let Some(i) = at {
-            if self.session.selection.contains(i) {
-                return true;
-            }
-            at = self.session.doc.get(i).and_then(|n| n.parent());
-        }
-        false
+        self.session
+            .doc
+            .self_and_ancestors(id)
+            .any(|i| self.session.selection.contains(i))
     }
 
     /// A world rectangle on screen, in points.
@@ -1240,14 +1236,10 @@ use mastik_core::geometry::closed_overlap as overlaps;
 
 /// The page's top-level layer at or above `id`.
 pub(crate) fn top_level(doc: &Document, page: NodeId, id: NodeId) -> NodeId {
-    let mut at = id;
-    while let Some(p) = doc.get(at).and_then(|n| n.parent()) {
-        if p == page {
-            break;
-        }
-        at = p;
-    }
-    at
+    doc.ancestors(id)
+        .take_while(|a| *a != page)
+        .last()
+        .unwrap_or(id)
 }
 
 /// The check's subjects at or under a layer of `scope` (every one, for an empty
@@ -1260,16 +1252,7 @@ pub(crate) fn subjects_in_scope(
     scope: &[NodeId],
     non_text: bool,
 ) -> Vec<NodeId> {
-    let inside = |id: NodeId| {
-        let mut at = Some(id);
-        while let Some(i) = at {
-            if scope.contains(&i) {
-                return true;
-            }
-            at = doc.get(i).and_then(|n| n.parent());
-        }
-        false
-    };
+    let inside = |id: NodeId| doc.self_and_ancestors(id).any(|i| scope.contains(&i));
     let top = |id: NodeId| top_level(doc, page, id);
     let mut groups: Vec<(NodeId, Vec<(NodeId, Rect)>)> = Vec::new();
     for id in contrast::subjects(doc, res, page, non_text) {

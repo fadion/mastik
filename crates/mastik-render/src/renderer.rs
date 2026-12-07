@@ -300,22 +300,16 @@ impl RenderOverrides {
         // touched, or holds a touched layer.
         let mut up: FxHashSet<NodeId> = FxHashSet::default();
         for id in &touched {
-            let mut at = Some(*id);
-            while let Some(a) = at {
+            for a in doc.self_and_ancestors(*id) {
                 if !up.insert(a) {
                     break;
                 }
-                at = doc.get(a).and_then(|n| n.parent());
             }
         }
-        let moved = |mut at: Option<NodeId>| {
-            while let Some(a) = at {
-                if touched.contains(&a) {
-                    return true;
-                }
-                at = doc.get(a).and_then(|n| n.parent());
-            }
-            false
+        let moved = |at: Option<NodeId>| {
+            at.into_iter()
+                .flat_map(|a| doc.self_and_ancestors(a))
+                .any(|a| touched.contains(&a))
         };
         let users: Vec<(NodeId, Option<mastik_core::live_brush::BrushLink>)> = res
             .brushed()
@@ -1440,23 +1434,16 @@ impl RenderOverrides {
         // the latter is not comparable between seeds. Evaluated outermost-first, the
         // `nested:` closure would silently fall through to `Resolved`'s committed
         // cache, a plausible path from before the gesture.
-        fn depth_from_root(doc: &Document, mut id: NodeId) -> usize {
-            let mut d = 0usize;
-            while let Some(p) = doc.get(id).and_then(|n| n.parent()) {
-                d += 1;
-                id = p;
-            }
-            d
+        fn depth_from_root(doc: &Document, id: NodeId) -> usize {
+            doc.ancestors(id).count()
         }
         for seed in seeds {
-            let mut cursor = Some(seed);
-            while let Some(c) = cursor {
+            for c in doc.self_and_ancestors(seed) {
                 if matches!(doc.get(c).map(|n| n.kind()), Some(NodeKind::Boolean { .. }))
                     && !affected.iter().any(|(_, id)| *id == c)
                 {
                     affected.push((depth_from_root(doc, c), c));
                 }
-                cursor = doc.get(c).and_then(|n| n.parent());
             }
         }
         if affected.is_empty() {

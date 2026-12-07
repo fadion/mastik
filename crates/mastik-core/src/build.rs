@@ -1118,12 +1118,12 @@ pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static 
         NodeKind::Group | NodeKind::Artboard { .. } => {}
         _ => return Some("Only a group or a frame converts"),
     }
-    let mut at = Some(id);
-    while let Some(a) = at.and_then(|a| doc.get(a)) {
-        if a.component() {
-            return Some("A component keeps its kind: its copies link to it");
-        }
-        at = a.parent();
+    if doc
+        .self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .any(|a| a.component())
+    {
+        return Some("A component keeps its kind: its copies link to it");
     }
     if n.set().is_some() || crate::component::instance_root(doc, id).is_some() {
         return Some("A component keeps its kind: its copies link to it");
@@ -2758,14 +2758,9 @@ pub fn is_rail_artwork(doc: &Document, id: NodeId) -> bool {
     if node.mask() || matches!(node.kind(), NodeKind::Artboard { .. } | NodeKind::Root) {
         return false;
     }
-    let mut cursor = node.parent();
-    while let Some(c) = cursor.and_then(|c| doc.get(c)) {
-        if matches!(c.kind(), NodeKind::Boolean { .. }) {
-            return false;
-        }
-        cursor = c.parent();
-    }
-    true
+    !doc.ancestors(id)
+        .filter_map(|c| doc.get(c))
+        .any(|c| matches!(c.kind(), NodeKind::Boolean { .. }))
 }
 
 /// Make a **new, empty** text node set along `path`, consuming it — the Text
@@ -3577,16 +3572,7 @@ pub fn outermost(doc: &Document, ids: &[NodeId]) -> Vec<NodeId> {
         .copied()
         .filter(|id| seen.insert(*id))
         .filter(|id| doc.contains(*id))
-        .filter(|id| {
-            let mut cursor = doc.get(*id).and_then(|n| n.parent());
-            while let Some(p) = cursor {
-                if set.contains(&p) {
-                    return false;
-                }
-                cursor = doc.get(p).and_then(|n| n.parent());
-            }
-            true
-        })
+        .filter(|id| !doc.ancestors(*id).any(|p| set.contains(&p)))
         .collect()
 }
 
@@ -3631,13 +3617,7 @@ pub fn slice_selection(
         bounds.x1.ceil(),
         bounds.y1.ceil(),
     );
-    // Strict ancestors, nearest first.
-    let above = |n: NodeId| -> Vec<NodeId> {
-        std::iter::successors(doc.get(n).and_then(Node::parent), |p| {
-            doc.get(*p).and_then(Node::parent)
-        })
-        .collect()
-    };
+    let above = |n: NodeId| -> Vec<NodeId> { doc.ancestors(n).collect() };
     let mut parent = above(ids[0])
         .into_iter()
         .find(|a| ids.iter().all(|i| above(*i).contains(a)))?;
@@ -9138,15 +9118,14 @@ fn keep_stretched(doc: &Document, res: &Resolved, tx: Transaction) -> Transactio
             .collect();
     // The plain groups and booleans from `at` up, innermost first, up to the
     // outermost pinned one.
-    let chain_from = |mut at: Option<NodeId>| -> Vec<NodeId> {
-        let mut out = Vec::new();
-        while let Some(p) = at.and_then(|p| doc.get(p)) {
-            if !placed_by_contents(p.kind(), p.display()) {
-                break;
-            }
-            out.push(p.id());
-            at = p.parent();
-        }
+    let chain_from = |at: Option<NodeId>| -> Vec<NodeId> {
+        let mut out: Vec<NodeId> = at
+            .into_iter()
+            .flat_map(|a| doc.self_and_ancestors(a))
+            .filter_map(|p| doc.get(p))
+            .take_while(|p| placed_by_contents(p.kind(), p.display()))
+            .map(|p| p.id())
+            .collect();
         match out.iter().rposition(|g| pinned_group(*g)) {
             Some(i) => {
                 out.truncate(i + 1);
@@ -9402,10 +9381,7 @@ fn relinked(tx: &Transaction) -> FxHashSet<NodeId> {
 
 /// How many ancestors `id` has.
 fn depth_of(doc: &Document, id: NodeId) -> usize {
-    std::iter::successors(doc.get(id).and_then(|n| n.parent()), |p| {
-        doc.get(*p).and_then(|n| n.parent())
-    })
-    .count()
+    doc.ancestors(id).count()
 }
 
 /// `tx` with the insets of every **pinned** layer it moves or resizes rewritten,

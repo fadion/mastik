@@ -843,10 +843,12 @@ impl MastikApp {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         // A boolean's operands are geometry, not places to put things.
         let refused = |f: NodeId| {
-            std::iter::successors(doc.get(f), |n| n.parent().and_then(|p| doc.get(p))).any(|n| {
-                (instance && (n.component() || n.link().is_some() || n.set().is_some()))
-                    || matches!(n.kind(), mastik_core::NodeKind::Boolean { .. })
-            })
+            doc.self_and_ancestors(f)
+                .filter_map(|a| doc.get(a))
+                .any(|n| {
+                    (instance && (n.component() || n.link().is_some() || n.set().is_some()))
+                        || matches!(n.kind(), mastik_core::NodeKind::Boolean { .. })
+                })
         };
         let takes = |n: &mastik_core::Node| match n.kind() {
             mastik_core::NodeKind::Artboard { .. } => true,

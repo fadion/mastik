@@ -225,12 +225,8 @@ pub fn refusal(doc: &Document, filled: NodeId, source: NodeId) -> Option<Refusal
     if doc.is_page(source) || node.parent().is_none() {
         return Some(Refusal::Page);
     }
-    let mut at = Some(filled);
-    while let Some(id) = at {
-        if id == source {
-            return Some(Refusal::PartOf);
-        }
-        at = doc.get(id).and_then(|n| n.parent());
+    if doc.self_and_ancestors(filled).any(|id| id == source) {
+        return Some(Refusal::PartOf);
     }
     draws(doc, source, filled).then_some(Refusal::Cycle)
 }
@@ -322,14 +318,12 @@ pub fn with_users_in(
     let mut seen: FxHashSet<NodeId> = out.iter().copied().collect();
     let mut i = 0;
     while i < out.len() {
-        let mut at = Some(out[i]);
-        while let Some(id) = at {
+        for id in doc.self_and_ancestors(out[i]) {
             for u in users.get(&id).into_iter().flatten() {
                 if seen.insert(*u) {
                     out.push(*u);
                 }
             }
-            at = doc.get(id).and_then(|n| n.parent());
         }
         i += 1;
     }

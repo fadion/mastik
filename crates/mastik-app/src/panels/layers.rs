@@ -1735,10 +1735,8 @@ impl MastikApp {
         self.layers_synced_selection = current.clone();
         for id in &current {
             // The whole chain, no early exit: an open frame can sit inside a closed one.
-            let mut cursor = self.session.doc.get(*id).and_then(|n| n.parent());
-            while let Some(p) = cursor {
+            for p in self.session.doc.ancestors(*id) {
                 self.collapsed.remove(&p);
-                cursor = self.session.doc.get(p).and_then(|n| n.parent());
             }
         }
         self.scroll_layers_to_selection = !current.is_empty();
@@ -1817,14 +1815,12 @@ impl MastikApp {
         let mut keep = HashSet::new();
         for id in name_hits(doc, self.session.page, needle) {
             keep.insert(id);
-            let mut cursor = doc.get(id).and_then(|n| n.parent());
             // Stop at the first ancestor already recorded: whenever one was
             // added, its own ancestors were added with it.
-            while let Some(p) = cursor {
+            for p in doc.ancestors(id) {
                 if !keep.insert(p) {
                     break;
                 }
-                cursor = doc.get(p).and_then(|n| n.parent());
             }
         }
         keep
@@ -2889,14 +2885,7 @@ impl MastikApp {
 
     /// Whether `ancestor` is on `id`'s parent chain.
     fn is_ancestor_of(&self, ancestor: NodeId, id: NodeId) -> bool {
-        let mut cursor = self.session.doc.get(id).and_then(|n| n.parent());
-        while let Some(p) = cursor {
-            if p == ancestor {
-                return true;
-            }
-            cursor = self.session.doc.get(p).and_then(|n| n.parent());
-        }
-        false
+        self.session.doc.ancestors(id).any(|p| p == ancestor)
     }
 }
 

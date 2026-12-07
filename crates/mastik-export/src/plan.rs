@@ -688,8 +688,7 @@ pub fn background_color(doc: &Document, node: NodeId, spec: &ExportSpec) -> Opti
 ///
 /// A hidden fill is skipped.
 fn frame_background(doc: &Document, node: NodeId) -> Option<Color> {
-    let mut at = Some(node);
-    while let Some(id) = at {
+    for id in doc.self_and_ancestors(node) {
         let n = doc.get(id)?;
         if matches!(n.kind(), NodeKind::Artboard { .. }) {
             // A frame whose fill stays out of exports has no ground to give, even
@@ -711,7 +710,6 @@ fn frame_background(doc: &Document, node: NodeId) -> Option<Color> {
             // `to_rgba8().a` is the committed byte, as in the written file.
             return (visible.len() == 1 || c.to_rgba8().a == 255).then_some(*c);
         }
-        at = n.parent();
     }
     None
 }

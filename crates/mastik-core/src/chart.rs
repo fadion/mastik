@@ -1669,12 +1669,12 @@ pub fn ground_with(
 /// canvas, none inside a painted frame, so a chart drawn on a card reads the
 /// card.
 pub fn starting_ground(doc: &crate::Document, parent: NodeId) -> Option<peniko::Color> {
-    let mut at = Some(parent);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if matches!(n.kind, NodeKind::Artboard { .. }) && painted(doc, n).is_some() {
-            return None;
-        }
-        at = n.parent;
+    if doc
+        .self_and_ancestors(parent)
+        .filter_map(|a| doc.get(a))
+        .any(|n| matches!(n.kind, NodeKind::Artboard { .. }) && painted(doc, n).is_some())
+    {
+        return None;
     }
     Some(peniko::Color::WHITE)
 }
@@ -1691,8 +1691,7 @@ pub fn ground_of(doc: &crate::Document, id: NodeId) -> Ground {
         .with_alpha(1.0);
     let mut above: Option<peniko::Color> = None;
     let mut from = GroundFrom::Page;
-    let mut at = Some(id);
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
+    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
         if matches!(n.kind, NodeKind::Artboard { .. })
             && let Some(c) = painted(doc, n)
         {
@@ -1708,7 +1707,6 @@ pub fn ground_of(doc: &crate::Document, id: NodeId) -> Ground {
                 break;
             }
         }
-        at = n.parent;
     }
     let colour = above.map_or(page, |a| over(a, page)).with_alpha(1.0);
     // The own fill passes as it is, binding included, while it alone makes the
@@ -2728,15 +2726,8 @@ pub fn check(
 /// The chart frame `id` is a part of: its nearest strict ancestor carrying a
 /// chart. `None` for a node outside every chart and for a chart frame itself.
 pub fn owner(doc: &crate::Document, id: NodeId) -> Option<NodeId> {
-    let mut at = doc.get(id)?.parent;
-    while let Some(p) = at {
-        let n = doc.get(p)?;
-        if n.chart.is_some() {
-            return Some(p);
-        }
-        at = n.parent;
-    }
-    None
+    doc.ancestors(id)
+        .find(|p| doc.get(*p).is_some_and(|n| n.chart.is_some()))
 }
 
 /// The operation that rewrites chart `id`'s colour bindings by `map` (a

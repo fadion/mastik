@@ -404,7 +404,8 @@ impl MastikApp {
                 && (!f.needs_scope() || scope.is_some_and(|s| s.contains(f)))
         };
         let locked = |id: NodeId| {
-            std::iter::successors(doc.get(id), |n| n.parent().and_then(|p| doc.get(p)))
+            doc.self_and_ancestors(id)
+                .filter_map(|a| doc.get(a))
                 .any(|n| n.locked())
         };
         // Every candidate first: copies are folded into their mains after.
