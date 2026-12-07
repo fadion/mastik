@@ -477,25 +477,11 @@ impl MastikApp {
     /// `ids` in reading order on the canvas, as [`Self::reading_order`] reads
     /// siblings; those with no box are left out.
     fn reading_sort(&self, ids: Vec<NodeId>) -> Vec<NodeId> {
-        let mut boxes: Vec<(NodeId, Rect)> = ids
+        let boxes: Vec<(NodeId, Rect)> = ids
             .into_iter()
             .filter_map(|id| Some((id, self.session.preview_world_bounds(id)?)))
             .collect();
-        boxes.sort_by(|a, b| a.1.y0.total_cmp(&b.1.y0));
-        let mut rows: Vec<Vec<(NodeId, Rect)>> = Vec::new();
-        for (id, b) in boxes {
-            let cy = b.center().y;
-            match rows.last_mut() {
-                Some(row) if cy >= row[0].1.y0 && cy <= row[0].1.y1 => row.push((id, b)),
-                _ => rows.push(vec![(id, b)]),
-            }
-        }
-        rows.into_iter()
-            .flat_map(|mut row| {
-                row.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
-                row.into_iter().map(|(id, _)| id)
-            })
-            .collect()
+        mastik_core::query::reading_order(boxes, mastik_core::query::Rows::CentreWithin)
     }
 
     /// Into the one selected layer when it holds others, as the editor's `Enter`

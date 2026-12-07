@@ -581,6 +581,49 @@ pub fn is_within(doc: &Document, id: NodeId, ancestor: NodeId) -> bool {
     doc.self_and_ancestors(id).any(|c| c == ancestor)
 }
 
+/// When a box joins the row of boxes [`reading_order`] is gathering, measured
+/// against the row's first box. Two rules on purpose: frames on a page sit a
+/// few units out of line and are read by their tops, while siblings inside a
+/// frame are read by their centres. Batch rename's bands, which also lift out
+/// holders and spanners, are a third reading kept in the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rows {
+    /// Its top is above the first box's middle: Present's and the contrast
+    /// check's frames. Ties on the top are read left to right first.
+    TopAboveMiddle,
+    /// Its centre lies within the first box's height: Pick's and the arrows'
+    /// siblings. Ties on the top keep their given order.
+    CentreWithin,
+}
+
+/// `boxes` as the eye reads them on a canvas: rows top to bottom by `rule`,
+/// each left to right.
+pub fn reading_order<T>(mut boxes: Vec<(T, Rect)>, rule: Rows) -> Vec<T> {
+    match rule {
+        Rows::TopAboveMiddle => {
+            boxes.sort_by(|a, b| a.1.y0.total_cmp(&b.1.y0).then(a.1.x0.total_cmp(&b.1.x0)))
+        }
+        Rows::CentreWithin => boxes.sort_by(|a, b| a.1.y0.total_cmp(&b.1.y0)),
+    }
+    let mut rows: Vec<Vec<(T, Rect)>> = Vec::new();
+    for (t, b) in boxes {
+        let joins = |first: Rect| match rule {
+            Rows::TopAboveMiddle => b.y0 < first.center().y,
+            Rows::CentreWithin => (first.y0..=first.y1).contains(&b.center().y),
+        };
+        match rows.last_mut() {
+            Some(row) if joins(row[0].1) => row.push((t, b)),
+            _ => rows.push(vec![(t, b)]),
+        }
+    }
+    rows.into_iter()
+        .flat_map(|mut row| {
+            row.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
+            row.into_iter().map(|(t, _)| t)
+        })
+        .collect()
+}
+
 /// What encloses a layer above it: a boolean, a main component, an instance
 /// (an ancestor linked to a main). The tools that add, move or bake layers
 /// refuse inside some of these, each stating its own policy over this one walk.
@@ -865,7 +908,7 @@ pub fn paint_path(doc: &Document, id: NodeId) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    //! `group_chain` tests; `hit_test` and `local_box` are exercised through other
+    //! `group_chain` and `reading_order` tests; `hit_test` and `local_box` are exercised through other
     //! suites.
 
     use super::*;
@@ -873,6 +916,26 @@ mod tests {
     use crate::node::{BoolOp, NodeKind};
     use crate::op::{Operation, Transaction};
     use kurbo::{Affine, Size};
+
+    /// A short box beside a tall one, its top below the tall one's middle but its
+    /// centre within its height: a row of its own by the tops, the same row by
+    /// the centres.
+    /// flip: `Rows::CentreWithin` joining by the top → fails at "by the centres".
+    #[test]
+    fn the_two_row_rules_read_a_short_box_beside_a_tall_one_apart() {
+        let tall = ("tall", Rect::new(0.0, 0.0, 100.0, 100.0));
+        let short = ("short", Rect::new(-50.0, 60.0, -10.0, 70.0));
+        assert_eq!(
+            reading_order(vec![tall, short], Rows::TopAboveMiddle),
+            ["tall", "short"],
+            "by the tops"
+        );
+        assert_eq!(
+            reading_order(vec![tall, short], Rows::CentreWithin),
+            ["short", "tall"],
+            "by the centres"
+        );
+    }
 
     fn create(doc: &mut Document, id: NodeId, parent: NodeId, kind: NodeKind) {
         let index = doc.get(parent).map_or(0, |n| n.children().len());

@@ -99,21 +99,8 @@ impl Presenting {
 /// Frames as a page is read: rows from top to bottom, each left to right. A frame
 /// joins the row above while its top is above that row's first frame's middle,
 /// so a row of frames a few units out of line stays one row.
-pub(crate) fn reading_order(mut frames: Vec<(NodeId, Rect)>) -> Vec<NodeId> {
-    frames.sort_by(|a, b| a.1.y0.total_cmp(&b.1.y0).then(a.1.x0.total_cmp(&b.1.x0)));
-    let mut rows: Vec<Vec<(NodeId, Rect)>> = Vec::new();
-    for f in frames {
-        match rows.last_mut() {
-            Some(row) if f.1.y0 < row[0].1.center().y => row.push(f),
-            _ => rows.push(vec![f]),
-        }
-    }
-    rows.into_iter()
-        .flat_map(|mut row| {
-            row.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
-            row.into_iter().map(|(id, _)| id)
-        })
-        .collect()
+pub(crate) fn reading_order(frames: Vec<(NodeId, Rect)>) -> Vec<NodeId> {
+    mastik_core::query::reading_order(frames, mastik_core::query::Rows::TopAboveMiddle)
 }
 
 /// The zoom that fits `frame` whole into a canvas of `px` device pixels — no
