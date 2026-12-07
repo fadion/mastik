@@ -749,10 +749,6 @@ fn segments(name: &str, opts: &PlanOptions) -> Vec<String> {
 /// Windows' forbidden characters as `-`, no trailing dot or space, a device name
 /// prefixed with `_`. Empty when nothing of it is usable.
 pub fn sanitize_segment(s: &str) -> String {
-    const RESERVED: [&str; 22] = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
     let mut out: String = s
         .chars()
         .map(|c| match c {
@@ -765,11 +761,25 @@ pub fn sanitize_segment(s: &str) -> String {
     while out.ends_with('.') || out.ends_with(' ') {
         out.pop();
     }
-    let head = out.split('.').next().unwrap_or("").to_ascii_uppercase();
-    if RESERVED.contains(&head.as_str()) {
+    if is_device_name(&out) {
         out.insert(0, '_');
     }
     out.trim_start().to_string()
+}
+
+/// Whether Windows reads the file name `name` as a device, whatever its
+/// extension: its stem before the first `.` is `CON`, `PRN`, `AUX`, `NUL`,
+/// `COM0`–`COM9` or `LPT0`–`LPT9`, in any case (`nul.txt` opens the null device).
+/// The `0` forms are included: refusing a name costs a suffix, allowing a device
+/// costs a file that is never written.
+pub fn is_device_name(name: &str) -> bool {
+    const DEVICES: [&str; 24] = [
+        "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+        "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+        "LPT9",
+    ];
+    let stem = name.split('.').next().unwrap_or("");
+    DEVICES.iter().any(|d| d.eq_ignore_ascii_case(stem))
 }
 
 /// Make `wanted` unique against everything already planned, and record it.
@@ -829,6 +839,21 @@ mod tests {
     use super::*;
     use mastik_core::kurbo::Size;
     use mastik_core::{ExportScale, Fill, IdSource, Operation, Transaction};
+
+    /// A device name is one by its stem before the first dot, in any case, the
+    /// `0` forms included, and a file name is moved off it.
+    /// flip: `is_device_name` comparing the whole name → fails at `nul.txt`.
+    #[test]
+    fn a_device_name_is_known_by_its_stem() {
+        for name in ["NUL", "nul.txt", "Lpt9.tar.gz", "COM0", "aux."] {
+            assert!(is_device_name(name), "{name}");
+        }
+        for name in ["nullify", "con-1", "comX", "", ".nul"] {
+            assert!(!is_device_name(name), "{name}");
+        }
+        assert_eq!(sanitize_segment("com0.png"), "_com0.png");
+        assert_eq!(sanitize_segment("Nul.txt"), "_Nul.txt");
+    }
 
     /// A document with one 100×50 rect in a frame, both named.
     fn doc_with_rect(exports: Vec<ExportSpec>) -> (Document, Resolved, NodeId, NodeId) {

@@ -18,16 +18,6 @@ const MAX_STEM_CHARS: usize = 60;
 /// both slug to nothing, so it is not rare).
 const FALLBACK_STEM: &str = "untitled";
 
-/// Windows device names, unavailable with any extension (`nul.mastik` opens the null
-/// device and the create error does not say so).
-///
-/// Lowercase because `slug` has lowercased its output. `COM0`/`LPT0` are included:
-/// refusing a stem costs one `-1`, wrongly allowing one costs an unsavable document.
-const RESERVED_STEMS: &[&str] = &[
-    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-    "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
-
 /// The readable filename stem for a typed document name — lowercase, words
 /// joined by `-`, nothing else.
 ///
@@ -78,7 +68,9 @@ pub fn slug(name: &str) -> String {
 /// so two documents may share a typed name (§15) and only the disk disambiguates.
 pub fn unique_stem(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
     let base = slug(name);
-    if !RESERVED_STEMS.contains(&base.as_str()) && !taken(&base) {
+    // A Windows device name is unavailable with any extension: `nul.mastik` opens
+    // the null device, and the create error does not say so.
+    if !mastik_export::plan::is_device_name(&base) && !taken(&base) {
         return base;
     }
     // The suffix may push the stem past `MAX_STEM_CHARS`; truncating the base to make
@@ -170,7 +162,7 @@ mod tests {
     /// Windows device names are suffixed even in an empty folder; the create error
     /// would not name them as the cause.
     ///
-    /// flip: drop the `RESERVED_STEMS` arm from `unique_stem` → fails at the `nul` assertion.
+    /// flip: drop the `is_device_name` arm from `unique_stem` → fails at the `nul` assertion.
     #[test]
     fn a_windows_device_name_is_suffixed_even_in_an_empty_folder() {
         let empty = taken_of(&[]);

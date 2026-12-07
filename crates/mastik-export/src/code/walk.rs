@@ -5949,12 +5949,7 @@ fn prop_name(name: &str) -> String {
 /// `suffix`), and unique in `taken` ignoring case, as NTFS and APFS compare.
 /// `taken` holds lowercase names.
 fn unique_file(mut base: String, suffix: &str, taken: &mut HashSet<String>) -> String {
-    const DEVICES: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
-        "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
-        "LPT9",
-    ];
-    if DEVICES.contains(&base.to_ascii_uppercase().as_str()) {
+    if crate::plan::is_device_name(&base) {
         base.push_str(suffix);
     }
     let mut candidate = base.clone();

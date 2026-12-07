@@ -105,14 +105,9 @@ pub(crate) fn local_path(path: &Path) -> bool {
         _ => false,
     };
     // `C:\any\NUL.json` is the null device on Windows.
-    let device = path.file_stem().is_some_and(|s| {
-        let s = s.to_string_lossy().to_ascii_uppercase();
-        let s = s.split('.').next().unwrap_or_default();
-        matches!(s, "CON" | "PRN" | "AUX" | "NUL")
-            || (s.len() == 4
-                && (s.starts_with("COM") || s.starts_with("LPT"))
-                && s.as_bytes()[3].is_ascii_digit())
-    });
+    let device = path
+        .file_stem()
+        .is_some_and(|s| mastik_export::plan::is_device_name(&s.to_string_lossy()));
     local && !(cfg!(windows) && device)
 }
 
