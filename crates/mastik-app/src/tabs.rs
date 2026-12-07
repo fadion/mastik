@@ -702,7 +702,17 @@ impl MastikApp {
     pub(crate) fn tab_for_adopting(&mut self, path: Option<&Path>) -> TabId {
         let found = path.and_then(|p| self.tab_of_path(p));
         let id = match found {
-            Some(id) if self.tabs.active == Some(id) => id,
+            // A reload or recovery in place: the document is replaced, so what
+            // names the old one goes as on any leave; the tab's folds and kit
+            // return are the same file's and stay.
+            Some(id) if self.tabs.active == Some(id) => {
+                let collapsed = std::mem::take(&mut self.collapsed);
+                let kit_return = self.kit_return.take();
+                self.leave_document();
+                self.collapsed = collapsed;
+                self.kit_return = kit_return;
+                id
+            }
             Some(id) => {
                 self.park_active();
                 if let Some(tab) = self.tabs.get_mut(id) {
@@ -1995,6 +2005,30 @@ mod tests {
             app.session.camera.zoom, 3.0,
             "the same session, not a reload"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A reload in place (the same file's tab, in front) leaves the old
+    /// document as any leave does: a rename in progress and a range anchor
+    /// naming its layers are gone.
+    /// flip: `tab_for_adopting`'s same-file arm without `leave_document` → fails
+    /// at "the rename goes".
+    #[test]
+    fn a_reload_in_place_leaves_the_old_document() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("reload-in-place");
+        let mut app = app_at(&ctx, &root);
+        let a = file(&root, "a");
+        app.open_path(&a);
+        let page = app.session.page;
+        app.renaming_layer = Some((page, "Draft".into()));
+        app.layers_range_anchor = Some(page);
+        let doc = mastik_core::io::load(&std::fs::read(&a).unwrap()).unwrap();
+        let tabs = app.tabs.list.len();
+        app.adopt_opened(&a, doc);
+        assert_eq!(app.tabs.list.len(), tabs, "fixture: the same tab");
+        assert!(app.renaming_layer.is_none(), "the rename goes");
+        assert!(app.layers_range_anchor.is_none(), "the anchor goes");
         let _ = std::fs::remove_dir_all(&root);
     }
 
