@@ -515,11 +515,7 @@ impl MastikApp {
         self.layers_synced_selection.clear();
         self.layers_range_anchor = None;
         self.pending_picker = None;
-        self.stroke_menu = None;
-        self.effect_menu = None;
-        self.type_menu = None;
-        self.export_row_open = None;
-        self.export_menu = false;
+        self.close_inspector_popovers();
         self.drop_offset_card();
         // Its refits are of this document's path; another may share the node id.
         self.close_cleanup();

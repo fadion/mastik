@@ -3406,14 +3406,9 @@ impl MastikApp {
         if !matches!(target, Target::MeshPoint { .. }) {
             self.picker = None;
         }
-        self.stroke_menu = None;
-        self.effect_menu = None;
-        self.open_reference = None;
-        self.export_menu = false;
-        self.export_row_open = None;
-        // Image editing's card is not cleared: it is the mode's own chrome, and
-        // clearing it would half-leave the mode.
-        self.type_menu = None;
+        // Every inspector popover. Image editing's card is not cleared: it is the
+        // mode's own chrome, and clearing it would half-leave the mode.
+        self.close_inspector_popovers();
         self.palette = None;
         self.context_menu = Some(self.menu_snapshot(at, target, world));
     }
@@ -4596,6 +4591,12 @@ mod tests {
         app.effect_menu = Some((id(2), 0));
         app.export_menu = true;
         app.export_row_open = Some(0);
+        app.stroke_dash_text = Some((0, "4 2".into()));
+        app.proto.open = Some(crate::panels::prototype::ActionAt {
+            node: id(3),
+            reaction: mastik_core::ItemId(id(4)),
+            action: mastik_core::ItemId(id(5)),
+        });
         app.tool = crate::tools::Tool::ImageEdit;
 
         app.open_context_menu(&ctx, Target::Canvas, None);
@@ -4608,6 +4609,8 @@ mod tests {
         assert!(app.effect_menu.is_none(), "the effects popover survived");
         assert!(!app.export_menu, "the Export menu survived");
         assert!(app.export_row_open.is_none(), "an Export row survived");
+        assert!(app.stroke_dash_text.is_none(), "a dash draft survived");
+        assert!(app.proto.open.is_none(), "an action popover survived");
         assert_eq!(
             app.tool,
             crate::tools::Tool::ImageEdit,
