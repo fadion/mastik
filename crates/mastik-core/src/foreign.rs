@@ -155,6 +155,21 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// Apply a reader's `ops` to the document it builds, with what the editor's
+/// commit owes them (`propagate::owed`); nothing for none.
+pub(crate) fn commit(
+    doc: &mut crate::Document,
+    ids: &mut crate::IdSource,
+    ops: Vec<crate::Operation>,
+) -> Result<(), crate::OpError> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let mut tx = crate::Transaction(ops);
+    crate::propagate::owed(doc, &mut tx, ids);
+    doc.apply(&tx).map(|_| ())
+}
+
 /// A map from a UTF-16 offset, which Sketch's runs and Figma's overrides count
 /// in, to a byte offset into `s`.
 pub(crate) fn utf16_to_bytes(s: &str) -> impl Fn(usize) -> usize + use<> {

@@ -29,7 +29,7 @@ use crate::image::{GradientBrush, ImageFit, ImageId, image_brush};
 use crate::item::keyed_by_position;
 use crate::kurbo::{Affine, BezPath, Point, RoundedRectRadii, Size, Vec2};
 use crate::node::{BlendMode, BoolOp, EllipseArc, Fill, FillRule, NodeKind, Stroke, StrokeAlign};
-use crate::op::{OpError, Operation, Transaction};
+use crate::op::{OpError, Operation};
 use crate::peniko::{self, Color};
 use crate::style::{Style, StyleId, StyleSlot, StyleValue};
 use crate::svg_in::ImageSink;
@@ -246,12 +246,7 @@ impl Builder<'_> {
     }
 
     fn commit(&mut self, ops: Vec<Operation>) -> Result<(), OpError> {
-        if ops.is_empty() {
-            return Ok(());
-        }
-        let mut tx = Transaction(ops);
-        crate::propagate::owed(&self.doc, &mut tx, self.ids);
-        self.doc.apply(&tx).map(|_| ())
+        crate::foreign::commit(&mut self.doc, self.ids, ops)
     }
 
     /// The entries under `dir/`, sorted.
