@@ -51,8 +51,9 @@ Part of §9.4.
 - **Framing modes** Fill / Fit / Crop / Tile — an override: Crop is what handles and pan do; the others
   re-frame inside the box the crop left and hide the ghost. The crop rectangle survives.
 - **Aspect** eyebrow under Mode: a `ComboBox` of `CropShape` (*Free*, *Original*, *1:1*, *4:3*,
-  *3:2*, *16:9*) and a `ui::field_button` (`icon::ARROWS_CLOCKWISE`, the reverse glyph) that swaps a
-  two-sided ratio to portrait, its tooltip naming the shape it swaps to; dimmed with a reason for
+  *3:2*, *16:9*) and a `ui::field_button` (`icon::ASPECT_TURN`, an upright rectangle with a
+  quarter-turn arrow) that turns a two-sided ratio, its tooltip the act (*Turn to portrait* /
+  *Turn to landscape*); dimmed with a reason for
   Free, Original and 1:1. The shape is **card state, not the document's** (`MastikApp::crop_aspect`,
   a `CropAspect` keyed by the picture, so a new picture starts Free): a crop's shape is already its
   box. *Original* reads the oriented picture, so it follows a turn. Picking one

@@ -1430,6 +1430,11 @@ pub mod icon {
     /// quarter-turn arrow over its shoulder. Not [`ROTATE_RIGHT`], which turns a
     /// layer, nor [`PHONE`], which plays on one.
     pub const TURN_DEVICE: &str = "\u{f092}";
+    /// Turning a crop's aspect between portrait and landscape: an upright
+    /// rectangle with [`TURN_DEVICE`]'s quarter-turn arrow over its shoulder. Not
+    /// [`TURN_DEVICE`], whose handset is a prototype's device, nor
+    /// `ARROWS_CLOCKWISE`, which reverses.
+    pub const ASPECT_TURN: &str = "\u{f0b4}";
     /// A row of a table changed: *Edit row*, a table's rows with a pencil
     /// where [`ROWS_PLUS_BOTTOM`] has its plus. Not [`PENCIL_SIMPLE`], which
     /// renames.
@@ -1788,6 +1793,7 @@ pub mod icon {
         ("record", RECORD),
         ("phone", PHONE),
         ("turn-device", TURN_DEVICE),
+        ("aspect-turn", ASPECT_TURN),
         ("rows-pencil", ROWS_PENCIL),
         ("prototype", PROTOTYPE),
     ];

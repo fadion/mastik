@@ -336,5 +336,6 @@
  { "name": "motion", "codepoint": "U+F0B0", "stroke": "M1.5 8H4.5M11.5 8H14.5M8 4.5L11.5 8L8 11.5L4.5 8Z" },
  { "name": "keyframe", "codepoint": "U+F0B1", "stroke": "M8 2L14 8L8 14L2 8Z", "fill": "M8 5.5L10.5 8L8 10.5L5.5 8Z" },
  { "name": "loop", "codepoint": "U+F0B2", "stroke": "M2.5 9V7.5A3 3 0 0 1 5.5 4.5H13.5M11.5 2.5L13.5 4.5L11.5 6.5M13.5 7V8.5A3 3 0 0 1 10.5 11.5H2.5M4.5 13.5L2.5 11.5L4.5 9.5" },
- { "name": "onion-skin", "codepoint": "U+F0B3", "stroke": "M4.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM6.5 4.84A3.5 3.5 0 1 0 6.5 11.16M9.5 4.84A3.5 3.5 0 1 1 9.5 11.16" }
+ { "name": "onion-skin", "codepoint": "U+F0B3", "stroke": "M4.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM6.5 4.84A3.5 3.5 0 1 0 6.5 11.16M9.5 4.84A3.5 3.5 0 1 1 9.5 11.16" },
+ { "name": "aspect-turn", "codepoint": "U+F0B4", "stroke": "M2.5 5.5H8.5V14.5H2.5ZM8.5 2A5 5 0 0 1 13.5 7M11.8 5.3L13.5 7L15.2 5.3" }
 ]

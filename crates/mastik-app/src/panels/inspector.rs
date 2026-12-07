@@ -10533,7 +10533,7 @@ impl MastikApp {
                                 let turns = shape.turns();
                                 let swap = ui::field_button(
                                     ui,
-                                    icon::ARROWS_CLOCKWISE,
+                                    icon::ASPECT_TURN,
                                     CELL,
                                     ui::FieldButton::enabled_if(turns),
                                 )
