@@ -122,6 +122,8 @@ impl MastikApp {
         let library = kits_in(&self.library, self.session.doc.meta().id.as_deref());
         let mut act: Option<Act> = None;
         let modal = crate::settings::movable_card("kits-used", ctx, |ui| {
+            // A list of kits with their versions and paths, not a confirmation:
+            // wider than `CARD_W` so a row's path fits.
             ui.set_width(crate::ui::menu_inner_w(420.0, crate::settings::PAD));
             if crate::settings::modal_title(ui, &title) {
                 act = Some(Act::Close);
@@ -247,7 +249,10 @@ impl MastikApp {
         let mut decision: Option<bool> = None;
         let n = u.tops.len();
         let modal = crate::settings::card("make-all-local", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(380.0, crate::settings::PAD));
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::settings::CARD_W,
+                crate::settings::PAD,
+            ));
             if crate::settings::modal_title(ui, &format!("Make all {} components local?", u.name)) {
                 decision = Some(false);
             }

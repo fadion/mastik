@@ -1010,7 +1010,7 @@ impl MastikApp {
 // --- the Item card's picture of the parent -------------------------------------
 
 /// The Item card's picture of a flex parent: as tall as grid's *In its cell*.
-const ITEM_WELL_H: f32 = 64.0;
+const ITEM_WELL_H: f32 = super::grid::map::CELL_WELL_H;
 
 /// Between the well's edge and the stand-ins drawn in it.
 const ITEM_WELL_INSET: f32 = 6.0;

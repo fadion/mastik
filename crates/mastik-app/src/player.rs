@@ -51,6 +51,12 @@ const BAR_FADE: f64 = 0.3;
 const RECORD_FADE: f32 = 0.18;
 /// How near the bottom edge the pointer brings the hidden bar back, in points.
 const BAR_WAKE_EDGE: f32 = 80.0;
+/// Between two of the bar's icon buttons, which read as one strip.
+const BAR_BUTTON_GAP: f32 = 2.0;
+/// Between the bar's flow menu and the buttons after it.
+const BAR_MENU_GAP: f32 = 4.0;
+/// Before a readout or a chip at the bar's right end, parting it from the buttons.
+const BAR_GROUP_GAP: f32 = 8.0;
 /// How long the screen's edge pulses when a live edit lands, in seconds.
 const PULSE_LEN: f64 = 0.6;
 /// The side column's width: the state card's, and the sharing card's in its
@@ -893,9 +899,9 @@ fn bar(
                 ui.disable();
             }
             ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().item_spacing.x = BAR_BUTTON_GAP;
                 picked = flow_menu(ui, flows);
-                ui.add_space(4.0);
+                ui.add_space(BAR_MENU_GAP);
                 button(
                     ui,
                     icon::ARROW_COUNTER_CLOCKWISE,
@@ -921,11 +927,11 @@ fn bar(
                 );
                 let following = p.sharing.as_ref().map_or(0, |s| s.following());
                 if following > 0 {
-                    ui.add_space(2.0);
+                    ui.add_space(BAR_BUTTON_GAP);
                     ui::head_badge(ui, &following.to_string());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = BAR_BUTTON_GAP;
                     if p.place != Place::Fullscreen {
                         button(
                             ui,
@@ -985,7 +991,7 @@ fn bar(
                     };
                     reduce = r.clicked() && has;
                     if let Some((text, strength)) = readout {
-                        ui.add_space(8.0);
+                        ui.add_space(BAR_GROUP_GAP);
                         ui.label(
                             egui::RichText::new(text)
                                 .size(ui::CAPTION_PT)
@@ -993,7 +999,7 @@ fn bar(
                         );
                     }
                     if let Some(chip) = chip {
-                        ui.add_space(8.0);
+                        ui.add_space(BAR_GROUP_GAP);
                         ui::scope_chip(ui, icon::DATABASE, chip, None);
                     }
                 });
@@ -1007,7 +1013,7 @@ fn bar(
             if !recording {
                 ui.disable();
             }
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = BAR_BUTTON_GAP;
             button(ui, icon::STOP, true, "Stop recording", BarAct::Record);
             ui.add_space(6.0);
             ui.label(

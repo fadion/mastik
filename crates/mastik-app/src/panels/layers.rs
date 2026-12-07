@@ -139,7 +139,7 @@ fn icon_offset(depth: usize, caret_room: bool) -> f32 {
 }
 
 /// The size of the eye, lock and kind glyphs, in points.
-const ICON_PT: f32 = 15.0;
+const ICON_PT: f32 = crate::ui::CONTROL_GLYPH_PT;
 
 /// The panel's width when nothing has been dragged — a default, not an exact size
 /// (§15 D330, D349).
@@ -2126,7 +2126,7 @@ impl MastikApp {
                 } else {
                     icon::CARET_RIGHT
                 },
-                theme::icon_font(11.0),
+                theme::icon_font(crate::ui::FOLD_CARET_PT),
                 lit(under == Some(RowHit::Caret), theme::text::dim()),
             );
         }
@@ -2323,7 +2323,7 @@ impl MastikApp {
             let at = egui::pos2(right - MARK_SLOT / 2.0 + 1.0, cy);
             match m {
                 RowMark::Override => {
-                    p.circle_filled(at, 2.0, theme::text::muted());
+                    crate::ui::override_dot(p, at);
                 }
                 RowMark::Local => {
                     let s = egui::Stroke::new(1.2, theme::text::muted());

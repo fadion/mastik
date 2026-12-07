@@ -652,11 +652,11 @@ fn changes_label(n: usize) -> String {
 
 /// A change's tag: its sign, ground and ink.
 fn tag(c: Change) -> (&'static str, egui::Color32, egui::Color32) {
-    let rgb = egui::Color32::from_rgb;
+    use crate::compare::{ADDED, ADDED_INK, CHANGED, CHANGED_INK, REMOVED, REMOVED_INK};
     match c {
-        Change::Added => ("+", rgb(0x4f, 0x8f, 0xe6), rgb(0x0b, 0x12, 0x20)),
-        Change::Removed => ("\u{2212}", rgb(0xe8, 0x96, 0x4a), rgb(0x1d, 0x12, 0x06)),
-        Change::Changed => ("~", rgb(0xc9, 0xb4, 0x58), rgb(0x17, 0x14, 0x0a)),
+        Change::Added => ("+", ADDED, ADDED_INK),
+        Change::Removed => ("\u{2212}", REMOVED, REMOVED_INK),
+        Change::Changed => ("~", CHANGED, CHANGED_INK),
         Change::Renamed => ("\u{2192}", color::text_a(77), color::text()),
         Change::Kit => ("K", color::text_a(40), theme::text::muted()),
     }

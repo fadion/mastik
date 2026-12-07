@@ -19,6 +19,7 @@
 //! **The main's glyph is the filled hexagon**, painted by `ui::paint_hexagon_filled`;
 //! a main's and a variant's face carry it, an instance's the outline one.
 
+use super::inspector::{PAINT_CHIP, PAINT_CHIP_GAP};
 use crate::app::MastikApp;
 use crate::theme::{self, icon};
 use crate::ui::{self, FieldButton};
@@ -1155,23 +1156,23 @@ pub(super) fn ghost_row(
         let y = rect.center().y;
         let text_x = match lead {
             GhostLead::Chip => {
-                // The grip's 11pt and the row's 9pt spacing, then the 16pt chip.
+                // The grip's 11pt and the row's spacing, then the chip.
                 let chip = egui::Rect::from_min_size(
-                    egui::pos2(x0 + 11.0 + 9.0, y - 8.0),
-                    egui::vec2(16.0, 16.0),
+                    egui::pos2(x0 + 11.0 + PAINT_CHIP_GAP, y - PAINT_CHIP / 2.0),
+                    egui::Vec2::splat(PAINT_CHIP),
                 );
                 p.rect_filled(chip, 4.0, theme::text::faint().gamma_multiply(0.5));
-                chip.right() + 9.0
+                chip.right() + PAINT_CHIP_GAP
             }
             GhostLead::Glyph(g) => {
                 let r = p.text(
                     egui::pos2(x0, y),
                     egui::Align2::LEFT_CENTER,
                     g,
-                    theme::icon_font(15.0),
+                    theme::icon_font(ui::CONTROL_GLYPH_PT),
                     theme::text::faint(),
                 );
-                r.right() + 9.0
+                r.right() + PAINT_CHIP_GAP
             }
             GhostLead::Plain => x0,
         };
@@ -1745,9 +1746,16 @@ fn heading(
                     } else {
                         format!("Open documentation: {}", mastik_core::link_host(docs))
                     };
-                    if ui::icon_button(ui, icon::ARROW_SQUARE_OUT, LINK_H, 13.0, false, true)
-                        .on_hover_text(tip)
-                        .clicked()
+                    if ui::icon_button(
+                        ui,
+                        icon::ARROW_SQUARE_OUT,
+                        LINK_H,
+                        ui::FIELD_BUTTON_GLYPH_PT,
+                        false,
+                        true,
+                    )
+                    .on_hover_text(tip)
+                    .clicked()
                     {
                         open_doc_link(ui.ctx(), docs);
                     }
@@ -2037,7 +2045,7 @@ const NAME_PT: f32 = ui::HEAD_PT;
 const DESC_PT: f32 = ui::SMALL_PT;
 const DESC_GAP: f32 = 2.0;
 /// The side of the buttons on a heading and in the link field.
-const LINK_H: f32 = 22.0;
+const LINK_H: f32 = ui::FIELD_BUTTON;
 
 /// The documentation link a main shows: its own, else its set's; empty when
 /// neither has one.

@@ -38,7 +38,7 @@ const MAX_COLS: usize = 3;
 /// The panel's height, the insert picker's and the assets browser's, shorter
 /// only when the canvas has less room above the button.
 const H: f32 = 460.0;
-const SEARCH_H: f32 = 28.0;
+const SEARCH_H: f32 = ui::CONTROL_H;
 const HEAD_H: f32 = 24.0;
 const GROUP_H: f32 = 26.0;
 const ROW_H: f32 = 28.0;
@@ -5402,13 +5402,13 @@ impl MastikApp {
             ui.spacing_mut().item_spacing.x = 10.0;
             let over = ui.rect_contains_pointer(egui::Rect::from_min_size(
                 ui.cursor().min,
-                egui::vec2(ui.available_width(), 28.0),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
             ));
             let sense = match mark {
                 Some(_) => egui::Sense::click(),
                 None => egui::Sense::hover(),
             };
-            let (label, lresp) = ui.allocate_exact_size(egui::vec2(label_w, 28.0), sense);
+            let (label, lresp) = ui.allocate_exact_size(egui::vec2(label_w, ui::CONTROL_H), sense);
             match &mark {
                 Some(_) if over => {
                     ui.painter().text(
@@ -5687,7 +5687,7 @@ impl MastikApp {
         // *Inherit*, *By width* or both, a rule, then one row per mode.
         let heads = if main { 2 } else { 1 };
         let size = egui::vec2(w, ui::menu_height(modes.len() + heads, 1));
-        let pos = ui::dropdown_place(ctx, under, size, 4.0);
+        let pos = ui::dropdown_place(ctx, under, size, ui::PopupGap::Menu);
         /// What a row of this menu picks.
         enum Pick {
             Inherit,

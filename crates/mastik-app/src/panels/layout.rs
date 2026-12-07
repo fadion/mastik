@@ -1844,7 +1844,11 @@ impl MastikApp {
         };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 9.0;
-            ui.label(theme::icon_text(glyph, 15.0, theme::text::dim()));
+            ui.label(theme::icon_text(
+                glyph,
+                ui::CONTROL_GLYPH_PT,
+                theme::text::dim(),
+            ));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
                 ui.label(
@@ -2422,7 +2426,7 @@ impl MastikApp {
         let key = egui::Id::unique("flex-item-limits");
         let open = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
         let summary = match set {
-            None => "Mixed".to_owned(),
+            None => ui::MIXED_WORD.to_owned(),
             Some(0) => "All auto".to_owned(),
             Some(n) => format!("{n} set"),
         };

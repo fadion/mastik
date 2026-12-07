@@ -61,12 +61,7 @@ fn sentence(ui: &mut egui::Ui, c: &Credit) -> Option<String> {
                 continue;
             }
             plain(ui, &c.text[at..start]);
-            let link = ui
-                .add(egui::Link::new(
-                    egui::RichText::new(name)
-                        .size(ui::CONTROL_PT)
-                        .color(color::accent_300()),
-                ))
+            let link = ui::word_link_pt(ui, name, false, ui::CONTROL_PT)
                 .on_hover_text(mastik_core::link_host(url));
             if link.clicked() {
                 clicked = Some(url.to_string());
@@ -208,12 +203,7 @@ impl MastikApp {
                             CreditKind::Icon => ("Icons", icon::SHAPES),
                         };
                         let layers: usize = rows.iter().map(|l| l.layers.len()).sum();
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(6.0);
-                            ui.label(ui::eyebrow(&format!("{label} · {layers}")));
-                        });
-                        ui.add_space(4.0);
+                        ui::menu_eyebrow(ui, &format!("{label} · {layers}"));
                         for l in rows {
                             let right = match l.layers.as_slice() {
                                 [one] => crate::private::layer(doc, *one).into_owned(),

@@ -22,9 +22,8 @@ use eframe::egui;
 use mastik_core::style::{self, Style, StyleId, StyleSlot, StyleValue};
 use mastik_core::{Brush, Document, NodeId, Operation, Transaction};
 
-/// The capsule's height and its corner — fully rounded, the reference shape
-/// (D1038's capsule rule).
-const CAPSULE_H: f32 = 28.0;
+/// The capsule's height and its corner — fully rounded, the reference shape.
+const CAPSULE_H: f32 = ui::CONTROL_H;
 /// The menu's and the picker's widths.
 const MENU_W: f32 = 210.0;
 const PICKER_W: f32 = 256.0;
@@ -940,7 +939,7 @@ impl MastikApp {
         // of room below it opens above the header instead of over it.
         let right = menu.under.right() + 8.0;
         let head = egui::Rect::from_x_y_ranges(right - MENU_W..=right, menu.under.y_range());
-        let pos = ui::dropdown_place(ctx, head, size, 6.0);
+        let pos = ui::dropdown_place(ctx, head, size, ui::PopupGap::Menu);
         let mut act: Option<u8> = None;
         let rect = egui::Area::new(egui::Id::unique("style-card-menu"))
             .order(egui::Order::Tooltip)
@@ -1055,7 +1054,12 @@ impl MastikApp {
         // of room below it opens above the head instead of over it.
         let left = menu_left(pk.under);
         let head = egui::Rect::from_x_y_ranges(left..=left + PICKER_W, pk.under.y_range());
-        let pos = ui::dropdown_place(ctx, head, egui::vec2(PICKER_W, STYLE_LIST_H + 40.0), 6.0);
+        let pos = ui::dropdown_place(
+            ctx,
+            head,
+            egui::vec2(PICKER_W, STYLE_LIST_H + 40.0),
+            ui::PopupGap::Menu,
+        );
         let slot_word = pk.slot.title().to_lowercase();
         let rect = egui::Area::new(egui::Id::unique("style-picker"))
             .order(egui::Order::Tooltip)

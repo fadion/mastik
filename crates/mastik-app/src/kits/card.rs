@@ -183,7 +183,10 @@ impl MastikApp {
         let (instances, nested_in_kit) = self.make_local_reach(top);
         let mut decision: Option<bool> = None;
         let modal = crate::settings::card("make-local", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(380.0, crate::settings::PAD));
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::settings::CARD_W,
+                crate::settings::PAD,
+            ));
             if crate::settings::modal_title(ui, &format!("Make {name} local?")) {
                 decision = Some(false);
             }

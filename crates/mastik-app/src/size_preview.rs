@@ -537,8 +537,7 @@ impl MastikApp {
                     ) {
                         next.ground = [SizeGround::Light, SizeGround::Dark, SizeGround::Both][i];
                     }
-                    // The subject, left of the controls, cut to the room they leave;
-                    // glyph and name set as a menu row's.
+                    // The subject, left of the controls, cut to the room they leave.
                     let room = head_ui.available_rect_before_wrap();
                     let p = ui.painter().with_clip_rect(room);
                     let ink = theme::text::muted();

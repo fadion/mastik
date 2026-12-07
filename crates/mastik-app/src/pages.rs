@@ -410,7 +410,10 @@ impl MastikApp {
         );
         let (mut delete, mut cancel) = (false, false);
         let modal = crate::settings::card("confirm-page-delete", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(320.0, crate::settings::PAD));
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::settings::CARD_W,
+                crate::settings::PAD,
+            ));
             if crate::settings::modal_title(ui, "Delete page?") {
                 cancel = true;
             }

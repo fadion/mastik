@@ -1455,8 +1455,11 @@ impl MastikApp {
             if pending.variants == 1 { "is" } else { "are" },
         );
         let modal = crate::settings::card("confirm-value-delete", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(320.0, crate::settings::PAD));
-            if crate::settings::modal_title(ui, "Delete value") {
+            ui.set_width(ui::menu_inner_w(
+                crate::settings::CARD_W,
+                crate::settings::PAD,
+            ));
+            if crate::settings::modal_title(ui, "Delete value?") {
                 cancel = true;
             }
             crate::settings::title_gap(ui);
@@ -1841,7 +1844,7 @@ impl MastikApp {
                 roots.iter().map(|r| component::main_of(doc, *r)).collect();
             let mixed = shows.iter().any(|m| *m != shows[0]);
             let shown = match (mixed, shows[0]) {
-                (true, _) => "Mixed".to_string(),
+                (true, _) => ui::MIXED_WORD.to_string(),
                 (false, Some(m)) => name_of(m),
                 (false, None) => String::new(),
             };
@@ -1909,7 +1912,7 @@ impl MastikApp {
                 roots.iter().map(|r| component::main_of(doc, *r)).collect();
             let mixed = shows.iter().any(|m| *m != shows[0]);
             let shown = match (mixed, shows[0]) {
-                (true, _) => "Mixed".to_string(),
+                (true, _) => ui::MIXED_WORD.to_string(),
                 (false, Some(m)) => name_of(m),
                 (false, None) => String::new(),
             };
@@ -1957,7 +1960,7 @@ impl MastikApp {
                 let first_value = shown_of(&mains[0]);
                 let mixed = mains.iter().any(|m| shown_of(m) != first_value);
                 let shown = if mixed {
-                    "Mixed".to_string()
+                    ui::MIXED_WORD.to_string()
                 } else {
                     first_value.clone().unwrap_or_default()
                 };
@@ -2323,7 +2326,7 @@ impl MastikApp {
                             out.extend(reset());
                         }
                         let shown = match (&value, mixed) {
-                            (_, true) => "Mixed".to_string(),
+                            (_, true) => ui::MIXED_WORD.to_string(),
                             (PropValue::Swap(m), false) => name_of(*m),
                             _ => String::new(),
                         };
@@ -2394,7 +2397,7 @@ impl MastikApp {
                         };
                         let shown = match &current {
                             Some(id) => crate::panels::picture_words(doc, id),
-                            None => "Mixed".to_string(),
+                            None => ui::MIXED_WORD.to_string(),
                         };
                         let mut pictures: Vec<mastik_core::ImageId> =
                             doc.images().map(|(id, _)| id.clone()).collect();
@@ -2745,7 +2748,7 @@ impl MastikApp {
                     .into_iter()
                     .chain(lone_main.then_some(("Variant", "makes a set")))
                     .chain(swap_named.into_iter().map(|n| ("Instance swap", n)))
-                    .map(|(label, what)| w(label, 11.5) + w(what, 10.5))
+                    .map(|(label, what)| w(label, ui::SMALL_PT) + w(what, ui::CAPTION_PT))
                     .fold(0.0, f32::max);
                 ui.set_width(
                     (8.0 + 24.0 + widest + ADD_MENU_GAP + 8.0)

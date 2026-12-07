@@ -548,7 +548,7 @@ fn controls(
     act: &mut Option<Act>,
 ) {
     const SCOPES: [&str; 2] = ["Selection", "Document"];
-    let gap = 7.0;
+    let gap = ui::CARD_COL_GAP;
     let total = ui.available_width() - gap;
     // The threshold's three cells against the scope's two, as wide as each other.
     let scope_w = (total / 2.4).floor();
@@ -1062,10 +1062,15 @@ fn foot(
     );
     let menu = egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(ui::dropdown_place(ui.ctx(), under, size, ui::MENU_GAP))
+        .fixed_pos(ui::dropdown_place(
+            ui.ctx(),
+            under,
+            size,
+            ui::PopupGap::Menu,
+        ))
         .show(ui.ctx(), |ui| {
-            ui::menu_frame(5.0).show(ui, |ui| {
-                ui.set_width(ui::menu_inner_w(MENU_W, 5.0));
+            ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
+                ui.set_width(ui::menu_inner_w(MENU_W, ui::MENU_PAD));
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let into = format!("Merge into {target_name}");
                 let row = ui::MenuRow::new("", &into).selected(!new_var);
@@ -1146,7 +1151,7 @@ fn naming(
         mastik_core::variable::name_refusal(t, t.first_collection().id, name.trim(), None);
     let mut typed = name.clone();
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 7.0;
+        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
         let cancel_w = crate::find::button_w(ui, "Cancel");
         let create_w = crate::find::button_w(ui, "Create and merge");
         let w = ui.available_width() - cancel_w - create_w - 14.0;

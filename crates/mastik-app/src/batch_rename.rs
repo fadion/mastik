@@ -34,6 +34,8 @@ const PAD: f32 = crate::settings::CANVAS_CARD_PAD;
 /// The fields and the numbering controls, as tall as every other control.
 const FIELD_H: f32 = ui::CONTROL_H;
 const NUM_H: f32 = ui::CONTROL_H;
+/// The *Order* dropdown's width.
+const ORDER_W: f32 = 200.0;
 /// A preview row: a line of a list, not a control.
 const ROW_H: f32 = 26.0;
 /// The preview scrolls past this many rows.
@@ -1585,7 +1587,7 @@ fn order_row(ui: &mut egui::Ui, order: &mut Order) {
         ui.spacing_mut().button_padding.y = 0.0;
         egui::ComboBox::from_id_salt("batch-rename-order")
             .icon(ui::combo_chevron)
-            .width(200.0)
+            .width(ORDER_W)
             .selected_text(ui::glyph_and_text(order.glyph(), order.label()))
             .show_ui(ui, |ui| {
                 ui::menu_rows(ui);

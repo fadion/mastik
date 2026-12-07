@@ -1291,6 +1291,9 @@ pub(crate) const SNAP_TARGET_LIMIT: usize = 200;
 const ROTATE_SNAP: f64 = std::f64::consts::FRAC_PI_2 / 6.0;
 /// Type size for the pivot marker's glyph; the crosshair inks about `size - 4`.
 const PIVOT_GLYPH_PX: f32 = 22.0;
+/// From the top of the pivot marker's glyph up to the centre of the pill naming its
+/// position.
+const PIVOT_BADGE_LIFT: f32 = 9.0;
 /// How close the pointer must be to grab the pivot marker — a corner handle's
 /// distance, since the pivot beats the handles.
 const PIVOT_PICK_PX: f32 = 9.0;
@@ -2549,12 +2552,15 @@ impl MastikApp {
         // A mirror axis's pill, which covers the canvas, and its drag wherever it goes.
         let grip = ctx.pointer_hover_pos().filter(|_| resp.contains_pointer());
         if let Some(grip) = self.mirror_grip(grip) {
-            ctx.set_cursor_icon(match grip {
-                crate::mirror::Grip::Axis(true) => egui::CursorIcon::ResizeHorizontal,
-                crate::mirror::Grip::Axis(false) => egui::CursorIcon::ResizeVertical,
-                crate::mirror::Grip::Centre => egui::CursorIcon::Move,
-            });
-            ctx.set_cursor_image(None);
+            // An axis pill wears the drawn resize cursor every other canvas
+            // handle does.
+            let (icon, bitmap) = match grip {
+                crate::mirror::Grip::Axis(true) => resize_cursor(egui::vec2(1.0, 0.0)),
+                crate::mirror::Grip::Axis(false) => resize_cursor(egui::vec2(0.0, 1.0)),
+                crate::mirror::Grip::Centre => (egui::CursorIcon::Move, None),
+            };
+            ctx.set_cursor_icon(icon);
+            ctx.set_cursor_image(bitmap.and_then(|b| self.cursors.image(ctx, b)));
             return;
         }
         // `hovered` goes false once a drag leaves the widget.
@@ -7954,7 +7960,7 @@ impl MastikApp {
 
     /// The angle a Shift-dragged handle stepped to: a dashed line through its anchor
     /// along it, both ways, in the snaps' red, and the angle on a pill beside the
-    /// anchor, counted anticlockwise from across as on a protractor.
+    /// anchor, counted as the pen's segment readout counts it.
     fn draw_handle_step(
         &self,
         painter: &egui::Painter,
@@ -7986,11 +7992,13 @@ impl MastikApp {
             4.0,
             4.0,
         ));
-        let degrees = (f64::from(-along.y)
+        // As [`segment_readout`] and the Rotation field count: clockwise from
+        // the right, since y grows down, −180…180. `+ 0.0` turns a `-0` into `0`.
+        let degrees = f64::from(along.y)
             .atan2(f64::from(along.x))
             .to_degrees()
-            .round() as i32)
-            .rem_euclid(360);
+            .round()
+            + 0.0;
         crate::ui::canvas_pill(
             painter,
             a + egui::vec2(SNAP_CHIP_GAP, -SNAP_CHIP_GAP),
@@ -9420,7 +9428,7 @@ impl MastikApp {
             && let Some(path) = self.session.resolved.local_path(&self.session.doc, id)
             && let Some(world) = self.session.preview_world_transform(id)
         {
-            let stroke = egui::Stroke::new(1.5, color::accent());
+            let stroke = egui::Stroke::new(1.5, color::SELECT);
             for sub in self.flatten_to_screen(&(world * path), rect, ppp) {
                 painter.extend(sub.dashed(stroke, 6.0, 4.0));
             }
@@ -9429,7 +9437,7 @@ impl MastikApp {
             && let Some(p) = resp.hover_pos()
             && let Some(id) = self.blend_spine_at(self.to_world(p, rect, ppp))
         {
-            let stroke = egui::Stroke::new(3.0, color::accent());
+            let stroke = egui::Stroke::new(3.0, color::SELECT);
             self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
         }
     }
@@ -9511,7 +9519,7 @@ impl MastikApp {
         let Some(p) = resp.hover_pos() else { return };
         match self.pattern_source_at(self.to_world(p, rect, ppp)) {
             Some(Ok(id)) => {
-                let stroke = egui::Stroke::new(3.0, color::accent());
+                let stroke = egui::Stroke::new(3.0, color::SELECT);
                 self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
             }
             Some(Err(why)) if self.session.status().text != why.message() => {
@@ -10632,10 +10640,7 @@ impl MastikApp {
                 words(&mut job, &clash, 3.0, theme::text::strong());
             } else if self.session.selection.contains(id) {
                 let n = mastik_core::variant::variants(doc, id).len();
-                let count = match n {
-                    1 => "1 variant".to_string(),
-                    n => format!("{n} variants"),
-                };
+                let count = crate::ui::count(n, "variant");
                 words(&mut job, &count, 8.0, theme::text::dim());
             }
         } else if is_main {
@@ -10650,10 +10655,7 @@ impl MastikApp {
             mode_word(&mut job, color::COMPONENT_INK_DIM);
             if self.session.selection.contains(id) {
                 let n = self.instances_of(id).len();
-                let count = match n {
-                    1 => "1 instance".to_string(),
-                    n => format!("{n} instances"),
-                };
+                let count = crate::ui::count(n, "instance");
                 words(&mut job, &count, 8.0, color::COMPONENT_INK_DIM);
             }
         } else if mastik_core::component::instance_root(doc, id) == Some(id) {
@@ -10782,21 +10784,35 @@ impl MastikApp {
     }
 
     /// A selected set's `+`: a disc on its bottom edge's middle, in the tab's
-    /// ground and border; a click adds a variant. Drawn over the selection outline.
+    /// ground and border, lifted by the hover ground under the pointer as a
+    /// floating button is; a click adds a variant. Drawn over the selection outline.
     fn draw_set_plus(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
         let Some((_, at)) = self.set_plus(rect, ppp) else {
             return;
         };
+        let hovered = painter
+            .ctx()
+            .pointer_hover_pos()
+            .is_some_and(|p| p.distance(at) <= SET_PLUS_R + PICK_SLOP_PX);
         painter.circle(
             at,
             SET_PLUS_R,
             theme::color::card(),
             egui::Stroke::new(1.0, theme::color::card_border()),
         );
-        let s = egui::Stroke::new(1.5, theme::text::strong());
-        let arm = SET_PLUS_R * 0.5;
-        painter.line_segment([at - egui::vec2(arm, 0.0), at + egui::vec2(arm, 0.0)], s);
-        painter.line_segment([at - egui::vec2(0.0, arm), at + egui::vec2(0.0, arm)], s);
+        if hovered {
+            painter.circle_filled(at, SET_PLUS_R - 0.5, color::hover());
+        }
+        painter.text(
+            at,
+            egui::Align2::CENTER_CENTER,
+            icon::PLUS,
+            theme::icon_font(crate::ui::CLOSE_GLYPH_PT),
+            match hovered {
+                true => color::text(),
+                false => theme::text::strong(),
+            },
+        );
     }
 
     /// The components chrome over the artwork, violet so that it reads over any
@@ -13379,7 +13395,7 @@ fn paint_pivot(painter: &egui::Painter, at: egui::Pos2, marker: Marker) {
 fn paint_pivot_badge(painter: &egui::Painter, at: egui::Pos2, name: &str) {
     crate::ui::canvas_pill(
         painter,
-        at - egui::vec2(0.0, PIVOT_GLYPH_PX * 0.5 + 9.0),
+        at - egui::vec2(0.0, PIVOT_GLYPH_PX * 0.5 + PIVOT_BADGE_LIFT),
         egui::Align2::CENTER_CENTER,
         name,
         color::BADGE,
@@ -21651,10 +21667,10 @@ mod frame_menu_door_tests {
                 if c.fill == theme::color::card() && c.center == at && c.radius == SET_PLUS_R)),
             "the disc on the set's bottom edge"
         );
-        assert_eq!(
-            segments(&chrome, theme::text::strong()),
-            2,
-            "and its two arms"
+        assert!(
+            chrome.iter().any(|s| matches!(s, egui::Shape::Text(t)
+                if t.galley.text() == icon::PLUS && t.visual_bounding_rect().contains(at))),
+            "and the plus glyph on it"
         );
     }
 

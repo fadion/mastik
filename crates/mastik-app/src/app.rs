@@ -7186,7 +7186,7 @@ impl MastikApp {
                 crate::settings::PAD,
             ));
             // The ✕ dismisses this launch's asking, never the snapshot ([`RecoverChoice::Later`]).
-            if crate::settings::modal_title(ui, "Recover unsaved work") {
+            if crate::settings::modal_title(ui, "Recover unsaved work?") {
                 decision = Some(RecoverChoice::Later);
             }
             crate::settings::title_gap(ui);
@@ -7676,7 +7676,10 @@ impl MastikApp {
         let dirty = self.session.is_dirty();
         let mut decision: Option<usize> = None;
         let modal = crate::settings::card("disk-clash", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(340.0, crate::settings::PAD));
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::settings::CARD_W,
+                crate::settings::PAD,
+            ));
             if crate::settings::modal_title(ui, "Changed on disk") {
                 decision = Some(0);
             }
@@ -7875,7 +7878,10 @@ impl MastikApp {
         let mut decision: Option<CloseChoice> = None;
         // The title's ✕ is *Cancel*: a reflex must not land in the destructive arm.
         let modal = crate::settings::card("confirm-close", ctx, |ui| {
-            ui.set_width(crate::ui::menu_inner_w(340.0, crate::settings::PAD));
+            ui.set_width(crate::ui::menu_inner_w(
+                crate::settings::CARD_W,
+                crate::settings::PAD,
+            ));
             if crate::settings::modal_title(ui, "Unsaved changes") {
                 decision = Some(CloseChoice::Cancel);
             }
@@ -9422,7 +9428,7 @@ impl MastikApp {
                 .add_enabled_ui(!comparing, |ui| {
                     crate::ui::menu_head(
                         ui,
-                        theme::icon_text(glyph, 16.0, theme::text::muted()),
+                        theme::icon_text(glyph, IconButton::Bar.glyph_pt(), theme::text::muted()),
                         TOP_GAP,
                         self.open_menu == which,
                     )
@@ -9470,7 +9476,7 @@ impl MastikApp {
                 &ctx,
                 head.rect.expand2(egui::vec2(8.0, 0.0)),
                 egui::vec2(width, 0.0),
-                crate::ui::MENU_GAP,
+                crate::ui::PopupGap::Menu,
             );
             self.dropdown(&ctx, id, anchor, width, &head, |app, ui| {
                 if which == TopMenu::Tools {
@@ -10052,9 +10058,7 @@ impl MastikApp {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if moded {
                                 ui.label(
-                                    egui::RichText::new(mode.label())
-                                        .size(crate::ui::EYEBROW_PT)
-                                        .color(color::accent_300()),
+                                    crate::ui::eyebrow(mode.label()).color(color::accent_300()),
                                 );
                             }
                             if message {

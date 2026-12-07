@@ -638,7 +638,7 @@ impl MastikApp {
                 ui.horizontal_top(|ui| {
                     ui.label(
                         egui::RichText::new(icon::WARNING)
-                            .font(theme::icon_font(ui::SMALL_PT + 1.5))
+                            .font(theme::icon_font(ui::NOTE_GLYPH_PT))
                             .color(color::error()),
                     );
                     ui.add(

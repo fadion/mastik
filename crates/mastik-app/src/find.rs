@@ -27,6 +27,8 @@ const MARGIN: f32 = 16.0;
 const FIELD_H: f32 = ui::CONTROL_H;
 /// A list row's height, so its ground is the list row's.
 const ROW_H: f32 = ui::MENU_ROW_H;
+/// The height of a page's heading in the list.
+const PAGE_HEAD_H: f32 = 22.0;
 /// The list scrolls past this many rows.
 const ROWS_SHOWN: f32 = 10.0;
 /// The side of the arrow and close buttons, the caret's width, and the air
@@ -800,14 +802,7 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
 /// The width [`crate::settings::text_button`] gives `label`: its word at
 /// [`ui::CONTROL_PT`] and 14 either side.
 pub(crate) fn button_w(ui: &egui::Ui, label: &str) -> f32 {
-    let g = ui.fonts_mut(|f| {
-        f.layout_no_wrap(
-            label.to_string(),
-            egui::FontId::proportional(ui::CONTROL_PT),
-            color::text(),
-        )
-    });
-    g.size().x + 28.0
+    crate::settings::text_button_w(ui, label)
 }
 
 /// The list: matches grouped by page, a long list scrolling inside the box, the
@@ -938,8 +933,10 @@ fn row_text(doc: &mastik_core::Document, h: &Hit) -> RowText {
 
 /// A page's heading in the list, its match count on the right.
 fn page_head(ui: &mut egui::Ui, name: &str, count: usize) {
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), PAGE_HEAD_H),
+        egui::Sense::hover(),
+    );
     let p = ui.painter();
     ui::paint_eyebrow(
         p,

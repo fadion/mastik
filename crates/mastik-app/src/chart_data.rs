@@ -17,6 +17,12 @@ use mastik_core::{NodeId, Operation, Transaction};
 
 /// The card's width; narrower when the canvas is ([`MastikApp::chart_data_ui`]).
 pub(crate) const W: f32 = 820.0;
+
+/// The card's width on `canvas`: [`W`], narrower to keep 16 clear of each side,
+/// and never under 320.
+fn card_w(canvas: egui::Rect) -> f32 {
+    W.min(canvas.width() - 32.0).max(320.0)
+}
 /// The grid's height, whatever the table holds, so the card keeps its size:
 /// fifteen rows under the header, less on a canvas too short for them
 /// ([`grid_h`]).
@@ -817,7 +823,7 @@ impl MastikApp {
             },
             None => chart.clone(),
         };
-        let w = W.min(canvas.width() - 32.0).max(320.0);
+        let w = card_w(canvas);
         let lock = Lock::of(&shown);
         // Each column's series swatch, a binding read where the chart is.
         let swatches: Vec<Option<egui::Color32>> = shown
@@ -970,7 +976,7 @@ impl MastikApp {
         };
         let chart = stand_in(&data.table, data.source.clone());
         let lock = Lock::of(&chart);
-        let w = W.min(canvas.width() - 32.0).max(320.0);
+        let w = card_w(canvas);
         let mut act: Vec<Act> = Vec::new();
         let mut renamed = None;
         let mut rename = false;
@@ -1076,7 +1082,7 @@ impl MastikApp {
             .as_ref()
             .map(|d| self.readers_words(d.id))
             .unwrap_or_default();
-        let w = W.min(canvas.width() - 32.0).max(320.0);
+        let w = card_w(canvas);
         let mut act: Vec<Act> = Vec::new();
         let mut asked: Option<TablesAct> = None;
         let mut renamed = None;

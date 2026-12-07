@@ -1613,7 +1613,7 @@ impl MastikApp {
                             } else {
                                 icon::CARET_RIGHT
                             },
-                            theme::icon_font(11.0),
+                            theme::icon_font(ui::FOLD_CARET_PT),
                             theme::text::muted(),
                         );
                         if ui

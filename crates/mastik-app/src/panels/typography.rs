@@ -512,8 +512,6 @@ const MENU_INNER: f32 = crate::ui::menu_inner_w(MENU_W, ui::POPOVER_PAD);
 /// A field, and the side of the square buttons that sit beside one — the same
 /// height as the card the popup hangs beside.
 const CELL: f32 = ui::CONTROL_H;
-/// A segmented cell. The track it sits in paints 2px larger on every side.
-const SEG_H: f32 = ui::SEGMENT_CELL_H;
 /// The gutter turning a list marker on opens, when the paragraph has none, in px
 /// (see [`MastikApp::list_section`]). A marker is right-aligned on the paragraph's
 /// start edge, so with no indent it draws outside the box.
@@ -537,14 +535,14 @@ const LIST_MAX_H: f32 = 104.0;
 /// digits, which covers every registered axis's range.
 const AXIS_FIELD_W: f32 = 74.0;
 /// One row of the OpenType feature list.
-const FEATURE_ROW_H: f32 = 22.0;
+const FEATURE_ROW_H: f32 = crate::settings::SWITCH_H;
 /// The slot before a feature row's switch that holds its before → after sample.
 const FEATURE_SAMPLE_W: f32 = 64.0;
 /// The px a feature row's sample is set at: a control's text size.
 const FEATURE_SAMPLE_PX: f64 = ui::CONTROL_PT as f64;
 /// The tab strip's own height — the segmented track, which paints 2px larger than
 /// its cells on every side.
-const TAB_STRIP_H: f32 = SEG_H + 4.0;
+const TAB_STRIP_H: f32 = ui::CONTROL_H;
 
 /// Whether a click on a family row is an edit — `None` for a re-pick of the family
 /// the subject is already in.
@@ -1316,8 +1314,7 @@ impl MastikApp {
         let width = ui.available_width();
         // A combo paints exactly `interact_size.y`; the `scope` keeps that off the fields below.
         ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = ROW_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             let combo = egui::ComboBox::from_id_salt("font-family")
                 .icon(ui::combo_chevron)
                 .width(width)
@@ -2203,7 +2200,7 @@ impl MastikApp {
                         let track = MENU_INNER - ui::CLOSE_BUTTON_W - COL_GAP;
                         let current = TypeTab::ALL.iter().position(|t| *t == tab).unwrap_or(0);
                         if let Some(i) =
-                            segmented(ui, track, SEG_H, 3, current, |p, i, rect, on| {
+                            segmented(ui, track, SEG_CELL_H, 3, current, |p, i, rect, on| {
                                 segment_label(p, rect, TypeTab::ALL[i].label(), on)
                             })
                         {
@@ -2400,7 +2397,7 @@ impl MastikApp {
             if let Some(i) = segmented(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 4,
                 if mixed { usize::MAX } else { current },
                 |p, i, rect, on| {
@@ -2448,7 +2445,7 @@ impl MastikApp {
             let picked = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 3,
                 if mixed { usize::MAX } else { current },
                 |_| true,
@@ -2533,7 +2530,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     style_w,
-                    SEG_H,
+                    SEG_CELL_H,
                     LineStyle::ALL.len(),
                     current,
                     |_| true,
@@ -2553,7 +2550,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     SKIP_TRACK_W,
-                    SEG_H,
+                    SEG_CELL_H,
                     2,
                     usize::from(d.skip_ink),
                     |_| true,
@@ -2606,10 +2603,10 @@ impl MastikApp {
                 egui::vec2(MENU_INNER - CELL - COL_GAP, CELL),
                 targeted,
                 |ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
+                    ui.spacing_mut().item_spacing.x = ui::COLOUR_CHIP_GAP;
                     if ui::swatch(
                         ui,
-                        14.0,
+                        ui::COLOUR_CHIP,
                         theme::color::field(),
                         match &ramp {
                             Some(stops) => ui::Swatch::Ramp(stops),
@@ -2633,7 +2630,7 @@ impl MastikApp {
                     )]
                     let resp = pad.add(
                         ui,
-                        62.0,
+                        ui::HEX_FIELD_W,
                         egui::TextEdit::singleline(&mut text)
                             .char_limit(ui::COLOUR_CHAR_LIMIT)
                             .font(font),
@@ -2785,7 +2782,7 @@ impl MastikApp {
             if let Some(i) = segmented(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 2,
                 usize::from(!auto),
                 |p, i, rect, on| segment_label(p, rect, if i == 0 { "Auto" } else { "Manual" }, on),
@@ -2841,7 +2838,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 ListMarker::ALL.len() + 1,
                 lit,
                 |_| true,
@@ -2921,8 +2918,7 @@ impl MastikApp {
         let (_, hit) = section_marked(ui, Spec::Language, "Language", mark.as_ref(), |ui| {
             ui.scope(|ui| {
                 // `CELL` whole: a combo strokes inside its own rect.
-                ui.spacing_mut().interact_size.y = CELL;
-                ui.spacing_mut().button_padding.y = 0.0;
+                ui::combo_height(ui);
                 egui::ComboBox::from_id_salt("type-language")
                     .icon(ui::combo_chevron)
                     .width(MENU_INNER)
@@ -2989,7 +2985,7 @@ impl MastikApp {
                 .id_salt("type-axes")
                 .max_height(LIST_MAX_H)
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 9.0;
+                    ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                     for axis in listed {
                         self.axis_row(ui, subject, axis, coords, MENU_INNER - LIST_GUTTER);
                     }
@@ -3427,7 +3423,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     MENU_INNER,
-                    SEG_H,
+                    SEG_CELL_H,
                     2,
                     match hanging_mixed {
                         true => usize::MAX,
@@ -3500,7 +3496,7 @@ impl MastikApp {
                     if let Some(i) = ui::segmented_tipped(
                         ui,
                         MENU_INNER,
-                        SEG_H,
+                        SEG_CELL_H,
                         3,
                         current,
                         |_| true,
@@ -3546,7 +3542,7 @@ impl MastikApp {
                     if let Some(i) = ui::segmented_tipped(
                         ui,
                         MENU_INNER,
-                        SEG_H,
+                        SEG_CELL_H,
                         3,
                         current,
                         |_| true,
@@ -3634,7 +3630,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 3,
                 subject.sizing.cell(),
                 |_| true,
@@ -3662,7 +3658,7 @@ impl MastikApp {
                 if let Some(i) = ui::segmented_tipped(
                     ui,
                     MENU_INNER,
-                    SEG_H,
+                    SEG_CELL_H,
                     3,
                     trim_index,
                     |_| true,
@@ -3701,7 +3697,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 3,
                 over_index,
                 |_| true,
@@ -3816,7 +3812,7 @@ impl MastikApp {
             if let Some(i) = ui::segmented_tipped(
                 ui,
                 MENU_INNER,
-                SEG_H,
+                SEG_CELL_H,
                 2,
                 current,
                 |_| true,
@@ -3852,11 +3848,16 @@ impl MastikApp {
                             .iter()
                             .position(|w| *w == p.word_break)
                             .unwrap_or(0);
-                        if let Some(i) =
-                            segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
+                        if let Some(i) = segmented(
+                            ui,
+                            MENU_INNER,
+                            SEG_CELL_H,
+                            3,
+                            current,
+                            |painter, i, rect, on| {
                                 segment_label(painter, rect, WordBreak::ALL[i].label(), on)
-                            })
-                            && WordBreak::ALL[i] != p.word_break
+                            },
+                        ) && WordBreak::ALL[i] != p.word_break
                         {
                             self.session.name_step("Word break", icon::PARAGRAPH);
                             self.commit_paragraph(
@@ -3882,11 +3883,16 @@ impl MastikApp {
                             .iter()
                             .position(|w| *w == p.overflow_wrap)
                             .unwrap_or(0);
-                        if let Some(i) =
-                            segmented(ui, MENU_INNER, SEG_H, 3, current, |painter, i, rect, on| {
+                        if let Some(i) = segmented(
+                            ui,
+                            MENU_INNER,
+                            SEG_CELL_H,
+                            3,
+                            current,
+                            |painter, i, rect, on| {
                                 segment_label(painter, rect, OverflowWrap::ALL[i].label(), on)
-                            })
-                            && OverflowWrap::ALL[i] != p.overflow_wrap
+                            },
+                        ) && OverflowWrap::ALL[i] != p.overflow_wrap
                         {
                             self.session.name_step("Long words", icon::PARAGRAPH);
                             self.commit_paragraph(
@@ -3941,7 +3947,7 @@ impl MastikApp {
                 ui,
                 "Optical margins",
                 p.optical_margins,
-                SEG_H,
+                SEG_CELL_H,
                 mark.is_some(),
             );
             if resp.clicked() {
@@ -5685,19 +5691,9 @@ fn features_reveal(show_all: bool, hidden: usize) -> Option<String> {
     }
 }
 
-/// The [`features_reveal`] text as a clickable line: a command's muted ink at
-/// rest, the value ink under the pointer.
+/// The [`features_reveal`] text as a clickable line: a quiet [`ui::word_link`].
 fn reveal_link(ui: &mut egui::Ui, text: String) -> egui::Response {
-    let font = egui::FontId::proportional(ui::SEGMENT_LABEL_PT);
-    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font, theme::text::muted()));
-    let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
-    let ink = match resp.hovered() {
-        true => theme::color::text(),
-        false => theme::text::muted(),
-    };
-    ui.painter()
-        .galley_with_override_text_color(rect.min, galley, ink);
-    resp
+    ui::word_link(ui, &text, true)
 }
 
 /// One row of the feature list for a feature that offers more than one named
@@ -5726,8 +5722,7 @@ fn feature_choice_row(
         ui::paint_switch_row_label(ui.painter(), rect, &label.name, value > 0);
         resp.on_hover_text(label.hover.as_str());
         ui.allocate_space(egui::vec2(0.0, CHOICE_LABEL_GAP));
-        ui.spacing_mut().interact_size.y = CELL;
-        ui.spacing_mut().button_padding.y = 0.0;
+        ui::combo_height(ui);
         egui::ComboBox::from_id_salt(("type-feature-value", tag.to_string()))
             .icon(ui::combo_chevron)
             .width(rect.width())

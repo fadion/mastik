@@ -1627,7 +1627,9 @@ fn collection_combo<'a>(
     at: Option<&Switchable<'_>>,
 ) -> Option<&'a Switchable<'a>> {
     let shown = at.map_or("Missing collection".to_string(), |c| c.name.clone());
-    let face = ui::glyph_and_text(icon::MODE, &shown);
+    // A collection's glyph, as the variables browser wears it; the mode
+    // dropdown beside it is the mode's.
+    let face = ui::glyph_and_text(icon::DATABASE, &shown);
     let mut pick = None;
     ui::fitted_combo(ui, salt, w, face, &shown, |ui| {
         ui::menu_rows(ui);
@@ -2931,7 +2933,7 @@ impl MastikApp {
             return false;
         }
         self.proto.open = None;
-        self.write_reactions(at.node, reactions, "Remove action", icon::TRASH);
+        self.write_reactions(at.node, reactions, "Remove action", icon::INTERACTION);
         true
     }
 
@@ -4432,7 +4434,7 @@ impl MastikApp {
                     out.write = Some((
                         with(&|v: &mut Reaction| v.trigger = t.clone()),
                         "Change trigger",
-                        icon::KEY,
+                        icon::INTERACTION,
                     ));
                 }
             } else if let Some(t) = self.trigger_combo(ui, id, r, w) {
@@ -4496,11 +4498,11 @@ impl MastikApp {
                     .map_or(all.len(), |i| i + 1);
                 let mut list = all.to_vec();
                 list.insert(at, Keyed::new(mint(), copy));
-                out.write = Some((list, "Duplicate interaction", icon::COPY_SIMPLE));
+                out.write = Some((list, "Duplicate interaction", icon::INTERACTION));
             }
             if delete {
                 let list = all.iter().filter(|k| k.id != r.id).cloned().collect();
-                out.write = Some((list, "Remove interaction", icon::TRASH));
+                out.write = Some((list, "Remove interaction", icon::INTERACTION));
             }
             if let Some(state) = state {
                 let hot = ui.rect_contains_pointer(ui.min_rect());
@@ -4813,7 +4815,7 @@ impl MastikApp {
                 out.write = Some((
                     with(&|x: &mut Reaction| *x = v.clone()),
                     "Move action",
-                    icon::DOTS_SIX_VERTICAL,
+                    icon::INTERACTION,
                 ));
             }
         }
@@ -4823,7 +4825,7 @@ impl MastikApp {
             out.write = Some((
                 with(&|x: &mut Reaction| *x = v.clone()),
                 "Remove action",
-                icon::TRASH,
+                icon::INTERACTION,
             ));
             if self.proto.open.is_some_and(|o| o.action == gone) {
                 self.proto.open = None;

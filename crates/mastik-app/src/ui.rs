@@ -1352,6 +1352,26 @@ pub fn menu_place(ctx: &egui::Context, at: egui::Pos2, size: egui::Vec2) -> egui
     pos
 }
 
+/// How far a popup hangs below what opened it: the two gaps the app has, so a
+/// caller names a role rather than a number.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PopupGap {
+    /// A list of values under the field that holds one: [`DROPDOWN_GAP`].
+    Dropdown,
+    /// A menu under the button or head that opens it: [`MENU_GAP`].
+    Menu,
+}
+
+impl PopupGap {
+    /// The gap in points.
+    pub const fn pt(self) -> f32 {
+        match self {
+            Self::Dropdown => DROPDOWN_GAP,
+            Self::Menu => MENU_GAP,
+        }
+    }
+}
+
 /// Where a list `size` big opens under the field `under`, `gap` below it: left
 /// edges together, or **right edges together** when that would run off the
 /// screen, and above the field when below has no room — then clamped by
@@ -1360,8 +1380,9 @@ pub fn dropdown_place(
     ctx: &egui::Context,
     under: egui::Rect,
     size: egui::Vec2,
-    gap: f32,
+    gap: PopupGap,
 ) -> egui::Pos2 {
+    let gap = gap.pt();
     // `menu_place`'s bound, or its flip would undo the choice made here.
     let screen = placing_rect(ctx, size);
     let x = match under.left() + size.x > screen.right() {
@@ -1726,7 +1747,7 @@ impl Flyout {
                     egui::pos2(self.row.right() - self.w, self.row.top()),
                     self.row.max,
                 );
-                dropdown_place(ctx, under, size, MENU_GAP)
+                dropdown_place(ctx, under, size, PopupGap::Dropdown)
             }
             false => flyout_place(ctx, self.row, size, self.pad),
         };
@@ -3214,6 +3235,9 @@ pub const GLYPH_TEXT_GAP: f32 = 7.0;
 /// Between a [`colour_text_field`]'s chip and its text, and a colour row's.
 pub const COLOUR_CHIP_GAP: f32 = GLYPH_TEXT_GAP;
 
+/// The hex entry beside a colour row's chip: room for six digits at [`CONTROL_PT`].
+pub const HEX_FIELD_W: f32 = 62.0;
+
 /// The ink each run of a [`code_editor`]'s text takes, by byte range; the rest
 /// is `color::text()`.
 pub type CodeInks = Vec<(std::ops::Range<usize>, egui::Color32)>;
@@ -3494,8 +3518,10 @@ impl<'a> GlyphField<'a> {
 
 /// The square of a [`GlyphField`]'s button, and its inset from the field's
 /// right edge, which a field without one keeps at [`FIELD_PAD_X`].
-const FIELD_BUTTON: f32 = 22.0;
+pub const FIELD_BUTTON: f32 = 22.0;
 const FIELD_BUTTON_INSET: f32 = 3.0;
+/// The glyph on a [`FIELD_BUTTON`]-sized button.
+pub const FIELD_BUTTON_GLYPH_PT: f32 = 13.0;
 
 /// A single-line text field led by a faint glyph standing in for its label: a
 /// main's documentation link, a link layer's address. Answers the edit's
@@ -3543,7 +3569,7 @@ pub fn text_field_glyph(
             .add_enabled_ui(!field.locked, |ui| pad.add(ui, room, edit))
             .inner;
         let clicked = field.button.is_some_and(|(glyph, tip)| {
-            icon_button(ui, glyph, FIELD_BUTTON, 13.0, false, true)
+            icon_button(ui, glyph, FIELD_BUTTON, FIELD_BUTTON_GLYPH_PT, false, true)
                 .on_hover_text(tip)
                 .clicked()
         });
@@ -3851,7 +3877,7 @@ fn suggest_list(
     let lit = list.lit;
     let shown = egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(dropdown_place(ctx, field, size, DROPDOWN_GAP))
+        .fixed_pos(dropdown_place(ctx, field, size, PopupGap::Dropdown))
         .show(ctx, |ui| {
             menu_frame(MENU_PAD)
                 .show(ui, |ui| {
@@ -13291,7 +13317,7 @@ mod prefix_tests {
 
 #[cfg(test)]
 mod dropdown_place_tests {
-    use super::dropdown_place;
+    use super::{PopupGap, dropdown_place};
     use eframe::egui;
 
     /// A list opens under its field, flips to right-aligned or above at the screen edges, and is clamped on screen.
@@ -13314,23 +13340,23 @@ mod dropdown_place_tests {
         let field =
             |x: f32, y: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(100.0, 20.0));
         assert_eq!(
-            dropdown_place(&ctx, field(50.0, 50.0), size, 4.0),
-            egui::pos2(50.0, 74.0),
+            dropdown_place(&ctx, field(50.0, 50.0), size, PopupGap::Menu),
+            egui::pos2(50.0, 76.0),
             "under it, left edges together"
         );
         assert_eq!(
-            dropdown_place(&ctx, field(650.0, 50.0), size, 4.0),
-            egui::pos2(550.0, 74.0),
+            dropdown_place(&ctx, field(650.0, 50.0), size, PopupGap::Menu),
+            egui::pos2(550.0, 76.0),
             "right edges together"
         );
         assert_eq!(
-            dropdown_place(&ctx, field(50.0, 500.0), size, 4.0),
-            egui::pos2(50.0, 346.0),
+            dropdown_place(&ctx, field(50.0, 500.0), size, PopupGap::Menu),
+            egui::pos2(50.0, 344.0),
             "above it at the bottom"
         );
         let tall = egui::vec2(200.0, 900.0);
         assert_eq!(
-            dropdown_place(&ctx, field(50.0, 50.0), tall, 4.0).y,
+            dropdown_place(&ctx, field(50.0, 50.0), tall, PopupGap::Menu).y,
             0.0,
             "a list taller than the screen is clamped to its top"
         );

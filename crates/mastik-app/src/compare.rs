@@ -37,8 +37,8 @@ pub(crate) const READ_ONLY: &str = "Comparing with a version — close it, or pr
 pub(crate) const ADDED: egui::Color32 = egui::Color32::from_rgb(0x4f, 0x8f, 0xe6);
 pub(crate) const REMOVED: egui::Color32 = egui::Color32::from_rgb(0xe8, 0x96, 0x4a);
 pub(crate) const CHANGED: egui::Color32 = egui::Color32::from_rgb(0xc9, 0xb4, 0x58);
-const ADDED_INK: egui::Color32 = egui::Color32::from_rgb(0x0b, 0x12, 0x20);
-const REMOVED_INK: egui::Color32 = egui::Color32::from_rgb(0x1d, 0x12, 0x06);
+pub(crate) const ADDED_INK: egui::Color32 = egui::Color32::from_rgb(0x0b, 0x12, 0x20);
+pub(crate) const REMOVED_INK: egui::Color32 = egui::Color32::from_rgb(0x1d, 0x12, 0x06);
 pub(crate) const CHANGED_INK: egui::Color32 = egui::Color32::from_rgb(0x17, 0x14, 0x0a);
 
 /// How far outside a layer's box its mark is drawn, in screen points.

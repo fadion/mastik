@@ -28,8 +28,8 @@ const HEAD_H: f32 = 44.0;
 const HEAD_INSET: f32 = 14.0;
 /// The find field's width.
 const FIND_W: f32 = 260.0;
-/// The output pane's head.
-const OUTPUT_HEAD_H: f32 = 30.0;
+/// The output pane's head: a canvas card's section head.
+const OUTPUT_HEAD_H: f32 = settings::CANVAS_CARD_SECTION_H;
 /// The output pane's height until its edge is dragged. It drags down to its
 /// head alone, whose eyebrow then has the same air under it as over it.
 const OUTPUT_H: f32 = 132.0;
@@ -1690,7 +1690,7 @@ impl MastikApp {
             format!("“{name}” is deleted from the library folder for good. This cannot be undone.");
         let (mut delete, mut cancel) = (false, false);
         let modal = settings::card("confirm-script-delete", ctx, |ui| {
-            ui.set_width(ui::menu_inner_w(320.0, settings::PAD));
+            ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
             if settings::modal_title(ui, "Delete script?") {
                 cancel = true;
             }
@@ -2978,7 +2978,10 @@ fn script_menu(ctx: &egui::Context, s: &mut Scripts, which: &Which) -> Option<Ac
         ui::menu_height(rows.len(), groups.len() - 1),
     );
     let (pos, button) = match menu.at {
-        MenuAt::Button(r) => (ui::dropdown_place(ctx, r, size, ui::MENU_GAP), Some(r)),
+        MenuAt::Button(r) => (
+            ui::dropdown_place(ctx, r, size, ui::PopupGap::Menu),
+            Some(r),
+        ),
         MenuAt::Press(at) => (ui::menu_place(ctx, at, size), None),
     };
     let highlight = menu.highlight;
@@ -3022,24 +3025,11 @@ fn script_menu(ctx: &egui::Context, s: &mut Scripts, which: &Which) -> Option<Ac
 /// time, errors in the red. At its head's height it shows the head alone.
 fn output_pane(ui: &mut egui::Ui, runs: &[RunOut], h: f32) {
     let w = ui.available_width();
-    let (head, _) = ui.allocate_exact_size(egui::vec2(w, OUTPUT_HEAD_H), egui::Sense::hover());
-    let p = ui.painter();
-    ui::paint_eyebrow(
-        p,
-        egui::pos2(head.left() + HEAD_INSET, head.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Output",
-    );
-    if let Some(last) = runs.last() {
-        p.text(
-            egui::pos2(head.right() - HEAD_INSET, head.center().y),
-            egui::Align2::RIGHT_CENTER,
-            format!("Last run {} · {:.2} s", last.at, last.secs),
-            egui::FontId::proportional(ui::CAPTION_PT),
-            theme::text::faint(),
-        );
-    }
-    let lines_h = h - OUTPUT_HEAD_H;
+    let note = runs
+        .last()
+        .map(|last| format!("Last run {} · {:.2} s", last.at, last.secs));
+    let (head, _) = settings::card_section_head(ui, w, "Output", note.as_deref());
+    let lines_h = h - head.height();
     if lines_h < 1.0 {
         return;
     }
@@ -3126,7 +3116,8 @@ fn suggest_list(
     }
     let frame = ui::menu_frame(crate::palette::PAD);
     let inner = egui::vec2(SUGGEST_W, super::completion_height(&c.rows));
-    let at = ui::dropdown_place(ctx, word, inner + frame.total_margin().sum(), ui::MENU_GAP);
+    let size = inner + frame.total_margin().sum();
+    let at = ui::dropdown_place(ctx, word, size, ui::PopupGap::Menu);
     egui::Area::new(window.with("suggest"))
         .order(egui::Order::Foreground)
         .constrain(false)

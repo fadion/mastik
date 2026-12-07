@@ -984,6 +984,8 @@ const GAP: f32 = 4.0;
 const LEAD: f32 = 8.0;
 /// The `+` and the caret, small tabs of their own.
 const BUTTON: f32 = 30.0;
+/// The glyph a document's tab leads with when it is a kit or failed to open.
+const TAB_GLYPH_PT: f32 = 13.0;
 /// Empty strip kept beside the caption buttons, so the window can always be
 /// dragged however many tabs are open.
 const DRAG_ROOM: f32 = 56.0;
@@ -1429,10 +1431,10 @@ impl MastikApp {
                 egui::pos2(left, rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 glyph,
-                crate::theme::icon_font(13.0),
+                crate::theme::icon_font(TAB_GLYPH_PT),
                 tint,
             );
-            left += 13.0 + 7.0;
+            left += TAB_GLYPH_PT + crate::ui::GLYPH_TEXT_GAP;
         }
         let alpha = match &self.opening {
             Some(o) if info.loading => crate::ui::pulse_alpha(o.at.elapsed().as_secs_f32()),
@@ -1795,7 +1797,7 @@ fn strip_button(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         glyph,
-        crate::theme::icon_font(14.0),
+        crate::theme::icon_font(crate::ui::TOOLBAR_GLYPH_PT),
         if lit {
             color::text()
         } else {

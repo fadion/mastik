@@ -450,7 +450,8 @@ here* row says *Blend shapes needs two shapes, and a path to follow if you like*
   outline under the pointer, `rail_at`, then the leaf, `pick_leaf`, kept only if `spine_refusal`
   passes it); anything else is passed over. A click on one chooses it and brings the card back;
   `Escape` calls the wait off, a rung before the card's own. While the card is open its spine is
-  drawn dashed in the accent (`canvas::draw_blend_spine`).
+  drawn dashed in `color::SELECT`, the hover outline's ink, as the brush's path is and as the
+  shape a click would pick is ringed (`canvas::draw_blend_spine`).
 - **The preview** is the commit's own edit less the moves into the group and the spine's (a
   preview cannot reparent; the two shapes' `SetTransform`s are kept, which place them on the spine
   in their own parent, and the spine draws where it stands), minted from a copy of the id

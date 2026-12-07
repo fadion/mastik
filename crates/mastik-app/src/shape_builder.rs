@@ -383,10 +383,7 @@ impl MastikApp {
 
 /// "1 region" or "N regions".
 fn regions(n: usize) -> String {
-    match n {
-        1 => "1 region".into(),
-        n => format!("{n} regions"),
-    }
+    crate::ui::count(n, "region")
 }
 
 /// `path` flattened into closed polylines within `tol`, one per subpath.

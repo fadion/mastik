@@ -256,6 +256,12 @@ const STYLE_TOP: f32 = STYLE_INSET;
 /// The gap between Style cells, under `ui::CARD_COL_GAP`: the cells' own
 /// insets already space the pictures apart, and the width goes to the pictures.
 const STYLE_GAP: f32 = 2.0;
+/// How far above a Style cell's bottom edge its name's centre sits.
+const STYLE_NAME_LIFT: f32 = 8.0;
+/// A hidden series' swatch, dimmed as its name is.
+const HIDDEN_SWATCH_FADE: f32 = 0.4;
+/// A text role's swatch while it inherits the chart's ink.
+const INHERITED_SWATCH_FADE: f32 = 0.55;
 /// The number the *Format* dropdown writes as its sample.
 const FORMAT_SAMPLE: f64 = 12_345.6;
 /// The *Format* dropdown's least popup width: two text fields to a row.
@@ -1371,7 +1377,8 @@ impl MastikApp {
             ChartTab::Labels if look => self.chart_labels_tab(ui, id, chart),
             ChartTab::References if own => self.chart_references_tab(ui, id, chart, several),
             // A styled chart's own rows of a look tab, which the style never holds.
-            ChartTab::Marks => ui::labelled(ui, "This chart", |ui| {
+            // A heading over labelled blocks: it never lights (`labelled_lit`).
+            ChartTab::Marks => ui::labelled_lit(ui, "This chart", false, |ui| {
                 self.chart_background_row(ui, id, chart);
                 match chart.kind {
                     ChartKind::Column | ChartKind::Bar => {
@@ -1383,7 +1390,7 @@ impl MastikApp {
                     _ => {}
                 }
             }),
-            ChartTab::Axes => ui::labelled(ui, "This chart", |ui| {
+            ChartTab::Axes => ui::labelled_lit(ui, "This chart", false, |ui| {
                 let value = self.chart_value_axis;
                 if value || chart.kind == ChartKind::Scatter {
                     self.chart_axis_range(ui, id, chart, value);
@@ -3004,7 +3011,9 @@ impl MastikApp {
                 // A hidden series keeps its colour, dimmed as its name is.
                 let swatch = match (colour, shown) {
                     (None, _) => ui::Swatch::Mixed,
-                    (Some(c), Some(false)) => ui::Swatch::Solid(c.gamma_multiply(0.4)),
+                    (Some(c), Some(false)) => {
+                        ui::Swatch::Solid(c.gamma_multiply(HIDDEN_SWATCH_FADE))
+                    }
                     (Some(c), _) => ui::Swatch::Solid(c),
                 };
                 // A series over categories carries what it reads: a sparkline
@@ -3164,23 +3173,24 @@ impl MastikApp {
         // The block's Highlight eyebrow names the dropdown.
         ui.scope(|ui| {
             ui::combo_height(ui);
+            // Several rows may be ticked, so the list stays open while the
+            // person ticks, as a ticked menu does.
+            let row_h = ui::MENU_ROW_H;
             egui::ComboBox::from_id_salt(("chart-highlight", id))
                 .icon(ui::combo_chevron)
                 .width(ui.available_width())
                 .selected_text(ui::combo_text(&shown))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_ui(ui, |ui| {
                     ui::menu_rows(ui);
-                    if ui
-                        .selectable_label(h.target == Highlighted::None, "None")
-                        .clicked()
-                    {
+                    if ui::menu_check(ui, "None", h.target == Highlighted::None, row_h) {
                         pick = Some(None);
                     }
                     if !categories.is_empty() {
                         ui::menu_sep(ui);
                         ui::menu_eyebrow(ui, "Categories");
                         for c in &categories {
-                            if ui.selectable_label(lit_cats.contains(c), c).clicked() {
+                            if ui::menu_check(ui, c, lit_cats.contains(c), row_h) {
                                 pick = Some(Some(Ok(c.clone())));
                             }
                         }
@@ -3189,7 +3199,7 @@ impl MastikApp {
                         ui::menu_sep(ui);
                         ui::menu_eyebrow(ui, "Series");
                         for s in &series {
-                            if ui.selectable_label(lit_series.contains(s), s).clicked() {
+                            if ui::menu_check(ui, s, lit_series.contains(s), row_h) {
                                 pick = Some(Some(Err(s.clone())));
                             }
                         }
@@ -3403,10 +3413,11 @@ impl MastikApp {
                 .icon(ui::combo_chevron)
                 .width(ui.available_width())
                 .selected_text(ui::combo_text(&shown))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_ui(ui, |ui| {
                     ui::menu_rows(ui);
                     for c in &cats {
-                        if ui.selectable_label(w.totals.contains(c), c).clicked() {
+                        if ui::menu_check(ui, c, w.totals.contains(c), ui::MENU_ROW_H) {
                             pick = Some(c.clone());
                         }
                     }
@@ -5844,7 +5855,7 @@ impl MastikApp {
                         ui::Swatch::Solid(if own.ink.is_some() {
                             c
                         } else {
-                            c.gamma_multiply(0.55)
+                            c.gamma_multiply(INHERITED_SWATCH_FADE)
                         })
                     });
                 let mut pick: Option<Option<u16>> = None;
@@ -6079,7 +6090,7 @@ fn style_cell(
         theme::text::muted()
     };
     p.text(
-        egui::pos2(rect.center().x, rect.bottom() - 8.0),
+        egui::pos2(rect.center().x, rect.bottom() - STYLE_NAME_LIFT),
         egui::Align2::CENTER_CENTER,
         name,
         egui::FontId::proportional(ui::SMALL_PT),

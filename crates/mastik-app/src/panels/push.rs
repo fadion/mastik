@@ -488,9 +488,11 @@ pub(super) fn push_rows(
     let mut row = |ui: &mut egui::Ui, kind: Kind, label: &str, n: Option<usize>, any: bool| {
         let live = any && !blocked;
         let count = n.and_then(count_of);
-        let r = crate::ui::MenuRow::new("", label)
-            .accel(count.as_deref())
-            .enabled(live);
+        let r = crate::ui::MenuRow::new("", label).enabled(live);
+        let r = match count.as_deref() {
+            Some(count) => r.note(count),
+            None => r,
+        };
         let resp = crate::ui::menu_row(ui, r, crate::ui::MENU_ROW_H);
         let resp = match (refusal, any) {
             (Some(why), _) => resp.on_disabled_hover_text(why),

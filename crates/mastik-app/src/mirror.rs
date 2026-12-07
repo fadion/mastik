@@ -1053,12 +1053,9 @@ impl MastikApp {
             let id = ui.scope_id().with(("mirror-axis", vertical));
             let hit = r.expand(3.0);
             self.mirror_grips.pills.push((Grip::Axis(vertical), hit));
+            // Its cursor is `canvas_cursor`'s, the drawn resize one.
             let resp = ui
                 .interact(hit, id, egui::Sense::click_and_drag())
-                .on_hover_cursor(match vertical {
-                    true => egui::CursorIcon::ResizeHorizontal,
-                    false => egui::CursorIcon::ResizeVertical,
-                })
                 .on_hover_text("Drag to move the axis · double-click to put it back");
             if self.grip_pans(ui, &resp) {
                 continue;

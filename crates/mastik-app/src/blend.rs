@@ -321,8 +321,7 @@ impl MastikApp {
                 });
                 ui::labelled(ui, "Along", |ui| {
                     ui.scope(|ui| {
-                        ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-                        ui.spacing_mut().button_padding.y = 0.0;
+                        ui::combo_height(ui);
                         let shown = match &spine_name {
                             Some(name) => format!("Path · {name}"),
                             None => "A straight line".to_owned(),
@@ -389,8 +388,7 @@ impl MastikApp {
                 }
                 ui::labelled(ui, "Match points from", |ui| {
                     ui.scope(|ui| {
-                        ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-                        ui.spacing_mut().button_padding.y = 0.0;
+                        ui::combo_height(ui);
                         let mut start = card.start;
                         egui::ComboBox::from_id_salt("blend-start")
                             .icon(ui::combo_chevron)

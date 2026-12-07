@@ -446,7 +446,10 @@ impl MastikApp {
             return p.retarget(page, slot);
         }
         let screen = ctx.input(|i| i.content_rect());
-        let (left, top) = (screen.min.x + 12.0, screen.min.y + 12.0);
+        let (left, top) = (
+            screen.min.x + ui::SCREEN_MARGIN,
+            screen.min.y + ui::SCREEN_MARGIN,
+        );
         let spawn = egui::pos2(
             (card.left() - WIDTH - crate::app::POPOVER_GAP).max(left),
             (row_y - 40.0).clamp(top, (screen.max.y - HEIGHT_HINT).max(top)),
@@ -868,11 +871,11 @@ impl MastikApp {
         box_size: Size,
     ) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             // The buttons are square, the size of the inspector's per-corner
             // radius button; the angle takes what they leave.
             let unit = ui::CONTROL_H;
-            let col = ui.available_width() - 3.0 * (unit + 7.0);
+            let col = ui.available_width() - 3.0 * (unit + ui::CARD_COL_GAP);
             let mut deg = paint::linear_angle(brush).unwrap_or(0.0);
             // `paint::linear_angle` ends `rem_euclid(360.0)`, so the range never
             // meets a stored value it would have to clamp.
@@ -999,9 +1002,9 @@ impl MastikApp {
     /// is dragged on the canvas.
     fn sweep_controls(&mut self, ui: &mut egui::Ui, node: NodeId, slot: PaintSlot, brush: &Brush) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let unit = ui::CONTROL_H;
-            let col = ui.available_width() - 2.0 * (unit + 7.0);
+            let col = ui.available_width() - 2.0 * (unit + ui::CARD_COL_GAP);
             let (centre, start) =
                 paint::sweep_geom(brush).unwrap_or((mastik_core::kurbo::Point::ZERO, 0.0));
             let mut deg = start;
@@ -1040,11 +1043,12 @@ impl MastikApp {
     ) {
         let (cx0, cy0) = paint::radial_centre(brush, box_size).unwrap_or((0.5, 0.5));
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             // Split what is left after the ends button, allowing for
             // the gaps — the row's own `item_spacing`, so the row finishes flush
             // with the right margin.
-            let fw = (ui.available_width() - 7.0 - (ui::CONTROL_H + 7.0)) / 2.0;
+            let fw = (ui.available_width() - ui::CARD_COL_GAP - (ui::CONTROL_H + ui::CARD_COL_GAP))
+                / 2.0;
             for (label, value, is_x) in [("CX", cx0, true), ("CY", cy0, false)] {
                 let mut pct = value * 100.0;
                 // A radial centre is `paint::radial_centre`'s `c.x / w` and is not
@@ -1556,7 +1560,7 @@ impl MastikApp {
     ) -> bool {
         let mixed = matches!(slot, PaintSlot::SelectionAll(_));
         let shown = if mixed && format != Format::Hex {
-            "Mixed".to_string()
+            ui::MIXED_WORD.to_string()
         } else {
             hex_of(current)
         };

@@ -145,7 +145,7 @@ impl MastikApp {
             ui::note_line(
                 ui,
                 icon::INFO,
-                theme::text::muted(),
+                theme::text::dim(),
                 "The last key has no ease: nothing follows it",
                 None,
             );
@@ -496,7 +496,7 @@ impl MastikApp {
                 ui::note_line(
                     ui,
                     icon::INFO,
-                    theme::text::muted(),
+                    theme::text::dim(),
                     "Mixed: pick a kind to give every key the same ease",
                     None,
                 );
@@ -539,8 +539,8 @@ impl MastikApp {
                 .unwrap_or(0.0);
                 ui::note_line(
                     ui,
-                    icon::LOCK_SIMPLE,
-                    theme::text::muted(),
+                    icon::INFO,
+                    theme::text::dim(),
                     &format!("Settles in {} ms · locked", settle.round()),
                     None,
                 );

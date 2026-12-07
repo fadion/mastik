@@ -35,10 +35,10 @@ const SCALE_W: f32 = 74.0;
 /// icon row's own formats, ICO and ICNS, are short.
 const ICON_SET_W: f32 = 88.0;
 /// The height of everything on the row, and the side of its two square buttons.
-const CELL: f32 = 28.0;
+const CELL: f32 = ui::CONTROL_H;
 /// Between two controls side by side — the card gap, which the settings
 /// popover matches (`typography::COL_GAP`).
-const PITCH: f32 = 7.0;
+const PITCH: f32 = ui::CARD_COL_GAP;
 /// An instance's row's trailing slot, `component::item_slot`'s width (§15 D981).
 const SLOT_W: f32 = 14.0;
 /// Between a row and the size line under it.
@@ -46,6 +46,8 @@ const SLOT_W: f32 = 14.0;
 /// Tighter than anything else in the card: the line annotates the row above it, so
 /// it sits closer to that row than the pair sits to the next ([`ROW_UNIT_GAP`]).
 const ROW_LINE_GAP: f32 = 3.0;
+/// The glyph leading a row's size line, sized to the line's caption words.
+const SIZE_LINE_GLYPH_PT: f32 = 12.0;
 /// Between one export and the next.
 ///
 /// Below the card's own row gap, so the rows are laid out in a region of their own
@@ -1267,7 +1269,7 @@ impl MastikApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         ui.add_space(2.0);
-                        ui.label(theme::icon_text(glyph, 12.0, ink));
+                        ui.label(theme::icon_text(glyph, SIZE_LINE_GLYPH_PT, ink));
                         ui.label(
                             egui::RichText::new(size)
                                 .size(ui::CAPTION_PT)

@@ -1815,17 +1815,11 @@ fn head(
         true => "Back to typing (`)",
         false => "Pick layers by label (`)",
     };
-    let clicked = crate::ui::icon_button(
-        &mut child,
-        icon::LEAP_LABEL,
-        crate::ui::HEAD_ACTION_W,
-        crate::ui::HEAD_ACTION_GLYPH_PT,
-        picking,
-        true,
-    )
-    .on_hover_text(tip)
-    .clicked()
-    .then_some(!picking);
+    let head = crate::ui::IconButton::Head;
+    let clicked = crate::ui::icon_button_as(&mut child, icon::LEAP_LABEL, head, picking, true)
+        .on_hover_text(tip)
+        .clicked()
+        .then_some(!picking);
     let p = ui.painter().clone();
     let y = rect.center().y;
     let font = egui::FontId::proportional(crate::ui::SMALL_PT);

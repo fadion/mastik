@@ -322,7 +322,7 @@ pub(super) fn image_amount_row(
             ui,
             icon::ARROW_COUNTER_CLOCKWISE,
             ui::CONTROL_H,
-            12.0,
+            ui::RESET_GLYPH_PT,
             false,
             !at_rest,
         )
@@ -962,6 +962,12 @@ enum TurnScope {
 }
 /// Size of the kind glyph on an identity card.
 const IDENTITY_ICON: f32 = 18.0;
+/// Between an identity card's kind glyph and the name beside it.
+const IDENTITY_GAP: f32 = 9.0;
+/// The colour chip leading a paint row: the inspector's paint rows keep their own size.
+pub(super) const PAINT_CHIP: f32 = 16.0;
+/// Between a paint row's chip (or grip) and the next thing on the row.
+pub(super) const PAINT_CHIP_GAP: f32 = ui::LIST_ROW_GAP;
 /// Height of an identity card's first row, both kinds — measured from the theme's
 /// `interact_size.y`, not set. Test-only: nothing in the layout reads it.
 #[cfg(test)]
@@ -969,7 +975,6 @@ const IDENTITY_ROW_H: f32 = 24.0;
 /// The identity card's second row: a 46pt dropdown then **three** 28×28 action
 /// cells, everything 28pt tall.
 const BOOL_COMBO_W: f32 = 46.0;
-const BOOL_ROW_H: f32 = ui::CONTROL_H;
 const BOOL_ROW_GAP: f32 = ui::CARD_COL_GAP;
 /// How far the typing edge stands off a card head's name while it is edited, so
 /// the hairline clears the heading's glyphs.
@@ -1110,7 +1115,7 @@ impl MastikApp {
         let draft = doc.page(id).is_some_and(|p| p.draft);
         identity_card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 identity_glyph(ui, icon::FILE, color::accent_300());
                 if crate::private::on() {
                     let shown = self.shown_page_name(id);
@@ -1129,7 +1134,7 @@ impl MastikApp {
                 });
             });
             self.frame_mode_row(ui, id);
-            if ui::switch_row(ui, "Draft", draft, 28.0)
+            if ui::switch_row(ui, "Draft", draft, ui::CONTROL_H)
                 .on_hover_text("Left out of kit publishing, Export all, exporting frames from all pages, the library thumbnail and presenting on past it")
                 .clicked()
             {
@@ -1261,7 +1266,7 @@ impl MastikApp {
             let mixed = shared.is_none() && live.is_none();
             let resp = value_field(
                 ui,
-                egui::vec2(ui.available_width(), 28.0),
+                egui::vec2(ui.available_width(), ui::CONTROL_H),
                 Prefix::Text(axis.position_label()),
                 &mut position,
                 Scrub::whole(0.5),
@@ -1300,7 +1305,7 @@ impl MastikApp {
         };
         identity_card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 identity_glyph(ui, icon::RULER, color::accent_300());
                 ui.label(
                     egui::RichText::new(title)
@@ -1320,16 +1325,16 @@ impl MastikApp {
         let mut remove_all = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
-            ui.spacing_mut().interact_size.y = BOOL_ROW_H;
+            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
             ui.spacing_mut().button_padding.y = 0.0;
-            remove = ui::field_button(ui, icon::TRASH, BOOL_ROW_H, ui::FieldButton::Off)
+            remove = ui::field_button(ui, icon::TRASH, ui::CONTROL_H, ui::FieldButton::Off)
                 .on_hover_text(match guides.len() {
                     0 | 1 => "Remove this guide".to_string(),
                     n => format!("Remove these {n} guides"),
                 })
                 .clicked();
             // Live even when every guide is selected, where it equals Remove.
-            remove_all = ui::field_button(ui, icon::TRASH_ALL, BOOL_ROW_H, ui::FieldButton::Off)
+            remove_all = ui::field_button(ui, icon::TRASH_ALL, ui::CONTROL_H, ui::FieldButton::Off)
                 .on_hover_text(format!("Remove all {total} guides on this page"))
                 .clicked();
         });
@@ -1359,12 +1364,12 @@ impl MastikApp {
         field_row_active(ui, size, targeted, |ui| {
             // The recessed ground shrink-wraps; with no opacity field it would stop past the hex.
             ui.set_min_width(ui.available_width());
-            ui.spacing_mut().item_spacing.x = 9.0;
+            ui.spacing_mut().item_spacing.x = PAINT_CHIP_GAP;
             let chip = match mixed {
                 true => Swatch::Mixed,
                 false => Swatch::Solid(ui::color_to_egui(base)),
             };
-            if swatch(ui, 16.0, color::field(), chip)
+            if swatch(ui, PAINT_CHIP, color::field(), chip)
                 .on_hover_text(hover)
                 .clicked()
             {
@@ -1558,7 +1563,10 @@ impl MastikApp {
         self.panel(ui, "Appearance", None, |app, ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let row = egui::vec2(ui.available_width() - 28.0 - ui::CARD_COL_GAP, 28.0);
+                let row = egui::vec2(
+                    ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP,
+                    ui::CONTROL_H,
+                );
                 let opened = app.single_paint_row(
                     ui,
                     row,
@@ -1571,7 +1579,7 @@ impl MastikApp {
                 if ui::field_button(
                     ui,
                     icon::ARROW_COUNTER_CLOCKWISE,
-                    28.0,
+                    ui::CONTROL_H,
                     ui::FieldButton::enabled_if(card.resettable),
                 )
                 .on_hover_text(if card.resettable { live } else { dead })
@@ -1597,7 +1605,7 @@ impl MastikApp {
         let n = self.session.selection.len();
         identity_card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 // Not `SELECTION`, which the layers tree spends on a `Group`.
                 identity_glyph(ui, icon::BOUNDING_BOX, color::accent_300());
                 ui.label(
@@ -1830,7 +1838,7 @@ impl MastikApp {
     fn points_header(&mut self, ui: &mut egui::Ui) {
         identity_card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 identity_glyph(ui, icon::BEZIER_CURVE, color::accent_300());
                 ui.label(
                     egui::RichText::new("Edit path")
@@ -1869,7 +1877,7 @@ impl MastikApp {
         let enabled = !selected.is_empty();
         self.panel(ui, "Transform", None, |app, ui| {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
-            let row = egui::vec2(fw, 28.0);
+            let row = egui::vec2(fw, ui::CONTROL_H);
             ui.add_enabled_ui(enabled, |ui| {
                 ui.horizontal(|ui| {
                     for (label, axis) in [("X", Axis::X), ("Y", Axis::Y)] {
@@ -1992,7 +2000,8 @@ impl MastikApp {
             let smoothing = app.corner_smoothing_open.contains(&id);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let fw = (ui.available_width() - 2.0 * 28.0 - ui::CARD_COL_GAP * 3.0) / 2.0;
+                let fw =
+                    (ui.available_width() - 2.0 * ui::CONTROL_H - ui::CARD_COL_GAP * 3.0) / 2.0;
                 // The layer's own opacity field, chip and all.
                 app.opacity_field(ui, id, opacity0, fw, &None);
 
@@ -2001,7 +2010,7 @@ impl MastikApp {
                     let mut r = radius0.unwrap_or(0.0);
                     let rr = value_field(
                         ui,
-                        egui::vec2(fw, 28.0),
+                        egui::vec2(fw, ui::CONTROL_H),
                         Prefix::Icon(icon::CORNERS_OUT),
                         &mut r,
                         Scrub::whole(0.5).range(0.0..=f64::MAX),
@@ -2023,7 +2032,7 @@ impl MastikApp {
                 let _ = ui::field_button(
                     ui,
                     icon::CORNERS_SEPARATE,
-                    28.0,
+                    ui::CONTROL_H,
                     ui::FieldButton::enabled_if(false),
                 )
                 .on_hover_text("Per-corner radii: select the points you want and set each");
@@ -2080,7 +2089,7 @@ impl MastikApp {
     ) {
         identity_card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 identity_glyph(ui, glyph, color::accent_300());
                 if crate::private::on() {
                     let shown = crate::private::layer(&self.session.doc, id).into_owned();
@@ -2208,9 +2217,12 @@ impl MastikApp {
         let (mut open, mut remove, mut toggle) = (false, false, false);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            let size = egui::vec2(ui.available_width() - 28.0 - ui::CARD_COL_GAP, 28.0);
+            let size = egui::vec2(
+                ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP,
+                ui::CONTROL_H,
+            );
             field_row_active(ui, size, editing, |ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = ui::LIST_ROW_GAP;
                 let ink = match broken.is_some() || lost.is_some() {
                     true => color::warn(),
                     false => theme::text::strong(),
@@ -2253,7 +2265,7 @@ impl MastikApp {
                 true => (icon::EYE, "Hide the brush and draw the strokes"),
                 false => (icon::EYE_SLASH, "Show the brush"),
             };
-            toggle = ui::field_button(ui, glyph, 28.0, ui::FieldButton::Off)
+            toggle = ui::field_button(ui, glyph, ui::CONTROL_H, ui::FieldButton::Off)
                 .on_hover_text(tip)
                 .clicked();
         });
@@ -2370,13 +2382,13 @@ impl MastikApp {
         let mut fitted = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
-            ui.spacing_mut().interact_size.y = BOOL_ROW_H;
+            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
             ui.spacing_mut().button_padding.y = 0.0;
             ui::disable_unless(ui, enabled, |ui| {
                 let shown = &kinds[usize::from(!is_frame)];
                 egui::ComboBox::from_id_salt("container-kind")
                     .icon(ui::combo_chevron)
-                    .width(ui.available_width() - BOOL_ROW_H - BOOL_ROW_GAP)
+                    .width(ui.available_width() - ui::CONTROL_H - BOOL_ROW_GAP)
                     .selected_text(ui::glyph_and_text(
                         super::layers::kind_glyph(&shown.1).0,
                         shown.2,
@@ -2401,7 +2413,7 @@ impl MastikApp {
                 Some(_) => ui::FieldButton::Off,
                 None => ui::FieldButton::Disabled,
             };
-            let resp = ui::field_button(ui, icon::CORNERS_IN, BOOL_ROW_H, state);
+            let resp = ui::field_button(ui, icon::CORNERS_IN, ui::CONTROL_H, state);
             let tip = if fit.is_some() {
                 "Resize to fit content"
             } else {
@@ -2457,7 +2469,7 @@ impl MastikApp {
         let (label, tag) = shown(current);
         let mut pick = None;
         ui.horizontal(|ui| {
-            ui.spacing_mut().interact_size.y = BOOL_ROW_H;
+            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
             ui.spacing_mut().button_padding.y = 0.0;
             let resp = ui::disable_unless(ui, refusal.is_none(), |ui| {
                 egui::ComboBox::from_id_salt(("layer-element", id))
@@ -2544,7 +2556,7 @@ impl MastikApp {
                     ..ui::GlyphField::new(icon::LINK_SIMPLE, hint)
                 };
                 let (resp, _) =
-                    ui::text_field_glyph(ui, egui::vec2(w, BOOL_ROW_H), &mut text, field);
+                    ui::text_field_glyph(ui, egui::vec2(w, ui::CONTROL_H), &mut text, field);
                 if let Some(typed) = ui::Draft::follow(draft, &resp, id, &text) {
                     if mastik_core::element::is_href(typed.trim()) {
                         commit = Some(typed.trim().to_string());
@@ -2606,7 +2618,7 @@ impl MastikApp {
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
-            ui.spacing_mut().interact_size.y = BOOL_ROW_H;
+            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
             ui.spacing_mut().button_padding.y = 0.0;
             let mut pick = None;
             let mut flatten = false;
@@ -2686,7 +2698,7 @@ impl MastikApp {
                 ui::field_button(
                     ui,
                     icon::MASK,
-                    BOOL_ROW_H,
+                    ui::CONTROL_H,
                     match (mask.is_ok(), masked) {
                         (false, _) => ui::FieldButton::Disabled,
                         (true, on) => ui::FieldButton::on_if(on),
@@ -2716,7 +2728,7 @@ impl MastikApp {
                 ui::field_button(
                     ui,
                     icon::SELECTION_PLUS,
-                    BOOL_ROW_H,
+                    ui::CONTROL_H,
                     ui::FieldButton::enabled_if(can_group),
                 )
                 .on_hover_text(crate::input::tip(
@@ -2735,7 +2747,7 @@ impl MastikApp {
                 ui::field_button(
                     ui,
                     icon::SELECTION_SLASH,
-                    BOOL_ROW_H,
+                    ui::CONTROL_H,
                     ui::FieldButton::enabled_if(can_ungroup),
                 )
                 .on_hover_text(crate::input::tip("Ungroup", crate::input::Action::Ungroup))
@@ -2958,7 +2970,7 @@ impl MastikApp {
             ui.horizontal(|ui| {
                 let face = egui::ComboBox::from_id_salt("mask-mode")
                     .icon(ui::combo_chevron)
-                    .width(ui.available_width() - 28.0 - ui::CARD_COL_GAP)
+                    .width(ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP)
                     .selected_text(ui::glyph_and_text(icon::MASK, label))
                     .show_ui(ui, |ui| {
                         ui::menu_rows(ui);
@@ -2983,7 +2995,7 @@ impl MastikApp {
                 let (resp, reset) = ui::field_button_marked(
                     ui,
                     icon::MASK_INVERT,
-                    egui::Vec2::splat(28.0),
+                    egui::Vec2::splat(ui::CONTROL_H),
                     ui::FieldButton::on_if(all_inverted),
                     invert_mark.as_ref().map(Mark::field),
                 );
@@ -3489,7 +3501,7 @@ impl MastikApp {
     /// spaces the selected points (`tools::space_points`).
     fn spacing_row(&mut self, ui: &mut egui::Ui, on_points: bool, enabled: bool) {
         let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
-        let size = egui::vec2(fw, 28.0);
+        let size = egui::vec2(fw, ui::CONTROL_H);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             for (axis, glyph, live, dimmed) in [
@@ -3696,7 +3708,7 @@ impl MastikApp {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 // The single-layer panel's arithmetic, so fields do not shift.
                 let button_space = if has_corners {
-                    2.0 * (28.0 + ui::CARD_COL_GAP)
+                    2.0 * (ui::CONTROL_H + ui::CARD_COL_GAP)
                 } else {
                     0.0
                 };
@@ -3707,7 +3719,7 @@ impl MastikApp {
                 let mut pct = f64::from(opacity.unwrap_or(1.0)) * 100.0;
                 let (ro, hit) = ui::value_field_marked(
                     ui,
-                    egui::vec2(fw, 28.0),
+                    egui::vec2(fw, ui::CONTROL_H),
                     Prefix::Icon(icon::CHECKERBOARD),
                     opacity_mark.as_ref().map(Mark::field),
                     &mut pct,
@@ -3749,7 +3761,7 @@ impl MastikApp {
                 let mut r = radius.unwrap_or(0.0);
                 let (rr, hit) = ui::value_field_marked(
                     ui,
-                    egui::vec2(fw, 28.0),
+                    egui::vec2(fw, ui::CONTROL_H),
                     Prefix::Icon(icon::CORNERS_OUT),
                     radius_mark.as_ref().map(Mark::field),
                     &mut r,
@@ -3778,9 +3790,14 @@ impl MastikApp {
                 }
                 // Present and inert: the disclosures are keyed by node, and a
                 // vanishing button would move the fields.
-                ui::field_button(ui, icon::CORNERS_SEPARATE, 28.0, ui::FieldButton::Disabled)
-                    .on_hover_text("One rectangle at a time: each corner is set on its own layer");
-                ui::field_button(ui, icon::SQUIRCLE, 28.0, ui::FieldButton::Disabled)
+                ui::field_button(
+                    ui,
+                    icon::CORNERS_SEPARATE,
+                    ui::CONTROL_H,
+                    ui::FieldButton::Disabled,
+                )
+                .on_hover_text("One rectangle at a time: each corner is set on its own layer");
+                ui::field_button(ui, icon::SQUIRCLE, ui::CONTROL_H, ui::FieldButton::Disabled)
                     .on_hover_text("One rectangle at a time: smoothing is set on its own layer");
             });
         });
@@ -3943,7 +3960,10 @@ impl MastikApp {
     /// A third of a Transform row, measured at the row's start before its
     /// two gaps are charged: the angle row's rotation, skew and scale.
     fn third(ui: &egui::Ui) -> egui::Vec2 {
-        egui::vec2((ui.available_width() - 2.0 * ui::CARD_COL_GAP) / 3.0, 28.0)
+        egui::vec2(
+            (ui.available_width() - 2.0 * ui::CARD_COL_GAP) / 3.0,
+            ui::CONTROL_H,
+        )
     }
 
     /// Whether a canvas handle drag is scaling the selection right now — the one
@@ -4151,7 +4171,7 @@ impl MastikApp {
         let laid_out = laid_out_xy(&self.session.doc, &members);
         let toggled = self.panel(ui, "Transform", Some(action), |app, ui| {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
-            let row = egui::vec2(fw, 28.0);
+            let row = egui::vec2(fw, ui::CONTROL_H);
             let xy = ui::disable_unless(ui, laid_out.is_none(), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -4184,8 +4204,8 @@ impl MastikApp {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 // The single-layer panel's split: W as wide as X, H the rest.
                 let rest = egui::vec2(
-                    ui.available_width() - fw - 28.0 - ui::CARD_COL_GAP * 2.0,
-                    28.0,
+                    ui.available_width() - fw - ui::CONTROL_H - ui::CARD_COL_GAP * 2.0,
+                    ui::CONTROL_H,
                 );
                 app.multi_number(
                     ui,
@@ -4205,7 +4225,7 @@ impl MastikApp {
                 let all_locked =
                     tools::proportions_locked(&app.session.doc, app.session.selection.ids());
                 let glyph = icon::ASPECT_RATIO;
-                if ui::field_button(ui, glyph, 28.0, ui::FieldButton::on_if(all_locked))
+                if ui::field_button(ui, glyph, ui::CONTROL_H, ui::FieldButton::on_if(all_locked))
                     .on_hover_text(if all_locked {
                         "Unlock proportions on every selected layer"
                     } else {
@@ -4295,7 +4315,7 @@ impl MastikApp {
         Self::transform_row(ui, "quarters", |ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let quarter = (ui.available_width() - 4.0 * ui::CARD_COL_GAP) / 5.0;
-            let bw = egui::vec2(quarter, 28.0);
+            let bw = egui::vec2(quarter, ui::CONTROL_H);
             let (turn_tips, flip_tips) = match scope {
                 TurnScope::Node(_) => (
                     ["Rotate 90° counter-clockwise", "Rotate 90° clockwise"],
@@ -4995,7 +5015,7 @@ impl MastikApp {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
             // The world basis with translation stripped.
             let basis = [world[0], world[1], world[2], world[3], 0.0, 0.0];
-            let row = egui::vec2(fw, 28.0);
+            let row = egui::vec2(fw, ui::CONTROL_H);
             // Inert for an in-flow item, whose container places it.
             let xy = ui::disable_unless(ui, !laid_out, |ui| ui.horizontal(|ui| {
                 let mut x = shown.x;
@@ -5110,15 +5130,15 @@ impl MastikApp {
                     .as_ref()
                     .is_some_and(|m| m.w == SizeMode::Ratio || m.h == SizeMode::Ratio);
                 // W exactly as wide as X and H the rest, so the rows share an edge.
-                let wide = egui::vec2(fw, 28.0);
+                let wide = egui::vec2(fw, ui::CONTROL_H);
                 let lock_w = if held_by_ratio {
                     0.0
                 } else {
-                    28.0 + ui::CARD_COL_GAP
+                    ui::CONTROL_H + ui::CARD_COL_GAP
                 };
                 let rest = egui::vec2(
                     ui.available_width() - fw - ui::CARD_COL_GAP - lock_w,
-                    28.0,
+                    ui::CONTROL_H,
                 );
                 let pairs = locked && both_px;
                 let paired = |want: Size, drove_x: bool| {
@@ -5267,7 +5287,7 @@ impl MastikApp {
                         ui::FieldButton::Disabled
                     };
                     if !held_by_ratio
-                        && ui::field_button(ui, glyph, 28.0, state)
+                        && ui::field_button(ui, glyph, ui::CONTROL_H, state)
                         .on_hover_text(if !both_px {
                             "Proportions do not lock while a side is sized by a keyword or %"
                         } else if locked {
@@ -5299,7 +5319,7 @@ impl MastikApp {
             }
             // A line gets a length across the row: its box is not a property of the line.
             if let Some((a, b)) = line_ends {
-                let wide = egui::vec2(ui.available_width(), 28.0);
+                let wide = egui::vec2(ui.available_width(), ui::CONTROL_H);
                 ui.horizontal(|ui| {
                     let mut len = (b - a).hypot();
                     let (rl, reset_l) = ui::value_field_marked(
@@ -5898,7 +5918,7 @@ impl MastikApp {
         let key_mark = self.key_mark(id, MotionProperty::Opacity);
         let (ro, act) = ui::value_field_keyed(
             ui,
-            egui::vec2(fw, 28.0),
+            egui::vec2(fw, ui::CONTROL_H),
             Prefix::Icon(icon::CHECKERBOARD),
             None,
             key_mark,
@@ -6086,7 +6106,7 @@ impl MastikApp {
                     (_, true) => 1.0,
                     _ => 0.0,
                 };
-                let button_space = buttons * (28.0 + ui::CARD_COL_GAP);
+                let button_space = buttons * (ui::CONTROL_H + ui::CARD_COL_GAP);
                 // Two columns where opacity has company, so an ellipse's lines up with
                 // the arc row under it; alone (a group, text, a line), the full width.
                 let alone = corners0.is_none() && vertices0.is_none() && arc0.is_none() && !open;
@@ -6117,7 +6137,7 @@ impl MastikApp {
                     let seed = r;
                     let (rr, act) = ui::value_field_keyed(
                         ui,
-                        egui::vec2(fw, 28.0),
+                        egui::vec2(fw, ui::CONTROL_H),
                         Prefix::Icon(icon::CORNERS_OUT),
                         None,
                         app.key_mark(id, MotionProperty::Radius),
@@ -6150,7 +6170,7 @@ impl MastikApp {
                 if ui::field_button(
                     ui,
                     icon::CORNERS_SEPARATE,
-                    28.0,
+                    ui::CONTROL_H,
                     ui::FieldButton::on_if(per_corner),
                 )
                 .on_hover_text(match per_corner {
@@ -6211,7 +6231,7 @@ impl MastikApp {
                             let key_mark = app.not_keyable(split);
                             let (resp, act) = ui::value_field_keyed(
                                 ui,
-                                egui::vec2(fw, 28.0),
+                                egui::vec2(fw, ui::CONTROL_H),
                                 Prefix::Icon(glyph),
                                 None,
                                 key_mark,
@@ -6295,9 +6315,14 @@ impl MastikApp {
     }
     /// The button beside a radius that opens the corner smoothing field.
     fn smoothing_toggle(&mut self, ui: &mut egui::Ui, id: NodeId, open: bool) {
-        if ui::field_button(ui, icon::SQUIRCLE, 28.0, ui::FieldButton::on_if(open))
-            .on_hover_text("Smooth the corners")
-            .clicked()
+        if ui::field_button(
+            ui,
+            icon::SQUIRCLE,
+            ui::CONTROL_H,
+            ui::FieldButton::on_if(open),
+        )
+        .on_hover_text("Smooth the corners")
+        .clicked()
         {
             self.toggle_corner_disclosure(id, true);
         }
@@ -6318,7 +6343,7 @@ impl MastikApp {
         ui.horizontal(|ui| {
             let (resp, hit) = ui::value_field_marked(
                 ui,
-                egui::vec2(fw, 28.0),
+                egui::vec2(fw, ui::CONTROL_H),
                 Prefix::Icon(icon::SQUIRCLE),
                 mark.as_ref().map(Mark::field),
                 &mut pct,
@@ -6362,7 +6387,7 @@ impl MastikApp {
         let tipped = key_mark.is_none();
         let (rr, act) = ui::value_field_keyed(
             ui,
-            egui::vec2(fw, 28.0),
+            egui::vec2(fw, ui::CONTROL_H),
             Prefix::Icon(icon::CORNERS_OUT),
             None,
             key_mark,
@@ -6448,7 +6473,7 @@ impl MastikApp {
         let mut v = v0;
         let (resp, hit) = ui::value_field_marked(
             ui,
-            egui::vec2(fw, 28.0),
+            egui::vec2(fw, ui::CONTROL_H),
             Prefix::Icon(glyph),
             mark.as_ref().map(Mark::field),
             &mut v,
@@ -6511,7 +6536,7 @@ impl MastikApp {
         let mut v = v0;
         let (resp, hit) = ui::value_field_marked(
             ui,
-            egui::vec2(fw, 28.0),
+            egui::vec2(fw, ui::CONTROL_H),
             Prefix::Icon(glyph),
             mark.as_ref().map(Mark::field),
             &mut v,
@@ -6549,7 +6574,7 @@ impl MastikApp {
         let (fw, ratio_w) = match vertices {
             Vertices::Polygon { .. } => (full, 0.0),
             Vertices::Star { .. } => {
-                let col = (full - (28.0 + ui::CARD_COL_GAP) - ui::CARD_COL_GAP) / 2.0;
+                let col = (full - (ui::CONTROL_H + ui::CARD_COL_GAP) - ui::CARD_COL_GAP) / 2.0;
                 (col, full - col - ui::CARD_COL_GAP)
             }
         };
@@ -6562,7 +6587,7 @@ impl MastikApp {
             let mut n = f64::from(count);
             let (rn, hit) = ui::value_field_marked(
                 ui,
-                egui::vec2(fw, 28.0),
+                egui::vec2(fw, ui::CONTROL_H),
                 Prefix::Icon(glyph),
                 marks.count.as_ref().map(Mark::field),
                 &mut n,
@@ -6587,7 +6612,7 @@ impl MastikApp {
             let mut pct = inner_ratio * 100.0;
             let (rr, hit) = ui::value_field_marked(
                 ui,
-                egui::vec2(ratio_w, 28.0),
+                egui::vec2(ratio_w, ui::CONTROL_H),
                 Prefix::Icon(icon::STAR_RATIO),
                 marks.ratio.as_ref().map(Mark::field),
                 &mut pct,
@@ -7076,8 +7101,8 @@ impl MastikApp {
             let rw = value_field(
                 ui,
                 egui::vec2(
-                    ui.available_width() - 28.0 * 2.0 - ui::CARD_COL_GAP * 2.0,
-                    28.0,
+                    ui.available_width() - ui::CONTROL_H * 2.0 - ui::CARD_COL_GAP * 2.0,
+                    ui::CONTROL_H,
                 ),
                 Prefix::Icon(icon::STROKE_WEIGHT),
                 &mut width,
@@ -7098,12 +7123,17 @@ impl MastikApp {
             ui::field_button(
                 ui,
                 icon::SLIDERS_HORIZONTAL,
-                28.0,
+                ui::CONTROL_H,
                 ui::FieldButton::Disabled,
             )
             .on_hover_text("One stroke at a time: dash, cap, join and ends");
-            ui::field_button(ui, icon::SIDES_SEPARATE, 28.0, ui::FieldButton::Disabled)
-                .on_hover_text("One stroke at a time: which sides the stroke is on");
+            ui::field_button(
+                ui,
+                icon::SIDES_SEPARATE,
+                ui::CONTROL_H,
+                ui::FieldButton::Disabled,
+            )
+            .on_hover_text("One stroke at a time: which sides the stroke is on");
         });
         if let Some(a) = picked {
             let tx = mastik_core::edit_strokes_all(&self.session.doc, &ids, |s| s.align = a);
@@ -7141,7 +7171,7 @@ impl MastikApp {
                         ..stroke.clone()
                     });
                 }
-                let field_w = ui.available_width() - 28.0 * 2.0 - ui::CARD_COL_GAP * 2.0;
+                let field_w = ui.available_width() - ui::CONTROL_H * 2.0 - ui::CARD_COL_GAP * 2.0;
                 // Bound, the weight is a chip — a layer's own stroke only.
                 let key = match (scope, self.session.doc.get(scope.anchor(self))) {
                     // Not on `Custom` sides, where a bind would not land.
@@ -7169,7 +7199,7 @@ impl MastikApp {
                     let tipped = key_mark.is_none();
                     let (rw, act) = ui::value_field_keyed(
                         ui,
-                        egui::vec2(field_w, 28.0),
+                        egui::vec2(field_w, ui::CONTROL_H),
                         Prefix::Icon(icon::STROKE_WEIGHT),
                         None,
                         key_mark,
@@ -7201,7 +7231,7 @@ impl MastikApp {
                     out = Some(s);
                 }
                 let state = sides_button_state(sides_apply, shown, stroke.sides);
-                if ui::field_button(ui, icon::SIDES_SEPARATE, 28.0, state)
+                if ui::field_button(ui, icon::SIDES_SEPARATE, ui::CONTROL_H, state)
                     .on_hover_text(match state {
                         ui::FieldButton::Disabled => "Only a rectangle has four sides".into(),
                         ui::FieldButton::On => "One value for all sides".to_string(),
@@ -7233,7 +7263,7 @@ impl MastikApp {
         ui::field_button(
             ui,
             icon::SLIDERS_HORIZONTAL,
-            28.0,
+            ui::CONTROL_H,
             ui::FieldButton::on_if(open),
         )
         .on_hover_text("Dash, cap, join and ends")
@@ -7318,7 +7348,7 @@ impl MastikApp {
                             let mut v = values[slot];
                             let resp = value_field(
                                 ui,
-                                egui::vec2(w, 28.0),
+                                egui::vec2(w, ui::CONTROL_H),
                                 Prefix::Icon(glyph),
                                 &mut v,
                                 Scrub::whole(0.5).range(0.0..=ui::MAX_STROKE_WIDTH),
@@ -9485,21 +9515,21 @@ impl MastikApp {
         let mut grid = held.unwrap_or(committed);
         let gap = ui::CARD_COL_GAP;
         let full = ui.available_width();
-        let half = egui::vec2((full - gap) / 2.0, GRID_CELL);
-        let track = GRID_CELL - 4.0;
+        let half = egui::vec2((full - gap) / 2.0, ui::CONTROL_H);
+        let track = ui::SEGMENT_CELL_H;
 
         // Asked before the row is laid out (`component::item_slot`'s caveat).
         let hot = ui.rect_contains_pointer(egui::Rect::from_min_size(
             ui.cursor().min,
-            egui::vec2(full, GRID_CELL),
+            egui::vec2(full, ui::CONTROL_H),
         ));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             let slot = match item {
-                Some(_) => 14.0 + gap,
+                Some(_) => super::component::ITEM_SLOT_W + gap,
                 None => 0.0,
             };
-            let axis_w = full - 2.0 * (GRID_CELL + gap) - slot;
+            let axis_w = full - 2.0 * (ui::CONTROL_H + gap) - slot;
             let current = GridAxis::ALL
                 .iter()
                 .position(|a| *a == grid.axis)
@@ -9520,7 +9550,7 @@ impl MastikApp {
                 true => icon::EYE,
                 false => icon::EYE_SLASH,
             };
-            if ui::field_button(ui, eye, GRID_CELL, ui::FieldButton::Off)
+            if ui::field_button(ui, eye, ui::CONTROL_H, ui::FieldButton::Off)
                 .on_hover_text(match grid.visible {
                     true => "Hide this grid",
                     false => "Show this grid",
@@ -9533,7 +9563,7 @@ impl MastikApp {
             if let Some(state) = item {
                 out.reset = super::component::item_slot(ui, state, hot);
             }
-            if ui::field_button(ui, icon::X, GRID_CELL, ui::FieldButton::Off)
+            if ui::field_button(ui, icon::X, ui::CONTROL_H, ui::FieldButton::Off)
                 .on_hover_text("Remove this grid")
                 .clicked()
             {
@@ -9567,7 +9597,7 @@ impl MastikApp {
                 ui,
                 anchor,
                 PaintSlot::Grid(index),
-                egui::vec2(full, GRID_CELL),
+                egui::vec2(full, ui::CONTROL_H),
                 shown,
                 true,
                 "Edit this grid's colour",
@@ -9816,12 +9846,12 @@ impl MastikApp {
             ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let size = egui::vec2(ui.available_width() - 28.0 - ui::CARD_COL_GAP, 28.0);
+                let size = egui::vec2(ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP, ui::CONTROL_H);
                 // Asked before the field is laid out.
                 let hot =
                     ui.rect_contains_pointer(egui::Rect::from_min_size(ui.cursor().min, size));
                 field_row_active(ui, size, targeted, |ui| {
-                    ui.spacing_mut().item_spacing.x = 9.0;
+                    ui.spacing_mut().item_spacing.x = PAINT_CHIP_GAP;
                     if let Some((list, index)) = grip {
                         // Only the start is read here; once carried the responses are empty.
                         let g = ui::grip(ui, reorderable, size.y);
@@ -9839,7 +9869,6 @@ impl MastikApp {
                         }
                     }
                     let stops = super::picker::ramp(brush);
-                    const CHIP: f32 = 16.0;
                     // The row's content height; 28 would grow a bound row by 2.
                     const CHIP_ROW_H: f32 = ui::CONTROL_H - ui::FIELD_BORDER_H;
                     let unknown = mixed.is_some_and(|m| m.brush);
@@ -9847,7 +9876,7 @@ impl MastikApp {
                     let thumb = match brush {
                         mastik_core::Brush::Image(img) if !unknown => {
                             self.thumbs
-                                .texture(ui.ctx(), self.canvas.images(), &img.image, CHIP)
+                                .texture(ui.ctx(), self.canvas.images(), &img.image, PAINT_CHIP)
                         }
                         // A pattern's chip is its source's thumbnail.
                         mastik_core::Brush::Pattern(p) if !unknown => {
@@ -9882,7 +9911,7 @@ impl MastikApp {
                     let chip = ui
                         .scope(|ui| {
                             ui.set_opacity(1.0);
-                            swatch(ui, CHIP, color::field(), paint)
+                            swatch(ui, PAINT_CHIP, color::field(), paint)
                         })
                         .inner;
                     // An image's chip opens image editing, not the picker. Only the
@@ -10104,7 +10133,7 @@ impl MastikApp {
                     } else {
                         (icon::EYE_SLASH, "Show this paint")
                     };
-                    if ui::field_button(ui, glyph, 28.0, ui::FieldButton::Off)
+                    if ui::field_button(ui, glyph, ui::CONTROL_H, ui::FieldButton::Off)
                         .on_hover_text(tip)
                         .clicked()
                     {
@@ -10115,7 +10144,7 @@ impl MastikApp {
                     if ui::field_button(
                         ui,
                         icon::SCAN,
-                        28.0,
+                        ui::CONTROL_H,
                         ui::FieldButton::enabled_if(layers > 0),
                     )
                     .on_hover_text(match layers {
@@ -10161,7 +10190,7 @@ impl MastikApp {
         let set_frame = |i: usize| paint::map_image(brush, |r| r.poster = m.start(i));
         let mut picked: Option<usize> = None;
         ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
             ui::block_eyebrow(ui, "Poster");
             let cells = n.clamp(1, POSTER_CELLS);
             let side = (inner - POSTER_CELL_GAP * (cells - 1) as f32) / cells as f32;
@@ -10261,7 +10290,7 @@ impl MastikApp {
         };
         let mut first = false;
         ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
             ui::block_eyebrow(ui, "Poster");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -10354,7 +10383,7 @@ impl MastikApp {
         const CELL: f32 = ui::CONTROL_H;
         /// What a segmented track is asked for to paint [`CELL`]: `ui::segmented`
         /// pads two points either side.
-        const TRACK_CELL: f32 = CELL - 4.0;
+        const TRACK_CELL: f32 = ui::SEGMENT_CELL_H;
         let PaintSlot::Fill(index) = slot else {
             return;
         };
@@ -10453,7 +10482,7 @@ impl MastikApp {
                         // Leaving Crop re-frames the picture in the box the crop left;
                         // `with_fit` seeds a rectangle on the way in so nothing moves.
                         ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.y = 5.0;
+                            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
                             ui::block_eyebrow(ui, "Mode");
                             let fit = img.fit;
                             let current = mastik_core::ImageFit::ALL
@@ -10487,7 +10516,7 @@ impl MastikApp {
                         // The crop window's shape: card state, Free on a new picture.
                         let (shape, portrait) = self.crop_aspect.for_picture(&img.id);
                         ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.y = 5.0;
+                            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
                             ui::block_eyebrow(ui, "Aspect");
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -10527,8 +10556,8 @@ impl MastikApp {
                                 .on_hover_text(
                                     match (turns, portrait) {
                                         (false, _) => "Only a shape with two different sides turns",
-                                        (true, false) => "Portrait",
-                                        (true, true) => "Landscape",
+                                        (true, false) => "Turn to portrait",
+                                        (true, true) => "Turn to landscape",
                                     },
                                 );
                                 if swap.clicked() && turns {
@@ -10554,7 +10583,7 @@ impl MastikApp {
                         // not toggles, since `ImageOrient` composes.
                         let mut turn = None;
                         ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.y = 5.0;
+                            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
                             ui::block_eyebrow(ui, "Orient");
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -10840,7 +10869,7 @@ impl MastikApp {
                             self.video_poster_rows(ui, inner, id, slot, brush, &img, v);
                         }
                         ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.y = 5.0;
+                            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
                             ui::block_eyebrow(ui, "Asset");
                             // Two lines whatever they say, so the card keeps its height.
                             let (first, second, heavy) = weight.lines();
@@ -11241,7 +11270,7 @@ impl MastikApp {
         )]
         let out = ui::edit_frame(ui, &font, row_h, 0.0).show(
             ui,
-            62.0,
+            ui::HEX_FIELD_W,
             egui::TextEdit::singleline(&mut text)
                 .id(edit_id)
                 .char_limit(limit)
@@ -11844,7 +11873,7 @@ impl MastikApp {
         reorderable: bool,
     ) -> (EffectRowOut, egui::Response) {
         /// The `×`'s box, the paint rows' size so the cards' right edges line up.
-        const CLOSE_W: f32 = 18.0;
+        const CLOSE_W: f32 = ui::CLOSE_BUTTON_W;
         let mut out = EffectRowOut::default();
         let mut grip_right = f32::NEG_INFINITY;
         let head = ui
@@ -11853,7 +11882,10 @@ impl MastikApp {
                 ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    let size = egui::vec2(ui.available_width() - 28.0 - ui::CARD_COL_GAP, 28.0);
+                    let size = egui::vec2(
+                        ui.available_width() - ui::CONTROL_H - ui::CARD_COL_GAP,
+                        ui::CONTROL_H,
+                    );
                     let ground = egui::Rect::from_min_size(ui.cursor().min, size);
                     let hot = ui.rect_contains_pointer(ground);
                     let field = ui.scope(|ui| {
@@ -11972,7 +12004,7 @@ impl MastikApp {
                     } else {
                         (icon::EYE_SLASH, "Show this effect")
                     };
-                    if ui::field_button(ui, glyph, 28.0, ui::FieldButton::Off)
+                    if ui::field_button(ui, glyph, ui::CONTROL_H, ui::FieldButton::Off)
                         .on_hover_text(tip)
                         .clicked()
                     {
@@ -12733,7 +12765,7 @@ impl MastikApp {
                                         ui,
                                         icon::ARROW_COUNTER_CLOCKWISE,
                                         CELL,
-                                        12.0,
+                                        ui::RESET_GLYPH_PT,
                                         false,
                                         !at_rest,
                                     )
@@ -13811,8 +13843,8 @@ impl MastikApp {
             Some(p) => p.retarget(id, slot),
             None => {
                 let screen = ui.ctx().input(|i| i.content_rect());
-                let left = screen.min.x + 12.0;
-                let top = screen.min.y + 12.0;
+                let left = screen.min.x + ui::SCREEN_MARGIN;
+                let top = screen.min.y + ui::SCREEN_MARGIN;
                 // Left of the cards and of any open popover, a popover's gap away.
                 let from = self.picker_lane_right(ui.ctx());
                 let spawn = egui::pos2(
@@ -14456,10 +14488,6 @@ fn preset_named(size: Size) -> Option<&'static str> {
     })
 }
 
-/// The Layout grid panel's control height, and the gap between two grids' blocks.
-///
-/// The card's own 28, not the popovers' 26.
-const GRID_CELL: f32 = 28.0;
 /// What goes between one grid's block and the next, on top of the card's own
 /// [`ui::CARD_ROW_GAP`], so two grids read as two blocks. Equal to the stroke
 /// list's pitch (`paint_unit`).

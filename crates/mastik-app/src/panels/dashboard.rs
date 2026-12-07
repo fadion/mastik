@@ -604,7 +604,7 @@ fn anchored_menu(
         // Right edges together, above the anchor when below has no room.
         let span =
             egui::Rect::from_x_y_ranges(anchor.right() - w..=anchor.right(), anchor.y_range());
-        ui::dropdown_place(ui.ctx(), span, egui::vec2(w, h), ui::MENU_GAP)
+        ui::dropdown_place(ui.ctx(), span, egui::vec2(w, h), ui::PopupGap::Menu)
     };
     let area = egui::Area::new(id)
         .order(egui::Order::Foreground)
@@ -2015,7 +2015,7 @@ impl MastikApp {
             egui::pos2(rect.left() + 12.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             glyph,
-            theme::icon_font(15.0),
+            theme::icon_font(ui::CONTROL_GLYPH_PT),
             fg,
         );
         p.text(
@@ -5281,7 +5281,7 @@ impl MastikApp {
 
         let modal = settings::card("delete-project", ctx, |ui| {
             ui.set_width(ui::menu_inner_w(settings::CARD_W, settings::PAD));
-            if settings::modal_title(ui, "Delete project") {
+            if settings::modal_title(ui, "Delete project?") {
                 cancel = true;
             }
             settings::title_gap(ui);

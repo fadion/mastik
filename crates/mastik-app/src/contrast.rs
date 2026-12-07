@@ -874,14 +874,28 @@ impl MastikApp {
                                     .color(theme::text::muted().gamma_multiply(alpha)),
                             );
                         } else if fails.is_empty() {
-                            glyph(ui, theme::icon_text(icon::CHECK_CIRCLE, 13.0, PASS));
+                            glyph(
+                                ui,
+                                theme::icon_text(
+                                    icon::CHECK_CIRCLE,
+                                    crate::ui::NOTE_GLYPH_PT,
+                                    PASS,
+                                ),
+                            );
                             ui.label(
                                 egui::RichText::new(format!("All {measured} pass"))
                                     .size(crate::ui::CONTROL_PT)
                                     .color(ink),
                             );
                         } else {
-                            glyph(ui, theme::icon_text(icon::WARNING, 13.0, FAIL_LINE));
+                            glyph(
+                                ui,
+                                theme::icon_text(
+                                    icon::WARNING,
+                                    crate::ui::NOTE_GLYPH_PT,
+                                    FAIL_LINE,
+                                ),
+                            );
                             ui.label(
                                 egui::RichText::new(format!("{} failing", fails.len()))
                                     .size(crate::ui::CONTROL_PT)
@@ -989,8 +1003,8 @@ impl MastikApp {
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
-                crate::ui::menu_frame(5.0).show(ui, |ui| {
-                    ui.set_width(crate::ui::menu_inner_w(200.0, 5.0));
+                crate::ui::menu_frame(crate::ui::MENU_PAD).show(ui, |ui| {
+                    ui.set_width(crate::ui::menu_inner_w(200.0, crate::ui::MENU_PAD));
                     ui.spacing_mut().item_spacing.y = 1.0;
                     for (l, label) in [
                         (Level::Aa, "AA  ·  4.5 / 3"),
@@ -1683,7 +1697,7 @@ fn card_modes(ui: &mut egui::Ui, f: &Finding, level: Level) {
             for s in &f.samples {
                 let pass = s.score + 1e-9 >= f.needs;
                 let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 28.0),
+                    egui::vec2(ui.available_width(), crate::ui::CONTROL_H),
                     egui::Sense::hover(),
                 );
                 let mut child = ui
@@ -1750,8 +1764,10 @@ fn split_swatch(ui: &mut egui::Ui, ink: Color, backdrop: Color, half: egui::Vec2
 
 /// One fix: its swatch, its name and the score it would get.
 fn fix_row(ui: &mut egui::Ui, swatch: Color, name: &str, score: &str) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), crate::ui::CONTROL_H),
+        egui::Sense::click(),
+    );
     let p = ui.painter();
     crate::ui::list_row_ground(p, rect, false, resp.hovered());
     let sw = egui::Rect::from_center_size(

@@ -21,9 +21,17 @@ disallowed-methods = [
     { path = "egui::Ui::radio", reason = "a choice of a few is ui::segmented" },
     { path = "egui::Ui::toggle_value", reason = "an on/off button is ui::field_button with FieldButton::On, or ui::toggle_row" },
     { path = "egui::Ui::spinner", reason = "the loading spinner is ui::spinner, or ui::paint_spinner on a painter" },
+    { path = "egui::Link::new", reason = "a link is ui::word_link or ui::word_link_pt, which keep the arrow pointer and the app's link inks" },
+    { path = "egui::Ui::link", reason = "a link is ui::word_link or ui::word_link_pt, which keep the arrow pointer and the app's link inks" },
+    { path = "egui::Ui::hyperlink", reason = "a link is ui::word_link or ui::word_link_pt; the caller opens the address" },
+    { path = "egui::Ui::hyperlink_to", reason = "a link is ui::word_link or ui::word_link_pt; the caller opens the address" },
+    { path = "egui::Ui::menu_button", reason = "a menu opens from ui::field_button or ui::menu_frame, placed by ui::menu_place / ui::dropdown_place" },
+    { path = "egui::Ui::collapsing", reason = "a fold is ui::fold_head (a pane) or ui::fold_rule (inside a card)" },
 ]
 # A widget with more than one way to build it (`Spinner` has `new` and `Default`) is refused by
 # its type, which covers every constructor.
 disallowed-types = [
     { path = "egui::Spinner", reason = "the loading spinner is ui::spinner, or ui::paint_spinner on a painter" },
+    { path = "egui::Hyperlink", reason = "a link is ui::word_link or ui::word_link_pt; the caller opens the address" },
+    { path = "egui::CollapsingHeader", reason = "a fold is ui::fold_head (a pane) or ui::fold_rule (inside a card)" },
 ]
